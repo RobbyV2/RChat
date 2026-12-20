@@ -238,6 +238,9 @@ CREATE TABLE IF NOT EXISTS automation_runs(id {ID}, automation_id {INT} NOT NULL
 CREATE INDEX IF NOT EXISTS idx_automation_runs_automation ON automation_runs(automation_id, id);
 CREATE INDEX IF NOT EXISTS idx_automation_runs_at ON automation_runs(at);
 CREATE TABLE IF NOT EXISTS automation_posts(message_id {INT} PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, cause TEXT NOT NULL DEFAULT '[]', answers TEXT, components TEXT);
+CREATE TABLE IF NOT EXISTS giveaways(message_id {INT} PRIMARY KEY REFERENCES automation_posts(message_id) ON DELETE CASCADE, kit TEXT NOT NULL, ends_at {INT} NOT NULL, round_no {INT} NOT NULL DEFAULT 0, requested {INT} NOT NULL DEFAULT 0, seed TEXT);
+CREATE TABLE IF NOT EXISTS component_entries(message_id {INT} NOT NULL REFERENCES giveaways(message_id) ON DELETE CASCADE, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE, entered_at {INT} NOT NULL, won_in {INT}, PRIMARY KEY(message_id, username));
+CREATE INDEX IF NOT EXISTS idx_component_entries_username ON component_entries(username);
 CREATE TABLE IF NOT EXISTS automation_cards(id {ID}, automation_id {INT} NOT NULL REFERENCES automations(id) ON DELETE CASCADE, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, minute {INT} NOT NULL, audience TEXT NOT NULL, target TEXT NOT NULL, message_id {INT} REFERENCES messages(id) ON DELETE CASCADE, report_id {INT} REFERENCES reports(id) ON DELETE CASCADE, count {INT} NOT NULL DEFAULT 0, ids TEXT NOT NULL DEFAULT '[]', updated_at {INT} NOT NULL, UNIQUE(automation_id, minute, audience, target));
 CREATE INDEX IF NOT EXISTS idx_automation_cards_server ON automation_cards(server);
 CREATE INDEX IF NOT EXISTS idx_automation_cards_updated ON automation_cards(updated_at);

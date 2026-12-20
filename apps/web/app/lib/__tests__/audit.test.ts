@@ -472,6 +472,10 @@ describe('audit values and filters', () => {
   test('groups come from the action name', () => {
     expect(groupOf('channel.category_create')).toBe('channel')
     expect(groupOf('webhook.create')).toBe('webhook')
+    expect(groupOf('giveaway.end')).toBe('giveaway')
+    expect(groupOf('giveaway.reroll')).toBe('giveaway')
+    expect(groupOf('report.note')).toBe('report')
+    expect(groupOf('app.endorsed')).toBe('app')
     expect(groupOf('bot.create')).toBeNull()
   })
 

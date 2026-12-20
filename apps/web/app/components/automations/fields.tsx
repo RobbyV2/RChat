@@ -521,6 +521,27 @@ function FieldEditor({
           />
         </Labelled>
       )
+    case 'deadline': {
+      const at = num(v, 0) * 1000
+      const date = new Date(at)
+      const local =
+        at && Number.isFinite(date.getTime())
+          ? new Date(at - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+          : ''
+      return (
+        <TextField
+          type="datetime-local"
+          label={notAName(f.label)}
+          maxWidth={60}
+          value={local}
+          disabled={off}
+          onChange={e => {
+            const at = new Date(e.target.value).getTime()
+            set(Number.isFinite(at) ? Math.floor(at / 1000) : 0)
+          }}
+        />
+      )
+    }
     case 'seconds':
       return <Seconds label={f.label} value={num(v)} disabled={off} onChange={set} />
     case 'bool':
@@ -803,6 +824,7 @@ function FieldEditor({
       const list = recsOf(v)
       return (
         <Stack gap="xs">
+          {f.key === 'requirements' && <p className="text-sm">Entry requirements (optional)</p>}
           {list.map((c, i) => (
             <Row key={i} gap="xs" align="start">
               <Stack gap="none" place="min-w-0 flex-1">

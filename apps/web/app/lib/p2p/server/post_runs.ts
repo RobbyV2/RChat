@@ -157,7 +157,7 @@ const postKind = (c: Record<string, unknown>) =>
       : 'send_message'
 
 // Whether a kit of the doc posts in `ch`: a starboard or a sticky in its channel, tickets in the
-// channels of their category, a role panel where its `post_panel` names.
+// channels of their category, a role panel where its `post_panel` names, or a giveaway.
 const kitPostsIn = (s: Summary, body: Record<string, unknown>, ch: string) => {
   const k = body.kit
   const acts = (Array.isArray(body.actions) ? body.actions : []).filter(isRecord)
@@ -165,6 +165,7 @@ const kitPostsIn = (s: Summary, body: Record<string, unknown>, ch: string) => {
   if (k.kit === 'role_panel') return acts.some(a => a.type === 'post_panel' && a.channel === ch)
   if (k.kit === 'tickets')
     return s.chcats[ch]?.cat === k.category && acts.some(a => a.type === 'open_ticket')
+  if (k.kit === 'giveaway') return k.channel === ch && acts.some(a => a.type === 'post_giveaway')
   return (
     (k.kit === 'starboard' || k.kit === 'sticky') &&
     k.channel === ch &&

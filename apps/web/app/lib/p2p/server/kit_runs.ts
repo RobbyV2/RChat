@@ -1,4 +1,6 @@
 import { renderTemplate, type AutoEvent } from '../../automation'
+import { giveawayButtons } from '../../giveaway'
+import { giveawayOf, giveawayText } from './giveaway_runs'
 import { placeShareUrl } from '../../message_links'
 import { isRecord } from '../../bytes'
 import { bit, toWire } from '../../perms'
@@ -32,7 +34,7 @@ import type { Carried } from './runner'
 export const STAR_EDIT_EVERY_MS = 10_000
 const LOOK_BACK = 200
 
-export type KitKind = 'repost' | 'sticky' | 'open_ticket'
+export type KitKind = 'repost' | 'sticky' | 'open_ticket' | 'post_giveaway'
 
 export interface KitAction {
   aid: string
@@ -43,7 +45,10 @@ export const kitActions = (body: Record<string, unknown>): KitAction[] =>
   (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
     isRecord(a) &&
     typeof a.aid === 'string' &&
-    (a.type === 'repost' || a.type === 'sticky' || a.type === 'open_ticket')
+    (a.type === 'repost' ||
+      a.type === 'sticky' ||
+      a.type === 'open_ticket' ||
+      a.type === 'post_giveaway')
       ? [{ aid: a.aid, kind: a.type as KitKind }]
       : []
   )
@@ -128,6 +133,14 @@ const contentOf = (r: EventRecord): Record<string, unknown> => {
 // Whether the author and this runner may both carry out `a`: post in the kit's channel, and for a
 // starboard view the channel the event happened in.
 export const mayCarryKit = (r: KitRun, a: KitAction): boolean => {
+  if (a.kind === 'post_giveaway') {
+    const kit = giveawayOf(r.body)
+    return (
+      !!kit &&
+      !!channelOf(r.s, kit.channel) &&
+      mayPost(r.s, r.author, r.me, 'send_message', kit.channel)
+    )
+  }
   if (a.kind === 'open_ticket') {
     const kit = ticketsOf(r.body)
     return (
@@ -231,6 +244,20 @@ interface Plan {
 
 const edited = new WeakMap<object, Map<string, number>>()
 
+async function giveawayPlan(
+  cx: ServerCtx,
+  room: string,
+  r: KitRun,
+  aid: string
+): Promise<Plan | null> {
+  const kit = giveawayOf(r.body)
+  const held = r.docs.autos.find(a => a.doc.id === r.doc)
+  if (!kit || !held || kit.endsAt * 1000 <= cx.clock.now()) return null
+  const slot = `${r.doc}:giveaway:${held.event}:${r.eventKey}:${aid}`
+  const have = await newest(cx, room, kit.channel, posted(r, slot))
+  return { text: have ? null : giveawayText(kit), have, slot, channel: kit.channel }
+}
+
 async function repostPlan(cx: ServerCtx, room: string, r: KitRun): Promise<Plan | null> {
   const kit = starboardOf(r.body)
   const source = r.event.message
@@ -327,7 +354,9 @@ const planOf = (cx: ServerCtx, room: string, r: KitRun, a: KitAction) =>
     ? repostPlan(cx, room, r)
     : a.kind === 'sticky'
       ? stickyPlan(cx, room, r)
-      : ticketPlan(cx, room, r)
+      : a.kind === 'open_ticket'
+        ? ticketPlan(cx, room, r)
+        : giveawayPlan(cx, room, r, a.aid)
 
 // Whether nothing is left to do for `a`: no repost due or the one there says the count, no
 // sticky due.
@@ -360,6 +389,15 @@ export async function carryKit(
         if (r.s.roles[role])
           await setOverwrite(cx, room, ch, `r:${role}`, allow, 0, undefined, r.doc)
       await send(cx, room, { ch, body: plan.text, auto })
+      return 'done'
+    }
+    if (a.kind === 'post_giveaway') {
+      await send(cx, room, {
+        ch: plan.channel,
+        body: plan.text,
+        auto,
+        components: giveawayButtons,
+      })
       return 'done'
     }
     if (a.kind === 'repost') {

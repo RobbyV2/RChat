@@ -281,6 +281,7 @@ export const carry = (kind: string): Carry => {
     case 'repost':
     case 'sticky':
     case 'open_ticket':
+    case 'post_giveaway':
       return 'kit'
     case 'counter_add':
     case 'counter_set':
@@ -298,7 +299,6 @@ export const carry = (kind: string): Carry => {
     case 'webhook_out':
       return 'webhook'
     case 'create_room':
-    case 'post_giveaway':
       return 'not_built'
     default:
       return never(k)

@@ -12,10 +12,7 @@ import { durationText } from './timeouts'
 import type { AuditEntry } from './types'
 import { stableKey } from './stable_key'
 
-export type AuditGroup =
-  'member' | 'role' | 'channel' | 'server' | 'access' | 'message' | 'webhook' | 'follow'
-
-export const AUDIT_GROUPS: { key: AuditGroup; label: string }[] = [
+export const AUDIT_GROUPS = [
   { key: 'member', label: 'Members' },
   { key: 'role', label: 'Roles' },
   { key: 'channel', label: 'Channels' },
@@ -24,11 +21,16 @@ export const AUDIT_GROUPS: { key: AuditGroup; label: string }[] = [
   { key: 'message', label: 'Messages' },
   { key: 'webhook', label: 'Webhooks' },
   { key: 'follow', label: 'Follows' },
-]
+  { key: 'giveaway', label: 'Giveaways' },
+  { key: 'report', label: 'Reports' },
+  { key: 'app', label: 'Applications' },
+] as const
+
+export type AuditGroup = (typeof AUDIT_GROUPS)[number]['key']
 
 export const groupOf = (action: string): AuditGroup | null => {
   const head = action.split('.')[0]
-  return AUDIT_GROUPS.some(g => g.key === head) ? (head as AuditGroup) : null
+  return AUDIT_GROUPS.find(g => g.key === head)?.key ?? null
 }
 
 // A sentence as text runs; `name` runs are usernames or server names (streamer blur), `by` the
@@ -656,6 +658,12 @@ export function sentence(entry: AuditEntry): Part[] {
             ? ' asked everyone to agree to the rules again and held them until they do'
             : ' asked everyone to agree to the rules again'
         ),
+      ]
+    case 'giveaway.end':
+    case 'giveaway.reroll':
+      return [
+        ...actor,
+        t(entry.action === 'giveaway.end' ? ' ended a giveaway' : ' rerolled a giveaway'),
       ]
     case 'server.automation_create':
       return [...actor, t(` created the automation ${label}`)]

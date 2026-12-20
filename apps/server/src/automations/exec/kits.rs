@@ -38,6 +38,9 @@ pub const STICKY_EVERY: i64 = 30;
 /// Reserve the SQLite writer or lock the Postgres server before reading a counter. The row,
 /// its replay keys and the jobs caused by a crossing are committed together.
 pub(super) async fn act(run: &Run<'_>, action: &Action) -> Result<Acted, ApiError> {
+    if matches!(action.kind, ActionKind::PostGiveaway) {
+        return Box::pin(super::giveaway::post(run, &action.aid)).await;
+    }
     if let ActionKind::WebhookOut { hook } = &action.kind {
         let Id::Num(id) = hook else {
             return Ok(Acted::Skipped(Skip::Gone));

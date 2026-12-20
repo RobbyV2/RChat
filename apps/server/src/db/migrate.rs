@@ -527,7 +527,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 151: protected sites, account rules and forward-auth sessions.
 /// 152: staff action eligibility at the time of each audit entry.
 /// 153: member warnings and moderator notes.
-pub const SCHEMA_VERSION: i64 = 153;
+/// 154: giveaway entries and repeatable draws.
+pub const SCHEMA_VERSION: i64 = 154;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

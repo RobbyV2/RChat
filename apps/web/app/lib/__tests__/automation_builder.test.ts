@@ -186,6 +186,16 @@ describe('the builder offers only what the shared rules take', () => {
     expect(honeypot.offer_locked).toBe(true)
     expect(unfilled(honeypot.automations[0])).toBe(2)
     expect(all.find(p => p.id === 'starboard')?.gated).toBe(false)
+    const giveaway = all.find(p => p.id === 'giveaway')!
+    expect(giveaway.gated).toBe(false)
+    expect(kitOf(giveaway.automations[0])?.spec.fields.map(f => f.key)).toEqual([
+      'prize',
+      'channel',
+      'winners',
+      'ends_at',
+      'requirements',
+    ])
+    valid(filled(giveaway.automations[0]) as Rec)
     const sticky = all.find(p => p.id === 'sticky')!.automations[0]
     expect(kitOf(sticky)?.spec.fields.map(f => f.key)).toEqual([
       'channel',

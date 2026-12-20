@@ -411,7 +411,7 @@ operations! {
     ];
     AUTOMATE => [
         create_automation, pause_automations, try_automation, delete_automation, update_automation,
-        post_role_panel, take_over_automation,
+        post_role_panel, take_over_automation, end_giveaway, reroll_giveaway,
     ];
 
     // Channel, DM, thread and mixed message routes. Uses refer to the resolved target.
@@ -450,7 +450,7 @@ operations! {
     ];
     READ_AT => [
         list_scheduled, message_locations, preview_image, message_lookup, list_reactors,
-        thread_messages, place_locations, get_poll, list_voters, search_messages, unread_count,
+        thread_messages, place_locations, get_giveaway, get_poll, list_voters, search_messages, unread_count,
     ];
     SEND_AT => [
         press_component, add_reaction, get_forms, create_report, my_open, mark_read,

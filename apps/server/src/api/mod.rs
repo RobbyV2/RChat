@@ -34,6 +34,7 @@ pub mod form_heads;
 pub(crate) mod forward_auth;
 pub mod friends;
 pub mod gifs;
+pub mod giveaways;
 pub(crate) mod grants;
 pub mod guest_chat;
 pub mod guest_switch;
@@ -2671,6 +2672,12 @@ fn api_routes(
             get(reactions::list_reactors)
                 .put(reactions::add_reaction)
                 .delete(reactions::remove_reaction),
+        )
+        .route("/messages/{id}/giveaway", get(giveaways::get_giveaway))
+        .route("/messages/{id}/giveaway/end", post(giveaways::end_giveaway))
+        .route(
+            "/messages/{id}/giveaway/reroll",
+            post(giveaways::reroll_giveaway),
         )
         .route(
             "/messages/{id}/components/{cid}",

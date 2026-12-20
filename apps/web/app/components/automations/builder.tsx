@@ -433,7 +433,15 @@ export function AutomationBuilder({
     return a ? specOf(ACTIONS, a).label : aid
   }
   const partProblems = (part: string) => problems.filter(p => problemAt(p.path) === part)
-  const save = () =>
+  const save = () => {
+    const kit = kitOf(draft)
+    if (
+      kit?.spec.type === 'giveaway' &&
+      (!Number.isSafeInteger(kit.kit.ends_at) || Number(kit.kit.ends_at) * 1000 <= time().now())
+    ) {
+      setError('Choose a future end time for the giveaway.')
+      return
+    }
     void runAction(
       () =>
         (row ? at.source.update(row.id, draft) : at.source.create(draft)).then(saved => {
@@ -451,6 +459,7 @@ export function AutomationBuilder({
         },
       }
     )
+  }
   const [posted, setPosted] = useState(false)
   const postPanel = () => {
     if (!row) return
@@ -464,7 +473,9 @@ export function AutomationBuilder({
   const runsAs = owner ? at.ownerName(owner) : at.me()
   const timed = TIMED.has(String(trigger.type)) || conditions.some(c => c.type === 'time_window')
   const kit = kitOf(draft)
-  const unsavedPanel = !!row && kit?.spec.type === 'role_panel' && draft !== start
+  const giveaway = kit?.spec.type === 'giveaway'
+  const canPost = giveaway || kit?.spec.type === 'role_panel'
+  const unsavedPanel = !!row && canPost && draft !== start
   return (
     <Stack gap="lg" data-automation-builder>
       <Row gap="sm" wrap>
@@ -476,9 +487,9 @@ export function AutomationBuilder({
         <Button icon={FlaskConical} aria-pressed={trying} onClick={() => setTrying(t => !t)}>
           Try it
         </Button>
-        {row && row.enabled && manages && kit?.spec.type === 'role_panel' && (
+        {row && row.enabled && manages && canPost && (
           <Button busy={busy} disabled={unsavedPanel} onClick={postPanel}>
-            Post panel
+            {giveaway ? 'Post giveaway' : 'Post panel'}
           </Button>
         )}
         <Button variant="filled" busy={busy} disabled={!editable || !loaded} onClick={save}>
@@ -486,9 +497,15 @@ export function AutomationBuilder({
         </Button>
       </Row>
       {unsavedPanel && (
-        <p className="text-sm text-on-surface-variant">Save changes before posting this panel.</p>
+        <p className="text-sm text-on-surface-variant">
+          Save changes before posting this {giveaway ? 'giveaway' : 'panel'}.
+        </p>
       )}
-      {posted && !unsavedPanel && <p className="text-sm text-on-surface-variant">Panel posted.</p>}
+      {posted && !unsavedPanel && (
+        <p className="text-sm text-on-surface-variant">
+          {giveaway ? 'Giveaway posted.' : 'Panel posted.'}
+        </p>
+      )}
       {!manages && (
         <p className="text-sm text-on-surface-variant">
           Only members who manage automations change these.

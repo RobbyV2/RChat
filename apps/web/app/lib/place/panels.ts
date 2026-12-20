@@ -1,12 +1,15 @@
 import { begin } from '../command_log/capture'
 import type { Feedback } from '../actions/types'
-import { ask, sendTo } from '../asks'
+import { ask, operation, sendTo } from '../asks'
+import { ops } from '../api/gen'
+import { refusalOf } from '../api_errors'
 import { componentsOf, type Component } from '../automation_components'
 import { openMessageLink } from '../link_open'
 import { errorText } from '../store'
 import type { Message } from '../types'
 import { defineFeature, notInDms } from './feature'
 import type { HostedServer, P2pRoom } from './place'
+import { END, ENTER, LEAVE, REROLL, type Giveaway } from '../giveaway'
 
 // The buttons and menus under an automation's post, the same on both sides: the rows and the
 // roles the viewer holds, and a press, which answers the viewer alone.
@@ -15,13 +18,20 @@ export interface Panel {
   rows: Component[][]
   // The viewer's role ids.
   held: string[]
+  giveaway?: Giveaway
 }
 
 export interface PanelsAt {
   // `event`: the post's P2P event.
   of: (m: Message, event: string | undefined) => Promise<Panel | null>
   // What came of a press, in a line for the viewer; empty for nothing to say.
-  press: (m: Message, event: string | undefined, cid: string, values: string[]) => Promise<Feedback>
+  press: (
+    m: Message,
+    event: string | undefined,
+    cid: string,
+    values: string[],
+    giveaway?: boolean
+  ) => Promise<Feedback>
   // Why the viewer can't press; null when they can.
   disabled: () => string | null
   openLink: (url: string) => void
@@ -40,19 +50,47 @@ const hosted = (place: HostedServer): PanelsAt => {
     of: async m => {
       const rows = componentsOf(m.components)
       if (!rows.length) return null
+      if (
+        rows.some(row =>
+          [ENTER, LEAVE].every(cid =>
+            row.some(c => c.cid === cid && c.type === 'button' && c.do === 'run')
+          )
+        )
+      ) {
+        try {
+          const giveaway = await sendTo(
+            account,
+            operation(ops.get_giveaway, { path: { id: m.id } })
+          )
+          return { rows, held: [], giveaway }
+        } catch (e) {
+          // An ordinary automation may happen to use the same button names.
+          if (refusalOf(e).status !== 404) throw e
+        }
+      }
       const me = store.getState().me?.username
       if (me && store.getState().memberInfo[server]?.[me] === undefined)
         await store.getState().refreshMember(server, me)
       const held = (me ? store.getState().memberInfo[server]?.[me]?.role_ids : undefined) ?? []
       return { rows, held: held.map(String) }
     },
-    press: async (m, _event, cid, values) => {
+    press: async (m, _event, cid, values, giveaway) => {
       const finish = begin(account, () => ({ kind: 'press', server }))
       const done = (result: Feedback) => {
         finish?.(result.kind, result)
         return result
       }
       try {
+        if (giveaway && (cid === END || cid === REROLL)) {
+          const path = { id: m.id }
+          await sendTo(
+            account,
+            cid === END
+              ? operation(ops.end_giveaway, { path })
+              : operation(ops.reroll_giveaway, { path })
+          )
+          return done({ kind: 'ok', text: '' })
+        }
         const got = await sendTo(account, ask.pressComponent(m.id, cid, values))
         const jump = got.jump
         const me = store.getState().me?.username
@@ -75,7 +113,12 @@ const hosted = (place: HostedServer): PanelsAt => {
         return done({ kind: 'error', text: errorText(e) })
       }
     },
-    disabled: () => (store.getState().guest ? 'Sign in to use this' : null),
+    disabled: () =>
+      store.getState().guest
+        ? 'Sign in to use this'
+        : store.getState().settings.automations === false
+          ? 'Automations are off'
+          : null,
     openLink: url => openMessageLink(account, url, null, false),
     openChannel: channel => void store.getState().openChannel(server, Number(channel)),
   }
@@ -89,7 +132,9 @@ const peer = (place: P2pRoom): PanelsAt => {
       const got = await app.p2pServer.panelOf(room, event)
       if (!got) return null
       const rows = componentsOf(got.components)
-      return rows.length ? { rows, held: got.held } : null
+      return rows.length
+        ? { rows, held: got.held, ...(got.giveaway ? { giveaway: got.giveaway } : {}) }
+        : null
     },
     press: async (_m, event, cid, values) => {
       const finish = begin(app.owner, () => ({ kind: 'press', server: room, peer: app }))

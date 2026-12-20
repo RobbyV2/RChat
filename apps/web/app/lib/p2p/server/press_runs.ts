@@ -33,6 +33,14 @@ import { assignRole, revokeRole } from './roles'
 import { cardHasSingleEntry, cardSlot } from './card_posts'
 import { ServerError } from './types'
 import { managesHere, take, type Taken, type Turn } from './runner'
+import {
+  giveawayOf,
+  giveawayPost,
+  giveawayState,
+  postGiveaway,
+  pressGiveaway,
+} from './giveaway_runs'
+import { giveawayButtons } from '../../giveaway'
 
 // Presses on the buttons and menus of runner posts. A press names the post, the component and,
 // for a role, the state the presser wants; the runners bring the presser's roles to the want of
@@ -108,6 +116,12 @@ export async function postPanel(cx: ServerCtx, room: string, doc: string) {
   const held = (await roomDocs(cx, room)).autos.find(a => a.doc.id === doc && !a.doc.gone)
   const body = held?.doc.body
   const actions = Array.isArray(body?.actions) ? body.actions : []
+  const giveaway = body && giveawayOf(body)
+  if (held && giveaway) {
+    const post = actions.find(a => isRecord(a) && a.type === 'post_giveaway')
+    if (isRecord(post) && typeof post.aid === 'string')
+      return postGiveaway(cx, room, held, post.aid, giveaway)
+  }
   const act = actions.find(a => isRecord(a) && a.type === 'post_panel')
   const kit = body?.kit
   if (!held || !isRecord(act) || typeof act.aid !== 'string' || typeof act.channel !== 'string')
@@ -197,6 +211,8 @@ async function resolvePost(cx: ServerCtx, room: string, target: string) {
     t,
     aimed,
     gathered,
+    docs,
+    giveaway: giveawayPost(t, aimed.doc),
     held: heldBy(s, cx.me),
     controls: active ? content.components : undefined,
   }
@@ -206,6 +222,12 @@ export async function panelOf(cx: ServerCtx, room: string, target: string) {
   const post = await resolvePost(cx, room, target)
   if (!post) return null
   const { aimed, gathered, held, controls } = post
+  if (post.giveaway)
+    return {
+      held,
+      components: giveawayButtons,
+      giveaway: await giveawayState(cx, post.t, post.giveaway, post.docs),
+    }
   return {
     components: controls ?? (gathered ? [] : postComponents(aimed.doc.doc.body, aimed.aid)),
     held,
@@ -239,6 +261,10 @@ export async function press(
   const post = await resolvePost(cx, room, target)
   if (!post) return { kind: 'missing' }
   const { t, aimed, gathered, held, controls } = post
+  if (post.giveaway) {
+    await pressGiveaway(cx, t, post.giveaway, post.docs, cid)
+    return { kind: 'run' }
+  }
   const custom = moderationOf(controls, cid)
   if (custom) return moderate(cx, room, custom)
   if (gathered) return { kind: 'missing' }

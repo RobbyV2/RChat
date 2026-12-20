@@ -151,6 +151,8 @@ crate::stored::text_enum! {
         OnboardingUpdate = "server.onboarding",
         OnboardingReprompt = "server.onboarding_reprompt",
         ApprovalWindow = "server.approval_window",
+        GiveawayEnd = "giveaway.end",
+        GiveawayReroll = "giveaway.reroll",
         AutomationCreate = "server.automation_create",
         AutomationUpdate = "server.automation_update",
         AutomationDelete = "server.automation_delete",
@@ -195,11 +197,14 @@ crate::stored::text_enum! {
     }
 }
 
-/// Action groups, the part of an action name before the dot.
-pub const GROUPS: &[&str] = &[
-    "member", "role", "channel", "server", "access", "message", "webhook", "follow", "report",
-    "app",
-];
+fn is_action_group(group: &str) -> bool {
+    Action::ALL.iter().any(|action| {
+        action
+            .as_str()
+            .split_once('.')
+            .is_some_and(|(name, _)| name == group)
+    })
+}
 
 impl Action {
     /// Whether an entry of this action keeps the reason its request gave: every moderation and
@@ -932,8 +937,7 @@ pub struct AuditEntry {
 
 #[derive(Deserialize, IntoParams, Default)]
 pub struct AuditQuery {
-    /// An action group (`member`, `role`, `channel`, `server`, `access`, `message`, `report`) or
-    /// one action name such as `member.ban`.
+    /// An action group such as `member` or `giveaway`, or one action such as `member.ban`.
     action: Option<String>,
     /// Only entries by this username, case-insensitive, or `@auto:<id>` for what automation
     /// `<id>` did.
@@ -978,10 +982,7 @@ fn filters(q: &AuditQuery) -> Result<(String, Vec<Bind>), ApiError> {
     };
     if let Some(action) = q.action.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
         let action = action.to_lowercase();
-        match (
-            GROUPS.contains(&action.as_str()),
-            Action::from_text(&action),
-        ) {
+        match (is_action_group(&action), Action::from_text(&action)) {
             (true, _) => add(
                 " AND action LIKE {}",
                 Bind::Text(format!("{action}.%")),
@@ -2588,8 +2589,14 @@ mod tests {
         assert!(!Details::new().change("a", 1, 1).has_changes());
         for a in Action::ALL {
             assert_eq!(Action::from_text(a.as_str()), Some(*a));
-            assert!(GROUPS.contains(&a.as_str().split('.').next().unwrap_or_default()));
+            let (group, verb) = a.as_str().split_once('.').expect("a dotted action");
+            assert!(!group.is_empty() && !verb.is_empty());
+            assert!(is_action_group(group));
+            assert!(!is_action_group(a.as_str()));
         }
+        assert!(is_action_group("giveaway"));
+        assert!(!is_action_group("give"));
+        assert!(!is_action_group("%"));
         assert_eq!(Action::RoleOrderInit.as_str(), crate::db::ROLE_ORDER_INIT);
     }
     #[tokio::test]

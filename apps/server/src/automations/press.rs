@@ -18,7 +18,7 @@ use serde_json::json;
 use sqlx::{AnyConnection, AssertSqlSafe, Row};
 use utoipa::ToSchema;
 
-use super::exec::Phase;
+use super::exec::{Phase, giveaway};
 use super::produce::{self, Event};
 use super::queue::{self, Cause, Kind, NewJob};
 use crate::api::access::{PressRight, plain_member_perms_in};
@@ -200,7 +200,30 @@ pub async fn press(
         }
         Pressed::Run { values } => {
             drop(conn);
-            Box::pin(run(state, &event, values)).await?
+            if matches!(cid, giveaway::ENTER | giveaway::LEAVE)
+                && let Some(text) = Box::pin(giveaway::enter(
+                    state,
+                    right,
+                    &user.username,
+                    cid == giveaway::LEAVE,
+                ))
+                .await?
+            {
+                // A quick change of mind must not replay the answer to the opposite button.
+                let other = if cid == giveaway::ENTER {
+                    giveaway::LEAVE
+                } else {
+                    giveaway::ENTER
+                };
+                state
+                    .automations
+                    .presses()
+                    .answered
+                    .remove(&format!("{message}:{other}:{}:", user.username));
+                FeedbackBody::of(FeedbackKind::Run, text, false)
+            } else {
+                Box::pin(run(state, &event, values)).await?
+            }
         }
         Pressed::Moderation { action, target } => {
             drop(conn);

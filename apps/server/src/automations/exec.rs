@@ -2,6 +2,7 @@
 //! each action, the actions, and the run it leaves in `automation_runs`.
 
 mod channels;
+pub(crate) mod giveaway;
 pub(crate) mod kits;
 mod moderation;
 mod posts;
@@ -147,6 +148,9 @@ pub struct Detail {
     /// The event's key, for an event job.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
+    /// Seed for replaying a giveaway draw.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seed: Option<String>,
     /// Slots represented by this run. Their ids are expanded once per page.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<i64>,
@@ -433,6 +437,11 @@ pub async fn run(state: &AppState, job: &Job, now: i64) -> RunOutcome {
             Ok(false) => Box::pin(kept(state, job, now)).await,
             Err(e) => Err(e),
         },
+        Kind::Finish if job.payload.get("giveaway").is_some() => {
+            return Box::pin(giveaway::finish(state, job, now))
+                .await
+                .unwrap_or_else(|e| RunOutcome::Retry(e.to_string()));
+        }
         Kind::Finish | Kind::Onboarding => Box::pin(kept(state, job, now)).await,
     };
     ran.unwrap_or_else(|e| RunOutcome::Retry(e.to_string()))
@@ -760,7 +769,10 @@ impl Phase {
             }
             Phase::AfterPost => action.after_post,
             Phase::Press => false,
-            Phase::Panel => matches!(action.kind, ActionKind::PostPanel { .. }),
+            Phase::Panel => matches!(
+                action.kind,
+                ActionKind::PostPanel { .. } | ActionKind::PostGiveaway
+            ),
         }
     }
 }

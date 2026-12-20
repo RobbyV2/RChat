@@ -27,6 +27,7 @@ export type FieldKind =
   | 'days'
   | 'clock'
   | 'schedule'
+  | 'deadline'
   | 'condition'
   | 'conditions'
   | 'radio'
@@ -618,6 +619,18 @@ export const ACTIONS: readonly Spec[] = [
 // The kits whose state the builder edits, by `kit`.
 export const KITS: readonly Spec[] = [
   {
+    type: 'giveaway',
+    label: 'Giveaway',
+    fields: [
+      field('prize', 'Prize', 'text'),
+      field('channel', 'Post in', 'channel'),
+      field('winners', 'Number of winners (1–20)', 'number'),
+      field('ends_at', 'Enter until', 'deadline'),
+      field('requirements', 'Entry requirements', 'conditions'),
+    ],
+    fresh: { kit: 'giveaway', prize: '', channel: 0, winners: 1, ends_at: 0, requirements: [] },
+  },
+  {
     type: 'starboard',
     label: 'Starboard',
     fields: [
@@ -761,6 +774,7 @@ export const specOf = (list: readonly Spec[], item: Rec): Spec => {
   const known = list.find(s => s.type === type)
   if (known) return known
   // A panel post only belongs to its preset. It can't be added to an unrelated automation.
+  if (type === 'post_giveaway') return { type, label: 'Post giveaway', fields: [], fresh: {} }
   if (type === 'post_panel')
     return {
       type,

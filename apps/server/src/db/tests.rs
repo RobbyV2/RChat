@@ -13324,3 +13324,33 @@ async fn moderator_notes_upgrade_from_152_twice() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn giveaway_tables_upgrade_from_153_twice() {
+    on_each_database("giveaway_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE component_entries",
+            "DROP TABLE giveaways",
+            "UPDATE settings SET value='153' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM component_entries WHERE won_in IS NULL"
+                )
+                .await,
+                0
+            );
+            assert_eq!(index_count(&db, "idx_component_entries_username").await, 1);
+            close(&db).await;
+        }
+    })
+    .await;
+}
