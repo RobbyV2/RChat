@@ -1,0 +1,36 @@
+wiki.example.com {
+	@rchat path /_rchat/proxy/start /_rchat/proxy/callback /_rchat/proxy/sign_out /_rchat/proxy/denied /_rchat/proxy/needs_two_factor
+	handle @rchat {
+		reverse_proxy rchat:3000 {
+			header_up Host {host}
+		}
+	}
+	handle {
+		route {
+			request_header -X-Rchat-*
+			request_header -X-Rchat_*
+			request_header -X_rchat-*
+			request_header -X_rchat_*
+			request_header -Remote-*
+			request_header -Remote_*
+			request_header -X-Authentik-*
+			request_header -X-Authentik_*
+			request_header -X_authentik-*
+			request_header -X_authentik_*
+			request_header -X-Auth-Request-*
+			request_header -X-Auth-Request_*
+			request_header -X_auth-Request-*
+			request_header -X_auth-Request_*
+			request_header -X-Auth_request-*
+			request_header -X-Auth_request_*
+			request_header -X_auth_request-*
+			request_header -X_auth_request_*
+			forward_auth rchat:3000 {
+				uri /_rchat/proxy/auth/caddy?application=application_7Qk
+				header_up Host {upstream_hostport}
+				copy_headers X-RChat-User X-RChat-Name X-RChat-Subject X-RChat-Groups X-RChat-Avatar X-RChat-Assertion
+			}
+			reverse_proxy wiki:8080
+		}
+	}
+}
