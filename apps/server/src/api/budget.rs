@@ -237,28 +237,13 @@ pub async fn with_client(ip: IpAddr, req: Request, next: Next) -> Response {
 
 /// IPv6 clients usually hold a full /64, so budgets and rate limits key on the /64.
 pub fn group(ip: IpAddr) -> IpAddr {
-    match ip.to_canonical() {
-        IpAddr::V6(v6) => {
-            let bits = u128::from(v6) & !((1u128 << 64) - 1);
-            IpAddr::V6(bits.into())
-        }
-        v4 => v4,
-    }
+    rchat_netguard::network::Network::from(ip).group()
 }
 
 /// The wider network around a client: the IPv4 /24 or the IPv6 /48. Budgets on it stop one
 /// network from spreading attempts over many addresses.
 pub fn wide(ip: IpAddr) -> IpAddr {
-    match ip.to_canonical() {
-        IpAddr::V6(v6) => {
-            let bits = u128::from(v6) & !((1u128 << 80) - 1);
-            IpAddr::V6(bits.into())
-        }
-        IpAddr::V4(v4) => {
-            let bits = u32::from(v4) & !0xff;
-            IpAddr::V4(bits.into())
-        }
-    }
+    rchat_netguard::network::Network::from(ip).wide()
 }
 
 #[cfg(test)]

@@ -1,64 +1,12 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use reqwest::redirect::Policy as Redirects;
 use url::{Host, Url};
 
-fn v4_blocked(ip: Ipv4Addr) -> bool {
-    let [a, b, c, _] = ip.octets();
-    ip.is_unspecified()
-        || ip.is_loopback()
-        || ip.is_private()
-        || ip.is_link_local()
-        || ip.is_multicast()
-        || ip.is_broadcast()
-        || ip.is_documentation()
-        || a == 0
-        || (a == 100 && (64..128).contains(&b))
-        || (a == 192 && b == 0 && c == 0)
-        || (a == 192 && b == 88 && c == 99)
-        || (a == 198 && (b == 18 || b == 19))
-        || a >= 240
-}
-
-/// The IPv4 address an IPv6 address stands for: IPv4-mapped (`::ffff:a.b.c.d`),
-/// IPv4-translated (`::ffff:0:a.b.c.d`), NAT64 (`64:ff9b::a.b.c.d`) and 6to4 (`2002:aabb:ccdd::`).
-pub(crate) fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
-    let s = ip.segments();
-    let o = ip.octets();
-    let tail = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
-    match s {
-        [0, 0, 0, 0, 0, 0xffff, _, _] => Some(tail),
-        [0, 0, 0, 0, 0xffff, 0, _, _] => Some(tail),
-        [0x64, 0xff9b, 0, 0, 0, 0, _, _] => Some(tail),
-        [0x2002, _, _, _, _, _, _, _] => Some(Ipv4Addr::new(o[2], o[3], o[4], o[5])),
-        _ => None,
-    }
-}
-
-fn v6_blocked(ip: Ipv6Addr) -> bool {
-    let s = ip.segments();
-    let global_unicast = s[0] & 0xe000 == 0x2000;
-    !global_unicast
-        || s[0] == 0x2001 && s[1] < 0x0200
-        || s[0] == 0x2001 && s[1] == 0x0db8
-        || s[0] == 0x3fff && s[1] < 0x1000
-        || s[0] == 0x2002 && embedded_v4(ip).is_none_or(v4_blocked)
-}
-
-/// True when the instance must not talk to this address on anyone's behalf: loopback, private
-/// (RFC 1918, ULA), link-local, CGNAT, multicast, unspecified, documentation, reserved and
-/// cloud metadata addresses, including IPv4 written as IPv6. Shared by the relay, link
-/// previews, identity discovery and outgoing webhooks.
-pub fn blocked(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4_blocked(v4),
-        IpAddr::V6(v6) => match embedded_v4(v6) {
-            Some(v4) if v6.segments()[0] != 0x2002 => v4_blocked(v4),
-            Some(_) | None => v6_blocked(v6),
-        },
-    }
-}
+pub use rchat_netguard::blocked;
+pub(crate) use rchat_netguard::embedded_v4;
+use rchat_netguard::{Destination, Guard};
 
 /// Which URL schemes a request may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,19 +124,6 @@ impl Policy {
     fn allowed_host(&self, host: &str, port: u16) -> bool {
         self.allowed.iter().any(|a| a.matches(host, port))
     }
-
-    fn address_ok(&self, ip: IpAddr) -> bool {
-        let ip = ip.to_canonical();
-        let inner = match ip {
-            IpAddr::V6(v6) => embedded_v4(v6).map(IpAddr::V4),
-            IpAddr::V4(_) => None,
-        };
-        !blocked(ip)
-            && !self.own.iter().any(|o| {
-                let o = o.to_canonical();
-                o == ip || Some(o) == inner
-            })
-    }
 }
 
 /// Why a URL was refused. The texts are plain ASCII and safe to show to whoever entered the URL.
@@ -252,30 +187,44 @@ pub async fn check(url: &Url, policy: &Policy) -> Result<Checked, Refusal> {
     if port == 0 {
         return Err(Refusal::Port);
     }
-    if !allowed && policy.own_hosts.contains(&host) {
-        return Err(Refusal::Address);
+    let dest = Destination::from_url(url).ok_or(Refusal::Address)?;
+    if allowed {
+        // Explicit operator choices can include a local webhook receiver.
+        return pin_local(url).await;
     }
-    let ok = |ip: IpAddr| allowed || policy.address_ok(ip);
-    match url.host() {
-        Some(Host::Ipv4(ip)) if ok(IpAddr::V4(ip)) => Ok(Checked {
-            domain: None,
-            addrs: Vec::new(),
-        }),
-        Some(Host::Ipv6(ip)) if ok(IpAddr::V6(ip)) => Ok(Checked {
-            domain: None,
-            addrs: Vec::new(),
-        }),
-        Some(Host::Domain(domain)) => {
-            let addrs = lookup(domain, port).await.map_err(|_| Refusal::Lookup)?;
-            match !addrs.is_empty() && addrs.iter().all(|a| ok(a.ip())) {
-                true => Ok(Checked {
-                    domain: Some(domain.to_string()),
-                    addrs,
-                }),
-                false => Err(Refusal::Address),
-            }
+    let guard = Guard {
+        own_hosts: policy
+            .own_hosts
+            .iter()
+            .filter_map(|h| rchat_netguard::Host::parse(h))
+            .collect(),
+        own_addresses: policy.own.clone(),
+        ..Guard::default()
+    };
+    let request = if policy.web_ports_only {
+        guard.guarded(dest)
+    } else {
+        guard.public(dest)
+    }
+    .map_err(Refusal::from)?;
+    let pinned = request
+        .resolve_direct(lookup)
+        .await
+        .map_err(Refusal::from)?;
+    Ok(Checked {
+        domain: url.domain().map(str::to_owned),
+        addrs: pinned.pins().ok_or(Refusal::Lookup)?.to_vec(),
+    })
+}
+
+impl From<rchat_netguard::Refusal> for Refusal {
+    fn from(reason: rchat_netguard::Refusal) -> Self {
+        use rchat_netguard::Refusal as Shared;
+        match reason {
+            Shared::Address | Shared::PreviewsOff => Self::Address,
+            Shared::Port => Self::Port,
+            Shared::Lookup => Self::Lookup,
         }
-        _ => Err(Refusal::Address),
     }
 }
 
@@ -314,7 +263,7 @@ pub fn operator_client(
 /// Resolves `url` once and pins it without an address check, for a setup whose other
 /// instances are local by its operator's choice.
 pub async fn pin_local(url: &Url) -> Result<Checked, Refusal> {
-    let port = url.port_or_known_default().ok_or(Refusal::Port)?;
+    let port = Destination::from_url(url).ok_or(Refusal::Address)?.port();
     match url.host() {
         Some(Host::Domain(domain)) => {
             let addrs = lookup(domain, port).await.map_err(|_| Refusal::Lookup)?;
@@ -428,6 +377,9 @@ mod tests {
             ("https://CHAT.example.org./x", Err(Refusal::Address)),
             ("https://[2606:4700::1111]/", Ok(())),
             ("https://localhost/hook", Err(Refusal::Address)),
+            ("https://sub.localhost./hook", Err(Refusal::Address)),
+            ("https://user@93.184.216.34/hook", Err(Refusal::Address)),
+            ("https://0x7f.1/hook", Err(Refusal::Address)),
         ];
         for (url, want) in cases {
             assert_eq!(verdict(url, &strict).await, *want, "{url}");
@@ -458,6 +410,47 @@ mod tests {
         assert_eq!(
             verdict("https://93.184.216.34:8443/", &previews).await,
             Err(Refusal::Port)
+        );
+    }
+
+    #[tokio::test]
+    async fn direct_pins_cover_the_whole_answer_and_keep_the_requested_port() {
+        let guard = Guard {
+            own_addresses: vec!["64:ff9b::5db8:d822".parse().unwrap()],
+            ..Guard::default()
+        };
+        assert!(
+            guard
+                .public(Destination::new("93.184.216.34", 443).unwrap())
+                .is_err()
+        );
+        let request = guard
+            .public(Destination::new("service.example.", 8443).unwrap())
+            .unwrap();
+        let public = "93.184.216.35:80".parse::<SocketAddr>().unwrap();
+        let checked = request
+            .resolve_direct(async |host, port| {
+                assert_eq!((host, port), ("service.example", 8443));
+                Ok(vec![public])
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            checked.pins().unwrap(),
+            &[SocketAddr::new(public.ip(), 8443)]
+        );
+        let mixed = request
+            .resolve_direct(async |_, _| Ok(vec![public, "127.0.0.1:8443".parse().unwrap()]))
+            .await;
+        assert_eq!(mixed.err(), Some(rchat_netguard::Refusal::Address));
+        let literal = guard
+            .public(Destination::new("93.184.216.35", 443).unwrap())
+            .unwrap();
+        assert!(
+            literal
+                .resolve_direct(async |_, _| panic!("literal used DNS"))
+                .await
+                .is_ok()
         );
     }
 

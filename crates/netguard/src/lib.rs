@@ -26,7 +26,7 @@ fn v4_blocked(ip: Ipv4Addr) -> bool {
 
 /// The IPv4 address an IPv6 address stands for: IPv4-mapped (`::ffff:a.b.c.d`),
 /// IPv4-translated (`::ffff:0:a.b.c.d`), NAT64 (`64:ff9b::a.b.c.d`) and 6to4 (`2002:aabb:ccdd::`).
-pub(crate) fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+pub fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let s = ip.segments();
     let o = ip.octets();
     let tail = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
@@ -233,6 +233,11 @@ impl Guard {
         if !matches!(dest.port(), 80 | 443) {
             return Err(Refusal::Port);
         }
+        self.public(dest)
+    }
+
+    /// A webhook or another public service whose port is chosen by the caller.
+    pub fn public(&self, dest: Destination) -> Result<Outbound, Refusal> {
         self.restrict(dest, self.previews_through_proxy)
     }
 
@@ -312,6 +317,31 @@ impl Outbound {
                 Kind::Configured | Kind::Exception => None,
             },
         };
+        self.check(addrs)
+    }
+
+    /// Resolve a direct connection once. The caller supplies its asynchronous DNS
+    /// service, but never chooses the port or which answers are checked.
+    #[cfg(feature = "resolve")]
+    pub async fn resolve_direct(
+        &self,
+        lookup: impl AsyncFnOnce(&str, u16) -> std::io::Result<Vec<SocketAddr>>,
+    ) -> Result<Checked, Refusal> {
+        let host = self.dest.host();
+        let answers = match host.literal() {
+            Some(ip) => vec![ip],
+            None => lookup(host.as_str(), self.dest.port())
+                .await
+                .map_err(|_| Refusal::Lookup)?
+                .into_iter()
+                .map(|addr| addr.ip())
+                .collect(),
+        };
+        self.check(Some(answers))
+    }
+
+    fn check(&self, addrs: Option<Vec<IpAddr>>) -> Result<Checked, Refusal> {
+        let host = self.dest.host();
         let pins = if let Some(addrs) = addrs {
             if addrs.is_empty() || addrs.len() > 64 {
                 return Err(Refusal::Lookup);
