@@ -291,6 +291,7 @@ ApplicationCard = TypedDict("ApplicationCard", {
     "paused": bool,
     "privacy_url": NotRequired[str | None],
     "rev": int,
+    "run_by": NotRequired[str],
     "run_with": NotRequired[str | None],
     "terms_url": NotRequired[str | None],
     "verified": bool,
@@ -2057,8 +2058,10 @@ HookKind = Literal["incoming", "follow"]
 
 Ice = TypedDict("Ice", {
     "relay": bool,
+    "stream": NotRequired[bool],
     "stun": list[str],
     "turn": bool,
+    "turns": NotRequired[list[str]],
 })
 
 IceServer = TypedDict("IceServer", {
@@ -4196,6 +4199,11 @@ RelayStatus = TypedDict("RelayStatus", {
     "turn": bool,
 })
 
+RelayTicket = TypedDict("RelayTicket", {
+    "expires_at": int,
+    "ticket": str,
+})
+
 Reminder = TypedDict("Reminder", {
     "channel_id": NotRequired[int | None],
     "created_at": int,
@@ -5791,6 +5799,7 @@ WaitingMember = TypedDict("WaitingMember", {
     "hold_reason": NotRequired[str | None],
     "joined_at": int,
     "missing": list[Any],
+    "quarantined": bool,
     "state": GateState,
     "user": UserRef,
 })
@@ -7009,6 +7018,8 @@ OperationId = Literal[
     "mark_read_batch",
     "mark_unread",
     "ready",
+    "relay_stream",
+    "relay_ticket",
     "get_forms",
     "create_report",
     "my_open",
@@ -7149,6 +7160,7 @@ OperationId = Literal[
     "admit_all",
     "admit",
     "hold",
+    "restore_quarantine",
     "list_webhooks",
     "create_webhook",
     "update_webhook",

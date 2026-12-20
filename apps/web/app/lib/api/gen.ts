@@ -291,6 +291,7 @@ export interface ApplicationCard {
   paused: boolean
   privacy_url: string | null
   rev: number
+  run_by?: string
   run_with: string | null
   terms_url: string | null
   verified: boolean
@@ -1938,8 +1939,10 @@ export type HookKind = 'incoming' | 'follow'
 
 export interface Ice {
   relay: boolean
+  stream?: boolean
   stun: string[]
   turn: boolean
+  turns?: string[]
 }
 
 export interface IceServer {
@@ -3889,6 +3892,11 @@ export interface RelayStatus {
   turn: boolean
 }
 
+export interface RelayTicket {
+  expires_at: number
+  ticket: string
+}
+
 export interface Reminder {
   channel_id: number | null
   created_at: number
@@ -5447,6 +5455,7 @@ export interface WaitingMember {
   hold_reason: string | null
   joined_at: number
   missing: Record<string, unknown>[]
+  quarantined: boolean
   state: GateState
   user: UserRef
 }
@@ -6658,6 +6667,7 @@ export interface Decoded {
   Relation: Relation
   RelaySet: RelaySet
   RelayStatus: RelayStatus
+  RelayTicket: RelayTicket
   Reminder: Reminder
   ReminderPage: ReminderPage
   RemovedSetting: RemovedSetting
@@ -6905,7 +6915,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)), rule_message: orNull(str()), second_factor: orNull(ref(() => decode.SecondFactorStep)), setup: orNull(arr(str())) }) as Schema<ApiErrorBody>),
   ApplicationAdminRequest: ref((): Schema<ApplicationAdminRequest> => obj({ status: str() }) as Schema<ApplicationAdminRequest>),
   ApplicationAuditEntry: ref((): Schema<ApplicationAuditEntry> => obj({ action: str(), actor: orNull(int()), at: int(), detail: anything, id: int() }) as Schema<ApplicationAuditEntry>),
-  ApplicationCard: ref((): Schema<ApplicationCard> => obj({ created_at: int(), description: orNull(str()), endorsed_by: opt(arr(str())), homepage_url: orNull(str()), icon_color: orNull(str()), icon_kind: str(), id: str(), name: str(), owners: arr(str()), paused: bool, privacy_url: orNull(str()), rev: int(), run_with: orNull(str()), terms_url: orNull(str()), verified: bool }) as Schema<ApplicationCard>),
+  ApplicationCard: ref((): Schema<ApplicationCard> => obj({ created_at: int(), description: orNull(str()), endorsed_by: opt(arr(str())), homepage_url: orNull(str()), icon_color: orNull(str()), icon_kind: str(), id: str(), name: str(), owners: arr(str()), paused: bool, privacy_url: orNull(str()), rev: int(), run_by: opt(str()), run_with: orNull(str()), terms_url: orNull(str()), verified: bool }) as Schema<ApplicationCard>),
   ApplicationDetail: ref((): Schema<ApplicationDetail> => obj({ application: ref(() => decode.ApplicationSummary), secrets: arr(ref(() => decode.SecretSummary)), settings: ref(() => decode.ApplicationSettings), subject_group: str() }) as Schema<ApplicationDetail>),
   ApplicationEdit: ref((): Schema<ApplicationEdit> => union(obj({ change: choice('description'), description: opt(nullable(str())) }), obj({ change: choice('name'), name: str() }), obj({ change: choice('icon_color'), icon_color: opt(nullable(str())) }), obj({ change: choice('links'), homepage_url: opt(nullable(str())), privacy_url: opt(nullable(str())), terms_url: opt(nullable(str())) }), obj({ change: choice('login_uri'), initiate_login_uri: opt(nullable(str())) }), obj({ change: choice('add_redirect'), uri: str() }), obj({ change: choice('remove_redirect'), uri: str() }), obj({ backchannel_session: bool, backchannel_uri: opt(nullable(str())), change: choice('logout'), post_logout_uris: arr(str()) }), obj({ change: choice('add_scope'), optional: bool, scope: str() }), obj({ change: choice('remove_scope'), scope: str() }), obj({ change: choice('sign_in'), client_type: str(), grant_types: arr(str()), id_token_alg: str(), require_par: bool }), obj({ application: str(), change: choice('subject_group') }), obj({ change: choice('pause') }), obj({ change: choice('resume') })) as Schema<ApplicationEdit>),
   ApplicationInvitation: ref((): Schema<ApplicationInvitation> => obj({ expires_at: int(), id: str(), name: str(), role: str() }) as Schema<ApplicationInvitation>),
@@ -7153,7 +7163,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   HoldReq: ref((): Schema<HoldReq> => obj({ reason: opt(nullable(str())) }) as Schema<HoldReq>),
   HookFollow: ref((): Schema<HookFollow> => obj({ channel: str(), server: str(), state: ref(() => decode.FollowStateView) }) as Schema<HookFollow>),
   HookKind: ref((): Schema<HookKind> => choice('incoming', 'follow') as Schema<HookKind>),
-  Ice: ref((): Schema<Ice> => obj({ relay: bool, stun: arr(str()), turn: bool }) as Schema<Ice>),
+  Ice: ref((): Schema<Ice> => obj({ relay: bool, stream: opt(bool), stun: arr(str()), turn: bool, turns: opt(arr(str())) }) as Schema<Ice>),
   IceServer: ref((): Schema<IceServer> => obj({ credential: orNull(str()), urls: arr(str()), username: orNull(str()) }) as Schema<IceServer>),
   IceServers: ref((): Schema<IceServers> => obj({ expires_at: int(), ice_servers: arr(ref(() => decode.IceServer)) }) as Schema<IceServers>),
   IconKind: ref((): Schema<IconKind> => choice('letter', 'identicon') as Schema<IconKind>),
@@ -7443,6 +7453,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Relation: ref((): Schema<Relation> => choice('none', 'friend', 'incoming', 'outgoing') as Schema<Relation>),
   RelaySet: ref((): Schema<RelaySet> => obj({ hosts: arr(str()), ids: arr(str()) }) as Schema<RelaySet>),
   RelayStatus: ref((): Schema<RelayStatus> => obj({ allocations: orNull(int()), enabled: bool, port: orNull(int()), turn: bool }) as Schema<RelayStatus>),
+  RelayTicket: ref((): Schema<RelayTicket> => obj({ expires_at: int(), ticket: str() }) as Schema<RelayTicket>),
   Reminder: ref((): Schema<Reminder> => obj({ channel_id: orNull(int()), created_at: int(), delivered_at: orNull(int()), dm_id: orNull(int()), due_at: int(), id: int(), message_id: orNull(int()), note: str(), server: orNull(str()) }) as Schema<Reminder>),
   ReminderPage: ref((): Schema<ReminderPage> => obj({ next: orNull(str()), reminders: arr(ref(() => decode.Reminder)) }) as Schema<ReminderPage>),
   RemovedSetting: ref((): Schema<RemovedSetting> => union(obj({ kind: choice('pause') }), obj({ kind: choice('scope'), optional: bool, scope: str() }), obj({ kind: choice('redirect'), uri: str() }), obj({ id: str(), kind: choice('secret') })) as Schema<RemovedSetting>),
@@ -7632,7 +7643,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), onboarding: orNull(ref(() => decode.FrameOnboarding)), participate: bool, quick_join: opt(bool), room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
   VoteApplication: ref((): Schema<VoteApplication> => obj({ yes: bool }) as Schema<VoteApplication>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
-  WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),
+  WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), quarantined: bool, state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),
   WakeRoute: ref((): Schema<WakeRoute> => obj({ site: str(), target: str() }) as Schema<WakeRoute>),
   Webhook: ref((): Schema<Webhook> => obj({ application: orNull(str()), avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), follow: opt(ref(() => decode.HookFollow)), id: int(), kind: opt(ref(() => decode.HookKind)), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
   WebhookEdit: ref((): Schema<WebhookEdit> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))) }) as Schema<WebhookEdit>),
@@ -8174,6 +8185,8 @@ export const ops = {
   register_mobile_push: op<never, never, RegisterMobile, PushDevice, false>({ method: 'POST', path: '/me/push/mobile', ok: ref(() => decode.PushDevice), paged: false }),
   register_push_subscription: op<never, never, RegisterDevice, PushDevice, false>({ method: 'POST', path: '/me/push/subscriptions', ok: ref(() => decode.PushDevice), paged: false }),
   relay_socket: op<never, { slot: string; seat: string }, never, never, false>({ method: 'GET', path: '/move/relay', ok: null, paged: false }),
+  relay_stream: op<never, never, never, never, false>({ method: 'GET', path: '/relay/stream', ok: null, paged: false }),
+  relay_ticket: op<never, never, never, RelayTicket, false>({ method: 'POST', path: '/relay/ticket', ok: ref(() => decode.RelayTicket), paged: false }),
   remove_application_member: op<{ id: string; uid: number }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/members/{uid}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   remove_connection: op<{ id: number }, { webhooks?: boolean | null }, never, OkResp, false>({ method: 'DELETE', path: '/me/grants/{id}', ok: ref(() => decode.OkResp), paged: false }),
   remove_follower: op<{ id: number; follow_id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/followers/{follow_id}', ok: ref(() => decode.OkResp), paged: false }),
@@ -8202,6 +8215,7 @@ export const ops = {
   reset_secret: op<{ name: string; id: number }, never, SecretReset, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/secret', ok: ref(() => decode.OutgoingSecret), paged: false }),
   reset_token: op<{ name: string; id: number }, never, never, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks/{id}/token', ok: ref(() => decode.WebhookSecret), paged: false }),
   restore_application: op<{ id: string; key: number }, never, RestoreApplication, RestoredApplication, false>({ method: 'POST', path: '/applications/{id}/removals/{key}/restore', ok: ref(() => decode.RestoredApplication), paged: false }),
+  restore_quarantine: op<{ name: string; username: string }, never, never, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/restore', ok: ref(() => decode.MemberGate), paged: false }),
   resume_invites: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invites/pause', ok: ref(() => decode.OkResp), paged: false }),
   retract_vote: op<{ id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
   review_device: op<never, never, DeviceCode, DeviceReview, false>({ method: 'POST', path: '/oauth/device', ok: ref(() => decode.DeviceReview), paged: false }),

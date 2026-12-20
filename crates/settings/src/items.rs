@@ -449,6 +449,10 @@ settings! {
     PUBLIC_STUN_COUNT: Number<u8> = number(3, 0, 255);
     RELAY_ENABLED: Switch = switch(false);
     RELAY_TURN: Switch = switch(true);
+    RELAY_STREAM: Switch = switch(true);
+    RELAY_TLS_PORT: OptNumber<u16> = picked(1, 65_535, "off");
+    RELAY_TUNNELS_PER_USER: Number<u32> = number(24, 1, 256);
+    RELAY_TUNNELS_MAX: Number<u32> = number(2000, 0, 100_000);
     RELAY_HOST: Value = value_picked("the instance host");
     RELAY_PORT: Number<u16> = number(3478, 0, 65_535);
     RELAY_PUBLIC_IP: Value = value();

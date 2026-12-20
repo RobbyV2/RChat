@@ -206,6 +206,9 @@ describe('one public address', () => {
     ['/api/v1/me', 'api'],
     ['/api/ws', 'gateway'],
     ['/api/v1/ws', 'gateway'],
+    ['/api/relay/stream', 'relay'],
+    ['/api/v1/relay/stream', 'relay'],
+    ['/api/v1/relay/ticket', 'api'],
     ['/api/media/abc', 'media'],
     ['/api/instance', 'api'],
     ['/oauth/authorize', 'api'],
@@ -343,6 +346,8 @@ describe('one public address', () => {
       paths.find(p => p.path === path)?.backend.service.name.replace('rchat-', '')
     expect(backend('/api')).toBe('api')
     expect(backend('/api/ws')).toBe('gateway')
+    expect(backend('/api/v1/relay/stream')).toBe('relay')
+    expect(backend('/api/relay/stream')).toBe('relay')
     expect(backend('/api/media')).toBe('media')
     expect(backend('/peerjs')).toBe('peerjs')
     expect(backend('/')).toBe('web')
@@ -350,7 +355,10 @@ describe('one public address', () => {
       expect({ path, role: backend(path) }).toEqual({ path, role: 'api' })
 
     // The relay is its own file, added by hand: the only pod on the host network, for UDP.
-    const [relay] = docs('relay.yaml')
+    const [relay, service] = docs('relay.yaml')
+    expect(service.kind).toBe('Service')
+    expect(service.metadata.name).toBe('rchat-relay')
+    expect(service.spec?.type ?? 'ClusterIP').toBe('ClusterIP')
     const pod = relay.spec?.template?.spec
     expect(pod?.hostNetwork).toBe(true)
     expect(pod?.containers.flatMap(c => c.ports ?? []).map(p => p.protocol)).toEqual(['UDP'])

@@ -40543,6 +40543,145 @@
         }
       }
     },
+    "/api/v1/relay/stream": {
+      "get": {
+        "tags": [
+          "Realtime"
+        ],
+        "summary": "Open a relay stream",
+        "description": "Offer both `rchat-relay` and `rchat-relay.<ticket>`. The server selects only\n`rchat-relay`. Binary frames start with a two-byte big-endian session id and an\noperation byte. Open (0), data (1), close (2) and refused (3) refer to one session.\nRenew (4) carries a new ticket for the same account on session zero.",
+        "operationId": "relay_stream",
+        "responses": {
+          "101": {
+            "description": "Relay WebSocket"
+          },
+          "404": {
+            "description": "Stream unavailable or ticket invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The relay is full. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/relay/ticket": {
+      "post": {
+        "tags": [
+          "Instance"
+        ],
+        "summary": "Issue a relay stream ticket",
+        "description": "The ticket is valid for ten minutes and authorizes only this account's TURN user.",
+        "operationId": "relay_ticket",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Short-lived ticket for a relay tunnel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayTicket"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Relay streams are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "calls"
+            ],
+            "permissions": [
+              "calls"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/report_forms": {
       "get": {
         "tags": [
@@ -44558,7 +44697,7 @@
           "Servers"
         ],
         "summary": "Create an automation",
-        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Giveaways, staff safety,\nvoice rooms and feeds are refused. A webhook action sends trigger metadata to an enabled\noutgoing webhook of this server. Counters use the server's bounded\ncounter quota. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Giveaways, voice rooms\nand feeds are refused. A staff action rate rule can only be managed by the server creator\nor, when there is none, members with Delete server. A webhook action sends trigger metadata to an enabled\noutgoing webhook subscribed to `automation.action` on this server. Counters use the server's bounded\ncounter quota. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
         "operationId": "create_automation",
         "parameters": [
           {
@@ -45188,6 +45327,16 @@
               }
             }
           },
+          "409": {
+            "description": "The automation changed during this request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests",
             "content": {
@@ -45325,6 +45474,16 @@
           },
           "404": {
             "description": "No access to the server, `Unknown automation`, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The automation changed during this request",
             "content": {
               "application/json": {
                 "schema": {
@@ -45472,6 +45631,16 @@
           },
           "404": {
             "description": "No access to the server, `Unknown automation`, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The automation changed during this request",
             "content": {
               "application/json": {
                 "schema": {
@@ -45745,6 +45914,16 @@
           },
           "404": {
             "description": "No access to the server, `Unknown automation`, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The automation changed during this request",
             "content": {
               "application/json": {
                 "schema": {
@@ -59220,6 +59399,132 @@
         }
       }
     },
+    "/api/v1/servers/{name}/waiting/{username}/restore": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Restore a quarantined member",
+        "description": "Returns the saved admin flag, permissions and surviving roles, and releases the hold in\none step. Requires the creator or Manage admins and permission to grant what is restored.\nAlso works with onboarding and automations turned off. Audited as `member.restore`.",
+        "operationId": "restore_quarantine",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "description": "The member, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Member restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberGate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission to restore this member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, or no quarantined member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/servers/{name}/webhooks": {
       "get": {
         "tags": [
@@ -65433,6 +65738,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Public identity revision to send when fetching the icon."
+          },
+          "run_by": {
+            "type": "string",
+            "description": "Public name of the site that runs this proxy application."
           },
           "run_with": {
             "type": [
@@ -73602,6 +73911,10 @@
             "type": "boolean",
             "description": "The instance runs its own relay (STUN, and TURN when `turn` is on)."
           },
+          "stream": {
+            "type": "boolean",
+            "description": "The relay accepts TURN sessions over the instance WebSocket address."
+          },
           "stun": {
             "type": "array",
             "items": {
@@ -73616,6 +73929,13 @@
           "turn": {
             "type": "boolean",
             "description": "TURN relaying is available: signed-in users get short-lived credentials from\n`GET /api/v1/p2p/ice`."
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Browser TURN over TLS addresses for the built-in relay's credentials."
           }
         }
       },
@@ -83478,6 +83798,25 @@
           }
         }
       },
+      "RelayTicket": {
+        "type": "object",
+        "description": "A one-account credential for opening or renewing a relay stream.",
+        "required": [
+          "ticket",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix time in seconds. Renew before this time to open more sessions."
+          },
+          "ticket": {
+            "type": "string",
+            "description": "Present as a second WebSocket protocol offer. Keep out of URLs."
+          }
+        }
+      },
       "Reminder": {
         "type": "object",
         "description": "A reminder.",
@@ -91483,7 +91822,8 @@
           "has_sso",
           "missing",
           "answers",
-          "application"
+          "application",
+          "quarantined"
         ],
         "properties": {
           "account_created_at": {
@@ -91540,6 +91880,10 @@
               "type": "object"
             },
             "description": "What is left for them (see `MemberGate.missing`)."
+          },
+          "quarantined": {
+            "type": "boolean",
+            "description": "Staff safety removed their privileges. Only Restore can release this hold."
           },
           "state": {
             "$ref": "#/components/schemas/GateState",

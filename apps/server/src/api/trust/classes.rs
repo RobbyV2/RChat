@@ -44,6 +44,8 @@ pub enum Class {
     Media,
     /// The socket pays in its first frame and then rent.
     Realtime,
+    /// A single charge when issuing a relay ticket.
+    RelayTicket,
     Signin,
     /// A sign-in class request that spends every attempt its token has left.
     Register,
@@ -71,7 +73,7 @@ impl Class {
             Class::Search => "search",
             Class::Upload => "upload",
             Class::Media => "media",
-            Class::Realtime => "realtime",
+            Class::Realtime | Class::RelayTicket => "realtime",
             Class::Signin | Class::Register => "signin",
             Class::Bulk(_) => "bulk",
             Class::Exempt(_) => "exempt",
@@ -111,10 +113,11 @@ pub fn classify(method: &Method, path: &str) -> Class {
             | ["avatars", _, _, "animated"],
         ) => Class::Exempt(Why::Image),
         (true, _, _, ["openapi.json"] | ["swagger-ui", ..]) => Class::Exempt(Why::Docs),
-        (true, _, _, ["sfu", "ws"] | ["move", "relay"] | ["p2p", "pipe"]) => {
+        (true, _, _, ["sfu", "ws"] | ["move", "relay"] | ["p2p", "pipe"] | ["relay", "stream"]) => {
             Class::Exempt(Why::Socket)
         }
         (true, _, _, ["ws"]) => Class::Realtime,
+        (_, true, _, ["relay", "ticket"]) => Class::RelayTicket,
         (true, _, _, ["bulk", "media", _]) => Class::Bulk(BulkRoute::MediaRange),
         (true, _, _, ["bulk", _, "messages"]) => Class::Bulk(BulkRoute::Messages),
         (true, _, _, ["bulk", _, "changes"]) => Class::Bulk(BulkRoute::SingleChange),

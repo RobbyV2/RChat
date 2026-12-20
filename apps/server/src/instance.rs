@@ -287,6 +287,19 @@ impl Instance {
             stun: self.stun_urls(origin),
             turn: relay_turn || self.ice.extra.iter().any(IceServer::is_turn),
             relay: self.ice.relay.is_some(),
+            stream: self
+                .ice
+                .relay
+                .as_ref()
+                .filter(|r| r.turn && r.stream)
+                .map(|_| true),
+            turns: self.ice.relay.as_ref().filter(|r| r.turn).and_then(|r| {
+                let port = r.tls_port?;
+                Some(vec![format!(
+                    "turns:{}:{port}",
+                    r.host_for(&self.relay_host(origin))
+                )])
+            }),
         }
     }
 
@@ -898,4 +911,12 @@ pub struct Ice {
     pub turn: bool,
     /// The instance runs its own relay (STUN, and TURN when `turn` is on).
     pub relay: bool,
+    /// The relay accepts TURN sessions over the instance WebSocket address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = bool, required = false)]
+    pub stream: Option<bool>,
+    /// Browser TURN over TLS addresses for the built-in relay's credentials.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Vec<String>, required = false)]
+    pub turns: Option<Vec<String>>,
 }

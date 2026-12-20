@@ -280,7 +280,7 @@ operations! {
         two_factor_begin,
     ];
     NEVER => [
-        claim_move_slot, create_move_grant, revoke_move_grant, relay_socket, create_move_slot,
+        claim_move_slot, create_move_grant, revoke_move_grant, relay_socket, relay_stream, create_move_slot,
         put_dm_seal, list_seal_jobs, start_job, get_job,
     ];
 
@@ -346,7 +346,7 @@ operations! {
         get_avatar, get_animated,
     ];
     CALLS => [
-        ice,
+        ice, relay_ticket,
     ];
     CALL_SOCKET => [
         sfu_socket,

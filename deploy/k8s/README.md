@@ -27,10 +27,10 @@ patches:
       name: rchat
     patch: |-
       - op: test
-        path: /spec/rules/8/matches/0/path/value
+        path: /spec/rules/9/matches/0/path/value
         value: /
       - op: remove
-        path: /spec/rules/8
+        path: /spec/rules/9
 ```
 
 Replace the example names, certificate Secret and GatewayClass. Use a certificate covering both names and a cookie domain with only trusted subdomains. Update the NetworkPolicy selectors and the trusted Envoy addresses in the check service and RChat. Configure the gateway to overwrite client-supplied forwarding headers. Leave `FEATURE_POW_PAGES=off`.

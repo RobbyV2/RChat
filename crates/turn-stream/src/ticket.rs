@@ -3,7 +3,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 pub const PROTOCOL: &str = "rchat-relay";
-const DOMAIN: &[u8] = b"rchat-relay-stream\0";
+const DOMAIN: &[u8] = b"rchat-relay-stream2";
 const TTL: u64 = 600;
 const TICKET_BYTES: usize = 16 + 8 + 32;
 
@@ -92,6 +92,9 @@ impl Ticket {
         })
     }
 
+    pub fn issued_at(&self) -> u64 {
+        self.expires_at.saturating_sub(TTL)
+    }
     pub fn opaque(&self) -> &str {
         &self.opaque
     }

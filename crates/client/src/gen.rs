@@ -485,6 +485,8 @@ pub struct ApplicationCard {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub privacy_url: Option<Option<String>>,
     pub rev: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub run_with: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
@@ -2463,8 +2465,12 @@ pub enum HookKind {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Ice {
     pub relay: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<bool>,
     pub stun: Vec<String>,
     pub turn: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<Vec<String>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -4921,6 +4927,12 @@ pub struct RelayStatus {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
+pub struct RelayTicket {
+    pub expires_at: i64,
+    pub ticket: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Reminder {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub channel_id: Option<Option<i64>>,
@@ -6831,6 +6843,7 @@ pub struct WaitingMember {
     pub hold_reason: Option<Option<String>>,
     pub joined_at: i64,
     pub missing: Vec<serde_json::Value>,
+    pub quarantined: bool,
     pub state: GateState,
     pub user: UserRef,
 }
@@ -8017,6 +8030,8 @@ pub static OPS: &[Operation] = &[
     Operation { id: "mark_read_batch", method: reqwest::Method::POST, path: "/read/batch", paged: false, headers: &["X-Audit-Reason"] },
     Operation { id: "mark_unread", method: reqwest::Method::POST, path: "/read/unread", paged: false, headers: &["X-Audit-Reason"] },
     Operation { id: "ready", method: reqwest::Method::GET, path: "/ready", paged: false, headers: &[] },
+    Operation { id: "relay_stream", method: reqwest::Method::GET, path: "/relay/stream", paged: false, headers: &[] },
+    Operation { id: "relay_ticket", method: reqwest::Method::POST, path: "/relay/ticket", paged: false, headers: &["X-Audit-Reason"] },
     Operation { id: "get_forms", method: reqwest::Method::GET, path: "/report_forms", paged: false, headers: &["If-None-Match"] },
     Operation { id: "create_report", method: reqwest::Method::POST, path: "/reports", paged: false, headers: &["X-Audit-Reason"] },
     Operation { id: "my_open", method: reqwest::Method::GET, path: "/reports/open", paged: true, headers: &[] },
@@ -8157,6 +8172,7 @@ pub static OPS: &[Operation] = &[
     Operation { id: "admit_all", method: reqwest::Method::POST, path: "/servers/{name}/waiting/admit_all", paged: false, headers: &["X-Audit-Reason"] },
     Operation { id: "admit", method: reqwest::Method::POST, path: "/servers/{name}/waiting/{username}/admit", paged: false, headers: &["X-Audit-Reason"] },
     Operation { id: "hold", method: reqwest::Method::POST, path: "/servers/{name}/waiting/{username}/hold", paged: false, headers: &["X-Audit-Reason"] },
+    Operation { id: "restore_quarantine", method: reqwest::Method::POST, path: "/servers/{name}/waiting/{username}/restore", paged: false, headers: &["X-Audit-Reason"] },
     Operation { id: "list_webhooks", method: reqwest::Method::GET, path: "/servers/{name}/webhooks", paged: false, headers: &[] },
     Operation { id: "create_webhook", method: reqwest::Method::POST, path: "/servers/{name}/webhooks", paged: false, headers: &["X-Audit-Reason"] },
     Operation { id: "update_webhook", method: reqwest::Method::PATCH, path: "/servers/{name}/webhooks/{id}", paged: false, headers: &["X-Audit-Reason"] },
@@ -9326,512 +9342,521 @@ impl<'a> Api<'a> {
     pub fn ready(&self) -> Call<'a, Readiness, false> {
         Call::new(self.0, &OPS[378], vec!["ready".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
+    pub fn relay_stream(&self) -> Call<'a, Vec<u8>, false> {
+        Call::new(self.0, &OPS[379], vec!["relay".to_owned(), "stream".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
+    }
+    pub fn relay_ticket(&self) -> Call<'a, RelayTicket, false> {
+        Call::new(self.0, &OPS[380], vec!["relay".to_owned(), "ticket".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+    }
     pub fn get_forms(&self) -> Call<'a, ReportForms, false> {
-        Call::new(self.0, &OPS[379], vec!["report_forms".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[381], vec!["report_forms".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn create_report(&self, body: &CreateReport) -> Call<'a, Created, false> {
-        Call::new(self.0, &OPS[380], vec!["reports".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[382], vec!["reports".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn my_open(&self, query: &MyOpenParams) -> Call<'a, Vec<OpenCount>, true> {
-        Call::new(self.0, &OPS[381], vec!["reports".to_owned(), "open".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[383], vec!["reports".to_owned(), "open".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn get_report(&self, id: i64) -> Call<'a, ReportDetail, false> {
-        Call::new(self.0, &OPS[382], vec!["reports".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[384], vec!["reports".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn patch_report(&self, id: i64, body: &ReportPatch) -> Call<'a, ReportRow, false> {
-        Call::new(self.0, &OPS[383], vec!["reports".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[385], vec!["reports".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn escalate(&self, id: i64, body: &EscalateBody) -> Call<'a, ReportDetail, false> {
-        Call::new(self.0, &OPS[384], vec!["reports".to_owned(), id.to_string(), "escalate".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[386], vec!["reports".to_owned(), id.to_string(), "escalate".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn list_events(&self, id: i64, query: &ListEventsParams) -> Call<'a, Vec<ReportEvent>, true> {
-        Call::new(self.0, &OPS[385], vec!["reports".to_owned(), id.to_string(), "events".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[387], vec!["reports".to_owned(), id.to_string(), "events".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn add_note(&self, id: i64, body: &NoteBody) -> Call<'a, ReportDetail, false> {
-        Call::new(self.0, &OPS[386], vec!["reports".to_owned(), id.to_string(), "notes".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[388], vec!["reports".to_owned(), id.to_string(), "notes".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn room_view(&self, publication: &str) -> Call<'a, RoomView, false> {
-        Call::new(self.0, &OPS[387], vec!["rooms".to_owned(), publication.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[389], vec!["rooms".to_owned(), publication.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn room_guest_status(&self, publication: &str, channel: &str) -> Call<'a, i64, false> {
-        Call::new(self.0, &OPS[388], vec!["rooms".to_owned(), publication.to_string(), "channels".to_owned(), channel.to_string(), "guest-messages".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[390], vec!["rooms".to_owned(), publication.to_string(), "channels".to_owned(), channel.to_string(), "guest-messages".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn room_guest_post(&self, publication: &str, channel: &str, body: &RoomGuestText) -> Call<'a, RoomPosted, false> {
-        Call::new(self.0, &OPS[389], vec!["rooms".to_owned(), publication.to_string(), "channels".to_owned(), channel.to_string(), "guest-messages".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[391], vec!["rooms".to_owned(), publication.to_string(), "channels".to_owned(), channel.to_string(), "guest-messages".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn room_messages(&self, publication: &str, channel: &str, query: &RoomMessagesParams) -> Call<'a, RoomPage, false> {
-        Call::new(self.0, &OPS[390], vec!["rooms".to_owned(), publication.to_string(), "channels".to_owned(), channel.to_string(), "messages".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[392], vec!["rooms".to_owned(), publication.to_string(), "channels".to_owned(), channel.to_string(), "messages".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_seal_jobs(&self, query: &ListSealJobsParams) -> Call<'a, Vec<SealJob>, false> {
-        Call::new(self.0, &OPS[391], vec!["seal_jobs".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[393], vec!["seal_jobs".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn start_job(&self, body: &NewSealJob) -> Call<'a, SealJob, false> {
-        Call::new(self.0, &OPS[392], vec!["seal_jobs".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[394], vec!["seal_jobs".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn get_job(&self, id: i64) -> Call<'a, SealJob, false> {
-        Call::new(self.0, &OPS[393], vec!["seal_jobs".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[395], vec!["seal_jobs".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn search_messages(&self, query: &SearchMessagesParams) -> Call<'a, Vec<SearchResult>, true> {
-        Call::new(self.0, &OPS[394], vec!["search".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[396], vec!["search".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn update_separator(&self, id: i64, body: &SeparatorPatch) -> Call<'a, Separator, false> {
-        Call::new(self.0, &OPS[395], vec!["separators".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[397], vec!["separators".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn delete_separator(&self, id: i64) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[396], vec!["separators".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[398], vec!["separators".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn search_servers(&self, query: &SearchServersParams) -> Call<'a, Vec<ServerMatch>, false> {
-        Call::new(self.0, &OPS[397], vec!["server_search".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[399], vec!["server_search".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn create_server(&self, body: &CreateServerReq) -> Call<'a, CreatedServer, false> {
-        Call::new(self.0, &OPS[398], vec!["servers".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[400], vec!["servers".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn get_server(&self, name: &str) -> Call<'a, ServerDetail, false> {
-        Call::new(self.0, &OPS[399], vec!["servers".to_owned(), name.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
-    }
-    pub fn update_server(&self, name: &str, body: &ServerPatch) -> Call<'a, ServerUpdated, false> {
-        Call::new(self.0, &OPS[400], vec!["servers".to_owned(), name.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
-    }
-    pub fn delete_server(&self, name: &str) -> Call<'a, OkResp, false> {
         Call::new(self.0, &OPS[401], vec!["servers".to_owned(), name.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
+    pub fn update_server(&self, name: &str, body: &ServerPatch) -> Call<'a, ServerUpdated, false> {
+        Call::new(self.0, &OPS[402], vec!["servers".to_owned(), name.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+    }
+    pub fn delete_server(&self, name: &str) -> Call<'a, OkResp, false> {
+        Call::new(self.0, &OPS[403], vec!["servers".to_owned(), name.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+    }
     pub fn grant_admin(&self, name: &str, body: &UsernameReq) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[402], vec!["servers".to_owned(), name.to_string(), "admins".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[404], vec!["servers".to_owned(), name.to_string(), "admins".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn revoke_admin(&self, name: &str, username: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[403], vec!["servers".to_owned(), name.to_string(), "admins".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[405], vec!["servers".to_owned(), name.to_string(), "admins".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn set_admin_perms(&self, name: &str, username: &str, body: &PermsReq) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[404], vec!["servers".to_owned(), name.to_string(), "admins".to_owned(), username.to_string(), "perms".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[406], vec!["servers".to_owned(), name.to_string(), "admins".to_owned(), username.to_string(), "perms".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn accept_seat(&self, name: &str, app: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[405], vec!["servers".to_owned(), name.to_string(), "app_seats".to_owned(), app.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[407], vec!["servers".to_owned(), name.to_string(), "app_seats".to_owned(), app.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn remove_seat(&self, name: &str, app: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[406], vec!["servers".to_owned(), name.to_string(), "app_seats".to_owned(), app.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[408], vec!["servers".to_owned(), name.to_string(), "app_seats".to_owned(), app.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn seat_proposals(&self, name: &str, app: &str) -> Call<'a, Vec<ApplicationProposal>, false> {
-        Call::new(self.0, &OPS[407], vec!["servers".to_owned(), name.to_string(), "app_seats".to_owned(), app.to_string(), "proposals".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[409], vec!["servers".to_owned(), name.to_string(), "app_seats".to_owned(), app.to_string(), "proposals".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn vote_seat(&self, name: &str, app: &str, key: i64, body: &VoteApplication) -> Call<'a, ApplicationOutcome, false> {
-        Call::new(self.0, &OPS[408], vec!["servers".to_owned(), name.to_string(), "app_seats".to_owned(), app.to_string(), "proposals".to_owned(), key.to_string(), "vote".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[410], vec!["servers".to_owned(), name.to_string(), "app_seats".to_owned(), app.to_string(), "proposals".to_owned(), key.to_string(), "vote".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn server_applications(&self, name: &str) -> Call<'a, Vec<ServerApplication>, false> {
-        Call::new(self.0, &OPS[409], vec!["servers".to_owned(), name.to_string(), "applications".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[411], vec!["servers".to_owned(), name.to_string(), "applications".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_audit(&self, name: &str, query: &ListAuditParams) -> Call<'a, Vec<AuditEntry>, true> {
-        Call::new(self.0, &OPS[410], vec!["servers".to_owned(), name.to_string(), "audit".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[412], vec!["servers".to_owned(), name.to_string(), "audit".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_automations(&self, name: &str) -> Call<'a, ServerAutomations, false> {
-        Call::new(self.0, &OPS[411], vec!["servers".to_owned(), name.to_string(), "automations".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[413], vec!["servers".to_owned(), name.to_string(), "automations".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn create_automation(&self, name: &str, body: &NewAutomation) -> Call<'a, ServerAutomation, false> {
-        Call::new(self.0, &OPS[412], vec!["servers".to_owned(), name.to_string(), "automations".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[414], vec!["servers".to_owned(), name.to_string(), "automations".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn pause_automations(&self, name: &str, body: &PauseAutomations) -> Call<'a, ServerAutomations, false> {
-        Call::new(self.0, &OPS[413], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), "paused".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[415], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), "paused".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn try_automation(&self, name: &str, body: &TryReq) -> Call<'a, DryRunBody, false> {
-        Call::new(self.0, &OPS[414], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), "test".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[416], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), "test".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn get_automation(&self, name: &str, id: i64) -> Call<'a, ServerAutomation, false> {
-        Call::new(self.0, &OPS[415], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
-    }
-    pub fn update_automation(&self, name: &str, id: i64, body: &AutomationChange) -> Call<'a, ServerAutomation, false> {
-        Call::new(self.0, &OPS[416], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
-    }
-    pub fn delete_automation(&self, name: &str, id: i64) -> Call<'a, OkResp, false> {
         Call::new(self.0, &OPS[417], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
+    pub fn update_automation(&self, name: &str, id: i64, body: &AutomationChange) -> Call<'a, ServerAutomation, false> {
+        Call::new(self.0, &OPS[418], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+    }
+    pub fn delete_automation(&self, name: &str, id: i64) -> Call<'a, OkResp, false> {
+        Call::new(self.0, &OPS[419], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+    }
     pub fn post_role_panel(&self, name: &str, id: i64) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[418], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string(), "post".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[420], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string(), "post".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_runs(&self, name: &str, id: i64, query: &ListRunsParams) -> Call<'a, AutomationRuns, false> {
-        Call::new(self.0, &OPS[419], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string(), "runs".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[421], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string(), "runs".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn take_over_automation(&self, name: &str, id: i64) -> Call<'a, ServerAutomation, false> {
-        Call::new(self.0, &OPS[420], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string(), "takeover".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[422], vec!["servers".to_owned(), name.to_string(), "automations".to_owned(), id.to_string(), "takeover".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn server_available(&self, name: &str) -> Call<'a, ServerAvailable, false> {
-        Call::new(self.0, &OPS[421], vec!["servers".to_owned(), name.to_string(), "available".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[423], vec!["servers".to_owned(), name.to_string(), "available".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_bans(&self, name: &str, query: &ListBansParams) -> Call<'a, Vec<ServerBan>, true> {
-        Call::new(self.0, &OPS[422], vec!["servers".to_owned(), name.to_string(), "bans".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[424], vec!["servers".to_owned(), name.to_string(), "bans".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn ban_member(&self, name: &str, body: &BanReq) -> Call<'a, BanResp, false> {
-        Call::new(self.0, &OPS[423], vec!["servers".to_owned(), name.to_string(), "bans".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[425], vec!["servers".to_owned(), name.to_string(), "bans".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn unban_member(&self, name: &str, username: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[424], vec!["servers".to_owned(), name.to_string(), "bans".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[426], vec!["servers".to_owned(), name.to_string(), "bans".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn create_category(&self, name: &str, body: &CategoryReq) -> Call<'a, Category, false> {
-        Call::new(self.0, &OPS[425], vec!["servers".to_owned(), name.to_string(), "categories".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[427], vec!["servers".to_owned(), name.to_string(), "categories".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn create_channel(&self, name: &str, body: &CreateChannelReq) -> Call<'a, Channel, false> {
-        Call::new(self.0, &OPS[426], vec!["servers".to_owned(), name.to_string(), "channels".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[428], vec!["servers".to_owned(), name.to_string(), "channels".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn list_commands(&self, name: &str) -> Call<'a, CommandList, false> {
-        Call::new(self.0, &OPS[427], vec!["servers".to_owned(), name.to_string(), "commands".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[429], vec!["servers".to_owned(), name.to_string(), "commands".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn run_command(&self, name: &str, command: &str, body: &RunCommandReq) -> Call<'a, FeedbackBody, false> {
-        Call::new(self.0, &OPS[428], vec!["servers".to_owned(), name.to_string(), "commands".to_owned(), command.to_string(), "run".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[430], vec!["servers".to_owned(), name.to_string(), "commands".to_owned(), command.to_string(), "run".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn accept_endorsement(&self, name: &str, app: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[429], vec!["servers".to_owned(), name.to_string(), "endorsements".to_owned(), app.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[431], vec!["servers".to_owned(), name.to_string(), "endorsements".to_owned(), app.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn withdraw_server_endorsement(&self, name: &str, app: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[430], vec!["servers".to_owned(), name.to_string(), "endorsements".to_owned(), app.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[432], vec!["servers".to_owned(), name.to_string(), "endorsements".to_owned(), app.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn set_everyone_perms(&self, name: &str, body: &EveryoneReq) -> Call<'a, EveryonePerms, false> {
-        Call::new(self.0, &OPS[431], vec!["servers".to_owned(), name.to_string(), "everyone".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[433], vec!["servers".to_owned(), name.to_string(), "everyone".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn update_server_features(&self, name: &str, body: &FeaturesPatch) -> Call<'a, PlaceFeatures, false> {
-        Call::new(self.0, &OPS[432], vec!["servers".to_owned(), name.to_string(), "features".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[434], vec!["servers".to_owned(), name.to_string(), "features".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn server_guest_access(&self, name: &str, body: &GuestAccessReq) -> Call<'a, GuestGrant, false> {
-        Call::new(self.0, &OPS[433], vec!["servers".to_owned(), name.to_string(), "guest_access".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[435], vec!["servers".to_owned(), name.to_string(), "guest_access".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn put_server_icon(&self, name: &str, query: &PutServerIconParams, body: Vec<u8>) -> Call<'a, ServerSummaryLite, false> {
-        Call::new(self.0, &OPS[434], vec!["servers".to_owned(), name.to_string(), "icon".to_owned()], crate::call::parameters(query), Ok(Payload::Bytes("application/octet-stream", body)), crate::call::json)
+        Call::new(self.0, &OPS[436], vec!["servers".to_owned(), name.to_string(), "icon".to_owned()], crate::call::parameters(query), Ok(Payload::Bytes("application/octet-stream", body)), crate::call::json)
     }
     pub fn delete_server_icon(&self, name: &str) -> Call<'a, ServerSummaryLite, false> {
-        Call::new(self.0, &OPS[435], vec!["servers".to_owned(), name.to_string(), "icon".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[437], vec!["servers".to_owned(), name.to_string(), "icon".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_interacted(&self, name: &str, query: &ListInteractedParams) -> Call<'a, Vec<UserRef>, true> {
-        Call::new(self.0, &OPS[436], vec!["servers".to_owned(), name.to_string(), "interacted".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[438], vec!["servers".to_owned(), name.to_string(), "interacted".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn get_standing_invite(&self, name: &str) -> Call<'a, InviteLinkInfo, false> {
-        Call::new(self.0, &OPS[437], vec!["servers".to_owned(), name.to_string(), "invite".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
-    }
-    pub fn make_standing_invite(&self, name: &str) -> Call<'a, InviteLinkInfo, false> {
-        Call::new(self.0, &OPS[438], vec!["servers".to_owned(), name.to_string(), "invite".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
-    }
-    pub fn delete_standing_invite(&self, name: &str) -> Call<'a, OkResp, false> {
         Call::new(self.0, &OPS[439], vec!["servers".to_owned(), name.to_string(), "invite".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
+    pub fn make_standing_invite(&self, name: &str) -> Call<'a, InviteLinkInfo, false> {
+        Call::new(self.0, &OPS[440], vec!["servers".to_owned(), name.to_string(), "invite".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+    }
+    pub fn delete_standing_invite(&self, name: &str) -> Call<'a, OkResp, false> {
+        Call::new(self.0, &OPS[441], vec!["servers".to_owned(), name.to_string(), "invite".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+    }
     pub fn set_invite_code(&self, name: &str, body: &CustomCode) -> Call<'a, InviteLinkInfo, false> {
-        Call::new(self.0, &OPS[440], vec!["servers".to_owned(), name.to_string(), "invite".to_owned(), "code".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[442], vec!["servers".to_owned(), name.to_string(), "invite".to_owned(), "code".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn remove_invite_code(&self, name: &str) -> Call<'a, InviteLinkInfo, false> {
-        Call::new(self.0, &OPS[441], vec!["servers".to_owned(), name.to_string(), "invite".to_owned(), "code".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[443], vec!["servers".to_owned(), name.to_string(), "invite".to_owned(), "code".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn pause_invites(&self, name: &str, body: &PauseInvites) -> Call<'a, JoinPause, false> {
-        Call::new(self.0, &OPS[442], vec!["servers".to_owned(), name.to_string(), "invites".to_owned(), "pause".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[444], vec!["servers".to_owned(), name.to_string(), "invites".to_owned(), "pause".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn resume_invites(&self, name: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[443], vec!["servers".to_owned(), name.to_string(), "invites".to_owned(), "pause".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[445], vec!["servers".to_owned(), name.to_string(), "invites".to_owned(), "pause".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn join_server(&self, name: &str, body: &Option<JoinReq>) -> Call<'a, ServerDetail, false> {
-        Call::new(self.0, &OPS[444], vec!["servers".to_owned(), name.to_string(), "join".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[446], vec!["servers".to_owned(), name.to_string(), "join".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn kick_member(&self, name: &str, body: &UsernameReq) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[445], vec!["servers".to_owned(), name.to_string(), "kick".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[447], vec!["servers".to_owned(), name.to_string(), "kick".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn reorder_layout(&self, name: &str, body: &LayoutReq) -> Call<'a, ChannelLayout, false> {
-        Call::new(self.0, &OPS[446], vec!["servers".to_owned(), name.to_string(), "layout".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[448], vec!["servers".to_owned(), name.to_string(), "layout".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn get_leaderboard(&self, name: &str, query: &GetLeaderboardParams) -> Call<'a, Leaderboard, false> {
-        Call::new(self.0, &OPS[447], vec!["servers".to_owned(), name.to_string(), "leaderboard".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[449], vec!["servers".to_owned(), name.to_string(), "leaderboard".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn set_leaderboard_hidden(&self, name: &str, body: &LeaderboardHidden) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[448], vec!["servers".to_owned(), name.to_string(), "leaderboard".to_owned(), "hidden".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[450], vec!["servers".to_owned(), name.to_string(), "leaderboard".to_owned(), "hidden".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn leave_server(&self, name: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[449], vec!["servers".to_owned(), name.to_string(), "leave".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[451], vec!["servers".to_owned(), name.to_string(), "leave".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn server_location(&self, name: &str) -> Call<'a, LocatedRoom, false> {
-        Call::new(self.0, &OPS[450], vec!["servers".to_owned(), name.to_string(), "location".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[452], vec!["servers".to_owned(), name.to_string(), "location".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_members(&self, name: &str, query: &ListMembersParams) -> Call<'a, Vec<Member>, true> {
-        Call::new(self.0, &OPS[451], vec!["servers".to_owned(), name.to_string(), "members".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[453], vec!["servers".to_owned(), name.to_string(), "members".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn search_members(&self, name: &str, query: &SearchMembersParams) -> Call<'a, Vec<MemberHit>, true> {
-        Call::new(self.0, &OPS[452], vec!["servers".to_owned(), name.to_string(), "members".to_owned(), "search".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[454], vec!["servers".to_owned(), name.to_string(), "members".to_owned(), "search".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn member_counters(&self, name: &str, username: &str) -> Call<'a, Vec<MemberCounter>, false> {
-        Call::new(self.0, &OPS[453], vec!["servers".to_owned(), name.to_string(), "members".to_owned(), username.to_string(), "counters".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[455], vec!["servers".to_owned(), name.to_string(), "members".to_owned(), username.to_string(), "counters".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn unlock_member_profile(&self, name: &str, username: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[454], vec!["servers".to_owned(), name.to_string(), "members".to_owned(), username.to_string(), "profile".to_owned(), "lock".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[456], vec!["servers".to_owned(), name.to_string(), "members".to_owned(), username.to_string(), "profile".to_owned(), "lock".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn reset_member_profile(&self, name: &str, username: &str, body: &ProfileReset) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[455], vec!["servers".to_owned(), name.to_string(), "members".to_owned(), username.to_string(), "profile".to_owned(), "reset".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[457], vec!["servers".to_owned(), name.to_string(), "members".to_owned(), username.to_string(), "profile".to_owned(), "reset".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn mentions(&self, name: &str, query: &MentionsParams) -> Call<'a, Vec<UserRef>, false> {
-        Call::new(self.0, &OPS[456], vec!["servers".to_owned(), name.to_string(), "mentions".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[458], vec!["servers".to_owned(), name.to_string(), "mentions".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn moderators_without_two_factor(&self, name: &str) -> Call<'a, Vec<String>, false> {
-        Call::new(self.0, &OPS[457], vec!["servers".to_owned(), name.to_string(), "moderators_without_two_factor".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[459], vec!["servers".to_owned(), name.to_string(), "moderators_without_two_factor".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn get_onboarding(&self, name: &str) -> Call<'a, ServerOnboarding, false> {
-        Call::new(self.0, &OPS[458], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[460], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn put_onboarding(&self, name: &str, body: &OnboardingConfig) -> Call<'a, ServerOnboarding, false> {
-        Call::new(self.0, &OPS[459], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[461], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn put_answers(&self, name: &str, body: &AnswersReq) -> Call<'a, MyOnboarding, false> {
-        Call::new(self.0, &OPS[460], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "answers".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[462], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "answers".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn pick_channels(&self, name: &str, body: &ChannelPicks) -> Call<'a, MyOnboarding, false> {
-        Call::new(self.0, &OPS[461], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "channels".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[463], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "channels".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn check_onboarding(&self, name: &str) -> Call<'a, MyOnboarding, false> {
-        Call::new(self.0, &OPS[462], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "check".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[464], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "check".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn prove_device(&self, name: &str, body: &DeviceProof) -> Call<'a, MyOnboarding, false> {
-        Call::new(self.0, &OPS[463], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "pow".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[465], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "pow".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn reprompt(&self, name: &str, body: &Option<RepromptReq>) -> Call<'a, ServerOnboarding, false> {
-        Call::new(self.0, &OPS[464], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "reprompt".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[466], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "reprompt".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn agree_rules(&self, name: &str, body: &AgreeReq) -> Call<'a, MyOnboarding, false> {
-        Call::new(self.0, &OPS[465], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "rules".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[467], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "rules".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn complete_todo(&self, name: &str, id: &str) -> Call<'a, MyOnboarding, false> {
-        Call::new(self.0, &OPS[466], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "todos".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[468], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "todos".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn see_welcome(&self, name: &str) -> Call<'a, MyOnboarding, false> {
-        Call::new(self.0, &OPS[467], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "welcome".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[469], vec!["servers".to_owned(), name.to_string(), "onboarding".to_owned(), "welcome".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_outgoing(&self, name: &str) -> Call<'a, OutgoingList, false> {
-        Call::new(self.0, &OPS[468], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[470], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn create_outgoing(&self, name: &str, body: &NewOutgoing) -> Call<'a, OutgoingSecret, false> {
-        Call::new(self.0, &OPS[469], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[471], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn update_outgoing(&self, name: &str, id: i64, body: &OutgoingPatch) -> Call<'a, OutgoingWebhook, false> {
-        Call::new(self.0, &OPS[470], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[472], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn delete_outgoing(&self, name: &str, id: i64) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[471], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[473], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_deliveries(&self, name: &str, id: i64) -> Call<'a, Vec<Delivery>, false> {
-        Call::new(self.0, &OPS[472], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string(), "deliveries".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[474], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string(), "deliveries".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn reset_secret(&self, name: &str, id: i64, body: &SecretReset) -> Call<'a, OutgoingSecret, false> {
-        Call::new(self.0, &OPS[473], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string(), "secret".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[475], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string(), "secret".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn test_outgoing(&self, name: &str, id: i64) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[474], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string(), "test".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[476], vec!["servers".to_owned(), name.to_string(), "outgoing_webhooks".to_owned(), id.to_string(), "test".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_passwords(&self, name: &str, query: &ListPasswordsParams) -> Call<'a, ServerPasswords, false> {
-        Call::new(self.0, &OPS[475], vec!["servers".to_owned(), name.to_string(), "passwords".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[477], vec!["servers".to_owned(), name.to_string(), "passwords".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn create_password(&self, name: &str, body: &NewPassword) -> Call<'a, CreatedPassword, false> {
-        Call::new(self.0, &OPS[476], vec!["servers".to_owned(), name.to_string(), "passwords".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[478], vec!["servers".to_owned(), name.to_string(), "passwords".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn revoke_links_of(&self, name: &str, body: &RevokeLinks) -> Call<'a, RevokedLinks, false> {
-        Call::new(self.0, &OPS[477], vec!["servers".to_owned(), name.to_string(), "passwords".to_owned(), "revoke".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[479], vec!["servers".to_owned(), name.to_string(), "passwords".to_owned(), "revoke".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn revoke_password(&self, name: &str, id: i64) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[478], vec!["servers".to_owned(), name.to_string(), "passwords".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[480], vec!["servers".to_owned(), name.to_string(), "passwords".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn put_presence(&self, name: &str, body: &PresencePatch) -> Call<'a, ServerPresence, false> {
-        Call::new(self.0, &OPS[479], vec!["servers".to_owned(), name.to_string(), "presence".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[481], vec!["servers".to_owned(), name.to_string(), "presence".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn get_profile(&self, name: &str) -> Call<'a, ServerProfile, false> {
-        Call::new(self.0, &OPS[480], vec!["servers".to_owned(), name.to_string(), "profile".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
-    }
-    pub fn patch_profile(&self, name: &str, body: &ServerProfilePatch) -> Call<'a, ServerProfile, false> {
-        Call::new(self.0, &OPS[481], vec!["servers".to_owned(), name.to_string(), "profile".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
-    }
-    pub fn delete_profile(&self, name: &str) -> Call<'a, ServerProfile, false> {
         Call::new(self.0, &OPS[482], vec!["servers".to_owned(), name.to_string(), "profile".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
+    pub fn patch_profile(&self, name: &str, body: &ServerProfilePatch) -> Call<'a, ServerProfile, false> {
+        Call::new(self.0, &OPS[483], vec!["servers".to_owned(), name.to_string(), "profile".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+    }
+    pub fn delete_profile(&self, name: &str) -> Call<'a, ServerProfile, false> {
+        Call::new(self.0, &OPS[484], vec!["servers".to_owned(), name.to_string(), "profile".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+    }
     pub fn put_profile_avatar(&self, name: &str, query: &PutProfileAvatarParams, body: Vec<u8>) -> Call<'a, ServerProfile, false> {
-        Call::new(self.0, &OPS[483], vec!["servers".to_owned(), name.to_string(), "profile".to_owned(), "avatar".to_owned()], crate::call::parameters(query), Ok(Payload::Bytes("application/octet-stream", body)), crate::call::json)
+        Call::new(self.0, &OPS[485], vec!["servers".to_owned(), name.to_string(), "profile".to_owned(), "avatar".to_owned()], crate::call::parameters(query), Ok(Payload::Bytes("application/octet-stream", body)), crate::call::json)
     }
     pub fn delete_profile_avatar(&self, name: &str) -> Call<'a, ServerProfile, false> {
-        Call::new(self.0, &OPS[484], vec!["servers".to_owned(), name.to_string(), "profile".to_owned(), "avatar".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[486], vec!["servers".to_owned(), name.to_string(), "profile".to_owned(), "avatar".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_mutes(&self, name: &str, query: &ListMutesParams) -> Call<'a, Vec<MutedReporter>, true> {
-        Call::new(self.0, &OPS[485], vec!["servers".to_owned(), name.to_string(), "report_mutes".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[487], vec!["servers".to_owned(), name.to_string(), "report_mutes".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn mute_reporter(&self, name: &str, username: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[486], vec!["servers".to_owned(), name.to_string(), "report_mutes".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[488], vec!["servers".to_owned(), name.to_string(), "report_mutes".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn unmute_reporter(&self, name: &str, username: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[487], vec!["servers".to_owned(), name.to_string(), "report_mutes".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[489], vec!["servers".to_owned(), name.to_string(), "report_mutes".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_reports(&self, name: &str, query: &ListReportsParams) -> Call<'a, Vec<ReportRow>, true> {
-        Call::new(self.0, &OPS[488], vec!["servers".to_owned(), name.to_string(), "reports".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[490], vec!["servers".to_owned(), name.to_string(), "reports".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn export_reports(&self, name: &str, query: &ExportReportsParams) -> Call<'a, Vec<u8>, false> {
-        Call::new(self.0, &OPS[489], vec!["servers".to_owned(), name.to_string(), "reports".to_owned(), "export".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), Ok)
+        Call::new(self.0, &OPS[491], vec!["servers".to_owned(), name.to_string(), "reports".to_owned(), "export".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), Ok)
     }
     pub fn list_groups(&self, name: &str, query: &ListGroupsParams) -> Call<'a, Vec<ReportGroup>, true> {
-        Call::new(self.0, &OPS[490], vec!["servers".to_owned(), name.to_string(), "reports".to_owned(), "groups".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[492], vec!["servers".to_owned(), name.to_string(), "reports".to_owned(), "groups".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn server_open(&self, name: &str) -> Call<'a, Open, false> {
-        Call::new(self.0, &OPS[491], vec!["servers".to_owned(), name.to_string(), "reports".to_owned(), "open".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[493], vec!["servers".to_owned(), name.to_string(), "reports".to_owned(), "open".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn bulk_resolve(&self, name: &str, body: &BulkResolve) -> Call<'a, Resolved, false> {
-        Call::new(self.0, &OPS[492], vec!["servers".to_owned(), name.to_string(), "reports".to_owned(), "resolve".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[494], vec!["servers".to_owned(), name.to_string(), "reports".to_owned(), "resolve".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn set_role_memory(&self, name: &str, body: &RoleMemoryReq) -> Call<'a, ServerAutomations, false> {
-        Call::new(self.0, &OPS[493], vec!["servers".to_owned(), name.to_string(), "role_memory".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[495], vec!["servers".to_owned(), name.to_string(), "role_memory".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn create_role(&self, name: &str, body: &RoleReq) -> Call<'a, Role, false> {
-        Call::new(self.0, &OPS[494], vec!["servers".to_owned(), name.to_string(), "roles".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[496], vec!["servers".to_owned(), name.to_string(), "roles".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn set_role_display(&self, name: &str, body: &RoleDisplayReq) -> Call<'a, RoleOrder, false> {
-        Call::new(self.0, &OPS[495], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), "display_order".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[497], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), "display_order".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn follow_role_order(&self, name: &str, body: &RoleDisplayFollowReq) -> Call<'a, RoleOrder, false> {
-        Call::new(self.0, &OPS[496], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), "display_order".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[498], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), "display_order".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn reorder_roles(&self, name: &str, body: &RoleOrderReq) -> Call<'a, RoleOrder, false> {
-        Call::new(self.0, &OPS[497], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), "order".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[499], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), "order".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn confirm_role_order(&self, name: &str, body: &RoleOrderConfirmReq) -> Call<'a, RoleOrderConfirmed, false> {
-        Call::new(self.0, &OPS[498], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), "order".to_owned(), "confirm".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[500], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), "order".to_owned(), "confirm".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn update_role(&self, name: &str, id: i64, body: &RolePatch) -> Call<'a, Role, false> {
-        Call::new(self.0, &OPS[499], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[501], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn delete_role(&self, name: &str, id: i64) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[500], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[502], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn assign_role(&self, name: &str, id: i64, body: &UsernameReq) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[501], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), id.to_string(), "assign".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[503], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), id.to_string(), "assign".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn unassign_role(&self, name: &str, id: i64, username: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[502], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), id.to_string(), "assign".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[504], vec!["servers".to_owned(), name.to_string(), "roles".to_owned(), id.to_string(), "assign".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn create_separator(&self, name: &str, body: &NewSeparatorReq) -> Call<'a, Separator, false> {
-        Call::new(self.0, &OPS[503], vec!["servers".to_owned(), name.to_string(), "separators".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[505], vec!["servers".to_owned(), name.to_string(), "separators".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn get_system_messages(&self, name: &str) -> Call<'a, SystemMessages, false> {
-        Call::new(self.0, &OPS[504], vec!["servers".to_owned(), name.to_string(), "system_messages".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[506], vec!["servers".to_owned(), name.to_string(), "system_messages".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn update_system_messages(&self, name: &str, body: &SystemMessagesPatch) -> Call<'a, SystemMessages, false> {
-        Call::new(self.0, &OPS[505], vec!["servers".to_owned(), name.to_string(), "system_messages".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[507], vec!["servers".to_owned(), name.to_string(), "system_messages".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn list_tickets(&self, name: &str, query: &ListTicketsParams) -> Call<'a, TicketPage, false> {
-        Call::new(self.0, &OPS[506], vec!["servers".to_owned(), name.to_string(), "tickets".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[508], vec!["servers".to_owned(), name.to_string(), "tickets".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn set_timeout(&self, name: &str, username: &str, body: &TimeoutReq) -> Call<'a, MemberTimeout, false> {
-        Call::new(self.0, &OPS[507], vec!["servers".to_owned(), name.to_string(), "timeouts".to_owned(), username.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[509], vec!["servers".to_owned(), name.to_string(), "timeouts".to_owned(), username.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn remove_timeout(&self, name: &str, username: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[508], vec!["servers".to_owned(), name.to_string(), "timeouts".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[510], vec!["servers".to_owned(), name.to_string(), "timeouts".to_owned(), username.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn transfer_admin(&self, name: &str, body: &UsernameReq) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[509], vec!["servers".to_owned(), name.to_string(), "transfer_admin".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[511], vec!["servers".to_owned(), name.to_string(), "transfer_admin".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn get_upload_expiry(&self, name: &str) -> Call<'a, UploadExpiryState, false> {
-        Call::new(self.0, &OPS[510], vec!["servers".to_owned(), name.to_string(), "upload_expiry".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[512], vec!["servers".to_owned(), name.to_string(), "upload_expiry".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn set_upload_expiry(&self, name: &str, body: &UploadExpiry) -> Call<'a, UploadExpiryState, false> {
-        Call::new(self.0, &OPS[511], vec!["servers".to_owned(), name.to_string(), "upload_expiry".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[513], vec!["servers".to_owned(), name.to_string(), "upload_expiry".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn disconnect_guest(&self, name: &str, guest: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[512], vec!["servers".to_owned(), name.to_string(), "voice".to_owned(), guest.to_string(), "disconnect".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[514], vec!["servers".to_owned(), name.to_string(), "voice".to_owned(), guest.to_string(), "disconnect".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn mute_guest(&self, name: &str, guest: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[513], vec!["servers".to_owned(), name.to_string(), "voice".to_owned(), guest.to_string(), "mute".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[515], vec!["servers".to_owned(), name.to_string(), "voice".to_owned(), guest.to_string(), "mute".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn unmute_guest(&self, name: &str, guest: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[514], vec!["servers".to_owned(), name.to_string(), "voice".to_owned(), guest.to_string(), "mute".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[516], vec!["servers".to_owned(), name.to_string(), "voice".to_owned(), guest.to_string(), "mute".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_waiting(&self, name: &str, query: &ListWaitingParams) -> Call<'a, Vec<WaitingMember>, true> {
-        Call::new(self.0, &OPS[515], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[517], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn admit_all(&self, name: &str, body: &AdmitAllReq) -> Call<'a, AdmitAllResult, false> {
-        Call::new(self.0, &OPS[516], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned(), "admit_all".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[518], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned(), "admit_all".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn admit(&self, name: &str, username: &str, body: &Option<AdmitReq>) -> Call<'a, MemberGate, false> {
-        Call::new(self.0, &OPS[517], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned(), username.to_string(), "admit".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[519], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned(), username.to_string(), "admit".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn hold(&self, name: &str, username: &str, body: &Option<HoldReq>) -> Call<'a, MemberGate, false> {
-        Call::new(self.0, &OPS[518], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned(), username.to_string(), "hold".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[520], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned(), username.to_string(), "hold".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+    }
+    pub fn restore_quarantine(&self, name: &str, username: &str) -> Call<'a, MemberGate, false> {
+        Call::new(self.0, &OPS[521], vec!["servers".to_owned(), name.to_string(), "waiting".to_owned(), username.to_string(), "restore".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn list_webhooks(&self, name: &str) -> Call<'a, Vec<Webhook>, false> {
-        Call::new(self.0, &OPS[519], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[522], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn create_webhook(&self, name: &str, body: &NewWebhook) -> Call<'a, WebhookSecret, false> {
-        Call::new(self.0, &OPS[520], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[523], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn update_webhook(&self, name: &str, id: i64, body: &WebhookPatch) -> Call<'a, Webhook, false> {
-        Call::new(self.0, &OPS[521], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[524], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn delete_webhook(&self, name: &str, id: i64) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[522], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[525], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned(), id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn reset_token(&self, name: &str, id: i64) -> Call<'a, WebhookSecret, false> {
-        Call::new(self.0, &OPS[523], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned(), id.to_string(), "token".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[526], vec!["servers".to_owned(), name.to_string(), "webhooks".to_owned(), id.to_string(), "token".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn widget_list(&self, name: &str, query: &WidgetListParams) -> Call<'a, Vec<Widget>, true> {
-        Call::new(self.0, &OPS[524], vec!["servers".to_owned(), name.to_string(), "widgets".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[527], vec!["servers".to_owned(), name.to_string(), "widgets".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn widget_create(&self, name: &str, body: &WidgetConfig) -> Call<'a, Widget, false> {
-        Call::new(self.0, &OPS[525], vec!["servers".to_owned(), name.to_string(), "widgets".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[528], vec!["servers".to_owned(), name.to_string(), "widgets".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn update(&self, name: &str, id: &str, body: &WidgetConfig) -> Call<'a, Widget, false> {
-        Call::new(self.0, &OPS[526], vec!["servers".to_owned(), name.to_string(), "widgets".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[529], vec!["servers".to_owned(), name.to_string(), "widgets".to_owned(), id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn get_settings(&self) -> Call<'a, PublicSettings, false> {
-        Call::new(self.0, &OPS[527], vec!["settings".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[530], vec!["settings".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn sfu_socket(&self) -> Call<'a, Vec<u8>, false> {
-        Call::new(self.0, &OPS[528], vec!["sfu".to_owned(), "ws".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
+        Call::new(self.0, &OPS[531], vec!["sfu".to_owned(), "ws".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
     }
     pub fn unreads(&self, query: &UnreadsParams) -> Call<'a, Unreads, false> {
-        Call::new(self.0, &OPS[529], vec!["unreads".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[532], vec!["unreads".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn unread_count(&self, scope: &str, query: &UnreadCountParams) -> Call<'a, UnreadCount, false> {
-        Call::new(self.0, &OPS[530], vec!["unreads".to_owned(), scope.to_string()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[533], vec!["unreads".to_owned(), scope.to_string()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn search_users(&self, query: &SearchUsersParams) -> Call<'a, Vec<UserRef>, false> {
-        Call::new(self.0, &OPS[531], vec!["users".to_owned(), "search".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[534], vec!["users".to_owned(), "search".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn card(&self, username: &str, query: &CardParams) -> Call<'a, UserCard, false> {
-        Call::new(self.0, &OPS[532], vec!["users".to_owned(), username.to_string(), "card".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[535], vec!["users".to_owned(), username.to_string(), "card".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn friendship(&self, username: &str) -> Call<'a, Friendship, false> {
-        Call::new(self.0, &OPS[533], vec!["users".to_owned(), username.to_string(), "friendship".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[536], vec!["users".to_owned(), username.to_string(), "friendship".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn remove_friend(&self, username: &str) -> Call<'a, OkResp, false> {
-        Call::new(self.0, &OPS[534], vec!["users".to_owned(), username.to_string(), "friendship".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[537], vec!["users".to_owned(), username.to_string(), "friendship".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn profile(&self, username: &str, query: &ProfileParams) -> Call<'a, Profile, false> {
-        Call::new(self.0, &OPS[535], vec!["users".to_owned(), username.to_string(), "profile".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[538], vec!["users".to_owned(), username.to_string(), "profile".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
     pub fn webhook_info(&self, id: &str, token: &str) -> Call<'a, WebhookInfo, false> {
-        Call::new(self.0, &OPS[536], vec!["webhooks".to_owned(), id.to_string(), token.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[539], vec!["webhooks".to_owned(), id.to_string(), token.to_string()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn execute(&self, id: &str, token: &str, query: &ExecuteParams, body: &ExecuteReq) -> Call<'a, Message, false> {
-        Call::new(self.0, &OPS[537], vec!["webhooks".to_owned(), id.to_string(), token.to_string()], crate::call::parameters(query), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[540], vec!["webhooks".to_owned(), id.to_string(), token.to_string()], crate::call::parameters(query), Payload::json(body), crate::call::json)
     }
     pub fn edit_hook_message(&self, id: &str, token: &str, message_id: &str, body: &WebhookEdit) -> Call<'a, Message, false> {
-        Call::new(self.0, &OPS[538], vec!["webhooks".to_owned(), id.to_string(), token.to_string(), "messages".to_owned(), message_id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[541], vec!["webhooks".to_owned(), id.to_string(), token.to_string(), "messages".to_owned(), message_id.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn delete_hook_message(&self, id: &str, token: &str, message_id: &str) -> Call<'a, Vec<u8>, false> {
-        Call::new(self.0, &OPS[539], vec!["webhooks".to_owned(), id.to_string(), token.to_string(), "messages".to_owned(), message_id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
+        Call::new(self.0, &OPS[542], vec!["webhooks".to_owned(), id.to_string(), token.to_string(), "messages".to_owned(), message_id.to_string()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
     }
     pub fn framing(&self, id: &str) -> Call<'a, Vec<u8>, false> {
-        Call::new(self.0, &OPS[540], vec!["widgets".to_owned(), id.to_string(), "framing".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
+        Call::new(self.0, &OPS[543], vec!["widgets".to_owned(), id.to_string(), "framing".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
     }
     pub fn widget_guest_access(&self, id: &str, body: &GuestAccessReq) -> Call<'a, GuestGrant, false> {
-        Call::new(self.0, &OPS[541], vec!["widgets".to_owned(), id.to_string(), "guest-access".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[544], vec!["widgets".to_owned(), id.to_string(), "guest-access".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn locations(&self, id: &str, body: &LocateBatchReq) -> Call<'a, Vec<MessageLocation>, false> {
-        Call::new(self.0, &OPS[542], vec!["widgets".to_owned(), id.to_string(), "locations".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[545], vec!["widgets".to_owned(), id.to_string(), "locations".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn widget_post(&self, id: &str, body: &GuestText) -> Call<'a, WidgetPost, false> {
-        Call::new(self.0, &OPS[543], vec!["widgets".to_owned(), id.to_string(), "messages".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[546], vec!["widgets".to_owned(), id.to_string(), "messages".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn metadata(&self, id: &str) -> Call<'a, RoomMetadata, false> {
-        Call::new(self.0, &OPS[544], vec!["widgets".to_owned(), id.to_string(), "room".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[547], vec!["widgets".to_owned(), id.to_string(), "room".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn open(&self, id: &str, body: &WidgetOpen) -> Call<'a, Session, false> {
-        Call::new(self.0, &OPS[545], vec!["widgets".to_owned(), id.to_string(), "session".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
+        Call::new(self.0, &OPS[548], vec!["widgets".to_owned(), id.to_string(), "session".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn view(&self, id: &str) -> Call<'a, View, false> {
-        Call::new(self.0, &OPS[546], vec!["widgets".to_owned(), id.to_string(), "view".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
+        Call::new(self.0, &OPS[549], vec!["widgets".to_owned(), id.to_string(), "view".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn handler(&self) -> Call<'a, Vec<u8>, false> {
-        Call::new(self.0, &OPS[547], vec!["ws".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
+        Call::new(self.0, &OPS[550], vec!["ws".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), Ok)
     }
 }
 

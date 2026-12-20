@@ -59,6 +59,18 @@ spec:
               service:
                 name: rchat-gateway
                 port: { number: 3000 }
+          - path: /api/relay/stream
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-relay
+                port: { number: 3000 }
+          - path: /api/v1/relay/stream
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-relay
+                port: { number: 3000 }
           - path: /api/p2p/pipe
             pathType: Exact
             backend:

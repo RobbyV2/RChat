@@ -5647,6 +5647,42 @@
         "value": "true"
       },
       {
+        "note": "# Let apps carry TURN over a WebSocket on the instance address."
+      },
+      {
+        "env": "RELAY_STREAM",
+        "name": "RELAY_STREAM",
+        "set": false,
+        "value": "true"
+      },
+      {
+        "note": "# Concurrent relay tunnels per account, 1 to 256."
+      },
+      {
+        "env": "RELAY_TUNNELS_PER_USER",
+        "name": "RELAY_TUNNELS_PER_USER",
+        "set": false,
+        "value": "24"
+      },
+      {
+        "note": "# Concurrent relay tunnels per process, 0 to 100000. Set 0 for no cap."
+      },
+      {
+        "env": "RELAY_TUNNELS_MAX",
+        "name": "RELAY_TUNNELS_MAX",
+        "set": false,
+        "value": "2000"
+      },
+      {
+        "note": "# Optional TURN over TLS port for browsers. Requires TLS_CERT_FILE and TLS_KEY_FILE."
+      },
+      {
+        "env": "RELAY_TLS_PORT",
+        "name": "RELAY_TLS_PORT",
+        "set": false,
+        "value": "5349"
+      },
+      {
         "note": "# Default: the instance host."
       },
       {
@@ -9591,6 +9627,36 @@
       "default": "on",
       "env": "RELAY_TURN",
       "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "default": "on",
+      "env": "RELAY_STREAM",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "env": "RELAY_TLS_PORT",
+      "kind": "number",
+      "max": 65535,
+      "min": 1,
+      "picked": "off",
+      "scope": "start"
+    },
+    {
+      "default": 24,
+      "env": "RELAY_TUNNELS_PER_USER",
+      "kind": "number",
+      "max": 256,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 2000,
+      "env": "RELAY_TUNNELS_MAX",
+      "kind": "number",
+      "max": 100000,
+      "min": 0,
       "scope": "start"
     },
     {

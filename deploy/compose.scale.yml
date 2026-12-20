@@ -46,6 +46,7 @@ x-env: &env
   # RCHAT_RELAY_HOST if needed) turns on the built-in relay. Run it with --profile relay.
   PUBLIC_STUN: ${RCHAT_PUBLIC_STUN:-false}
   RELAY_ENABLED: ${RCHAT_RELAY_ENABLED:-false}
+  RELAY_STREAM: ${RCHAT_RELAY_STREAM:-true}
   RELAY_HOST: ${RCHAT_RELAY_HOST:-}
   RELAY_PUBLIC_IP: ${RCHAT_RELAY_PUBLIC_IP:-}
   # Store media blobs in S3/minio instead of Postgres:
@@ -168,7 +169,6 @@ services:
   relay:
     <<: *rchat
     profiles: [relay]
-    networks: [backend]
     environment:
       <<: *env
       RCHAT_ROLES: relay

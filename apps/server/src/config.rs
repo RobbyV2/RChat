@@ -183,6 +183,8 @@ pub struct AppConfig {
     pub public_stun_count: u8,
     pub relay_enabled: bool,
     pub relay_turn: bool,
+    pub relay_stream: bool,
+    pub relay_tls_port: Option<u16>,
     pub relay_host: Option<String>,
     pub relay_port: u16,
     pub relay_public_ip: Option<String>,
@@ -382,6 +384,8 @@ impl AppConfig {
             public_stun_count: e.get(&st::PUBLIC_STUN_COUNT)?,
             relay_enabled: e.switch(&st::RELAY_ENABLED)?,
             relay_turn: e.switch(&st::RELAY_TURN)?,
+            relay_stream: e.switch(&st::RELAY_STREAM)?,
+            relay_tls_port: e.opt(&st::RELAY_TLS_PORT)?,
             relay_host: e.value(&st::RELAY_HOST),
             relay_port: e.get(&st::RELAY_PORT)?,
             relay_public_ip: e.value(&st::RELAY_PUBLIC_IP),
@@ -615,6 +619,8 @@ impl AppConfig {
                 host: self.relay_host()?,
                 port: self.relay_port,
                 turn: self.relay_turn,
+                stream: self.relay_turn && self.relay_stream,
+                tls_port: self.relay_tls_port,
             }),
             false => None,
         };
@@ -640,6 +646,19 @@ impl AppConfig {
             ),
             Some(_) | None => None,
         };
+        if let Some(port) = self.relay_tls_port {
+            anyhow::ensure!(self.relay_turn, "RELAY_TLS_PORT needs RELAY_TURN");
+            if self.roles.relay {
+                anyhow::ensure!(
+                    self.tls.is_some(),
+                    "RELAY_TLS_PORT needs TLS_CERT_FILE and TLS_KEY_FILE"
+                );
+                anyhow::ensure!(
+                    port != self.server_port,
+                    "RELAY_TLS_PORT must differ from SERVER_PORT"
+                );
+            }
+        }
         if self.relay_turn && public_ip.is_none() {
             anyhow::bail!(
                 "RELAY_TURN needs RELAY_PUBLIC_IP, the address clients reach the relay on; set it or set RELAY_TURN=false for STUN only"
