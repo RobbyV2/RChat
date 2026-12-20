@@ -16,8 +16,8 @@ use tokio_socks::tcp::Socks5Stream;
 struct Fixture;
 
 impl Secrets for Fixture {
-    fn read(&self, id: &str) -> Option<SecretString> {
-        (id == "testonly").then(|| SecretString::from("fixture"))
+    fn read(&self, hop: &rchat_route::Hop) -> Option<SecretString> {
+        (hop.id() == "testonly").then(|| SecretString::from("fixture"))
     }
 }
 

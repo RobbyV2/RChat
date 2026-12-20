@@ -11,7 +11,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 struct Fixture(SecretString);
 
 impl Secrets for Fixture {
-    fn read(&self, _: &str) -> Option<SecretString> {
+    fn read(&self, _: &rchat_route::Hop) -> Option<SecretString> {
         Some(self.0.clone())
     }
 }

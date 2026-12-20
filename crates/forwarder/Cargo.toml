@@ -10,6 +10,7 @@ base64 = "0.23"
 boa_engine = { version = "0.22.0", default-features = false }
 getrandom = "0.4"
 httparse = "1"
+keyring-core = "1.1"
 proxy-watch = { version = "0.4", features = ["pac-native"] }
 rchat-route = { path = "../route" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "socks"] }
@@ -27,3 +28,18 @@ zeroize = "1"
 [dev-dependencies]
 rcgen = "0.14"
 serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { version = "1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["protected"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2"

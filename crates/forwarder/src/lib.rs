@@ -5,7 +5,9 @@
 mod auto;
 mod connection;
 mod dial;
+mod keychain;
 mod listener;
+pub use keychain::{Keychain, KeychainError};
 
 pub use connection::Connection;
 pub use listener::{Endpoint, Principal};
@@ -15,7 +17,7 @@ use rchat_route::{
     guard::{Destination, Outbound},
     reroute, route_conn, route_for_engine,
 };
-use secrecy::SecretString;
+pub use secrecy::SecretString;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -57,7 +59,7 @@ impl ProxyState {
 /// The shell binds this to a profile. The keychain lookup runs off the async executor.
 /// Returning None when authentication was configured always stops the connection.
 pub trait Secrets: Send + Sync + 'static {
-    fn read(&self, hop_id: &str) -> Option<SecretString>;
+    fn read(&self, hop: &route::Hop) -> Option<SecretString>;
 }
 
 struct Active {
