@@ -48,10 +48,7 @@ fi
 # Docker starts each probe with the original environment. Resolve the port above
 # for both the probe and the server, including when PORT belongs to the platform.
 if [ "${1:-}" = healthcheck ]; then
-    if [ -n "${TLS_CERT_FILE:-}" ]; then
-        exec curl -kfs "https://localhost:${SERVER_PORT:-3000}/api/health" > /dev/null
-    fi
-    exec curl -fs "http://localhost:${SERVER_PORT:-3000}/api/health" > /dev/null
+    exec ./server health > /dev/null
 fi
 
 export HOSTNAME="${FRONTEND_HOST:-127.0.0.1}"

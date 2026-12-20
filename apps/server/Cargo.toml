@@ -134,6 +134,7 @@ hkdf = "0.13"
 zeroize = "1"
 rchat-avatar = { path = "../../crates/avatar" }
 rchat-media-strip = { path = "../../crates/media-strip" }
+clap_complete = "4"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = [
@@ -149,3 +150,4 @@ tokio-tungstenite = { version = "=0.29.0", default-features = false, features = 
 ] }
 tokio = { version = "1", features = ["full", "test-util"] }
 rcgen = "0.14"
+clap_mangen = "0.3"

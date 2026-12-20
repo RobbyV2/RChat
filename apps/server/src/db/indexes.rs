@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -350,39 +350,13 @@ async fn is_big(conn: &mut AnyConnection, table: &str) -> sqlx::Result<bool> {
 }
 
 /// The name of the index `stmt` creates, when it is `CREATE [UNIQUE] INDEX IF NOT EXISTS <name>`.
-fn created_name(stmt: &str) -> Option<&str> {
+pub(super) fn created_name(stmt: &str) -> Option<&str> {
     let words: Vec<&str> = stmt.split_whitespace().take(7).collect();
     match words.as_slice() {
         ["CREATE", "INDEX", "IF", "NOT", "EXISTS", name, ..]
         | ["CREATE", "UNIQUE", "INDEX", "IF", "NOT", "EXISTS", name, ..] => Some(name),
         _ => None,
     }
-}
-
-/// Runs the schema statements `stmts`, leaving out on Postgres each `CREATE INDEX IF NOT EXISTS`
-/// of an index that exists: the statement takes its table's lock first, so it would wait for a
-/// concurrent build on that table, and every write to the table would wait behind it.
-pub(super) async fn create_indexes(
-    conn: &mut AnyConnection,
-    is_sqlite: bool,
-    stmts: impl IntoIterator<Item = &str>,
-) -> sqlx::Result<()> {
-    let existing: HashSet<String> = match is_sqlite {
-        true => HashSet::new(),
-        false => sqlx::query("SELECT CAST(c.relname AS TEXT) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind = 'i'")
-            .fetch_all(&mut *conn)
-            .await?
-            .iter()
-            .map(|row| row.try_get(0))
-            .collect::<Result<_, _>>()?,
-    };
-    for stmt in stmts {
-        if created_name(stmt).is_some_and(|name| existing.contains(name)) {
-            continue;
-        }
-        sql(conn, stmt.to_string()).await?;
-    }
-    Ok(())
 }
 
 /// The part of `entries` the schema init builds, in its transaction: all of them on SQLite, and

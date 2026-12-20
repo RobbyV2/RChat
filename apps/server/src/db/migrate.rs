@@ -1,9 +1,12 @@
+pub(super) mod plan;
+
 use std::collections::HashMap;
 
 use sha2::{Digest, Sha256};
 use sqlx::{AnyConnection, Row};
 
-use super::indexes::{ONLINE_INDEXES, build_inline, create_indexes};
+use super::indexes::{ONLINE_INDEXES, build_inline};
+
 use super::schema::{POSTGRES_TRIGGERS, SQLITE_TRIGGERS, schema};
 use super::secrets::secret_key;
 use super::{BUILTIN_STATE, NO_EXTRA_HASH, now};
@@ -620,7 +623,7 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 #[cfg(test)]
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
-/// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
+/// Indexes on columns that `MIGRATIONS` may add, created after the columns.
 pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 32] {
     [
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
@@ -840,6 +843,7 @@ pub(super) fn column_definition(col: &str, int: &str, bytes: &str, ints: &str) -
 async fn reconcile_columns(
     conn: &mut AnyConnection,
     is_sqlite: bool,
+    columns: Vec<(&'static str, &'static str)>,
 ) -> anyhow::Result<Vec<(&'static str, String)>> {
     let int = match is_sqlite {
         true => "INTEGER",
@@ -850,37 +854,15 @@ async fn reconcile_columns(
         false => ("BYTEA", "INTEGER[]"),
     };
     let mut added = Vec::new();
-    for (table, col) in MIGRATIONS {
+    for (table, col) in columns {
         let coldef = column_definition(col, int, bytes, ints);
-        let name = coldef.split_whitespace().next().unwrap_or(&coldef);
-        if !is_sqlite {
-            let present = sqlx::query(
-                "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2",
-            )
-            .bind(*table)
-            .bind(name)
-            .fetch_optional(&mut *conn)
-            .await?
-            .is_some();
-            if present {
-                continue;
-            }
-        }
+        let name = coldef.split_whitespace().next().expect("column");
         let sql = format!("ALTER TABLE {table} ADD COLUMN {coldef}");
-        match sqlx::query(sqlx::AssertSqlSafe(sql))
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .execute(&mut *conn)
-            .await
-        {
-            Ok(_) => {
-                tracing::info!("added missing column {table}.{name}");
-                added.push((*table, name.to_string()));
-            }
-            Err(e)
-                if matches!(&e, sqlx::Error::Database(d)
-                    if d.message().contains("duplicate column")
-                        || d.message().contains("already exists")) => {}
-            Err(e) => return Err(e.into()),
-        }
+            .await?;
+        tracing::info!("added missing column {table}.{name}");
+        added.push((table, name.to_string()));
     }
     Ok(added)
 }
@@ -901,9 +883,6 @@ pub fn trigger_version(stmts: &[&str]) -> String {
 
 async fn postgres_triggers(conn: &mut AnyConnection) -> anyhow::Result<()> {
     let want = trigger_version(POSTGRES_TRIGGERS);
-    if stored_setting(conn, "trigger_version").await?.as_deref() == Some(want.as_str()) {
-        return Ok(());
-    }
     for stmt in POSTGRES_TRIGGERS {
         sqlx::query(*stmt).execute(&mut *conn).await?;
     }
@@ -919,54 +898,26 @@ pub(super) async fn init_schema(
     ring: Option<&Ring>,
     supplied: Supplied,
 ) -> anyhow::Result<ConfigStart> {
-    let (tables, rest): (Vec<&str>, Vec<&str>) = schema(is_sqlite)
-        .split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .partition(|s| s.starts_with("CREATE TABLE"));
-    sqlx::query("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        .execute(&mut *conn)
-        .await?;
-    let version = schema_version(conn).await?;
-    if version > SCHEMA_VERSION {
-        anyhow::bail!(
-            "the database has schema version {version}, but this build only knows version {SCHEMA_VERSION}. A newer release upgraded it. Run that release or a newer one"
-        );
-    }
-    let identity = stored_setting(conn, crate::api::two_factor::READY_SETTING).await?;
-    if identity
-        .as_deref()
-        .and_then(|v| v.parse::<i64>().ok())
-        .is_some_and(|level| level > crate::api::two_factor::IDENTITY_LEVEL)
-    {
-        anyhow::bail!(
-            "this database has two-factor accounts that a newer release enforces. Run that release or a newer one"
-        );
-    }
-    for stmt in tables {
+    let plan = plan::Plan::read(conn, is_sqlite).await?;
+    plan.compatible()?;
+    let version = plan.version.unwrap_or(0);
+    for stmt in plan.tables {
         sqlx::query(stmt).execute(&mut *conn).await?;
     }
-    let added = reconcile_columns(conn, is_sqlite).await?;
-    // Give both dialects the same statement-time clock for reads, including replicas.
-    if is_sqlite {
-        sqlx::query("CREATE VIEW IF NOT EXISTS message_clock AS SELECT unixepoch() AS instant")
-            .execute(&mut *conn)
-            .await?;
-    } else if sqlx::query("SELECT 1 WHERE to_regclass('message_clock') IS NULL")
-        .fetch_optional(&mut *conn)
-        .await?
-        .is_some()
-    {
-        sqlx::query("CREATE VIEW message_clock AS SELECT CAST(floor(extract(epoch FROM statement_timestamp())) AS BIGINT) AS instant")
-            .execute(&mut *conn)
-            .await?;
+    let added = reconcile_columns(conn, is_sqlite, plan.columns).await?;
+    if plan.clock {
+        let view = match is_sqlite {
+            true => "CREATE VIEW message_clock AS SELECT unixepoch() AS instant",
+            false => {
+                "CREATE VIEW message_clock AS SELECT CAST(floor(extract(epoch FROM statement_timestamp())) AS BIGINT) AS instant"
+            }
+        };
+        sqlx::query(view).execute(&mut *conn).await?;
     }
-    create_indexes(
-        conn,
-        is_sqlite,
-        rest.into_iter().chain(late_indexes(is_sqlite)),
-    )
-    .await?;
+    // Even CREATE INDEX IF NOT EXISTS can block writes behind a concurrent build.
+    for stmt in plan.indexes {
+        sqlx::query(stmt).execute(&mut *conn).await?;
+    }
     if !is_sqlite {
         super::channel_index::postgres::install(conn).await?;
     }
@@ -987,7 +938,8 @@ pub(super) async fn init_schema(
                 sqlx::query(*stmt).execute(&mut *conn).await?;
             }
         }
-        false => postgres_triggers(conn).await?,
+        false if plan.triggers => postgres_triggers(conn).await?,
+        false => {}
     }
     if version < ACCOUNT_UIDS_VERSION {
         let n = super::uids::assign(conn).await?;
@@ -1006,7 +958,7 @@ pub(super) async fn init_schema(
             tracing::info!("backfilled {table}.{col}");
         }
     }
-    if stored_setting(conn, RESTRICT_BACKFILL).await?.is_none() {
+    if plan.seeds.contains(&RESTRICT_BACKFILL) {
         let n = sqlx::query("UPDATE channels SET restrict_view = 1 WHERE restrict_view = 0 AND EXISTS(SELECT 1 FROM channel_perms cp WHERE cp.channel_id = channels.id)")
             .execute(&mut *conn)
             .await?
@@ -1014,7 +966,7 @@ pub(super) async fn init_schema(
         seed_setting(conn, RESTRICT_BACKFILL, "1").await?;
         tracing::info!("backfilled channels.restrict_view on {n} channels with rules");
     }
-    if stored_setting(conn, CREATOR_CLEANUP).await?.is_none() {
+    if plan.seeds.contains(&CREATOR_CLEANUP) {
         let servers = sqlx::query("UPDATE servers SET creator = NULL WHERE creator IS NOT NULL AND NOT EXISTS(SELECT 1 FROM users u WHERE u.username = servers.creator AND u.created_at <= servers.created_at + 600)")
             .execute(&mut *conn)
             .await?
@@ -1143,7 +1095,7 @@ pub(super) async fn init_schema(
     if version < MANAGE_AUTOMATIONS_VERSION {
         grant_manage_automations(conn).await?;
     }
-    if stored_setting(conn, BUILTIN_STATE).await?.is_none() {
+    if plan.seeds.contains(&BUILTIN_STATE) {
         let t = now();
         sqlx::query("INSERT INTO servers(name, display_name, creator, created_at, roles_order_confirmed) VALUES('rchat', 'RChat', NULL, $1, 1) ON CONFLICT(name) DO NOTHING")
             .bind(t)
@@ -1164,7 +1116,9 @@ pub(super) async fn init_schema(
         }
         None => ConfigStart::default(),
     };
-    seed_setting(conn, "instance_id", &crate::identity::random_id()).await?;
+    if plan.seeds.contains(&"instance_id") {
+        seed_setting(conn, "instance_id", &crate::identity::random_id()).await?;
+    }
     crate::crypt::secrets::settle(conn, ring, supplied).await?;
     if version == 33 {
         store_setting(conn, "channel_search_predecessor", "33").await?;

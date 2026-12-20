@@ -239,14 +239,13 @@ pub fn sqlite_file(database_url: Option<&str>) -> Option<std::path::PathBuf> {
     (!file.as_os_str().is_empty()).then(|| file.to_owned())
 }
 
-/// The schema version stored in the database `DATABASE_URL` names, without changing it: `None`
-/// when there is no database yet (no SQLite file, or no tables), 0 for one from before versions
-/// were stored. A missing SQLite file is not created.
-pub async fn stored_schema_version(database_url: Option<&str>) -> anyhow::Result<Option<i64>> {
+pub(super) async fn read_only(
+    database_url: Option<&str>,
+) -> anyhow::Result<Option<(AnyConnection, bool)>> {
     use sqlx::Connection;
     install_default_drivers();
     let url = connect_url(database_url);
-    let (url, tables) = match url.starts_with("sqlite:") {
+    let url = match url.starts_with("sqlite:") {
         true => {
             let file = url.parse::<sqlx::sqlite::SqliteConnectOptions>()?;
             if !file.get_filename().is_file() {
@@ -258,17 +257,34 @@ pub async fn stored_schema_version(database_url: Option<&str>) -> anyhow::Result
                 .filter(|pair| !pair.is_empty() && !pair.starts_with("mode="))
                 .chain(["mode=ro"])
                 .collect();
-            (
-                format!("{base}?{}", query.join("&")),
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'",
-            )
+            format!("{base}?{}", query.join("&"))
         }
-        false => (
-            url,
-            "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'settings'",
-        ),
+        false => url,
     };
-    let mut conn = sqlx::AnyConnection::connect(&url).await?;
+    let sqlite = url.starts_with("sqlite:");
+    let mut conn = AnyConnection::connect(&url).await?;
+    if !sqlite {
+        sqlx::query("SET default_transaction_read_only = on")
+            .execute(&mut conn)
+            .await?;
+    }
+    Ok(Some((conn, sqlite)))
+}
+
+/// The schema version stored in the database `DATABASE_URL` names, without changing it: `None`
+/// when there is no database yet (no SQLite file, or no tables), 0 for one from before versions
+/// were stored. A missing SQLite file is not created.
+pub async fn stored_schema_version(database_url: Option<&str>) -> anyhow::Result<Option<i64>> {
+    use sqlx::Connection;
+    let Some((mut conn, sqlite)) = read_only(database_url).await? else {
+        return Ok(None);
+    };
+    let tables = match sqlite {
+        true => "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'",
+        false => {
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'settings'"
+        }
+    };
     let version = match sqlx::query(tables).fetch_optional(&mut conn).await? {
         Some(_) => Some(super::migrate::schema_version(&mut conn).await?),
         None => None,

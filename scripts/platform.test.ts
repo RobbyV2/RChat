@@ -11,16 +11,12 @@ function launch(env: Record<string, string>, args = ['single-port']) {
   const cwd = mkdtempSync(join(tmpdir(), 'rchat-platform-'))
   try {
     writeFileSync(
-      join(cwd, 'curl'),
-      `#!/bin/sh
-printf '%s\\n' "$@" >&2
-exit "\${CURL_STATUS:-0}"
-`,
-      { mode: 0o755 }
-    )
-    writeFileSync(
       join(cwd, 'server'),
       `#!/bin/sh
+if [ "$1" = health ]; then
+  printf '%s\\n' "$1" "$SERVER_PORT" "$TLS_CERT_FILE" >&2
+  exit "\${HEALTH_STATUS:-0}"
+fi
 if [ "$#" -gt 0 ]; then
   printf '%s\\n' "$@" "$PGSSLMODE"
   exit "\${MIGRATE_STATUS:-0}"
@@ -66,20 +62,20 @@ describe('single-port platform deployment', () => {
     expect(local.stdout).toBe('db\nmigrate\n\n')
   })
 
-  test('the Docker health check follows the public port and reports curl failures', () => {
+  test('the Docker health check follows the public port and reports server probe failures', () => {
     const dockerfile = readFileSync(join(import.meta.dir, '..', 'Dockerfile'), 'utf8')
     expect(dockerfile).toContain('CMD ["/app/start.sh", "healthcheck"]')
     for (const port of ['3001', '42009']) {
       const run = launch({ RCHAT_SINGLE_PORT: 'true', PORT: port }, ['healthcheck'])
       expect(run.status).toBe(0)
-      expect(run.stderr).toContain(`http://localhost:${port}/api/health`)
+      expect(run.stderr).toBe(`health\n${port}\n\n`)
       expect(run.stdout).toBe('')
     }
-    const direct = launch({ SERVER_PORT: '9443', TLS_CERT_FILE: 'cert.pem', CURL_STATUS: '22' }, [
+    const direct = launch({ SERVER_PORT: '9443', TLS_CERT_FILE: 'cert.pem', HEALTH_STATUS: '1' }, [
       'healthcheck',
     ])
-    expect(direct.status).toBe(22)
-    expect(direct.stderr).toContain('https://localhost:9443/api/health')
+    expect(direct.status).toBe(1)
+    expect(direct.stderr).toBe('health\n9443\ncert.pem\n')
     expect(direct.stdout).toBe('')
   })
 

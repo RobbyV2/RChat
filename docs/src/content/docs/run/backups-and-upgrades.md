@@ -25,6 +25,15 @@ A new release upgrades the schema on startup, adding tables, columns and indexes
 
 Back up the database and keys before upgrading. An older build refuses to start on a newer schema with `the database has schema version N, but this build only knows version M`. To roll back, restore the matching backup before starting the older build.
 
+Before deploying, run the new binary with the same database configuration as the running server.
+
+```sh
+server db status
+server db migrate --check
+```
+
+Both commands inspect the database without applying changes. A missing SQLite file stays absent. The status report includes the database size, stored and built schema versions, and pending or invalid online indexes. The migration check exits with status `0` when the schema is current, `3` when changes are pending, and `1` if the check fails. Run `server db migrate` to apply pending changes after following the shutdown or rolling upgrade steps below.
+
 With **SQLite**, stop the server before running `server db migrate` or starting its replacement. A running copy can still have statements prepared for the previous column layout.
 
 With **PostgreSQL**, the simplest upgrade is to drain and stop all copies, run `server db migrate` with the new binary, then start the new copies. For a rolling upgrade between compatible releases, prepare the running copies before the migration.
