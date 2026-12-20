@@ -26,7 +26,12 @@ const MAX_WAIT: Duration = Duration::from_secs(60);
 pub(crate) struct Pace {
     hasher: RandomState,
     waits: Mutex<HashMap<u64, Instant>>,
-    messages: OnceCell<Mutex<Option<Single>>>,
+    messages: OnceCell<MessageLimits>,
+}
+
+struct MessageLimits {
+    chars: usize,
+    bucket: Mutex<Option<Single>>,
 }
 
 fn message(method: &Method, parts: &[&str]) -> bool {
@@ -53,9 +58,8 @@ fn delay(headers: &HeaderMap, now_ms: i64) -> Option<Duration> {
 }
 
 impl Pace {
-    async fn message(&self, client: &Client) -> Result<()> {
-        let bucket = self
-            .messages
+    async fn limits(&self, client: &Client) -> Result<&MessageLimits> {
+        self.messages
             .get_or_try_init(|| async {
                 let parts = ["instance"];
                 let request =
@@ -70,10 +74,25 @@ impl Pace {
                     }
                     _ => None,
                 };
-                Ok::<_, Error>(Mutex::new(policy))
+                Ok(MessageLimits {
+                    chars: limits.message_chars.try_into().map_err(|_| Error::Decode)?,
+                    bucket: Mutex::new(policy),
+                })
             })
-            .await?;
-        let mut guard = bucket.lock().await;
+            .await
+    }
+
+    pub(crate) async fn validate(&self, client: &Client, content: &str) -> Result<()> {
+        if content.trim().is_empty()
+            || !rchat_content::within_limit(content, self.limits(client).await?.chars)
+        {
+            return Err(Error::Content);
+        }
+        Ok(())
+    }
+
+    async fn message(&self, client: &Client) -> Result<()> {
+        let mut guard = self.limits(client).await?.bucket.lock().await;
         if let Some(single) = guard.as_mut() {
             while !single.take(1., Instant::now()) {
                 let at = single.ready_at(1., Instant::now()).ok_or(Error::Decode)?;
