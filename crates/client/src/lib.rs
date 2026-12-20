@@ -8,6 +8,8 @@
 mod call;
 mod gateway;
 mod http;
+mod storage;
+mod trust;
 pub use call::{Api, Call, Operation};
 pub use gateway::{Gateway, GatewayEvent, Subscriptions};
 pub use reqwest::multipart;
@@ -59,6 +61,8 @@ pub enum Error {
     Proxy,
     Transport,
     TooLarge,
+    Storage,
+    Trust,
     Encode,
     Decode,
     Api(Box<Refusal>),
@@ -72,6 +76,8 @@ impl fmt::Display for Error {
             Self::Credential => "invalid credential",
             Self::Proxy => "invalid proxy configuration",
             Self::Transport => "could not reach the instance",
+            Self::Storage => "could not open private client storage",
+            Self::Trust => "the instance trust check could not be completed",
             Self::TooLarge => "response exceeded the size limit",
             Self::Encode => "could not encode the request",
             Self::Decode => "invalid response from the instance",

@@ -464,3 +464,80 @@ async fn rust_client_receives_events_and_recovers_after_a_restart() {
     .await
     .expect("gateway resumed after restart");
 }
+
+#[tokio::test]
+async fn rust_client_renews_guest_account_and_sign_in_trust() {
+    use futures_util::StreamExt;
+    use rchat_client::{Client, GatewayEvent, Secret, Subscriptions};
+    use serde_json::json;
+    let server = start(
+        "client-trust",
+        &[
+            ("FEATURE_POW", "on"),
+            ("POW_WHO", "both"),
+            ("POW_SIGNIN", "on"),
+            ("POW_EXEMPT_LOOPBACK", "off"),
+            ("POW_WORK", "1024"),
+            ("POW_WORK_SIGNIN", "1024"),
+            ("POW_WORK_MAX", "4096"),
+            ("POW_GUEST_BUDGET", "10"),
+            ("POW_ACCOUNT_BUDGET", "10"),
+            ("FEATURE_ONBOARDING", "off"),
+            ("AUTH_REGISTRATION", "open"),
+        ],
+    );
+    let port = open(&server).listeners[0];
+    let origin = format!("http://127.0.0.1:{port}");
+    let guest = Client::builder(&origin)
+        .clock(|| std::time::UNIX_EPOCH + Duration::from_secs(60))
+        .data_dir(server.dir.join("client"))
+        .build()
+        .unwrap();
+    let status = guest.api().pow_status().send().await.unwrap().value;
+    assert!(status.needs.general && status.needs.signin);
+    for _ in 0..12 {
+        guest
+            .api()
+            .get_server("rchat")
+            .send()
+            .await
+            .expect("guest read");
+    }
+    let registration = serde_json::from_value(
+        json!({"username":"guestbook","password":"client-test-example","avatar_kind":"identicon"}),
+    )
+    .unwrap();
+    let signed = guest
+        .api()
+        .register(&registration)
+        .send()
+        .await
+        .unwrap()
+        .value;
+    let client = Client::builder(&origin)
+        .token(Secret::new(signed.token))
+        .data_dir(server.dir.join("client"))
+        .build()
+        .unwrap();
+    for _ in 0..6 {
+        let (a, b) = tokio::join!(async { client.api().me().send().await }, async {
+            client.api().me().send().await
+        });
+        a.expect("first account read");
+        b.expect("second account read");
+    }
+    let mut stream = client
+        .gateway(Subscriptions::default().viewing("rchat").subscribe("rchat"))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while let Some(event) = stream.next().await {
+            if matches!(event.unwrap(), GatewayEvent::Connected) {
+                return;
+            }
+        }
+        panic!("socket closed without connecting")
+    })
+    .await
+    .expect("account gateway");
+}

@@ -120,6 +120,8 @@ impl Client {
             timings,
             connected: false,
             gap: None,
+            trust: None,
+            refused: false,
         };
         tokio::spawn(async move {
             tokio::select! {
@@ -140,6 +142,8 @@ struct Worker {
     timings: backoff::Timings,
     connected: bool,
     gap: Option<Instant>,
+    trust: Option<crate::trust::Token>,
+    refused: bool,
 }
 
 fn elapsed(since: Instant) -> u64 {
@@ -182,7 +186,15 @@ impl Worker {
                     }
                     continue;
                 }
-                close::Action::SlowDown => true,
+                close::Action::SlowDown => {
+                    use rchat_pow::client::{Reopen, reopen};
+                    if reopen(code, self.refused) == Reopen::Solve {
+                        self.client.trust().renew_socket(self.trust.as_ref()).await;
+                        false
+                    } else {
+                        true
+                    }
+                }
                 close::Action::Authenticate | close::Action::Retry | close::Action::Restart => {
                     false
                 }
@@ -206,6 +218,8 @@ impl Worker {
     }
 
     async fn connection(&mut self, opened: &mut Option<Instant>) -> Result<u16> {
+        self.refused = false;
+        self.trust = self.client.trust().socket_token(&self.client).await?;
         let mut socket = socket::open(&self.client).await?;
         self.refresh();
         let token = self.client.session();
@@ -214,7 +228,7 @@ impl Worker {
             ClientMsg::Auth {
                 token: token.as_ref().map(|s| s.expose().clone()),
                 caps: vec![],
-                trust: None,
+                trust: self.trust.as_ref().map(|t| t.expose().clone()),
             },
         )
         .await?;
@@ -227,7 +241,10 @@ impl Worker {
                 .await
                 .map_err(|_| Error::Transport)??
             {
-                Incoming::Closed(code) => return Ok(code),
+                Incoming::Closed(code) => {
+                    self.refused=pending.iter().any(|s:&String|matches!(serde_json::from_str::<WsEvent>(s),Ok(WsEvent::Error{reason:Some(r),..}) if r.kind==crate::wire::ReasonKind::TrustRequired));
+                    return Ok(code);
+                }
                 Incoming::Ready => break,
                 Incoming::Heartbeat => continue,
                 Incoming::Text(s) => {
@@ -255,7 +272,8 @@ impl Worker {
         }
         let mut restart = None;
         for text in pending {
-            self.receive(&text, &mut recovered, &mut restart).await?;
+            self.receive(&mut socket, &text, &mut recovered, &mut restart)
+                .await?;
         }
         loop {
             tokio::select! {
@@ -271,7 +289,7 @@ impl Worker {
                 next = timeout(Duration::from_secs(100), socket::read(&mut socket)) => match next.map_err(|_| Error::Transport)?? {
                     Incoming::Closed(code) => return Ok(code),
                     Incoming::Ready | Incoming::Heartbeat => {}
-                    Incoming::Text(s) => self.receive(&s, &mut recovered, &mut restart).await?,
+                    Incoming::Text(s) => self.receive(&mut socket,&s, &mut recovered, &mut restart).await?,
                 }
             }
         }
@@ -340,6 +358,7 @@ impl Worker {
 
     async fn receive(
         &mut self,
+        socket: &mut Socket,
         text: &str,
         recovered: &mut BTreeMap<i64, i64>,
         restart: &mut Option<Instant>,
@@ -353,6 +372,20 @@ impl Worker {
         let Ok(notice) = serde_json::from_str::<Notice>(text) else {
             return Ok(());
         };
+        if rchat_pow::client::renews_on(&notice.kind) {
+            self.client.trust().renew_socket(self.trust.as_ref()).await;
+            self.trust = self.client.trust().socket_token(&self.client).await?;
+            if let Some(t) = &self.trust {
+                socket::send(
+                    socket,
+                    ClientMsg::Trust {
+                        trust: t.expose().clone(),
+                    },
+                )
+                .await?;
+            }
+            return Ok(());
+        }
         if notice.kind == "reconnect" {
             if let Some(ms) = notice.after_ms.and_then(close::restart_delay) {
                 restart.get_or_insert(Instant::now() + Duration::from_millis(ms.into()));
@@ -362,6 +395,11 @@ impl Worker {
         let Ok(event) = serde_json::from_str::<WsEvent>(text) else {
             return Ok(());
         };
+        if matches!(&event, WsEvent::Error{reason:Some(r),..} if r.kind==crate::wire::ReasonKind::TrustRequired)
+        {
+            self.refused = true;
+            return Ok(());
+        }
         if let WsEvent::Message { message, .. } = &event
             && message.thread_root_id.is_none()
             && let Some(id) = message.channel_id

@@ -1,4 +1,8 @@
 use crate::call::Payload;
+use crate::{
+    storage::{self, Storage},
+    trust::Trust,
+};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -81,7 +85,15 @@ impl ClientBuilder {
         let builder = transport()?;
         let http = builder.build().map_err(|_| Error::Transport)?;
         let authorization = self.token.as_ref().map(bearer).transpose()?;
+        let storage = self
+            .data
+            .as_ref()
+            .map(|path| Storage::open(path, origin.as_str()))
+            .transpose()
+            .map_err(|_| Error::Storage)?;
+        let id = storage::client_id(storage.as_ref()).map_err(|_| Error::Storage)?;
         Ok(Client(Arc::new(Instance {
+            trust: Trust::new(id),
             origin,
             http,
             gateway,
@@ -112,6 +124,7 @@ struct Instance {
     data: Option<PathBuf>,
     clock: Clock,
     offsets: Mutex<Vec<i64>>,
+    trust: Trust,
 }
 
 #[derive(Clone)]
@@ -137,9 +150,17 @@ impl Client {
         self.0.origin.as_str()
     }
 
+    pub(crate) fn trust(&self) -> &Trust {
+        &self.0.trust
+    }
+
     pub(crate) fn upgrade(&self) -> Result<reqwest::RequestBuilder> {
         let url = self.0.origin.path(["api", "v1", "ws"]).ok_or(Error::Path)?;
-        Ok(self.0.gateway.get(url))
+        Ok(self
+            .0
+            .gateway
+            .get(url)
+            .header("x-trust-client", self.trust().id()))
     }
 
     pub(crate) fn session(&self) -> Option<Secret<String>> {
@@ -203,6 +224,23 @@ impl Client {
         headers: reqwest::header::HeaderMap,
         body: Payload,
     ) -> Result<Response<Vec<u8>>> {
+        let request = self.prepare(method, parts, query, headers, body)?;
+        let response = if parts.first() == Some(&"pow") {
+            self.exchange(request).await?
+        } else {
+            self.trust().send(self, parts, request).await?
+        };
+        Self::response(response).await
+    }
+
+    pub(crate) fn prepare(
+        &self,
+        method: Method,
+        parts: &[&str],
+        query: &[(&str, &str)],
+        headers: reqwest::header::HeaderMap,
+        body: Payload,
+    ) -> Result<reqwest::Request> {
         if parts.is_empty() {
             return Err(Error::Path);
         }
@@ -214,7 +252,11 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query.iter().copied());
         }
-        let mut request = self.0.http.request(method, url);
+        let mut request = self
+            .0
+            .http
+            .request(method, url)
+            .header("x-trust-client", self.trust().id());
         if let Some(header) = self
             .0
             .authorization
@@ -232,7 +274,16 @@ impl Client {
             Payload::Form(form) => request.multipart(form),
         }
         .headers(headers);
-        let mut response = request.send().await.map_err(|_| Error::Transport)?;
+        request.build().map_err(|_| Error::Encode)
+    }
+
+    pub(crate) async fn exchange(&self, request: reqwest::Request) -> Result<reqwest::Response> {
+        let response = self
+            .0
+            .http
+            .execute(request)
+            .await
+            .map_err(|_| Error::Transport)?;
         let headers = response.headers();
         if let Some(sample) = headers
             .get(DATE)
@@ -242,6 +293,11 @@ impl Client {
             let mut kept = self.0.offsets.lock().unwrap_or_else(|e| e.into_inner());
             *kept = keep_sample(&kept, sample);
         }
+        Ok(response)
+    }
+
+    pub(crate) async fn response(mut response: reqwest::Response) -> Result<Response<Vec<u8>>> {
+        let headers = response.headers();
         let next_cursor = headers
             .get("x-next-cursor")
             .map(|h| h.to_str().map(str::to_owned).map_err(|_| Error::Decode))
