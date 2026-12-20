@@ -78,6 +78,14 @@ export interface AutomationModule {
   automation_command_args(input: string): string
   automation_post_components(input: string): string
   automation_card(input: string): string
+  automation_gather(
+    made: number,
+    known: boolean,
+    previous: string,
+    count: number,
+    item: string,
+    max: number
+  ): string
   automation_command_role(input: string): string | undefined
   automation_dry_run(input: string): string
   automation_presets(): string
@@ -256,6 +264,25 @@ export const commandArgs = (body: unknown, args: Record<string, string>): Comman
 // message's text: P2P cards never carry it.
 export const card = (event: AutoEvent, channel: string | null) =>
   rules().automation_card(JSON.stringify({ event, channel }))
+
+const gatheredShape = obj({ summary: bool, ids: num(), text: str() })
+
+export function gatherCard(
+  made: number,
+  known: boolean,
+  previous: string,
+  count: number,
+  item: string,
+  max: number
+) {
+  const result = jsonOr(
+    rules().automation_gather(made, known, previous, count, item, max),
+    gatheredShape,
+    null
+  )
+  if (!result) throw new Error(NO_AUTOMATIONS)
+  return result
+}
 
 // The components the posts of action `aid` of doc `body` carry: a message's own, or its role
 // panel's, as raw rows the client reads with `componentsOf`.

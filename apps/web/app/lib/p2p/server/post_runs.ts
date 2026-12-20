@@ -17,6 +17,7 @@ import { serverWire, type EventRecord } from '../db'
 import { chanFactsOf, channelOf, membersOf, nameOf, permsOf, rankOf } from '../state'
 import type { ServerCtx } from './context'
 import { pin, react, send } from './messages'
+import { cardDone, carryCard, type CardRef } from './card_posts'
 import { managesHere, type Carried } from './runner'
 
 // The posts of an automation doc as its runners make them and its readers show them. A runner
@@ -248,6 +249,7 @@ export interface PostRun {
   event: AutoEvent
   tz?: string
   eventKey: string
+  gathered?: CardRef[]
   // The event's message: its channel and, for a thread reply, its root.
   message?: { id: string; chan: string; thread?: string }
 }
@@ -323,6 +325,7 @@ export async function postDone(
 ): Promise<boolean> {
   const ch = whereOf(r, a)
   if (!ch) return true
+  if (CARDS.includes(a.kind)) return cardDone(cx, room, docs, r, ch, a.aid)
   if (a.kind === 'react' || a.kind === 'pin') {
     if (!r.message) return true
     const on = await cx.db.getAllFromIndex('events', 'room_target', [room, r.message.id])
@@ -359,7 +362,7 @@ export async function carryPost(
   a: PostAction
 ): Promise<Carried> {
   if (!mayCarryPost(r, a)) return 'refused'
-  if (await postDone(cx, room, docs, r, a)) return 'skipped'
+  if (!CARDS.includes(a.kind) && (await postDone(cx, room, docs, r, a))) return 'skipped'
   const ch = whereOf(r, a) as string
   const auto = { via: r.doc, slot: slotOf(r.doc, r.eventKey, a.aid) }
   const render = (t: string) => renderTemplate(t, varsOf(cx, room, r.s, r.event, r.tz, ch))
@@ -391,12 +394,8 @@ export async function carryPost(
       case 'alert': {
         const at = r.event.channel ? channelOf(r.s, r.event.channel) : undefined
         const text = card(r.event, typeof at?.name === 'string' ? at.name : null)
-        await send(cx, room, {
-          ch,
-          body: a.kind === 'alert' && a.text ? `${render(a.text)}\n\n${text}` : text,
-          auto,
-        })
-        break
+        const body = a.kind === 'alert' && a.text ? `${render(a.text)}\n\n${text}` : text
+        return carryCard(cx, room, docs, r, ch, a.aid, body)
       }
     }
   } catch {

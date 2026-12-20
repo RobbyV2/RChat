@@ -74,6 +74,7 @@ pub struct Swept {
     pub e2ee_expired: u64,
     pub expired_messages: u64,
     pub automations: u64,
+    pub automation_cards: u64,
     pub notices: u64,
     pub role_memory: u64,
     pub reminders: u64,
@@ -372,6 +373,12 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
         e2ee_expired: crate::api::e2ee::send::sweep(db, t).await?,
         expired_messages: expire_messages(db, t).await?,
         automations: crate::automations::queue::sweep(db, limits, t).await?,
+        automation_cards: delete_batched(
+            db,
+            "DELETE FROM automation_cards WHERE id IN (SELECT id FROM automation_cards WHERE updated_at < $1 LIMIT $2)",
+            t - limits.automation_runs_keep_days * 86_400,
+        )
+        .await?,
         notices: delete_batched(
             db,
             "DELETE FROM notices WHERE id IN (SELECT id FROM notices WHERE created_at < $1 LIMIT $2)",

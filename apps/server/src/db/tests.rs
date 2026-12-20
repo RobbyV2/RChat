@@ -3464,6 +3464,7 @@ async fn stale_rows_are_swept() {
             e2ee_expired: 0,
             expired_messages: 0,
             automations: 0,
+            automation_cards: 0,
             notices: 1,
             role_memory: 1,
             reminders: 1,
@@ -6819,7 +6820,8 @@ const REPORT_INDEXES: [&str; 9] = [
     "idx_report_pace_last",
 ];
 
-const REPORT_TABLES: [&str; 5] = [
+const REPORT_TABLES: [&str; 6] = [
+    "automation_cards",
     "report_events",
     "report_mutes",
     "instance_report_mutes",
@@ -11400,6 +11402,7 @@ async fn automations_are_added_to_an_old_database_and_keep_its_servers_and_audit
     on_each_database("automations_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE automation_cards",
             "DROP TABLE automation_marks",
             "DROP TABLE automation_runs",
             "DROP TABLE automation_jobs",
@@ -12986,6 +12989,30 @@ async fn device_codes_upgrade_from_139_twice() {
             );
             assert_eq!(
                 count(&db, "SELECT COUNT(device_group) FROM auth_pending").await,
+                0
+            );
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn automation_cards_upgrade_from_140_twice() {
+    on_each_database("automation_cards_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE automation_cards",
+            "UPDATE settings SET value='140' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(&db, "SELECT COUNT(id) FROM automation_cards").await,
                 0
             );
             close(&db).await;

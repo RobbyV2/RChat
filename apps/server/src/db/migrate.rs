@@ -511,7 +511,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 138: provider sessions, code replay tracking and profile update times.
 /// 139: connected application activity and daily read and write counts.
 /// 140: network quotas on pending OAuth device sign-ins.
-pub const SCHEMA_VERSION: i64 = 140;
+/// 141: durable gathered automation cards.
+pub const SCHEMA_VERSION: i64 = 141;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

@@ -208,6 +208,11 @@ CREATE TABLE IF NOT EXISTS automation_runs(id {ID}, automation_id {INT} NOT NULL
 CREATE INDEX IF NOT EXISTS idx_automation_runs_automation ON automation_runs(automation_id, id);
 CREATE INDEX IF NOT EXISTS idx_automation_runs_at ON automation_runs(at);
 CREATE TABLE IF NOT EXISTS automation_posts(message_id {INT} PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, cause TEXT NOT NULL DEFAULT '[]', answers TEXT, components TEXT);
+CREATE TABLE IF NOT EXISTS automation_cards(id {ID}, automation_id {INT} NOT NULL REFERENCES automations(id) ON DELETE CASCADE, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, minute {INT} NOT NULL, audience TEXT NOT NULL, target TEXT NOT NULL, message_id {INT} REFERENCES messages(id) ON DELETE CASCADE, report_id {INT} REFERENCES reports(id) ON DELETE CASCADE, count {INT} NOT NULL DEFAULT 0, ids TEXT NOT NULL DEFAULT '[]', updated_at {INT} NOT NULL, UNIQUE(automation_id, minute, audience, target));
+CREATE INDEX IF NOT EXISTS idx_automation_cards_server ON automation_cards(server);
+CREATE INDEX IF NOT EXISTS idx_automation_cards_updated ON automation_cards(updated_at);
+CREATE INDEX IF NOT EXISTS idx_automation_cards_message ON automation_cards(message_id);
+CREATE INDEX IF NOT EXISTS idx_automation_cards_report ON automation_cards(report_id);
 CREATE INDEX IF NOT EXISTS idx_automation_posts_server ON automation_posts(server);
 CREATE INDEX IF NOT EXISTS idx_automation_posts_answers ON automation_posts(answers) WHERE answers IS NOT NULL;
 CREATE TABLE IF NOT EXISTS notices(id {ID}, username TEXT NOT NULL, server TEXT REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, channel_id {INT}, kind TEXT NOT NULL, text TEXT NOT NULL, jump TEXT, created_at {INT} NOT NULL, seen {INT} NOT NULL DEFAULT 0, spans TEXT, command_key TEXT);

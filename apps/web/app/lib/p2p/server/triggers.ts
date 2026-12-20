@@ -12,6 +12,7 @@ import {
   ready,
   renderReplies,
   renderTemplate,
+  gatherCard,
   scheduleNext,
   scheduleOwed,
   type Verdict,
@@ -64,7 +65,15 @@ import {
   varsOf,
 } from './post_runs'
 import { keepNotice } from './notices'
-import { fileReport, mayReport, reportActions, reportId, type ReportAbout } from './reports'
+import { cardSlot, type CardRef } from './card_posts'
+import {
+  fileReport,
+  reportDone,
+  mayReport,
+  reportActions,
+  reportId,
+  type ReportAbout,
+} from './reports'
 import { keepRun } from './run_log'
 import { aimedAt, type Aimed, pressOf } from './press_runs'
 import { argsHold, cmdOf, commandEvent, commandsOf, type RoomCommand } from './command_runs'
@@ -251,7 +260,7 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
       const t = await l.target(c.target as string)
       if (!shownMessage(l, t) || t.sender !== r.sender) continue
       const m = contentOf(t) as unknown as MsgContent
-      if ('g' in m) continue
+      if ('g' in m || (cardSlot(t) && l.believed?.(t))) continue
       add(r.id, {
         kind: 'message_edited',
         at,
@@ -463,7 +472,9 @@ export const turnOf = (
     writer: facts.writer,
   })
   const tz = str(doc.doc.body.tz)
+  const gathered: CardRef[] = []
   const post = (s: Summary): PostRun => ({
+    gathered,
     tz,
     s,
     author: doc.author,
@@ -502,6 +513,9 @@ export const turnOf = (
   return {
     room,
     event: `${e.key}\n${doc.doc.id}`,
+    ...(posts.some(p => p.kind === 'alert' || p.kind === 'log')
+      ? { order: JSON.stringify([doc.doc.id, Math.floor(e.event.at / 60)]) }
+      : {}),
     authors: [doc.author],
     automation: doc.doc.id,
     locked: isRecord(options) && options.locked === true,
@@ -513,8 +527,7 @@ export const turnOf = (
     eligible: managesHere,
     done: async s => {
       for (const report of reports) {
-        const record = await cx.db.get('reports', await idOf(report.aid))
-        if (!record || record.room !== room || record.auto !== doc.doc.id) return false
+        if (!(await reportDone(cx, room, doc.doc.id, await idOf(report.aid)))) return false
       }
       if (
         !mods.length &&
@@ -543,6 +556,16 @@ export const turnOf = (
               (): Carried => 'failed'
             )
           : 'skipped'
+        if (result === 'done' && about) {
+          const id = about.kind === 'message' ? about.id : await idOf(report.aid)
+          const key = JSON.stringify([
+            'report',
+            Math.floor(e.event.at / 60),
+            e.event.channel,
+            e.event.member?.name,
+          ])
+          gathered.push({ key, id, count: 0, cap: gatherCard(0, true, '', 1, '', 1).ids })
+        }
         carried.push({ aid: report.aid, kind: 'report', carried: result })
       }
       for (const a of actions) {
@@ -568,7 +591,7 @@ export const turnOf = (
         carried.push({ ...a, carried: how })
       }
       const ran = { automation: doc.doc.id, event: e.key, verdict, carried }
-      keepRun(cx, room, ran)
+      keepRun(cx, room, ran, gathered)
       cx.deps.automationRan?.(room, ran)
     },
   }

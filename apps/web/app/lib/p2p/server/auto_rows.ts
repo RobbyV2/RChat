@@ -10,6 +10,7 @@ import { orderedDeps } from './chain_order'
 import { roomDocs } from './docs'
 import { readPosts, rendersLocally, varsOf } from './post_runs'
 import { systemRow } from './types'
+import { cardSlot } from './card_posts'
 
 // What a reader of a P2P server shows of its automations by itself: the welcome and leave
 // messages of the docs that every reader renders locally, at the place of the member event that
@@ -109,6 +110,16 @@ export async function withRunnerPosts(
   const deps = new Map<string, string[]>()
   for (const r of claimed) deps.set(r.id, await orderedDeps(cx, r, ['msg']))
   const { hidden, named } = readPosts(cx.sumOf(room), docs, recs, deps)
+  const latest = new Map<string, string>()
+  const shown = new Set(rows.map(r => r.id))
+  for (const rec of claimed.slice().sort((a, b) => (a.sortKey < b.sortKey ? -1 : 1))) {
+    if (hidden.has(rec.id) || !named.has(rec.id) || !shown.has(rec.id)) continue
+    const slot = cardSlot(rec)
+    if (!slot) continue
+    const previous = latest.get(slot.key)
+    if (previous) hidden.add(previous)
+    latest.set(slot.key, rec.id)
+  }
   return rows
     .filter(m => !hidden.has(m.id))
     .map(m => {

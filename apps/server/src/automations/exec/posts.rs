@@ -18,6 +18,7 @@ use crate::api::auto_posts::{self, Pings, Post};
 use crate::api::notices::{self, NewNotice, NoticeKind};
 use crate::api::rich_embeds::RichEmbed;
 use crate::api::{ApiError, valid_color};
+use crate::automations::cards::Slot;
 use crate::automations::chain::Chain;
 use crate::automations::press::FeedbackSpan;
 use crate::automations::{author_key, queue};
@@ -33,9 +34,10 @@ pub struct AutoPost {
     server: String,
     name: String,
     avatar: String,
-    key: String,
+    pub(crate) key: String,
     chain: Chain,
     components: Components,
+    pub(crate) gathered: Option<(Slot, String)>,
 }
 
 impl AutoPost {
@@ -52,6 +54,7 @@ impl AutoPost {
             key: key_of(run, aid),
             chain: run.chain.clone(),
             components: components.clone(),
+            gathered: None,
         }
     }
 
@@ -97,6 +100,11 @@ impl AutoPost {
         at: i64,
     ) -> sqlx::Result<bool> {
         if queue::effect(&mut *conn, &self.key, at).await?.is_none() {
+            return Ok(false);
+        }
+        if let Some((slot, entry)) = &self.gathered
+            && !slot.attach(conn, message, entry, at).await?
+        {
             return Ok(false);
         }
         let cause = serde_json::to_string(self.chain.cause.ids()).unwrap_or_else(|_| "[]".into());
@@ -342,6 +350,8 @@ async fn report(run: &Run<'_>, aid: &str, reason: &str, note: &str) -> Result<Ac
         server: run.server,
         channel,
         target,
+        event_at: ev.at,
+        entry: super::cards_entry(run),
         effect: Some(&key_of(run, aid)),
         reason,
         note: &rendered,
@@ -583,6 +593,17 @@ pub(super) async fn post(
     parts: Parts<'_>,
     ping: bool,
 ) -> Result<Acted, ApiError> {
+    post_in(run, aid, to, parts, ping, None).await
+}
+
+pub(super) async fn post_in(
+    run: &Run<'_>,
+    aid: &str,
+    to: Into,
+    parts: Parts<'_>,
+    ping: bool,
+    slot: Option<Slot>,
+) -> Result<Acted, ApiError> {
     let Parts {
         text,
         embed,
@@ -597,7 +618,18 @@ pub(super) async fn post(
     let vars = vars_of(run, to.channel, ping).await?;
     let embeds = embed.and_then(|e| embed_of(e, &vars)).into_iter().collect();
     let mass = ping && mass_pings(run).await?;
-    let as_post = AutoPost::of(run, aid, components);
+    let mut as_post = AutoPost::of(run, aid, components);
+    let mut text = template::render(text, &vars);
+    if let Some(slot) = slot {
+        as_post.gathered = Some((slot, super::cards_entry(run)));
+        text = rchat_automation::budget::Gatherer::render(
+            "",
+            1,
+            &text,
+            slot.summary,
+            run.state.limits.message_max_chars,
+        );
+    }
     let posted = auto_posts::post(
         run.state,
         Post {
@@ -606,7 +638,7 @@ pub(super) async fn post(
             channel: to.channel,
             thread: to.thread,
             reply: to.reply,
-            text: template::render(text, &vars),
+            text,
             embeds,
             pings: Pings {
                 users: ping,

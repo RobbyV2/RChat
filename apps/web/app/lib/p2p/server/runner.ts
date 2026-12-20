@@ -18,6 +18,8 @@ export interface Turn {
   room: string
   // Names the event alike on every device.
   event: string
+  // Keep a card on one writer while the same runners remain online.
+  order?: string
   // Whose docs these are.
   authors: string[]
   // The automation doc's id, or `ONBOARDING_RUN`.
@@ -112,7 +114,7 @@ const placeOf = (cx: ServerCtx, turn: Turn): number | null => {
   const s = cx.sumOf(turn.room)
   const online = [...cx.gossip.online(turn.room), cx.me]
   return waitFor(
-    turn.event,
+    turn.order ?? turn.event,
     candidates({ online }, ik => turn.eligible(s, ik)),
     cx.me
   )

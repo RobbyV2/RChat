@@ -263,6 +263,49 @@ impl Gatherer {
         }
     }
 
+    /// Resolve an entry against the cards already kept for this minute. A known target
+    /// continues its own card even after the limit has been reached.
+    pub fn route(made: u64, exists: bool, per_minute: u64) -> Gathered {
+        match (exists, made < per_minute) {
+            (true, _) => Gathered::Joined,
+            (false, true) => Gathered::NewCard,
+            (false, false) => Gathered::Summarized,
+        }
+    }
+
+    /// Append to a rendered card. Its previous body stays in the message or report
+    /// that owns the text, including when storage for that place is sealed.
+    pub fn render(previous: &str, count: u64, item: &str, summary: bool, limit: usize) -> String {
+        let cap = |text: &str, n: usize| text.chars().take(n).collect::<String>();
+        if summary {
+            return cap(
+                &format!("and {count} more. See the automation run history."),
+                limit,
+            );
+        }
+        if count == 1 {
+            return cap(item, limit);
+        }
+        let mut text = format!("{count} entries\n");
+        let earlier = if count == 2 {
+            previous
+        } else {
+            previous.split_once('\n').map_or(previous, |(_, body)| body)
+        };
+        // Reserve enough room for every item, including a future two-digit count.
+        let each = limit.saturating_sub(32 + CARD_ITEMS) / CARD_ITEMS;
+        if count == 2 {
+            text.push_str(&cap(earlier, each));
+        } else {
+            text.push_str(earlier);
+        }
+        if count <= CARD_ITEMS as u64 {
+            text.push('\n');
+            text.push_str(&cap(item, each));
+        }
+        cap(&text, limit)
+    }
+
     pub fn add(&mut self, automation: i64, target: &str, item: &str, now: i64) -> Gathered {
         let minute = now.div_euclid(60_000);
         if let Some(card) = self
@@ -279,7 +322,7 @@ impl Gatherer {
             return Gathered::Joined;
         }
         let made = self.per_auto.entry((automation, minute)).or_default();
-        if *made >= self.per_minute {
+        if Self::route(*made, false, self.per_minute) == Gathered::Summarized {
             *self.summaries.entry((automation, minute)).or_default() += 1;
             return Gathered::Summarized;
         }
@@ -526,6 +569,23 @@ mod tests {
         assert_eq!(cards[0].count, 600);
         assert_eq!(cards[0].ids.len(), RUN_IDS);
         assert_eq!(g.total(), 600);
+    }
+
+    #[test]
+    fn a_rendered_card_keeps_the_first_ten_items_and_counts_every_entry() {
+        let mut text = String::new();
+        for n in 1..=20 {
+            text = Gatherer::render(&text, n, &format!("event {n}"), false, 4000);
+        }
+        assert_eq!(text.lines().count(), 11);
+        assert!(text.starts_with("20 entries\nevent 1\n"));
+        assert!(text.ends_with("event 10"));
+        assert_eq!(Gatherer::route(60, true, 60), Gathered::Joined);
+        assert_eq!(Gatherer::route(60, false, 60), Gathered::Summarized);
+        assert_eq!(Gatherer::route(59, false, 60), Gathered::NewCard);
+        let summary = Gatherer::render("", 440, "private", true, 4000);
+        assert!(summary.starts_with("and 440 more"));
+        assert!(!summary.contains("private"));
     }
 
     #[test]

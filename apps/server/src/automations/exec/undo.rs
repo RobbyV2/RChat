@@ -34,6 +34,7 @@ pub(super) async fn run(state: &AppState, job: &Job, now: i64) -> sqlx::Result<R
         id: record.automation,
         name: record.name.clone(),
         owner: record.owner.clone(),
+        cards: Default::default(),
     };
     let chain = Chain {
         cause: job.cause.clone(),

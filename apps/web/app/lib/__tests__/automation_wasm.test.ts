@@ -11,6 +11,7 @@ import {
   collapseSlots,
   detectors,
   dryRun,
+  gatherCard,
   keywordHit,
   loaded,
   localTime,
@@ -488,4 +489,24 @@ describe('the wall clock of a time zone', () => {
     expect(zoneOffsets('Europe/Berlin')).toBe(berlin)
     expect(zoneOffsets('Not/AZone')).toBeNull()
   })
+})
+
+test('the shared card rules gather ten items, bound IDs and keep overflow private', async () => {
+  await loadAutomation()
+  let body = ''
+  for (let n = 1; n <= 20; n++) {
+    const next = gatherCard(60, true, body, n, 'event ' + n, 4000)
+    expect(next.summary).toBe(false)
+    expect(next.ids).toBe(500)
+    body = next.text
+  }
+  expect(body.split('\n')).toEqual([
+    '20 entries',
+    ...Array.from({ length: 10 }, (_, i) => 'event ' + (i + 1)),
+  ])
+  expect(gatherCard(59, false, '', 1, 'allowed', 4000).text).toBe('allowed')
+  const summary = gatherCard(60, false, '', 440, 'sensitive', 4000)
+  expect(summary.summary).toBe(true)
+  expect(summary.text.startsWith('and 440 more')).toBe(true)
+  expect(summary.text).not.toContain('sensitive')
 })
