@@ -48,6 +48,7 @@ import {
 } from '../state'
 import { switchPages } from '../../features/register'
 import type { ServerCtx } from './context'
+import * as ownerPrompts from './owner_prompts'
 import { SYNC_TEXT, OLD_GONE_TEXT, ServerError, type Migrated } from './types'
 import { type Rt, type XferRt, syncPart, xferPart } from './rt'
 import { clip } from '../rate'
@@ -462,7 +463,7 @@ export function onTransfer(cx: ServerCtx, m: Message, s: Session, kind: 'take' |
   const key = `${kind}\n${from}\n${room}`
   if (cx.xferAsks.size >= cx.local.server.coOwnerAsks && !cx.xferAsks.has(key)) return answer(false)
   const gname = (gen.ok ? gen.wire.c?.name : undefined) ?? g?.c?.name
-  cx.xferAsks.set(key, {
+  ownerPrompts.offer(cx, cx.xferAsks, key, {
     kind,
     from,
     room,
@@ -472,18 +473,11 @@ export function onTransfer(cx: ServerCtx, m: Message, s: Session, kind: 'take' |
     ...(gen.ok ? { rules: gen.wire.c?.rules } : {}),
     s,
   })
-  const drop = () => {
-    if (cx.xferAsks.delete(key)) cx.changed('')
-  }
-  s.onClose(drop)
-  cx.clock.set(drop, cx.local.server.coOwnerMs)
-  cx.changed('')
 }
 
 export async function answerTransfer(cx: ServerCtx, key: string, yes: boolean) {
-  const a = cx.xferAsks.get(key)
+  const a = ownerPrompts.take(cx.xferAsks, key)
   if (!a) return
-  cx.xferAsks.delete(key)
   cx.changed('')
   const t = a.kind === 'take' ? 'gxfered' : 'gcosigned'
   const send = (ok: boolean, extra: Record<string, unknown> = {}) =>

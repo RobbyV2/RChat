@@ -44,6 +44,7 @@ import { rebuildStep } from '../search'
 import { Voice } from '../voice'
 import { dmRoomId, type P2pMessage } from '../dm'
 import { bindModule, type ServerCtx } from './context'
+import type { Pending } from './owner_prompts'
 import {
   BAD_CODE,
   LEGACY_TEXT,
@@ -177,10 +178,13 @@ export class Servers {
   private devLocks = new Map<string, Promise<unknown>>()
   // Contacts we agreed to be listed as co-owner by, for a server they are creating, and those who
   // asked and wait for an answer.
-  private coAsks = new Map<
-    string,
-    { from: string; name: string; room: string; g: Record<string, unknown>; s: Session }
-  >()
+  private coAsks: Pending<{
+    from: string
+    name: string
+    room: string
+    g: Record<string, unknown>
+    s: Session
+  }> = new Map()
   // When we last vouched for an invite by each inviter.
   private vouchedBy = new Map<string, number>()
   storageFull = false
@@ -658,6 +662,10 @@ export class Servers {
     ++this.generation
     this.started = false
     this.stopped = true
+    for (const pending of [this.coAsks, this.xferAsks]) {
+      for (const ask of pending.values()) ask.cancel()
+      pending.clear()
+    }
     for (const t of this.lockTimers.values()) this.clock.clear(t)
     this.lockTimers.clear()
     for (const rt of this.rts.values()) {
@@ -1427,20 +1435,17 @@ export class Servers {
 
   // Questions about a transfer from an owner: take ownership of a new copy, or (a co-owner)
   // approve it. Answered from the UI, or nothing in time.
-  private xferAsks = new Map<
-    string,
-    {
-      kind: 'take' | 'cosign'
-      from: string
-      room: string
-      name: string
-      to: string
-      g?: WireV2
-      // The rules of the server a countersignature is asked for, from its genesis.
-      rules?: unknown
-      s: Session
-    }
-  >()
+  private xferAsks: Pending<{
+    kind: 'take' | 'cosign'
+    from: string
+    room: string
+    name: string
+    to: string
+    g?: WireV2
+    // The rules of the server a countersignature is asked for, from its genesis.
+    rules?: unknown
+    s: Session
+  }> = new Map()
 
   private checkMigrated(room: string, prev: string, tries = 0) {
     return transfer.checkMigrated(ctx(this), room, prev, tries)
