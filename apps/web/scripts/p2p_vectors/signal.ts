@@ -11,6 +11,48 @@ import {
 import type { Read } from '../../app/lib/p2p/strike'
 import { bytesOfName, digestOf, id } from './fixed'
 
+// Rust maps enumerate fields alphabetically. Keep the original fixture's
+// field order when printing parsed signals, including every returned field.
+const fields = [
+  't',
+  'to',
+  'target',
+  'call',
+  'payload',
+  'id',
+  'room',
+  'video',
+  'relays',
+  'op',
+  'description',
+  'candidate',
+  'type',
+  'sdp',
+  'sdpMid',
+  'sdpMLineIndex',
+  'usernameFragment',
+  'muted',
+  'cam',
+  'screen',
+  'restart',
+  'sid',
+  'rsid',
+  'sources',
+  'watch',
+  'preview',
+  'fk',
+  'k',
+]
+const printed = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map(printed)
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([a], [b]) => fields.indexOf(a) - fields.indexOf(b))
+      .map(([k, v]) => [k, printed(v)])
+  )
+}
+
 export const readOut = <T>(r: Read<T>) =>
   'v' in r
     ? { v: r.v }
@@ -142,10 +184,10 @@ export const signalVectors = () => {
       big: JSON.stringify(x ?? null).length > 2000 ? JSON.stringify(x).length : null,
       read: (() => {
         const r = readPayload(x)
-        return r && JSON.stringify(r).length > 2000 ? 'taken' : r
+        return r && JSON.stringify(r).length > 2000 ? 'taken' : printed(r)
       })(),
     })),
-    rtc: rtcFrames.map(([name, x]) => ({ name, x, read: readOut(readRtcFrame(x)) })),
-    call: callFrames.map(([name, x]) => ({ name, x, read: readOut(readCallFrame(x)) })),
+    rtc: rtcFrames.map(([name, x]) => ({ name, x, read: printed(readOut(readRtcFrame(x))) })),
+    call: callFrames.map(([name, x]) => ({ name, x, read: printed(readOut(readCallFrame(x))) })),
   }
 }

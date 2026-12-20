@@ -29,3 +29,5 @@ pub mod reconcile;
 pub mod registers;
 pub mod rng;
 pub mod session;
+pub mod signal;
+pub mod voice;

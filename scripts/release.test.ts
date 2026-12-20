@@ -154,11 +154,14 @@ describe('app builds', () => {
       'automation-wasm',
       'crypto-wasm',
       'e2ee-wasm',
+      'media-strip-wasm',
       'p2p-wasm',
-    ])
+    ]) {
+      const profile = crate === 'p2p-wasm' ? '--profile p2p-fat --no-opt' : '--release'
       expect(scripts['build:wasm']).toContain(
-        `wasm-pack build crates/${crate} --mode no-install --target web --out-dir ../../apps/web/public/wasm --release`
+        `wasm-pack build crates/${crate} --mode no-install --target web --out-dir ../../apps/web/public/wasm ${profile}`
       )
+    }
   })
 
   test('every desktop and mobile job has wasm-pack and the wasm target', () => {

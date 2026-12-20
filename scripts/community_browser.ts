@@ -9,6 +9,7 @@
 // and OUTGOING_WEBHOOKS=true. It creates a hook for poll closures but sends no deliveries.
 // CHECKS=p2p_storage checks both devices' stored rows before and after a reload.
 // CHECKS=p2p_move exports an encrypted identity with a file into a fresh browser profile.
+// CHECKS=p2p_call checks incoming microphone audio on both ends of a direct call.
 // BROWSER=firefox runs these checks in Playwright Firefox.
 import { chromium, firefox, type Locator, type Page } from 'playwright-core'
 import { join } from 'node:path'
@@ -72,6 +73,25 @@ type Theme = 'dark' | 'light'
 
 const errors: string[] = []
 
+interface CallWindow extends Window {
+  callPeers: RTCPeerConnection[]
+}
+
+async function receivedAudio(page: Page) {
+  return page.evaluate(async () => {
+    let bytes = 0
+    for (const peer of (window as unknown as CallWindow).callPeers) {
+      if (peer.connectionState !== 'connected') continue
+      const stats = await peer.getStats()
+      stats.forEach(s => {
+        if (s.type === 'inbound-rtp' && (s.kind === 'audio' || s.mediaType === 'audio'))
+          bytes += s.bytesReceived ?? 0
+      })
+    }
+    return bytes
+  })
+}
+
 async function signIn(user: User, size: Size, theme: Theme) {
   const phone = size === 'phone'
   const ctx = await browser.newContext({
@@ -84,6 +104,18 @@ async function signIn(user: User, size: Size, theme: Theme) {
   await ctx.addInitScript(theme => localStorage.setItem('rchat_theme', theme), theme)
   if (ONLY.includes('p2p_content')) {
     await ctx.addInitScript(() => sessionStorage.setItem('rchat_badge_local', '1'))
+  }
+  if (ONLY.includes('p2p_call')) {
+    await ctx.addInitScript(() => {
+      const peers: RTCPeerConnection[] = []
+      ;(window as unknown as CallWindow).callPeers = peers
+      window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor(config?: RTCConfiguration) {
+          super(config)
+          peers.push(this)
+        }
+      }
+    })
   }
   const page = await ctx.newPage()
   page.setDefaultTimeout(30000)
@@ -169,6 +201,69 @@ const automation = async (n: string, body: unknown) => {
 const KICK = 4
 
 const CHECKS: Record<string, () => Promise<void>> = {
+  p2p_call: async () => {
+    const caller = await signIn(alice, 'desktop', 'dark')
+    const peer = await signIn(bob, 'phone', 'light')
+    // Firefox can offer background notifications over the contact request.
+    await peer.addLocatorHandler(
+      peer.getByText('Get notifications for this account when RChat is closed.'),
+      async () => {
+        await peer.getByRole('button', { name: 'Dismiss', exact: true }).first().click()
+      }
+    )
+    await turnOnP2p(caller, 'Alice')
+    await turnOnP2p(peer, 'Bob')
+    const drawer = peer
+      .locator('[data-drawer]:visible')
+      .filter({ has: peer.locator('[aria-label="Peer-to-peer"]') })
+      .first()
+    if (await drawer.isVisible()) {
+      const backdrop = drawer.locator('[data-backdrop]')
+      const bounds = await backdrop.boundingBox()
+      must(!!bounds, 'the phone drawer can be dismissed')
+      await backdrop.tap({ position: { x: bounds.width - 3, y: bounds.height / 2 } })
+      await drawer.waitFor({ state: 'hidden' })
+    }
+    await peer.getByRole('button', { name: 'Show my code' }).first().click()
+    const code = await peer.locator('textarea[data-p2p-card]').inputValue()
+    await peer.keyboard.press('Escape')
+    await caller.getByRole('button', { name: 'Add contact' }).first().click()
+    await caller.getByRole('textbox', { name: 'Contact code' }).fill(code)
+    await caller.getByRole('button', { name: 'Send request' }).click()
+    const request = peer.locator('section[aria-label="Message requests"]')
+    await request.getByRole('button', { name: 'Accept' }).first().click()
+    await caller.locator('[data-presence="online"]').first().waitFor()
+    const direct = (p: Page) =>
+      p.getByRole('button', { name: 'Call, direct (P2P)', exact: true }).first()
+    for (const [page, name] of [
+      [caller, 'Bob'],
+      [peer, 'Alice'],
+    ] as const) {
+      if (await page.getByRole('dialog', { name: 'P2P contact' }).count())
+        await page.keyboard.press('Escape')
+      await page.locator('button[data-contact]:visible', { hasText: name }).first().click()
+      await direct(page).waitFor()
+    }
+    await direct(caller).click()
+    await peer.locator('[data-call-banner] button[aria-label="Accept"]').click()
+    for (const page of [caller, peer]) {
+      await page.locator('[data-call-head]', { hasText: 'In call with' }).first().waitFor()
+      must(
+        await until(async () => (await receivedAudio(page)) > 0),
+        'incoming audio reaches each peer'
+      )
+    }
+    await looked(caller, 'direct-call-dark')
+    await looked(peer, 'direct-call-phone-light')
+    await peer.locator('button[aria-label^="Leave call"]:visible').first().click()
+    // Keep both peers online until both can place another call.
+    for (const page of [caller, peer]) {
+      await page.locator('[data-call-head]').first().waitFor({ state: 'hidden' })
+      await direct(page).waitFor()
+    }
+    await close(caller)
+    await close(peer)
+  },
   p2p_move: async () => {
     const original = await signIn(alice, 'desktop', 'dark')
     const peer = await signIn(bob, 'desktop', 'light')
@@ -979,7 +1074,14 @@ const alice = await register('alice')
 const carol = await register('carol')
 const bob = await register('bob')
 const browser = FIREFOX
-  ? await firefox.launch()
+  ? await firefox.launch({
+      firefoxUserPrefs: ONLY.includes('p2p_call')
+        ? {
+            'media.navigator.streams.fake': true,
+            'media.navigator.permission.disabled': true,
+          }
+        : {},
+    })
   : await chromium.launch({
       args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
     })
@@ -989,6 +1091,7 @@ try {
     if (name === 'p2p_content' && !ONLY.includes(name)) continue
     if (name === 'p2p_storage' && !ONLY.includes(name)) continue
     if (name === 'p2p_move' && !ONLY.includes(name)) continue
+    if (name === 'p2p_call' && !ONLY.includes(name)) continue
     if (ONLY.length && !ONLY.includes(name)) continue
     const before = errors.length
     try {

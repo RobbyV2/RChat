@@ -353,6 +353,28 @@ export interface ServerSeals {
   free(): void
 }
 
+export interface VoiceSeats {
+  apply(
+    room: string,
+    ik: string,
+    frame: string,
+    now: number,
+    direct: boolean,
+    skew: number,
+    observedStart: number
+  ): boolean
+  state(room: string, ik: string, now: number): string
+  entries(room: string, ch: string, now: number): string
+  count(room: string, ch: string, now: number): number
+  channel(room: string, ch: string, now: number): string
+  channels(room: string, now: number): string
+  demote(room: string, ik: string): void
+  roomsOf(ik: string): string
+  forget(room: string, ik: string | undefined, gone: boolean): void
+  prune(now: number): string
+  free(): void
+}
+
 export interface ServerGuests {
   apply(room: string, frame: string, via: string, now: number): boolean
   state(room: string, g: string, now: number): string
@@ -581,6 +603,7 @@ export interface MoveDumpCore {
 
 export interface P2pModule {
   MoveDump: new (max: number) => MoveDumpCore
+  readPeerSignal(kind: string, text: string): string
   moveDumpHeader(id: string, at: number): string | undefined
   moveSectionAad(kdf: string, salt: string): Bytes | undefined
   validMoveIdentity(ik: Uint8Array, dk: Uint8Array, facts: string): boolean
@@ -618,6 +641,9 @@ export interface P2pModule {
   serverAdmissionBatch(): number
   serverHeld(rows: string): string
   serverAcceptsAnswers(raw: string, questions: number, choices: number): boolean
+  signVoice(sk: Uint8Array, ik: string, frame: string): string
+  verifyVoice(ik: string, frame: string): string
+  VoiceSeats: new (ttl: number) => VoiceSeats
   ServerGuests: new (ttl: number) => ServerGuests
   ServerNotices: new () => ServerNotices
   serverGuestStatus(rows: string, now: number, voice: boolean): string
