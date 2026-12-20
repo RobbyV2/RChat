@@ -3382,6 +3382,10 @@ async fn stale_rows_are_swept() {
             t,
         ),
         (
+            "INSERT INTO member_notes(server, username, note, left_at, created_at) VALUES('rchat', 'long_gone', 'old', $1, 0)",
+            t - crate::db::ONBOARDING_LEFT_KEEP - 1,
+        ),
+        (
             "INSERT INTO member_onboarding(server, username, left_at, created_at) VALUES('rchat', 'long_gone', $1, 0)",
             t - crate::db::ONBOARDING_LEFT_KEEP - 1,
         ),
@@ -3494,6 +3498,7 @@ async fn stale_rows_are_swept() {
             p2p_hook_posts: 0,
             p2p_out_deliveries: 0,
             member_onboarding: 1,
+            member_notes: 1,
             member_counts: 0,
             avatar_images: 0,
             e2ee_keypackages: 0,
@@ -13293,4 +13298,29 @@ async fn leaderboard_visibility_upgrade_from_147_twice() {
         }
     })
     .await;
+}
+
+#[tokio::test]
+async fn moderator_notes_upgrade_from_152_twice() {
+    on_each_database("member_notes_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE member_notes",
+            "UPDATE settings SET value='152' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for round in 0..=1 {
+            let db=open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db,STORED_SCHEMA).await,SCHEMA_VERSION);
+            assert_eq!(count(&db,"SELECT COUNT(*) FROM member_notes WHERE sealed IS NULL AND left_at IS NULL").await,round);
+            assert_eq!(index_count(&db,"idx_member_notes_member").await,1);
+            assert_eq!(index_count(&db,"idx_member_notes_left").await,1);
+            if round==0 {
+                sqlx::query("INSERT INTO member_notes(server,username,note,created_at) VALUES('rchat','frank','memo',1)").execute(&db).await.expect("keep note");
+            }
+            close(&db).await;
+        }
+    }).await;
 }

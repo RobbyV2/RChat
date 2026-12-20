@@ -219,6 +219,8 @@ pub enum NoticeKind {
     /// recovery code, codes turned on or off, new recovery codes, wrong codes after the right
     /// password, a new remembered device. Never dropped for newer notices.
     Security,
+    /// A moderation warning from a server.
+    Warning,
 }
 
 impl NoticeKind {
@@ -228,6 +230,7 @@ impl NoticeKind {
             NoticeKind::Reminder => "reminder",
             NoticeKind::Scheduled => "scheduled",
             NoticeKind::Security => "security",
+            NoticeKind::Warning => "warning",
         }
     }
 
@@ -237,6 +240,7 @@ impl NoticeKind {
             "reminder" => Some(NoticeKind::Reminder),
             "scheduled" => Some(NoticeKind::Scheduled),
             "security" => Some(NoticeKind::Security),
+            "warning" => Some(NoticeKind::Warning),
             _ => None,
         }
     }

@@ -371,6 +371,8 @@ test('as a moderator: moderation after DM, Assign Role as a submenu', () => {
     'Mark Unread',
     'Remind me',
     'Pin Message',
+    'Staff notes',
+    'Warn',
     'Kick',
     'Ban from server',
     'Time Out',
@@ -386,7 +388,9 @@ test('as a moderator: moderation after DM, Assign Role as a submenu', () => {
     ['Remove Helper', true],
   ])
   state({ perms: MOD, bobTimedOut: true })
-  expect(labels(at(bobs)).slice(7, 11)).toEqual([
+  expect(labels(at(bobs)).slice(7, 13)).toEqual([
+    'Staff notes',
+    'Warn',
     'Kick',
     'Ban from server',
     'Change Timeout',
@@ -399,11 +403,13 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
   expect(
     items(at(bobs))
       .map(i => [i.label, !!i.danger])
-      .slice(4, 13)
+      .slice(4, 15)
   ).toEqual([
     ['Mark Unread', false],
     ['Remind me', false],
     ['Pin Message', false],
+    ['Staff notes', false],
+    ['Warn', true],
     ['Kick', true],
     ['Revoke Their Invites', true],
     ['Ban from server', true],
@@ -422,6 +428,8 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
     'Direct Message',
     'Mark Unread',
     'Remind me',
+    'Staff notes',
+    'Warn',
     'Kick',
     'Ban from server',
     'Revoke Admin',
@@ -432,7 +440,9 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
     ...MESSAGE_TOOLS,
   ])
   state({ owner: true })
-  expect(labels(at(bobs)).slice(7, 13)).toEqual([
+  expect(labels(at(bobs)).slice(7, 15)).toEqual([
+    'Staff notes',
+    'Warn',
     'Kick',
     'Revoke Their Invites',
     'Ban from server',
@@ -498,7 +508,13 @@ test('an author who left: no Kick, Ban or Time Out', () => {
   ])
   state({ perms: MOD })
   useStore.setState({ memberInfo: {} })
-  expect(labels(at(zeds)).slice(7, 10)).toEqual(['Kick', 'Ban from server', 'Time Out'])
+  expect(labels(at(zeds)).slice(7, 12)).toEqual([
+    'Staff notes',
+    'Warn',
+    'Kick',
+    'Ban from server',
+    'Time Out',
+  ])
 })
 
 test('an author who left: each role choice runs nothing and says so', async () => {
@@ -879,6 +895,8 @@ test('the hidden site admin: Ban site-wide on others, in channels and DMs, never
     'Mark Unread',
     'Remind me',
     'Pin Message',
+    'Staff notes',
+    'Warn',
     'Kick',
     'Revoke Their Invites',
     'Ban from server',
@@ -1148,6 +1166,8 @@ test('in a thread: no DM, moderation or pin; the root has no select or delete', 
     'Mark Unread',
     'Remind me',
     'Pin Message',
+    'Staff notes',
+    'Warn',
     'Kick',
     'Ban from server',
     'Time Out',
@@ -1358,6 +1378,11 @@ test('each message row runs its action', async () => {
     ['Direct Message', [['startDm', 'bob']]],
     ['Mark Unread', [['markUnread', 'c1', bobs]]],
     ['Pin Message', [['pinMessage', 11]]],
+    [
+      'Staff notes',
+      [['openDialog', { kind: 'member_notes', place: here(), who: 'bob', warn: false }]],
+    ],
+    ['Warn', [['openDialog', { kind: 'member_notes', place: here(), who: 'bob', warn: true }]]],
     [
       'Kick',
       [

@@ -68,6 +68,7 @@ import * as messages from './messages'
 import { switchesIn } from './switches'
 import * as transfer from './transfer'
 import * as codes from './codes'
+import * as memberNotes from './member_notes'
 import * as reports from './reports'
 import * as admission from './admission'
 import * as runner from './runner'
@@ -374,6 +375,12 @@ export class Servers {
     'pulling',
     'view',
   ])
+  readonly memberNotes = bindModule(memberNotes, ctx(this), [
+    'noteChannels',
+    'listNotes',
+    'writeNote',
+    'warn',
+  ])
   readonly leaderboard = bindModule(leaderboard, ctx(this), [
     'getLeaderboard',
     'setLeaderboardHidden',
@@ -549,6 +556,8 @@ export class Servers {
         s.on('gxfered', m => codes.onRedeemed(ctx(this), m, s))
         s.on('gcosign', m => transfer.onTransfer(ctx(this), m, s, 'cosign'))
         s.on('gcosigned', m => codes.onRedeemed(ctx(this), m, s))
+        s.on('gwarn', m => void memberNotes.receivedReason(ctx(this), m, s).catch(() => {}))
+        s.on('gwarned', m => void memberNotes.acknowledged(ctx(this), m, s).catch(() => {}))
         s.on('greport', m => void reports.onReport(ctx(this), m, s))
         s.on('greported', m => codes.onRedeemed(ctx(this), m, s))
         s.on('wbkey', m => frames.onFrameKeys(ctx(this), m, s))
@@ -562,6 +571,7 @@ export class Servers {
         this.voice.ready(s)
         codes.offerInvites(ctx(this), s)
         receive.farewell(ctx(this), s)
+        void memberNotes.retryWarnings(ctx(this), s).catch(() => {})
         void reports.retryReports(ctx(this), s).catch(() => {})
         void admission.retryAnswers(ctx(this), s).catch(() => {})
       },

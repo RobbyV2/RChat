@@ -64,7 +64,7 @@ pub fn declared(event: &WsEvent) -> Declared {
             }
         }
         Notice { notice, .. } => match notice.kind {
-            NoticeKind::Security => Never,
+            NoticeKind::Security | NoticeKind::Warning => Never,
             NoticeKind::Automation | NoticeKind::Reminder | NoticeKind::Scheduled => CHANNEL,
         },
         ReadUpdated { scope, .. }

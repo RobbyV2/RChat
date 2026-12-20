@@ -198,6 +198,7 @@ export type ActiveDialog =
   | { kind: 'channel_features'; server: string; channel: number; fromSettings?: true }
   | { kind: 'perms'; server: string; channel?: number; category?: number }
   | { kind: 'webhooks'; server: string }
+  | ({ kind: 'member_notes'; warn: boolean } & ModerationTarget)
   | ({ kind: 'timeout' } & ModerationTarget)
   | { kind: 'server_profile'; server: string }
   // `channel`: the channel the invite lands in.

@@ -28,6 +28,7 @@ import { readPurge } from '../purge'
 import { readOf } from '../rule_guard'
 import { isOwner, memberOf, permsOf } from '../state'
 import { assembled, memberRole, waits } from './admission'
+import { warningTarget } from './member_notes'
 import { staffEvents } from './staff_safety'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
@@ -233,6 +234,18 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
       continue
     }
     if (r.disappearAt !== undefined || r.redacted || r.purged || l.hidden(r.id)) continue
+    if (r.type === 'member_warn') {
+      const to = warningTarget(l.s, r)
+      if (to && !l.guest?.(r.id))
+        add(r.id, {
+          kind: 'audit_entry',
+          action: 'member.warn',
+          by: r.sender,
+          at,
+          member: memberFacts(l, to),
+        })
+      continue
+    }
     if (r.type === 'msg' && r.chan) {
       const m = c as unknown as MsgContent
       if (typeof m.body !== 'string') continue

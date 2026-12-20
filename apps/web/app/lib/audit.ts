@@ -463,6 +463,8 @@ export function sentence(entry: AuditEntry): Part[] {
         application ? { text: application, name: true } : t('an application'),
       ]
     }
+    case 'member.warn':
+      return [...actor, t(' warned '), ...user]
     case 'member.kick':
       return [...actor, t(' kicked '), ...user]
     case 'member.ban':

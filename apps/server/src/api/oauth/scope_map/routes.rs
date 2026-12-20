@@ -395,6 +395,7 @@ operations! {
         set_leaderboard_hidden, put_answers, check_onboarding, agree_rules, pick_channels, see_welcome, complete_todo, prove_device,
     ];
     MODERATE => [
+        list_member_notes, add_member_note, delete_member_note, warn_member,
         pause, list_audit, list_bans, ban_member, unban_member, kick_member, unlock_member_profile,
         reset_member_profile, moderators_without_two_factor, set_timeout, remove_timeout,
         disconnect_guest, mute_guest, unmute_guest, list_waiting, admit, admit_all, hold, restore_quarantine,

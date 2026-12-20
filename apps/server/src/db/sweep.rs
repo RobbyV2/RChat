@@ -64,6 +64,7 @@ pub struct Swept {
     pub p2p_listings: u64,
     pub p2p_hook_posts: u64,
     pub member_onboarding: u64,
+    pub member_notes: u64,
     pub p2p_out_deliveries: u64,
     pub member_counts: u64,
     pub avatar_images: u64,
@@ -349,6 +350,12 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
         p2p_backups: crate::api::p2p_backup::sweep(db, t).await?,
         p2p_listings: crate::api::p2p_listings::sweep(db, t).await?,
         p2p_hook_posts: crate::api::webhooks::p2p::sweep(db, t).await?,
+        member_notes: delete_batched(
+            db,
+            "DELETE FROM member_notes WHERE id IN (SELECT id FROM member_notes WHERE left_at < $1 LIMIT $2)",
+            t - ONBOARDING_LEFT_KEEP,
+        )
+        .await?,
         member_onboarding: delete_batched(
             db,
             "DELETE FROM member_onboarding WHERE (server, username) IN (SELECT server, username FROM member_onboarding WHERE left_at < $1 AND hold_kind IS NULL LIMIT $2)",

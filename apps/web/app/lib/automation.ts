@@ -737,7 +737,7 @@ export const giveawayDraw = (input: {
   n: number
   seed: string
   past?: string[]
-}) => jsonOr(rules().automation_giveaway_draw(JSON.stringify(input)), giveawayResult, [])
+}): string[] => jsonOr(rules().automation_giveaway_draw(JSON.stringify(input)), giveawayResult, [])
 
 export const levelOf = (xp: number) => rules().automation_level(xp)
 

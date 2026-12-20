@@ -903,3 +903,115 @@ async fn permissions_for_an_unlocked_rule_expire_on_a_concurrent_replacement() {
         assert!(current.body.options.locked);
     }
 }
+
+#[tokio::test]
+async fn moderation_notes_are_private_bounded_and_a_warning_notifies_once() {
+    use crate::api::member_notes::*;
+    for (state, _db) in each_db("member_notes").await {
+        let w = world(state).await;
+        let db = &w.state.db;
+        let state = || State(w.state.clone());
+        let who = |name| Authed(mem_user(name, false));
+        let target = || Path(("club".into(), "erin".into()));
+        let note = |note| Json(MemberNoteReq { note });
+        for name in ["carol", "erin"] {
+            assert_eq!(
+                list_member_notes(state(), who(name), target())
+                    .await
+                    .err()
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+            assert!(
+                add_member_note(state(), who(name), target(), note("private".into()))
+                    .await
+                    .is_err()
+            );
+            assert!(
+                warn_member(
+                    state(),
+                    who(name),
+                    target(),
+                    Json(WarnMemberReq {
+                        reason: "spam".into()
+                    })
+                )
+                .await
+                .is_err()
+            );
+        }
+        for text in ["  ".to_string(), "🍎".repeat(1001)] {
+            assert!(
+                add_member_note(state(), who("bob"), target(), note(text))
+                    .await
+                    .is_err()
+            );
+        }
+        let Json(made) = add_member_note(state(), who("bob"), target(), note("🍎".repeat(1000)))
+            .await
+            .unwrap();
+        let Json(notes) = list_member_notes(state(), who("alice"), target())
+            .await
+            .unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].note, made.note);
+        assert_eq!(notes[0].author.as_deref(), Some("bob"));
+        let remove = |target: &str| Path(("club".into(), target.to_string(), made.id));
+        assert!(
+            delete_member_note(state(), who("bob"), remove("dave"))
+                .await
+                .is_err()
+        );
+        assert!(
+            delete_member_note(state(), who("erin"), remove("erin"))
+                .await
+                .is_err()
+        );
+        let _ = delete_member_note(state(), who("alice"), remove("erin"))
+            .await
+            .unwrap();
+        assert_eq!(int(db, "SELECT COUNT(*) FROM member_notes").await, 0);
+        let mut tx = db.begin().await.unwrap();
+        for _ in 0..100 {
+            sqlx::query("INSERT INTO member_notes(server,username,note,created_at) VALUES('club','erin','memo',1)").execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        assert!(
+            add_member_note(state(), who("alice"), target(), note("one too many".into()))
+                .await
+                .is_err()
+        );
+        let warn = || {
+            Json(WarnMemberReq {
+                reason: "  flooding  ".into(),
+            })
+        };
+        assert!(
+            warn_member(
+                state(),
+                who("bob"),
+                Path(("club".into(), "alice".into())),
+                warn()
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            warn_member(
+                state(),
+                who("bob"),
+                Path(("club".into(), "frank".into())),
+                warn()
+            )
+            .await
+            .is_err()
+        );
+        let _ = warn_member(state(), who("bob"), target(), warn())
+            .await
+            .unwrap();
+        assert_eq!(int(db,"SELECT COUNT(*) FROM notices WHERE kind='warning' AND username='erin' AND text='You got a warning in Club: flooding'").await,1);
+        assert_eq!(int(db,"SELECT COUNT(*) FROM audit_log WHERE action='member.warn' AND actor='bob' AND target_name='erin'").await,1);
+        assert_eq!(int(db,"SELECT value FROM automation_counters WHERE server='club' AND name='warnings' AND target='erin'").await,1);
+    }
+}

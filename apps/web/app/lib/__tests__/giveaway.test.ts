@@ -8,7 +8,9 @@ describe('seeded giveaway draws', () => {
     const first = giveawayDraw({ entries, n: 2, seed: '07'.repeat(32) })
     expect(first).toHaveLength(2)
     expect(new Set(first).size).toBe(2)
-    expect(giveawayDraw({ entries: [...entries].reverse(), n: 2, seed: '07'.repeat(32) })).toEqual(first)
+    expect(giveawayDraw({ entries: [...entries].reverse(), n: 2, seed: '07'.repeat(32) })).toEqual(
+      first
+    )
     expect(giveawayDraw({ entries, n: 2, seed: '08'.repeat(32) })).not.toEqual(first)
   })
 

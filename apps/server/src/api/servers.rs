@@ -3868,6 +3868,12 @@ pub(crate) async fn end_membership(
     }
     end_links_of(conn, server, username, at).await?;
     crate::automations::members::left(conn, server, username, how).await?;
+    sqlx::query("UPDATE member_notes SET left_at = $3 WHERE server = $1 AND username = $2")
+        .bind(server)
+        .bind(username)
+        .bind(at)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("UPDATE member_onboarding SET left_at = $3, granted = '[]' WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)

@@ -512,6 +512,8 @@ pub(crate) async fn enter(
     now: i64,
 ) -> Result<Gate, ApiError> {
     let before = kept(db, &mut *conn, server, username).await?;
+    sqlx::query("UPDATE member_notes SET left_at = NULL WHERE server = $1 AND username = $2 AND left_at IS NOT NULL")
+        .bind(server).bind(username).execute(&mut *conn).await?;
     sqlx::query("UPDATE member_onboarding SET left_at = NULL WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)
