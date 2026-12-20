@@ -11,6 +11,7 @@ import type { CallLog, Message, UserRef } from '../types'
 // Shared message components key rows by a number that grows in display order (jumps and the
 // unread line rely on it): display time in ms times 1000, plus a counter for ties.
 export const numbering = (list: P2pMessage[]) => {
+  if (!list.length) return new Map<string, number>()
   const numbers = core().shownNumbers(Float64Array.from(list, m => m.ts))
   return new Map(list.map((m, i) => [m.id, numbers[i]]))
 }

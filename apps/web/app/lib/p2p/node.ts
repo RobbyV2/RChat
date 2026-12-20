@@ -67,7 +67,14 @@ import {
   verifyCheckText,
   verifyCode,
 } from './safety'
-import { realClock, Session, type Clock, type Limits as SessionLimits, type Pipe } from './session'
+import { PeerWorkers } from './peer_workers'
+import {
+  realClock,
+  type Session,
+  type Clock,
+  type Limits as SessionLimits,
+  type Pipe,
+} from './session'
 import {
   incomingSas,
   parseSasFrame,
@@ -379,6 +386,7 @@ export class P2pNode {
   status: Status = 'starting'
   private contacts = new Map<string, Contact>()
   // Ready sessions by remote device key, and every session in progress.
+  readonly workers = new PeerWorkers()
   private sessions = new Map<string, Session>()
   private pending = new Set<Session>()
   private dialer = new (core().NodeDialer)()
@@ -982,7 +990,7 @@ export class P2pNode {
       [...this.pending].filter(s => s.role === 'responder').length >= this.limits.handshakes
     )
       return pipe.close()
-    this.run(new Session(this.sessionOpts('responder', pipe, null)))
+    this.run(this.workers.open(this.sessionOpts('responder', pipe, null)))
   }
 
   // Only from the peer of a ready session, and only to an extension that takes bulk pipes.
@@ -1712,7 +1720,7 @@ export class P2pNode {
   private peerSession(pipe: Pipe) {
     const peer = pipe.remote
     return new Promise<Session | null | 'classical'>(resolve => {
-      const s = new Session(this.sessionOpts('initiator', pipe, null))
+      const s = this.workers.open(this.sessionOpts('initiator', pipe, null))
       s.onReady(() => {
         this.purposes.delete(peer)
         resolve(s)
@@ -1728,7 +1736,7 @@ export class P2pNode {
 
   private handshakeWith(pipe: Pipe, ik: string) {
     return new Promise<'ok' | 'failed' | 'classical'>(resolve => {
-      const s = new Session(this.sessionOpts('initiator', pipe, ik))
+      const s = this.workers.open(this.sessionOpts('initiator', pipe, ik))
       s.onReady(() => resolve('ok'))
       s.onClose(() => resolve(this.spokeClassical(s, pipe, ik) ? 'classical' : 'failed'))
       this.run(s)

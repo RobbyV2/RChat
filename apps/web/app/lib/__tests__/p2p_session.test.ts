@@ -30,6 +30,8 @@ import {
   WIRE_MAX,
 } from '../p2p/frames'
 import { realClock, Session, type SessionOpts } from '../p2p/session'
+import { PortSession } from '../p2p/session_host'
+import { linkWriter, serveSession, type Request } from '../p2p/session_port'
 import { malformed } from '../p2p/strike'
 import { LOCAL } from '../p2p/limits'
 import { ManualClock, pipePair, rivalProof, settle, waitFor } from './p2p_net'
@@ -366,6 +368,170 @@ test('the real clock clears a timer it set, and nothing for one never set', () =
   realClock.clear(null)
   realClock.clear(realClock.set(() => void (ran += 1), 0))
   expect(ran).toBe(0)
+})
+
+describe('session worker', () => {
+  const linked = (admit = true) => {
+    const a = device()
+    const b = device(1)
+    const pipes = pipePair(a.peer, b.peer)
+    const got: string[] = []
+    let released = 0
+    const opts: SessionOpts = {
+      role: 'initiator',
+      pipe: pipes.a,
+      me: a,
+      admit: () => admit,
+      hello: () => ({ t: 'hello' }),
+      onHello: () => true,
+    }
+    const { port1, port2 } = new MessageChannel()
+    serveSession(port2)
+    const first = new PortSession(opts, port1, () => {
+      released++
+    })
+    const second = new Session({
+      ...opts,
+      role: 'responder',
+      pipe: pipes.b,
+      me: b,
+      admit: () => true,
+    })
+    first.on('text', m => {
+      got.push(String(m.body))
+    })
+    second.on('text', m => {
+      got.push(String(m.body))
+    })
+    second.start()
+    first.start()
+    return { first, second, got, released: () => released }
+  }
+
+  test('transfers one batch before the following control, preserving other bytes in a shared buffer', async () => {
+    const { port1, port2 } = new MessageChannel()
+    try {
+      const writer = linkWriter<Request>(port1)
+      const a = Uint8Array.of(1, 2)
+      const b = Uint8Array.of(3, 4, 5)
+      const got: Request[] = []
+      port2.onmessage = ({ data }) => got.push(data)
+      writer.frame(a)
+      writer.frame(b.subarray(1))
+      writer.post({ op: 'remote' })
+      await waitFor(() => got.length === 2, 'the frame batch and the close', 3000)
+      expect(a.byteLength).toBe(0)
+      expect(b.byteLength).toBe(3)
+      expect(got).toEqual([
+        { op: 'frames', batch: [Uint8Array.of(1, 2), Uint8Array.of(4, 5)] },
+        { op: 'remote' },
+      ])
+    } finally {
+      port1.close()
+      port2.close()
+    }
+  })
+
+  test('the worker and local engines exchange messages, rekey and flush before closing', async () => {
+    const { first, second, got, released } = linked()
+    try {
+      await waitFor(
+        () => first.state === 'ready' && second.state === 'ready',
+        'both engines ready',
+        5000
+      )
+      expect(first.answered).toBe(true)
+      expect(first.version).toBe(2)
+      expect(await first.alive()).toBe(true)
+      const body = 'x'.repeat(40000)
+      await first.send({ t: 'text', body })
+      await waitFor(() => got.length === 1, 'outbound chunks', 3000)
+      expect(got[0]).toBe(body)
+      await second.send({ t: 'text', body: 'response' })
+      await waitFor(() => got.length === 2, 'inbound handler', 3000)
+      expect(got[1]).toBe('response')
+      await first.rekey()
+      await waitFor(() => first.epoch === 1 && second.epoch === 1, 'both engines rekeyed', 5000)
+      const keys = await first.waitBulkKeys(1)
+      const other = await second.waitBulkKeys(1)
+      expect(keys?.recv).toEqual(other?.send)
+      expect(keys?.send).toEqual(other?.recv)
+      const sending = first.send({ t: 'text', body: 'last' })
+      first.close()
+      await sending
+      await waitFor(() => released() === 1 && second.state === 'closed', 'worker released', 3000)
+      expect(got.slice(1)).toEqual(['response', 'last'])
+      expect(second.reason).toBe('remote')
+    } finally {
+      first.close()
+      second.close()
+    }
+  }, 30000)
+
+  test('platform objects with toJSON keep their wire contents across the worker boundary', async () => {
+    const { first, second } = linked()
+    const descriptions: unknown[] = []
+    second.on('rtc', msg => {
+      descriptions.push(msg.description)
+    })
+    try {
+      await waitFor(
+        () => first.state === 'ready' && second.state === 'ready',
+        'both engines ready',
+        5000
+      )
+      const description = { toJSON: () => ({ type: 'offer', sdp: 'local' }) }
+      await first.send({ t: 'rtc', description })
+      await waitFor(() => descriptions.length === 1, 'description received', 3000)
+      expect(descriptions).toEqual([{ type: 'offer', sdp: 'local' }])
+    } finally {
+      first.close()
+      second.close()
+    }
+  }, 10000)
+
+  test('a refusal stops the worker before hello and releases its port', async () => {
+    const { first, second, released } = linked(false)
+    try {
+      await waitFor(() => released() === 1, 'admission refused', 5000)
+      expect(first.reason).toBe('refused')
+      expect(first.remote).toBeNull()
+    } finally {
+      first.close()
+      second.close()
+    }
+  }, 10000)
+
+  test('a handler can hold the queue or strike the peer, and worker loss releases requests', async () => {
+    const { first, second, got, released } = linked()
+    try {
+      await waitFor(
+        () => first.state === 'ready' && second.state === 'ready',
+        'both engines ready',
+        5000
+      )
+      first.on('bad', () => {
+        throw malformed('bad')
+      })
+      const release = first.hold()
+      await second.send({ t: 'text', body: 'held' })
+      await waitFor(() => first.queued > 0, 'received while held', 3000)
+      expect(got).toEqual([])
+      release()
+      await second.send({ t: 'bad' })
+      await waitFor(() => first.strikes === 1, 'strike reported', 3000)
+      expect(got).toEqual(['held'])
+      expect(first.struck).toEqual(malformed('bad'))
+      const waiting = first.waitBulkKeys(2)
+      first.lost()
+      expect(await waiting).toBeNull()
+      expect(first.reason).toBe('closed')
+      expect(released()).toBe(1)
+    } finally {
+      first.close()
+      second.close()
+    }
+  }, 20000)
 })
 
 describe('session', () => {
