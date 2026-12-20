@@ -3675,6 +3675,46 @@ export interface RegisteredApplication {
 
 export type Registration = 'open' | 'sso' | 'closed'
 
+export interface RegistrationRequest {
+  backchannel_logout_session_required?: boolean
+  backchannel_logout_uri?: string | null
+  client_name: string
+  client_uri?: string | null
+  grant_types?: string[] | null
+  id_token_signed_response_alg?: string | null
+  initiate_login_uri?: string | null
+  policy_uri?: string | null
+  post_logout_redirect_uris?: string[]
+  redirect_uris: string[]
+  require_pushed_authorization_requests?: boolean
+  response_types?: string[] | null
+  scope?: string | null
+  token_endpoint_auth_method?: string | null
+  tos_uri?: string | null
+}
+
+export interface RegistrationResponse {
+  backchannel_logout_session_required: boolean
+  backchannel_logout_uri: string | null
+  client_id: string
+  client_id_issued_at: number
+  client_name: string
+  client_secret: string | null
+  client_secret_expires_at: number | null
+  client_uri: string | null
+  grant_types: string[]
+  id_token_signed_response_alg: string
+  initiate_login_uri: string | null
+  policy_uri: string | null
+  post_logout_redirect_uris: string[]
+  redirect_uris: string[]
+  require_pushed_authorization_requests: boolean
+  response_types: string[]
+  scope: string
+  token_endpoint_auth_method: string
+  tos_uri: string | null
+}
+
 export type Relation = 'none' | 'friend' | 'incoming' | 'outgoing'
 
 export interface RelaySet {
@@ -6418,6 +6458,8 @@ export interface Decoded {
   RegisterReq: RegisterReq
   RegisteredApplication: RegisteredApplication
   Registration: Registration
+  RegistrationRequest: RegistrationRequest
+  RegistrationResponse: RegistrationResponse
   Relation: Relation
   RelaySet: RelaySet
   RelayStatus: RelayStatus
@@ -7179,6 +7221,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RegisterReq: ref((): Schema<RegisterReq> => obj({ avatar_color: opt(nullable(str())), avatar_kind: ref(() => decode.AvatarKind), password: opt(nullable(str())), username: str(), words: opt(nullable(arr(str()))) }) as Schema<RegisterReq>),
   RegisteredApplication: ref((): Schema<RegisteredApplication> => obj({ application: ref(() => decode.ApplicationDetail), client_id: str(), client_secret: orNull(str()) }) as Schema<RegisteredApplication>),
   Registration: ref((): Schema<Registration> => choice('open', 'sso', 'closed') as Schema<Registration>),
+  RegistrationRequest: ref((): Schema<RegistrationRequest> => obj({ backchannel_logout_session_required: opt(bool), backchannel_logout_uri: opt(nullable(str())), client_name: str(), client_uri: opt(nullable(str())), grant_types: opt(nullable(arr(str()))), id_token_signed_response_alg: opt(nullable(str())), initiate_login_uri: opt(nullable(str())), policy_uri: opt(nullable(str())), post_logout_redirect_uris: opt(arr(str())), redirect_uris: arr(str()), require_pushed_authorization_requests: opt(bool), response_types: opt(nullable(arr(str()))), scope: opt(nullable(str())), token_endpoint_auth_method: opt(nullable(str())), tos_uri: opt(nullable(str())) }) as Schema<RegistrationRequest>),
+  RegistrationResponse: ref((): Schema<RegistrationResponse> => obj({ backchannel_logout_session_required: bool, backchannel_logout_uri: orNull(str()), client_id: str(), client_id_issued_at: int(), client_name: str(), client_secret: orNull(str()), client_secret_expires_at: orNull(int()), client_uri: orNull(str()), grant_types: arr(str()), id_token_signed_response_alg: str(), initiate_login_uri: orNull(str()), policy_uri: orNull(str()), post_logout_redirect_uris: arr(str()), redirect_uris: arr(str()), require_pushed_authorization_requests: bool, response_types: arr(str()), scope: str(), token_endpoint_auth_method: str(), tos_uri: orNull(str()) }) as Schema<RegistrationResponse>),
   Relation: ref((): Schema<Relation> => choice('none', 'friend', 'incoming', 'outgoing') as Schema<Relation>),
   RelaySet: ref((): Schema<RelaySet> => obj({ hosts: arr(str()), ids: arr(str()) }) as Schema<RelaySet>),
   RelayStatus: ref((): Schema<RelayStatus> => obj({ allocations: orNull(int()), enabled: bool, port: orNull(int()), turn: bool }) as Schema<RelayStatus>),
