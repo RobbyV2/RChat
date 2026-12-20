@@ -70,7 +70,7 @@ async fn load(
     let data =
         pending::inspect_authorization(&mut conn, &state.crypt, handle, state.clock.unix()).await?;
     let request: Authorization = serde_json::from_str(&data).map_err(ApiError::internal)?;
-    let client = Client::find(&mut conn, &request.client_id)
+    let client = Client::for_consent(&mut conn, &request.client_id)
         .await?
         .ok_or_else(pending::expired)?;
     if !request.live(&client, issuer) {
@@ -143,6 +143,10 @@ pub(crate) async fn authorization_request(
     let mut covered = false;
     if let Ok(AuthedSession(session)) = auth {
         application.with_servers(&state, &session.user).await?;
+        if client.proxy {
+            application
+                .describe_proxy(super::proxy::effect(&state, &request, &session.user).await?);
+        }
         let now = state.clock.unix();
         let mut conn = state.db.acquire().await?;
         reauthenticate = needs_proof(
@@ -434,8 +438,8 @@ pub(crate) async fn decide_authorization(
     if let Some((session, _)) = &approved {
         sessions::hold_owner(&mut tx, &state, session).await?;
     }
-    applications::lock(&mut tx, &client.id).await?;
-    let client = Client::find(&mut tx, &client.id)
+    applications::lock_consent(&mut tx, &client.id).await?;
+    let client = Client::for_consent(&mut tx, &client.id)
         .await?
         .ok_or_else(pending::expired)?;
     let taken = pending::take(&mut tx, &state.crypt, Kind::Authorize, 0, &handle, now).await?;

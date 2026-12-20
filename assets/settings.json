@@ -1957,6 +1957,24 @@
         "value": "false"
       },
       {
+        "note": "# Protected sites that can sign in with RChat. List hosts or domains with a leading dot."
+      },
+      {
+        "env": "FORWARD_AUTH_HOSTS",
+        "name": "FORWARD_AUTH_HOSTS",
+        "set": false,
+        "value": "wiki.example.com,.example.org"
+      },
+      {
+        "note": "# Reverse proxies allowed to send access checks to RChat. List IP addresses or CIDRs."
+      },
+      {
+        "env": "FORWARD_AUTH_CHECK_PEERS",
+        "name": "FORWARD_AUTH_CHECK_PEERS",
+        "set": false,
+        "value": "192.0.2.10"
+      },
+      {
         "note": "# Keep these versions to preserve pairwise account identifiers. Use server keys show-pairwise to export the site's 32-byte base64url keys."
       },
       {
@@ -4258,6 +4276,15 @@
         "name": "DEVICE_SIGN_IN",
         "set": false,
         "value": "on"
+      },
+      {
+        "note": "# Admin page: who can create proxy applications, admins or off."
+      },
+      {
+        "env": "PROXY_APPS",
+        "name": "PROXY_APPS",
+        "set": false,
+        "value": "admins"
       },
       {
         "note": "# Admin page: who may register applications, everyone, nobody or some."
@@ -6571,6 +6598,12 @@
       "scope": "start"
     },
     {
+      "default": "off",
+      "env": "APP_ALLOW_LOOPBACK_LOGOUT",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
       "env": "PAIRWISE_KEY",
       "kind": "secret",
       "scope": "start"
@@ -7610,6 +7643,16 @@
       "scope": "start"
     },
     {
+      "env": "FORWARD_AUTH_HOSTS",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_CHECK_PEERS",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
       "env": "FORWARD_AUTH_PEERS",
       "kind": "value",
       "scope": "start"
@@ -8180,6 +8223,16 @@
       "public": true,
       "scope": "live",
       "security": true
+    },
+    {
+      "default": "admins",
+      "env": "PROXY_APPS",
+      "key": "proxy_apps",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "security": true,
+      "words": ["admins", "off"]
     },
     {
       "default": "on",

@@ -69,6 +69,15 @@ CREATE TABLE IF NOT EXISTS grant_sessions(sid TEXT PRIMARY KEY, grant_id {INT} N
 CREATE INDEX IF NOT EXISTS idx_grant_sessions_token ON grant_sessions(token_id) WHERE token_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_grant_sessions_grant ON grant_sessions(grant_id);
 CREATE INDEX IF NOT EXISTS idx_grant_sessions_avatar ON grant_sessions(avatar_key) WHERE avatar_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS proxy_hosts(host TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS proxy_hosts_app ON proxy_hosts(app_id);
+CREATE TABLE IF NOT EXISTS proxy_rule_accounts(app_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE, uid {INT} NOT NULL, PRIMARY KEY(app_id,uid));
+CREATE TABLE IF NOT EXISTS proxy_sessions(key TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE, grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, uid {INT} NOT NULL, host TEXT NOT NULL, sid TEXT NOT NULL REFERENCES grant_sessions(sid) ON DELETE CASCADE, provider TEXT NOT NULL REFERENCES tokens(token) ON DELETE CASCADE ON UPDATE CASCADE, two_kinds {INT} NOT NULL, created_at {INT} NOT NULL, last_seen_at {INT} NOT NULL, expires_at {INT} NOT NULL);
+CREATE INDEX IF NOT EXISTS proxy_sessions_app ON proxy_sessions(app_id);
+CREATE INDEX IF NOT EXISTS proxy_sessions_grant ON proxy_sessions(grant_id);
+CREATE INDEX IF NOT EXISTS proxy_sessions_provider ON proxy_sessions(provider);
+CREATE INDEX IF NOT EXISTS proxy_sessions_sid ON proxy_sessions(sid);
+CREATE INDEX IF NOT EXISTS proxy_sessions_expiry ON proxy_sessions(expires_at);
 CREATE TABLE IF NOT EXISTS logout_destinations(id {ID}, app_id TEXT UNIQUE NOT NULL REFERENCES applications(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS logout_grants(grant_id {INT} PRIMARY KEY REFERENCES grants(id) ON DELETE CASCADE, hook_id {INT} NOT NULL REFERENCES logout_destinations(id) ON DELETE CASCADE, subject TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_logout_grants_hook ON logout_grants(hook_id);

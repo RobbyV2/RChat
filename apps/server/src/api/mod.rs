@@ -976,6 +976,8 @@ impl SettingsExt for Settings {
             application_metadata_documents: feature(Feature::ApplicationMetadataDocuments),
             device_sign_in: policy::DeviceSignIn::from_text(&stored(policy::DeviceSignIn::KEY))
                 .unwrap_or_default(),
+            proxy_apps: policy::ProxyApps::from_text(&stored(policy::ProxyApps::KEY))
+                .unwrap_or_default(),
             application_registration: ServerCreation::from_text(&stored(
                 policy::APPLICATION_REGISTRATION,
             ))
@@ -1665,6 +1667,20 @@ pub fn routes(
                 "/applications/{id}/admin_request",
                 get(applications::moderation::application_admin_request)
                     .post(applications::moderation::request_application_admin),
+            )
+            .route(
+                "/admin/proxy_applications",
+                get(applications::proxy::admin_proxy_applications)
+                    .post(applications::proxy::admin_create_proxy_application),
+            )
+            .route(
+                "/admin/proxy_applications/{id}",
+                axum::routing::put(applications::proxy::admin_update_proxy_application)
+                    .delete(applications::proxy::admin_delete_proxy_application),
+            )
+            .route(
+                "/admin/proxy_applications/{id}/test",
+                post(applications::proxy::admin_test_proxy_application),
             )
             .route(
                 "/admin/applications/{id}/moderate",

@@ -355,6 +355,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         config.push_fcm_credentials.as_ref(),
     )?;
     state.push = Arc::new(push);
+    state.proxy = Arc::new(config.proxy.clone());
     if let Some(path) = &config.session_geoip_file {
         state.session_locations = Some(Arc::new(
             maxminddb::Reader::open_readfile(path)

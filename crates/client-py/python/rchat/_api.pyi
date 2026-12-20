@@ -138,6 +138,7 @@ AdminListedAccount = TypedDict("AdminListedAccount", {
     "protections": NotRequired[list[RequiredProtection]],
     "temporary": NotRequired[bool],
     "two_factor": NotRequired[str],
+    "uid": NotRequired[int],
 })
 
 AdminOverview = TypedDict("AdminOverview", {
@@ -3783,6 +3784,46 @@ ProviderInfo = TypedDict("ProviderInfo", {
     "name": str,
 })
 
+ProxyAccount = TypedDict("ProxyAccount", {
+    "uid": int,
+    "username": NotRequired[str | None],
+})
+
+ProxyApps = Literal["admins", "off"]
+
+ProxyDefinition = TypedDict("ProxyDefinition", {
+    "accounts": NotRequired[list[int]],
+    "cookie_domain": NotRequired[str | None],
+    "everyone": NotRequired[bool],
+    "hosts": list[str],
+    "name": str,
+    "needs_two_factor": NotRequired[bool],
+    "paused": NotRequired[bool],
+    "preset": NotRequired[str],
+    "roles": NotRequired[list[int]],
+    "server": NotRequired[str | None],
+    "session_hours": NotRequired[int],
+})
+
+ProxyEdit = TypedDict("ProxyEdit", {
+    "rev": int,
+    "settings": ProxyDefinition,
+})
+
+ProxySite = TypedDict("ProxySite", {
+    "accounts": list[ProxyAccount],
+    "id": str,
+    "rev": int,
+    "settings": ProxyDefinition,
+})
+
+ProxySites = TypedDict("ProxySites", {
+    "applications": list[ProxySite],
+    "has_check_peers": bool,
+    "hosts": list[str],
+    "may_create": bool,
+})
+
 PublicSettings = TypedDict("PublicSettings", {
     "animated_profile_pictures": NotRequired[bool],
     "application_admin_scope": NotRequired[bool],
@@ -3852,6 +3893,7 @@ PublicSettings = TypedDict("PublicSettings", {
     "protection_backup_phrase_grace_hours": NotRequired[int],
     "protection_totp": NotRequired[ProtectionScope],
     "protection_totp_grace_hours": NotRequired[int],
+    "proxy_apps": NotRequired[ProxyApps],
     "public_reading": NotRequired[bool],
     "push": NotRequired[bool],
     "push_peer_wakes": NotRequired[bool],
@@ -5149,6 +5191,7 @@ Settings = TypedDict("Settings", {
     "protection_backup_phrase_grace_hours": NotRequired[int],
     "protection_totp": NotRequired[ProtectionScope],
     "protection_totp_grace_hours": NotRequired[int],
+    "proxy_apps": NotRequired[ProxyApps],
     "public_reading": NotRequired[bool],
     "push": NotRequired[bool],
     "push_peer_wakes": NotRequired[bool],
@@ -5255,6 +5298,7 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "protection_backup_phrase_grace_hours": NotRequired[int | None],
     "protection_totp": NotRequired[ProtectionScope | None],
     "protection_totp_grace_hours": NotRequired[int | None],
+    "proxy_apps": NotRequired[ProxyApps | None],
     "public_reading": NotRequired[bool | None],
     "push": NotRequired[bool | None],
     "push_alert_ttl": NotRequired[int | None],
@@ -6603,6 +6647,11 @@ OperationId = Literal[
     "admin_pow_rotate",
     "admin_pow_stats",
     "admin_protections",
+    "admin_proxy_applications",
+    "admin_create_proxy_application",
+    "admin_update_proxy_application",
+    "admin_delete_proxy_application",
+    "admin_test_proxy_application",
     "admin_list_publications",
     "admin_remove_publication",
     "admin_get_report_forms",

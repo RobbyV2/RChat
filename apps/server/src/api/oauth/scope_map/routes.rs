@@ -265,6 +265,8 @@ operations! {
         account_sessions, session_notice, dismiss_session_notice, sign_out_others, revoke_session,
         list_applications, register_application, preview_metadata, adopt_metadata, get_application, application_card, application_audit, application_admin_request, request_application_admin,
         admin_review_application, admin_moderate_application,
+        admin_proxy_applications, admin_create_proxy_application, admin_update_proxy_application,
+        admin_delete_proxy_application, admin_test_proxy_application,
         request_seat, request_endorsement, withdraw_endorsement, accept_seat, remove_seat, accept_endorsement, withdraw_server_endorsement, application_servers, server_applications, seat_proposals, vote_seat,
         application_icon, set_application_icon, reset_application_icon,
         issue_application_secret, revoke_application_secret,

@@ -23,6 +23,8 @@ pub(crate) enum Kind {
     Authorize,
     /// A relying party sign-out waiting for browser confirmation.
     Logout,
+    /// A sign-in on a protected host, bound to that browser's cookie.
+    ProxyFlow,
     /// A request pushed directly by an application.
     Par,
     /// A one-use authorization code, bound to the account and client.
@@ -36,6 +38,7 @@ impl Kind {
             Kind::TotpEnrol => "totp_enrol",
             Kind::Authorize => "authorize",
             Kind::Logout => "logout",
+            Kind::ProxyFlow => "proxy_flow",
             Kind::Par => "par",
             Kind::Code => "code",
         }
@@ -45,7 +48,7 @@ impl Kind {
     pub(crate) fn life(self) -> i64 {
         match self {
             Kind::SecondFactor => rchat_identity::signin::PENDING_SECS,
-            Kind::TotpEnrol | Kind::Authorize | Kind::Logout => 600,
+            Kind::TotpEnrol | Kind::Authorize | Kind::Logout | Kind::ProxyFlow => 600,
             Kind::Par | Kind::Code => 60,
         }
     }

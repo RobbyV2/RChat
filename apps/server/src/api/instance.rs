@@ -83,6 +83,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         application_metadata_documents: _,
         application_registration: _,
         device_sign_in: _,
+        proxy_apps: _,
         personal_tokens: _,
         personal_tokens_never_expire: _,
         p2p_backup: _,
@@ -561,6 +562,12 @@ pub(crate) async fn ice(
     })
 }
 
+/// One trusted proxy makes a check for every upstream request. Apply its own
+/// direct-peer gate before accessing the database, outside public API budgets.
+pub(crate) fn proxy_checks() -> Router<AppState> {
+    Router::new().route("/_rchat/proxy/auth/{kind}", get(super::oauth::proxy::check))
+}
+
 /// Browser navigations use the strict address limit. Direct client requests
 /// count against their own address group and application budgets.
 pub(crate) fn oauth_routes(
@@ -591,6 +598,14 @@ pub(crate) fn oauth_routes(
             "/oauth/logout",
             get(super::oauth::logout::request_logout)
                 .post(super::oauth::logout::request_logout_form),
+        )
+        .route("/_rchat/proxy/start", get(super::oauth::proxy::start))
+        .route("/_rchat/proxy/callback", get(super::oauth::proxy::callback))
+        .route("/_rchat/proxy/sign_out", get(super::oauth::proxy::sign_out))
+        .route("/_rchat/proxy/denied", get(super::oauth::proxy::denied))
+        .route(
+            "/_rchat/proxy/needs_two_factor",
+            get(super::oauth::proxy::needs_two_factor),
         )
         .route_layer(strict)
         .route(

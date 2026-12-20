@@ -146,7 +146,7 @@ impl Family<'_> {
     }
 }
 
-async fn validate_session(
+pub(super) async fn validate_session(
     conn: &mut AnyConnection,
     state: &AppState,
     grant_id: i64,

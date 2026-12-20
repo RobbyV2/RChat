@@ -396,6 +396,9 @@ pub(super) async fn delete(conn: &mut AnyConnection, id: &str, now: i64) -> Resu
         .await?;
     for sql in [
         "DELETE FROM application_seats WHERE app_id=$1",
+        "DELETE FROM proxy_sessions WHERE app_id=$1",
+        "DELETE FROM proxy_hosts WHERE app_id=$1",
+        "DELETE FROM proxy_rule_accounts WHERE app_id=$1",
         "DELETE FROM application_endorsements WHERE app_id=$1",
     ] {
         sqlx::query(sql).bind(id).execute(&mut *conn).await?;

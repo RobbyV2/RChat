@@ -56,6 +56,7 @@ export const siteSettings = (wire: PublicSettings | SiteSettings): SiteSettings 
     ...switches,
     registration: registrationOf(sent.registration),
     server_joining: joiningOf(sent.server_joining),
+    proxy_apps: sent.proxy_apps === 'admins' ? 'admins' : 'off',
     device_sign_in:
       sent.device_sign_in === 'on' || sent.device_sign_in === 'not_admins'
         ? sent.device_sign_in

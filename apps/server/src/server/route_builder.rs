@@ -214,7 +214,8 @@ pub(crate) fn api_router(config: &AppConfig, state: AppState) -> Router {
                 .with_state(state.clone()),
             key,
             &state.limits,
-        ),
+        )
+        .merge(crate::api::instance::proxy_checks().with_state(state.clone())),
         false => Router::new(),
     };
     Router::new()

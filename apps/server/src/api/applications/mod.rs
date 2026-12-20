@@ -8,6 +8,7 @@ mod names;
 #[cfg(test)]
 mod owner_tests;
 pub(crate) mod proposals;
+pub(crate) mod proxy;
 pub(crate) mod restores;
 pub(crate) mod secrets;
 pub(crate) mod servers;
@@ -107,10 +108,19 @@ fn conflict(text: &str) -> ApiError {
 }
 
 pub(crate) async fn lock(conn: &mut AnyConnection, id: &str) -> Result<(), ApiError> {
+    lock_kind(conn, id, false).await
+}
+
+pub(crate) async fn lock_consent(conn: &mut AnyConnection, id: &str) -> Result<(), ApiError> {
+    lock_kind(conn, id, true).await
+}
+
+async fn lock_kind(conn: &mut AnyConnection, id: &str, proxy: bool) -> Result<(), ApiError> {
     let changed = sqlx::query(
-        "UPDATE applications SET rev=rev WHERE id=$1 AND kind='oauth' AND deleted_at IS NULL",
+        "UPDATE applications SET rev=rev WHERE id=$1 AND (kind='oauth' OR ($2=1 AND kind='proxy')) AND deleted_at IS NULL",
     )
     .bind(id)
+    .bind(i64::from(proxy))
     .execute(&mut *conn)
     .await?;
     if changed.rows_affected() == 0 {
@@ -567,9 +577,17 @@ pub(crate) async fn application_card(
     Path(id): Path<String>,
 ) -> Result<Json<ApplicationCard>, ApiError> {
     enabled(&state).await?;
-    let row=sqlx::query("SELECT name,description,icon_kind,icon_color,homepage_url,privacy_url,terms_url,verified_at,paused_at,created_at,identity_rev
-        FROM applications WHERE id=$1 AND kind='oauth' AND deleted_at IS NULL")
+    let row=sqlx::query("SELECT kind,name,description,icon_kind,icon_color,homepage_url,privacy_url,terms_url,verified_at,paused_at,created_at,identity_rev
+        FROM applications WHERE id=$1 AND deleted_at IS NULL")
         .bind(&id).fetch_optional(&state.db).await?.ok_or_else(not_found)?;
+    if row.try_get::<String, _>("kind")? == "proxy" {
+        let name = policy::Policy::cached(&state.db)
+            .await
+            .brand
+            .instance_name
+            .clone();
+        return Ok(Json(ApplicationCard::from_row(&row, id, vec![name])?));
+    }
     let owners=sqlx::query_scalar("SELECT u.display_name FROM application_members m JOIN users u ON m.uid=u.uid
         WHERE m.app_id=$1 AND m.role='owner' AND m.state='active' AND m.seat='' ORDER BY m.added_at,u.uid")
         .bind(&id).fetch_all(&state.db).await?;
@@ -577,6 +595,9 @@ pub(crate) async fn application_card(
 }
 
 impl ApplicationCard {
+    pub(crate) fn describe_proxy(&mut self, description: String) {
+        self.description = Some(description);
+    }
     pub(crate) fn from_row(
         row: &AnyRow,
         id: String,

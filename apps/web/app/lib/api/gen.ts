@@ -145,6 +145,7 @@ export type AdminListedAccount = UserRef & {
   protections?: RequiredProtection[]
   temporary?: boolean
   two_factor?: string
+  uid?: number
 }
 
 export interface AdminOverview {
@@ -3577,6 +3578,46 @@ export interface ProviderInfo {
   name: string
 }
 
+export interface ProxyAccount {
+  uid: number
+  username: string | null
+}
+
+export type ProxyApps = 'admins' | 'off'
+
+export type ProxyDefinition = {
+  accounts?: number[]
+  cookie_domain?: string | null
+  everyone?: boolean
+  hosts: string[]
+  name: string
+  needs_two_factor?: boolean
+  paused?: boolean
+  preset?: string
+  roles?: number[]
+  server?: string | null
+  session_hours?: number
+}
+
+export type ProxyEdit = {
+  rev: number
+  settings: ProxyDefinition
+}
+
+export interface ProxySite {
+  accounts: ProxyAccount[]
+  id: string
+  rev: number
+  settings: ProxyDefinition
+}
+
+export interface ProxySites {
+  applications: ProxySite[]
+  has_check_peers: boolean
+  hosts: string[]
+  may_create: boolean
+}
+
 export type PublicSettings = Settings & {
   e2ee_compliance_key: string | null
   encryption_ready?: string
@@ -4812,6 +4853,7 @@ export interface Settings {
   protection_backup_phrase_grace_hours?: number
   protection_totp?: ProtectionScope
   protection_totp_grace_hours?: number
+  proxy_apps?: ProxyApps
   public_reading?: boolean
   push?: boolean
   push_peer_wakes?: boolean
@@ -4918,6 +4960,7 @@ export interface SettingsPatch {
   protection_backup_phrase_grace_hours?: number | null
   protection_totp?: ProtectionScope | null
   protection_totp_grace_hours?: number | null
+  proxy_apps?: ProxyApps | null
   public_reading?: boolean | null
   push?: boolean | null
   push_alert_ttl?: number | null
@@ -6560,6 +6603,12 @@ export interface Decoded {
   ProtectionStatus: ProtectionStatus
   ProtectionSummary: ProtectionSummary
   ProviderInfo: ProviderInfo
+  ProxyAccount: ProxyAccount
+  ProxyApps: ProxyApps
+  ProxyDefinition: ProxyDefinition
+  ProxyEdit: ProxyEdit
+  ProxySite: ProxySite
+  ProxySites: ProxySites
   PublicSettings: PublicSettings
   Published: Published
   PushConfig: PushConfig
@@ -6815,7 +6864,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AdminConfig: ref((): Schema<AdminConfig> => obj({ controls: arr(ref(() => decode.ConfigControl)), database: ref(() => decode.DatabaseStatus), limits: arr(ref(() => decode.ConfigLimit)), mobile_push_applications: orNull(ref(() => decode.MobileApplications)), push_services_used: opt(arr(str())) }) as Schema<AdminConfig>),
   AdminDataKey: ref((): Schema<AdminDataKey> => obj({ generation: int(), held: bool, id: int(), kek: str(), mismatch: bool, purpose: str(), state: str() }) as Schema<AdminDataKey>),
   AdminEncryption: ref((): Schema<AdminEncryption> => merged(ref(() => decode.RingStatus), obj({ copies_confirmed: orNull(bool), jobs: arr(ref(() => decode.SealJob)), needs_backup: bool, places: ref(() => decode.SealedPlaces), readiness: str(), required: ref(() => decode.RequiredView), rotation: orNull(ref(() => decode.RotationView)), unreadable: int() })) as Schema<AdminEncryption>),
-  AdminListedAccount: ref((): Schema<AdminListedAccount> => merged(ref(() => decode.UserRef), obj({ phrase: opt(bool), protections: opt(arr(ref(() => decode.RequiredProtection))), temporary: opt(bool), two_factor: opt(str()) })) as Schema<AdminListedAccount>),
+  AdminListedAccount: ref((): Schema<AdminListedAccount> => merged(ref(() => decode.UserRef), obj({ phrase: opt(bool), protections: opt(arr(ref(() => decode.RequiredProtection))), temporary: opt(bool), two_factor: opt(str()), uid: opt(int()) })) as Schema<AdminListedAccount>),
   AdminOverview: ref((): Schema<AdminOverview> => obj({ relay: ref(() => decode.RelayStatus), server_count: int(), temporary_count: int(), user_count: int() }) as Schema<AdminOverview>),
   AdminProtections: ref((): Schema<AdminProtections> => obj({ keys: arr(ref(() => decode.ProtectionCounts)), no_usable_admin: bool }) as Schema<AdminProtections>),
   AdminPublication: ref((): Schema<AdminPublication> => obj({ chat: bool, created_at: int(), id: str(), name: str(), read: bool, updated_at: int(), voice: bool }) as Schema<AdminPublication>),
@@ -7333,6 +7382,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ProtectionStatus: ref((): Schema<ProtectionStatus> => obj({ next: orNull(str()), required: arr(ref(() => decode.RequiredProtection)), restricted: bool }) as Schema<ProtectionStatus>),
   ProtectionSummary: ref((): Schema<ProtectionSummary> => obj({ restricted: bool, unmet: arr(ref(() => decode.UnmetProtection)) }) as Schema<ProtectionSummary>),
   ProviderInfo: ref((): Schema<ProviderInfo> => obj({ id: str(), name: str() }) as Schema<ProviderInfo>),
+  ProxyAccount: ref((): Schema<ProxyAccount> => obj({ uid: int(), username: orNull(str()) }) as Schema<ProxyAccount>),
+  ProxyApps: ref((): Schema<ProxyApps> => choice('admins', 'off') as Schema<ProxyApps>),
+  ProxyDefinition: ref((): Schema<ProxyDefinition> => obj({ accounts: opt(arr(int())), cookie_domain: opt(nullable(str())), everyone: opt(bool), hosts: arr(str()), name: str(), needs_two_factor: opt(bool), paused: opt(bool), preset: opt(str()), roles: opt(arr(int())), server: opt(nullable(str())), session_hours: opt(int()) }) as Schema<ProxyDefinition>),
+  ProxyEdit: ref((): Schema<ProxyEdit> => obj({ rev: int(), settings: ref(() => decode.ProxyDefinition) }) as Schema<ProxyEdit>),
+  ProxySite: ref((): Schema<ProxySite> => obj({ accounts: arr(ref(() => decode.ProxyAccount)), id: str(), rev: int(), settings: ref(() => decode.ProxyDefinition) }) as Schema<ProxySite>),
+  ProxySites: ref((): Schema<ProxySites> => obj({ applications: arr(ref(() => decode.ProxySite)), has_check_peers: bool, hosts: arr(str()), may_create: bool }) as Schema<ProxySites>),
   PublicSettings: ref((): Schema<PublicSettings> => merged(ref(() => decode.Settings), obj({ e2ee_compliance_key: orNull(str()), encryption_ready: opt(str()), encryption_required: opt(bool), guest_servers: opt(arr(str())) })) as Schema<PublicSettings>),
   Published: ref((): Schema<Published> => obj({ followers: int(), id: int(), published_at: int() }) as Schema<Published>),
   PushConfig: ref((): Schema<PushConfig> => obj({ enabled: bool, mobile: orNull(ref(() => decode.MobileApplications)), previews_allowed: bool, public_key: orNull(str()), sealed_previews: opt(bool) }) as Schema<PushConfig>),
@@ -7487,8 +7542,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SessionMethod: ref((): Schema<SessionMethod> => choice('password', 'sso', 'backup_phrase', 'device_move', 'device', 'unknown') as Schema<SessionMethod>),
   SessionNotice: ref((): Schema<SessionNotice> => obj({ client: str(), created_at: int(), id: str(), two_factor_by: orNull(str()) }) as Schema<SessionNotice>),
   SessionPage: ref((): Schema<SessionPage> => obj({ next_cursor: orNull(str()), notice: orNull(ref(() => decode.SessionNotice)), sessions: arr(ref(() => decode.AccountSession)) }) as Schema<SessionPage>),
-  Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), application_admin_scope: opt(bool), application_metadata_documents: opt(bool), application_registration: opt(ref(() => decode.ServerCreation)), asset_previews: bool, asset_uploads: bool, automations: opt(bool), backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), device_move: opt(bool), device_sign_in: opt(ref(() => decode.DeviceSignIn)), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), follow_deliveries_per_minute: opt(int()), follow_publishes_per_minute: opt(int()), follow_queue_max: opt(int()), followers_per_channel: opt(int()), following: opt(bool), follows_per_channel: opt(int()), follows_per_server: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), fun_effects: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), oauth_provider: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), personal_tokens: opt(bool), personal_tokens_never_expire: opt(bool), pins: opt(bool), polls: opt(bool), pow: opt(bool), pow_pages: opt(bool), pow_signin: opt(bool), pow_who: opt(ref(() => decode.PowWho)), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), protection_backup_phrase: opt(ref(() => decode.ProtectionScope)), protection_backup_phrase_grace_hours: opt(int()), protection_totp: opt(ref(() => decode.ProtectionScope)), protection_totp_grace_hours: opt(int()), public_reading: opt(bool), push: opt(bool), push_peer_wakes: opt(bool), reactions: opt(bool), registration: opt(ref(() => decode.Registration)), reminders: opt(bool), replies: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_onboarding: opt(bool), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(ref(() => decode.AddressPolicy)), sfu: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), two_factor: opt(bool), two_factor_remember_days: opt(int()), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
-  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ animated_profile_pictures: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), application_admin_scope: opt(nullable(bool)), application_metadata_documents: opt(nullable(bool)), application_registrants: opt(nullable(arr(str()))), application_registration: opt(nullable(ref(() => decode.ServerCreation))), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), automations: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), custom_embeds: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), device_move: opt(nullable(bool)), device_sign_in: opt(nullable(ref(() => decode.DeviceSignIn))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), dm_threads: opt(nullable(bool)), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), edits: opt(nullable(bool)), follow_deliveries_per_minute: opt(nullable(int())), follow_publishes_per_minute: opt(nullable(int())), follow_queue_max: opt(nullable(int())), followers_per_channel: opt(nullable(int())), following: opt(nullable(bool)), follows_per_channel: opt(nullable(int())), follows_per_server: opt(nullable(int())), forwarding: opt(nullable(bool)), friend_requests: opt(nullable(bool)), fun_effects: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), mention_everyone: opt(nullable(bool)), message_search: opt(nullable(bool)), oauth_provider: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), personal_tokens: opt(nullable(bool)), personal_tokens_never_expire: opt(nullable(bool)), pins: opt(nullable(bool)), polls: opt(nullable(bool)), pow: opt(nullable(bool)), pow_pages: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), protection_backup_phrase: opt(nullable(ref(() => decode.ProtectionScope))), protection_backup_phrase_grace_hours: opt(nullable(int())), protection_totp: opt(nullable(ref(() => decode.ProtectionScope))), protection_totp_grace_hours: opt(nullable(int())), public_reading: opt(nullable(bool)), push: opt(nullable(bool)), push_alert_ttl: opt(nullable(int())), push_allow_previews: opt(nullable(bool)), push_delivery_policies: opt(nullable(str())), push_devices_per_account: opt(nullable(int())), push_mobile: opt(nullable(bool)), push_payload_bytes: opt(nullable(int())), push_peer_wakes: opt(nullable(bool)), push_per_account_minute: opt(nullable(int())), push_per_peer_minute: opt(nullable(int())), push_ring_ttl: opt(nullable(int())), push_services: opt(nullable(str())), push_vapid_subject: opt(nullable(str())), reactions: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), reminders: opt(nullable(bool)), replies: opt(nullable(bool)), scheduled_messages: opt(nullable(bool)), screen_share: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_onboarding: opt(nullable(bool)), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), session_addresses: opt(nullable(ref(() => decode.AddressPolicy))), sfu: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), threads: opt(nullable(bool)), two_factor: opt(nullable(bool)), two_factor_remember_days: opt(nullable(int())), typing: opt(nullable(bool)), upload_expiry_max_days: opt(nullable(int())), vanity_codes_blocked: opt(nullable(arr(str()))), vanity_links: opt(nullable(bool)), video: opt(nullable(bool)), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)) }) as Schema<SettingsPatch>),
+  Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), application_admin_scope: opt(bool), application_metadata_documents: opt(bool), application_registration: opt(ref(() => decode.ServerCreation)), asset_previews: bool, asset_uploads: bool, automations: opt(bool), backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), device_move: opt(bool), device_sign_in: opt(ref(() => decode.DeviceSignIn)), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), follow_deliveries_per_minute: opt(int()), follow_publishes_per_minute: opt(int()), follow_queue_max: opt(int()), followers_per_channel: opt(int()), following: opt(bool), follows_per_channel: opt(int()), follows_per_server: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), fun_effects: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), oauth_provider: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), personal_tokens: opt(bool), personal_tokens_never_expire: opt(bool), pins: opt(bool), polls: opt(bool), pow: opt(bool), pow_pages: opt(bool), pow_signin: opt(bool), pow_who: opt(ref(() => decode.PowWho)), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), protection_backup_phrase: opt(ref(() => decode.ProtectionScope)), protection_backup_phrase_grace_hours: opt(int()), protection_totp: opt(ref(() => decode.ProtectionScope)), protection_totp_grace_hours: opt(int()), proxy_apps: opt(ref(() => decode.ProxyApps)), public_reading: opt(bool), push: opt(bool), push_peer_wakes: opt(bool), reactions: opt(bool), registration: opt(ref(() => decode.Registration)), reminders: opt(bool), replies: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_onboarding: opt(bool), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(ref(() => decode.AddressPolicy)), sfu: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), two_factor: opt(bool), two_factor_remember_days: opt(int()), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
+  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ animated_profile_pictures: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), application_admin_scope: opt(nullable(bool)), application_metadata_documents: opt(nullable(bool)), application_registrants: opt(nullable(arr(str()))), application_registration: opt(nullable(ref(() => decode.ServerCreation))), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), automations: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), custom_embeds: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), device_move: opt(nullable(bool)), device_sign_in: opt(nullable(ref(() => decode.DeviceSignIn))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), dm_threads: opt(nullable(bool)), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), edits: opt(nullable(bool)), follow_deliveries_per_minute: opt(nullable(int())), follow_publishes_per_minute: opt(nullable(int())), follow_queue_max: opt(nullable(int())), followers_per_channel: opt(nullable(int())), following: opt(nullable(bool)), follows_per_channel: opt(nullable(int())), follows_per_server: opt(nullable(int())), forwarding: opt(nullable(bool)), friend_requests: opt(nullable(bool)), fun_effects: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), mention_everyone: opt(nullable(bool)), message_search: opt(nullable(bool)), oauth_provider: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), personal_tokens: opt(nullable(bool)), personal_tokens_never_expire: opt(nullable(bool)), pins: opt(nullable(bool)), polls: opt(nullable(bool)), pow: opt(nullable(bool)), pow_pages: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), protection_backup_phrase: opt(nullable(ref(() => decode.ProtectionScope))), protection_backup_phrase_grace_hours: opt(nullable(int())), protection_totp: opt(nullable(ref(() => decode.ProtectionScope))), protection_totp_grace_hours: opt(nullable(int())), proxy_apps: opt(nullable(ref(() => decode.ProxyApps))), public_reading: opt(nullable(bool)), push: opt(nullable(bool)), push_alert_ttl: opt(nullable(int())), push_allow_previews: opt(nullable(bool)), push_delivery_policies: opt(nullable(str())), push_devices_per_account: opt(nullable(int())), push_mobile: opt(nullable(bool)), push_payload_bytes: opt(nullable(int())), push_peer_wakes: opt(nullable(bool)), push_per_account_minute: opt(nullable(int())), push_per_peer_minute: opt(nullable(int())), push_ring_ttl: opt(nullable(int())), push_services: opt(nullable(str())), push_vapid_subject: opt(nullable(str())), reactions: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), reminders: opt(nullable(bool)), replies: opt(nullable(bool)), scheduled_messages: opt(nullable(bool)), screen_share: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_onboarding: opt(nullable(bool)), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), session_addresses: opt(nullable(ref(() => decode.AddressPolicy))), sfu: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), threads: opt(nullable(bool)), two_factor: opt(nullable(bool)), two_factor_remember_days: opt(nullable(int())), typing: opt(nullable(bool)), upload_expiry_max_days: opt(nullable(int())), vanity_codes_blocked: opt(nullable(arr(str()))), vanity_links: opt(nullable(bool)), video: opt(nullable(bool)), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)) }) as Schema<SettingsPatch>),
   Share: ref((): Schema<Share> => obj({ share: str() }) as Schema<Share>),
   SharedConfig: ref((): Schema<SharedConfig> => obj({ blob: str(), expires_at: int() }) as Schema<SharedConfig>),
   ShowResults: ref((): Schema<ShowResults> => choice('always', 'after_vote', 'after_close') as Schema<ShowResults>),
@@ -7714,9 +7769,11 @@ export const ops = {
   admin_config: op<never, never, never, AdminConfig, false>({ method: 'GET', path: '/admin/config', ok: ref(() => decode.AdminConfig), paged: false }),
   admin_confirm_copies: op<never, never, CopiesReq, OkResp, false>({ method: 'PUT', path: '/admin/encryption/copies', ok: ref(() => decode.OkResp), paged: false }),
   admin_create_account: op<never, never, NewAccountReq, CreatedAccount, false>({ method: 'POST', path: '/admin/users', ok: ref(() => decode.CreatedAccount), paged: false }),
+  admin_create_proxy_application: op<never, never, ProxyDefinition, ProxySite, false>({ method: 'POST', path: '/admin/proxy_applications', ok: ref(() => decode.ProxySite), paged: false }),
   admin_create_server: op<never, never, AdminServerReq, CreatedServer, false>({ method: 'POST', path: '/admin/servers', ok: ref(() => decode.CreatedServer), paged: false }),
   admin_delete_brand_asset: op<{ kind: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/brand/{kind}', ok: ref(() => decode.OkResp), paged: false }),
   admin_delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  admin_delete_proxy_application: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/proxy_applications/{id}', ok: ref(() => decode.OkResp), paged: false }),
   admin_delete_server: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/servers/{name}', ok: ref(() => decode.OkResp), paged: false }),
   admin_delete_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/users/{username}', ok: ref(() => decode.OkResp), paged: false }),
   admin_disallow_admin_scope: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/applications/{id}/may_ask_admin', ok: ref(() => decode.OkResp), paged: false }),
@@ -7745,6 +7802,7 @@ export const ops = {
   admin_pow_rotate: op<never, never, never, never, false>({ method: 'POST', path: '/admin/pow/rotate', ok: null, paged: false }),
   admin_pow_stats: op<never, never, never, PowStats, false>({ method: 'GET', path: '/admin/pow/stats', ok: ref(() => decode.PowStats), paged: false }),
   admin_protections: op<never, never, never, AdminProtections, false>({ method: 'GET', path: '/admin/protections', ok: ref(() => decode.AdminProtections), paged: false }),
+  admin_proxy_applications: op<never, never, never, ProxySites, false>({ method: 'GET', path: '/admin/proxy_applications', ok: ref(() => decode.ProxySites), paged: false }),
   admin_put_brand_asset: op<{ kind: string }, never, Blob, Brand, false>({ method: 'PUT', path: '/admin/brand/{kind}', ok: ref(() => decode.Brand), paged: false }),
   admin_put_report_forms: op<never, never, ReportFormsReq, ReportForms, false>({ method: 'PUT', path: '/admin/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
   admin_remove_announcement: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/announcements/{id}', ok: ref(() => decode.OkResp), paged: false }),
@@ -7763,7 +7821,9 @@ export const ops = {
   admin_sign_out: op<{ username: string }, never, never, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/sign_out', ok: ref(() => decode.OkResp), paged: false }),
   admin_staff_view: op<{ id: number }, never, StaffViewReq, StaffView, false>({ method: 'POST', path: '/admin/channels/{id}/staff_view', ok: ref(() => decode.StaffView), paged: false }),
   admin_temp_password: op<{ username: string }, never, never, IssuedPassword, false>({ method: 'POST', path: '/admin/users/{username}/temp_password', ok: ref(() => decode.IssuedPassword), paged: false }),
+  admin_test_proxy_application: op<{ id: string }, never, never, OkResp, false>({ method: 'POST', path: '/admin/proxy_applications/{id}/test', ok: ref(() => decode.OkResp), paged: false }),
   admin_unmute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
+  admin_update_proxy_application: op<{ id: string }, never, ProxyEdit, ProxySite, false>({ method: 'PUT', path: '/admin/proxy_applications/{id}', ok: ref(() => decode.ProxySite), paged: false }),
   admin_user_servers: op<{ username: string }, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/users/{username}/servers', ok: arr(ref(() => decode.ServerSummaryLite)), paged: true }),
   admit: op<{ name: string; username: string }, never, AdmitReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/admit', ok: ref(() => decode.MemberGate), paged: false }),
   admit_all: op<{ name: string }, never, AdmitAllReq, AdmitAllResult, false>({ method: 'POST', path: '/servers/{name}/waiting/admit_all', ok: ref(() => decode.AdmitAllResult), paged: false }),

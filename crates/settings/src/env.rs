@@ -227,6 +227,12 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&APP_ALLOW_LOOPBACK_LOGOUT.setting, "false"),
         n(
+            "# Protected sites that can sign in with RChat. List hosts or domains with a leading dot.",
+        ),
+        shown(&FORWARD_AUTH_HOSTS.setting, "wiki.example.com,.example.org"),
+        n("# Reverse proxies allowed to send access checks to RChat. List IP addresses or CIDRs."),
+        shown(&FORWARD_AUTH_CHECK_PEERS.setting, "192.0.2.10"),
+        n(
             "# Keep these versions to preserve pairwise account identifiers. Use server keys show-pairwise to export the site's 32-byte base64url keys.",
         ),
         shown(&PAIRWISE_KEY.setting, "1:"),
@@ -1057,6 +1063,8 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: let people sign in to RChat on another device with a typed code, on, not_admins or off.",
         ),
         shown(&DEVICE_SIGN_IN.setting, "on"),
+        n("# Admin page: who can create proxy applications, admins or off."),
+        shown(&PROXY_APPS.setting, "admins"),
         n("# Admin page: who may register applications, everyone, nobody or some."),
         shown(&APPLICATION_REGISTRATION.setting, "everyone"),
         n(
