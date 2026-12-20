@@ -16,7 +16,7 @@ import type { HostedServer, P2pRoom } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { embedCode, type WidgetMode } from '../lib/widgets'
 import { Button, CheckRow, Select, TextArea } from './controls'
-import { Loaded, More, usePages } from './loaded'
+import { Loaded, More, usePages, useRefreshWhen } from './loaded'
 import { Row, Stack } from './layout'
 
 const Note = ({ children }: { children: React.ReactNode }) => (
@@ -46,9 +46,10 @@ function WidgetBody({ feature }: { feature: PlaceFrames }) {
 function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFacts }) {
   const [selected, setSelected] = useState('')
   const names = new Map(facts.channels.map(c => [c.key, c.name]))
-  const [load, source] = usePages(feature.page, (row: FrameRow) => row.key, [feature, facts.rev], {
+  const [load, source] = usePages(feature.page, (row: FrameRow) => row.key, [feature], {
     showEmpty: false,
   })
+  useRefreshWhen(source, facts.rev)
   return (
     <Loaded load={load} what="the widgets">
       {pages => {

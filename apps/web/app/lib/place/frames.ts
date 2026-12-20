@@ -173,12 +173,13 @@ export const roomFrameRow = (
     enabled: f.on,
     composer: f.composer,
     origins: f.origins,
-    url: link
-      ? widgetUrl(origin, {
-          id: link.id,
-          read_key: f.mode === 'read_link' ? (link.key ?? null) : null,
-        })
-      : null,
+    url:
+      link && (f.mode !== 'read_link' || link.key)
+        ? widgetUrl(origin, {
+            id: link.id,
+            read_key: f.mode === 'read_link' ? (link.key ?? null) : null,
+          })
+        : null,
   }
 }
 
@@ -233,7 +234,7 @@ const peer = (app: P2pApp, room: string): PlaceFrames => {
       await new Promise<void>(resolve => time().after(ADDRESS_WAIT_MS, resolve))
     }
   }
-  const save = async (key: string | null, c: FrameConfig, was: string | null = null) => {
+  const publish = async (key: string | null, c: FrameConfig, was: string | null = null) => {
     if (!FRAME_MODES.some(m => m === c.mode)) throw new Error('Choose another kind of access')
     const id = await p2pServer.saveFrame(room, key, {
       ch: c.channel,
@@ -246,6 +247,18 @@ const peer = (app: P2pApp, room: string): PlaceFrames => {
     if (id === null) throw new Error(ANOTHER_TAB)
     return saved(id, was)
   }
+  // The local frame revision reaches the picker before its address reaches the bridge.
+  // A refresh for that revision must not supersede the completed save with an older link.
+  const writing = new Set<Promise<FrameRow>>()
+  const save = async (key: string | null, c: FrameConfig, was?: string) => {
+    const work = publish(key, c, was)
+    writing.add(work)
+    try {
+      return await work
+    } finally {
+      writing.delete(work)
+    }
+  }
   return {
     facts: {
       get: facts(false),
@@ -255,8 +268,18 @@ const peer = (app: P2pApp, room: string): PlaceFrames => {
         return () => stops.forEach(stop => stop())
       },
     },
-    page: async () => ({ items: await rows(), next: null }),
-    save: (key, c) => save(key, c),
+    page: async (_cursor, signal) => {
+      signal.throwIfAborted()
+      const [items, writes] = await Promise.all([rows(), Promise.allSettled(writing)])
+      signal.throwIfAborted()
+      for (const result of writes) {
+        if (result.status !== 'fulfilled') continue
+        const index = items.findIndex(row => row.key === result.value.key)
+        if (index >= 0) items[index] = result.value
+      }
+      return { items, next: null }
+    },
+    save,
     renew: row => save(row.key, row, row.url ?? ''),
     remove: async row => {
       if ((await p2pServer.saveFrame(room, row.key, { remove: true })) === null)
