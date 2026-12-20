@@ -1,4 +1,4 @@
-import { sharedRules } from './perms'
+import { loaded, onRulesReady, sharedRules } from './perms'
 import { nextAttempt, reconnectDelay, type ReconnectTimings } from './backoff'
 import { Restart } from './ws_restart'
 import { DEFAULT_LIMITS } from './instance_limits'
@@ -320,6 +320,15 @@ export class WsClient {
       if (how === 'solve') {
         this.onTrustRefused()
         this.dropped(false)
+        return
+      }
+      if (!loaded()) {
+        this.openedAt = null
+        this.onStatus('red')
+        const off = onRulesReady(() => {
+          off()
+          if (this.ws === ws && !this.stopped) this.dropped(false)
+        })
         return
       }
       switch (sharedRules().socket_action(e.code)) {
