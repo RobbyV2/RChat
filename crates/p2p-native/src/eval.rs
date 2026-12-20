@@ -66,6 +66,26 @@ impl EvalPool {
         rx.await.map_err(|_| stopped())?
     }
 
+    /// Compute the widget projection in the same worker as the ACL state.
+    #[cfg(feature = "widget-bridge")]
+    pub async fn bridge_view(
+        &self,
+        room: &str,
+        me: &str,
+        limits: limits::Local,
+    ) -> Result<Option<rchat_p2p::bridge::View>, Local> {
+        let _guard = self.order.read().await;
+        let room = room.to_owned();
+        let me = me.to_owned();
+        self.request(self.worker(&room), move |rooms| {
+            Ok(rooms
+                .rooms
+                .get_mut(&*room)
+                .and_then(|room| rchat_p2p::bridge::View::evaluated(room, &me, &limits)))
+        })
+        .await
+    }
+
     /// When an upgrade moves a room to a different worker, first ask its predecessor
     /// for the actions left behind, then evaluate those actions in the new room.
     async fn reapply(&self, source: usize, target: usize, request: Value) -> Result<Value, Local> {

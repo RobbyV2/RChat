@@ -7010,6 +7010,7 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "serde_json",
+ "sqlx",
  "str0m 0.26.0",
  "stun",
  "tempfile",
