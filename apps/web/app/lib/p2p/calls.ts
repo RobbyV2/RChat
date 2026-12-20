@@ -6,7 +6,7 @@ import { b64u, randomBytes } from './canonical'
 import { CALL_ID_LEN, type CallContent, type CallOutcome } from './content'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
-import { RateWindow } from './rate'
+import { answer, core, type DirectCall } from './core_load'
 import type { MissedCall } from './dm'
 import { realClock, type Clock, type Session } from './session'
 import {
@@ -99,20 +99,19 @@ export interface CallDeps {
   limits?: Partial<CallLimits>
 }
 
-interface Live extends CallView {
+interface Live extends Omit<CallView, 'state' | 'since'> {
+  call: DirectCall
   claim?: CallClaim | null
   plan: CallPlan | null
   // The relay hosts the other side declared.
   theirs: string[]
   // The session (and device) the call is bound to: the one that rang us, or that answered.
   session: Session | null
-  dk: string | null
   // Sessions rung and those that said busy (the caller).
   rung: Set<Session>
   busy: Set<Session>
   media: boolean
   accepting: boolean
-  held: RtcFrame[]
   timer: unknown
   lost: unknown
   alive: unknown
@@ -123,11 +122,9 @@ export const newCallId = () => b64u(randomBytes(CALL_ID_LEN))
 export class Calls {
   private cur: Live | null = null
   private clock: Clock
-  private rings = new Map<string, RateWindow>()
-  // Calls we told a peer are over, so a burst of late frames gets one answer, and when each
-  // session was last told (a few times a minute at most, whatever ids it makes up).
-  private answered: string[] = []
-  private told = new WeakMap<Session, RateWindow>()
+  private admission = new (core().CallAdmission)()
+  private sessionIds = new WeakMap<Session, number>()
+  private nextSession = 0
   private fns = new Set<() => void>()
   private ringFns = new Set<(c: CallView) => void>()
   readonly signaler: P2pSignaler
@@ -143,16 +140,13 @@ export class Calls {
   }
 
   view(): CallView | null {
-    const c = this.cur
-    if (!c) return null
-    const { id, room, peer, dir, state, video, startedAt, since } = c
-    return { id, room, peer, dir, state, video, startedAt, since }
+    return this.cur ? answer(this.cur.call.view()) : null
   }
 
   // The session of an answered call never makes room for another (node.ts keep).
   keeps(s: Session) {
     const c = this.cur
-    return c?.state === 'active' && c.dk !== null && s.remote?.ik === c.peer && s.remote.dk === c.dk
+    return !!c && c.call.active() && !!s.remote && c.call.matches(s.remote.ik, s.remote.dk)
   }
 
   // A call keeps P2P up while the page is hidden (node.ts awake).
@@ -191,16 +185,16 @@ export class Calls {
     const c = this.cur
     const r = s.remote
     if (!c || !r || r.ik !== c.peer) return
-    if (c.dk !== null && r.dk === c.dk && c.session !== s) {
+    if (c.call.matches(r.ik, r.dk) && c.session !== s) {
       c.session = s
       this.clear(c, 'lost')
       return
     }
     if (
       c.dir === 'out' &&
-      c.state === 'ringing' &&
+      !c.call.active() &&
       c.timer !== null &&
-      c.dk === null &&
+      !c.call.bound() &&
       !c.rung.has(s)
     ) {
       c.rung.add(s)
@@ -226,7 +220,7 @@ export class Calls {
 
   private out(to: string, frame: RtcFrame) {
     const c = this.cur
-    if (!c || to !== c.peer || c.state !== 'active') return
+    if (!c || to !== c.peer || !c.call.active()) return
     this.send(c.session, frame)
   }
 
@@ -240,24 +234,23 @@ export class Calls {
     const plan = await this.deps.plan(choice)
     if (this.cur !== previous) throw new Error(IN_CALL_TEXT)
     const now = this.clock.now()
+    const id = newCallId()
+    const room = this.deps.roomOf(ik)
     const c: Live = {
-      id: newCallId(),
-      room: this.deps.roomOf(ik),
+      call: new (core().DirectCall)(id, room, ik, video, now),
+      id,
+      room,
       peer: ik,
       dir: 'out',
-      state: 'ringing',
       video,
       startedAt: now,
-      since: null,
       plan,
       theirs: [],
       session: null,
-      dk: null,
       rung: new Set(),
       busy: new Set(),
       media: true,
       accepting: false,
-      held: [],
       timer: null,
       lost: null,
       alive: null,
@@ -270,7 +263,10 @@ export class Calls {
         },
         () => this.cur === previous
       )
-      if (!c.claim?.current()) return false
+      if (!c.claim?.current()) {
+        c.call.free()
+        return false
+      }
     }
     this.cur = c
     this.changed()
@@ -300,7 +296,7 @@ export class Calls {
 
   async accept() {
     const c = this.cur
-    if (!c || c.dir !== 'in' || c.state !== 'ringing' || c.accepting) return
+    if (!c || c.dir !== 'in' || c.call.active() || c.accepting) return
     c.accepting = true
     this.changed()
     try {
@@ -339,8 +335,7 @@ export class Calls {
         throw new Error(OFFLINE_TEXT(this.deps.name(c.peer)))
       }
       this.clear(c, 'timer')
-      c.state = 'active'
-      c.since = this.clock.now()
+      c.call.activate(this.clock.now())
       this.send(c.session, {
         ...this.frame(c, 'accept'),
         ...(plan.declared.length ? { relays: plan.declared } : {}),
@@ -355,19 +350,18 @@ export class Calls {
 
   decline() {
     const c = this.cur
-    if (c && c.dir === 'in' && c.state === 'ringing') this.end(c, { op: 'decline' })
+    if (c && c.dir === 'in' && !c.call.active()) this.end(c, { op: 'decline' })
   }
 
   // Ends the call: a ringing call of ours is logged as missed, an answered one as ended.
   hangup() {
     const c = this.cur
     if (!c) return
-    if (c.dir === 'in' && c.state === 'ringing') return this.decline()
-    if (c.dir === 'out' && c.state === 'ringing' && c.timer === null)
-      return this.end(c, { quiet: true })
+    if (c.dir === 'in' && !c.call.active()) return this.decline()
+    if (c.dir === 'out' && !c.call.active() && c.timer === null) return this.end(c, { quiet: true })
     this.end(c, {
       op: 'end',
-      outcome: c.dir === 'out' ? (c.state === 'active' ? 'ended' : 'missed') : null,
+      outcome: c.dir === 'out' ? (c.call.active() ? 'ended' : 'missed') : null,
     })
   }
 
@@ -376,11 +370,12 @@ export class Calls {
   stop() {
     const c = this.cur
     if (!c) return
-    for (const s of c.dk === null ? c.rung : [c.session]) this.send(s, this.frame(c, 'end'))
+    for (const s of !c.call.bound() ? c.rung : [c.session]) this.send(s, this.frame(c, 'end'))
     this.clearAll(c)
     this.cur = null
     c.claim?.release()
     if (c.media) this.deps.media.leave()
+    c.call.free()
     this.changed()
   }
 
@@ -389,17 +384,10 @@ export class Calls {
     if (!p || this.cur?.id === p.id) return
     // A call started since owns the record now: its own saves keep it.
     if (this.cur === null) this.deps.save(null)
-    const outcome: CallOutcome = p.answeredAt === null ? 'missed' : 'ended'
-    await this.deps
-      .log(p.room, {
-        id: p.id,
-        video: p.video,
-        outcome,
-        ...(p.answeredAt === null
-          ? {}
-          : { dur: Math.max(0, Math.floor((p.alive - p.answeredAt) / 1000)) }),
-      })
-      .catch(() => {})
+    const row = answer<CallContent>(
+      core().recoverCall(p.id, p.video, p.answeredAt ?? undefined, p.alive)
+    )
+    await this.deps.log(p.room, row).catch(() => {})
   }
 
   // ----- Incoming -----
@@ -417,42 +405,34 @@ export class Calls {
     if (!this.deps.mutual(r.ik)) return
     if (f.op === 'ring') return this.incoming(f, s)
     const c = this.cur
-    if (!c || c.id !== f.id || c.peer !== r.ik) {
+    if (!c) {
       if (f.op === 'accept') this.unknown(s, f.id, f.room)
       return
     }
-    if (c.dk !== null && r.dk !== c.dk) {
-      if (f.op === 'accept' && c.dir === 'out') this.send(s, this.frame(c, 'taken'))
-      return
-    }
-    switch (f.op) {
-      case 'accept':
-        if (c.dir === 'out' && c.state === 'ringing' && c.dk === null)
-          this.answeredBy(c, s, f.relays ?? [])
-        return
-      case 'decline':
-        if (c.dir === 'out' && c.state === 'ringing') {
-          this.notifyRung(c, s)
-          this.end(c, { outcome: 'declined' })
-        }
-        return
-      case 'busy':
-        if (c.dir === 'out' && c.state === 'ringing' && c.rung.has(s)) {
-          c.busy.add(s)
-          if ([...c.rung].every(x => c.busy.has(x) || x.state === 'closed')) {
-            this.deps.notice(BUSY_TEXT(this.deps.name(c.peer)))
-            this.end(c, { outcome: 'missed' })
-          }
-        }
-        return
+    switch (c.call.control(f.id, r.ik, r.dk, f.op)) {
+      case 'unknown':
+        return this.unknown(s, f.id, f.room)
       case 'taken':
-        if (c.dir === 'in' && c.state === 'ringing') this.end(c, {})
+        return this.send(s, this.frame(c, 'taken'))
+      case 'accept':
+        return this.answeredBy(c, s, f.relays ?? [])
+      case 'decline':
+        this.notifyRung(c, s)
+        return this.end(c, { outcome: 'declined' })
+      case 'busy':
+        if (!c.rung.has(s)) return
+        c.busy.add(s)
+        if ([...c.rung].every(x => c.busy.has(x) || x.state === 'closed')) {
+          this.deps.notice(BUSY_TEXT(this.deps.name(c.peer)))
+          this.end(c, { outcome: 'missed' })
+        }
         return
+      case 'dismiss':
+        return this.end(c, {})
+      case 'missed':
+        return this.end(c, { missed: true })
       case 'end':
-        if (c.dir === 'in' && c.state === 'ringing') return this.end(c, { missed: true })
-        return this.end(c, {
-          outcome: c.dir === 'out' ? (c.state === 'active' ? 'ended' : 'missed') : null,
-        })
+        return this.end(c, { outcome: 'ended' })
     }
   }
 
@@ -460,40 +440,30 @@ export class Calls {
     const r = s.remote
     if (!r) return
     const now = this.clock.now()
-    for (const [ik, w] of this.rings) if (w.idle(now)) this.rings.delete(ik)
-    let rings = this.rings.get(r.ik)
-    if (!rings) this.rings.set(r.ik, (rings = new RateWindow(60_000, this.limits.ringsPerMin)))
-    if (!rings.hit(now)) return
+    if (!this.admission.ring(r.ik, now, this.limits.ringsPerMin)) return
     const c = this.cur
-    // Both sides called each other at once: the call with the lower id goes ahead. The side
-    // holding the higher one drops its own quietly and takes the ring.
-    if (c && c.dir === 'out' && c.state === 'ringing' && c.dk === null && c.peer === r.ik) {
-      if (c.id < f.id) return
-      this.end(c, { op: 'end', quiet: true })
+    if (c) {
+      const decision = c.call.incoming(f.id, r.ik)
+      if (decision === 'ignore') return
+      if (decision === 'replace') this.end(c, { op: 'end', quiet: true })
     }
-    if (this.cur) {
-      if (this.cur.id !== f.id) this.send(s, { t: 'call', op: 'busy', id: f.id, room: f.room })
-      return
-    }
-    if (this.deps.busy()) return this.send(s, { t: 'call', op: 'busy', id: f.id, room: f.room })
+    if (this.cur || this.deps.busy())
+      return this.send(s, { t: 'call', op: 'busy', id: f.id, room: f.room })
     const next: Live = {
+      call: new (core().DirectCall)(f.id, f.room, r.ik, f.video === true, now, r.dk),
       id: f.id,
       room: f.room,
       peer: r.ik,
       dir: 'in',
-      state: 'ringing',
       video: f.video === true,
       startedAt: now,
-      since: null,
       plan: null,
       theirs: f.relays ?? [],
       session: s,
-      dk: r.dk,
       rung: new Set(),
       busy: new Set(),
       media: false,
       accepting: false,
-      held: [],
       timer: null,
       lost: null,
       alive: null,
@@ -511,10 +481,7 @@ export class Calls {
   // The callee answered on session `s`: the caller binds the call to that device, tells its
   // other devices, asks about the callee's relays and only then lets negotiation in.
   private answeredBy(c: Live, s: Session, theirs: string[]) {
-    const r = s.remote
-    if (!r) return
     c.session = s
-    c.dk = r.dk
     c.theirs = theirs
     this.clear(c, 'timer')
     this.notifyRung(c, s)
@@ -529,14 +496,12 @@ export class Calls {
       }
       // The callee's device went away while we decided.
       if (c.session?.state !== 'ready') return this.end(c, { op: 'end', outcome: 'missed' })
-      c.state = 'active'
-      c.since = this.clock.now()
+      const held = c.call.activate(this.clock.now())
       this.saveOut(c)
       c.alive = this.clock.set(() => this.tickAlive(c), this.limits.aliveMs)
       this.deps.media.sync([this.deps.me(), c.peer])
       this.changed()
-      const held = c.held
-      c.held = []
+      if (this.cur !== c) return
       for (const h of held) void this.deps.media.onSignal(c.peer, h.payload, h.target)
     })
   }
@@ -559,23 +524,24 @@ export class Calls {
     const c = this.cur
     // Late frames of a call that is over (or never was, after a reload) are dropped; the
     // other side is told once that there is no such call.
-    if (!c || c.id !== f.call || c.peer !== r.ik) return this.unknown(s, f.call, f.target.p2pRoom)
-    if (c.dk !== null && r.dk !== c.dk) return
-    if (c.state !== 'active') {
-      if (c.dir === 'out' && c.dk !== null && c.held.length < this.limits.heldMax) c.held.push(f)
-      return
-    }
-    void this.deps.media.onSignal(r.ik, f.payload, f.target)
+    const action = c?.call.rtc(f.call, r.ik, r.dk, f, this.limits.heldMax) ?? 'unknown'
+    if (action === 'unknown') return this.unknown(s, f.call, f.target.p2pRoom)
+    if (action === 'deliver') void this.deps.media.onSignal(r.ik, f.payload, f.target)
   }
 
   private unknown(s: Session, id: string, room: string) {
-    if (this.answered.includes(id)) return
-    const now = this.clock.now()
-    let told = this.told.get(s)
-    if (!told) this.told.set(s, (told = new RateWindow(60_000, this.limits.unknownPerMin)))
-    if (!told.hit(now)) return
-    this.answered.push(id)
-    if (this.answered.length > this.limits.answeredMax) this.answered.shift()
+    let key = this.sessionIds.get(s)
+    if (key === undefined) this.sessionIds.set(s, (key = ++this.nextSession))
+    if (
+      !this.admission.unknown(
+        key,
+        id,
+        this.clock.now(),
+        this.limits.unknownPerMin,
+        this.limits.answeredMax
+      )
+    )
+      return
     this.send(s, { t: 'call', op: 'end', id, room })
   }
 
@@ -588,7 +554,7 @@ export class Calls {
     const outcome = c.dir === 'out' ? 'ended' : null
     // Blocked, removed or misbehaving: over at once.
     if (why === 'refused' || why === 'strikes') return this.end(c, { outcome })
-    if (c.state !== 'active' || c.lost !== null) return
+    if (!c.call.active() || c.lost !== null) return
     c.lost = this.clock.set(
       () =>
         this.end(c, {
@@ -619,41 +585,24 @@ export class Calls {
     this.clearAll(c)
     this.cur = null
     if (o.op) {
-      const to = c.dk === null ? [...c.rung, ...(c.dir === 'in' ? [c.session] : [])] : [c.session]
+      const to = !c.call.bound() ? [...c.rung, ...(c.dir === 'in' ? [c.session] : [])] : [c.session]
       for (const s of to) this.send(s, this.frame(c, o.op))
     }
     c.claim?.release()
     if (c.media) this.deps.media.leave()
     if (c.dir === 'out') this.deps.save(null)
     if (c.dir === 'out' && !o.quiet) {
-      const outcome = o.outcome ?? 'missed'
-      const ended = outcome === 'ended' && c.since !== null
-      void this.deps
-        .log(c.room, {
-          id: c.id,
-          video: c.video,
-          outcome: ended ? 'ended' : outcome === 'ended' ? 'missed' : outcome,
-          ...(ended
-            ? { dur: Math.max(0, Math.floor((this.clock.now() - (c.since as number)) / 1000)) }
-            : {}),
-        })
-        .catch(() => {})
+      const row = answer<CallContent>(c.call.log(o.outcome ?? 'missed', this.clock.now()))
+      void this.deps.log(c.room, row).catch(() => {})
     }
+    c.call.free()
     if (o.missed && c.dir === 'in')
       this.deps.missed(c.room, { id: c.id, from: c.peer, video: c.video, at: c.startedAt })
     this.changed()
   }
 
   private saveOut(c: Live) {
-    this.deps.save({
-      id: c.id,
-      room: c.room,
-      peer: c.peer,
-      video: c.video,
-      startedAt: c.startedAt,
-      answeredAt: c.since,
-      alive: this.clock.now(),
-    })
+    this.deps.save(answer(c.call.pending(this.clock.now())))
   }
 
   private tickAlive(c: Live) {
