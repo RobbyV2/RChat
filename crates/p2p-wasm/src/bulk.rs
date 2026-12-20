@@ -2,6 +2,7 @@
 //! several frames which the host drains synchronously before the next send.
 use rchat_p2p::{
     files::bulk::{Incoming, Link},
+    files::service::Admission,
     proto::frames::FrameError,
 };
 use wasm_bindgen::prelude::*;
@@ -114,5 +115,69 @@ impl BulkPipe {
 
     pub fn bytes(&self) -> f64 {
         self.link.bytes() as f64
+    }
+
+    pub fn enqueue(&mut self, root: &str, block: u32, max: u32) -> String {
+        match self.link.service.request(root, block, max) {
+            Admission::Queued => "queued",
+            Admission::Duplicate => "duplicate",
+            Admission::Busy => "busy",
+        }
+        .into()
+    }
+
+    pub fn begin(&mut self) -> Option<String> {
+        self.link
+            .service
+            .begin()
+            .map(|(h, block)| serde_json::json!({"h":h, "block":block}).to_string())
+    }
+
+    pub fn active(&self) -> bool {
+        self.link.service.active()
+    }
+
+    pub fn release(&mut self) {
+        self.link.service.release()
+    }
+
+    pub fn revoke(&mut self, root: &str) -> Option<u32> {
+        self.link.service.revoke(root)
+    }
+
+    pub fn cancel(&mut self, root: &str, block: u32) -> bool {
+        self.link.service.cancel(root, block)
+    }
+
+    pub fn control(&self) -> u32 {
+        self.link.service.control()
+    }
+
+    #[wasm_bindgen(js_name = beginControl)]
+    pub fn begin_control(&mut self, max: u32) -> bool {
+        self.link.service.begin_control(max)
+    }
+
+    #[wasm_bindgen(js_name = endControl)]
+    pub fn end_control(&mut self) {
+        self.link.service.end_control()
+    }
+
+    pub fn excessive(&mut self, cancel: bool, now: f64, period: u32, free: u32) -> bool {
+        self.link
+            .service
+            .excessive(cancel, now as u64, period.into(), free)
+    }
+
+    pub fn strike(&mut self, now: f64, period: u32, count: u32) -> u32 {
+        self.link.service.strike(now as u64, period.into(), count)
+    }
+
+    pub fn granted(&mut self, root: &str, now: f64, grace: u32) {
+        self.link.service.granted(root, now as u64, grace.into())
+    }
+
+    pub fn recent(&self, root: &str, now: f64) -> bool {
+        self.link.service.recent(root, now as u64)
     }
 }

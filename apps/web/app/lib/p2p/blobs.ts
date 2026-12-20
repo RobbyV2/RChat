@@ -29,6 +29,7 @@ import {
   answer,
   core,
   type BulkPipeCore,
+  type BulkServiceCore,
   type FileBlocksCore,
   type FileMetadataCore,
 } from './core_load'
@@ -236,14 +237,6 @@ export interface LinkHooks {
   onClose: (link: BulkLink, why: LinkClose) => void
 }
 
-// A block request a peer made of us, queued or being sent.
-export interface ServeReq {
-  key: string
-  h: string
-  block: number
-  cancelled: boolean
-}
-
 // What is left of a block we stopped asking for: its remaining chunks may still be on the way
 // until the holder answers (a request ends with its last byte or exactly one `blob_no`), and
 // are dropped without a strike. The pipe is ordered, so they come before anything asked later.
@@ -265,22 +258,14 @@ export class BulkLink {
   state: 'opening' | 'open' | 'closed' = 'opening'
   strikes = 0
   struck: Strike | null = null
-  private forgiven = 0
   // Bytes of frames received and not handled yet.
   queued = 0
   maxQueued = 0
   // Block bytes we asked for and have not received yet: they never count as a flood.
   expect = 0
-  // As the holder: their block requests, waiting and in service (until its last batch goes
-  // out), and their control requests waiting.
-  serveQueue: ServeReq[] = []
-  serveCur: ServeReq | null = null
+  // Only one host read at a time, including while a cancelled read unwinds.
   serveBusy = false
-  control = 0
   recs = new Map<string, BlobRecord>()
-  // A late request on this same pipe can cross removal. This is never a grant.
-  recentlyAllowed = new Map<string, number>()
-  private tallies = new Map<string, { n: number; at: number }>()
   // As the downloader: what the holder lets us keep outstanding, our requests, and blocks we
   // stopped asking for.
   credit = 1
@@ -519,17 +504,21 @@ export class BulkLink {
     return this.late.delete(rid)
   }
 
-  // Counts an event per minute; true once it happened more than `free` times this minute.
-  tally(kind: string, free: number) {
-    const now = this.clock.now()
-    const c = this.tallies.get(kind) ?? { n: 0, at: now }
-    if (now - c.at >= this.limits.forgiveMs) {
-      c.n = 0
-      c.at = now
-    }
-    c.n += 1
-    this.tallies.set(kind, c)
-    return c.n > free
+  // Each await can outlive the underlying pipe. A closed pipe no longer
+  // has a queue and its native handle has already been released.
+  get service(): BulkServiceCore | null {
+    return this.state === 'open' ? this.bulk : null
+  }
+
+  get control() {
+    return this.service?.control() ?? 0
+  }
+
+  tally(kind: 'busy' | 'cancel', free: number) {
+    return (
+      this.service?.excessive(kind === 'cancel', this.clock.now(), this.limits.forgiveMs, free) ??
+      false
+    )
   }
 
   private callOnce(msg: Message, t: string): Promise<Message | null> {
@@ -574,14 +563,7 @@ export class BulkLink {
   strike(why: Strike, n = 1) {
     if (this.state === 'closed') return
     this.struck = why
-    const now = this.clock.now()
-    if (this.forgiven === 0) this.forgiven = now
-    const back = Math.floor((now - this.forgiven) / this.limits.forgiveMs)
-    if (back > 0) {
-      this.strikes = Math.max(0, this.strikes - back)
-      this.forgiven += back * this.limits.forgiveMs
-    }
-    this.strikes += n
+    this.strikes = this.bulk.strike(this.clock.now(), this.limits.forgiveMs, n)
     if (this.strikes >= this.limits.strikes) this.close('strikes')
   }
 
@@ -605,10 +587,6 @@ export class BulkLink {
     for (const w of this.ctlWait.splice(0)) w()
     for (const list of this.hasWant.values()) for (const fn of list) fn(false)
     this.hasWant.clear()
-    for (const r of this.serveQueue) r.cancelled = true
-    if (this.serveCur) this.serveCur.cancelled = true
-    this.serveQueue = []
-    this.serveCur = null
     this.recs.clear()
     this.hooks.onClose(this, why)
   }
@@ -717,7 +695,8 @@ export interface BlobsDeps {
 
 const hashOk = (x: unknown): x is string => typeof x === 'string' && bytesOf(x, 32) !== null
 
-const blockOk = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0
+const blockOk = (x: unknown): x is number =>
+  typeof x === 'number' && Number.isInteger(x) && x >= 0 && x < 2 ** 32
 
 const fileHash = guarded(hashOk, 'a file hash')
 const blockFrame = obj({ h: fileHash, block: guarded(blockOk, 'a block number') })
@@ -950,19 +929,15 @@ export class Blobs {
     if (!this.enabled() || this.stopped) return 'off'
     const ik = link.ik
     if (!ik || link.session.state !== 'ready') return 'no'
-    if (await this.deps.entitled(ik, h)) {
-      const recent = link.recentlyAllowed
-      recent.delete(h)
-      recent.set(h, this.clock.now() + this.limits.stallMs)
-      if (recent.size > 16) recent.delete(recent.keys().next().value!)
+    const allowed = await this.deps.entitled(ik, h)
+    if (!link.service || !this.enabled() || this.stopped || link.session.state !== 'ready')
+      return 'off'
+    if (allowed) {
+      link.service.granted(h, this.clock.now(), this.limits.stallMs)
       return 'yes'
     }
-    if ((link.recentlyAllowed.get(h) ?? -Infinity) > this.clock.now()) return 'off'
+    if (link.service.recent(h, this.clock.now())) return 'off'
     return (await this.deps.expired?.(ik, h)) ? 'off' : 'no'
-  }
-
-  private serving(link: BulkLink) {
-    return link.serveQueue.length + (link.serveCur ? 1 : 0)
   }
 
   // Block requests queue up to the credit we advertised and are served in order; only one past
@@ -972,15 +947,13 @@ export class Blobs {
     if ('unknown' in read) return
     if ('strike' in read) return link.strike(malformed('blob_get'))
     const { h, block } = read.v
-    const key = `${h}:${block}`
-    if (link.serveCur?.key === key || link.serveQueue.some(r => r.key === key))
-      return link.strike(volume('blob_get'))
-    if (this.serving(link) >= this.limits.serveMax) {
-      link.strike(volume('blob_get'))
-      void link.send({ t: 'blob_no', h, block, why: 'busy' }).catch(() => {})
+    const admitted = link.service?.enqueue(h, block, this.limits.serveMax)
+    if (admitted !== 'queued') {
+      if (admitted) link.strike(volume('blob_get'))
+      if (admitted === 'busy')
+        void link.send({ t: 'blob_no', h, block, why: 'busy' }).catch(() => {})
       return
     }
-    link.serveQueue.push({ key, h, block, cancelled: false })
     void this.serveLoop(link)
   }
 
@@ -992,10 +965,7 @@ export class Blobs {
     if ('unknown' in read) return
     if ('strike' in read) return link.strike(malformed('blob_cancel'))
     const { h, block } = read.v
-    const key = `${h}:${block}`
-    const at = link.serveQueue.findIndex(r => r.key === key)
-    const req =
-      at >= 0 ? link.serveQueue.splice(at, 1)[0] : link.serveCur?.key === key ? link.serveCur : null
+    const cancelled = link.service?.cancel(h, block)
     // Cancels cost us work and them nothing: only far more than any client sends count.
     if (link.tally('cancel', this.limits.cancelsFree)) link.strike(volume('blob_cancel'))
     // They stopped fetching the file: it no longer goes out to them.
@@ -1004,9 +974,7 @@ export class Blobs {
       if (takers.size === 0) this.taking.delete(h as string)
       this.changed(h as string)
     }
-    if (!req) return
-    req.cancelled = true
-    if (link.serveCur === req) link.serveCur = null
+    if (!cancelled) return
     void link.send({ t: 'blob_no', h, block, why: 'cancelled' }).catch(() => {})
   }
 
@@ -1015,15 +983,20 @@ export class Blobs {
     link.serveBusy = true
     try {
       for (;;) {
-        const req = link.serveQueue.shift()
-        if (!req || link.state !== 'open') break
-        link.serveCur = req
+        const next = link.service?.begin()
+        if (!next) break
+        const request = answer<{ h: string; block: number }>(next)
         try {
-          await this.serveOne(link, req)
+          await this.serveOne(link, request)
         } catch {
-          // The pipe closed or storage went away.
+          // A failed local read can be retried with another holder.
+          if (link.service?.active()) {
+            link.service.release()
+            await link.send({ t: 'blob_no', ...request, why: 'missing' }).catch(() => {})
+          }
+        } finally {
+          link.service?.release()
         }
-        if (link.serveCur === req) link.serveCur = null
       }
     } finally {
       link.serveBusy = false
@@ -1034,19 +1007,16 @@ export class Blobs {
     const hit = link.recs.get(h)
     if (hit) return hit
     const rec = await this.db.get('blobs', h)
-    if (!rec?.done) return null
+    if (!rec?.done || !link.service?.active()) return null
     link.recs.set(h, rec)
     while (link.recs.size > 8) link.recs.delete(link.recs.keys().next().value as string)
     return rec
   }
 
-  private async serveOne(link: BulkLink, req: ServeReq) {
-    const { h, block } = req
-    const release = () => {
-      if (link.serveCur === req) link.serveCur = null
-    }
+  private async serveOne(link: BulkLink, { h, block }: { h: string; block: number }) {
+    const release = () => link.service?.release()
     const gate = await this.gate(link, h)
-    if (req.cancelled) return
+    if (!link.service?.active()) return
     if (gate !== 'yes') {
       release()
       if (gate === 'no') link.strike(unentitled('blob_get'))
@@ -1058,7 +1028,7 @@ export class Blobs {
       rec && block < blockCount(rec.size)
         ? await this.read(() => readBlock(this.db, rec, block))
         : null
-    if (req.cancelled) return
+    if (!link.service?.active()) return
     if (!data) {
       release()
       await link.send({ t: 'blob_no', h, block, why: 'missing' })
@@ -1066,11 +1036,11 @@ export class Blobs {
     }
     // Removing a file also revokes any block in flight, including while the
     // transport is drained. Answer a late request without blaming the peer.
-    const live = () => !req.cancelled && link.recs.get(h) === rec
+    const live = () => link.service?.active() === true && link.recs.get(h) === rec
     if (await link.sendBlock(h, block, data, live, release)) {
       this.touch(h)
       if (rec?.own) this.gave(link, h, rec.size, block)
-    } else if (!req.cancelled && link.state === 'open') {
+    } else if (link.service?.active()) {
       release()
       await link.send({ t: 'blob_no', h, block, why: 'missing' })
     }
@@ -1082,12 +1052,11 @@ export class Blobs {
   private onControl(m: Message, link: BulkLink) {
     const rid = m.rid
     if (!Number.isSafeInteger(rid) || (rid as number) <= 0) return link.strike(malformed('rid'))
-    if (link.control >= this.limits.controlMax) {
+    if (!link.service?.beginControl(this.limits.controlMax)) {
       if (link.tally('busy', this.limits.busyFree)) link.strike(volume('busy'))
       void link.send({ t: 'blob_no', rid, why: 'busy' }).catch(() => {})
       return
     }
-    link.control += 1
     void (async () => {
       let ans: Message | null = null
       try {
@@ -1095,7 +1064,7 @@ export class Blobs {
       } catch {
         // The pipe closed or storage went away.
       } finally {
-        link.control -= 1
+        link.service?.endControl()
       }
       if (ans) await link.send(ans).catch(() => {})
     })()
@@ -1972,7 +1941,12 @@ export class Blobs {
   // Cancel in-flight blocks even when another conversation can keep the bytes.
   // The next request must establish its own right to read them.
   revoke(h: string) {
-    for (const link of this.links) link.recs.delete(h)
+    for (const link of this.links) {
+      link.recs.delete(h)
+      const block = link.service?.revoke(h)
+      if (block !== undefined)
+        void link.send({ t: 'blob_no', h, block, why: 'missing' }).catch(() => {})
+    }
   }
 
   // Called only after the transaction deleting this file has committed.

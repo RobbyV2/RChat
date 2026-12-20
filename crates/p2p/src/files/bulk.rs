@@ -36,6 +36,7 @@ pub enum Incoming {
 }
 
 pub struct Link {
+    pub service: super::service::Service,
     opener: bool,
     nonce: [u8; 16],
     state: State,
@@ -46,6 +47,7 @@ pub struct Link {
 impl Link {
     pub fn new(opener: bool, nonce: [u8; 16]) -> Self {
         Self {
+            service: super::service::Service::default(),
             opener,
             nonce,
             state: State::Waiting,
