@@ -10,6 +10,7 @@ mod owner_tests;
 pub(crate) mod proposals;
 pub(crate) mod restores;
 pub(crate) mod secrets;
+pub(crate) mod servers;
 pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
@@ -538,6 +539,12 @@ pub struct ApplicationCard {
     terms_url: Option<String>,
     /// Display names of active account owners.
     owners: Vec<String>,
+    /// Display name of the server sharing ownership, when visible to this account.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_with: Option<String>,
+    /// Current endorsements visible to this account.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    endorsed_by: Vec<String>,
     /// Whether the site has verified the current application identity.
     verified: bool,
     /// Whether sign-ins and use of existing tokens are paused.
@@ -585,6 +592,8 @@ impl ApplicationCard {
             privacy_url: row.try_get("privacy_url")?,
             terms_url: row.try_get("terms_url")?,
             owners,
+            run_with: None,
+            endorsed_by: vec![],
             verified: row.try_get::<Option<i64>, _>("verified_at")?.is_some(),
             paused: row.try_get::<Option<i64>, _>("paused_at")?.is_some(),
             created_at: row.try_get("created_at")?,
@@ -626,7 +635,10 @@ pub(crate) async fn application_audit(
     Ok(private(audit_entries(&mut conn, &id).await?))
 }
 
-async fn audit_entries(conn: &mut AnyConnection,id:&str) -> Result<Vec<ApplicationAuditEntry>,ApiError>{
+async fn audit_entries(
+    conn: &mut AnyConnection,
+    id: &str,
+) -> Result<Vec<ApplicationAuditEntry>, ApiError> {
     let rows=sqlx::query("SELECT id,at,actor,action,detail FROM application_audit WHERE app_id=$1 ORDER BY id DESC LIMIT 100")
         .bind(id).fetch_all(conn).await?;
     let mut out = Vec::new();

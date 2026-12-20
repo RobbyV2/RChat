@@ -1978,6 +1978,43 @@ fn api_routes(
             post(applications::proposals::votes::vote_application),
         )
         .route(
+            "/applications/{id}/seat",
+            post(applications::servers::request_seat),
+        )
+        .route(
+            "/applications/{id}/endorsement",
+            post(applications::servers::request_endorsement),
+        )
+        .route(
+            "/applications/{id}/endorsement/{server}",
+            delete(applications::servers::withdraw_endorsement),
+        )
+        .route(
+            "/applications/{id}/servers",
+            get(applications::servers::application_servers),
+        )
+        .route(
+            "/servers/{name}/applications",
+            get(applications::servers::server_applications),
+        )
+        .route(
+            "/servers/{name}/app_seats/{app}/proposals",
+            get(applications::proposals::votes::seat_proposals),
+        )
+        .route(
+            "/servers/{name}/app_seats/{app}/proposals/{key}/vote",
+            post(applications::proposals::votes::vote_seat),
+        )
+        .route(
+            "/servers/{name}/app_seats/{app}",
+            post(applications::servers::accept_seat).delete(applications::servers::remove_seat),
+        )
+        .route(
+            "/servers/{name}/endorsements/{app}",
+            post(applications::servers::accept_endorsement)
+                .delete(applications::servers::withdraw_server_endorsement),
+        )
+        .route(
             "/applications/{id}/removals",
             get(applications::restores::application_removals),
         )

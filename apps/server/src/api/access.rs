@@ -2625,6 +2625,59 @@ pub(crate) async fn member_views(
         .is_empty())
 }
 
+/// Members who may manage a server's ownership seat, acting with their own
+/// standing. The evaluator sees the same role and second-factor requirements
+/// as a member opening the server, and no staff or provider override.
+pub(crate) async fn server_managers_in(
+    conn: &mut sqlx::AnyConnection,
+    name: &str,
+    settings: &crate::api::Settings,
+) -> sqlx::Result<Vec<i64>> {
+    let rows = sqlx::query(
+        "SELECT u.uid,m.username,m.is_admin,m.perms,m.gate,s.mod_totp,u.totp_at,
+             r.id,r.perms,r.requires_totp
+         FROM members m JOIN servers s ON s.name=m.server JOIN users u ON u.username=m.username
+         LEFT JOIN user_roles ur ON ur.server=m.server AND ur.username=m.username
+         LEFT JOIN roles r ON r.server=m.server AND r.id=ur.role_id
+         WHERE m.server=$1 AND u.suspended_at IS NULL AND u.password_hash<>'!purging'
+           AND NOT EXISTS(SELECT 1 FROM member_timeouts t WHERE t.server=m.server AND t.username=m.username AND t.until>$2)
+           AND (m.is_admin<>0 OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id AND r.server=ur.server
+                WHERE ur.server=m.server AND ur.username=m.username AND (r.perms & $3)<>0))
+         ORDER BY u.uid,r.id",
+    ).bind(name).bind(crate::db::now()).bind(perms::Perm::DeleteServer as i64).fetch_all(conn).await?;
+    let mut managers = Vec::new();
+    let mut roles = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let uid: i64 = row.try_get(0)?;
+        if let Some(id) = row.try_get::<Option<i64>, _>(7)? {
+            roles.push((id, row.try_get(8)?, row.try_get::<i64, _>(9)? != 0));
+        }
+        if rows
+            .get(i + 1)
+            .map(|r| r.try_get::<i64, _>(0))
+            .transpose()?
+            == Some(uid)
+        {
+            continue;
+        }
+        let member = perms::Standing::member(
+            &row.try_get::<String, _>(1)?,
+            row.try_get::<i64, _>(2)? != 0,
+            row.try_get(3)?,
+            &roles,
+            row.try_get::<i64, _>(5)? != 0,
+            row.try_get::<Option<i64>, _>(6)?.is_some(),
+        );
+        roles.clear();
+        if joining::Joined::applied(row.try_get(4)?, settings).acts()
+            && member.management() & perms::Perm::DeleteServer as i64 != 0
+        {
+            managers.push(uid);
+        }
+    }
+    Ok(managers)
+}
+
 /// `plain_member_perms` on a connection already in use.
 pub(crate) async fn plain_member_perms_in(
     conn: &mut AnyConnection,

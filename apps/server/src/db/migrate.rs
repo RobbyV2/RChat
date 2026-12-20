@@ -518,7 +518,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 144: application requests for permission to ask for site administration.
 /// 145: per-server automation counters and their bounded rate windows.
 /// 146: application report identifiers.
-pub const SCHEMA_VERSION: i64 = 146;
+/// 147: server seats and application endorsements.
+pub const SCHEMA_VERSION: i64 = 147;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

@@ -179,6 +179,20 @@ pub(crate) async fn admin_review_application(
             state: r.try_get("state")?,
         });
     }
+    if let Some(seat) = sqlx::query_scalar::<_, String>(
+        "SELECT server FROM application_seats WHERE app_id=$1 AND accepted_at IS NOT NULL",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *conn)
+    .await?
+    {
+        owners.push(ApplicationOwner {
+            uid: 0,
+            seat,
+            username: None,
+            state: "active".into(),
+        });
+    }
     Ok(private(ApplicationReview {
         application: admin_scope::summary(&row)?,
         owners,
