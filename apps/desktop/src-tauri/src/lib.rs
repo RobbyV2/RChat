@@ -10,6 +10,7 @@ mod integration;
 mod links;
 #[cfg(target_os = "linux")]
 mod linux_media;
+mod network;
 mod pow;
 #[cfg(all(desktop, feature = "server"))]
 mod server;
@@ -837,6 +838,12 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let new_app = app.clone();
     let builder = WebviewWindowBuilder::from_config(app, &config)?
         .initialization_script(init_script(&app.package_info().version.to_string()));
+    // Install the launch route before Wry can navigate. The platform hook
+    // below supplies the loopback exceptions and credential challenge handler.
+    let builder = match app.state::<network::Page>().url() {
+        Some(url) => builder.proxy_url(url),
+        None => builder,
+    };
     #[cfg(feature = "smoke")]
     let builder = match smoke::script() {
         Some(js) => builder.initialization_script(js),
@@ -878,6 +885,7 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             NewWindowResponse::Deny
         })
         .build()?;
+    network::attach(&window)?;
     #[cfg(target_os = "linux")]
     window.with_webview(move |view| linux_media::configure(&view.inner(), media_origin))?;
     #[cfg(desktop)]
@@ -1103,7 +1111,9 @@ pub fn run() {
                 };
             }
             let keychain = std::sync::Arc::new(Keychain::new("default").expect("valid profile"));
-            app.manage(Forwarder::new(policy, keychain.clone()));
+            let forwarder = Forwarder::new(policy, keychain.clone());
+            network::init(&handle, &forwarder)?;
+            app.manage(forwarder);
             app.manage(keychain);
             app.manage(Mutex::new(network));
             let dir = app.path().app_config_dir()?;
