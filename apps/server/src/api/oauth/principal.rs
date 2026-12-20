@@ -27,7 +27,7 @@ pub enum Principal {
     Grant(Arc<Grant>),
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Grant {
     pub id: i64,
     pub expires_at: Option<i64>,

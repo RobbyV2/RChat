@@ -39,6 +39,19 @@ pub(super) fn invalid_grant() -> Problem {
     Problem::new("invalid_grant", "The credential is invalid or expired")
 }
 
+/// An incoming webhook issued once alongside an access token.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct IssuedWebhook {
+    /// Identifier of the new webhook.
+    id: i64,
+    /// The secret address for posting to the selected channel.
+    url: String,
+    /// Chosen server key.
+    server: String,
+    /// Chosen text channel.
+    channel: i64,
+}
+
 /// The issued bearer token, lifetime in seconds, and actual permissions.
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct TokenResponse {
@@ -57,6 +70,9 @@ pub struct TokenResponse {
     /// Signed OpenID Connect identity when openid was granted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) id_token: Option<String>,
+    /// Present only on the first exchange for an approved incoming webhook.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) webhook: Option<IssuedWebhook>,
 }
 
 struct Family<'a> {
@@ -99,6 +115,7 @@ impl Family<'_> {
             expires_in: Some(ACCESS),
             refresh_token,
             id_token,
+            webhook: None,
         };
         Ok((response, avatar))
     }

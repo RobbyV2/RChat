@@ -420,6 +420,20 @@ export interface ApproveReq {
   secrets?: string | null
 }
 
+export interface ApprovedMember {
+  is_admin: boolean
+  joined: number
+  roles: string[]
+}
+
+export interface ApprovedServer {
+  icon_url: string | null
+  key: string
+  name: string
+  owner: boolean
+  permissions: number
+}
+
 export interface Assertion {
   expires_at: number
   iss: string
@@ -2055,6 +2069,13 @@ export interface IssuedPassword {
 export interface IssuedToken {
   secret: string
   token: PersonalToken
+}
+
+export interface IssuedWebhook {
+  channel: number
+  id: number
+  server: string
+  url: string
 }
 
 export interface ItemIn {
@@ -5003,6 +5024,7 @@ export interface TokenResponse {
   refresh_token: string | null
   scope: string
   token_type: string
+  webhook: IssuedWebhook | null
 }
 
 export interface TokenStatus {
@@ -5193,6 +5215,7 @@ export interface WakeRoute {
 }
 
 export interface Webhook {
+  application: string | null
   avatar_color: string | null
   avatar_kind: AvatarKind
   channel_id: number
@@ -5892,6 +5915,8 @@ export interface Decoded {
   ApplicationSummary: ApplicationSummary
   Approval: Approval
   ApproveReq: ApproveReq
+  ApprovedMember: ApprovedMember
+  ApprovedServer: ApprovedServer
   Assertion: Assertion
   AssertionRequest: AssertionRequest
   At: At
@@ -6126,6 +6151,7 @@ export interface Decoded {
   IssuedApplicationSecret: IssuedApplicationSecret
   IssuedPassword: IssuedPassword
   IssuedToken: IssuedToken
+  IssuedWebhook: IssuedWebhook
   ItemIn: ItemIn
   ItemOut: ItemOut
   ItemsOut: ItemsOut
@@ -6618,6 +6644,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ApplicationSummary: ref((): Schema<ApplicationSummary> => obj({ created_at: int(), icon_color: orNull(str()), icon_kind: str(), id: str(), member_id: int(), name: str(), paused: bool, rev: int(), role: str(), verified: bool }) as Schema<ApplicationSummary>),
   Approval: ref((): Schema<Approval> => obj({ secrets: str() }) as Schema<Approval>),
   ApproveReq: ref((): Schema<ApproveReq> => obj({ cert: ref(() => decode.Cert), reauth: opt(nullable(ref(() => decode.ReAuthBody))), secrets: opt(nullable(str())) }) as Schema<ApproveReq>),
+  ApprovedMember: ref((): Schema<ApprovedMember> => obj({ is_admin: bool, joined: int(), roles: arr(str()) }) as Schema<ApprovedMember>),
+  ApprovedServer: ref((): Schema<ApprovedServer> => obj({ icon_url: orNull(str()), key: str(), name: str(), owner: bool, permissions: int() }) as Schema<ApprovedServer>),
   Assertion: ref((): Schema<Assertion> => obj({ expires_at: int(), iss: str(), sub: str(), token: str() }) as Schema<Assertion>),
   AssertionRequest: ref((): Schema<AssertionRequest> => obj({ aud: str(), nonce: opt(nullable(str())) }) as Schema<AssertionRequest>),
   At: ref((): Schema<At> => obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), server: orNull(str()) }) as Schema<At>),
@@ -6876,6 +6904,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   IssuedApplicationSecret: ref((): Schema<IssuedApplicationSecret> => obj({ id: str(), secret: str() }) as Schema<IssuedApplicationSecret>),
   IssuedPassword: ref((): Schema<IssuedPassword> => obj({ expires_at: orNull(int()), temp_password: str() }) as Schema<IssuedPassword>),
   IssuedToken: ref((): Schema<IssuedToken> => obj({ secret: str(), token: ref(() => decode.PersonalToken) }) as Schema<IssuedToken>),
+  IssuedWebhook: ref((): Schema<IssuedWebhook> => obj({ channel: int(), id: int(), server: str(), url: str() }) as Schema<IssuedWebhook>),
   ItemIn: ref((): Schema<ItemIn> => obj({ data: str(), item: str(), kind: str(), version: int() }) as Schema<ItemIn>),
   ItemOut: ref((): Schema<ItemOut> => obj({ data: str(), item: str(), kind: str(), updated_at: int(), version: int() }) as Schema<ItemOut>),
   ItemsOut: ref((): Schema<ItemsOut> => obj({ bytes: int() }) as Schema<ItemsOut>),
@@ -7278,7 +7307,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TokenAnswer: ref((): Schema<TokenAnswer> => obj({ budget: int(), expires_at: int(), kind: str(), level: int(), renew_at: int(), token: str() }) as Schema<TokenAnswer>),
   TokenLevel: ref((): Schema<TokenLevel> => choice('read', 'write') as Schema<TokenLevel>),
   TokenNeeds: ref((): Schema<TokenNeeds> => obj({ general: bool, signin: bool }) as Schema<TokenNeeds>),
-  TokenResponse: ref((): Schema<TokenResponse> => obj({ access_token: str(), expires_in: orNull(int()), id_token: orNull(str()), refresh_token: orNull(str()), scope: str(), token_type: str() }) as Schema<TokenResponse>),
+  TokenResponse: ref((): Schema<TokenResponse> => obj({ access_token: str(), expires_in: orNull(int()), id_token: orNull(str()), refresh_token: orNull(str()), scope: str(), token_type: str(), webhook: orNull(ref(() => decode.IssuedWebhook)) }) as Schema<TokenResponse>),
   TokenStatus: ref((): Schema<TokenStatus> => obj({ expires_at: orNull(int()), kind: orNull(str()), level: orNull(int()), remaining: orNull(int()), valid: bool }) as Schema<TokenStatus>),
   TotpConfirm: ref((): Schema<TotpConfirm> => obj({ code: str(), enrolment: str(), sign_out_others: opt(nullable(bool)) }) as Schema<TotpConfirm>),
   TotpEnrolment: ref((): Schema<TotpEnrolment> => obj({ enrolment: str(), expires_at: int(), key: str(), uri: str() }) as Schema<TotpEnrolment>),
@@ -7307,7 +7336,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
   WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),
   WakeRoute: ref((): Schema<WakeRoute> => obj({ site: str(), target: str() }) as Schema<WakeRoute>),
-  Webhook: ref((): Schema<Webhook> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), follow: opt(ref(() => decode.HookFollow)), id: int(), kind: opt(ref(() => decode.HookKind)), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
+  Webhook: ref((): Schema<Webhook> => obj({ application: orNull(str()), avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), follow: opt(ref(() => decode.HookFollow)), id: int(), kind: opt(ref(() => decode.HookKind)), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
   WebhookEdit: ref((): Schema<WebhookEdit> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))) }) as Schema<WebhookEdit>),
   WebhookInfo: ref((): Schema<WebhookInfo> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), id: int(), name: str() }) as Schema<WebhookInfo>),
   WebhookPatch: ref((): Schema<WebhookPatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: opt(nullable(int())), name: opt(nullable(str())) }) as Schema<WebhookPatch>),
@@ -7516,6 +7545,8 @@ export const ops = {
   application_members: op<{ id: string }, never, never, ApplicationPerson[], false>({ method: 'GET', path: '/applications/{id}/members', ok: arr(ref(() => decode.ApplicationPerson)), paged: false }),
   application_proposals: op<{ id: string }, never, never, ApplicationProposal[], false>({ method: 'GET', path: '/applications/{id}/proposals', ok: arr(ref(() => decode.ApplicationProposal)), paged: false }),
   application_removals: op<{ id: string }, never, never, ApplicationRemoval[], false>({ method: 'GET', path: '/applications/{id}/removals', ok: arr(ref(() => decode.ApplicationRemoval)), paged: false }),
+  approved_member: op<{ key: string }, never, never, ApprovedMember, false>({ method: 'GET', path: '/oauth/servers/{key}/member', ok: ref(() => decode.ApprovedMember), paged: false }),
+  approved_servers: op<never, never, never, ApprovedServer[], false>({ method: 'GET', path: '/oauth/servers', ok: arr(ref(() => decode.ApprovedServer)), paged: false }),
   assertion: op<never, never, AssertionRequest, Assertion, false>({ method: 'POST', path: '/identity/assertion', ok: ref(() => decode.Assertion), paged: false }),
   assign_role: op<{ name: string; id: number }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/roles/{id}/assign', ok: ref(() => decode.OkResp), paged: false }),
   authorization_request: op<{ handle: string }, never, never, AuthorizationRequest, false>({ method: 'GET', path: '/oauth/requests/{handle}', ok: ref(() => decode.AuthorizationRequest), paged: false }),
@@ -7826,7 +7857,7 @@ export const ops = {
   register_push_subscription: op<never, never, RegisterDevice, PushDevice, false>({ method: 'POST', path: '/me/push/subscriptions', ok: ref(() => decode.PushDevice), paged: false }),
   relay_socket: op<never, { slot: string; seat: string }, never, never, false>({ method: 'GET', path: '/move/relay', ok: null, paged: false }),
   remove_application_member: op<{ id: string; uid: number }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/members/{uid}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  remove_connection: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/grants/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  remove_connection: op<{ id: number }, { webhooks?: boolean | null }, never, OkResp, false>({ method: 'DELETE', path: '/me/grants/{id}', ok: ref(() => decode.OkResp), paged: false }),
   remove_follower: op<{ id: number; follow_id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/followers/{follow_id}', ok: ref(() => decode.OkResp), paged: false }),
   remove_friend: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/users/{username}/friendship', ok: ref(() => decode.OkResp), paged: false }),
   remove_invite_code: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'DELETE', path: '/servers/{name}/invite/code', ok: ref(() => decode.InviteLinkInfo), paged: false }),

@@ -465,6 +465,11 @@ function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
                               withUsername
                               look="flex min-w-0 text-xs text-on-surface-variant"
                             />
+                            {h.application && (
+                              <span className="truncate text-xs text-on-surface-variant">
+                                through <Masked text={h.application} />
+                              </span>
+                            )}
                           </Row>
                         )}
                       </div>

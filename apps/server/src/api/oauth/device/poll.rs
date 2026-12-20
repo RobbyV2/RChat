@@ -84,6 +84,7 @@ async fn session(
         scope: "session".into(),
         refresh_token: None,
         id_token: None,
+        webhook: None,
     })
 }
 

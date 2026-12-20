@@ -704,6 +704,8 @@ impl Modify for Bearer {
         super::oauth::device::device_authorization,
         super::oauth::device::approval::review_device,
         super::oauth::device::approval::decide_device,
+        super::oauth::servers::approved_servers,
+        super::oauth::servers::approved_member,
         super::oauth::requests::authorization_request,
         super::oauth::requests::decide_authorization,
         super::instance::assertion,

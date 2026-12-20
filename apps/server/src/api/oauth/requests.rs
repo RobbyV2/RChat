@@ -266,6 +266,12 @@ pub(super) fn validate(
             "servers",
         ));
     }
+    if has("servers.join") && !suggested.is_empty() && body.joins.is_empty() {
+        return Err(ApiError::invalid(
+            "Choose at least one suggested server or turn off joins",
+            "joins",
+        ));
+    }
     if (!has("servers.join") && !body.joins.is_empty())
         || body.joins.iter().any(|s| {
             s.is_empty() || s.len() > 64 || (!suggested.is_empty() && !suggested.contains(s))
@@ -360,6 +366,10 @@ pub(crate) async fn decide_authorization(
         None
     } else {
         match auth {
+            Ok(_) if silent && request.scopes.iter().any(|s| s == "webhook.incoming") => {
+                refusal = Some(("consent_required", "Choose a channel for the webhook"));
+                None
+            }
             Ok(AuthedSession(session)) => {
                 let proof = authentication(&mut *state.db.acquire().await?, &session).await?;
                 let selection =

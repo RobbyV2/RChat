@@ -35,6 +35,7 @@ export interface HookRow {
   lastUsed: number | null | undefined
   // Who made or keeps it.
   by: NameValue | null
+  application?: string
   // A followed channel's line instead of a webhook's.
   follow: string | null
   // Whether its URL is yours to renew.
@@ -157,6 +158,7 @@ const hosted = (account: AccountSession, server: string): PlaceWebhooks => {
     seed: `@webhook:${h.id}`,
     lastUsed: h.last_used_at,
     by: h.creator ? personName(asAccount(h.creator, 'webhook')) : null,
+    application: h.application ?? undefined,
     follow:
       h.kind === 'follow'
         ? h.follow

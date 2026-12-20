@@ -22906,6 +22906,15 @@
             }
           },
           {
+            "name": "webhooks",
+            "in": "query",
+            "description": "Also delete webhooks it added. Defaults to true.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "X-Audit-Reason",
             "in": "header",
             "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
@@ -34288,6 +34297,196 @@
         ],
         "x-rchat-scope": {
           "default": "never"
+        }
+      }
+    },
+    "/api/v1/oauth/servers": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "List approved servers",
+        "description": "Returns only servers selected by the person where they are still a member.\nRequires the servers permission.",
+        "operationId": "approved_servers",
+        "responses": {
+          "200": {
+            "description": "Approved server memberships",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApprovedServer"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The servers permission is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sign-in is turned off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "memberships"
+            ],
+            "permissions": [
+              "servers"
+            ]
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/servers/{key}/member": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Read your own membership in an approved server",
+        "description": "Requires servers and servers.members.read. Unknown, unapproved and\ndeparted memberships all return the same answer.",
+        "operationId": "approved_member",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "Approved server key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovedMember"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The membership permission is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "memberships",
+              "membership_details"
+            ],
+            "permissions": [
+              "servers",
+              "servers.members.read"
+            ]
+          }
         }
       }
     },
@@ -46076,6 +46275,9 @@
                 }
               }
             }
+          },
+          "204": {
+            "description": "Joined through an application without permission to read server details"
           },
           "400": {
             "description": "`An account can be in at most 1000 servers` with the configured number (`SERVERS_PER_ACCOUNT`, reason `limit`), or `This server is full` (`SERVER_MEMBERS_MAX`, reason `capacity`), only after access was proven. Malformed JSON body (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
@@ -62686,6 +62888,69 @@
           }
         }
       },
+      "ApprovedMember": {
+        "type": "object",
+        "description": "The account's own membership of a server.",
+        "required": [
+          "joined",
+          "roles",
+          "is_admin"
+        ],
+        "properties": {
+          "is_admin": {
+            "type": "boolean",
+            "description": "The account is an administrator of this server."
+          },
+          "joined": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds of joining."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Assigned role names in descending order."
+          }
+        }
+      },
+      "ApprovedServer": {
+        "type": "object",
+        "description": "One approved server and the account's effective member rights.",
+        "required": [
+          "key",
+          "name",
+          "owner",
+          "permissions"
+        ],
+        "properties": {
+          "icon_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Address of the uploaded icon, when present."
+          },
+          "key": {
+            "type": "string",
+            "description": "Server key used for API requests."
+          },
+          "name": {
+            "type": "string",
+            "description": "The server's display name."
+          },
+          "owner": {
+            "type": "boolean",
+            "description": "The account created this server."
+          },
+          "permissions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Permissions as an ordinary member after moderation restrictions."
+          }
+        }
+      },
       "Assertion": {
         "type": "object",
         "description": "A signed identity assertion.",
@@ -70699,6 +70964,36 @@
           "token": {
             "$ref": "#/components/schemas/PersonalToken",
             "description": "Token settings."
+          }
+        }
+      },
+      "IssuedWebhook": {
+        "type": "object",
+        "description": "An incoming webhook issued once alongside an access token.",
+        "required": [
+          "id",
+          "url",
+          "server",
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Chosen text channel."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Identifier of the new webhook."
+          },
+          "server": {
+            "type": "string",
+            "description": "Chosen server key."
+          },
+          "url": {
+            "type": "string",
+            "description": "The secret address for posting to the selected channel."
           }
         }
       },
@@ -85802,6 +86097,17 @@
           "token_type": {
             "type": "string",
             "description": "Always Bearer."
+          },
+          "webhook": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssuedWebhook",
+                "description": "Present only on the first exchange for an approved incoming webhook."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -86738,6 +87044,13 @@
           "created_at"
         ],
         "properties": {
+          "application": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The application that added this webhook, where applicable."
+          },
           "avatar_color": {
             "type": [
               "string",

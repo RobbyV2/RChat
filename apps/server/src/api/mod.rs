@@ -3162,7 +3162,7 @@ pub fn routes(
             .route_layer(across("invites"))
             .merge(
                 Router::new()
-                    .route("/servers/{name}/join", post(servers::join_server))
+                    .route("/servers/{name}/join", post(oauth::servers::join))
                     .route_layer(across("joins")),
             );
         let strict_routes = Router::new()
@@ -3536,6 +3536,11 @@ fn api_routes(
         .route(
             "/applications/{id}/removals/{key}/restore",
             post(applications::restores::restore_application),
+        )
+        .route("/oauth/servers", get(oauth::servers::approved_servers))
+        .route(
+            "/oauth/servers/{key}/member",
+            get(oauth::servers::approved_member),
         )
         .route("/oauth/device", post(oauth::device::review_device))
         .route("/oauth/device/decision", post(oauth::device::decide_device))

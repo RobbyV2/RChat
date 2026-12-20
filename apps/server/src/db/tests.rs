@@ -2197,6 +2197,7 @@ async fn webhooks_are_added_to_an_old_database() {
         "DROP INDEX idx_webhook_deliveries_created",
         "DROP TABLE webhook_deliveries",
         "DROP TABLE outgoing_webhooks",
+        "DROP TABLE application_webhooks",
         "DROP TABLE webhooks",
         "ALTER TABLE messages DROP COLUMN webhook_id",
         "ALTER TABLE messages DROP COLUMN webhook_name",
@@ -2241,10 +2242,17 @@ async fn webhooks_are_added_to_an_old_database() {
                 | CREATE_RIGHTS
                 | AUTOMATION_RIGHTS
         );
-        assert_eq!(
-            count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%webhook%'").await,
-            6
-        );
+        for index in [
+            "idx_webhooks_server",
+            "idx_webhooks_channel",
+            "idx_outgoing_webhooks_server",
+            "idx_webhook_deliveries_due",
+            "idx_webhook_deliveries_hook",
+            "idx_webhook_deliveries_created",
+            "idx_application_webhooks_grant",
+        ] {
+            assert_eq!(index_count(&db, index).await, 1, "{index}");
+        }
         assert_eq!(
             count(
                 &db,
@@ -12813,6 +12821,8 @@ async fn grant_tokens_upgrade_and_delete_with_the_grant() {
     on_each_database("grant_tokens_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE application_webhooks",
+            "DROP TABLE application_joins",
             "DROP TABLE grant_tokens",
             "DROP TABLE grant_sessions",
             "DROP TABLE grant_reads",
@@ -13013,6 +13023,35 @@ async fn automation_cards_upgrade_from_140_twice() {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             assert_eq!(
                 count(&db, "SELECT COUNT(id) FROM automation_cards").await,
+                0
+            );
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn application_access_upgrades_from_141_twice() {
+    on_each_database("application_access_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE application_webhooks",
+            "DROP TABLE application_joins",
+            "UPDATE settings SET value='141' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM application_joins").await,
+                0
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM application_webhooks").await,
                 0
             );
             close(&db).await;

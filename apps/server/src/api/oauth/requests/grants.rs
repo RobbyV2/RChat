@@ -61,6 +61,14 @@ impl Previous {
         servers: &[String],
         joins: &[String],
     ) -> bool {
+        // No join names means "any server", not an empty subset. A grant
+        // restricted to named servers cannot cover that request silently.
+        if request.scopes.iter().any(|s| s == "servers.join")
+            && joins.is_empty()
+            && !self.permissions.joins.is_empty()
+        {
+            return false;
+        }
         let ask = Ask {
             scopes: request.scopes.clone(),
             servers: servers.to_vec(),

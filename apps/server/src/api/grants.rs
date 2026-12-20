@@ -256,6 +256,15 @@ pub(crate) async fn narrow_grant(
         ));
     }
     grant.servers = subset(grant.servers, req.servers, "servers")?;
+    if has("servers.join")
+        && !grant.joins.is_empty()
+        && req.joins.as_ref().is_some_and(Vec::is_empty)
+    {
+        return Err(ApiError::invalid(
+            "Turn off the join permission to remove all joins",
+            "joins",
+        ));
+    }
     grant.joins = subset(grant.joins, req.joins, "joins")?;
     if !has("servers") {
         grant.servers.clear();
@@ -296,6 +305,7 @@ async fn end(
     session: &Session,
     id: i64,
     remove: bool,
+    hooks: bool,
 ) -> Result<Json<OkResp>, ApiError> {
     let mut tx = db::begin_write(&state.db).await?;
     let app = owner(&mut tx, state, session, id).await?;
@@ -318,6 +328,9 @@ async fn end(
             .await?;
     }
     cancel_codes(&mut tx, uid, &app).await?;
+    if remove && hooks {
+        super::webhooks::application::remove(&mut tx, id, &session.user.username, &app).await?;
+    }
     tx.commit().await?;
     sessions::revoked(state, &session.user.username);
     changed(state, &session.user.username);
@@ -339,14 +352,19 @@ pub(crate) async fn sign_out_application(
     AuthedSession(session): AuthedSession,
     Path(id): Path<i64>,
 ) -> Result<Json<OkResp>, ApiError> {
-    end(&state, &session, id, false).await
+    end(&state, &session, id, false, false).await
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RemoveOptions {
+    webhooks: Option<bool>,
 }
 
 /// Remove a connected application
 ///
 /// Ends every sign-in and removes the approved permissions. Messages the
 /// application sent remain in their conversations.
-#[utoipa::path(delete,path="/api/v1/me/grants/{id}",tag="Account",params(("id"=i64,Path,description="Grant number")),responses(
+#[utoipa::path(delete,path="/api/v1/me/grants/{id}",tag="Account",params(("id"=i64,Path,description="Grant number"),("webhooks"=Option<bool>,Query,description="Also delete webhooks it added. Defaults to true.")),responses(
     (status=200,body=OkResp,description="Application removed"),
     (status=401,body=ApiErrorBody,description="Sign in first"),
     (status=403,body=ApiErrorBody,description="A signed-in session is required"),
@@ -356,6 +374,7 @@ pub(crate) async fn remove_connection(
     State(state): State<AppState>,
     AuthedSession(session): AuthedSession,
     Path(id): Path<i64>,
+    axum::extract::Query(options): axum::extract::Query<RemoveOptions>,
 ) -> Result<Json<OkResp>, ApiError> {
-    end(&state, &session, id, true).await
+    end(&state, &session, id, true, options.webhooks.unwrap_or(true)).await
 }

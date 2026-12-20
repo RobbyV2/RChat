@@ -61,6 +61,7 @@ use rchat_settings::features::{AssetPreviews, Gifs, IncomingWebhooks, OutgoingWe
 use stored::HOSTED;
 pub(super) use stored::{PEER, Tables};
 
+pub(crate) mod application;
 pub(crate) mod p2p;
 pub(crate) mod p2p_out;
 
@@ -398,6 +399,9 @@ pub enum HookKind {
 /// Webhook details available to its managers. The token is never included.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct Webhook {
+    /// The application that added this webhook, where applicable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application: Option<String>,
     /// The source of requests to this webhook.
     #[serde(default)]
     pub kind: HookKind,
@@ -438,6 +442,19 @@ pub struct WebhookSecret {
 }
 
 async fn webhook_rows(db: &Db, rows: &[sqlx::any::AnyRow]) -> Result<Vec<Webhook>, ApiError> {
+    let mut through = HashMap::new();
+    if let Some(row) = rows.first() {
+        let server: String = row.try_get(1)?;
+        let apps: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT h.hook_id,a.name FROM application_webhooks h JOIN webhooks w ON w.id=h.hook_id
+             JOIN grants g ON g.id=h.grant_id JOIN applications a ON a.id=g.app_id
+             JOIN users u ON u.uid=g.uid AND u.username=w.creator WHERE w.server=$1",
+        )
+        .bind(server)
+        .fetch_all(db)
+        .await?;
+        through.extend(apps);
+    }
     let creators: Vec<String> = rows
         .iter()
         .filter_map(|r| r.try_get::<Option<String>, _>(6).ok().flatten())
@@ -456,6 +473,7 @@ async fn webhook_rows(db: &Db, rows: &[sqlx::any::AnyRow]) -> Result<Vec<Webhook
             _ => continue,
         };
         out.push(Webhook {
+            application: through.remove(&hook.id),
             kind,
             follow,
             id: hook.id,
@@ -676,67 +694,13 @@ pub(crate) async fn create_webhook(
     Path(name): Path<String>,
     Json(req): Json<NewWebhook>,
 ) -> Result<Json<WebhookSecret>, ApiError> {
-    switched_on(&site_switches(&state.db).await)?;
-    let NewWebhook {
-        channel_id,
-        name: hook_name,
-        avatar_kind,
-        avatar_color,
-    } = req;
-    let access = manager(&state, &user, &name).await?;
+    let prepared = application::prepare(&state, user, &name, req).await?;
     let db = &state.db;
-    let plain = access.member_perms(db, &user.username).await?;
-    if !access.is_member() || plain & MANAGE_BITS == 0 {
-        return Err(ApiError::perm("Missing permission", "ManageWebhooks"));
-    }
-    rare::take(&state, Rare::Webhook, Some(&user))?;
-    let channel = manager_channel(db, &access, &user, channel_id).await?;
-    let hook_name = check_name(db, access.name(), &hook_name).await?;
-    let kind = avatar_kind.unwrap_or(AvatarKind::Identicon);
-    let color = check_avatar(kind, avatar_color.as_deref())?;
-    let mentions = plain & Perm::MentionEveryone as i64 != 0;
-    let token = new_token();
-    let hash = token_hash(&pepper(db).await?, &token);
-    let actor = manager_actor(db, &access, &user).await?;
-    let place = audit::channel_ref(db, channel.id())
-        .await?
-        .ok_or_else(|| ApiError::invalid("Unknown channel", "channel_id"))?;
-    let t = state.clock.unix();
     let mut tx = db.begin().await?;
-    lock_server(&mut tx, access.name()).await?;
-    takes_hook(&mut tx, channel.id()).await?;
-    let row = stored::add(
-        &mut tx,
-        access.key(),
-        channel.key(),
-        &stored::NewHook {
-            name: &hook_name,
-            avatar_kind: kind.as_str(),
-            avatar_color: color.as_deref(),
-            token_hash: &hash,
-            creator: &user.username,
-            creator_mentions: mentions,
-            at: t,
-            channel_max: state.limits.channel_webhooks_max,
-            server_max: state.limits.server_webhooks_max,
-        },
-    )
-    .await?;
-    let Some(row) = row else {
-        let in_channel = stored::count_in(&mut tx, channel.key()).await?;
-        return Err(hooks_full(
-            &state.limits,
-            in_channel >= state.limits.channel_webhooks_max,
-        ));
-    };
-    let id: i64 = row.try_get(0)?;
-    audit::record(
-        &mut tx,
-        webhook_entry(access.name(), &actor, Action::WebhookCreate, id, &hook_name)
-            .details(Details::new().channel(&place)),
-    )
-    .await?;
+    let row = prepared.save(&state, &mut tx, None).await?;
     tx.commit().await?;
+    let id: i64 = row.try_get(0)?;
+    let token = prepared.token;
     let webhook = webhook_rows(db, &[row]).await?.remove(0);
     Ok(Json(WebhookSecret {
         path: format!("/api/v1/webhooks/{id}/{token}"),

@@ -3,6 +3,17 @@ use crate::api::oauth::requests::Code;
 use crate::api::pending::{self, Kind};
 use rchat_identity::pkce;
 
+fn hook_error(error: ApiError) -> Problem {
+    if error.status().is_server_error() {
+        Problem::server()
+    } else {
+        Problem::new(
+            "access_denied",
+            "The selected channel cannot accept this webhook",
+        )
+    }
+}
+
 async fn replay(
     state: &AppState,
     mut tx: sqlx::Transaction<'_, sqlx::Any>,
@@ -89,6 +100,47 @@ pub(in crate::api::oauth) async fn issue(
 ) -> Result<TokenResponse, Problem> {
     let uid = code.uid;
     let issuer = &code.issuer;
+    let wants_hook = code.scopes.iter().any(|s| s == "webhook.incoming");
+    if wants_hook != code.webhook.is_some() {
+        return Err(invalid_grant());
+    }
+    let prepared = if let Some(pick) = code.webhook.as_ref() {
+        // Only an authenticated client with a valid code reaches this point.
+        // Preparation uses the normal membership gates. They take a connection,
+        // so release the claim first and claim the same immutable approval
+        // again in the final transaction. A concurrent exchange, sign-out or
+        // permission change consumes or invalidates it before we can proceed.
+        tx.rollback().await?;
+        let hook = crate::api::webhooks::application::for_application(
+            state,
+            uid,
+            &client.id,
+            &pick.server,
+            pick.channel,
+        )
+        .await
+        .map_err(hook_error)?;
+        tx = db::begin_write(&state.db).await?;
+        check_client(&mut tx, client).await?;
+        let taken = sqlx::query(
+            "DELETE FROM auth_pending WHERE id=$1 AND uid=$2 AND app_id=$3
+            AND kind IN ('code','device') AND expires_at>$4",
+        )
+        .bind(key)
+        .bind(uid)
+        .bind(&client.id)
+        .bind(state.clock.unix())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if taken != 1 {
+            return Err(invalid_grant());
+        }
+        Some((hook, pick))
+    } else {
+        None
+    };
+    let now = now.max(state.clock.unix());
     let scope: Option<String> = sqlx::query_scalar(
         "SELECT scopes FROM grants WHERE id=$1 AND uid=$2 AND app_id=$3 AND revoked_at IS NULL",
     )
@@ -133,7 +185,19 @@ pub(in crate::api::oauth) async fn issue(
             nonce: code.nonce.as_deref(),
         },
     };
-    let (tokens, avatar) = family.issue(&mut tx, keys, client, now).await?;
+    let (mut tokens, avatar) = family.issue(&mut tx, keys, client, now).await?;
+    if let Some((hook, pick)) = prepared {
+        let (id, secret) = hook
+            .issue(state, &mut tx, &client.id, code.grant_id)
+            .await
+            .map_err(hook_error)?;
+        tokens.webhook = Some(IssuedWebhook {
+            id,
+            url: format!("{issuer}/api/v1/webhooks/{id}/{secret}"),
+            server: pick.server.clone(),
+            channel: pick.channel,
+        });
+    }
     sqlx::query("INSERT INTO grant_sessions(sid,grant_id,token_id,code_key,avatar_key,provider_mfa,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)")
         .bind(&code.sid).bind(code.grant_id).bind(&code.session_id).bind(key).bind(avatar).bind(i64::from(provider_mfa)).bind(now).execute(&mut *tx).await?;
     family.save(&mut tx, &tokens, now).await?;

@@ -3523,6 +3523,12 @@ async fn insert_member(
         state.clock.unix(),
     ))
     .await?;
+    if result.as_ref().is_some_and(|m| m.refused.is_none())
+        && staff.is_none()
+        && let Some(viewer) = access.viewer()
+    {
+        crate::api::oauth::servers::joined(&mut tx, viewer, server, state.clock.unix()).await?;
+    }
     tx.commit().await?;
     Ok(result)
 }
@@ -3716,6 +3722,7 @@ pub(crate) async fn add_for(
     request_body(content = Option<JoinReq>, description = "Optional; `password` is only read for password-protected servers you are not a member of"),
     responses(
         (status = 200, description = "Joined, or already a member; returns the server details", body = ServerDetail),
+        (status = 204, description = "Joined through an application without permission to read server details"),
         (status = 400, description = "`An account can be in at most 1000 servers` with the configured number (`SERVERS_PER_ACCOUNT`, reason `limit`), or `This server is full` (`SERVER_MEMBERS_MAX`, reason `capacity`), only after access was proven. Malformed JSON body (plain-text framework error)", body = ApiErrorBody),
         (status = 401, description = "`Password required`: no `password` and the name is not a server without a password (identical for password-protected and nonexistent names). Also `Unauthorized` for a missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Banned, new memberships are paused (`locked`, control `paused`), or the link only admits guests (`perm`, control `member`), after access was proven", body = ApiErrorBody),
@@ -3731,6 +3738,7 @@ pub(crate) async fn join_server(
     Path(name): Path<String>,
     body: Option<Json<JoinReq>>,
 ) -> Result<Json<ServerDetail>, ApiError> {
+    let user = crate::api::oauth::servers::for_membership(&state, user, &name).await?;
     let given = body.as_ref().and_then(|Json(j)| j.password.as_deref());
     let joining = crate::api::policy::effective(&state.db, Some(&user))
         .await
@@ -3926,6 +3934,7 @@ pub(crate) async fn leave_server(
     Authed(user): Authed,
     Path(name): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
+    let user = crate::api::oauth::servers::for_membership(&state, user, &name).await?;
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
     let key = access.name().to_string();
     let mut tx = state.db.begin().await?;
