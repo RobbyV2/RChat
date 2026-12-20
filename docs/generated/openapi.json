@@ -16627,6 +16627,492 @@
         }
       }
     },
+    "/api/v1/me/grants": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List connected applications",
+        "description": "Includes only the current account's live grants. Sign-out keeps a grant in\nthis list. Removing an application forgets the grant.",
+        "operationId": "connected_applications",
+        "responses": {
+          "200": {
+            "description": "Applications by most recent use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectedApplication"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A signed-in session is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/me/grants/{id}": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Remove a connected application",
+        "description": "Ends every sign-in and removes the approved permissions. Messages the\napplication sent remain in their conversations.",
+        "operationId": "remove_connection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Grant number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Application removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A signed-in session is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such grant of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "patch": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Reduce an application's access",
+        "description": "Remove permissions or approved servers. Adding access requires a new approval.\nRemoving the servers or join permission also clears the matching selection.",
+        "operationId": "narrow_grant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Grant number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NarrowGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Narrowed grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectedApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or additional access; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A signed-in session is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such grant of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/me/grants/{id}/activity": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "See what an application did on your behalf",
+        "description": "Returns up to 100 writes and 100 daily write counts. Use before to read\nolder writes and offset to page through counts. Only a session of the\nperson who granted access can read this history.",
+        "operationId": "application_activity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Grant number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only writes older than this activity number",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Skip this many daily write counts",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Application activity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantActivity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A signed-in session is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such grant of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/me/grants/{id}/sign_out": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Sign out of an application everywhere",
+        "description": "Ends the application's sign-ins and all refresh credentials while retaining\nthe approved permissions. Your RChat sessions stay signed in.",
+        "operationId": "sign_out_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Grant number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Application signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A signed-in session is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such grant of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/me/media_cookie": {
       "post": {
         "tags": [
@@ -57604,6 +58090,69 @@
           }
         }
       },
+      "ConnectedApplication": {
+        "type": "object",
+        "description": "A sign-in remembered for one application. Contains no credentials.",
+        "required": [
+          "id",
+          "application",
+          "scopes",
+          "servers",
+          "joins",
+          "devices",
+          "granted_at"
+        ],
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/ApplicationCard",
+            "description": "Current identity, including the owner names and verification status."
+          },
+          "devices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Live sign-ins, counting each rotating token family once."
+          },
+          "granted_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when this person first approved the application."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stable number for managing this grant."
+          },
+          "joins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Servers the application may join or leave for this person."
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds of the last recorded use, if any."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Current permissions in the order approved."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Servers the application may use."
+          }
+        }
+      },
       "ConsentAction": {
         "type": "string",
         "description": "What to do with an outstanding client login.",
@@ -60465,6 +61014,153 @@
               "null"
             ],
             "description": "Pass as `next` for the page after this one; `null` on the last page."
+          }
+        }
+      },
+      "GrantActivity": {
+        "type": "object",
+        "description": "Up to 90 days of activity under one application grant.",
+        "required": [
+          "writes",
+          "reads",
+          "write_counts",
+          "counts_only"
+        ],
+        "properties": {
+          "before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Request older writes with this number, when more exist."
+          },
+          "counts_only": {
+            "type": "boolean",
+            "description": "Whether the application has reached its detail limit."
+          },
+          "next_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Start of the next page of grouped writes, if any."
+          },
+          "reads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantReadCount"
+            },
+            "description": "Daily reads by permission, newest day first."
+          },
+          "write_counts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantWriteCount"
+            },
+            "description": "Older writes grouped by day, action and place."
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantWrite"
+            },
+            "description": "Most recent writes first."
+          }
+        }
+      },
+      "GrantReadCount": {
+        "type": "object",
+        "description": "A day's reads with one permission.",
+        "required": [
+          "day",
+          "scope",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of requests."
+          },
+          "day": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC day as days since the Unix epoch."
+          },
+          "scope": {
+            "type": "string",
+            "description": "Permission that allowed the reads."
+          }
+        }
+      },
+      "GrantWrite": {
+        "type": "object",
+        "description": "A write performed for the account.",
+        "required": [
+          "id",
+          "at",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "API action performed."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds of the action."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Activity number used to request older writes."
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server, channel or conversation when applicable."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The object acted on, when one can be linked."
+          }
+        }
+      },
+      "GrantWriteCount": {
+        "type": "object",
+        "description": "Writes retained as a count after reaching a history limit.",
+        "required": [
+          "day",
+          "action",
+          "place",
+          "count"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "API action performed."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of writes."
+          },
+          "day": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC day as days since the Unix epoch."
+          },
+          "place": {
+            "type": "string",
+            "description": "Server, channel or conversation, or empty when inapplicable."
           }
         }
       },
@@ -64300,6 +64996,43 @@
             "description": "When the caller first opened the welcome screen, in Unix seconds."
           }
         }
+      },
+      "NarrowGrant": {
+        "type": "object",
+        "description": "Narrow a grant. Omitted lists stay unchanged.",
+        "properties": {
+          "joins": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Keep these previously approved server joins."
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Keep these granted permissions, including openid and profile."
+          },
+          "servers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Keep these previously approved servers."
+          }
+        },
+        "additionalProperties": false
       },
       "NetworkSelf": {
         "type": "object",

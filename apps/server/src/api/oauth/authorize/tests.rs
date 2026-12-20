@@ -29,7 +29,7 @@ pub(in crate::api::oauth) const URI: &str = "https://reader.example/private/call
 pub(in crate::api::oauth) const VERIFIER: &str =
     "abcdefghijklmnopqrstuvwxyz123456789abcdefghijklmnopqrstuvwxyz";
 
-pub(in crate::api::oauth) fn pin(state: AppState) -> AppState {
+pub(in crate::api) fn pin(state: AppState) -> AppState {
     let mut instance = Instance::ephemeral();
     Arc::get_mut(&mut instance).unwrap().public_url = Some(SITE.parse().unwrap());
     state.with_instance(instance).with_clock(Clock::fixed(NOW))

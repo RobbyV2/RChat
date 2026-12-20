@@ -240,9 +240,7 @@ async fn only_offline_access_survives_sign_out() {
     }
 }
 
-pub(in crate::api::oauth) async fn signed_in(
-    state: &AppState,
-) -> (Router, String, String, String, Value) {
+pub(in crate::api) async fn signed_in(state: &AppState) -> (Router, String, String, String, Value) {
     keys::initialize(state, None, None).await.unwrap();
     let (http, session, id, secret) = setup(state, false).await;
     let code = request(&http, &id, &session, false).await;

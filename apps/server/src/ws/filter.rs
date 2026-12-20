@@ -792,6 +792,7 @@ pub(super) fn wants(
             username,
             application: _,
         }
+        | WsEvent::GrantsChanged { username }
         | WsEvent::SessionsChanged { username }
         | WsEvent::TwoFactorChanged { username, on: _ }
         | WsEvent::ProtectionsChanged {

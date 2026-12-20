@@ -34,6 +34,7 @@ pub mod form_heads;
 pub(crate) mod forward_auth;
 pub mod friends;
 pub mod gifs;
+pub(crate) mod grants;
 pub mod guest_chat;
 pub mod guest_switch;
 pub mod guest_voice;
@@ -3559,6 +3560,19 @@ fn api_routes(
         .route(
             "/applications/{id}/secrets/{key}",
             delete(applications::secrets::revoke_application_secret),
+        )
+        .route("/me/grants", get(grants::connected_applications))
+        .route(
+            "/me/grants/{id}",
+            patch(grants::narrow_grant).delete(grants::remove_connection),
+        )
+        .route(
+            "/me/grants/{id}/sign_out",
+            post(grants::sign_out_application),
+        )
+        .route(
+            "/me/grants/{id}/activity",
+            get(grants::activity::application_activity),
         )
         .route(
             "/me/tokens",

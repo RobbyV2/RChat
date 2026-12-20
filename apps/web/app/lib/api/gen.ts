@@ -1045,6 +1045,17 @@ export interface Confirmation {
   provider: string
 }
 
+export interface ConnectedApplication {
+  application: ApplicationCard
+  devices: number
+  granted_at: number
+  id: number
+  joins: string[]
+  last_used_at: number | null
+  scopes: string[]
+  servers: string[]
+}
+
 export interface ConnectionBudget {
   allowed: number
   pool: number
@@ -1683,6 +1694,36 @@ export interface Gif {
 export interface GifPage {
   items: Gif[]
   next: string | null
+}
+
+export interface GrantActivity {
+  before: number | null
+  counts_only: boolean
+  next_offset: number | null
+  reads: GrantReadCount[]
+  write_counts: GrantWriteCount[]
+  writes: GrantWrite[]
+}
+
+export interface GrantReadCount {
+  count: number
+  day: number
+  scope: string
+}
+
+export interface GrantWrite {
+  action: string
+  at: number
+  id: number
+  place: string | null
+  target: string | null
+}
+
+export interface GrantWriteCount {
+  action: string
+  count: number
+  day: number
+  place: string
 }
 
 export type GroupBy = 'server' | 'member' | 'reporter' | 'role' | 'channel' | 'reason' | 'status' | 'assignee' | 'day' | 'form'
@@ -2462,6 +2503,12 @@ export interface MyOnboarding {
   todos?: string[]
   welcome_due?: boolean
   welcome_seen_at: number | null
+}
+
+export type NarrowGrant = {
+  joins?: string[] | null
+  scopes?: string[] | null
+  servers?: string[] | null
 }
 
 export interface NetworkAuth {
@@ -5639,6 +5686,9 @@ export type WsEvent = At & {
   type: 'application_changed'
   username: string
 } | {
+  type: 'grants_changed'
+  username: string
+} | {
   type: 'sessions_changed'
   username: string
 } | {
@@ -5884,6 +5934,7 @@ export interface Decoded {
   ConfigShare: ConfigShare
   ConfirmSecret: ConfirmSecret
   Confirmation: Confirmation
+  ConnectedApplication: ConnectedApplication
   ConnectionBudget: ConnectionBudget
   ConsentAction: ConsentAction
   ConsentRequest: ConsentRequest
@@ -5983,6 +6034,10 @@ export interface Decoded {
   GatedCounts: GatedCounts
   Gif: Gif
   GifPage: GifPage
+  GrantActivity: GrantActivity
+  GrantReadCount: GrantReadCount
+  GrantWrite: GrantWrite
+  GrantWriteCount: GrantWriteCount
   GroupBy: GroupBy
   GroupInfoOut: GroupInfoOut
   GroupKind: GroupKind
@@ -6097,6 +6152,7 @@ export interface Decoded {
   MoveSlot: MoveSlot
   MutedReporter: MutedReporter
   MyOnboarding: MyOnboarding
+  NarrowGrant: NarrowGrant
   NetworkAuth: NetworkAuth
   NetworkCheck: NetworkCheck
   NetworkSelf: NetworkSelf
@@ -6623,6 +6679,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ConfigShare: ref((): Schema<ConfigShare> => obj({ created_at: int(), expires_at: int(), id: str() }) as Schema<ConfigShare>),
   ConfirmSecret: ref((): Schema<ConfirmSecret> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<ConfirmSecret>),
   Confirmation: ref((): Schema<Confirmation> => obj({ code: str(), expires_at: int(), provider: str() }) as Schema<Confirmation>),
+  ConnectedApplication: ref((): Schema<ConnectedApplication> => obj({ application: ref(() => decode.ApplicationCard), devices: int(), granted_at: int(), id: int(), joins: arr(str()), last_used_at: orNull(int()), scopes: arr(str()), servers: arr(str()) }) as Schema<ConnectedApplication>),
   ConnectionBudget: ref((): Schema<ConnectionBudget> => obj({ allowed: int(), pool: int(), used: int() }) as Schema<ConnectionBudget>),
   ConsentAction: ref((): Schema<ConsentAction> => choice('describe', 'allow', 'cancel') as Schema<ConsentAction>),
   ConsentRequest: ref((): Schema<ConsentRequest> => obj({ action: ref(() => decode.ConsentAction), receipt: str() }) as Schema<ConsentRequest>),
@@ -6722,6 +6779,10 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   GatedCounts: ref((): Schema<GatedCounts> => obj({ held: int(), pending: int(), rules_locked: int() }) as Schema<GatedCounts>),
   Gif: ref((): Schema<Gif> => obj({ height: int(), id: str(), preview: str(), title: str(), url: str(), width: int() }) as Schema<Gif>),
   GifPage: ref((): Schema<GifPage> => obj({ items: arr(ref(() => decode.Gif)), next: orNull(str()) }) as Schema<GifPage>),
+  GrantActivity: ref((): Schema<GrantActivity> => obj({ before: orNull(int()), counts_only: bool, next_offset: orNull(int()), reads: arr(ref(() => decode.GrantReadCount)), write_counts: arr(ref(() => decode.GrantWriteCount)), writes: arr(ref(() => decode.GrantWrite)) }) as Schema<GrantActivity>),
+  GrantReadCount: ref((): Schema<GrantReadCount> => obj({ count: int(), day: int(), scope: str() }) as Schema<GrantReadCount>),
+  GrantWrite: ref((): Schema<GrantWrite> => obj({ action: str(), at: int(), id: int(), place: orNull(str()), target: orNull(str()) }) as Schema<GrantWrite>),
+  GrantWriteCount: ref((): Schema<GrantWriteCount> => obj({ action: str(), count: int(), day: int(), place: str() }) as Schema<GrantWriteCount>),
   GroupBy: ref((): Schema<GroupBy> => choice('server', 'member', 'reporter', 'role', 'channel', 'reason', 'status', 'assignee', 'day', 'form') as Schema<GroupBy>),
   GroupInfoOut: ref((): Schema<GroupInfoOut> => obj({ epoch: int(), group_info: str(), tree: str() }) as Schema<GroupInfoOut>),
   GroupKind: ref((): Schema<GroupKind> => choice('everyone', 'here', 'role') as Schema<GroupKind>),
@@ -6836,6 +6897,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MoveSlot: ref((): Schema<MoveSlot> => obj({ code: str(), expires_at: int(), seat: str(), slot: str() }) as Schema<MoveSlot>),
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
   MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), mode: opt(ref(() => decode.ChannelMode)), picked: opt(arr(int())), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState), todos: opt(arr(str())), welcome_due: opt(bool), welcome_seen_at: orNull(int()) }) as Schema<MyOnboarding>),
+  NarrowGrant: ref((): Schema<NarrowGrant> => obj({ joins: opt(nullable(arr(str()))), scopes: opt(nullable(arr(str()))), servers: opt(nullable(arr(str()))) }) as Schema<NarrowGrant>),
   NetworkAuth: ref((): Schema<NetworkAuth> => obj({ enabled: bool, preset: orNull(str()) }) as Schema<NetworkAuth>),
   NetworkCheck: ref((): Schema<NetworkCheck> => merged(ref(() => decode.NetworkSelf), obj({ address_group: str(), forward_auth: ref(() => decode.NetworkAuth), hints: arr(str()), page_pass: bool, peer_address: str(), peer_trusted: bool, proxy_protocol: str(), public_url_pinned: bool, source: str(), trust: ref(() => decode.NetworkTrust) })) as Schema<NetworkCheck>),
   NetworkSelf: ref((): Schema<NetworkSelf> => obj({ client_address: str(), family: str(), host: str(), scheme: str(), via: str() }) as Schema<NetworkSelf>),
@@ -7306,6 +7368,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     friend_removed: obj({ friend: str(), type: choice('friend_removed'), username: str() }),
     friend_presence: obj({ friend: str(), online: bool, type: choice('friend_presence'), username: str() }),
     application_changed: obj({ application: str(), type: choice('application_changed'), username: str() }),
+    grants_changed: obj({ type: choice('grants_changed'), username: str() }),
     sessions_changed: obj({ type: choice('sessions_changed'), username: str() }),
     protections_changed: obj({ next: orNull(str()), restricted: bool, type: choice('protections_changed'), username: str() }),
     two_factor_changed: obj({ on: bool, type: choice('two_factor_changed'), username: str() }),
@@ -7400,6 +7463,7 @@ export const ops = {
   admit_all: op<{ name: string }, never, AdmitAllReq, AdmitAllResult, false>({ method: 'POST', path: '/servers/{name}/waiting/admit_all', ok: ref(() => decode.AdmitAllResult), paged: false }),
   agree_rules: op<{ name: string }, never, AgreeReq, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/rules', ok: ref(() => decode.MyOnboarding), paged: false }),
   answer_application_invitation: op<{ id: string }, never, AnswerApplicationInvitation, OkResp, false>({ method: 'POST', path: '/applications/{id}/invitation', ok: ref(() => decode.OkResp), paged: false }),
+  application_activity: op<{ id: number }, { before?: number | null; offset?: number | null }, never, GrantActivity, false>({ method: 'GET', path: '/me/grants/{id}/activity', ok: ref(() => decode.GrantActivity), paged: false }),
   application_audit: op<{ id: string }, never, never, ApplicationAuditEntry[], false>({ method: 'GET', path: '/applications/{id}/audit', ok: arr(ref(() => decode.ApplicationAuditEntry)), paged: false }),
   application_card: op<{ id: string }, never, never, ApplicationCard, false>({ method: 'GET', path: '/applications/{id}/public', ok: ref(() => decode.ApplicationCard), paged: false }),
   application_icon: op<{ id: string }, { rev?: number | null }, never, never, false>({ method: 'GET', path: '/applications/{id}/icon', ok: null, paged: false }),
@@ -7441,6 +7505,7 @@ export const ops = {
   close_ticket: op<{ id: number }, never, CloseTicketReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/close', ok: ref(() => decode.OkResp), paged: false }),
   complete_todo: op<{ name: string; id: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/todos/{id}', ok: ref(() => decode.MyOnboarding), paged: false }),
   confirm_role_order: op<{ name: string }, never, RoleOrderConfirmReq, RoleOrderConfirmed, false>({ method: 'POST', path: '/servers/{name}/roles/order/confirm', ok: ref(() => decode.RoleOrderConfirmed), paged: false }),
+  connected_applications: op<never, never, never, ConnectedApplication[], false>({ method: 'GET', path: '/me/grants', ok: arr(ref(() => decode.ConnectedApplication)), paged: false }),
   create_automation: op<{ name: string }, never, NewAutomation, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations', ok: ref(() => decode.ServerAutomation), paged: false }),
   create_category: op<{ name: string }, never, CategoryReq, Category, false>({ method: 'POST', path: '/servers/{name}/categories', ok: ref(() => decode.Category), paged: false }),
   create_channel: op<{ name: string }, never, CreateChannelReq, Channel, false>({ method: 'POST', path: '/servers/{name}/channels', ok: ref(() => decode.Channel), paged: false }),
@@ -7661,6 +7726,7 @@ export const ops = {
   mute_reporter: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/servers/{name}/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
   my_open: op<never, { cursor?: string | null }, never, OpenCount[], true>({ method: 'GET', path: '/reports/open', ok: arr(ref(() => decode.OpenCount)), paged: true }),
   my_presence: op<never, never, never, PresenceChoices, false>({ method: 'GET', path: '/me/presence', ok: ref(() => decode.PresenceChoices), paged: false }),
+  narrow_grant: op<{ id: number }, never, NarrowGrant, ConnectedApplication, false>({ method: 'PATCH', path: '/me/grants/{id}', ok: ref(() => decode.ConnectedApplication), paged: false }),
   network_self: op<never, never, never, NetworkSelf, false>({ method: 'GET', path: '/network/self', ok: ref(() => decode.NetworkSelf), paged: false }),
   open: op<{ id: string }, never, WidgetOpen, Session, false>({ method: 'POST', path: '/widgets/{id}/session', ok: ref(() => decode.Session), paged: false }),
   open_dm: op<never, never, OpenDmReq, DmSummary, false>({ method: 'POST', path: '/dms', ok: ref(() => decode.DmSummary), paged: false }),
@@ -7714,6 +7780,7 @@ export const ops = {
   register_push_subscription: op<never, never, RegisterDevice, PushDevice, false>({ method: 'POST', path: '/me/push/subscriptions', ok: ref(() => decode.PushDevice), paged: false }),
   relay_socket: op<never, { slot: string; seat: string }, never, never, false>({ method: 'GET', path: '/move/relay', ok: null, paged: false }),
   remove_application_member: op<{ id: string; uid: number }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/members/{uid}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
+  remove_connection: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/grants/{id}', ok: ref(() => decode.OkResp), paged: false }),
   remove_follower: op<{ id: number; follow_id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/followers/{follow_id}', ok: ref(() => decode.OkResp), paged: false }),
   remove_friend: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/users/{username}/friendship', ok: ref(() => decode.OkResp), paged: false }),
   remove_invite_code: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'DELETE', path: '/servers/{name}/invite/code', ok: ref(() => decode.InviteLinkInfo), paged: false }),
@@ -7782,6 +7849,7 @@ export const ops = {
   set_timeout: op<{ name: string; username: string }, never, TimeoutReq, MemberTimeout, false>({ method: 'PUT', path: '/servers/{name}/timeouts/{username}', ok: ref(() => decode.MemberTimeout), paged: false }),
   set_upload_expiry: op<{ name: string }, never, UploadExpiry, UploadExpiryState, false>({ method: 'PUT', path: '/servers/{name}/upload_expiry', ok: ref(() => decode.UploadExpiryState), paged: false }),
   sfu_socket: op<never, never, never, never, false>({ method: 'GET', path: '/sfu/ws', ok: null, paged: false }),
+  sign_out_application: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/me/grants/{id}/sign_out', ok: ref(() => decode.OkResp), paged: false }),
   sign_out_others: op<never, never, SignOutOthers, OkResp, false>({ method: 'POST', path: '/me/sessions/sign_out_others', ok: ref(() => decode.OkResp), paged: false }),
   snooze_reminder: op<{ id: number }, never, SnoozeReq, Reminder, false>({ method: 'PATCH', path: '/me/reminders/{id}', ok: ref(() => decode.Reminder), paged: false }),
   sso_list: op<never, never, never, LinkedProvider[], false>({ method: 'GET', path: '/me/sso', ok: arr(ref(() => decode.LinkedProvider)), paged: false }),

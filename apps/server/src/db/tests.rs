@@ -12812,6 +12812,9 @@ async fn grant_tokens_upgrade_and_delete_with_the_grant() {
         for sql in [
             "DROP TABLE grant_tokens",
             "DROP TABLE grant_sessions",
+            "DROP TABLE grant_reads",
+            "DROP TABLE grant_activity_days",
+            "DROP TABLE grant_activity",
             "DROP TABLE grants",
             "UPDATE settings SET value = '133' WHERE key = 'schema_version'",
         ] {
@@ -12927,6 +12930,35 @@ async fn grant_sessions_upgrade_from_137_twice() {
                 .execute(&db)
                 .await
                 .unwrap();
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn grant_activity_upgrade_from_138_twice() {
+    on_each_database("grant_activity_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE grant_activity_days",
+            "DROP TABLE grant_reads",
+            "DROP TABLE grant_activity",
+            "UPDATE settings SET value='138' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            for sql in [
+                "SELECT COUNT(*) FROM grant_activity",
+                "SELECT COUNT(*) FROM grant_reads",
+                "SELECT COUNT(*) FROM grant_activity_days",
+            ] {
+                assert_eq!(count(&db, sql).await, 0);
+            }
             close(&db).await;
         }
     })

@@ -793,6 +793,10 @@ pub enum WsEvent {
         username: String,
         application: String,
     },
+    /// Refresh this account's connected applications. Only its own sessions receive this.
+    GrantsChanged {
+        username: String,
+    },
     /// The account can refresh its sessions and sign-in notice.
     SessionsChanged {
         username: String,

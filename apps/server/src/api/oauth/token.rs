@@ -3,7 +3,7 @@
 mod exchange;
 mod refresh;
 #[cfg(test)]
-pub(super) mod tests;
+pub(in crate::api) mod tests;
 
 use super::{
     authorize,

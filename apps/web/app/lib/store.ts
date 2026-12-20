@@ -75,6 +75,7 @@ export const IGNORED = [
   'scheduled_updated',
   'notice',
   'application_changed',
+  'grants_changed',
   'sessions_changed',
   'staff_view_opened',
   'seal_job_progress',
@@ -456,6 +457,7 @@ export function createChatStore(acct: AccountSession) {
       reportsRev: {},
       automationsRev: {},
       commandsRev: {},
+      grantsRevision: 0,
       sessionsRevision: 0,
       recoveryReminder: null,
       p2pHooksRev: 0,
@@ -605,6 +607,11 @@ export function createChatStore(acct: AccountSession) {
         if (scheduledHub.onEvent(ev)) return
         if (onlyYouHub.onEvent(ev)) return
         if (selectionHub.onEvent(ev)) return
+        if (ev.type === 'grants_changed') {
+          if (ev.username === get().me?.username)
+            set(s => ({ grantsRevision: s.grantsRevision + 1 }))
+          return
+        }
         if (ev.type === 'sessions_changed') {
           if (ev.username === get().me?.username)
             set(s => ({ sessionsRevision: s.sessionsRevision + 1 }))

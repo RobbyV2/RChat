@@ -52,6 +52,13 @@ CREATE TABLE IF NOT EXISTS grants(id {ID}, uid {INT} NOT NULL, app_id TEXT, kind
 CREATE UNIQUE INDEX IF NOT EXISTS idx_grants_app ON grants(uid, app_id) WHERE kind = 'application' AND revoked_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_grants_uid ON grants(uid, kind);
 CREATE INDEX IF NOT EXISTS idx_grants_app_id ON grants(app_id) WHERE app_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS grant_activity(id {ID}, grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, at {INT} NOT NULL, action TEXT NOT NULL, place TEXT, target TEXT, detail TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS idx_grant_activity_grant ON grant_activity(grant_id,id);
+CREATE INDEX IF NOT EXISTS idx_grant_activity_at ON grant_activity(at);
+CREATE TABLE IF NOT EXISTS grant_reads(grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, day {INT} NOT NULL, scope TEXT NOT NULL, count {INT} NOT NULL, PRIMARY KEY(grant_id,day,scope));
+CREATE INDEX IF NOT EXISTS idx_grant_reads_day ON grant_reads(day);
+CREATE TABLE IF NOT EXISTS grant_activity_days(grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, day {INT} NOT NULL, action TEXT NOT NULL, place TEXT NOT NULL DEFAULT '', count {INT} NOT NULL, PRIMARY KEY(grant_id,day,action,place));
+CREATE INDEX IF NOT EXISTS idx_grant_activity_days_day ON grant_activity_days(day);
 CREATE TABLE IF NOT EXISTS grant_sessions(sid TEXT PRIMARY KEY, grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, token_id TEXT, code_key TEXT UNIQUE, avatar_key TEXT, provider_mfa {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, ended_at {INT});
 CREATE INDEX IF NOT EXISTS idx_grant_sessions_token ON grant_sessions(token_id) WHERE token_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_grant_sessions_grant ON grant_sessions(grant_id);

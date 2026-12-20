@@ -446,21 +446,31 @@ pub(crate) async fn application_card(
     let owners=sqlx::query_scalar("SELECT u.display_name FROM application_members m JOIN users u ON m.uid=u.uid
         WHERE m.app_id=$1 AND m.role='owner' AND m.state='active' AND m.seat='' ORDER BY m.added_at,u.uid")
         .bind(&id).fetch_all(&state.db).await?;
-    Ok(Json(ApplicationCard {
-        id,
-        name: row.try_get("name")?,
-        description: row.try_get("description")?,
-        icon_kind: row.try_get("icon_kind")?,
-        icon_color: row.try_get("icon_color")?,
-        homepage_url: row.try_get("homepage_url")?,
-        privacy_url: row.try_get("privacy_url")?,
-        terms_url: row.try_get("terms_url")?,
-        owners,
-        verified: row.try_get::<Option<i64>, _>("verified_at")?.is_some(),
-        paused: row.try_get::<Option<i64>, _>("paused_at")?.is_some(),
-        created_at: row.try_get("created_at")?,
-        rev: row.try_get("identity_rev")?,
-    }))
+    Ok(Json(ApplicationCard::from_row(&row, id, owners)?))
+}
+
+impl ApplicationCard {
+    pub(crate) fn from_row(
+        row: &AnyRow,
+        id: String,
+        owners: Vec<String>,
+    ) -> Result<Self, ApiError> {
+        Ok(Self {
+            id,
+            name: row.try_get("name")?,
+            description: row.try_get("description")?,
+            icon_kind: row.try_get("icon_kind")?,
+            icon_color: row.try_get("icon_color")?,
+            homepage_url: row.try_get("homepage_url")?,
+            privacy_url: row.try_get("privacy_url")?,
+            terms_url: row.try_get("terms_url")?,
+            owners,
+            verified: row.try_get::<Option<i64>, _>("verified_at")?.is_some(),
+            paused: row.try_get::<Option<i64>, _>("paused_at")?.is_some(),
+            created_at: row.try_get("created_at")?,
+            rev: row.try_get("identity_rev")?,
+        })
+    }
 }
 
 /// One recorded change to an application.

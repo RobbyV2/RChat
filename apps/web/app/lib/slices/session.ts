@@ -1187,6 +1187,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         set(s => ({
           wsStatus,
           channelLabelEpoch: s.channelLabelEpoch + 1,
+          grantsRevision: offline ? s.grantsRevision : s.grantsRevision + 1,
           sessionsRevision: offline ? s.sessionsRevision : s.sessionsRevision + 1,
         }))
       } else set({ wsStatus })
@@ -2612,6 +2613,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         reportsRev: {},
         automationsRev: {},
         commandsRev: {},
+        grantsRevision: 0,
         sessionsRevision: 0,
         recoveryReminder: null,
         p2pHooksRev: 0,

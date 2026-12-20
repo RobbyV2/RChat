@@ -262,6 +262,7 @@ operations! {
         edit_application, delete_application, application_members, invite_application_member,
         remove_application_member, application_invitations, answer_application_invitation,
         application_proposals, vote_application, application_removals, restore_application,
+        connected_applications, narrow_grant, remove_connection, sign_out_application, application_activity,
         list_tokens, create_token, patch_token, rotate_token, revoke_token, revoke_tokens,
         sso_list, ticket, unlink_ticket_provider, unlink, list, forget_every, forget_one,
         two_factor_status, two_factor_off, two_factor_recovery_codes, two_factor_confirm,
