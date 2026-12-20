@@ -8,9 +8,10 @@ import {
 } from '../automation_source'
 import { validateHosted, validateP2p, type Problem } from '../automation'
 import { p2pName, personCalled, type NameValue } from '../names'
-import { RULES_VERSION } from '../p2p/acl/rules'
+import { MENTION, RULES_VERSION } from '../p2p/acl/rules'
 import { mayRemember } from '../p2p/server/memory_runs'
 import { isOwner, managesAutomationsIn } from '../p2p/state'
+import type { PanelPick } from '../automation_builder'
 import { myPerms } from '../selectors'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
@@ -45,7 +46,7 @@ export interface AutomationsAt {
   me: () => NameValue
   // Who an automation runs as, by its owner (a username, or a P2P member's key).
   ownerName: (owner: string) => NameValue
-  roles: () => Named[]
+  roles: () => PanelPick[]
   channels: () => PlaceChannel[]
   categories: () => Named[]
   // An id of this side as an automation holds it.
@@ -114,7 +115,12 @@ const hosted = (place: HostedServer): AutomationsAt => {
       return personCalled(me?.display_name ?? me?.username ?? '', me?.username ?? null, true)
     },
     ownerName: owner => personCalled(owner, owner),
-    roles: () => (detail()?.roles ?? []).map(r => ({ id: String(r.id), name: r.name })),
+    roles: () =>
+      (detail()?.roles ?? []).map(r => ({
+        id: String(r.id),
+        name: r.name,
+        privileged: (r.perms & ~Perm.MentionEveryone) !== 0n,
+      })),
     channels: () =>
       (detail()?.channels ?? []).flatMap(c =>
         textOrVoice(c.kind) ? [{ id: String(c.id), name: c.name, kind: c.kind }] : []
@@ -172,7 +178,12 @@ const peer = (place: P2pRoom): AutomationsAt => {
     changed: constant(0),
     me: () => p2pName(nameOf(app.useP2p.getState().me ?? ''), true),
     ownerName: owner => p2pName(nameOf(owner)),
-    roles: () => (view()?.roles ?? []).map(r => ({ id: r.id, name: r.name })),
+    roles: () =>
+      (view()?.roles ?? []).map(r => ({
+        id: r.id,
+        name: r.name,
+        privileged: (r.bits & ~MENTION) !== 0,
+      })),
     channels: () =>
       (view()?.channels ?? []).flatMap(c =>
         textOrVoice(c.kind) ? [{ id: c.id, name: c.name, kind: c.kind }] : []

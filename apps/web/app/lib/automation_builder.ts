@@ -27,6 +27,9 @@ export type FieldKind =
   | 'schedule'
   | 'condition'
   | 'conditions'
+  | 'radio'
+  | 'panel_mode'
+  | 'panel_roles'
   | 'json'
 
 export interface Field {
@@ -584,14 +587,14 @@ export const KITS: readonly Spec[] = [
     type: 'role_panel',
     label: 'Role panel',
     fields: [
-      field('style', 'Show as', 'choice', {
+      field('style', 'Show as', 'radio', {
         options: [
           ['buttons', 'Buttons'],
           ['menu', 'A menu'],
         ],
       }),
-      field('mode', 'How picks work', 'json'),
-      field('roles', 'Roles', 'json'),
+      field('mode', 'How picks work', 'panel_mode'),
+      field('roles', 'Roles', 'panel_roles'),
     ],
     fresh: { kit: 'role_panel', mode: { kind: 'toggle' }, roles: [], style: 'buttons' },
   },
@@ -618,6 +621,76 @@ export const KITS: readonly Spec[] = [
   },
 ]
 
+export const PANEL_MODES = [
+  ['toggle', 'Toggle'],
+  ['unique', 'Pick one'],
+  ['verify', 'Add only'],
+  ['drop', 'Remove only'],
+  ['reversed', 'Opt out'],
+  ['binding', 'Pick once'],
+  ['limit', 'Up to a limit'],
+] as const
+
+export interface PanelPick {
+  id: string
+  name: string
+  // Carries permissions beyond Mention everyone.
+  privileged?: boolean
+}
+
+// Preserve a custom label when changing roles. An explicit permission grant belongs
+// to the role it was made for and must be confirmed again for its replacement.
+export function panelChoice(
+  item: Rec,
+  roles: readonly PanelPick[],
+  id: string,
+  wireId: (id: string) => string | number
+): Rec {
+  const was = roles.find(r => r.id === String(item.role))
+  const fallback = roles.find(r => r.id === id)?.name.slice(0, 80) ?? ''
+  const label =
+    !item.label || item.label === was?.name || (!item.role && item.label === 'Role')
+      ? fallback
+      : item.label
+  return { ...item, role: wireId(id), label, may_give: false }
+}
+
+// A member's own pick cannot be used to give a second role with permissions.
+export const ownerTrigger = (trigger: Rec) =>
+  ['role_added', 'role_removed', 'audit_entry'].includes(String(trigger.type))
+
+export function grantsPermissions(action: Rec, roles: readonly PanelPick[]) {
+  return (
+    (action.type === 'add_role' || action.type === 'toggle_role') &&
+    roles.some(role => role.privileged && role.id === String(action.role))
+  )
+}
+
+export function bundledRoles(
+  bodies: readonly Rec[],
+  roles: readonly PanelPick[]
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>()
+  for (const body of bodies) {
+    const trigger = triggerOf(body)
+    if (body.enabled === false || trigger.type !== 'role_added') continue
+    const wanted = Array.isArray(trigger.roles) ? trigger.roles.map(String) : []
+    for (const action of recsOf(body.actions)) {
+      if (!grantsPermissions(action, roles)) continue
+      const given = roles.find(next => next.id === String(action.role))
+      if (!given) continue
+      for (const role of roles) {
+        if (wanted.length && !wanted.includes(role.id)) continue
+        if (role.id === given.id) continue
+        const names = out.get(role.id) ?? new Set<string>()
+        names.add(given.name)
+        out.set(role.id, names)
+      }
+    }
+  }
+  return out
+}
+
 // The kit of an automation the builder edits, with its spec; null for none or one it doesn't.
 export const kitOf = (body: Rec): { spec: Spec; kit: Rec } | null => {
   const kit = isRec(body.kit) ? body.kit : null
@@ -631,6 +704,14 @@ export const specOf = (list: readonly Spec[], item: Rec): Spec => {
   const type = typeof item.type === 'string' ? item.type : ''
   const known = list.find(s => s.type === type)
   if (known) return known
+  // A panel post only belongs to its preset. It can't be added to an unrelated automation.
+  if (type === 'post_panel')
+    return {
+      type,
+      label: 'Post role panel',
+      fields: [field('channel', 'Panel channel', 'channel'), field('text', 'Panel text', 'long')],
+      fresh: { channel: 0, text: '' },
+    }
   const fields = Object.keys(item)
     .filter(k => !['type', 'aid', 'after', 'after_post'].includes(k))
     .map(k => field(k, k.replaceAll('_', ' '), 'json'))

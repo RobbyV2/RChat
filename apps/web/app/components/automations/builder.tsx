@@ -8,6 +8,9 @@ import {
   CONDITIONS,
   TRIGGERS,
   fitOf,
+  grantsPermissions,
+  ownerTrigger,
+  bundledRoles,
   fitted,
   hereFits,
   kitOf,
@@ -325,6 +328,7 @@ export function AutomationBuilder({
   at,
   row,
   start,
+  others,
   step,
   onSaved,
   onBack,
@@ -334,6 +338,7 @@ export function AutomationBuilder({
   row: AutomationRow | null
   // What it starts from: the saved body, a preset's or a blank one.
   start: Rec
+  others?: AutomationRow[]
   // Where it is in a preset of several ("2 of 6").
   step: string | null
   onSaved: (row: AutomationRow) => void
@@ -379,10 +384,15 @@ export function AutomationBuilder({
       here: hereFits(at.validate, body),
     }
   }, [loaded, shape, at])
+  const roles = at.roles()
   const picks: Picks = {
     channels: at.channels(),
     categories: at.categories(),
-    roles: at.roles(),
+    roles,
+    bundled: bundledRoles(
+      (others ?? []).filter(a => a.enabled && a.id !== row?.id).map(a => a.body),
+      roles
+    ),
     wireId: at.wireId,
     here: offers.here,
     disabled: !editable,
@@ -425,6 +435,7 @@ export function AutomationBuilder({
   const runsAs = owner ? at.ownerName(owner) : at.me()
   const timed = TIMED.has(String(trigger.type)) || conditions.some(c => c.type === 'time_window')
   const kit = kitOf(draft)
+  const unsavedPanel = !!row && kit?.spec.type === 'role_panel' && draft !== start
   return (
     <Stack gap="lg" data-automation-builder>
       <Row gap="sm" wrap>
@@ -437,7 +448,7 @@ export function AutomationBuilder({
           Try it
         </Button>
         {row && row.enabled && manages && kit?.spec.type === 'role_panel' && (
-          <Button busy={busy} onClick={postPanel}>
+          <Button busy={busy} disabled={unsavedPanel} onClick={postPanel}>
             Post panel
           </Button>
         )}
@@ -445,7 +456,10 @@ export function AutomationBuilder({
           Save
         </Button>
       </Row>
-      {posted && <p className="text-sm text-on-surface-variant">Panel posted.</p>}
+      {unsavedPanel && (
+        <p className="text-sm text-on-surface-variant">Save changes before posting this panel.</p>
+      )}
+      {posted && !unsavedPanel && <p className="text-sm text-on-surface-variant">Panel posted.</p>}
       {!manages && (
         <p className="text-sm text-on-surface-variant">
           Only members who manage automations change these.
@@ -600,6 +614,13 @@ export function AutomationBuilder({
                 picks={picks}
                 onChange={next => set({ actions: replaced(actions, i, next) })}
               />
+              {grantsPermissions(a, roles) && (
+                <p className="text-sm text-on-surface-variant">
+                  {ownerTrigger(trigger)
+                    ? 'This role has permissions beyond Mention everyone. Members cannot get it by triggering this automation themselves. A staff member can trigger the grant.'
+                    : 'This role has permissions beyond Mention everyone. Members cannot give it to themselves.'}
+                </p>
+              )}
               <Problems list={partProblems(`actions.${i}`)} />
             </Surface>
           )

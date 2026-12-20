@@ -229,6 +229,7 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
         at={at}
         row={view.row}
         start={view.start}
+        others={state?.automations}
         step={view.step}
         onBack={back}
         onSaved={saved => {

@@ -19,6 +19,8 @@ import {
   toSeconds,
   type Field,
   type Rec,
+  type PanelPick,
+  PANEL_MODES,
   type Repeat,
   type ScopeMode,
   type Spec,
@@ -30,13 +32,15 @@ import { anything, parseJson } from '../../lib/schema'
 import { IconButton, CheckRow, TextField, Select, TextArea } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { FieldError } from '../ui'
+import { PanelRoles, RadioOptions } from './role_panel'
 import { notAName } from '../../lib/label'
 
 // What the field editors pick from: the place's channels and roles, and how its ids are held.
 export interface Picks {
   channels: PlaceChannel[]
   categories: Named[]
-  roles: Named[]
+  roles: PanelPick[]
+  bundled?: Map<string, Set<string>>
   wireId: (id: string) => string | number
   // Posts may go where the event happened.
   here: boolean
@@ -618,6 +622,45 @@ function FieldEditor({
           />
         </Labelled>
       )
+    case 'radio':
+      return (
+        <RadioOptions
+          label={f.label}
+          value={text(v) || 'buttons'}
+          choices={f.options ?? []}
+          disabled={off}
+          change={set}
+        />
+      )
+    case 'panel_mode': {
+      const mode = isRec(v) ? v : {}
+      const kind = text(mode.kind) || 'toggle'
+      return (
+        <Stack gap="sm">
+          <RadioOptions
+            label={f.label}
+            value={kind}
+            choices={PANEL_MODES}
+            disabled={off}
+            change={kind => set(kind === 'limit' ? { kind, n: 2 } : { kind })}
+          />
+          {kind === 'limit' && (
+            <TextField
+              maxWidth={28}
+              type="number"
+              label="Maximum roles"
+              min={1}
+              max={25}
+              value={num(mode.n, 1)}
+              disabled={off}
+              onChange={e => set({ kind, n: Number(e.target.value) })}
+            />
+          )}
+        </Stack>
+      )
+    }
+    case 'panel_roles':
+      return <PanelRoles picks={picks} entries={recsOf(v)} change={set} />
     case 'choice':
       return (
         <Labelled label={f.label}>

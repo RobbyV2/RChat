@@ -6,6 +6,9 @@ import {
   REPEATS,
   TRIGGERS,
   blankAutomation,
+  bundledRoles,
+  panelChoice,
+  grantsPermissions,
   fitOf,
   fitted,
   freshAid,
@@ -233,8 +236,8 @@ describe('editing an automation', () => {
   })
 
   test('a kind the builder does not offer edits its own fields', () => {
-    const spec = specOf(ACTIONS, { aid: 'a1', type: 'post_panel', channel: 3, text: 'Pick' })
-    expect(spec.label).toBe('post panel')
+    const spec = specOf(ACTIONS, { aid: 'a1', type: 'future_action', channel: 3, text: 'Pick' })
+    expect(spec.label).toBe('future action')
     expect(spec.fields.map(f => [f.key, f.kind])).toEqual([
       ['channel', 'json'],
       ['text', 'json'],
@@ -306,4 +309,29 @@ describe('trying an automation', () => {
     expect(problemLine('conditions.0', 'not_allowed')).toBe('not allowed')
     expect(problemLine('name', 'empty')).toBe('name: empty')
   })
+})
+
+test('a replacement panel role needs its own confirmation, with either kind of id', () => {
+  const picks = [
+    { id: '1', name: 'Art' },
+    { id: '2', name: 'Music', privileged: true },
+  ]
+  for (const wire of [String, Number]) {
+    const first = panelChoice({ label: 'Role', role: 0 }, picks, '1', wire)
+    expect(first).toEqual({ label: 'Art', role: wire('1'), may_give: false })
+    expect(panelChoice({ ...first, may_give: true }, picks, '2', wire)).toEqual({
+      label: 'Music',
+      role: wire('2'),
+      may_give: false,
+    })
+    expect(
+      panelChoice({ ...first, label: 'Band', emoji: '🎼', may_give: true }, picks, '2', wire)
+    ).toEqual({ label: 'Band', emoji: '🎼', role: wire('2'), may_give: false })
+    const action = { type: 'add_role', role: wire('2') }
+    const body = { trigger: { type: 'role_added', roles: [wire('1')] }, actions: [action] }
+    expect(grantsPermissions(action, picks)).toBe(true)
+    expect(grantsPermissions({ ...action, type: 'remove_role' }, picks)).toBe(false)
+    expect(bundledRoles([body], picks)).toEqual(new Map([['1', new Set(['Music'])]]))
+    expect(bundledRoles([{ ...body, enabled: false }], picks).size).toBe(0)
+  }
 })
