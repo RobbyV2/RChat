@@ -601,7 +601,7 @@ for (const sibling of [false, true])
     }
   )
 
-test('a second provider proof still pins the account named in the challenge', async () => {
+test('a second provider proof pins the account named in the challenge', async () => {
   const acct = testAccount('alice', 'https://unpinned-provider.test')
   acct.credentialTarget = undefined
   acct.store.setState({ me: null })

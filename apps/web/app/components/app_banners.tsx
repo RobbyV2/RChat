@@ -6,6 +6,7 @@ import { useStore as useBoundStore } from 'zustand'
 import { OFFLINE_AFTER_MS } from '../lib/banners'
 import { client } from '../lib/client/client'
 import { useAccount, useStore } from '../lib/client/react'
+import { setupRequired } from '../lib/identity/protections'
 import { Banner, BannerAction } from './banner'
 import { ViewActorTag } from './view_actor'
 
@@ -13,17 +14,19 @@ import { ViewActorTag } from './view_actor'
 // trying, and Try again tries at once.
 export function ConnectionBanner() {
   const account = useAccount()
-  const signedIn = useStore(s => s.me !== null && !s.guest)
-  const down = useStore(s => s.wsStatus !== 'green')
+  // Required setup deliberately stops the hosted socket. Local P2P stays connected.
+  const down = useStore(
+    s => s.me !== null && !s.guest && !setupRequired(s.me) && s.wsStatus !== 'green'
+  )
   const [late, setLate] = useState(false)
   useEffect(() => {
-    if (!signedIn || !down) {
+    if (!down) {
       setLate(false)
       return
     }
     return account.time.after(OFFLINE_AFTER_MS, () => setLate(true))
-  }, [account, signedIn, down])
-  if (!signedIn || !down || !late) return null
+  }, [account, down])
+  if (!down || !late) return null
   return (
     <Banner
       tone="notice"
