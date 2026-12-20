@@ -1,6 +1,8 @@
 'use client'
 import { mobileOs } from '../lib/platform/desktop'
 
+import { authorizationHandle } from '../lib/identity/authorization'
+import { ConsentPage } from '../components/oauth/consent'
 import { confirmationHint } from '../lib/provider_confirmation'
 import { watchPagePolicy } from '../lib/client/hosted_policy'
 import { useP2pApp, useP2p } from '../lib/client/p2p_react'
@@ -160,7 +162,9 @@ export default function AppShell() {
   const pendingNotice = client.noticePending(shown)
   const router = useRouter()
   const started = useRef(new WeakSet<AccountSession>())
-  const [route, setRoute] = useState<'pending' | 'chat' | 'login' | 'missing'>('pending')
+  const [route, setRoute] = useState<'pending' | 'chat' | 'login' | 'missing' | { handle: string }>(
+    'pending'
+  )
 
   const start = useCallback(
     (account: AccountSession) => {
@@ -199,6 +203,11 @@ export default function AppShell() {
       }
       markEntry(account)
       const local = parseAccountPath(window.location.pathname)?.path
+      const handle = authorizationHandle(local)
+      if (handle) {
+        setRoute({ handle })
+        return
+      }
       if (local === '/login' || local === '/login/') {
         setRoute('login')
         router.replace(loginHref('/', parseAccountPath(window.location.pathname)?.owner))
@@ -279,6 +288,12 @@ export default function AppShell() {
     if (ready) return client.accounts.start(pollAccountCounts)
   }, [ready])
 
+  if (typeof route === 'object')
+    return (
+      <AccountProvider session={shown}>
+        <ConsentPage key={route.handle} handle={route.handle} />
+      </AccountProvider>
+    )
   if (route === 'missing') return <UnavailableAccount />
   if (route === 'login') return null
   return (

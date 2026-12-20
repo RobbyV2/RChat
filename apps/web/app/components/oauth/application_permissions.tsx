@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import type { ApplicationCard, WebhookPick } from '../../lib/api/gen'
-import { ask, ops } from '../../lib/asks'
-import { useStore } from '../../lib/client/react'
+import { apiBaseOf, ask, ops } from '../../lib/asks'
+import { useAccount, useStore } from '../../lib/client/react'
 import { toggle } from '../../lib/identity/consent'
 import type { PermissionChoice } from '../../lib/identity/device'
 import { personCalled, serverName } from '../../lib/names'
@@ -13,6 +13,8 @@ import { Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountRequest } from '../loaded'
 import { Name } from '../name'
 import { Masked } from '../ui'
+import { Covered } from '../covered'
+import { ServerIcon } from '../server_about'
 import { ScopePicker } from './scope_picker'
 
 function WebhookChannels({
@@ -88,9 +90,27 @@ function WebhookChoice({
 }
 
 export function ApplicationIdentity({ application: app }: { application: ApplicationCard }) {
+  const account = useAccount()
   return (
     <Surface tone="low" radius="lg" pad="md" gap="xs">
       <Row gap="sm" wrap>
+        <Covered what="value" place="size-10 shrink-0" look="overflow-hidden rounded-lg">
+          {app.icon_kind === 'png' ? (
+            <img
+              src={
+                apiBaseOf(account) +
+                '/applications/' +
+                encodeURIComponent(app.id) +
+                '/icon?rev=' +
+                app.rev
+              }
+              alt=""
+              className="size-full"
+            />
+          ) : (
+            <ServerIcon seed={app.id} name={app.name} kind="identicon" color={app.icon_color} />
+          )}
+        </Covered>
         <strong className="break-words">
           <Masked text={app.name} />
         </strong>
@@ -139,6 +159,7 @@ export function ApplicationPermissions({
       <ScopePicker
         available={available}
         selected={choice.scopes}
+        picks={choice.scopes.includes('servers') ? choice.servers : []}
         isAdmin={isAdmin}
         optional={scope => optional.includes(scope)}
         change={(key, on) => change({ ...choice, scopes: toggle(choice.scopes, key, on, rules) })}

@@ -9,6 +9,7 @@ import { selectPageAccount } from '../lib/client/account_paths'
 import { watchPagePolicy } from '../lib/client/hosted_policy'
 import { AccountProvider, useStore } from '../lib/client/react'
 import type { AccountSession } from '../lib/client/session'
+import { loadPermissionRules } from '../lib/perms_load'
 import { ownInstance } from '../lib/instances'
 import { restoreStreamer, restoreTheme } from '../lib/start'
 
@@ -46,11 +47,12 @@ export default function DevicePage() {
       }
       restoreStreamer(session)
       restoreTheme(session)
-      void session.store
-        .getState()
-        .bootstrap(false)
+      void Promise.all([session.store.getState().bootstrap(false), loadPermissionRules()])
         .then(() => {
           if (active) setAccount(session)
+        })
+        .catch(() => {
+          if (active) setAccount(null)
         })
     })
     return () => {
