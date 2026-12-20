@@ -1,7 +1,7 @@
 import { authoredPictureScope, type PictureGate, type PictureScope } from './picture_gate'
 import type { Cleaned } from '../photo_details'
 import { imageSize, NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
-import { b64u, bytesOf, concat, equalBytes, fromB64u, randomBytes } from './canonical'
+import { b64u, bytesOf, equalBytes, fromB64u, randomBytes } from './canonical'
 import {
   deleteFile,
   partRange,
@@ -13,22 +13,7 @@ import {
 } from './db'
 import { partBytes, partData, sealsFile, storedPart } from './sealed_files'
 import type { Attachment } from './content'
-import {
-  chunk,
-  Cipher,
-  dataPayload,
-  decodeFrame,
-  decodeMessage,
-  encodeFrame,
-  encodeMessage,
-  FrameError,
-  FrameType,
-  knownFrame,
-  parseData,
-  Reassembler,
-  WIRE_MAX,
-  type Message,
-} from './frames'
+import { decodeMessage, encodeMessage, FrameError, WIRE_MAX, type Message } from './frames'
 import {
   BLOCK,
   blobRootOf,
@@ -40,7 +25,7 @@ import {
 } from './hashing'
 import type { P2pNode } from './node'
 import { LOCAL, type Local } from './limits'
-import { core, type FileBlocksCore } from './core_load'
+import { core, type BulkPipeCore, type FileBlocksCore } from './core_load'
 import { realClock, type Clock, type Pipe, type Session } from './session'
 import { malformed, readWith, Strike, unentitled, volume } from './strike'
 import { arr, guarded, obj } from '../schema'
@@ -73,8 +58,6 @@ export const BULK = {
 
 // With limits.ts `bulk`.
 export type BulkLimits = typeof BULK & Local['bulk']
-
-export const PIPE_INFO = 'rchat-p2p bulk pipe1'
 
 export const NO_ROOM_TEXT = (need: number, free: number) =>
   `Not enough storage on this device for this file (${fmtMb(need)} needed, ${fmtMb(free)} free).`
@@ -205,12 +188,6 @@ export const usageOf = (list: BlobRecord[]): Usage => {
 
 // ----- The bulk pipe -----
 
-const PART_MSG = 0
-const PART_CHUNK = 1
-const CHUNK_HEAD = 1 + 32 + 4 + 4
-
-const pipeKey = (key: Uint8Array, salt: Uint8Array) => core().pipeKey(key, salt)
-
 export type LinkClose = 'closed' | 'remote' | 'strikes' | 'handshake' | 'old'
 
 export interface LinkHooks {
@@ -286,16 +263,11 @@ export class BulkLink {
   rotating = false
   bytes = 0
   openedAt = 0
-  private rxFrames = 0
-  private tx: Cipher | null = null
-  private rx: Cipher | null = null
-  private reasm = new Reassembler()
+  private bulk: BulkPipeCore
   private rxChain: Promise<unknown> = Promise.resolve()
   private txChain: Promise<unknown> = Promise.resolve()
-  private nonce = randomBytes(16)
   private timer: unknown = null
   private openFn: ((ok: boolean) => void) | null = null
-  private epoch = -1
 
   constructor(
     readonly session: Session,
@@ -305,6 +277,7 @@ export class BulkLink {
     private clock: Clock,
     private limits: BulkLimits
   ) {
+    this.bulk = new (core().BulkPipe)(opener, randomBytes(16))
     pipe.onData(data => {
       if (this.state === 'closed') return
       const cost = Math.max(data.byteLength, 1024)
@@ -339,27 +312,18 @@ export class BulkLink {
       if (!this.opener) return
       const epoch = this.session.epoch
       if (epoch < 0) return this.close('handshake')
-      this.epoch = epoch
-      this.raw(FrameType.B1, concat(new Uint8Array([epoch]), this.nonce))
+      const frame = this.bulk.start(epoch)
+      if (!frame) return this.close('handshake')
+      this.raw(frame)
     })
   }
 
-  private raw(type: FrameType, payload: Uint8Array) {
+  private raw(frame: Uint8Array) {
     try {
-      this.pipe.send(encodeFrame(type, payload))
+      this.pipe.send(frame)
     } catch {
       this.finish('remote')
     }
-  }
-
-  private async keysFor(epoch: number, salt: Uint8Array) {
-    const k = await this.session.waitBulkKeys(epoch, this.limits.openMs)
-    if (!k) return false
-    this.tx = new Cipher(pipeKey(k.send, salt))
-    this.rx = new Cipher(pipeKey(k.recv, salt))
-    k.send.fill(0)
-    k.recv.fill(0)
-    return true
   }
 
   private opened() {
@@ -375,74 +339,63 @@ export class BulkLink {
 
   private async receive(data: Uint8Array) {
     if (this.state === 'closed') return
-    let frame
-    try {
-      frame = decodeFrame(data)
-    } catch {
-      return this.close(this.state === 'open' ? 'strikes' : 'handshake')
-    }
     if (this.state === 'opening') {
-      if (!this.opener && frame.type === FrameType.B1 && frame.payload.length === 17) {
-        const epoch = frame.payload[0]
-        const theirs = frame.payload.slice(1)
-        if (!(await this.keysFor(epoch, concat(theirs, this.nonce)))) return this.close('handshake')
+      const epoch = this.bulk.handshake(data)
+      if (epoch === undefined) return this.close('handshake')
+      const keys = await this.session.waitBulkKeys(epoch, this.limits.openMs)
+      if (!keys) return this.close('handshake')
+      try {
         if (this.state !== 'opening') return
-        this.raw(FrameType.B2, this.nonce)
-        return this.opened()
+        const reply = this.bulk.install(keys.send, keys.recv)
+        if (reply) this.raw(reply)
+        this.opened()
+      } finally {
+        keys.send.fill(0)
+        keys.recv.fill(0)
       }
-      if (this.opener && frame.type === FrameType.B2 && frame.payload.length === 16) {
-        if (!(await this.keysFor(this.epoch, concat(this.nonce, frame.payload))))
-          return this.close('handshake')
-        return this.opened()
-      }
-      return this.close('handshake')
-    }
-    // A frame type of a newer version: skipped (the byte budget still applies).
-    if (!knownFrame(frame.type)) return
-    if (frame.type !== FrameType.Data || !this.rx) return this.strike(malformed('frame'))
-    const { counter, ct } = parseData(frame.payload)
-    let pt: Uint8Array
-    try {
-      pt = await this.rx.open(counter, ct)
-    } catch {
-      // The first frame failing means the two sides took different keys (a rekey in flight):
-      // a failed handshake, not an attack. Later it means the pipe is broken or tampered with.
-      return this.close(this.rxFrames === 0 ? 'handshake' : 'strikes')
-    }
-    this.rxFrames += 1
-    this.bytes += pt.length
-    if (pt.length < 1) return this.strike(malformed('frame'))
-    if (pt[0] === PART_CHUNK) {
-      if (pt.length <= CHUNK_HEAD) return this.strike(malformed('chunk'))
-      const view = new DataView(pt.buffer, pt.byteOffset, pt.byteLength)
-      const h = b64u(pt.subarray(1, 33))
-      this.hooks.onChunk(h, view.getUint32(33), view.getUint32(37), pt.subarray(CHUNK_HEAD), this)
       return
     }
-    // A part kind from a newer version: ignored, at no cost (the byte budget still applies).
-    if (pt[0] !== PART_MSG) return
-    let msg: Message
-    try {
-      const whole = this.reasm.push(pt.subarray(1))
-      if (!whole) return
-      msg = decodeMessage(whole)
-    } catch {
-      this.reasm = new Reassembler()
-      return this.strike(malformed('message'))
+
+    const action = this.bulk.receive(data)
+    this.bytes = this.bulk.bytes()
+    switch (action) {
+      case 'ignore':
+        return
+      case 'handshake':
+      case 'strikes':
+        return this.close(action)
+      case 'block': {
+        const hash = this.bulk.hash()!
+        const index = this.bulk.index()!
+        const offset = this.bulk.offset()!
+        return this.hooks.onChunk(hash, index, offset, this.bulk.data(), this)
+      }
+      case 'badChunk':
+        return this.strike(malformed('chunk'))
+      case 'badMessage':
+        return this.strike(malformed('message'))
+      case 'message': {
+        let message: Message
+        try {
+          message = decodeMessage(this.bulk.data())
+        } catch {
+          return this.strike(malformed('message'))
+        }
+        return this.hooks.onMessage(message, this)
+      }
+      default:
+        return this.strike(malformed('frame'))
     }
-    this.hooks.onMessage(msg, this)
   }
 
-  private seal(parts: Uint8Array[]) {
-    const tx = this.tx
-    if (!tx || this.state !== 'open') return Promise.resolve()
-    const sealed = parts.map(p => tx.seal(p))
-    const run = this.txChain.then(async () => {
-      for (const p of sealed) {
-        const { counter, ct } = await p
+  // The core assigns counters synchronously. Batches must reach the pipe in
+  // that same order, including control replies interleaved with file data.
+  private write(frames: Uint8Array[]) {
+    this.bytes = this.bulk.bytes()
+    const run = this.txChain.then(() => {
+      for (const frame of frames) {
         if (this.state === 'closed') return
-        this.bytes += ct.length
-        this.raw(FrameType.Data, dataPayload(0, counter, ct))
+        this.raw(frame)
       }
     })
     this.txChain = run.catch(() => {})
@@ -450,19 +403,21 @@ export class BulkLink {
   }
 
   send(msg: Message) {
-    let parts: Uint8Array[]
+    if (this.state !== 'open') return Promise.resolve()
     try {
-      parts = chunk(encodeMessage(msg)).map(p => concat(new Uint8Array([PART_MSG]), p))
+      this.bulk.message(encodeMessage(msg))
+      const frames: Uint8Array[] = []
+      for (let frame = this.bulk.take(); frame; frame = this.bulk.take()) frames.push(frame)
+      return this.write(frames)
     } catch {
       return Promise.reject(new FrameError('message too large'))
     }
-    return this.seal(parts)
   }
 
   // Sends one block, a batch of frames at a time, waiting for the transport to drain between
   // batches so at most about a batch waits in its buffers. `live` stops it (a cancel); `last`
-  // runs just before the final batch is sealed, so the request's credit is free again before
-  // the peer can possibly have the whole block. False when it stopped early.
+  // releases the request's credit after the final batch is queued, before the
+  // peer can receive the whole block. False when it stopped early.
   async sendBlock(
     h: string,
     block: number,
@@ -474,20 +429,13 @@ export class BulkLink {
     const step = BULK.chunk * this.limits.batch
     for (let at = 0; at < data.length; at += step) {
       if (this.state !== 'open' || !live()) return false
-      const parts: Uint8Array[] = []
+      const frames: Uint8Array[] = []
       for (let off = at; off < Math.min(data.length, at + step); off += BULK.chunk) {
-        const part = data.subarray(off, off + BULK.chunk)
-        const out = new Uint8Array(CHUNK_HEAD + part.length)
-        out[0] = PART_CHUNK
-        out.set(hb, 1)
-        const view = new DataView(out.buffer)
-        view.setUint32(33, block)
-        view.setUint32(37, off)
-        out.set(part, CHUNK_HEAD)
-        parts.push(out)
+        frames.push(this.bulk.block(hb, block, off, data.subarray(off, off + BULK.chunk)))
       }
+      const sent = this.write(frames)
       if (at + step >= data.length) last()
-      await this.seal(parts)
+      await sent
       if (this.pipe.drain) await this.pipe.drain()
     }
     return this.state === 'open'
@@ -610,8 +558,7 @@ export class BulkLink {
     this.state = 'closed'
     if (this.timer !== null) this.clock.clear(this.timer)
     this.timer = null
-    this.tx = null
-    this.rx = null
+    this.bulk.free()
     this.openFn?.(false)
     this.openFn = null
     for (const c of this.calls.values()) c.done(null)

@@ -2,6 +2,7 @@
 //! message timestamp, independently of any hosting instance's upload policy.
 
 pub mod blocks;
+pub mod bulk;
 pub mod pictures;
 
 use rchat_content::expiry::{CUSTOM_MAX, CUSTOM_MIN};

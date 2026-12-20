@@ -1,6 +1,7 @@
 // Every vector area and the file it is kept in. The crypto module is loaded before this file.
 import { fileURLToPath } from 'node:url'
 import { format, resolveConfig } from 'prettier'
+import { blobsVectors } from './blobs'
 import { canonicalVectors } from './canonical'
 import { cardsVectors } from './cards'
 import { chainVectors } from './chain'
@@ -25,6 +26,7 @@ import {
 } from './sync'
 
 export const AREAS: Record<string, () => unknown | Promise<unknown>> = {
+  blobs: blobsVectors,
   canonical: canonicalVectors,
   cards: cardsVectors,
   chain: chainVectors,

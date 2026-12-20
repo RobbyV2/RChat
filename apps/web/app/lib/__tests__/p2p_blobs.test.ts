@@ -713,6 +713,42 @@ describe('bulk transfers', () => {
     expect(same(await contentsOf(await again.file(att.h)), data)).toBe(true)
   }, 60_000)
 
+  test('a full metadata page fits the bulk wire and leaves its pipe open', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await node(hub, 'Alice', clock)
+    const b = await node(hub, 'Bob', clock)
+    await befriend(a, b)
+    // A full page of 4096 hashes, without allocating the 4 GiB file it describes.
+    const hashes = Array.from({ length: BULK.metaPage }, (_, i) => bytes(32, i + 1))
+    const size = hashes.length * BLOCK
+    const h = blobRoot(size, hashes)
+    const data = new Uint8Array(hashes.length * 32)
+    hashes.forEach((hash, i) => data.set(hash, i * 32))
+    await a.store.db.put('blobs', {
+      h,
+      size,
+      have: hashes.length,
+      hashed: true,
+      done: true,
+      type: null,
+      own: false,
+      wanted: false,
+      created: 0,
+      lastUsed: 0,
+    })
+    await a.store.db.put('blob_hashes', { h, page: 0, data })
+    blobsOn(a, clock)
+    const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
+    expect(await bb.availability(h)).toBe(1)
+    const link = bb.pipes[0]
+    const meta = await link.call({ t: 'blob_meta', h, from: 0 }, 'blob_meta_ok')
+    expect(meta?.t).toBe('blob_meta_ok')
+    expect(meta?.blocks).toEqual(hashes.map(b64u))
+    expect(link.state).toBe('open')
+    expect(link.strikes).toBe(0)
+  })
+
   test('a request floods or asks for unrequested data: strikes on the pipe, never the session', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
@@ -729,8 +765,11 @@ describe('bulk transfers', () => {
     const theirs = () => ba.pipes.find(l => l.ik === b.node.ik) as BulkLink
     // Part kinds and message types from a newer version cost nothing; an answer nobody asked
     // for does.
-    const raw = link as unknown as { seal: (parts: Uint8Array[]) => Promise<void> }
-    await raw.seal([new Uint8Array([9, 1, 2])])
+    const raw = link as unknown as {
+      bulk: { seal(part: Uint8Array): Uint8Array }
+      write(frames: Uint8Array[]): Promise<void>
+    }
+    await raw.write([raw.bulk.seal(new Uint8Array([9, 1, 2]))])
     for (let i = 0; i < 5; i += 1) await link.send({ t: 'blob_what', extra: i })
     await link.send({ t: 'blob_has_ok', rid: 999, have: [] })
     await eventually(async () => theirs().strikes >= 1, 'strikes')
