@@ -541,6 +541,7 @@ mod tests {
                 | Command::Signup { .. }
                 | Command::Audit { .. }
                 | Command::Config { .. }
+                | Command::Storage { .. }
                 | Command::Doctor { .. },
             ))
             | Ok(Some(Command::User { action: _ }))
@@ -640,6 +641,23 @@ mod tests {
     }
 
     #[test]
+    fn storage_commands_require_a_destination_and_a_nonnegative_age() {
+        use rchat_server::api::media::cli::{Destination, StorageCommand};
+        assert!(matches!(
+            parsed(&["storage", "move", "--to", "s3"]).unwrap().command,
+            Some(Command::Storage {
+                action: StorageCommand::Move {
+                    to: Destination::S3
+                }
+            })
+        ));
+        assert!(parsed(&["storage", "move"]).is_err());
+        assert!(parsed(&["storage", "verify"]).is_ok());
+        assert!(parsed(&["storage", "gc", "--dry-run", "--older-than", "60"]).is_ok());
+        assert!(parsed(&["storage", "gc", "--older-than", "-1"]).is_err());
+    }
+
+    #[test]
     fn db_commands_parse() {
         let action = |args: &[&str]| match parsed(args).map(|cli| cli.command) {
             Ok(Some(Command::Db { action })) => Some(action),
@@ -650,6 +668,7 @@ mod tests {
                 | Command::Signup { .. }
                 | Command::Audit { .. }
                 | Command::Config { .. }
+                | Command::Storage { .. }
                 | Command::Doctor { .. },
             ))
             | Ok(Some(Command::User { action: _ }))
@@ -666,6 +685,13 @@ mod tests {
             Some(DbCommand::Migrate { check: true })
         );
         assert_eq!(action(&["db", "status"]), Some(DbCommand::Status));
+        assert_eq!(
+            action(&["db", "move", "--to", "data.db"]),
+            Some(DbCommand::Move {
+                to: "data.db".into()
+            })
+        );
+        assert!(parsed(&["db", "move"]).is_err());
         assert_eq!(action(&["db", "compact"]), Some(DbCommand::Compact));
         assert_eq!(
             action(&[

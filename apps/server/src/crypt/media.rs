@@ -183,13 +183,19 @@ impl MediaKey {
         (v == VERSION).then_some(facts)
     }
 
+    pub(crate) fn object_prefix(&self, total: u32) -> [u8; OBJECT_HEADER] {
+        let mut bytes = [0; OBJECT_HEADER];
+        bytes[..2].copy_from_slice(&[MAGIC, OBJECT]);
+        bytes[2..6].copy_from_slice(&self.key_id.to_be_bytes());
+        bytes[6..].copy_from_slice(&total.to_be_bytes());
+        bytes
+    }
+
     /// The sealed S3 object of file `id` holding `data`.
     pub fn seal_object(&self, id: &str, data: &[u8]) -> Vec<u8> {
         let total = chunks(data.len() as u64);
         let mut out = Vec::with_capacity(object_len(data.len() as u64) as usize);
-        out.extend_from_slice(&[MAGIC, OBJECT]);
-        out.extend_from_slice(&self.key_id.to_be_bytes());
-        out.extend_from_slice(&(total as u32).to_be_bytes());
+        out.extend_from_slice(&self.object_prefix(total as u32));
         for (seq, chunk) in data.chunks(CHUNK).enumerate() {
             let nonce: [u8; NONCE_LEN] = rand::random();
             let aad = chunk_aad(id, seq as u64, total, self.key_id);

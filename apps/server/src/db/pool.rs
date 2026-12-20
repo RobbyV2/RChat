@@ -213,7 +213,7 @@ fn remove_named_after(path: &std::path::Path) {
 }
 
 /// The URL `DATABASE_URL` stands for: itself when it is a URL, else a SQLite file at that path.
-fn connect_url(database_url: Option<&str>) -> String {
+pub(super) fn connect_url(database_url: Option<&str>) -> String {
     match database_url {
         Some(u)
             if u.starts_with("postgres://")

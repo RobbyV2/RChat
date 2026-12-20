@@ -397,6 +397,51 @@ Print help
 \&      \-\-purpose <PURPOSE>  content, media, secrets, search or bus
 \&  \-h, \-\-help               Print help
 .fi
+.SS "server storage"
+.nf
+\&Check uploaded files and remove expired uploads
+\&
+\&Usage: server storage <COMMAND>
+\&
+\&Commands:
+\&  verify  Check upload records, stored bytes and unreferenced objects without changing them
+\&  move    Move uploads between the database and S3. Stop all servers first
+\&  gc      Remove expired uploads using the server's retention rules
+\&  help    Print this message or the help of the given subcommand(s)
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server storage verify"
+.nf
+\&Check upload records, stored bytes and unreferenced objects without changing them
+\&
+\&Usage: server storage verify
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server storage move"
+.nf
+\&Move uploads between the database and S3. Stop all servers first
+\&
+\&Usage: server storage move \-\-to <TO>
+\&
+\&Options:
+\&      \-\-to <TO>  [possible values: local, s3]
+\&  \-h, \-\-help     Print help
+.fi
+.SS "server storage gc"
+.nf
+\&Remove expired uploads using the server's retention rules
+\&
+\&Usage: server storage gc [OPTIONS]
+\&
+\&Options:
+\&      \-\-dry\-run                  Count eligible uploads without modifying storage
+\&      \-\-older\-than <OLDER_THAN>  Only remove uploads that expired at least this many seconds ago [default: 0]
+\&  \-h, \-\-help                     Print help
+.fi
 .SS "server db"
 .nf
 \&Maintain the instance's database
@@ -406,6 +451,7 @@ Print help
 \&Commands:
 \&  migrate  Apply database migrations without starting a server or changing site settings
 \&  status   Show the stored and built schema versions, database size and pending indexes
+\&  move     Copy the stopped instance to an empty database on the other backend
 \&  compact  Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead
 \&  backup   Write an encrypted backup of the SQLite database to PATH, for age recipients (\-\-recipient or BACKUP_RECIPIENTS). The root keys are left out unless \-\-with\-keys. Postgres: use pg_dump
 \&  verify   Check a backup: that it is one, and with \-\-identity that it opens and every file matches its manifest
@@ -433,6 +479,16 @@ Print help
 \&
 \&Options:
 \&  \-h, \-\-help  Print help
+.fi
+.SS "server db move"
+.nf
+\&Copy the stopped instance to an empty database on the other backend
+\&
+\&Usage: server db move \-\-to <TO>
+\&
+\&Options:
+\&      \-\-to <TO>  A Postgres URL or SQLite file
+\&  \-h, \-\-help     Print help
 .fi
 .SS "server db compact"
 .nf

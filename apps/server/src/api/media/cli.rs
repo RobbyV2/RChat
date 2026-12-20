@@ -1,17 +1,29 @@
+mod moves;
+
 use super::{MEDIA_TTL_SECS, SWEEP_BATCH, files, s3_delete, s3_key, sealed, sweep_batch};
 use crate::config::{AppConfig, MediaStore};
-use crate::crypt::media::{MediaKey, ObjectReader, chunk_len, chunks};
+use crate::crypt::media::{MediaKey, chunk_len, chunks};
 use crate::crypt::ring::Ring;
 use crate::db::{cli, now};
 use anyhow::{Result, ensure};
-use futures_util::TryStreamExt;
 use sqlx::{AnyConnection, Row};
 use std::io::Write;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Destination {
+    Local,
+    S3,
+}
 
 #[derive(Debug, clap::Subcommand)]
 pub enum StorageCommand {
     /// Check upload records, stored bytes and unreferenced objects without changing them.
     Verify,
+    /// Move uploads between the database and S3. Stop all servers first.
+    Move {
+        #[arg(long, value_enum)]
+        to: Destination,
+    },
     /// Remove expired uploads using the server's retention rules.
     Gc {
         /// Count eligible uploads without modifying storage.
@@ -25,6 +37,11 @@ pub enum StorageCommand {
 
 pub async fn run(config: &AppConfig, command: StorageCommand, mut out: impl Write) -> Result<u8> {
     let code = match command {
+        StorageCommand::Move { to } => {
+            let count = moves::run(config, to).await?;
+            writeln!(out, "Moved {count} uploads.")?;
+            0
+        }
         StorageCommand::Verify => {
             let store = config.s3().await?;
             let ring = Ring::load(&config.encryption, config.database_url())?;
@@ -164,73 +181,7 @@ impl Upload {
         ensure!(valid_id(&self.id), "invalid upload id");
         let size = u64::try_from(self.size)?;
         let key = self.key(conn, ring).await?;
-        if let Some(len) = self.inline {
-            ensure!(
-                len == self.size && key.is_none() && self.parts == 0,
-                "inconsistent inline data"
-            );
-        } else if self.local() {
-            let total = chunks(size);
-            ensure!(self.parts as u64 == total, "wrong number of chunks");
-            let mut rows =
-                sqlx::query("SELECT seq, data FROM media_chunks WHERE media_id=$1 ORDER BY seq")
-                    .bind(&self.id)
-                    .fetch(conn);
-            for seq in 0..total {
-                let row = rows
-                    .try_next()
-                    .await?
-                    .ok_or_else(|| anyhow::anyhow!("missing chunk"))?;
-                ensure!(
-                    row.try_get::<i64, _>(0)? == seq as i64,
-                    "missing chunk {seq}"
-                );
-                let data: Vec<u8> = row.try_get(1)?;
-                let plain = match &key {
-                    Some(k) => k
-                        .open_chunk(&self.id, seq, total, &data)
-                        .map_err(|_| anyhow::anyhow!("unreadable chunk {seq}"))?,
-                    None => data,
-                };
-                ensure!(
-                    plain.len() == chunk_len(size, seq),
-                    "wrong size for chunk {seq}"
-                );
-            }
-        } else if size > 0 {
-            let store =
-                store.ok_or_else(|| anyhow::anyhow!("no local data or configured bucket"))?;
-            let mut stream = store
-                .current()
-                .get_object_stream(self.object())
-                .await
-                .map_err(|_| anyhow::anyhow!("missing or inaccessible object"))?;
-            ensure!(stream.status_code == 200, "object unavailable");
-            let mut reader = key.map(|k| ObjectReader::new(&self.id, size, k));
-            let mut received = 0;
-            while let Some(bytes) = stream
-                .bytes
-                .try_next()
-                .await
-                .map_err(|_| anyhow::anyhow!("object read failed"))?
-            {
-                received += bytes.len() as u64;
-                if let Some(reader) = reader.as_mut() {
-                    reader
-                        .feed(&bytes)
-                        .map_err(|_| anyhow::anyhow!("unreadable object"))?;
-                } else {
-                    ensure!(received <= size, "oversized object");
-                }
-            }
-            ensure!(
-                reader
-                    .as_ref()
-                    .map_or(received == size, ObjectReader::finished),
-                "incomplete object"
-            );
-        }
-        Ok(())
+        moves::check(self, size, key, conn, store).await
     }
 }
 
@@ -342,6 +293,10 @@ mod tests {
         for (state, db) in each_db_keyed("check_objects").await {
             let mut conn = state.db.acquire().await.unwrap();
             let ring = crate::db::ring(&state.db);
+            ring.data_key_on(&mut conn, crate::crypt::Purpose::Media)
+                .await
+                .unwrap()
+                .expect("active media key");
             let key = sealed::key_on(&state.db, &mut conn).await.unwrap();
             let id = "ab".repeat(16);
             sqlx::query("INSERT INTO media(id, filename, mime, size, uploaded_at) VALUES($1, '', 'text/plain', 3, 1)")
