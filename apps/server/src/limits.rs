@@ -1921,8 +1921,9 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 214);
-        for (name, lo, hi) in ranges() {
+        let numeric_limits = ranges();
+        assert_eq!(numeric_limits.len(), Limits::default().rows().len());
+        for &(name, lo, hi) in &numeric_limits {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];
                 pairs.extend(companions(name));
@@ -1937,7 +1938,7 @@ mod tests {
             }
         }
         for name in read {
-            let numeric = ranges().iter().any(|(n, _, _)| *n == name);
+            let numeric = numeric_limits.iter().any(|(n, _, _)| *n == name);
             let default = load(&[]).expect("defaults");
             match (numeric, name.as_str()) {
                 (true, _) => {
