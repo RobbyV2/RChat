@@ -35,6 +35,7 @@ test('nginx separates the default server, the five browser routes and the intern
   expect(config).toContain('location ~ ^/_rchat/proxy/(' + pages + ')$ {')
   expect(config).toContain('location = /_rchat_check {\n    internal;')
   expect(config).toContain('proxy_pass http://' + setup.address + check('nginx') + ';')
+  expect(config).toContain('proxy_pass http://' + setup.address + ';\n    proxy_redirect off;')
   expect(config).toContain('proxy_pass_request_headers off;')
   expect(config).toContain('auth_request_set $rchat_start $upstream_http_location;')
   expect(config).toContain('return 302 $rchat_start;')
