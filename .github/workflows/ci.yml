@@ -116,6 +116,20 @@ jobs:
           ./target/debug/server > /tmp/rchat-smoke-server.log 2>&1 &
           for _ in $(seq 60); do curl -sf http://localhost:3470/api/health > /dev/null && break; sleep 1; done
           apps/desktop/scripts/smoke.sh http://localhost:3470
+      - name: Check proxy isolation and relay recovery
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
+          RCHAT_DESKTOP_BUILD_IMAGE: rchat-proxy-smoke:ci
+          RCHAT_TEST_EMBEDDED: '1'
+        run: |
+          cargo tree --locked -p rchat-desktop --edges normal,build --prefix none --format '{p}|{f}' > "$RUNNER_TEMP/desktop-features"
+          if grep -E '[|,]rig([, ]|$)' "$RUNNER_TEMP/desktop-features"; then
+            echo "A test-only proxy feature is enabled in the app build" >&2
+            exit 1
+          fi
+          cargo build --locked -p rchat-desktop --features smoke --bin rchat
+          docker build -t "$RCHAT_DESKTOP_BUILD_IMAGE" - < scripts/rig/proxies/Linux.Dockerfile
+          scripts/rig/proxies/linux_relay.sh target/debug/rchat target/debug/server
 
   desktop:
     concurrency:

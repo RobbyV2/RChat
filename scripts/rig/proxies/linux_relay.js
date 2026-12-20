@@ -1,4 +1,4 @@
-/* global window, document, sessionStorage, RTCPeerConnection, setTimeout, location */
+/* global window, document, sessionStorage, fetch, FormData, Blob, RTCPeerConnection, setTimeout, location */
 // Runs inside the actual WebKitGTK smoke app. Synthetic credentials arrive from
 // the in-memory fixture, and never go in a URL or in the app's printed verdict.
 ;(() => {
@@ -25,6 +25,13 @@
           () => true
         )
         check(blocked, 'policy')
+        const held = await fetch(config.origin + '/api/v1/network/self', {
+          cache: 'no-store',
+        }).then(
+          response => !response.ok,
+          () => true
+        )
+        check(held, 'policy')
       }
       if (!resuming) return 'paused'
       step = 'resume'
@@ -33,6 +40,53 @@
       return
     }
     check(!state.held && (!resuming || sessionStorage.getItem('resume') === 'yes'), 'policy')
+    for (const config of [first, second]) {
+      step = 'network-check'
+      const response = await fetch(config.origin + '/api/v1/network/self', { cache: 'no-store' })
+      check(response.ok, 'upstream')
+      const request = await response.json()
+      check(request.client_address === '127.0.0.3', 'proxy-address')
+      let token
+      const api = async (path, payload) => {
+        const headers = {}
+        if (token) headers.Authorization = 'Bearer ' + token
+        const options = { headers }
+        if (payload !== undefined) {
+          options.method = 'POST'
+          if (payload instanceof FormData) options.body = payload
+          else {
+            options.body = JSON.stringify(payload)
+            headers['Content-Type'] = 'application/json'
+          }
+        }
+        step += '-fetch'
+        const reply = await fetch(config.origin + '/api/v1/' + path, options)
+        step += '-status'
+        check(reply.ok, 'upstream')
+        return reply.json()
+      }
+      step = 'login'
+      token = (
+        await api('auth/login', { username: config.username, password: 'fixture-strong-pass-8' })
+      ).token
+      check(!!token, 'upstream')
+      step = 'chat'
+      const message = await api('channels/' + config.channel + '/messages', {
+        content: 'route check',
+      })
+      check(message.content === 'route check', 'delivery')
+      step = 'upload'
+      const form = new FormData()
+      form.append('file', new Blob(['test'.repeat(1024)], { type: 'text/plain' }), 'route.txt')
+      const media = await api('media', form)
+      check(media.size === 4096 && media.filename === 'route.txt', 'delivery')
+      step = 'ice-offer'
+      const { ice_servers: iceServers } = await api('p2p/ice')
+      const offer = iceServers.find(entry => entry.username)
+      config.servers = [{ ...offer, urls: offer.urls[0] }]
+      step = 'grant'
+      config.ticket = await api('relay/ticket', {})
+    }
     step = 'direct-exception'
     check((await invoke('network_ice', second)).kind === 'direct', 'direct')
     second.owner = { kind: 'identity', id: second.owner.id + '/second' }
@@ -124,8 +178,16 @@
       },
       error => {
         const reason = String(error?.message ?? error)
+        if (
+          [
+            'Load failed',
+            'Failed to fetch',
+            'The string did not match the expected pattern.',
+          ].includes(reason)
+        )
+          step += '-load'
         const safe =
-          /^(?:policy|direct|ticket|relay|tunnel|shared-listener|no-channel-[\w-]+|delivery|unexpected-ice)$/.test(
+          /^(?:policy|upstream|proxy-address|direct|ticket|relay|tunnel|shared-listener|no-channel-[\w-]+|delivery|unexpected-ice)$/.test(
             reason
           )
             ? reason

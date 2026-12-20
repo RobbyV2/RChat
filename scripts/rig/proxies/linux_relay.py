@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import select
 import socket
 import socketserver
@@ -17,6 +18,7 @@ loopback = '127.0.0.1'
 hosts = {'alpha.test': 3010, 'bravo.test': 3011}
 seen = []
 closed = []
+checks = []
 data = []
 embedded = os.environ.get('RCHAT_TEST_EMBEDDED') == '1'
 resuming = False
@@ -42,12 +44,26 @@ class Hop(socketserver.BaseRequestHandler):
         host = exact(client, exact(client, 1)[0]).decode()
         port = int.from_bytes(exact(client, 2), 'big')
         assert hosts.get(host) == port
-        with socket.create_connection((loopback, port), 5) as remote:
+        with socket.create_connection((loopback, port), 5, source_address=('127.0.0.3', 0)) as remote:
             client.sendall(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x00')
             request = b''
             while b'\r\n\r\n' not in request:
                 request += exact(client, 1)
                 assert len(request) < 16384
+            assert b'proxy-authorization:' not in request.lower()
+            if request.startswith(b'GET /api/v1/network/self HTTP/1.1\r\n'):
+                checks.append(host)
+                print('SOCKS5 network check', host)
+                remote.sendall(request)
+                self.pump(client, remote)
+                return
+            method, path, _ = request.split(b' ', 2)
+            if method in (b'OPTIONS', b'GET', b'POST') and re.fullmatch(
+                    rb'/api/v1/(auth/login|channels/[0-9]+/messages|media|p2p/ice|relay/ticket)', path):
+                print('SOCKS5', host, method.decode(), path.decode())
+                remote.sendall(request)
+                self.pump(client, remote)
+                return
             assert request.startswith(b'GET /api/v1/relay/stream HTTP/1.1\r\n')
             assert b'sec-websocket-protocol: rchat-relay, rchat-relay.' in request.lower()
             seen.append(host)
@@ -67,6 +83,8 @@ class Hop(socketserver.BaseRequestHandler):
                 raw = src.recv(65536)
                 if not raw:
                     return
+                if src is remote and raw.startswith(b'HTTP/1.1 '):
+                    print("status", raw[9:12].decode())
                 (remote if src is client else client).sendall(raw)
 
 
@@ -89,7 +107,7 @@ class Page(BaseHTTPRequestHandler):
 
 
 def api(port, path, payload=None, token=None):
-    conn = http.client.HTTPConnection(loopback, port, timeout=5)
+    conn = http.client.HTTPConnection(loopback, port, timeout=5, source_address=('127.0.0.2', 0))
     headers = {'Content-Type': 'application/json'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
@@ -114,6 +132,7 @@ def instance(stack, home, idx, host, port):
     if Path('/hostlib/ld.so').exists():
         command = ['/hostlib/ld.so', '--library-path', '/hostlib', '/server']
     process = subprocess.Popen(command, env=env, cwd=run)
+
     def stop():
         process.terminate()
         try:
@@ -132,14 +151,14 @@ def instance(stack, home, idx, host, port):
     name = 'fixture' + str(idx)
     token = api(port, 'auth/register', {'username': name, 'password': 'fixture-strong-pass-8',
                 'avatar_kind': 'identicon'})['token']
-    servers = api(port, 'p2p/ice', token=token)['ice_servers']
-    offer = next(entry for entry in servers if entry.get('username'))
-    offer['urls'] = offer['urls'][0]
-    ticket = api(port, 'relay/ticket', {}, token)
+    club = api(port, 'servers', {'name': 'testroom'}, token)
+    channel = next(room['id'] for room in club['channels'] if room['kind'] == 'text')
     return dict(origin=f'http://{host}:{port}', owner=dict(kind='account', id=name + '@' + host),
-                servers=[offer], stream=0, ticket=ticket)
+                username=name, channel=channel, servers=[], stream=0, ticket=None)
 
 
+if {name for _, name in socket.if_nameindex()} != {'lo'}:
+    raise RuntimeError('The relay test requires an isolated loopback namespace')
 with tempfile.TemporaryDirectory() as work, contextlib.ExitStack() as cleanup:
     root = Path(work)
     for idx, (host, port) in enumerate(hosts.items()):
@@ -169,6 +188,8 @@ with tempfile.TemporaryDirectory() as work, contextlib.ExitStack() as cleanup:
             assert 'SMOKE SERVER Running' in result.stdout
         assert sorted(seen) == sorted(hosts), seen
         assert sorted(closed) == sorted(hosts), closed
+        assert sorted(checks) == sorted(hosts), checks
+        checks.clear()
         seen.clear()
         closed.clear()
         persisted = json.loads((private / 'proxy.json').read_text())

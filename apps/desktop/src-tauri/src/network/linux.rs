@@ -12,7 +12,12 @@ pub(super) fn apply(view: &WebView, page: &Page) {
         view.stop_loading();
         return;
     };
-    if let Some(url) = page.url() {
+    if let Some(endpoint) = page.current() {
+        // WebKitGTK cannot prompt a CORS preflight for a 407. Give its
+        // private proxy resolver the same ephemeral credentials as the
+        // authenticate handler. This URI never reaches the page or the OS.
+        let (user, token) = endpoint.authentication();
+        let url = format!("http://{user}:{token}@127.0.0.1:{}", endpoint.port());
         if let Some(settings) = WebViewExt::settings(view) {
             settings.set_enable_dns_prefetching(false);
         }
