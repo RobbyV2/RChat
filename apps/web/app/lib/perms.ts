@@ -179,6 +179,10 @@ export interface PermsModule {
   follow_cap(counts: string, limits: string): string | undefined
   may_publish(author: boolean, maySend: boolean, moderates: boolean): boolean
   content_preview_links(text: string, max: number): string
+  content_timers(): Uint32Array
+  content_timer(seconds: number): boolean
+  content_post_timer(channel: number, held: Float64Array): number
+  content_expiry(sent: number, duration: number, received: number): number
   content_group_select(
     text: string,
     everyone: boolean,

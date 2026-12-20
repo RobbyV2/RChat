@@ -1,6 +1,6 @@
 import { answer, core } from '../core_load'
 import { jsonText } from '../canonical'
-import { restoreTimers, type Timing } from './disappear'
+import { restoreTimers } from './disappear'
 import * as storageOps from './storage'
 import * as receive from './receive'
 import { configOf, memberRole } from './admission'
@@ -81,7 +81,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   const bad: string[] = []
   const acl: (AclItem & { order: number })[] = []
   const contents: ContentEv[] = []
-  const timing = new Map<string, Timing>()
+  const timing = new (core().ServerTimers)()
   const check: { id: string; w: CheckedWire2 }[] = []
   const scan = new (core().ServerLoad)(r.id, rules)
   const bodies = new Map<string, number>()
@@ -101,17 +101,19 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
     // their grants even while the wire cannot be opened on this device.
     if (x.unreadable) {
       if (x.layer === 'c' && x.disappearAt !== undefined)
-        timing.set(x.id, {
-          id: x.id,
-          type: x.type,
-          receivedAt: x.receivedAt,
-          disappearAt: x.disappearAt,
-          chan: x.chan,
-          thread: x.thread,
-          target: x.target,
-          sent: x.effTs,
-          copyReceipt: x.copyReceipt,
-        })
+        timing.record(
+          JSON.stringify({
+            id: x.id,
+            type: x.type,
+            receivedAt: x.receivedAt,
+            disappearAt: x.disappearAt,
+            chan: x.chan,
+            thread: x.thread,
+            target: x.target,
+            sent: x.effTs,
+            copyReceipt: x.copyReceipt,
+          })
+        )
       continue
     }
     if (x.wire.ev.v === 1) {
@@ -143,18 +145,20 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
         target ||
         thread
       )
-        timing.set(id, {
-          id,
-          type,
-          receivedAt,
-          disappearAt,
-          expired,
-          thread,
-          target,
-          chan,
-          sent: w.ev.ts,
-          copyReceipt: x.copyReceipt,
-        })
+        timing.record(
+          JSON.stringify({
+            id,
+            type,
+            receivedAt,
+            disappearAt,
+            expired,
+            thread,
+            target,
+            chan,
+            sent: w.ev.ts,
+            copyReceipt: x.copyReceipt,
+          })
+        )
       if (sound) check.push({ id: x.id, w: sound })
       else {
         const meta = JSON.stringify({
@@ -177,6 +181,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   await tx.done.catch(() => {})
   if (old) {
     scan.free()
+    timing.free()
     return legacy()
   }
   // Dropped events whose header stays: evidence, restored from their records. A
@@ -237,6 +242,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
     ) {
       syncPart(rt).sum = before
       gaps.free()
+      timing.free()
       return cx.load(r, false)
     }
     await followStore(cx, r.id)

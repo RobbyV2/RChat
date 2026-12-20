@@ -1,5 +1,27 @@
-use rchat_content::{expiry::UploadExpiry, hooks, links, mentions, polls, reactions, spoilers};
+use rchat_content::{
+    expiry::UploadExpiry, hooks, links, mentions, polls, reactions, spoilers, timers,
+};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn content_timers() -> Vec<u32> {
+    timers::TIMERS.to_vec()
+}
+
+#[wasm_bindgen]
+pub fn content_timer(seconds: f64) -> bool {
+    timers::is_timer(seconds)
+}
+
+#[wasm_bindgen]
+pub fn content_post_timer(channel: f64, held: &[f64]) -> u32 {
+    timers::post_timer(Some(channel), held.iter().copied().map(Some))
+}
+
+#[wasm_bindgen]
+pub fn content_expiry(sent: f64, duration: f64, received: f64) -> f64 {
+    timers::expiry(sent, duration, received)
+}
 
 // Use the platform URL parser on both sides. The browser already provides the URL standard's
 // parser, including international domain names. Query and preview rules stay in rchat-content.

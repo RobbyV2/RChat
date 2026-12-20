@@ -14,6 +14,12 @@ pub fn valid_setting(seconds: f64) -> bool {
     seconds == 0.0 || is_timer(seconds)
 }
 
+/// Use a single unit throughout. A future-dated post can live no longer than one
+/// duration after it was received. A late post only gets the time left.
+pub fn expiry(sent: f64, duration: f64, received: f64) -> f64 {
+    sent.min(received) + duration
+}
+
 /// The timer a message takes: the shortest of its channel's and those of the roles its sender
 /// holds (`held`, each role's setting when it has one). Settings that are not timers are passed
 /// over; with none, the message keeps no timer (0).
@@ -29,7 +35,13 @@ pub fn post_timer(channel: Option<f64>, held: impl IntoIterator<Item = Option<f6
 
 #[cfg(test)]
 mod tests {
-    use super::{TIMERS, is_timer, post_timer, valid_setting};
+    use super::{TIMERS, expiry, is_timer, post_timer, valid_setting};
+
+    #[test]
+    fn the_earlier_clock_bounds_the_deadline() {
+        assert_eq!(expiry(100., 300., 400.), 400.);
+        assert_eq!(expiry(400., 300., 100.), 400.);
+    }
 
     #[test]
     fn a_message_takes_the_shortest_timer_of_its_channel_and_roles() {
