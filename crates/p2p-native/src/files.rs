@@ -3,11 +3,11 @@
 use crate::{IdentityStorage, blocking, local, vault::sync_parent};
 use rchat_crypto::{hash::sha256, record::Version};
 use rchat_p2p::{
-    files::blocks,
+    files::{blocks, metadata},
     host::Local,
     proto::{
         bytes::{bytes_of, hex},
-        hashing::{blob_root_of, block_count},
+        hashing::{BLOCK, HASH_PAGE, blob_root_of, block_count},
         rng::SystemRng,
     },
     store::{Table, sealed},
@@ -41,6 +41,22 @@ impl Manifest {
         })
     }
 
+    pub fn root(&self) -> &str {
+        &self.root
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    pub(crate) fn page(&self, from: u32, limit: usize) -> Option<serde_json::Value> {
+        if u64::from(from) >= block_count(self.size) {
+            return None;
+        }
+        let start = from as usize / HASH_PAGE * HASH_PAGE * 32;
+        metadata::page(self.size, &self.hashes[start..], from, limit)
+    }
+
     fn block(&self, index: u32) -> Result<(usize, [u8; 32]), Local> {
         let length =
             blocks::length(self.size, index).ok_or_else(|| Local::new("invalid block number"))?;
@@ -59,6 +75,23 @@ fn verify(bytes: &[u8], len: usize, hash: [u8; 32]) -> Result<(), Local> {
 }
 
 impl IdentityStorage {
+    /// Seal and index a file supplied in memory. For streaming transfers use
+    /// put_block with the authenticated Manifest instead.
+    pub async fn stage_file(&self, bytes: Vec<u8>) -> Result<Manifest, Local> {
+        let (manifest, bytes) = blocking(move || {
+            let size = bytes.len() as u64;
+            let hashes: Vec<_> = bytes.chunks(BLOCK as usize).flat_map(sha256).collect();
+            let root = blob_root_of(size, &hashes);
+            Ok((Manifest::new(&root, size, hashes)?, bytes))
+        })
+        .await?;
+        for (index, block) in bytes.chunks(BLOCK as usize).enumerate() {
+            self.put_block(&manifest, index as u32, block.to_vec())
+                .await?;
+        }
+        Ok(manifest)
+    }
+
     // Lowercase hex keeps two distinct base64url roots distinct on case-insensitive disks.
     fn folder(&self, root: &str) -> Result<PathBuf, Local> {
         let id = bytes_of::<32>(root).ok_or_else(|| Local::new("invalid P2P file root"))?;
