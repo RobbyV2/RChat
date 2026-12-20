@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const USAGE =
-  'Usage: bun scripts/load/upgrade.ts --old <bin> --new <bin> --db sqlite|postgres [--pg-url <url>] [--check <file.sql>] [--wait <seconds>]'
+  'Usage: bun scripts/load/upgrade.ts --old <bin> --new <bin> --db sqlite|postgres [--pg-url <url>] [--rolling] [--check <file.sql>] [--wait <seconds>]'
 const PASSWORD = 'upgrade-pass-1'
 
 const bare = (sql: string) =>
@@ -82,6 +82,13 @@ const freePort = () =>
 
 type Server = { proc: Subprocess; logs: string[] }
 const alive = (proc: Subprocess) => proc.exitCode === null && proc.signalCode === null
+
+// A migration can add columns returned by prepared queries on the running copy.
+export const rollingSource = (target: string) => {
+  const url = new URL(target)
+  url.searchParams.set('statement-cache-capacity', '0')
+  return url.toString()
+}
 
 function tail(logs: string[]) {
   return logs
@@ -188,6 +195,31 @@ async function readBack(api: string, s: Seeded) {
   await call<Auth>(api, '/auth/login', undefined, { username: 'bob', password: PASSWORD })
 }
 
+async function overlap(source: string, next: string, s: Seeded) {
+  const path = `/channels/${s.channel}/messages`
+  for (const [writer, reader] of [
+    [source, next],
+    [next, source],
+  ]) {
+    const sent = await call<Msg>(writer, path, s.alice, { content: 'during the upgrade' })
+    const seen = await call<Msg[]>(reader, path, s.bob)
+    expect(
+      seen.some(m => m.id === sent.id),
+      'the other server missed a message during the upgrade'
+    )
+  }
+  const { token } = await call<Auth>(source, '/auth/register', undefined, {
+    username: 'dana',
+    password: PASSWORD,
+    avatar_kind: 'identicon',
+  })
+  const me = await call<{ username: string }>(next, '/me', token)
+  expect(
+    me.username === 'dana',
+    'the new copy did not recognize an account created during the upgrade'
+  )
+}
+
 // Onboarding and a role panel set up on the upgraded server: a member from before keeps talking,
 // one who joins now waits until a moderator lets them in, and a press on the panel gives its role.
 async function community(api: string, s: Seeded) {
@@ -279,18 +311,20 @@ async function main() {
       new: { type: 'string' },
       db: { type: 'string' },
       'pg-url': { type: 'string' },
+      rolling: { type: 'boolean' },
       check: { type: 'string' },
       wait: { type: 'string' },
     },
   })
-  const { old: oldBin, new: newBin, db, 'pg-url': pgUrl, check } = values
+  const { old: oldBin, new: newBin, db, 'pg-url': pgUrl, check, rolling } = values
   const wait = waitSeconds(values.wait)
   if (
     !oldBin ||
     !newBin ||
     wait === null ||
     (db !== 'sqlite' && db !== 'postgres') ||
-    (db === 'postgres' && !pgUrl)
+    (db === 'postgres' && !pgUrl) ||
+    (rolling && db !== 'postgres')
   ) {
     console.error(USAGE)
     process.exit(2)
@@ -310,27 +344,31 @@ async function main() {
     url.pathname = '/' + scratch
     target = url.toString()
   }
-  const [port, nextPort] = [await freePort(), await freePort()]
-  const base = `http://127.0.0.1:${port}`
-  const env = {
-    DATABASE_URL: target,
-    HOST: '127.0.0.1',
-    SERVER_PORT: String(port),
-    PORT: String(nextPort),
-    APP_MODE: 'api-only',
-    RUST_LOG: 'warn',
-  }
   const servers: Server[] = []
-  const start = async (bin: string, label: string) => {
+  const launch = async (bin: string, label: string, database: string, args: string[] = []) => {
+    const port = await freePort()
+    const base = `http://127.0.0.1:${port}`
     const logs = [join(dir, `${label}.out.log`), join(dir, `${label}.err.log`)]
-    const proc = Bun.spawn([bin.includes('/') ? resolve(bin) : bin], {
+    const proc = Bun.spawn([bin.includes('/') ? resolve(bin) : bin, ...args], {
       cwd: dir,
-      env,
+      env: {
+        DATABASE_URL: database,
+        HOST: '127.0.0.1',
+        SERVER_PORT: String(port),
+        PORT: String(await freePort()),
+        APP_MODE: 'api-only',
+        RUST_LOG: 'warn',
+      },
       stdout: Bun.file(logs[0]),
       stderr: Bun.file(logs[1]),
     })
-    const server = { proc, logs }
+    const server = { proc, logs, base }
     servers.push(server)
+    return server
+  }
+  const start = async (bin: string, label: string, database = target) => {
+    const server = await launch(bin, label, database)
+    const { proc, logs, base } = server
     const until = Date.now() + 180_000
     while (Date.now() < until) {
       if (!alive(proc))
@@ -352,16 +390,30 @@ async function main() {
   let code = 0
   try {
     if (admin) await admin.unsafe(`CREATE DATABASE ${scratch}`)
-    const old = await start(oldBin, 'old')
-    const seeded = await seed(await apiOf(base))
-    await stop(old)
-    await stop(await start(newBin, 'new-1'))
+    const old = await start(oldBin, 'old', rolling ? rollingSource(target) : target)
+    const source = await apiOf(old.base)
+    const seeded = await seed(source)
+    if (rolling) {
+      const migration = await launch(newBin, 'migrate', target, ['db', 'migrate'])
+      const result = await Promise.race([migration.proc.exited, sleep(180_000).then(() => null)])
+      if (result !== 0)
+        throw new Error(
+          `db migrate ${result === null ? 'timed out' : 'failed'}\n${tail(migration.logs)}`
+        )
+    } else await stop(old)
+    const first = await start(newBin, 'new-1')
+    if (rolling) {
+      await overlap(source, await apiOf(first.base), seeded)
+      await stop(old)
+    }
+    await stop(first)
     const second = await start(newBin, 'new-2')
-    await readBack(await apiOf(base), seeded)
+    const current = await apiOf(second.base)
+    await readBack(current, seeded)
     const results = wait
       ? await checkUntil(() => runCheck(db, target, statements), wait * 1000)
       : await runCheck(db, target, statements)
-    await community(await apiOf(base), seeded)
+    await community(current, seeded)
     await stop(second)
     if (check) {
       for (const { sql, rows } of results)
@@ -369,7 +421,9 @@ async function main() {
       const failed = failures(results)
       if (failed.length) throw new Error('Check failed:\n' + failed.join('\n'))
     }
-    console.log(`upgrade ok: db=${db} old=${oldBin} new=${newBin}${check ? ` check=${check}` : ''}`)
+    console.log(
+      `upgrade ok: db=${db}${rolling ? ' rolling' : ''} old=${oldBin} new=${newBin}${check ? ` check=${check}` : ''}`
+    )
   } catch (e) {
     console.error(String(e instanceof Error ? e.message : e))
     console.error(`Logs: ${dir}`)

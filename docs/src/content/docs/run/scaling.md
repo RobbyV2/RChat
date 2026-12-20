@@ -34,7 +34,7 @@ Set the two compliance settings on one copy only, route `/api/v1/admin/e2ee/comp
 - With `RCHAT_REMOTE=true`, the bus requires TLS and each Postgres URL must specify at least `sslmode=require`. Choose `sslmode=verify-full` to check the certificate and host name. Set `DATABASE_CA_FILE` to trust a private CA on the primary and all replicas.
 - P2P signaling at `/peerjs` is per process. With several copies, set `PEERJS_BUILTIN=false` on all of them and send `/peerjs` to one separate PeerJS server (`deploy/peer`).
 - Move codes and the move relay (`/api/v1/move/slots`, `/api/v1/move/claims`, `/api/v1/move/relay`) are per process. With several copies, route these three paths to one copy.
-- Start every copy with identical settings, and upgrade all copies together.
+- Start every copy with identical settings. Before a rolling deployment, follow the [database upgrade steps](/docs/run/backups-and-upgrades/#upgrades).
 - With `WS_SOCKETS_MAX` set, run the `gateway` role on dedicated copies: a copy at `WS_SOCKETS_MAX` answers `/api/v1/ready` with 503.
 
 ## Postgres
@@ -49,8 +49,7 @@ Large installations keep uploads in S3 (see [Database and file storage](/docs/ru
 
 During shutdown, readiness returns 503. The server spreads WebSocket reconnects over
 `WS_DRAIN_SECS` (20 seconds by default). Allow extra time for HTTP requests and database cleanup.
-Use `server db migrate` to apply the schema before replacing copies. Keep a backup of the previous
-database. An older server can refuse to start on a newer schema.
+Back up the database and keys before running `server db migrate` with the new binary. Stop the SQLite server first. On PostgreSQL, either stop all copies or [prepare their connection pools](/docs/run/backups-and-upgrades/#upgrades) before the migration. An older server can refuse to start on a newer schema.
 
 For SQLite, set `BACKUP_RECIPIENTS` to an age public key and `SQLITE_BACKUP_HOURS` to 1 through 168. The jobs process writes encrypted archives under `backups/` beside the database. It keeps
 the latest seven by default. Use `SQLITE_BACKUP_KEEP` to change the count. Back up the root keys

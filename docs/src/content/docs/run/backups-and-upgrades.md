@@ -21,6 +21,14 @@ P2P chats and files are not on the instance: each person's devices hold them (se
 
 A new release upgrades the schema on startup, adding tables, columns and indexes without dropping or renaming existing ones. Indexes on large tables (`messages`, `reactions`, `members` and others) build in the background after startup, and Site administration → Config shows their progress.
 
-A database upgraded by a newer release refuses older builds: the server stops at start with `the database has schema version N, but this build only knows version M`. Run the matching or a newer release. With several copies, upgrade all of them together.
+Back up the database and keys before upgrading. An older build refuses to start on a newer schema with `the database has schema version N, but this build only knows version M`. To roll back, restore the matching backup before starting the older build.
+
+With **SQLite**, stop the server before running `server db migrate` or starting its replacement. A running copy can still have statements prepared for the previous column layout.
+
+With **PostgreSQL**, the simplest upgrade is to drain and stop all copies, run `server db migrate` with the new binary, then start the new copies. For a rolling upgrade between compatible releases, prepare the running copies before the migration.
+
+1. Add `statement-cache-capacity=0` to the old copies' `DATABASE_URL` and any read replica URLs. Use `?statement-cache-capacity=0` for the first query parameter or `&statement-cache-capacity=0` after existing parameters. Restart the old copies one at a time so every pool uses the setting. Otherwise, a query that returns new columns can fail with `cached plan must not change result type`.
+2. Run `server db migrate` once with the new binary against the primary. Wait for the command to succeed and for replicas to catch up.
+3. Start the new copies with their usual connection settings. Check `/api/ready` before sending traffic to them. Drain and stop the old copies, which cannot restart on the upgraded database.
 
 Releases are on GitHub: stable releases, and weekly pre-releases every Monday (`weekly-YYYY-MM-DD`). The Docker tags follow them: `latest` and `weekly`.

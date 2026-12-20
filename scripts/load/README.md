@@ -136,6 +136,12 @@ bun scripts/load/upgrade.ts --old <old server binary> --new target/debug/server 
   --pg-url postgres://postgres:pw@127.0.0.1:55411/postgres --check "$HOME/rchat-load/check.sql"
 ```
 
+For a rolling PostgreSQL upgrade, add `--rolling` to the second command. The harness disables
+statement caching on the old process, runs the new binary's `db migrate` while the old copy serves
+requests, then checks that each copy can read messages sent through the other. It also registers
+an account through the old copy and opens that account on the new one. Both modes restart the new
+server and check the original accounts and messages. SQLite runs with one process at a time.
+
 With `--wait <seconds>` the check runs while the new build is up, every second until every row is true
 or the time is over. Use it for indexes that Postgres builds after the start.
 
