@@ -179,7 +179,7 @@ describe('the snippets', () => {
     expect(traefik.match(/entryPoints: \["rchat-8443"\]/g)).toHaveLength(2)
     expect(traefik).toContain('Host(`wiki.example.com`)')
     const caddy = snippet('caddy', custom)
-    expect(caddy).toStartWith('https://wiki.example.com:8443 {')
+    expect(caddy.startsWith('https://wiki.example.com:8443 {')).toBe(true)
     expect(caddy).toContain('header_up Host wiki.example.com:8443')
   })
   test('every proxy calls the check on an address that names no protected host', () => {

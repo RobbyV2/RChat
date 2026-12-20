@@ -116,8 +116,8 @@ describe('per-server limits', () => {
     })
     expect(r0.status.get('g0')).toEqual({ s: 'R', why: 'genesis' })
     for (const [k, [lo, hi]] of Object.entries(LIM_RANGE)) {
-      expect(limitsOf({ rules: 3, limits: { [k]: hi + 1 } }).bad).toBeDefined()
-      expect(limitsOf({ rules: 3, limits: { [k]: lo - 1 } }).bad).toBeDefined()
+      expect(limitsOf({ rules: 3, limits: { [k]: hi + 1 } }).bad).not.toBeUndefined()
+      expect(limitsOf({ rules: 3, limits: { [k]: lo - 1 } }).bad).not.toBeUndefined()
       expect(
         limitsOf({ rules: 3, limits: { [k]: lo } }).bad === undefined ||
           ['w3mod', 'codesPerDevServer', 'poolU'].includes(k)
