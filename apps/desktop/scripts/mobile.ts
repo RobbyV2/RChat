@@ -93,6 +93,16 @@ ${excludes}
 `
 }
 
+// Keep the generated Android package launchable even when the Tauri template changes its
+// default activity filters. The smoke job and normal home-screen launch both use this entry.
+export const launcher = (xml: string) =>
+  insertBlock(xml, 'launcher', '</activity>', [
+    '<intent-filter>',
+    '    <action android:name="android.intent.action.MAIN" />',
+    '    <category android:name="android.intent.category.LAUNCHER" />',
+    '</intent-filter>',
+  ])
+
 const findFile = (dir: string, name: string): string | null => {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry)
@@ -182,6 +192,7 @@ const android = () => {
       '</intent-filter>',
     ])
   )
+  writeFileSync(manifest, launcher(read(manifest)))
 
   // Firebase starts only after this installation has opted in to its configured app.
   if (process.env.RCHAT_FCM_CONFIG || read(manifest).includes('rchat: firebase startup')) {

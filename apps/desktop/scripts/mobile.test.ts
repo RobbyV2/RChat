@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { iosShareProject } from './ios_share'
-import { dataRules, insertBlock, noBackup } from './mobile'
+import { dataRules, insertBlock, launcher, noBackup } from './mobile'
 
 const manifest = `<manifest>
     <uses-permission android:name="android.permission.INTERNET" />
@@ -35,6 +35,12 @@ describe('mobile project patches', () => {
 
   test('a missing anchor is an error', () => {
     expect(() => insertBlock(manifest, 'x', '<nothing', [])).toThrow()
+  })
+
+  test('the Android activity has a launcher entry', () => {
+    const out = launcher(manifest.replace('</application>', '        </activity>\n    </application>'))
+    expect(out).toContain('<action android:name="android.intent.action.MAIN" />')
+    expect(out).toContain('<category android:name="android.intent.category.LAUNCHER" />')
   })
 
   test('the app keeps its data out of backups and transfers, once however often it runs', () => {
