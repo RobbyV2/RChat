@@ -60,9 +60,12 @@ impl Principal {
         match scope_map::required_for(id, usage) {
             scopes::Required::Never => Err(ApiError::insufficient_scope("never")),
             scopes::Required::Scopes(permissions) => {
-                match permissions.into_iter().find(|s| !grant.scopes.contains(*s)) {
+                match permissions.iter().find(|s| !grant.scopes.contains(**s)) {
                     Some(missing) => Err(ApiError::insufficient_scope(missing)),
-                    None => Ok(()),
+                    None => {
+                        crate::api::grants::record::checked(grant.id, &permissions);
+                        Ok(())
+                    }
                 }
             }
         }
@@ -241,7 +244,7 @@ static OPERATIONS: LazyLock<HashMap<(Method, String), String>> = LazyLock::new(|
     routes
 });
 
-fn operation(method: &Method, template: &str) -> Option<&'static str> {
+pub(crate) fn operation(method: &Method, template: &str) -> Option<&'static str> {
     let key = (method.clone(), pattern(template));
     OPERATIONS
         .get(&key)

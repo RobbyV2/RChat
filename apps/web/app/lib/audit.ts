@@ -440,6 +440,8 @@ const tookOver = (entry: AuditEntry): Part[] =>
 // The readable sentence of an entry, e.g. "alice banned bob".
 export function sentence(entry: AuditEntry): Part[] {
   const actor = actorParts(entry)
+  const via = str(entry.details.via_name) ?? str(entry.details.via)
+  if (via) actor.push(t(' (through '), { text: via, name: true }, t(')'))
   const user = userParts(entry)
   const ch = () => channelText(entry)
   const label = quoted(entry.target?.name ?? null, '')

@@ -3030,10 +3030,12 @@ async fn send_carrying(
             return Err(ApiError::invalid("Forward it encrypted here", "target"));
         }
     }
-    Box::pin(deliver(
+    let message = Box::pin(deliver(
         state, user, req, dest, &settings, &switches, claim, carried,
     ))
-    .await
+    .await?;
+    crate::api::grants::record::posted(message.id);
+    Ok(message)
 }
 
 /// Checks `reply_to` for a message `user` would send to `to`, as sending does.

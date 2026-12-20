@@ -115,6 +115,11 @@ describe('audit sentences', () => {
     )
   })
 
+  test('actions through an application name the person and the application', () => {
+    const details = { via: 'rc_application', via_name: 'Pixel Board' }
+    expect(sentenceText(entry({ details }))).toBe('Alice (through Pixel Board) banned Bob')
+  })
+
   test('member actions name both sides with the streamer flag', () => {
     expect(sentence(entry({}))).toEqual([
       { text: 'Alice', name: true, by: 'alice', person: true },

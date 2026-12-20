@@ -1,6 +1,7 @@
 //! A person can inspect and narrow their application grants even when the site
 //! stops offering new sign-ins. A new permission always goes through consent.
 pub(crate) mod activity;
+pub(crate) mod record;
 #[cfg(test)]
 mod tests;
 

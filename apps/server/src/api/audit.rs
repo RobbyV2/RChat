@@ -521,7 +521,7 @@ impl Details {
             false => {
                 let mut short = Map::new();
                 short.insert("truncated".to_string(), Value::Bool(true));
-                for kept in ["channel", "reason", "automation"] {
+                for kept in ["channel", "reason", "automation", "via", "via_name"] {
                     if let Some(value) = map.get(kept) {
                         short.insert(kept.to_string(), value.clone());
                     }
@@ -624,6 +624,7 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         None => (None, None, None),
     };
     let by = actor.by();
+    crate::api::grants::record::via(conn, by.as_deref(), &mut map).await?;
     let (actor, staff, automation) = match actor.0 {
         Who::User(name) => (Some(name), 0i64, automation),
         Who::Staff => (None, 1, automation),
@@ -677,6 +678,7 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
 pub(crate) async fn rewrite(conn: &mut AnyConnection, id: i64, entry: Entry) -> sqlx::Result<()> {
     let staff = i64::from(entry.actor.is_staff());
     let mut map = entry.details.map;
+    crate::api::grants::record::via(conn, entry.actor.by().as_deref(), &mut map).await?;
     if !map.contains_key("reason")
         && entry.action.takes_reason()
         && let Some(reason) = reason()
