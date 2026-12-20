@@ -198,7 +198,12 @@ export class Badges {
   }
 
   private action(slot: BadgeSlot, now: number, offer?: string) {
-    return core().badgeAction(JSON.stringify(slot), JSON.stringify(this.limits), now, offer)
+    const policy = {
+      staleMs: this.limits.staleMs,
+      retryMs: this.limits.retryMs,
+      keepExpiredMs: this.limits.keepExpiredMs,
+    }
+    return core().badgeAction(JSON.stringify(slot), JSON.stringify(policy), now, offer)
   }
 
   private tick() {
