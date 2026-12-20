@@ -3,6 +3,8 @@
 //! the caller passes it (a `log` with `content: text` on a channel its trigger lists).
 
 use crate::eval::Event;
+use crate::model::{ButtonStyle, Component, Components, Id, ModerationAction, Press};
+use crate::onboarding::Gate;
 use crate::template::inert;
 
 /// The longest quote of a message's text in a card.
@@ -44,6 +46,53 @@ fn what(ev: &Event) -> String {
     }
 }
 
+/// The moderation buttons an alert card exposes for the event it describes. The target is
+/// copied into the component so the press path can re-read it and apply the presser's rights.
+pub fn moderation_components(ev: &Event) -> Components {
+    let button = |action, target| {
+        let (cid, label, style) = match action {
+            ModerationAction::Unban => ("mod-unban", "Unban", ButtonStyle::Primary),
+            ModerationAction::LetIn => ("mod-let-in", "Let in", ButtonStyle::Primary),
+            ModerationAction::DeleteMessage => {
+                ("mod-delete", "Delete message", ButtonStyle::Danger)
+            }
+            ModerationAction::Timeout => ("mod-timeout", "Time out", ButtonStyle::Danger),
+        };
+        Component::Button {
+            cid: cid.into(),
+            label: label.into(),
+            emoji: None,
+            style,
+            press: Press::Moderation { action, target },
+        }
+    };
+    let mut row = Vec::new();
+    match ev.kind.as_str() {
+        "member_joined" | "member_admitted" | "member_left" => {
+            let Some(member) = &ev.member else {
+                return Vec::new();
+            };
+            let target = Id::Str(member.name.clone());
+            if ev.kind == "member_left" {
+                if ev.banned {
+                    row.push(button(ModerationAction::Unban, target.clone()));
+                }
+            } else if matches!(member.gate, Gate::Pending | Gate::Held) {
+                row.push(button(ModerationAction::LetIn, target.clone()));
+            }
+            row.push(button(ModerationAction::Timeout, target));
+        }
+        "message_sent" | "message_edited" => {
+            let Some(id) = &ev.message else {
+                return Vec::new();
+            };
+            row.push(button(ModerationAction::DeleteMessage, id.clone()));
+        }
+        _ => return Vec::new(),
+    }
+    vec![row]
+}
+
 /// The card's text for `ev`: what happened, the member and who did it, the channel by
 /// `channel` (its name), and `text` quoted.
 pub fn card(ev: &Event, channel: Option<&str>, text: Option<&str>) -> String {
@@ -81,6 +130,56 @@ mod tests {
 
     fn plain(s: &str) -> String {
         s.replace('\u{2060}', "")
+    }
+
+    #[test]
+    fn alert_components_name_the_action_and_target() {
+        let banned = Event {
+            kind: "member_left".into(),
+            banned: true,
+            member: Some(Member {
+                name: "bob".into(),
+                ..Member::default()
+            }),
+            ..Event::default()
+        };
+        let rows = moderation_components(&banned);
+        assert_eq!(rows[0].len(), 2);
+        assert!(matches!(
+            &rows[0][0],
+            Component::Button {
+                press: Press::Moderation {
+                    action: ModerationAction::Unban,
+                    target: Id::Str(t)
+                },
+                ..
+            } if t == "bob"
+        ));
+        assert!(matches!(
+            &rows[0][1],
+            Component::Button {
+                press: Press::Moderation {
+                    action: ModerationAction::Timeout,
+                    target: Id::Str(t)
+                },
+                ..
+            } if t == "bob"
+        ));
+        let message = Event {
+            kind: "message_sent".into(),
+            message: Some(Id::Num(9)),
+            ..Event::default()
+        };
+        assert!(matches!(
+            moderation_components(&message)[0][0],
+            Component::Button {
+                press: Press::Moderation {
+                    action: ModerationAction::DeleteMessage,
+                    target: Id::Num(9)
+                },
+                ..
+            }
+        ));
     }
 
     #[test]

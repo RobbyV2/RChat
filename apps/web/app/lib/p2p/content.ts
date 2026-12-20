@@ -113,6 +113,8 @@ export interface MsgContent {
   // A runner's post for an automation doc: the doc (`via`) and its slot. Read only when shown.
   via?: unknown
   slot?: unknown
+  // Interactive controls on an automation alert card. Older peers ignore this field.
+  components?: unknown
 }
 
 // Whether a reply pings the author of the message it answers: unless its sender turned that off.

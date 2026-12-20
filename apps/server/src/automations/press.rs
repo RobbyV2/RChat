@@ -5,10 +5,13 @@
 //! a notice.
 
 use std::collections::HashMap;
+
+use axum::Json;
+use axum::extract::{Path, State};
 use std::time::Duration;
 
 use rchat_automation::eval::{self, Id};
-use rchat_automation::model::Components;
+use rchat_automation::model::{Components, ModerationAction};
 use rchat_automation::panel::{self, Change, Mode, Pressed, Refusal};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -18,9 +21,9 @@ use utoipa::ToSchema;
 use super::exec::Phase;
 use super::produce::{self, Event};
 use super::queue::{self, Cause, Kind, NewJob};
-use crate::api::ApiError;
 use crate::api::access::{PressRight, plain_member_perms_in};
 use crate::api::notices::{self, NewNotice, NoticeKind};
+use crate::api::{ApiError, Authed};
 use crate::db::{User, db_now};
 use crate::state::AppState;
 
@@ -41,6 +44,8 @@ pub enum FeedbackKind {
     Run,
     /// A server command.
     Command,
+    /// A moderation action from an alert card.
+    Moderation,
 }
 
 /// Where the person can go next.
@@ -215,6 +220,10 @@ pub async fn press(
             drop(conn);
             Box::pin(run(state, &event, values)).await?
         }
+        Pressed::Moderation { action, target } => {
+            drop(conn);
+            moderation(state, right.server(), user, action, target).await?
+        }
         Pressed::Client | Pressed::Missing => return Err(crate::api::access::not_found()),
     };
     state.automations.presses().answered(same, now_ms, &answer);
@@ -230,6 +239,81 @@ pub async fn press(
         notices::send(state, &kept).await?;
     }
     Ok(answer)
+}
+
+/// Carries out an alert card's moderation button through the same handlers as the REST routes.
+/// The `Authed` user is always the person who pressed the button, so every route re-checks that
+/// person's current permission and rank.
+async fn moderation(
+    state: &AppState,
+    server: &str,
+    user: &User,
+    action: ModerationAction,
+    target: Id,
+) -> Result<FeedbackBody, ApiError> {
+    let target = target.to_string();
+    match action {
+        ModerationAction::Unban => {
+            let _ = crate::api::servers::unban_member(
+                State(state.clone()),
+                Authed(user.clone()),
+                Path((server.to_string(), target)),
+            )
+            .await?;
+            Ok(FeedbackBody::of(
+                FeedbackKind::Moderation,
+                "Ban lifted.",
+                false,
+            ))
+        }
+        ModerationAction::LetIn => {
+            let _ = crate::api::onboarding::waiting::admit(
+                State(state.clone()),
+                Authed(user.clone()),
+                Path((server.to_string(), target)),
+                None,
+            )
+            .await?;
+            Ok(FeedbackBody::of(
+                FeedbackKind::Moderation,
+                "Member let in.",
+                false,
+            ))
+        }
+        ModerationAction::DeleteMessage => {
+            let id = target
+                .parse::<i64>()
+                .map_err(|_| crate::api::access::not_found())?;
+            let _ = crate::api::messages::delete_message(
+                State(state.clone()),
+                Path(id),
+                Authed(user.clone()),
+            )
+            .await?;
+            Ok(FeedbackBody::of(
+                FeedbackKind::Moderation,
+                "Message deleted.",
+                false,
+            ))
+        }
+        ModerationAction::Timeout => {
+            let _ = crate::api::timeouts::set_timeout(
+                State(state.clone()),
+                Authed(user.clone()),
+                Path((server.to_string(), target)),
+                Json(crate::api::timeouts::TimeoutReq {
+                    seconds: 600,
+                    reason: None,
+                }),
+            )
+            .await?;
+            Ok(FeedbackBody::of(
+                FeedbackKind::Moderation,
+                "Member timed out.",
+                false,
+            ))
+        }
+    }
 }
 
 pub const NOT_RUNNING: &str = "This automation isn't running right now.";

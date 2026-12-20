@@ -127,3 +127,72 @@ describe('log cards on the net', () => {
     expect(await cards()).toEqual(['Message sent \u00b7 Alice \u00b7 in #general'])
   }, 180_000)
 })
+
+describe('alert moderation controls', () => {
+  afterEach(() => stopAll())
+
+  test('an unban button refuses a member without Ban', async () => {
+    await loadAutomation()
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const c = await makeMember(hub, 'Cora', clock)
+    const room = await a.servers.create('Guild')
+    await joinWithCode(clock, a, room, b)
+    await joinWithCode(clock, a, room, c)
+    const modlog = await a.servers.addChannel(room, 'mod-log', {})
+    const saved = await p2pAutomations(a.servers, room).create({
+      name: 'Bans',
+      trigger: { type: 'member_left' },
+      actions: [{ aid: 'a', type: 'alert', channel: modlog, text: 'A member was banned' }],
+    })
+    if (!('ok' in saved)) throw new Error(JSON.stringify(saved.problems))
+    await pump(
+      clock,
+      async () =>
+        (await a.servers.docs.roomDocs(room)).autos.length === 1 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 1 &&
+        (await c.servers.docs.roomDocs(room)).autos.length === 1,
+      'everyone has the alert doc',
+      1_000
+    )
+    await a.servers.ban(room, b.node.ik)
+    await pump(
+      clock,
+      () => a.servers.views.view(room)?.members.find(m => m.ik === b.node.ik)?.m === 'ban',
+      'Alice sees the ban',
+      1_000
+    )
+    const components = [
+      [
+        {
+          type: 'button',
+          cid: 'mod-unban',
+          label: 'Unban',
+          style: 'primary',
+          do: 'moderation',
+          action: 'unban',
+          target: b.node.ik,
+        },
+      ],
+    ]
+    const post = await a.servers.messages.send(room, {
+      ch: modlog,
+      body: 'A member was banned',
+      auto: { via: saved.ok.id, slot: `${saved.ok.id}:manual:a` },
+      components,
+    } as never)
+    await pump(
+      clock,
+      async () =>
+        (await c.servers.loadChannel(room, modlog, { limit: 10_000 })).messages.some(
+          x => !x.system && x.body === 'A member was banned'
+        ),
+      'the alert card is posted',
+      1_000
+    )
+    await expect(c.servers.press(room, post, 'mod-unban')).rejects.toThrow()
+    expect(c.servers.sumOf(room).members[b.node.ik]?.m).toBe('ban')
+  }, 180_000)
+})

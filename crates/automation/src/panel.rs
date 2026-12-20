@@ -190,6 +190,11 @@ pub enum Pressed {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<Id>,
     },
+    /// A moderation button. The operation is checked using the presser's own identity.
+    Moderation {
+        action: crate::model::ModerationAction,
+        target: Id,
+    },
     /// The automations whose trigger is `component { panel: <cid> }` run, with the options
     /// picked.
     Run { values: Vec<String> },
@@ -215,6 +220,10 @@ pub fn pressed(
     };
     match component {
         Component::Button { press: does, .. } => match does {
+            Does::Moderation { action, target } => Pressed::Moderation {
+                action: *action,
+                target: target.clone(),
+            },
             Does::Role { role } => {
                 let panel: Vec<Id> = rows
                     .iter()

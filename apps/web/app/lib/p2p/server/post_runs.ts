@@ -395,7 +395,7 @@ export async function carryPost(
         const at = r.event.channel ? channelOf(r.s, r.event.channel) : undefined
         const text = card(r.event, typeof at?.name === 'string' ? at.name : null)
         const body = a.kind === 'alert' && a.text ? `${render(a.text)}\n\n${text}` : text
-        return carryCard(cx, room, docs, r, ch, a.aid, body)
+        return carryCard(cx, room, docs, r, ch, a.aid, body, a.kind === 'alert')
       }
     }
   } catch {

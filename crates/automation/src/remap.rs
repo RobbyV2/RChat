@@ -200,7 +200,9 @@ fn component_roles(map: &Map, c: &Component) -> Option<Component> {
                 Press::Role { role } => Press::Role {
                     role: one(map, role)?,
                 },
-                Press::Run | Press::Link { .. } | Press::Jump { .. } => press.clone(),
+                Press::Run | Press::Link { .. } | Press::Jump { .. } | Press::Moderation { .. } => {
+                    press.clone()
+                }
             },
         }),
         Component::Select {

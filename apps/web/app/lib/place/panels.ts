@@ -112,6 +112,7 @@ const peer = (place: P2pRoom): PanelsAt => {
           case 'missing':
             return done(GONE, 'error')
           case 'run':
+          case 'moderation':
           case 'client':
             return done('')
         }

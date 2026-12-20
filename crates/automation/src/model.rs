@@ -828,6 +828,12 @@ pub enum Press {
     Role {
         role: Id,
     },
+    /// Performs a moderation action as the member who presses it. The server checks the
+    /// presser's current rights and rank when the action runs.
+    Moderation {
+        action: ModerationAction,
+        target: Id,
+    },
     Run,
     /// Opens a web address, as typed: `url` is never rendered, and a `{name}` placeholder in it
     /// is refused.
@@ -875,6 +881,17 @@ pub enum Component {
         max: u8,
         options: Vec<SelectOption>,
     },
+}
+
+/// A moderation action exposed by an alert card. The target is always the member or message
+/// named by the alert event, and is checked again by the hosted or P2P press path.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModerationAction {
+    Unban,
+    LetIn,
+    DeleteMessage,
+    Timeout,
 }
 
 impl Component {

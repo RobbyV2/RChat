@@ -326,6 +326,9 @@ pub(super) async fn card_post(
         || num(&ev.channel).map_or_else(|| "server".to_string(), |id| format!("#{id}")),
         |member| member.name.clone(),
     );
+    let components = alert
+        .map(|_| rchat_automation::card::moderation_components(ev))
+        .unwrap_or_default();
     let slot = super::super::cards::reserve(
         run.state,
         &run.acts,
@@ -336,11 +339,16 @@ pub(super) async fn card_post(
     )
     .await?;
     run.acts.gathered(slot);
+    let parts = Parts {
+        text: &body,
+        embed: None,
+        components: &components,
+    };
     Box::pin(super::posts::post_in(
         run,
         aid,
         to,
-        Parts::text(&body),
+        parts,
         false,
         Some(slot),
     ))
