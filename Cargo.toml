@@ -61,6 +61,13 @@ tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
 opt-level = "z"
 lto = "thin"
 
+# The lazy P2P module links the complete peer stack. Whole-program LTO
+# folds shared code across crates without changing the crypto overrides.
+[profile.p2p-fat]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
 # The encryption protocol runs group operations over thousands of leaves, where speed matters
 # more than size. An override does not reach dependencies, so its crypto crates are named too.
 [profile.release.package.rchat-e2ee]
