@@ -38,6 +38,11 @@ const CALL_SOCKET: &[Rule] = &[rule(
 )];
 const REALTIME: &[Rule] = &[rule(Use::Default, &["realtime"], &[LiveUpdates])];
 const SERVERS: &[Rule] = &[rule(Use::Default, &["servers"], &[Memberships])];
+const MEMBER_DETAILS: &[Rule] = &[rule(
+    Use::Default,
+    &["servers", "servers.members.read"],
+    &[Memberships, MembershipDetails],
+)];
 const JOIN: &[Rule] = &[rule(Use::Default, &["servers.join"], &[Join])];
 const SERVER_READ: &[Rule] = &[rule(Use::Default, &["servers.read"], &[Server])];
 const SERVER_CHANGES: Rule = rule(Use::Default, &["servers.manage"], &[ServerChanges]);
@@ -346,8 +351,9 @@ operations! {
 
     // Server membership, discovery, configuration and member powers.
     SERVERS => [
-        list_my_servers,
+        list_my_servers,approved_servers,
     ];
+    MEMBER_DETAILS => [approved_member];
     JOIN => [
         join_server, leave_server,
     ];

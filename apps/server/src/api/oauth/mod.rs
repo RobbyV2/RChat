@@ -10,5 +10,6 @@ pub(crate) mod narrow;
 pub mod principal;
 pub(crate) mod requests;
 pub mod scope_map;
+pub(crate) mod servers;
 pub(crate) mod token;
 pub(crate) mod userinfo;

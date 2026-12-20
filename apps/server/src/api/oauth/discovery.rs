@@ -31,12 +31,7 @@ pub(crate) async fn openid_configuration(
     let issuer = client::issuer(&state, &headers).await?;
     let supported: Vec<_> = scopes::all_scopes()
         .into_iter()
-        .filter(|s| {
-            !matches!(
-                *s,
-                "admin" | "encrypted.read" | "encrypted.send" | "webhook.incoming" | "servers.join"
-            )
-        })
+        .filter(|s| !matches!(*s, "admin" | "encrypted.read" | "encrypted.send"))
         .collect();
     let doc = json!({
         "issuer":issuer,

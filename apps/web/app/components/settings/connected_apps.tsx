@@ -94,6 +94,7 @@ function GrantDialog({
   refresh(): void
 }) {
   const { action, grant } = choice
+  const [webhooks, setWebhooks] = useState(true)
   const account = useAccount()
   const current = useConfirmation()
   const { busy, error, run } = useAction()
@@ -111,7 +112,7 @@ function GrantDialog({
             await sendTo(account, ask.call(ops.sign_out_application, { path }))
             break
           case 'remove':
-            await sendTo(account, ask.call(ops.remove_connection, { path }))
+            await sendTo(account, ask.call(ops.remove_connection, { path, query: { webhooks } }))
             break
           case 'activity':
             return
@@ -152,6 +153,14 @@ function GrantDialog({
             This signs the application out everywhere and removes its access to your account. It may
             keep data it already copied. Messages it sent stay in their conversations.
           </p>
+        )}
+        {action === 'remove' && (
+          <CheckRow
+            label="Also delete the webhooks it added"
+            checked={webhooks}
+            onChange={setWebhooks}
+            disabled={busy}
+          />
         )}
         {error && <FieldError message={error} />}
         <Row gap="sm" wrap justify="end">
