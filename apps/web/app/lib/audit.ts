@@ -446,6 +446,23 @@ export function sentence(entry: AuditEntry): Part[] {
   const ch = () => channelText(entry)
   const label = quoted(entry.target?.name ?? null, '')
   switch (entry.action) {
+    case 'app.endorsed':
+    case 'app.endorsement_withdrawn':
+    case 'app.seat_added':
+    case 'app.seat_removed': {
+      const verbs = {
+        'app.endorsed': ' endorsed ',
+        'app.endorsement_withdrawn': ' withdrew the endorsement of ',
+        'app.seat_added': ' accepted an ownership seat for ',
+        'app.seat_removed': ' removed the ownership seat for ',
+      }
+      const application = entry.hidden ? null : str(entry.details.application)
+      return [
+        ...actor,
+        t(verbs[entry.action]),
+        application ? { text: application, name: true } : t('an application'),
+      ]
+    }
     case 'member.kick':
       return [...actor, t(' kicked '), ...user]
     case 'member.ban':

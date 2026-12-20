@@ -206,7 +206,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_developer',
       label: 'Developer',
-      line: 'Review a service’s description and adopt its application.',
+      line: 'Register and manage applications, invitations, permissions and sign-in links.',
       keywords: ['oauth', 'developer', 'apps', 'adopt', 'metadata', 'client id'],
       account: true,
     },

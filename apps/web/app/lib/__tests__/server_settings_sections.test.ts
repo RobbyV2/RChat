@@ -10,7 +10,7 @@ import { ALL_PERMS, Perm } from '../types'
 
 const ALL = Object.keys(SERVER_SECTION_LABELS) as ServerSettingsSection[]
 const sections = (perms: bigint, builtin = false, profiles = true) =>
-  serverSettingsSections({ perms, builtin, profiles })
+  serverSettingsSections({ perms, builtin, profiles, applications: true })
 
 describe('serverSettingsSections', () => {
   test('the owner sees every section, Invites first', () => {
@@ -36,6 +36,15 @@ describe('serverSettingsSections', () => {
     expect(serverSettingsSections(viewer)).toContain('automations')
     expect(serverSettingsSections({ ...viewer, automations: false })).not.toContain('automations')
     expect(serverSettingsSections({ ...viewer, automations: false })).not.toContain('tickets')
+  })
+
+  test('only Delete server opens application reviews, while the provider is on', () => {
+    const viewer = { perms: Perm.DeleteServer, builtin: false, profiles: true }
+    expect(serverSettingsSections(viewer)).not.toContain('applications')
+    expect(serverSettingsSections({ ...viewer, applications: true })).toContain('applications')
+    expect(
+      serverSettingsSections({ ...viewer, applications: true, perms: Perm.ManageServer })
+    ).not.toContain('applications')
   })
 
   test('a member who manages only invites sees Invites and the access it manages', () => {
@@ -73,7 +82,7 @@ describe('serverSettingsSections', () => {
       [Perm.BanMembers, ['invites', 'members', 'bans']],
       [Perm.TimeoutMembers, ['invites', 'members']],
       [Perm.ViewAuditLog, ['invites', 'audit']],
-      [Perm.DeleteServer, ['invites', 'delete']],
+      [Perm.DeleteServer, ['invites', 'applications', 'delete']],
     ]
     for (const [perm, want] of cases) expect(sections(perm)).toEqual(want)
   })

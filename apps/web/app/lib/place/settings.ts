@@ -41,9 +41,19 @@ const hosted = (account: AccountSession, server: string): PlaceSettings => {
           s.settings.server_profiles !== false,
           s.settings.server_onboarding !== false,
           s.settings.automations !== false,
+          s.settings.oauth_provider === true,
         ] as const
       },
-      ([here, perms, supportsTwoFactor, recover, profiles, onboarding, automations]) => {
+      ([
+        here,
+        perms,
+        supportsTwoFactor,
+        recover,
+        profiles,
+        onboarding,
+        automations,
+        applications,
+      ]) => {
         if (!here || (perms === 0n && !recover)) return null
         const viewer = {
           perms,
@@ -53,6 +63,7 @@ const hosted = (account: AccountSession, server: string): PlaceSettings => {
           profiles,
           onboarding,
           automations,
+          applications,
         }
         return serverSettingsSections(viewer).map((id): SettingsSection => ({
           id,

@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import {
   Ban,
+  AppWindow,
   Globe,
   Hash,
   IdCard,
@@ -53,6 +54,7 @@ const ICONS: Record<ServerSettingsSection | RoomSettingsSection, LucideIcon> = {
   members: Users,
   bans: Ban,
   integrations: Webhook,
+  applications: AppWindow,
   audit: ScrollText,
   modlog: ScrollText,
   leave: LogOut,

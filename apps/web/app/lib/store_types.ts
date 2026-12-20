@@ -399,6 +399,7 @@ export interface RChatState extends E2eeActions {
   commandsRev: Record<string, number>
   sessionsRevision: number
   grantsRevision: number
+  applicationsRevision: number
   recoveryReminder: string | null
   dismissRecoveryReminder: () => void
   // Grows when a post starts waiting for one of the account's P2P webhooks.

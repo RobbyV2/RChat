@@ -55,6 +55,7 @@ export function ReAuthPrompt({
     | 'personal_token'
     | 'approve_device_sign_in'
     | 'application_consent'
+    | 'application_secret'
     | 'seal-data'
     | 'seal-setting'
     | 'keys-saved'

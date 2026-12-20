@@ -1,6 +1,7 @@
 'use client'
 import { ask, sendTo } from '../lib/asks'
 
+import { ServerApplications } from './settings/developer/servers'
 import { sharedSection } from './settings_sections'
 import { OverviewSection } from './overview_section'
 import { MemberSearchSection } from './member_search_section'
@@ -532,6 +533,7 @@ function Settings({ server, section }: { server: string; section: ServerSettings
 
   const body: Partial<Record<ServerSettingsSection, () => ReactNode>> = {
     safety: () => <ServerSafety detail={detail} />,
+    applications: () => <ServerApplications name={server} />,
     overview: () => (
       <>
         <OverviewSection place={HostedServer.open(acct, server)} />

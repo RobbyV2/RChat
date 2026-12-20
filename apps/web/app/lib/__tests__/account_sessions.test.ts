@@ -76,3 +76,13 @@ test('an identity device removal menu requires its own live device', async () =>
   await runAction('session_remove_device', ctx)
   expect(refreshCtx(ctx)).toBeNull()
 })
+
+test('application changes refresh only the selected account’s developer list', () => {
+  useStore.setState({ me: me('alice'), guest: false, applicationsRevision: 0 })
+  const event = (username: string) =>
+    useStore.getState().applyWsEvent({ type: 'application_changed', username, application: 'tool' })
+  event('bob')
+  expect(useStore.getState().applicationsRevision).toBe(0)
+  event('alice')
+  expect(useStore.getState().applicationsRevision).toBe(1)
+})
