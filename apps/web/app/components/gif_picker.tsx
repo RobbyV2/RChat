@@ -114,10 +114,13 @@ function OnlinePanel({
     { delayMs: q ? 300 : 0 }
   )
   if (missingProvider && configure) return <ProviderSetup configure={configure} />
-  const pick = useCallback((url: GifLink) => {
-    if (online.pick(url)) onPicked()
-    else setProblem('Could not add that GIF. Check this draft and try again.')
-  }, [online, onPicked])
+  const pick = useCallback(
+    (url: GifLink) => {
+      if (online.pick(url)) onPicked()
+      else setProblem('Could not add that GIF. Check this draft and try again.')
+    },
+    [online, onPicked]
+  )
   return (
     <Stack gap="xs" data-online-gifs>
       <input
