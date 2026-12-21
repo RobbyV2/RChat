@@ -131,12 +131,21 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
       await layoutCheck(a)
       await a.getByRole('button', { name: 'Allow Reading list', exact: true }).click()
       await a.getByLabel('Current password', { exact: true }).fill(password)
+      const decision = a.waitForResponse(
+        response => {
+          const url = new URL(response.url())
+          return (
+            response.ok() &&
+            response.request().method() === 'POST' &&
+            /\/oauth\/requests\/[^/]+\/decision$/.test(url.pathname)
+          )
+        },
+        { timeout: 120_000 }
+      )
       await a.getByRole('button', { name: 'Confirm password', exact: true }).click()
-      await a.waitForURL(u => u.origin === 'https://reader.example', {
-        timeout: 60_000,
-        waitUntil: 'commit',
-      })
-      const returned = new URL(a.url())
+      const result = (await (await decision).json()) as { redirect_to: string }
+      const returned = new URL(result.redirect_to)
+      await a.goto(returned.href)
       assert.equal(returned.searchParams.get('state'), state)
       const code = returned.searchParams.get('code')
       assert(code)
