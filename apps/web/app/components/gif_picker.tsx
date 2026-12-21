@@ -92,17 +92,19 @@ function OnlinePanel({
   const [problem, setProblem] = useState<string | null>(null)
   const [missingProvider, setMissingProvider] = useState(false)
   const q = text.trim()
+  const currentQuery = useRef(q)
+  currentQuery.current = q
   const [load] = useAccountPages<Gif>(
     cursor => {
       const request = q ? ask.searchGifs(q, cursor) : ask.trendingGifs(cursor)
       return asked(
         request,
         page => {
-          setMissingProvider(false)
+          if (currentQuery.current === q) setMissingProvider(false)
           return page
         },
         error => {
-          if (isMissingGifProvider(error)) setMissingProvider(true)
+          if (currentQuery.current === q && isMissingGifProvider(error)) setMissingProvider(true)
           throw error
         }
       )
