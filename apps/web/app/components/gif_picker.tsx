@@ -1,8 +1,9 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { ask, previewUrlOf } from '../lib/asks'
+import { ask, asked, previewUrlOf } from '../lib/asks'
 import { useAccount } from '../lib/client/react'
+import { refusalOf } from '../lib/api_errors'
 import { notAName } from '../lib/names'
 import { onlineGif, type GifLink } from '../lib/online_gif'
 import type { Gif } from '../lib/types'
@@ -18,6 +19,28 @@ export type { LocalGifs }
 export interface OnlineGifs {
   instant: boolean
   pick: (url: GifLink) => boolean
+}
+
+// The server uses the same refusal for a disabled GIF switch and a missing provider. Site
+// administrators can fix either from the GIF feature row, so offer that route after the request
+// tells us what is missing.
+export const isMissingGifProvider = (error: unknown): boolean => {
+  const refusal = refusalOf(error)
+  return refusal.kind === 'off_site' && refusal.control === 'gifs'
+}
+
+function ProviderSetup({ configure }: { configure: () => void }) {
+  return (
+    <Surface tone="low" radius="md" pad="sm">
+      <Stack gap="2xs">
+        <p className="text-sm font-medium">Online GIFs need a provider</p>
+        <p className="text-xs text-on-surface-variant">
+          Set up a GIF provider in site administration. Searches and previews stay on this site.
+        </p>
+        <Button onClick={configure}>Configure GIF provider</Button>
+      </Stack>
+    </Surface>
+  )
 }
 
 function Tile({ gif, onPick }: { gif: Gif; onPick: (url: GifLink) => void }) {
@@ -57,21 +80,38 @@ function Tile({ gif, onPick }: { gif: Gif; onPick: (url: GifLink) => void }) {
 function OnlinePanel({
   focus,
   online,
+  configure,
   onPicked,
 }: {
   focus: boolean
   online: OnlineGifs
+  configure?: () => void
   onPicked: () => void
 }) {
   const [text, setText] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const [missingProvider, setMissingProvider] = useState(false)
   const q = text.trim()
   const [load] = useAccountPages<Gif>(
-    cursor => (q ? ask.searchGifs(q, cursor) : ask.trendingGifs(cursor)),
+    cursor => {
+      const request = q ? ask.searchGifs(q, cursor) : ask.trendingGifs(cursor)
+      return asked(
+        request,
+        page => {
+          setMissingProvider(false)
+          return page
+        },
+        error => {
+          if (isMissingGifProvider(error)) setMissingProvider(true)
+          throw error
+        }
+      )
+    },
     gif => gif.id,
     [q],
     { delayMs: q ? 300 : 0 }
   )
+  if (missingProvider && configure) return <ProviderSetup configure={configure} />
   const pick = (url: GifLink) => {
     if (online.pick(url)) onPicked()
     else setProblem('Could not add that GIF. Check this draft and try again.')
@@ -133,18 +173,7 @@ export function GifPanel({
   return (
     <Inset pad="sm" place="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <Stack gap="xs">
-        {!online && configure && (
-          <Surface tone="low" radius="md" pad="sm">
-            <Stack gap="2xs">
-              <p className="text-sm font-medium">Online GIFs need a provider</p>
-              <p className="text-xs text-on-surface-variant">
-                Set up a GIF provider in site administration. Searches and previews stay on this
-                site.
-              </p>
-              <Button onClick={configure}>Configure GIF provider</Button>
-            </Stack>
-          </Surface>
-        )}
+        {!online && configure && <ProviderSetup configure={configure} />}
         {local && online && (
           <Row gap="2xs" role="group" aria-label="GIF source">
             <Chip on={!remote} onClick={() => setRemote(false)}>
@@ -158,7 +187,9 @@ export function GifPanel({
         {local && (!online || !remote) ? (
           <LibraryPanel local={local} focus={focus} onPicked={onPicked} />
         ) : (
-          online && <OnlinePanel online={online} focus={focus} onPicked={onPicked} />
+          online && (
+            <OnlinePanel online={online} configure={configure} focus={focus} onPicked={onPicked} />
+          )
         )}
       </Stack>
     </Inset>

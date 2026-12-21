@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { EmojiPicker, switchedTab } from '../../components/emoji_picker'
+import { isMissingGifProvider } from '../../components/gif_picker'
+import { ApiError } from '../api'
 import { ManageMyGifs } from '../../components/gif_library'
 import { AccountProvider } from '../client/react'
 import { openGifLibrary } from '../gif_library'
@@ -74,6 +76,15 @@ describe('shared expression picker', () => {
     expect(draw('gifs', false, true)).toContain('Configure GIF provider')
     expect(draw('gifs', true, true)).not.toContain('Configure GIF provider')
     expect(draw('gifs')).not.toContain('Configure GIF provider')
+  })
+
+  test('recognizes the server refusal for an unavailable GIF provider', () => {
+    const missing = new ApiError('GIFs are turned off on this site', 404, {
+      error: 'GIFs are turned off on this site',
+      reason: { kind: 'off_site', control: 'gifs' },
+    })
+    expect(isMissingGifProvider(missing)).toBe(true)
+    expect(isMissingGifProvider(new ApiError('Not found', 404))).toBe(false)
   })
 
   test('keyboard selection wraps in either direction and leaves unrelated keys alone', () => {
