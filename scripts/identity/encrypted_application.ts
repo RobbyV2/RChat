@@ -161,8 +161,12 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
           `Encrypted application registration returned ${encryptedResponse.status}: ${detail}`
         )
       }
-      const returned = new URL(result.redirect_to)
-      await a.goto(returned.href)
+      const destination = new URL(result.redirect_to)
+      await a.waitForURL(u => u.href === destination.href, {
+        timeout: 120_000,
+        waitUntil: 'commit',
+      })
+      const returned = new URL(a.url())
       assert.equal(returned.searchParams.get('state'), state)
       const code = returned.searchParams.get('code')
       assert(code)
