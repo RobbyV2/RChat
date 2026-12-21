@@ -155,10 +155,12 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
       await a.getByRole('button', { name: 'Confirm password', exact: true }).click()
       const result = (await (await decision).json()) as { redirect_to: string }
       const encryptedResponse = await encryptedApproval
-      assert(
-        encryptedResponse.ok(),
-        `Encrypted application registration returned ${encryptedResponse.status}: ${await encryptedResponse.text()}`
-      )
+      if (!encryptedResponse.ok()) {
+        const detail = await encryptedResponse.text().catch(() => '')
+        throw new Error(
+          `Encrypted application registration returned ${encryptedResponse.status}: ${detail}`
+        )
+      }
       const returned = new URL(result.redirect_to)
       await a.goto(returned.href)
       assert.equal(returned.searchParams.get('state'), state)
