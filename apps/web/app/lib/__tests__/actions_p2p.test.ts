@@ -1501,6 +1501,7 @@ test('P2P chat rows stay out of the palette', () => {
     'p2p_message_file',
     'p2p_message_files',
     'p2p_message_forward',
+    'p2p_message_snippet',
     'p2p_pin_jump',
     'p2p_pin_list',
   ])

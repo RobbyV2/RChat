@@ -16,6 +16,7 @@ export const CSS_MAX_STORED_BYTES = 32 * CSS_MAX_BYTES
 // closed roots included.
 export const APP_VARIABLES = [
   '--rc-',
+  '--rchat-',
   '--tw-',
   '--md-',
   '--color-',
