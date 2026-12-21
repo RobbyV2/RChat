@@ -171,10 +171,18 @@ export function MessageList({
     beforePage?.()
     list.loadOlder()
   }
-  // One row is the list's tab stop, whichever rows the list shows now.
+  // One row is the list's tab stop, whichever rows the list shows now. Keep this work off
+  // unrelated renders. A direct child observer catches rows being inserted or removed, including
+  // blocked runs opening and closing, without querying every row after each store update.
   useEffect(() => {
-    if (contentRef.current) keepTabStop(contentRef.current)
-  })
+    const content = contentRef.current
+    if (!content) return
+    keepTabStop(content)
+    if (typeof MutationObserver !== 'function') return
+    const observer = new MutationObserver(() => keepTabStop(content))
+    observer.observe(content, { childList: true })
+    return () => observer.disconnect()
+  }, [contentRef, scope])
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Announce
