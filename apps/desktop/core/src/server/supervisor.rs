@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread::JoinHandle;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::oneshot;
 
 const CRASHED: &str = "The server stopped unexpectedly. See the logs.";
@@ -37,6 +37,7 @@ const RELEASE: Duration = Duration::from_secs(20);
 const DRAIN: Duration = Duration::from_secs(2);
 const WATCH: Duration = Duration::from_millis(500);
 const PROBE: Duration = Duration::from_secs(8);
+const DELETE_RETRY: Duration = Duration::from_secs(5);
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -622,8 +623,24 @@ impl Supervisor {
         self.inner.stop();
         lock(&self.inner.live).schema = None;
         match delete_data {
-            true => dirs::delete_data(&self.inner.dir(settings))
-                .map_err(|e| format!("Can't delete the data: {e}")),
+            true => {
+                let dir = self.inner.dir(settings);
+                let until = Instant::now() + DELETE_RETRY;
+                loop {
+                    match dirs::delete_data(&dir) {
+                        Ok(()) => break Ok(()),
+                        // SQLite can release its last Windows handle just after the server thread joins.
+                        Err(error)
+                            if cfg!(target_os = "windows")
+                                && error.raw_os_error() == Some(32)
+                                && Instant::now() < until =>
+                        {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                        Err(error) => break Err(format!("Can't delete the data: {error}")),
+                    }
+                }
+            }
             false => Ok(()),
         }
     }
