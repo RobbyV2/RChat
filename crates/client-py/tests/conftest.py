@@ -7,6 +7,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ def site(tmp_path_factory):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     origin = f"http://127.0.0.1:{port}"
-    database = (directory / "site.db").as_posix()
+    database = quote((directory / "site.db").as_posix(), safe="/")
     database_url = "sqlite://" + database + "?mode=rwc"
     env = {
         key: os.environ[key]
