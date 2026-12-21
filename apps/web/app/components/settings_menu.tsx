@@ -967,6 +967,7 @@ function ChatSection() {
   const p2pOn = useP2p(s => s.account !== null)
   const on = useStore(s => s.typingOn)
   const setOn = useStore(s => s.setTypingOn)
+  const signedIn = useStore(s => s.me !== null && !s.guest)
   const shown = useStore(s => s.me !== null || s.guest)
   if (!shown) return null
   return (
@@ -998,7 +999,7 @@ function ChatSection() {
             <OfflineStorage />
           </PageRow>
         )}
-        {SNIPPETS_ENABLED && (
+        {signedIn && SNIPPETS_ENABLED && (
           <PageRow id="user_snippets">
             <SnippetSettings />
           </PageRow>

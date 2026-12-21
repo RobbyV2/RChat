@@ -1,1 +1,1 @@
-export const SNIPPETS_ENABLED = false
+export const SNIPPETS_ENABLED = true
