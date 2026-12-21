@@ -216,7 +216,9 @@ jobs:
           package=io.github.robbyv2.rchat
           package_path=$(adb shell pm path "$package")
           [[ "$package_path" == package:* ]]
-          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package"
+          # Resolve the generated launcher class explicitly. Some Android 17 emulator images
+          # fail the package-scoped MAIN/LAUNCHER query even when the merged manifest is valid.
+          adb shell am start -W -n "$package/.MainActivity"
           sleep 5
           adb shell pidof "$package"
       - name: Upload emulator log on failure
