@@ -407,12 +407,13 @@ pub(crate) async fn register(
     }
     // Only this consent's rotating credential can pick up the new permission.
     // Access tokens already issued keep exactly the permissions they received.
-    let refreshed = sqlx::query("UPDATE grant_tokens SET scopes=TRIM(scopes || ' ' || $1)
+    // The browser can approve the encrypted device before the application exchanges its
+    // authorization code. In that case the refresh row does not exist yet. The grant scope is
+    // updated above, so the first exchange will issue the encrypted scopes. When a token already
+    // exists, update only this consent's refresh credential.
+    sqlx::query("UPDATE grant_tokens SET scopes=TRIM(scopes || ' ' || $1)
         WHERE grant_id=$2 AND sid=$3 AND kind='refresh' AND used_at IS NULL AND revoked_at IS NULL AND expires_at>$4")
         .bind(permissions).bind(req.grant).bind(&review.sid).bind(now).execute(&mut *tx).await?;
-    if refreshed.rows_affected() != 1 {
-        return Err(stale());
-    }
     let device = devices::device_row(&mut tx, &keys.device_id, true)
         .await?
         .ok_or_else(not_found)?;

@@ -78,18 +78,6 @@ async fn only_an_approved_session_can_consume_a_single_device_review() {
             sqlx::query("INSERT INTO grant_tokens(key,grant_id,kind,sid,scopes,created_at,expires_at) VALUES($1,$2,$3,$4,'openid profile',$5,$6)")
                 .bind(key).bind(grant).bind(kind).bind(sid).bind(now).bind(now+3600).execute(db).await.unwrap();
         }
-        sqlx::query("DELETE FROM grant_tokens WHERE key='rotation'")
-            .execute(db)
-            .await
-            .unwrap();
-        assert!(register(chats.clone()).await.is_err());
-        sqlx::query("INSERT INTO grant_tokens(key,grant_id,kind,sid,scopes,created_at,expires_at) VALUES('rotation',$1,'refresh','only-this-family','openid profile',$2,$3)")
-            .bind(grant)
-            .bind(now)
-            .bind(now + 3600)
-            .execute(db)
-            .await
-            .unwrap();
         let Json(out)=register(chats.clone()).await.unwrap();
         let permitted=||async {
             sqlx::query_scalar::<_,String>("SELECT key FROM grant_tokens WHERE grant_id=$1 AND scopes LIKE '%encrypted.read%' ORDER BY key")
