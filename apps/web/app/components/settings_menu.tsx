@@ -143,6 +143,8 @@ import { SettingsSectionVisible } from './settings_section_visible'
 import { AccountTrustRow, DeviceCheckSettings } from './trust/trust_settings'
 import { Dialog, FieldError, sectionCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
+import { useDisplay } from '../lib/display_store'
+import { TODAY_SEED } from '../lib/theme/scheme'
 import { ThemeLibrary } from './theme_library'
 
 export default function SettingsMenu() {
@@ -1262,6 +1264,9 @@ function GeneralSection({ funEffects }: { funEffects: boolean }) {
         <PageRow id="user_theme_library">
           <ThemeLibrary mode={theme} onModeChange={setTheme} />
         </PageRow>
+        <PageRow id="user_theme_colors">
+          <ThemeColorSettings />
+        </PageRow>
         {funEffects && (
           <PageRow id="user_style">
             <StyleSettings />
@@ -1287,6 +1292,38 @@ function GeneralSection({ funEffects }: { funEffects: boolean }) {
           hint="Blurs server names, usernames, and DM names until hovered."
         />
       </PageRow>
+    </Stack>
+  )
+}
+
+function ThemeColorSettings() {
+  const accent = useDisplay(s => s.display.accent)
+  const outline = useDisplay(s => s.display.outline)
+  const change = useDisplay(s => s.change)
+  return (
+    <Stack gap="md">
+      <ColorField
+        label="Accent color"
+        value={accent === TODAY_SEED ? null : accent}
+        shown={accent}
+        onChange={color => change({ accent: color ?? TODAY_SEED })}
+        defaultNote="Using the built-in purple accent"
+        resetLabel="Use purple"
+      />
+      <ColorField
+        label="Black theme outline"
+        value={outline.kind === 'custom' ? outline.color : null}
+        shown={outline.kind === 'custom' ? outline.color : '#ffffff'}
+        onChange={color =>
+          change({ outline: color ? { kind: 'custom', color } : { kind: 'preset', id: 'neutral' } })
+        }
+        defaultNote="Using the accessible neutral outline"
+        resetLabel="Use neutral"
+      />
+      <p className="text-xs text-on-surface-variant">
+        Accent colors derive the app palette. The outline color applies in Black mode and is
+        adjusted when needed to preserve contrast.
+      </p>
     </Stack>
   )
 }

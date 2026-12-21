@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { displayVars, saturated, zoomKey } from '../lib/display'
+import { displayVars, themeVars, zoomKey } from '../lib/display'
 import { isDisplayKey, useDisplay } from '../lib/display_store'
 import { isApple } from '../lib/shortcuts'
 import type { Theme } from '../lib/types'
@@ -52,7 +52,10 @@ export function DisplayHost() {
   useEffect(() => {
     if (!loaded) return
     const root = document.documentElement
-    const vars = { ...displayVars(display), ...saturated(theme, display.saturation) }
+    const vars = {
+      ...displayVars(display),
+      ...themeVars(theme, display),
+    }
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value)
     root.dataset.links = display.underline ? 'underline' : 'plain'
     return () => {

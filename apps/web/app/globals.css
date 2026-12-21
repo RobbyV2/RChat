@@ -362,6 +362,16 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Modal layers own the scroll gesture while they are open. Without a lock on the document
+   scroller, a wheel or trackpad gesture that reaches the end of a settings pane can move the
+   RChat page underneath it as well. The pane itself still uses `overscroll-contain` so its
+   contents remain independently scrollable. */
+html:has([aria-modal='true']),
+body:has([aria-modal='true']) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 /* Native controls use the scheme of their own surface, including a dark call in a light page.
    A transparent menulist can still get an opaque system face under the app's text. */
 @layer base {

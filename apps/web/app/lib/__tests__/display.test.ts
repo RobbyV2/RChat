@@ -11,6 +11,7 @@ import {
   gifPlays,
   displayValue,
   displayVars,
+  themeVars,
   messageLook,
   parseDisplay,
   pickerTab,
@@ -81,6 +82,8 @@ describe('the stored record', () => {
       channelTyping: 'avatars' as const,
       saturation: 0.4,
       gifs: 'still' as const,
+      accent: '#6750a4',
+      outline: { kind: 'preset' as const, id: 'neutral' as const },
     }
     expect(parseDisplay(displayValue(d))).toEqual(d)
   })
@@ -260,5 +263,45 @@ describe('GIFs', () => {
   test('the choice defaults to playing when pointed at', () => {
     expect(DISPLAY_DEFAULT.gifs).toBe('hover')
     expect(parseDisplay(JSON.stringify({ v: 1, gifs: 'still' })).gifs).toBe('still')
+  })
+})
+
+describe('theme controls', () => {
+  test('default colors leave the built-in palette untouched', () => {
+    expect(themeVars('dark', DISPLAY_DEFAULT)).toEqual({})
+    expect(themeVars('black', DISPLAY_DEFAULT)).toEqual({})
+  })
+
+  test('a custom accent derives the page tokens and Black outline is applied', () => {
+    const accent = themeVars('light', {
+      accent: '#008577',
+      outline: { kind: 'preset', id: 'neutral' },
+      saturation: 1,
+    })
+    expect(accent['--color-primary']).not.toBeUndefined()
+    expect(accent['--color-surface']).not.toBeUndefined()
+    expect(accent['--color-error']).not.toBeUndefined()
+
+    const black = themeVars('black', {
+      accent: '#6750a4',
+      outline: { kind: 'custom', color: '#ff00ff' },
+      saturation: 1,
+    })
+    expect(black['--color-outline']).not.toBeUndefined()
+    expect(black['--color-focus']).toBe(black['--color-primary'])
+  })
+
+  test('custom accents honor saturation', () => {
+    const full = themeVars('dark', {
+      accent: '#008577',
+      outline: { kind: 'preset', id: 'neutral' },
+      saturation: 1,
+    })
+    const muted = themeVars('dark', {
+      accent: '#008577',
+      outline: { kind: 'preset', id: 'neutral' },
+      saturation: 0.5,
+    })
+    expect(muted['--color-primary']).not.toBe(full['--color-primary'])
   })
 })

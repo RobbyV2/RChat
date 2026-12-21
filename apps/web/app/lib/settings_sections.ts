@@ -383,6 +383,12 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['theme library', 'VS Code', 'JSON', 'JSONC', 'import', 'appearance'],
     },
     {
+      id: 'user_theme_colors',
+      label: 'Theme colors',
+      line: 'Choose the accent palette and Black theme outline on this device.',
+      keywords: ['accent', 'purple', 'outline', 'Black', 'color', 'appearance'],
+    },
+    {
       id: 'user_style',
       label: 'Style',
       line: 'Standard or Vintage, on this device.',

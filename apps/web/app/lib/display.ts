@@ -5,7 +5,7 @@
 
 import { defineSetting, versioned } from './settings'
 import { anything, bool, obj, orElse } from './schema'
-import { TODAY_SEED, tokens } from './theme/scheme'
+import { TODAY_SEED, schemeFor, tokens, type OutlineChoice } from './theme/scheme'
 import type { Theme } from './types'
 
 export interface Range {
@@ -94,6 +94,11 @@ export interface Display {
   channelTyping: ChannelTyping
   saturation: number
   gifs: GifMode
+  // The seed used to derive the app's accent palette. Kept on this device so it applies to
+  // every account and hosted instance in this browser.
+  accent: string
+  // Black mode's accessible outline choice. Other modes keep their built-in outline.
+  outline: OutlineChoice
 }
 
 export const DISPLAY_DEFAULT: Display = {
@@ -116,6 +121,8 @@ export const DISPLAY_DEFAULT: Display = {
   channelTyping: 'dots',
   saturation: SATURATION.initial,
   gifs: 'hover',
+  accent: TODAY_SEED,
+  outline: { kind: 'preset', id: 'neutral' },
 }
 
 const decimals = (step: number) => (String(step).split('.')[1] ?? '').length
@@ -142,6 +149,21 @@ const gapOf = (x: unknown): Gap =>
 
 const typingOf = (x: unknown): ChannelTyping =>
   CHANNEL_TYPING.find(choice => choice.value === x)?.value ?? DISPLAY_DEFAULT.channelTyping
+
+const COLOR = /^#[0-9a-f]{6}$/i
+const outlineOf = (x: unknown): OutlineChoice => {
+  if (!x || typeof x !== 'object') return DISPLAY_DEFAULT.outline
+  const value = x as { kind?: unknown; id?: unknown; color?: unknown }
+  if (value.kind === 'custom' && typeof value.color === 'string' && COLOR.test(value.color))
+    return { kind: 'custom', color: value.color.toLowerCase() }
+  if (
+    value.kind === 'preset' &&
+    typeof value.id === 'string' &&
+    ['neutral', 'accent', 'white', 'yellow', 'cyan'].includes(value.id)
+  )
+    return { kind: 'preset', id: value.id as 'neutral' | 'accent' | 'white' | 'yellow' | 'cyan' }
+  return DISPLAY_DEFAULT.outline
+}
 
 // The old default and two-button layouts become automatic. Keep a hidden button or
 // an explicit GIF shortcut on devices where the emoji button was switched off.
@@ -174,6 +196,10 @@ const displayCodec = versioned<Display>(
     channelTyping: anything.map(typingOf),
     saturation: anything.map(n => clampTo(SATURATION, n)),
     gifs: anything.map(gifsOf),
+    accent: anything.map(value =>
+      typeof value === 'string' && COLOR.test(value) ? value.toLowerCase() : DISPLAY_DEFAULT.accent
+    ),
+    outline: anything.map(outlineOf),
   }).map(({ picker, gifButton, emojiButton, ...rest }) => ({
     ...rest,
     picker: pickerOf(picker, emojiButton, gifButton),
@@ -223,6 +249,21 @@ export const displayVars = (d: Display): Record<string, string> => ({
   '--app-message-text': `${d.text / 16}rem`,
   '--app-message-group-gap': d.gap === 'none' ? '0px' : `var(--space-${d.gap})`,
 })
+
+// Derived colors are emitted only when a user chose a non-default accent, lowered saturation, or
+// a Black outline. This leaves the stylesheet's carefully tuned default palette untouched,
+// including vintage mode and imported VS Code styles.
+export const themeVars = (theme: Theme, d: Pick<Display, 'accent' | 'outline' | 'saturation'>) => {
+  const customAccent = d.accent.toLowerCase() !== TODAY_SEED
+  const customOutline = d.outline.kind === 'custom' || d.outline.id !== 'neutral'
+  const customSaturation = d.saturation < SATURATION.max
+  if (!customAccent && !customSaturation && !(theme === 'black' && customOutline)) return {}
+  return Object.fromEntries(
+    Object.entries(schemeFor(d.accent, theme, d.outline, { saturation: d.saturation })).map(
+      ([name, value]) => [`--color-${name}`, value]
+    )
+  )
+}
 
 // Whether a GIF plays automatically or only during interaction, subject to the account's
 // autoplay choice and the device's reduced-motion setting.
