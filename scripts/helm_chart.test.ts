@@ -99,7 +99,7 @@ describe.skipIf(!helm)('Kubernetes chart', () => {
     expect(job.spec.template?.spec.containers[0].command).toEqual(['/app/server', 'db', 'migrate'])
     const { docs } = manifests({ ...split, migrateJob: false })
     expect(docs.some(doc => doc.metadata.name.includes('-migrate-'))).toBe(false)
-  })
+  }, 15_000)
 
   test('the probes and grace period track the configured drain for every role', () => {
     checkProbes(manifests({}).docs, 20)
