@@ -130,8 +130,8 @@ export function LightboxList({
   // Before the images below put themselves on the shelf, which reads the rows as they are now.
   useLayoutEffect(() => {
     now.current = { rows, forward }
-  })
-  useEffect(() => scope.rendered())
+  }, [rows, forward])
+  useEffect(() => scope.rendered(), [scope, rows, forward])
   return <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>
 }
 

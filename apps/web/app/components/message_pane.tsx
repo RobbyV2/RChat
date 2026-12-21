@@ -446,6 +446,14 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
 
   const flags = useRowFlags(useRows('main'))
   const { on: rowHandlers, forwardShown, editing } = useRowHandlers('main')
+  const lightboxIds = useMemo(() => messages.map(m => m.id), [messages])
+  const lightbox = useMemo(
+    () => ({
+      rows: () => ({ ids: lightboxIds, places }),
+      forward: forwardShown,
+    }),
+    [lightboxIds, places, forwardShown]
+  )
 
   const drop = useFileDrop({ off: !view || isVoice })
 
@@ -591,10 +599,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
                 <ChatEmpty title="No messages here yet" line="Be the first to say something." />
               )
             }
-            lightbox={{
-              rows: () => ({ ids: messages.map(m => m.id), places }),
-              forward: forwardShown,
-            }}
+            lightbox={lightbox}
           >
             <BlockedList
               messages={messages}
