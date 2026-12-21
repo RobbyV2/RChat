@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { ask, asked, previewUrlOf } from '../lib/asks'
 import { useAccount } from '../lib/client/react'
 import { refusalOf } from '../lib/api_errors'
@@ -43,7 +43,7 @@ function ProviderSetup({ configure }: { configure: () => void }) {
   )
 }
 
-function Tile({ gif, onPick }: { gif: Gif; onPick: (url: GifLink) => void }) {
+const Tile = memo(function Tile({ gif, onPick }: { gif: Gif; onPick: (url: GifLink) => void }) {
   const account = useAccount()
   const media = onlineGif(gif)
   const picture = useRef<HTMLImageElement>(null)
@@ -75,7 +75,7 @@ function Tile({ gif, onPick }: { gif: Gif; onPick: (url: GifLink) => void }) {
       <StillFrame img={picture} shown={!motion.plays} look="object-cover" />
     </MediaButton>
   )
-}
+})
 
 function OnlinePanel({
   focus,
@@ -114,10 +114,10 @@ function OnlinePanel({
     { delayMs: q ? 300 : 0 }
   )
   if (missingProvider && configure) return <ProviderSetup configure={configure} />
-  const pick = (url: GifLink) => {
+  const pick = useCallback((url: GifLink) => {
     if (online.pick(url)) onPicked()
     else setProblem('Could not add that GIF. Check this draft and try again.')
-  }
+  }, [online, onPicked])
   return (
     <Stack gap="xs" data-online-gifs>
       <input
