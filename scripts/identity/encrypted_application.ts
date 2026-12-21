@@ -142,8 +142,20 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
         },
         { timeout: 120_000 }
       )
+      const encryptedApproval = a.waitForResponse(
+        response => {
+          const url = new URL(response.url())
+          return (
+            response.ok() &&
+            response.request().method() === 'POST' &&
+            url.pathname.endsWith('/e2ee/application_devices')
+          )
+        },
+        { timeout: 120_000 }
+      )
       await a.getByRole('button', { name: 'Confirm password', exact: true }).click()
       const result = (await (await decision).json()) as { redirect_to: string }
+      await encryptedApproval
       const returned = new URL(result.redirect_to)
       await a.goto(returned.href)
       assert.equal(returned.searchParams.get('state'), state)
