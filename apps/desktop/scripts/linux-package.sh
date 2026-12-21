@@ -42,10 +42,16 @@ PY
     (cd "$root" && APPIMAGE_EXTRACT_AND_RUN=1 "$package" --appimage-extract >/dev/null)
     appdir="$root/squashfs-root"
     test -x "$appdir/usr/bin/rchat"
-    desktop_file=$(find "$appdir" -maxdepth 1 -name '*.desktop' | head -n 1)
-    test -n "$desktop_file"
-    grep -Eq '^Categories=.' "$desktop_file"
+    id=io.github.robbyv2.rchat
+    desktop_file="$appdir/usr/share/applications/$id.desktop"
+    test -s "$desktop_file"
     desktop-file-validate "$desktop_file"
+    grep -Fx "Icon=$id" "$desktop_file"
+    grep -Fx "StartupWMClass=$id" "$desktop_file"
+    for size in 32 64 128; do
+      test -s "$appdir/usr/share/icons/hicolor/${size}x${size}/apps/$id.png"
+    done
+    test -s "$appdir/usr/share/icons/hicolor/256x256/apps/$id.png"
     (cd "$root" && "$appdir/usr/bin/rchat" --server-smoke >"$root/appimage-smoke.log")
     grep -q '^SERVER SMOKE PASS' "$root/appimage-smoke.log"
     exit 0

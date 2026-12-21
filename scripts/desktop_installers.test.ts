@@ -11,7 +11,10 @@ describe('Linux desktop identity', () => {
   test('the GTK app, launcher, X11 class and hicolor icons use one ID', () => {
     const id = base.identifier
     expect(linux.app.enableGTKAppId).toBe(true)
-    const { deb, rpm } = linux.bundle.linux
+    const { appimage, deb, rpm } = linux.bundle.linux
+    expect(appimage.files).toEqual(
+      Object.fromEntries(Object.entries(deb.files).filter(([path]) => !path.includes('/mime/')))
+    )
     expect(deb.files).toEqual(rpm.files)
     const launcher = read(deb.files[`/usr/share/applications/${id}.desktop`])
     expect(launcher).toContain(`StartupWMClass=${id}\n`)
