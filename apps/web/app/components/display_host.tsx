@@ -4,13 +4,16 @@ import { useEffect, useState } from 'react'
 import { displayVars, saturated, zoomKey } from '../lib/display'
 import { isDisplayKey, useDisplay } from '../lib/display_store'
 import { isApple } from '../lib/shortcuts'
+import type { Theme } from '../lib/types'
 
-const themeOf = (): 'light' | 'dark' =>
-  document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
+const themeOf = (): Theme => {
+  const value = document.documentElement.dataset.theme
+  return value === 'light' || value === 'black' ? value : 'dark'
+}
 
 // The theme this page shows, followed as it changes.
 function usePageTheme() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark')
+  const [theme, setTheme] = useState<Theme>('dark')
   useEffect(() => {
     setTheme(themeOf())
     const seen = new MutationObserver(() => setTheme(themeOf()))

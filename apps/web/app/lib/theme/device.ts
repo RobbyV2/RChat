@@ -12,7 +12,7 @@ export const AVATAR_MOTION_KEY = 'rchat_avatar_motion'
 
 // The theme a kept value names: light, or dark for any other value; null when nothing is kept.
 export const parseTheme = (raw: string | null): Theme | null =>
-  raw === null ? null : raw === 'light' ? 'light' : 'dark'
+  raw === null ? null : raw === 'light' || raw === 'black' ? raw : 'dark'
 
 export const keptTheme = () => parseTheme(readLocal(THEME_KEY))
 
@@ -22,7 +22,10 @@ export function showTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', theme === 'dark' ? '#141218' : '#fef7ff')
+    ?.setAttribute(
+      'content',
+      theme === 'light' ? '#fef7ff' : theme === 'black' ? '#000000' : '#141218'
+    )
 }
 
 // Keeps `theme` as this device's theme and shows it.

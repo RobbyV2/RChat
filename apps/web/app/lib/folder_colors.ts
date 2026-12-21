@@ -15,6 +15,7 @@ export interface FolderColors {
 export const FOLDER_BASE = {
   dark: { icon: '#d0bcff', onIcon: '#381e72', surface: '#0f0d13' },
   light: { icon: '#6750a4', onIcon: '#ffffff', surface: '#ffffff' },
+  black: { icon: '#cfbcff', onIcon: '#381e72', surface: '#000000' },
 } as const
 
 // Percent of the icon color over the rail in each folder background.
@@ -90,7 +91,7 @@ const iconTone = (hue: number, chroma: number, theme: Theme) => {
   let hi = 1
   for (let i = 0; i < STEPS; i++) {
     const mid = (lo + hi) / 2
-    if (ratio(mid) < want === (theme === 'dark')) lo = mid
+    if (ratio(mid) < want === (theme !== 'light')) lo = mid
     else hi = mid
   }
   return tone(hue, chroma, Math.abs(ratio(hi) - want) < Math.abs(ratio(lo) - want) ? hi : lo)
@@ -101,7 +102,7 @@ const glyphTone = (hue: number, chroma: number, icon: string, theme: Theme) => {
   const base = FOLDER_BASE[theme]
   const want = contrast(base.onIcon, base.icon)
   const reads = (light: number) => contrast(tone(hue, chroma, light), icon) >= want
-  const dark = theme === 'dark'
+  const dark = theme !== 'light'
   let near = lightnessOf(icon)
   let far = dark ? 0 : 1
   for (let i = 0; i < STEPS; i++) {

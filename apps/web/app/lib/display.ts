@@ -6,6 +6,7 @@
 import { defineSetting, versioned } from './settings'
 import { anything, bool, obj, orElse } from './schema'
 import { TODAY_SEED, tokens } from './theme/scheme'
+import type { Theme } from './types'
 
 export interface Range {
   min: number
@@ -243,7 +244,7 @@ export const animatedName = (name: string) => /\.gif$/i.test(name)
 // The theme's colors at `saturation`, made by the theme generator with every palette's chroma
 // scaled (the error colors keep theirs); nothing at full saturation, where the stylesheet's
 // colors stand.
-export const saturated = (theme: 'light' | 'dark', saturation: number): Record<string, string> => {
+export const saturated = (theme: Theme, saturation: number): Record<string, string> => {
   if (saturation >= SATURATION.max) return {}
   const out: Record<string, string> = {}
   for (const [name, color] of Object.entries(tokens(TODAY_SEED, theme, undefined, { saturation })))

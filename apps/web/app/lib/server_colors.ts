@@ -38,10 +38,10 @@ export const ON_LIGHT = '#000000'
 export const MIN_CONTRAST = 4.5
 // Focus rings and other non-text parts (WCAG 1.4.11).
 export const MIN_NON_TEXT = 3
-export const THEME_SURFACES = { dark: '#1d1b20', light: '#f7f2fa' } as const
-export const THEME_ON_SURFACE = { dark: '#e6e0e9', light: '#1d1b20' } as const
+export const THEME_SURFACES = { dark: '#1d1b20', light: '#f7f2fa', black: '#0f0d13' } as const
+export const THEME_ON_SURFACE = { dark: '#e6e0e9', light: '#1d1b20', black: '#f5eff7' } as const
 // The gear on a banner sits on a chip of the theme's surface-container-high, mostly opaque.
-export const THEME_CHIP = { dark: '#2b2930', light: '#ece6f0' } as const
+export const THEME_CHIP = { dark: '#2b2930', light: '#ece6f0', black: '#211f24' } as const
 export const GEAR_CHIP_ALPHA = 0.85
 export const GEAR_CHIP_CSS = `color-mix(in srgb, var(--color-surface-container-high) ${Math.round(GEAR_CHIP_ALPHA * 100)}%, transparent)`
 

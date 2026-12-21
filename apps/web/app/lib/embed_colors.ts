@@ -7,7 +7,11 @@ import { embedColor } from './webhooks'
 // the card's surface in the theme on screen. Nothing here asks anyone anything.
 
 // The card's surface (`surface-container` in globals.css).
-export const CARD_SURFACE: Record<Theme, string> = { dark: '#211f26', light: '#f3edf7' }
+export const CARD_SURFACE: Record<Theme, string> = {
+  dark: '#211f26',
+  light: '#f3edf7',
+  black: '#19171c',
+}
 
 interface Site {
   hosts: string[]
@@ -51,7 +55,7 @@ export const siteColor = (url: string, theme: Theme): string | null => {
   const host = hostOf(url)
   if (!host) return null
   const hit = SITE_COLORS.find(s => s.hosts.some(h => host === h || host.endsWith(`.${h}`)))
-  return hit ? hit[theme] : null
+  return hit ? (theme === 'light' ? hit.light : hit.dark) : null
 }
 
 // `color`, or the nearest step toward the theme's text color that stands out from the card

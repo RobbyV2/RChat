@@ -143,6 +143,13 @@ describe('encoding', () => {
 })
 
 describe('sanitizing', () => {
+  test('keeps the built-in black theme', () => {
+    expect(sanitizeConfig({ v: 1, theme: 'black' }, NOW)).toEqual({
+      ok: true,
+      doc: { v: 1, theme: 'black' },
+    })
+  })
+
   test('unknown sections and fields are dropped, so later sections are skipped safely', () => {
     const out = sanitizeConfig(
       {

@@ -271,6 +271,67 @@
   background: var(--color-surface-container-lowest);
 }
 
+/* Black is the high-contrast dark mode. Keep the call stage in the same scheme because it
+   declares its own dark surface tokens for use inside a light page. */
+:root[data-theme='black'],
+:root[data-theme='black'] .stage,
+.stage[data-theme='black'] {
+  color-scheme: dark;
+  --app-field-surface: var(--color-surface-container-high);
+  --app-tooltip-surface: var(--color-inverse-surface);
+  --app-tooltip-ink: var(--color-inverse-on-surface);
+  --app-scrollbar-thumb: color-mix(in srgb, var(--color-on-surface-variant) 65%, transparent);
+  --app-scrollbar-thumb-hover: color-mix(in srgb, var(--color-on-surface-variant) 80%, transparent);
+  --color-primary: #cfbcff;
+  --color-on-primary: #381e72;
+  --color-primary-container: #4f378a;
+  --color-on-primary-container: #e9ddff;
+  --color-secondary: #cbc2db;
+  --color-on-secondary: #332d41;
+  --color-secondary-container: #4a4458;
+  --color-on-secondary-container: #e8def8;
+  --color-tertiary: #efb8c8;
+  --color-on-tertiary: #4a2532;
+  --color-tertiary-container: #633b48;
+  --color-on-tertiary-container: #ffd9e3;
+  --color-error: #f2b8b5;
+  --color-on-error: #601410;
+  --color-error-container: #8c1d18;
+  --color-on-error-container: #f9dedc;
+  --color-surface: #000000;
+  --color-on-surface: #f5eff7;
+  --color-surface-variant: #36333c;
+  --color-on-surface-variant: #cac4cf;
+  --color-surface-container-lowest: #000000;
+  --color-surface-container-low: #0f0d13;
+  --color-surface-container: #19171c;
+  --color-surface-container-high: #211f24;
+  --color-surface-container-highest: #2b292f;
+  --color-surface-dim: #000000;
+  --color-surface-bright: #36343a;
+  --color-outline: #afa9b4;
+  --color-outline-variant: #6d6973;
+  --color-focus: #cfbcff;
+  --color-inverse-surface: #f5eff7;
+  --color-inverse-on-surface: #322f35;
+  --color-inverse-primary: #6750a4;
+  --color-spoiler: #2b292f;
+  --color-status-green: #7dd97b;
+  --color-status-yellow: #ffd54f;
+  --color-status-red: #f2b8b5;
+  --color-mention: rgb(255 213 79 / 0.1);
+  --color-mention-hover: rgb(255 213 79 / 0.16);
+  --color-mention-bar: #ffd54f;
+  --color-mute-fg: #ff8a80;
+  --color-code-blue: #8ecbff;
+  --color-code-orange: #ffb38a;
+  --shadow-elevation-1: 0 1px 3px 1px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.65);
+  --shadow-elevation-2: 0 2px 6px 2px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.65);
+  --shadow-elevation-3: 0 4px 8px 3px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.65);
+  color: var(--color-on-surface);
+  background: var(--color-surface-container-lowest);
+}
+
 /* The app's zoom (Display settings): every rem size follows the root font size. */
 html {
   font-size: calc(var(--app-zoom, 1) * 100%);
@@ -700,6 +761,85 @@ select:focus-visible {
 
 .code-hl .hljs-deletion {
   color: var(--color-error);
+}
+
+/* Imported VS Code themes may provide syntax-specific colors and workbench surfaces. Keep the
+   existing token fallbacks so themes without a matching scope retain the built-in palette. */
+.code-hl .hljs-keyword,
+.code-hl .hljs-selector-tag,
+.code-hl .hljs-doctag,
+.code-hl .hljs-meta .hljs-keyword {
+  color: var(--rchat-syntax-keyword, var(--color-primary));
+}
+
+.code-hl .hljs-string,
+.code-hl .hljs-regexp,
+.code-hl .hljs-char.escape_,
+.code-hl .hljs-meta .hljs-string,
+.code-hl .hljs-link,
+.code-hl .hljs-addition {
+  color: var(--rchat-syntax-string, var(--color-status-green));
+}
+
+.code-hl .hljs-number,
+.code-hl .hljs-literal,
+.code-hl .hljs-symbol,
+.code-hl .hljs-bullet,
+.code-hl .hljs-variable.constant_ {
+  color: var(--rchat-syntax-number, var(--color-status-yellow));
+}
+
+.code-hl .hljs-title,
+.code-hl .hljs-section,
+.code-hl .hljs-selector-id {
+  color: var(--rchat-syntax-function, var(--color-tertiary));
+}
+
+.code-hl .hljs-type,
+.code-hl .hljs-built_in,
+.code-hl .hljs-title.class_,
+.code-hl .hljs-selector-class,
+.code-hl .hljs-template-tag {
+  color: var(--rchat-syntax-type, var(--color-code-blue));
+}
+
+.code-hl .hljs-attribute,
+.code-hl .hljs-property,
+.code-hl .hljs-variable,
+.code-hl .hljs-template-variable,
+.code-hl .hljs-selector-attr,
+.code-hl .hljs-selector-pseudo {
+  color: var(--rchat-syntax-property, var(--color-code-orange));
+}
+
+.code-hl .hljs-comment {
+  color: var(--rchat-syntax-comment, var(--color-outline));
+}
+
+.code-hl .hljs-meta,
+.code-hl .hljs-subst,
+.code-hl .hljs-quote {
+  color: var(--rchat-syntax-variable, var(--color-secondary));
+}
+
+.code-hl .hljs-name {
+  color: var(--rchat-syntax-tag, var(--color-tertiary));
+}
+
+.code-hl .hljs-attr {
+  color: var(--rchat-syntax-attribute, var(--color-code-orange));
+}
+
+[data-rchat-custom-theme] .code-hl {
+  color: var(--rchat-theme-editor-foreground, var(--color-on-surface));
+  background-color: var(--rchat-theme-terminal, var(--color-surface-container-high));
+}
+
+[data-rchat-custom-theme] [data-server-rail],
+[data-rchat-custom-theme] [data-p2p-sidebar],
+[data-rchat-custom-theme] .member-list {
+  color: var(--rchat-theme-sidebar-foreground, var(--color-on-surface));
+  background-color: var(--rchat-theme-sidebar, var(--color-surface-container-low));
 }
 
 .code-hl .hljs-emphasis {

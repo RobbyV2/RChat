@@ -41,7 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{var d=window.__RCHAT_DESKTOP__;if(d&&d.os)document.documentElement.dataset.chrome=d.os}catch(e){}try{var t=localStorage.getItem('rchat_theme')||'dark';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=\"theme-color\"]');if(m)m.setAttribute('content',t==='light'?'#fef7ff':'#141218')}catch(e){}" +
+              "try{var d=window.__RCHAT_DESKTOP__;if(d&&d.os)document.documentElement.dataset.chrome=d.os}catch(e){}try{var t=localStorage.getItem('rchat_theme')||'dark';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=\"theme-color\"]');if(m)m.setAttribute('content',t==='light'?'#fef7ff':t==='black'?'#000000':'#141218');var c=localStorage.getItem('rchat_theme_active_css'),i=localStorage.getItem('rchat_theme_active_id'),a=localStorage.getItem('rchat_theme_active');if(c&&i&&a===i){var s=document.createElement('style');s.id='rchat-custom-theme';s.textContent=c;document.head.appendChild(s);document.documentElement.dataset.rchatCustomTheme=i}}catch(e){}" +
               EARLY_ZOOM +
               EARLY_STYLE,
           }}

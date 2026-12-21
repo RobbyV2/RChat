@@ -430,7 +430,7 @@ export const sanitizeConfig = (data: unknown, now = time().now()): Decoded => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) return { ok: false, error: DAMAGED }
   if (v > CONFIG_VERSION) return { ok: false, error: NEWER }
   const doc: ConfigDoc = { v: 1 }
-  if (theme === 'dark' || theme === 'light') doc.theme = theme
+  if (theme === 'dark' || theme === 'light' || theme === 'black') doc.theme = theme
   if (typeof streamer === 'boolean') doc.streamer = streamer
   if (typeof appearOffline === 'boolean') doc.appearOffline = appearOffline
   const notes = cleanPersonalNotes(data.notes)
@@ -642,7 +642,13 @@ export const describeChanges = (doc: ConfigDoc, src: ConfigSource): Change[] => 
   const text = (key: SectionKey, d: ConfigDoc): string => {
     switch (key) {
       case 'theme':
-        return d.theme === undefined ? 'Not set' : d.theme === 'light' ? 'Light' : 'Dark'
+        return d.theme === undefined
+          ? 'Not set'
+          : d.theme === 'light'
+            ? 'Light'
+            : d.theme === 'black'
+              ? 'Black'
+              : 'Dark'
       case 'streamer':
         return d.streamer === undefined ? 'Not set' : onOff(d.streamer)
       case 'appearOffline':

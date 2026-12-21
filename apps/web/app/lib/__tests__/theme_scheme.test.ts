@@ -128,7 +128,11 @@ describe("today's stylesheet", () => {
       [...text.matchAll(/--color-([a-z-]+):\s*(#[0-9a-f]{6});/g)].map(m => [m[1], m[2]])
     )
   }
-  const SHEET = { dark: block('@theme {'), light: block(":root[data-theme='light'] {") }
+  const SHEET = {
+    dark: block('@theme {'),
+    light: block(":root[data-theme='light'] {"),
+    black: block(":root[data-theme='black'],"),
+  }
 
   for (const mode of ['dark', 'light'] as const) {
     test(`${mode}: the default accent is exactly the literal token table`, () => {
@@ -147,6 +151,13 @@ describe("today's stylesheet", () => {
 
   test('Black keeps the dark error family', () => {
     expect(FIXED.black).toEqual(FIXED.dark)
+  })
+
+  test('black: the stylesheet carries the derived high-contrast roles', () => {
+    const got = schemeFor(TODAY_SEED, 'black')
+    for (const [name, value] of Object.entries(got))
+      if (SHEET.black[name] !== value)
+        throw new Error(`black ${name}: ${value} vs ${SHEET.black[name]}`)
   })
 })
 

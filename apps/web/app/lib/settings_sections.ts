@@ -374,7 +374,13 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_theme',
       label: 'Light theme',
-      keywords: ['dark', 'theme', 'appearance'],
+      keywords: ['light', 'dark', 'black', 'theme', 'appearance'],
+    },
+    {
+      id: 'user_theme_library',
+      label: 'VS Code themes',
+      line: 'Import, use and remove themes kept on this device.',
+      keywords: ['theme library', 'VS Code', 'JSON', 'JSONC', 'import', 'appearance'],
     },
     {
       id: 'user_style',

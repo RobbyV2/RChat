@@ -80,4 +80,6 @@ export type RoomVoiceMsg =
 
 export type WsStatus = 'green' | 'yellow' | 'red'
 
-export type Theme = 'dark' | 'light'
+// The device theme. Black is a separate high-contrast mode with its own surface
+// tones, while retaining the same accent-derived roles as the dark scheme.
+export type Theme = 'dark' | 'light' | 'black'

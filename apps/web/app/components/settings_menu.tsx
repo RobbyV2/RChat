@@ -143,6 +143,7 @@ import { SettingsSectionVisible } from './settings_section_visible'
 import { AccountTrustRow, DeviceCheckSettings } from './trust/trust_settings'
 import { Dialog, FieldError, sectionCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
+import { ThemeLibrary } from './theme_library'
 
 export default function SettingsMenu() {
   const open = useStore(s => s.activeDialog?.kind === 'settings')
@@ -1247,11 +1248,19 @@ function GeneralSection({ funEffects }: { funEffects: boolean }) {
           <AnnouncementSetting />
         </PageRow>
         <PageRow id="user_theme">
-          <SettingSwitch
-            label="Light theme"
-            value={theme === 'light'}
-            onChange={v => setTheme(v ? 'light' : 'dark')}
+          <Choice
+            label="Theme"
+            value={theme}
+            options={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+              { value: 'black', label: 'Black' },
+            ]}
+            onChange={setTheme}
           />
+        </PageRow>
+        <PageRow id="user_theme_library">
+          <ThemeLibrary mode={theme} onModeChange={setTheme} />
         </PageRow>
         {funEffects && (
           <PageRow id="user_style">

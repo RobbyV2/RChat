@@ -8,7 +8,7 @@ const LIGHTNESS = 45
 export const DEFAULT_COLOR = '#6750a4'
 export const IDENTICON_MIN_CONTRAST = 3
 export const IDENTICON_PRESETS = BANNER_PRESETS
-export const IDENTICON_DEFAULT_BG = { dark: '#36343b', light: '#e6e0e9' } as const
+export const IDENTICON_DEFAULT_BG = { dark: '#36343b', light: '#e6e0e9', black: '#2b292f' } as const
 
 export const identiconBackground = (kind: AvatarKind, color: string | null | undefined) =>
   kind === 'identicon' && validColor(color) ? color.toLowerCase() : null

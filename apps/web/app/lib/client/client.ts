@@ -12,6 +12,7 @@ import { ownInstance, writeLocal } from '../instances'
 import type { Theme } from '../types'
 import type { AvatarMode } from '../avatar_setting'
 import { AVATARS_KEY, AVATAR_MOTION_KEY, STREAMER_KEY, keepTheme } from '../theme/device'
+import { applyActiveTheme } from '../theme/library'
 import type { AnimateMode } from '../avatar_motion'
 import type { AccountId, AccountSession } from './session'
 
@@ -86,6 +87,7 @@ function createClient() {
     setTheme(theme: Theme) {
       device.theme = theme
       keepTheme(theme)
+      applyActiveTheme(theme)
       for (const account of live) account.store.setState({ theme })
     },
     setStreamer(streamer: boolean) {
