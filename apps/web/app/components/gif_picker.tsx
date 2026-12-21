@@ -6,8 +6,8 @@ import { useAccount } from '../lib/client/react'
 import { notAName } from '../lib/names'
 import { onlineGif, type GifLink } from '../lib/online_gif'
 import type { Gif } from '../lib/types'
-import { Chip, MediaButton } from './controls'
-import { Grid, Inset, Row, Stack } from './layout'
+import { Button, Chip, MediaButton } from './controls'
+import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { Loaded, More, useAccountPages } from './loaded'
 import { FieldError, fieldCls } from './ui'
 import { StillFrame, useGifPlays } from './media_motion'
@@ -119,11 +119,13 @@ function OnlinePanel({
 export function GifPanel({
   local,
   online,
+  configure,
   focus,
   onPicked,
 }: {
   local: LocalGifs | null
   online: OnlineGifs | null
+  configure?: () => void
   focus: boolean
   onPicked: () => void
 }) {
@@ -131,6 +133,18 @@ export function GifPanel({
   return (
     <Inset pad="sm" place="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <Stack gap="xs">
+        {!online && configure && (
+          <Surface tone="low" radius="md" pad="sm">
+            <Stack gap="2xs">
+              <p className="text-sm font-medium">Online GIFs need a provider</p>
+              <p className="text-xs text-on-surface-variant">
+                Set up a GIF provider in site administration. Searches and previews stay on this
+                site.
+              </p>
+              <Button onClick={configure}>Configure GIF provider</Button>
+            </Stack>
+          </Surface>
+        )}
         {local && online && (
           <Row gap="2xs" role="group" aria-label="GIF source">
             <Chip on={!remote} onClick={() => setRemote(false)}>

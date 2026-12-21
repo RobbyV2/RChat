@@ -126,6 +126,7 @@ interface EmojiPickerProps {
     select: (tab: PickerTab) => void
     local: LocalGifs | null
     online: OnlineGifs | null
+    configure?: () => void
   }
   onPicked?: () => void
 }
@@ -226,6 +227,7 @@ export function EmojiPicker({
               <GifPanel
                 local={tabs.local}
                 online={tabs.online}
+                configure={tabs.configure}
                 focus={!sheet && !switched}
                 onPicked={relay.close}
               />

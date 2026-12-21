@@ -62,9 +62,10 @@ export function onlineGif({ id, url, preview, title, width, height }: Gif) {
   const query = new URLSearchParams(path.slice(path.indexOf('?') + 1))
   const small = query.get('u')
   if (
-    Array.from(query).length !== 2 ||
+    Array.from(query).length !== 3 ||
     !small ||
     !fileAddress(small) ||
+    !/^\d+$/.test(query.get('e') ?? '') ||
     !/^[a-f0-9]{64}$/.test(query.get('s') ?? '')
   )
     return null

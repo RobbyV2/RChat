@@ -7,7 +7,7 @@ import { openGifLibrary } from '../gif_library'
 import { memoryRecords } from '../platform/memory_records'
 import { testAccount } from './test_account'
 
-const draw = (which: 'emoji' | 'gifs' | 'reaction', provider = false) => {
+const draw = (which: 'emoji' | 'gifs' | 'reaction', provider = false, configure = false) => {
   const account = testAccount('ann')
   const library = openGifLibrary(account, null, memoryRecords())!
   return renderToStaticMarkup(
@@ -24,6 +24,7 @@ const draw = (which: 'emoji' | 'gifs' | 'reaction', provider = false) => {
                 select: () => {},
                 local: { library, attach: async () => false },
                 online: provider ? { instant: true, pick: () => true } : null,
+                configure: configure ? () => {} : undefined,
               }
         }
       />
@@ -67,6 +68,12 @@ describe('shared expression picker', () => {
     expect(html).not.toContain('type="file"')
     expect(html).not.toContain('data-online-gifs')
     expect(draw('reaction')).not.toContain('role="tab"')
+  })
+
+  test('the site administrator can open GIF provider settings from the empty online tab', () => {
+    expect(draw('gifs', false, true)).toContain('Configure GIF provider')
+    expect(draw('gifs', true, true)).not.toContain('Configure GIF provider')
+    expect(draw('gifs')).not.toContain('Configure GIF provider')
   })
 
   test('keyboard selection wraps in either direction and leaves unrelated keys alone', () => {

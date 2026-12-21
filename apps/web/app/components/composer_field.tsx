@@ -161,6 +161,7 @@ export function ComposerField({
   const library = files.library
   const gifs = !!library || cards.gifs
   const forwarding = useStore(s => !!s.forwardClip)
+  const siteAdmin = useStore(s => s.me?.is_site_admin === true)
   const writing = !!(text.trim() || files.held.length || cards.held.length || forwarding)
   const canSendGif = !writing && !replying && !blocked && slowLeft <= 0
   const shortcut = pickerTab(choice, gifs, writing)
@@ -302,6 +303,13 @@ export function ComposerField({
       if (field === document.activeElement) trackCaret(field)
     })
   }
+  const configureGif =
+    siteAdmin && place !== null && (place.kind === 'hostedServer' || place.kind === 'hostedDm')
+      ? () => {
+          closePicker()
+          account.store.getState().openAdmin('features', null, 'gifs')
+        }
+      : undefined
 
   const convertText = (content: string, pasted: boolean) => {
     const field = ownRef.current
@@ -394,6 +402,7 @@ export function ComposerField({
                       : null,
                   },
                   online: cards.gifs ? { instant, pick: pickOnline } : null,
+                  configure: configureGif,
                 }
               : undefined
           }
