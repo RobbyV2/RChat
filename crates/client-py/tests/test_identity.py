@@ -82,7 +82,7 @@ async def test_device_lifetime_and_transfer(site, tmp_path):
 
 
 async def test_browser_pair_transfer(site, tmp_path):
-    fixture = json.loads((ROOT / "assets/p2p/move.json").read_text())
+    fixture = json.loads((ROOT / "assets/p2p/move.json").read_text(encoding="utf-8"))
     dump = base64.urlsafe_b64decode(fixture["deflated"] + "===")
     row = next(
         item[1]
