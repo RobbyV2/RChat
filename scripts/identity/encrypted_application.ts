@@ -146,7 +146,6 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
         response => {
           const url = new URL(response.url())
           return (
-            response.ok() &&
             response.request().method() === 'POST' &&
             url.pathname.endsWith('/e2ee/application_devices')
           )
@@ -155,7 +154,11 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
       )
       await a.getByRole('button', { name: 'Confirm password', exact: true }).click()
       const result = (await (await decision).json()) as { redirect_to: string }
-      await encryptedApproval
+      const encryptedResponse = await encryptedApproval
+      assert(
+        encryptedResponse.ok(),
+        `Encrypted application registration returned ${encryptedResponse.status}: ${await encryptedResponse.text()}`
+      )
       const returned = new URL(result.redirect_to)
       await a.goto(returned.href)
       assert.equal(returned.searchParams.get('state'), state)
