@@ -145,7 +145,7 @@ fn authorize_with_keys(
         return Err(StatusCode::UNAUTHORIZED);
     }
     drop(replay);
-    if !verified(key, &[CALL_TAG, &head.encode_to_vec()].concat(), &sig) {
+    if !verified(key, &[CALL_TAG, &head.encode_to_vec()].concat(), sig) {
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(issuer)
