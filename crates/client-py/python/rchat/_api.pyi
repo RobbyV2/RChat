@@ -784,6 +784,19 @@ BulkJob = TypedDict("BulkJob", {
     "status": JobStatus,
 })
 
+BulkLimits = TypedDict("BulkLimits", {
+    "burst": int,
+    "gap_ms": int,
+    "page_kib": int,
+    "page_messages": int,
+})
+
+BulkPage = TypedDict("BulkPage", {
+    "messages": list[Message],
+    "next": int | None,
+    "scope": str,
+})
+
 BulkResolve = TypedDict("BulkResolve", {
     "action": NotRequired[ModAction | None],
     "status": Status,
@@ -1743,6 +1756,7 @@ FeatureChoice = TypedDict("FeatureChoice", {
 
 Features = TypedDict("Features", {
     "backup_phrase": bool,
+    "bulk": NotRequired[bool],
     "forward_attachment_choice": NotRequired[bool],
     "guests": bool,
     "identity_assertions": bool,
@@ -2435,6 +2449,7 @@ Level = Literal["friends", "shared", "public_servers", "everyone"]
 Limits = TypedDict("Limits", {
     "assertion_ttl_secs": int,
     "avatar_upload_bytes": int,
+    "bulk": NotRequired[BulkLimits],
     "catch_up_delay_ms": int,
     "e2ee": NotRequired[E2eeLimits],
     "follow_deliveries_per_minute": NotRequired[int],
@@ -3928,6 +3943,7 @@ PublicSettings = TypedDict("PublicSettings", {
     "automations": NotRequired[bool],
     "backup_phrase": NotRequired[bool],
     "builtin_server": NotRequired[Builtin],
+    "bulk": NotRequired[bool],
     "calls": NotRequired[bool],
     "client_other_instances": NotRequired[bool],
     "custom_embeds": NotRequired[bool],
@@ -5232,6 +5248,7 @@ Settings = TypedDict("Settings", {
     "automations": NotRequired[bool],
     "backup_phrase": NotRequired[bool],
     "builtin_server": NotRequired[Builtin],
+    "bulk": NotRequired[bool],
     "calls": NotRequired[bool],
     "client_other_instances": NotRequired[bool],
     "custom_embeds": NotRequired[bool],
@@ -5338,6 +5355,7 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "backup_phrase": NotRequired[bool | None],
     "brand_about": NotRequired[str | None],
     "brand_links": NotRequired[list[Link] | None],
+    "bulk": NotRequired[bool | None],
     "calls": NotRequired[bool | None],
     "client_other_instances": NotRequired[bool | None],
     "custom_embeds": NotRequired[bool | None],
@@ -6845,6 +6863,7 @@ OperationId = Literal[
     "bridge_card",
     "bridge_join",
     "bridge_publication",
+    "bulk_messages",
     "rename_category",
     "delete_category",
     "list_category_perms",
@@ -7436,6 +7455,8 @@ class _Operations:
     async def call(self, operation: Literal["bridge_card"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> BridgeCard: ...
     @overload
     async def call(self, operation: Literal["bridge_join", "bridge_publication"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> BridgePublication: ...
+    @overload
+    async def call(self, operation: Literal["bulk_messages"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> BulkPage: ...
     @overload
     async def call(self, operation: Literal["rename_category", "create_category"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Category: ...
     @overload

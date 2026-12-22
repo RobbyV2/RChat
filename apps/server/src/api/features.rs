@@ -53,6 +53,7 @@ site_features! {
     ClientOtherInstances => CLIENT_OTHER_INSTANCES,
     ServerProfiles => SERVER_PROFILES,
     Docs => DOCS,
+    Bulk => BULK,
     ScheduledMessages => SCHEDULED_MESSAGES,
     InteractiveDocs => INTERACTIVE_DOCS,
     MemberLists => MEMBER_LISTS,

@@ -387,6 +387,7 @@ describe('the settings dialog', () => {
         signedIn: signed,
         desktop: false,
         funEffects: false,
+        p2p: sections.includes('p2p'),
       }))
         if (!html.includes(`id="row-${row.id}"`)) missing.push(`${section}/${row.id}`)
     }
@@ -410,6 +411,7 @@ describe('the settings dialog', () => {
         signedIn: signed,
         desktop: false,
         funEffects: false,
+        p2p: sections.includes('p2p'),
       }).map(r => r.id)
       for (const [, id] of html.matchAll(/id="row-([^"]+)"/g))
         if (!rows.includes(id)) extra.push(`${section}/${id}`)

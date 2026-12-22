@@ -406,6 +406,9 @@ pub struct Settings {
     /// already scheduled still send, and can be edited, sent now or deleted.
     #[serde(default = "yes")]
     pub scheduled_messages: bool,
+    /// Signed-in users may download channel and DM histories for offline use.
+    #[serde(default)]
+    pub bulk: bool,
     /// Whether the docs this instance serves, and the docs the apps carry, may run requests as
     /// the accounts the app holds on this instance. Only the docs read it; it gates no endpoint.
     #[serde(default = "yes")]
@@ -677,6 +680,7 @@ impl Settings {
         server_profiles: false,
         docs: false,
         scheduled_messages: false,
+        bulk: false,
         interactive_docs: false,
         member_lists: false,
         profile_pictures: false,
@@ -787,6 +791,7 @@ impl Settings {
             server_profiles,
             docs,
             scheduled_messages,
+            bulk,
             interactive_docs,
             member_lists,
             profile_pictures,

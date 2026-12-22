@@ -107,6 +107,7 @@ import { useAccountKeys } from '../components/account_keys'
 import { useHistoryKeys } from '../components/history_keys'
 import { useCaptureWatch } from '../components/capture_watch'
 import { Banners } from '../components/banners'
+import { OfflineColdStart } from '../components/offline_cold_start'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
 import { InvitePage } from '../components/invite_card'
 import { ConfigLinkPage } from '../components/config_sync'
@@ -362,6 +363,7 @@ function RecentChats({
 function AccountChat() {
   const account = useAccount()
   const username = useStore(s => s.me?.username)
+  const bootError = useStore(s => s.bootError)
 
   const lastInput = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
@@ -381,7 +383,7 @@ function AccountChat() {
       }}
     >
       <SetupGate key={username}>
-        <Chat />
+        {bootError && !username ? <OfflineColdStart /> : <Chat />}
         {account === client.shown() && <OnboardingTour key={account.renderKey} />}
       </SetupGate>
     </div>

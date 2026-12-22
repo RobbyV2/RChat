@@ -1,15 +1,15 @@
 {
   "name": "@rchat/web",
   "description": "RChat web client",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "bash -c 'exec next dev -H \"${FRONTEND_HOST:-${HOST:-localhost}}\"'",
     "dev:desktop": "NEXT_PUBLIC_CLIENT_ONLY=true next dev -H 127.0.0.1 -p 1430",
-    "build": "next build",
-    "build:desktop": "STATIC_EXPORT=true NEXT_PUBLIC_CLIENT_ONLY=true next build",
+    "build": "next build && bun scripts/sw_manifest.ts",
+    "build:desktop": "STATIC_EXPORT=true NEXT_PUBLIC_CLIENT_ONLY=true next build && bun scripts/sw_manifest.ts",
     "start": "bash -c 'HOSTNAME=${FRONTEND_HOST:-${HOST:-0.0.0.0}} exec bun .next/standalone/apps/web/server.js'",
     "test:ui": "../../scripts/test-ui.sh"
   },

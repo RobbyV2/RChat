@@ -451,7 +451,7 @@ operations! {
     ];
     READ_AT => [
         list_scheduled, message_locations, preview_image, message_lookup, list_reactors,
-        thread_messages, place_locations, get_giveaway, get_poll, list_voters, search_messages, unread_count,
+        bulk_messages, thread_messages, place_locations, get_giveaway, get_poll, list_voters, search_messages, unread_count,
     ];
     SEND_AT => [
         press_component, add_reaction, get_forms, create_report, my_open, mark_read,

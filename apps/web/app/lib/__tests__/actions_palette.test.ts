@@ -447,6 +447,7 @@ const SELECTION_IDS = [
   'selection_forward',
   'selection_export_text',
   'selection_export_json',
+  'selection_export_archive',
   'selection_select_mine',
   'selection_exit',
 ]
@@ -597,6 +598,7 @@ const OTHER_LOOKS: Record<string, string[][]> = {
     ['selection_forward', 'Forward', 'selection', 'Forward', '', '', ''],
     ['selection_export_text', 'Export as text', 'selection', 'Download', '', '', ''],
     ['selection_export_json', 'Export as JSON', 'selection', 'FileBraces', '', '', ''],
+    ['selection_export_archive', 'Export readable ZIP…', 'selection', 'FileArchive', '', '', ''],
     ['selection_select_mine', 'Select mine', 'selection', 'UserCheck', '', '', ''],
     ['selection_exit', 'Exit selection', 'selection', 'X', '', '', ''],
   ],

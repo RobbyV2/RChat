@@ -7,6 +7,7 @@ export interface OfflineOwner {
   instance: string
   username: string
   shared: false
+  device?: string
   signal: AbortSignal
 }
 
@@ -15,6 +16,9 @@ export type WindowAnchor =
 
 export interface StoredScope extends Omit<Snapshot, 'rows'> {
   server: string | null
+  label?: string
+  sensitive?: boolean
+  oldestAt?: number
   ver: number
   held: number
   top: number
@@ -33,6 +37,7 @@ export interface OfflineWindow {
 export interface OfflineStore {
   revision(scope: Scope): Promise<number>
   scope(scope: Scope): Promise<StoredScope | null>
+  all(scope: Scope): Promise<Message[]>
   list(after?: Scope): Promise<StoredScope[]>
   window(scope: Scope, part: Part, anchor: WindowAnchor, limit?: number): Promise<OfflineWindow>
   // Network responses carry the scope version observed at request time. A stale response
@@ -49,5 +54,8 @@ export type Change =
       event: Extract<Update, { kind: 'page' | 'changes' | 'viewed' | 'withdraw' }>
       version: number
       opened: number
+      label?: string
+      sensitive?: boolean
+      retention?: Retention
     }
   | { event: Extract<Update, { kind: 'live' | 'denied' | 'gone' | 'trim' }> }

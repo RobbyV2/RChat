@@ -698,6 +698,7 @@ pub const ROWS: &[Row] = &[
     feature(&features::CLIENT_OTHER_INSTANCES),
     feature(&features::SERVER_PROFILES),
     feature(&features::DOCS),
+    feature(&features::BULK),
     feature(&features::SCHEDULED_MESSAGES),
     feature(&features::INTERACTIVE_DOCS),
     feature(&features::MEMBER_LISTS),

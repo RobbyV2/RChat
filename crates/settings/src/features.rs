@@ -582,6 +582,17 @@ features! {
         line: "Serves the documentation at /docs.",
         ..site(&st::FEATURE_DOCS, "This site's app")
     };
+    Bulk BULK = FeatureSwitch {
+        label: "Offline downloads",
+        subject: Subject::Many("Offline downloads"),
+        line: "Lets people download message history for offline use.",
+        off_line: Some("Existing downloads stay on each device. People cannot download or refresh history here."),
+        server: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        place_group: Some(PlaceGroup::Messages),
+        p2p: P2p::OwnApp,
+        ..site(&st::FEATURE_BULK, "Messages and files")
+    };
     ScheduledMessages SCHEDULED_MESSAGES = FeatureSwitch {
         label: "Scheduled messages",
         subject: Subject::Many("Scheduled messages"),

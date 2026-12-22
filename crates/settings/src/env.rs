@@ -327,6 +327,22 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&MESSAGE_RATE_BURST.setting, "100"),
         n(
+            "# Admin page: allow signed-in users to download message history for offline use, on or off.",
+        ),
+        shown(&FEATURE_BULK.setting, "on"),
+        n("# Milliseconds between download requests per account after the burst, 100 to 60000."),
+        shown(&BULK_GAP_MS.setting, "2000"),
+        n("# Download requests an account can make at once, 1 to 20."),
+        shown(&BULK_BURST.setting, "2"),
+        n("# Most messages in one download page, 1 to 5000."),
+        shown(&BULK_PAGE_MESSAGES.setting, "2000"),
+        n(
+            "# Target KiB per download page before compression, 64 to 16384. A single larger message is sent alone.",
+        ),
+        shown(&BULK_PAGE_KIB.setting, "1024"),
+        n("# Downloads that can read messages at once per server process, 1 to 256."),
+        shown(&BULK_CONCURRENT.setting, "8"),
+        n(
             "# Admin page: scheduled messages, which this site sends for people at a time they pick, on or off. Off stops new ones. Scheduled ones still send.",
         ),
         shown(&FEATURE_SCHEDULED_MESSAGES.setting, "on"),

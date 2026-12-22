@@ -925,6 +925,12 @@ export function createServersPart(
   }
 
   const p2pServer = {
+    // Start a best-effort older-history walk for every channel in this room.
+    // The sync layer keeps the four-pull credit and works with older peers too.
+    loadOlderHistory(room: string) {
+      state.servers?.messages.loadOlder(room)
+      useP2p.setState({ pulling: true })
+    },
     saveForum: (
       room: string,
       ch: string,

@@ -227,8 +227,9 @@ export function ViewableImage({
   const open = useFileMenu({ ...full, view })
   const now = (): LightboxAct => ({ menu: full, button: () => buttonRef.current, bytes })
   const live = useRef<LightboxAct>(now())
+  live.current = now()
+  const stamp = menuStamp(full)
   useEffect(() => {
-    live.current = now()
     shelf.put({
       key,
       scope: message === undefined ? null : scope,
@@ -236,9 +237,26 @@ export function ViewableImage({
       index,
       item,
       act: () => live.current,
-      stamp: menuStamp(full),
+      stamp,
     })
-  })
+  }, [
+    shelf,
+    key,
+    scope,
+    message,
+    index,
+    item.src,
+    item.picture,
+    item.name,
+    item.own,
+    item.fileMask,
+    item.size,
+    item.w,
+    item.h,
+    item.placeholder,
+    item.alt,
+    stamp,
+  ])
   useEffect(() => () => shelf.drop(key), [shelf, key])
   return (
     <div

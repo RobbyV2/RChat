@@ -26,6 +26,7 @@ pub(super) struct Request {
     kind: Kind,
     from: Vec<String>,
     limit: usize,
+    bulk: bool,
     filtered: bool,
     answer: Option<Answer>,
 }
@@ -58,6 +59,8 @@ pub struct Want {
     pub hf: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub state: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bulk: bool,
 }
 
 #[derive(PartialEq, Eq, Debug)]
@@ -121,6 +124,7 @@ impl Link {
                 kind,
                 from: from.to_vec(),
                 limit,
+                bulk: false,
                 filtered: false,
                 answer: None,
             },
@@ -169,6 +173,16 @@ impl Link {
         })
     }
 
+    /// A negotiated bulk walk holds the same credit as a history walk. Only that
+    /// request can receive the larger answer, even while gets are in flight.
+    pub fn begin_bulk(&mut self, from: Vec<String>, limit: usize) -> Option<Ticket> {
+        let ticket = self.begin(from, false, 0)?;
+        let request = self.pulls.requests.get_mut(&ticket.rid)?;
+        request.limit = limit.clamp(1, 2_000);
+        request.bulk = true;
+        Some(ticket)
+    }
+
     pub fn want(
         &mut self,
         rid: u64,
@@ -197,6 +211,7 @@ impl Link {
             state,
             have,
             limit: req.limit,
+            bulk: req.bulk,
             from: req.from.clone(),
             hf,
         })
@@ -265,7 +280,12 @@ impl Link {
         if req.answer.is_some() || count > req.limit {
             return Events::Unentitled;
         }
-        if bytes > self.limits.response_bytes.saturating_add(4096) {
+        let max = if req.bulk {
+            960 * 1024
+        } else {
+            self.limits.response_bytes.saturating_add(4096)
+        };
+        if bytes > max {
             return Events::Volume;
         }
         let denied = denied && count == 0;

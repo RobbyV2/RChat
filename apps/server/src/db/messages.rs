@@ -103,6 +103,51 @@ pub(crate) async fn slice(
     Ok(rows)
 }
 
+/// A readable conversation with its thread replies.
+#[derive(Clone, Copy)]
+pub(crate) enum History<'a> {
+    Channel { key: ChannelKey<'a>, notices: bool },
+    Dm(DmKey<'a>),
+}
+
+/// Permanent messages, newest first. A reply requires a readable permanent root in the
+/// same conversation, even when the viewer wrote the reply.
+pub(crate) async fn history(
+    db: &Db,
+    _: &crate::api::access::switches::On<'_, rchat_settings::features::Bulk>,
+    place: History<'_>,
+    floor: &HistoryFloor,
+    before: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<AnyRow>> {
+    let (col, key, notices) = match place {
+        History::Channel { key, notices } => ("channel_id", key.id(), notices),
+        History::Dm(key) => ("dm_id", key.id(), true),
+    };
+    let filter = if notices {
+        ""
+    } else {
+        " AND m.kind NOT IN ('join', 'leave')"
+    };
+    let readable = HistoryFloor::sql("m.created_at", "m.author", 3);
+    let root = HistoryFloor::sql("r.created_at", "r.author", 3);
+    let sql = format!(
+        "SELECT {COLS} FROM messages m WHERE m.{col} = $1 AND m.id < $2
+         AND m.expires_at IS NULL AND {readable} AND {LIVE_MESSAGE}{filter}
+         AND (m.thread_root_id IS NULL OR EXISTS (
+             SELECT 1 FROM messages r WHERE r.id = m.thread_root_id AND r.{col} = $1
+             AND r.thread_root_id IS NULL AND r.kind IN ('user', 'poll')
+             AND r.expires_at IS NULL AND {root}
+             AND NOT EXISTS (SELECT 1 FROM users ru WHERE ru.username = r.author AND ru.password_hash = '!purging')))
+         ORDER BY m.id DESC LIMIT $5"
+    );
+    floor
+        .bind(sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key).bind(before))
+        .bind(limit)
+        .fetch_all(db)
+        .await
+}
+
 /// Pinned top-level messages of `place` that `floor` admits, newest pin first.
 pub(crate) async fn pinned(
     db: &Db,

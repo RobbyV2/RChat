@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "servers": [
     {
@@ -5420,6 +5420,128 @@
         ],
         "x-rchat-scope": {
           "default": "never"
+        }
+      }
+    },
+    "/api/v1/bulk/{scope}/messages": {
+      "get": {
+        "tags": [
+          "Offline"
+        ],
+        "summary": "Download channel or DM history",
+        "description": "Returns readable messages including thread replies and current reactions, polls and previews.\nDisappearing messages are excluded. Each request checks access without instance staff powers.\nAll sessions of one account share the download rate in `limits.bulk`. Pages support gzip and\nzstd compression. Continue with `next` even when a page is shorter than the requested limit.",
+        "operationId": "bulk_messages",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "description": "`c:` and a channel id, or `d:` and a DM id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Request messages with ids strictly lower than this id. Omit for the newest page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Default 2000. Clamped to 1..=5000 and to the site's message limit per page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid numeric query",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible conversation, missing account or downloads disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Download limit reached. Wait the seconds in Retry-After and try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
         }
       }
     },
@@ -61671,6 +61793,70 @@
           }
         }
       },
+      "BulkLimits": {
+        "type": "object",
+        "description": "Download pacing and size limits.",
+        "required": [
+          "gap_ms",
+          "burst",
+          "page_messages",
+          "page_kib"
+        ],
+        "properties": {
+          "burst": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Requests allowed at once.",
+            "minimum": 0
+          },
+          "gap_ms": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Milliseconds between requests per account after the burst.",
+            "minimum": 0
+          },
+          "page_kib": {
+            "type": "integer",
+            "description": "Target page size before compression, in KiB.",
+            "minimum": 0
+          },
+          "page_messages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Maximum messages in one page."
+          }
+        }
+      },
+      "BulkPage": {
+        "type": "object",
+        "description": "A bounded page of readable channel or direct-message history.",
+        "required": [
+          "scope",
+          "messages",
+          "next"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "description": "Permanent messages and thread replies in ascending id order."
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Pass this id as `before` for the next older page. Null at the start of history."
+          },
+          "scope": {
+            "type": "string",
+            "description": "The requested channel or DM."
+          }
+        }
+      },
       "BulkResolve": {
         "type": "object",
         "description": "Request body of `POST /api/v1/servers/{name}/reports/resolve`.",
@@ -65039,6 +65225,10 @@
             "type": "boolean",
             "description": "Backup phrases (`/api/v1/me/recovery` and `POST /api/v1/auth/recovery`) are supported.\nWhether new phrases can be set is the `backup_phrase` switch of `GET /api/v1/settings`."
           },
+          "bulk": {
+            "type": "boolean",
+            "description": "Signed-in users may download histories where the server allows it."
+          },
           "forward_attachment_choice": {
             "type": "boolean",
             "description": "Message forwards support omitting attachments and their metadata."
@@ -68199,6 +68389,10 @@
             "description": "Largest profile picture upload, in bytes: by default 8 MiB (`AVATAR_UPLOAD_MAX_MIB`).",
             "example": 8388608,
             "minimum": 0
+          },
+          "bulk": {
+            "$ref": "#/components/schemas/BulkLimits",
+            "description": "History download limits. Older sites omit this field."
           },
           "catch_up_delay_ms": {
             "type": "integer",
@@ -79899,6 +80093,10 @@
             "$ref": "#/components/schemas/Builtin",
             "description": "Whether the instance still has its built-in server `rchat`: `kept`, or `removed` once\nthe instance deleted it. While it is kept, its key and URL stay `rchat`, it takes no\npassword, and only its display name changes on a rename."
           },
+          "bulk": {
+            "type": "boolean",
+            "description": "Signed-in users may download channel and DM histories for offline use."
+          },
           "calls": {
             "type": "boolean",
             "description": "Voice channels and DM calls that run through the instance. Off: joining a voice channel\nand starting or accepting a call are refused with a WebSocket `error` frame whose\n`reason` is `off_site` with control `calls`, and running calls end. Voice channels stay.\nP2P calls follow `p2p` instead."
@@ -82765,6 +82963,10 @@
     {
       "name": "Channels",
       "description": "Text and voice channels and their per-role or per-user permission overrides."
+    },
+    {
+      "name": "Offline",
+      "description": "Download message history for offline use."
     },
     {
       "name": "Messages",

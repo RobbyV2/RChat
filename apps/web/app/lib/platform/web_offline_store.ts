@@ -54,7 +54,15 @@ export function offlineName(owner: OfflineOwner) {
     owner.instance.length > 256
   )
     throw new Error('A signed-in personal account is required')
-  return 'rchat-offline:' + JSON.stringify([origin.origin, owner.instance, owner.username])
+  return (
+    'rchat-offline:' +
+    JSON.stringify([
+      origin.origin,
+      owner.instance,
+      owner.username,
+      ...(owner.device ? [owner.device] : []),
+    ])
+  )
 }
 
 const LIMIT = Number.MAX_SAFE_INTEGER
@@ -261,7 +269,12 @@ export async function openOfflineStore(owner: OfflineOwner): Promise<OfflineStor
         if (await commit(scope, ver, null, [])) return null
         continue
       }
-      const limit = server ? DEFAULT_RETENTION.channels : DEFAULT_RETENTION.dms
+      const policy = ('retention' in update && update.retention) || DEFAULT_RETENTION
+      const limit = server ? policy.channels : policy.dms
+      if (!limit.count) {
+        if (await commit(scope, ver, null, [])) return null
+        continue
+      }
       if (next.rows.filter(m => m.thread_root_id === null).length > limit.count)
         next = applyUpdate(next, { kind: 'trim', keep: limit.count })
       const { rows: all, ...record } = next
@@ -274,6 +287,9 @@ export async function openOfflineStore(owner: OfflineOwner): Promise<OfflineStor
         lastOpened: 'opened' in update ? update.opened : (info?.lastOpened ?? 0),
         top: all.reduce((n, m) => n + Number(m.thread_root_id === null), 0),
         held: all.length,
+        label: 'label' in update ? update.label : info?.label,
+        sensitive: 'sensitive' in update ? update.sensitive : info?.sensitive,
+        oldestAt: all.reduce((n, m) => Math.min(n, m.created_at), Number.MAX_SAFE_INTEGER),
         newestAt: all.reduce((n, m) => Math.max(n, m.created_at), 0),
       }
       if (await commit(scope, ver, changed, pages)) return changed
@@ -396,6 +412,9 @@ export async function openOfflineStore(owner: OfflineOwner): Promise<OfflineStor
       const info = await db.get('scopes', scope)
       assertOpen()
       return info ?? null
+    },
+    async all(scope) {
+      return (await read(scope)).rows
     },
     list,
     window: windowOf,

@@ -179,9 +179,21 @@ export function MessageList({
     if (!content) return
     keepTabStop(content)
     if (typeof MutationObserver !== 'function') return
-    const observer = new MutationObserver(() => keepTabStop(content))
+    let cancelFrame: (() => void) | null = null
+    const reconcile = () => {
+      cancelFrame = null
+      keepTabStop(content)
+    }
+    const schedule = () => {
+      if (cancelFrame !== null) return
+      cancelFrame = time().frame(reconcile)
+    }
+    const observer = new MutationObserver(schedule)
     observer.observe(content, { childList: true })
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      cancelFrame?.()
+    }
   }, [contentRef, scope])
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">

@@ -35,7 +35,7 @@ tables!(
     Events => "events", Children => "children", Outbox => "outbox", Blobs => "blobs",
     BlobParts => "blob_parts", BlobHashes => "blob_hashes", Idents => "idents",
     Codes => "codes", Dropped => "dropped", Search => "search", Scheduled => "scheduled",
-    Reports => "reports",
+    Reports => "reports", Kept => "kept",
 );
 
 /// IDB key order, including lexicographic UTF-16 string order and array prefix order.

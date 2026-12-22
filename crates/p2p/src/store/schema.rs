@@ -77,6 +77,7 @@ pub const SCHEMA: &[&[Step]] = &[
         Index(Reports, "from", &["from"]),
     ],
     &[Index(Events, "room_copy", &["room", "copyReceipt", "type"])],
+    &[Create(Kept, &["id"]), Index(Kept, "room", &["room"])],
 ];
 
 fn key_path(path: Path) -> Value {

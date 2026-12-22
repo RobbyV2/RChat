@@ -1,0 +1,38 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test } from 'bun:test'
+import { manifestFor } from '../../../scripts/sw_manifest'
+
+function fixture() {
+  const root = mkdtempSync(join(process.env.HOME ?? '.', '.build-rchat-sw-'))
+  mkdirSync(join(root, '.next', 'static', 'chunks'), { recursive: true })
+  mkdirSync(join(root, 'public', 'icons'), { recursive: true })
+  writeFileSync(join(root, '.next', 'static', 'chunks', 'app.js'), 'one')
+  writeFileSync(join(root, 'public', 'icons', 'icon.png'), 'icon')
+  writeFileSync(join(root, 'public', 'sw.js'), 'worker')
+  mkdirSync(join(root, 'out', 'login'), { recursive: true })
+  mkdirSync(join(root, 'out', '_next', 'static'), { recursive: true })
+  writeFileSync(join(root, 'out', 'index.html'), 'home')
+  writeFileSync(join(root, 'out', 'login', 'index.html'), 'login')
+  writeFileSync(join(root, 'out', '_next', 'static', 'route.txt'), 'route')
+  writeFileSync(join(root, '.next', 'static', 'route.txt'), 'route')
+  return root
+}
+
+test('the shell manifest includes built static files and changes with file content', () => {
+  const root = fixture()
+  try {
+    const first = manifestFor(root, join(root, 'out'))
+    expect(manifestFor(root).files).not.toContain('/index.html')
+    expect(first.routes).toEqual(['/', '/login/'])
+    expect(first.files).toContain('/_next/static/chunks/app.js')
+    expect(first.files).toContain('/icons/icon.png')
+    expect(first.files).toContain('/index.html')
+    expect(first.files).toContain('/login/index.html')
+    expect(first.files).toContain('/_next/static/route.txt')
+    writeFileSync(join(root, '.next', 'static', 'chunks', 'app.js'), 'two')
+    expect(manifestFor(root, join(root, 'out')).build).not.toBe(first.build)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

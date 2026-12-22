@@ -1168,6 +1168,7 @@ export class SyncLink {
   answer(now: number, held: string | null | undefined, query: string): string | undefined
   askCp(at: number): void
   asking(): boolean
+  beginBulk(from: string, limit: number): string | undefined
   begin(from: string, state: boolean, others: number): string | undefined
   clear(): void
   cpAt(): number | undefined

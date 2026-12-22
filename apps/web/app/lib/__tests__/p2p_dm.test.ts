@@ -338,8 +338,9 @@ describe('storage', () => {
     await v1.put('meta', 1, 'schema')
     v1.close()
     const store = await Store.create(name)
-    expect(dbVersion()).toBe(11)
+    expect(dbVersion()).toBe(12)
     expect(store.db.version).toBe(dbVersion())
+    expect(await store.db.getAll('kept')).toEqual([])
     expect([...store.db.objectStoreNames].sort()).toEqual([
       'blob_hashes',
       'blob_parts',
@@ -350,6 +351,7 @@ describe('storage', () => {
       'dropped',
       'events',
       'idents',
+      'kept',
       'meta',
       'outbox',
       'reports',

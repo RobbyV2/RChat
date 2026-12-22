@@ -58,6 +58,26 @@ export interface SelfRecord {
   rpref?: ReplyPreference | null
 }
 
+export interface KeptRecord {
+  id: string
+  identity: { local: string; ik: string; name: string; epoch: number }
+  account: string
+  room: string
+  kind: 'server' | 'dm' | 'dms'
+  name: string
+  channel?: string
+  owners: string[]
+  generation: number
+  predecessor?: string
+  successor?: string
+  state: 'active' | 'partial' | 'unavailable' | 'moved' | 'disputed'
+  keepAll: string[]
+  started: number
+  synced: number | null
+  held: number
+  bytes: number
+}
+
 export interface OwnBadge {
   on: boolean
   token: string | null
@@ -450,6 +470,7 @@ export interface P2pSchema extends DBSchema {
   search: { key: SearchKey; value: string }
   scheduled: { key: string; value: StoredScheduled; indexes: { key: string; next: number } }
   reports: { key: string; value: ReportRecord; indexes: { room: string; from: string } }
+  kept: { key: string; value: KeptRecord; indexes: { room: string } }
 }
 
 export type P2pDatabase = IDBPDatabase<P2pSchema>
@@ -486,6 +507,7 @@ export type StoreName =
   | 'search'
   | 'scheduled'
   | 'reports'
+  | 'kept'
 
 // Where the search index rebuild stands (search.ts): `at` is the last event id indexed; the index
 // is complete once `done`.
@@ -702,6 +724,30 @@ export class P2pStore {
 
   async updateRoom(id: string, fn: (cur: RoomRecord | undefined) => RoomRecord | null) {
     return updateRecord(unwrap(this.sealing.stored), 'rooms', id, fn)
+  }
+
+  kept(): Promise<KeptRecord[]> {
+    return this.db.getAll('kept')
+  }
+
+  keptInRoom(room: string): Promise<KeptRecord[]> {
+    return this.db.getAllFromIndex('kept', 'room', room)
+  }
+
+  async putKept(set: KeptRecord) {
+    await this.db.put('kept', set)
+  }
+
+  async updateKept(id: string, fn: (cur: KeptRecord | undefined) => KeptRecord | null) {
+    return updateRecord(unwrap(this.sealing.stored), 'kept', id, current => {
+      const next = fn(current)
+      if (next && next.id !== id) throw new Error('kept set key mismatch')
+      return next
+    })
+  }
+
+  async deleteKept(id: string) {
+    await this.db.delete('kept', id)
   }
 
   async updateBlob(h: string, fn: (cur: BlobRecord | undefined) => BlobRecord | null) {

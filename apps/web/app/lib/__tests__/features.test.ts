@@ -93,6 +93,7 @@ const SWITCHES = [
   'asset_uploads',
   'p2p_attachments',
   'asset_previews',
+  'bulk',
   'outgoing_webhooks',
   'incoming_webhooks',
   'calls',

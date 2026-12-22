@@ -1194,6 +1194,9 @@ export class P2pNode {
     const msg = answer<Message>(
       core().sendHello(this.peerFields(ik, peer), JSON.stringify(fields), this.limits.helloCerts)
     )
+    // Optional capabilities are ignored by older peers. Keep this outside the
+    // Rust hello payload so protocol upgrades remain backwards compatible.
+    msg.caps = ['bulk1']
     const purpose = this.purposes.get(peer)
     if (purpose && !moved) Object.assign(msg, purpose)
     return msg

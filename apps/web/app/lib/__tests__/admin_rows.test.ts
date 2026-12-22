@@ -66,6 +66,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   server_profiles: true,
   docs: true,
   scheduled_messages: true,
+  bulk: true,
   server_onboarding: true,
   automations: true,
   reminders: true,

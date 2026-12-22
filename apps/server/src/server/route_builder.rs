@@ -197,14 +197,18 @@ fn api_rest(path: &str) -> Option<&str> {
 
 pub(crate) fn api_router(config: &AppConfig, state: AppState) -> Router {
     let key = ClientIp(config.proxy_trust.clone());
-    let api_routes = crate::api::routes(
+    let (api_routes, downloads) = crate::api::grouped_routes(
         state.clone(),
         &config.roles,
         key.clone(),
         config.swagger_ui.as_deref(),
+    );
+    let api_routes = limited(
+        api_routes.with_state(state.clone()),
+        key.clone(),
+        &state.limits,
     )
-    .with_state(state.clone());
-    let api_routes = limited(api_routes, key.clone(), &state.limits);
+    .merge(downloads.with_state(state.clone()));
     let scim = crate::api::scim::routes(state.clone(), key.clone(), config.roles.api);
     let well_known = match config.roles.api {
         true => limited(

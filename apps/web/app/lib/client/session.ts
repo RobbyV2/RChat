@@ -38,6 +38,7 @@ import { hostedSfu } from '../sfu/hosted'
 import { shareSource } from '../screen_share'
 import { limitsOf } from '../instance_limits'
 import { keepRenewed } from '../trust/renewal'
+import { ops } from '../api/gen'
 
 export type AccountId = string
 
@@ -212,5 +213,26 @@ export class AccountSession {
 
   get api() {
     return this.conn.api
+  }
+
+  offlineBulkMessages(
+    scope: string,
+    before: number | undefined,
+    limit: number,
+    signal: AbortSignal
+  ) {
+    return this.api.call(ops.bulk_messages, {
+      path: { scope },
+      query: { before, limit },
+      signal,
+    })
+  }
+
+  offlineDms(cursor: string | null, signal: AbortSignal) {
+    return this.api.listDms(cursor, 50, undefined, signal)
+  }
+
+  offlineMedia(id: string, server: string | undefined, signal: AbortSignal, max: number) {
+    return this.api.mediaBlob(id, server, signal, max)
   }
 }

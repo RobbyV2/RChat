@@ -355,6 +355,7 @@ async fn check_use(principal: &Principal, id: &str, req: &mut Request) -> Result
         | "send_channel_message"
         | "send_dm_message"
         | "send_thread_message"
+        | "bulk_messages"
         | "thread_messages"
         | "download_media"
         | "preview_image"

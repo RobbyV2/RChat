@@ -1070,7 +1070,7 @@ describe('storage v8', () => {
     await v7.put('meta', 4, 'events')
     v7.close()
     const store = await Store.create(name)
-    expect(dbVersion()).toBe(11)
+    expect(dbVersion()).toBe(12)
     expect(store.db.version).toBe(dbVersion())
     expect(await store.meta('schema')).toBe(dbVersion())
     expect(await store.meta('events')).toBe(4)

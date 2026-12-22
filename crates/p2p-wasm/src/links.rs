@@ -79,6 +79,13 @@ impl SyncLink {
             .map(|t| json!(t).to_string())
     }
 
+    #[wasm_bindgen(js_name = beginBulk)]
+    pub fn begin_bulk(&mut self, from: &str, limit: usize) -> Option<String> {
+        self.0
+            .begin_bulk(ids(from), limit)
+            .map(|t| json!(t).to_string())
+    }
+
     pub fn want(&mut self, rid: f64, held: &str, others: &str) -> Option<String> {
         self.0
             .want(rid as u64, ids(held), ids(others))

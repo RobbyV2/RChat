@@ -1,15 +1,48 @@
-/* global TransformStream, crypto, setTimeout, clearTimeout */
-const CACHE = 'rchat-v4'
+/* global TransformStream, crypto, setTimeout, indexedDB, File */
+// `sw_manifest.ts` writes this before a production build is published. Keeping the fallback
+// small lets an already-published worker continue to serve the two routes it has always cached.
+if (typeof importScripts === 'function') {
+  try {
+    importScripts('/sw-manifest.js')
+  } catch {
+    // A first install can still cache the fallback routes below.
+  }
+}
+const SHELL_MANIFEST = Array.isArray(self.__RCHAT_SHELL_MANIFEST)
+  ? self.__RCHAT_SHELL_MANIFEST
+  : ['/', '/login/']
+const SHELL_FILES = Array.isArray(self.__RCHAT_SHELL_FILES) ? self.__RCHAT_SHELL_FILES : []
+const CACHE = /^[a-f0-9]{32}$/.test(self.__RCHAT_SHELL_BUILD || '')
+  ? 'rchat-shell-' + self.__RCHAT_SHELL_BUILD
+  : 'rchat-v4'
 
 const asset = url =>
   url.pathname.startsWith('/_next/static') ||
   url.pathname.startsWith('/icons') ||
-  url.pathname.startsWith('/fonts/')
+  url.pathname.startsWith('/fonts/') ||
+  (SHELL_FILES.includes(url.pathname) && url.pathname !== '/sw.js')
 const html = res => (res.headers.get('content-type') || '').includes('text/html')
 // The site's browser check: shown for one visit, never kept as a page.
 const gated = res => res.headers.has('x-trust-gate')
 
-self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('install', event => {
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then(async cache => {
+        const paths = [...new Set([...SHELL_MANIFEST, ...SHELL_FILES])]
+        await Promise.all(
+          paths.map(async path => {
+            const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' })
+            if (!response.ok || gated(response))
+              throw new Error('Could not cache shell file ' + path)
+            await cache.put(path, response.clone())
+          })
+        )
+      })
+      .then(() => self.skipWaiting())
+  )
+})
 
 self.addEventListener('activate', event => {
   event.waitUntil(
@@ -20,18 +53,127 @@ self.addEventListener('activate', event => {
           keys.filter(k => k !== CACHE && k !== 'rchat-push-device-v1').map(k => caches.delete(k))
         )
       )
+      .then(() => expireShares())
       .then(() => self.clients.claim())
   )
 })
 
-// A launched share stays in memory only until its new document collects it.
-const shares = new Map()
+// Capacity checks, expiry and consumption share one read-write transaction, even
+// while two versions of the worker overlap.
+const SHARE_DB = 'rchat-share-v1'
+const SHARE_STORE = 'shares'
 const fileBytes = 8 * 1024 * 1024
 const textBytes = 64 * 1024
-// Allow MIME headers and boundaries in addition to the supported content.
 const bodyLimit = fileBytes + textBytes + 64 * 1024
 const lifetime = 120000
 let parsing = 0
+
+const busy = () =>
+  new ShareError(429, 'RChat has pending shares. Open them or wait two minutes, then try again.')
+const unavailable = e =>
+  e?.name === 'QuotaExceededError'
+    ? new ShareError(507, 'Not enough storage for this share. Free some space and try again.')
+    : new ShareError(503, 'Share storage is unavailable. Try sharing again.')
+
+function openShareDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(SHARE_DB, 1)
+    let blocked = false
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(SHARE_STORE, { keyPath: 'ticket' })
+    }
+    request.onblocked = () => {
+      blocked = true
+      reject(unavailable())
+    }
+    request.onsuccess = () => {
+      if (blocked) request.result.close()
+      else resolve(request.result)
+    }
+    request.onerror = () => reject(request.error)
+  })
+}
+
+const ticketOk = value =>
+  typeof value === 'string' &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
+
+function liveShare({ ticket, payload, bytes, expires }, now) {
+  if (
+    !ticketOk(ticket) ||
+    !Number.isSafeInteger(expires) ||
+    expires <= now ||
+    expires > now + lifetime ||
+    !Number.isSafeInteger(bytes) ||
+    bytes <= 0 ||
+    bytes > bodyLimit ||
+    typeof payload?.text !== 'string' ||
+    payload.text.length > textBytes ||
+    !Array.isArray(payload.files) ||
+    payload.files.length > 8 ||
+    !payload.files.every(file => file instanceof File)
+  )
+    return false
+  const size = payload.files.reduce((n, f) => n + f.size, 0)
+  const text = new TextEncoder().encode(payload.text).length
+  return (
+    size <= fileBytes &&
+    text <= textBytes &&
+    text + size <= bytes &&
+    (text !== 0 || payload.files.length > 0)
+  )
+}
+
+async function handoff(insert, take) {
+  let db
+  try {
+    db = await openShareDb()
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(SHARE_STORE, 'readwrite', { durability: 'strict' })
+      const store = tx.objectStore(SHARE_STORE)
+      const now = Date.now()
+      let count = 0,
+        total = 0,
+        result = null,
+        error = null
+      tx.onabort = () => reject(error || tx.error)
+      tx.oncomplete = () => (error ? reject(error) : resolve(result))
+      const cursor = store.openCursor()
+      cursor.onsuccess = () => {
+        try {
+          const row = cursor.result
+          if (row) {
+            const share = row.value
+            if (!liveShare(share, now)) row.delete()
+            else if (take === share.ticket) {
+              result = share.payload
+              row.delete()
+            } else {
+              total += share.bytes
+              count++
+            }
+            row.continue()
+          } else if (insert) {
+            if (count >= 8 || total + insert.bytes > 2 * bodyLimit) error = busy()
+            else {
+              result = crypto.randomUUID()
+              store.add({ ...insert, ticket: result, expires: now + lifetime })
+            }
+          }
+        } catch (e) {
+          error = e
+          tx.abort()
+        }
+      }
+    })
+  } catch (e) {
+    throw e instanceof ShareError ? e : unavailable(e)
+  } finally {
+    db?.close()
+  }
+}
+
+const expireShares = () => handoff().catch(() => {})
 
 class ShareError extends Error {
   constructor(status, message) {
@@ -96,19 +238,45 @@ async function readShare(request) {
   return { payload: { text, files }, bytes }
 }
 
-function expireShares() {
-  for (const share of shares.values()) if (Date.now() >= share.expires) share.finish()
-}
-
 self.addEventListener('message', event => {
   if (event.data?.kind !== 'receive-share' || !event.ports[0]) return
-  expireShares()
-  const share = shares.get(event.data.ticket)
-  if (share && event.source?.url && new URL(event.source.url).origin === self.location.origin) {
-    event.ports[0].postMessage(share.payload)
-    share.finish()
-  } else event.ports[0].postMessage(null)
+  const reply = (async () => {
+    let payload = null
+    try {
+      if (ticketOk(event.data.ticket) && new URL(event.source?.url).origin === self.location.origin)
+        payload = await handoff(null, event.data.ticket)
+    } finally {
+      event.ports[0].postMessage(payload)
+    }
+  })()
+  event.waitUntil(reply.catch(() => {}))
 })
+
+async function acceptShare(request) {
+  try {
+    if (parsing >= 2) throw busy()
+    parsing++
+    let result
+    try {
+      result = await readShare(request)
+    } finally {
+      parsing--
+    }
+    const ticket = await handoff(result)
+    setTimeout(expireShares, lifetime)
+    return Response.redirect(self.location.origin + '/?receive-share=' + ticket, 303)
+  } catch (e) {
+    return new Response(
+      e instanceof ShareError
+        ? e.message
+        : 'Could not read the share. Choose text or files and try again.',
+      {
+        status: e instanceof ShareError ? e.status : 400,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+      }
+    )
+  }
+}
 
 self.addEventListener('fetch', event => {
   const { request } = event
@@ -116,54 +284,9 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api')) return
 
   if (request.method === 'POST' && url.pathname === '/share-target/') {
-    let release
-    const collected = new Promise(resolve => {
-      release = resolve
-    })
-    event.waitUntil(collected)
-    event.respondWith(
-      (async () => {
-        try {
-          const busy = () =>
-            new ShareError(
-              429,
-              'RChat has pending shares. Open them or wait two minutes, then try again.'
-            )
-          if (parsing >= 2) throw busy()
-          parsing++
-          let result
-          try {
-            result = await readShare(request)
-          } finally {
-            parsing--
-          }
-          expireShares()
-          let total = result.bytes
-          for (const share of shares.values()) total += share.bytes
-          if (shares.size >= 8 || total > 2 * bodyLimit) throw busy()
-          const ticket = crypto.randomUUID()
-          const timer = setTimeout(() => finish(), lifetime)
-          const finish = () => {
-            clearTimeout(timer)
-            shares.delete(ticket)
-            release()
-          }
-          shares.set(ticket, { ...result, expires: Date.now() + lifetime, finish })
-          return Response.redirect(url.origin + '/?receive-share=' + ticket, 303)
-        } catch (e) {
-          release()
-          return new Response(
-            e instanceof ShareError
-              ? e.message
-              : 'Could not read the share. Choose text or files and try again.',
-            {
-              status: e instanceof ShareError ? e.status : 400,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
-            }
-          )
-        }
-      })()
-    )
+    const pending = acceptShare(request)
+    event.waitUntil(pending.then(() => {}))
+    event.respondWith(pending)
     return
   }
   if (request.method !== 'GET') return
@@ -214,14 +337,22 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate') {
     const page = `${url.origin}${url.pathname}`
     event.respondWith(
-      caches.open(CACHE).then(cache =>
-        fetch(request)
-          .then(res => {
-            if (res.ok && html(res) && !gated(res)) cache.put(page, res.clone())
-            return res
-          })
-          .catch(() => cache.match(page).then(hit => hit ?? Response.error()))
-      )
+      caches.open(CACHE).then(async cache => {
+        const trailing = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`
+        const kept = () =>
+          cache
+            .match(page)
+            .then(hit => hit ?? cache.match(`${url.origin}${trailing}`))
+            .then(hit => hit ?? cache.match(url.origin + '/'))
+            .then(hit => hit ?? Response.error())
+        try {
+          const res = await fetch(request)
+          if (res.ok && html(res) && !gated(res)) await cache.put(page, res.clone())
+          return res
+        } catch {
+          return kept()
+        }
+      })
     )
   }
 })

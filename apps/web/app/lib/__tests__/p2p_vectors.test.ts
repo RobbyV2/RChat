@@ -171,7 +171,7 @@ describe('the stored records of assets/p2p/records.json', () => {
     for (const name of Object.keys(members[0].stores))
       expect([name, members.some(m => m.stores[name].length > 0)]).toEqual([
         name,
-        name !== 'dropped',
+        name !== 'dropped' && name !== 'kept',
       ])
   })
 

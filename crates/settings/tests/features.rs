@@ -192,6 +192,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ),
             ("server_profiles", "FEATURE_SERVER_PROFILES", true),
             ("docs", "FEATURE_DOCS", true),
+            ("bulk", "FEATURE_BULK", true),
             ("scheduled_messages", "FEATURE_SCHEDULED_MESSAGES", true),
             ("interactive_docs", "FEATURE_INTERACTIVE_DOCS", true),
             ("member_lists", "FEATURE_MEMBER_LISTS", true),

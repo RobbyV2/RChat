@@ -930,7 +930,7 @@ describe('storage', () => {
     await v3.put('meta', 3, 'schema')
     v3.close()
     const store = await Store.create(name)
-    expect(dbVersion()).toBe(11)
+    expect(dbVersion()).toBe(12)
     expect(store.db.version).toBe(dbVersion())
     expect(store.db.objectStoreNames.contains('idents')).toBe(true)
     expect(store.db.objectStoreNames.contains('codes')).toBe(true)

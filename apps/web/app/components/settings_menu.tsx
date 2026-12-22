@@ -110,6 +110,7 @@ import { ColorField } from './color_field'
 import { InstanceDetails, useInstanceLabel } from './instance_badge'
 import { UserAvatar } from './user_avatar'
 import { OfflineStorage } from './offline_storage'
+import { PeerStorage } from './storage/peer_storage'
 import { VIEWED_HISTORY_ENABLED } from '../lib/offline/availability'
 import { SnippetSettings } from './snippets'
 import { SNIPPETS_ENABLED } from '../lib/personal/availability'
@@ -997,9 +998,14 @@ function ChatSection() {
           <SpoilersChoice />
         </PageRow>
         <RepliesChoice />
-        {VIEWED_HISTORY_ENABLED && (
+        {signedIn && VIEWED_HISTORY_ENABLED && (
           <PageRow id="user_offline">
             <OfflineStorage />
+          </PageRow>
+        )}
+        {p2pOn && (
+          <PageRow id="user_p2p_storage">
+            <PeerStorage />
           </PageRow>
         )}
         {signedIn && SNIPPETS_ENABLED && (
@@ -1766,7 +1772,14 @@ function Menu() {
     label: SECTION_LABELS[id],
     icon: SECTION_ICONS[id],
     group: SECTION_GROUPS[id],
-    rows: settingsRows(id, { signedIn, desktop, shell: inShell(), security, funEffects }),
+    rows: settingsRows(id, {
+      signedIn,
+      desktop,
+      shell: inShell(),
+      security,
+      funEffects,
+      p2p: p2pOn || kept,
+    }),
     outline: true,
     render: () => <SectionBody section={id} funEffects={funEffects} />,
   }))

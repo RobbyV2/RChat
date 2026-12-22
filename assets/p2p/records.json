@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "db_version": 11,
+  "db_version": 12,
   "layout": {
     "blob_hashes": { "key_path": ["h", "page"], "auto_increment": false, "indexes": {} },
     "blob_parts": { "key_path": ["h", "block"], "auto_increment": false, "indexes": {} },
@@ -70,6 +70,11 @@
       }
     },
     "idents": { "key_path": "ik", "auto_increment": false, "indexes": {} },
+    "kept": {
+      "key_path": "id",
+      "auto_increment": false,
+      "indexes": { "room": { "key_path": "room", "multi_entry": false, "unique": false } }
+    },
     "meta": { "key_path": null, "auto_increment": false, "indexes": {} },
     "outbox": {
       "key_path": "id",

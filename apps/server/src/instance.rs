@@ -511,11 +511,30 @@ pub struct Features {
     /// Message forwards support omitting attachments and their metadata.
     #[serde(default)]
     pub forward_attachment_choice: bool,
+    /// Signed-in users may download histories where the server allows it.
+    #[serde(default)]
+    pub bulk: bool,
+}
+
+/// Download pacing and size limits.
+#[derive(Clone, Serialize, ToSchema)]
+pub struct BulkLimits {
+    /// Milliseconds between requests per account after the burst.
+    pub gap_ms: u32,
+    /// Requests allowed at once.
+    pub burst: u32,
+    /// Maximum messages in one page.
+    pub page_messages: i64,
+    /// Target page size before compression, in KiB.
+    pub page_kib: usize,
 }
 
 /// Limits of this instance.
 #[derive(Clone, Serialize, ToSchema)]
 pub struct Limits {
+    /// History download limits. Older sites omit this field.
+    #[serde(default)]
+    pub bulk: BulkLimits,
     /// Maximum people per voice channel. Zero means the site sets no room limit.
     #[serde(default)]
     #[schema(example = 25)]
@@ -723,6 +742,12 @@ impl Limits {
         Limits {
             message_chars: limits.message_max_chars,
             message_rate_burst: limits.message_rate_burst,
+            bulk: BulkLimits {
+                gap_ms: limits.bulk_gap_ms,
+                burst: limits.bulk_burst,
+                page_messages: limits.bulk_page_messages,
+                page_kib: limits.bulk_page_kib,
+            },
             message_rate_per_minute: limits.message_rate_per_minute,
             voice_room_max: limits.voice_room_max,
             screen_share: ScreenShareLimits::of(limits),

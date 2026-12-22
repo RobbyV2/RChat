@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { IDBFactory } from 'fake-indexeddb'
 
 const source = readFileSync(new URL('../../../public/sw.js', import.meta.url), 'utf8')
 const origin = 'https://rchat.test'
 const endpoint = origin + '/share-target/'
 const MiB = 1024 * 1024
 
-function worker() {
+function worker(indexedDB: Pick<IDBFactory, 'open'> | null = new IDBFactory()) {
   const handlers = new Map()
   let now = 100
   runInNewContext(source, {
@@ -18,6 +19,8 @@ function worker() {
     URL,
     Response,
     TextEncoder,
+    indexedDB,
+    File,
     TransformStream,
     crypto,
     Date: { now: () => now },
@@ -44,20 +47,21 @@ function worker() {
       ticket: location && new URL(location).searchParams.get('receive-share'),
     }
   }
-  function claim(ticket: string | null, url = origin) {
-    let payload: { text: string; files: File[] } | null = null
+  async function claim(ticket: string | null, url = origin) {
+    const reply = Promise.withResolvers<{ text: string; files: File[] } | null>()
     handlers.get('message')({
       data: { kind: 'receive-share', ticket },
       source: { url },
+      waitUntil: () => {},
       ports: [
         {
-          postMessage: (value: typeof payload) => {
-            payload = value
+          postMessage: (value: { text: string; files: File[] } | null) => {
+            reply.resolve(value)
           },
         },
       ],
     })
-    return payload as { text: string; files: File[] } | null
+    return reply.promise
   }
   return {
     post,
@@ -131,8 +135,8 @@ test('admission rejects a large declared length and bounds simultaneous parsers'
     second = slowPost('second')
   expect((await post(form('third'))).res.status).toBe(429)
   gate.resolve()
-  expect(claim((await first).ticket)?.text).toBe('first')
-  expect(claim((await second).ticket)?.text).toBe('second')
+  expect((await claim((await first).ticket))?.text).toBe('first')
+  expect((await claim((await second).ticket))?.text).toBe('second')
   expect((await post(form('third'))).res.status).toBe(303)
 })
 
@@ -153,7 +157,7 @@ test('file count, combined file bytes and UTF-8 text have independent limits', a
   )
   expect((await post(form(''))).res.status).toBe(400)
   const { ticket } = await post(form('é'.repeat(32768), 8 * MiB, ...Array(7).fill(0)))
-  expect(claim(ticket)?.files.map(f => f.size)).toEqual([8 * MiB, ...Array(7).fill(0)])
+  expect((await claim(ticket))?.files.map(f => f.size)).toEqual([8 * MiB, ...Array(7).fill(0)])
 })
 
 test('separate launches consume once, with expiry, ticket count and aggregate capacity', async () => {
@@ -162,18 +166,77 @@ test('separate launches consume once, with expiry, ticket count and aggregate ca
   const b = await post(form('second', 8 * MiB))
   expect(a.ticket).not.toBe(b.ticket)
   expect((await post(form('', MiB))).res.status).toBe(429)
-  expect(claim(b.ticket, 'https://elsewhere.test')).toBeNull()
-  expect(claim(b.ticket)?.text).toBe('second')
-  expect(claim(b.ticket)).toBeNull()
+  expect(await claim(b.ticket, 'https://elsewhere.test')).toBeNull()
+  expect((await claim(b.ticket))?.text).toBe('second')
+  expect(await claim(b.ticket)).toBeNull()
   await b.lifetime
   const c = await post(form('third', MiB))
   expect(c.res.status).toBe(303)
   for (let i = 0; i < 6; i++) expect((await post(form('small'))).res.status).toBe(303)
   expect((await post(form('next'))).res.status).toBe(429)
   expire()
-  expect(claim(a.ticket)).toBeNull()
+  expect(await claim(a.ticket)).toBeNull()
   await Promise.all([a.lifetime, c.lifetime])
   expect((await post(form('next'))).res.status).toBe(303)
+})
+
+test('a committed share survives a restart and only one worker can claim it', async () => {
+  const database = new IDBFactory()
+  const { ticket, res, lifetime } = await worker(database).post(form('launch', 3))
+  expect(res.status).toBe(303)
+  await lifetime
+  const a = worker(database),
+    b = worker(database)
+  expect(await a.claim(ticket, 'https://another.test')).toBeNull()
+  expect(await a.claim('invalid')).toBeNull()
+  const results = await Promise.all([a.claim(ticket), b.claim(ticket)])
+  expect(results.filter(Boolean)).toHaveLength(1)
+  const value = results.find(Boolean)!
+  expect(value.text).toBe('launch')
+  expect(value.files[0].name).toBe('sample.txt')
+  expect(value.files[0].size).toBe(3)
+  expect(await worker(database).claim(ticket)).toBeNull()
+})
+
+test('parallel workers enforce one capacity and discard expired shares', async () => {
+  const database = new IDBFactory()
+  const a = worker(database),
+    b = worker(database)
+  for (let i = 0; i < 7; i++) expect((await a.post(form('hello'))).res.status).toBe(303)
+  const results = await Promise.all([a.post(form('first')), b.post(form('second'))])
+  expect(results.map(r => r.res.status).sort()).toEqual([303, 429])
+  const c = worker(database)
+  c.expire()
+  expect(await c.claim(results.find(r => r.ticket)!.ticket)).toBeNull()
+  expect((await c.post(form('new'))).res.status).toBe(303)
+})
+
+test('unavailable or full storage never redirects a share', async () => {
+  for (const [storage, status] of [
+    [null, 503],
+    [
+      {
+        open() {
+          throw new DOMException('unavailable', 'SecurityError')
+        },
+      },
+      503,
+    ],
+    [
+      {
+        open() {
+          throw new DOMException('full', 'QuotaExceededError')
+        },
+      },
+      507,
+    ],
+  ] as const) {
+    const { res, ticket, lifetime } = await worker(storage).post(form('retry me'))
+    await lifetime
+    expect(res.status).toBe(status)
+    expect(await res.text()).toContain('storage')
+    expect(ticket).toBeNull()
+  }
 })
 
 function peerShell(kept: string | null, online: boolean) {

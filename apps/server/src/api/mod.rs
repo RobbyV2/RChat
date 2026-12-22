@@ -16,6 +16,7 @@ pub mod blocks;
 pub mod brand;
 pub mod bridge;
 pub mod budget;
+pub(crate) mod bulk;
 pub mod bulk_delete;
 pub mod categories;
 pub mod commands;
@@ -998,6 +999,7 @@ impl SettingsExt for Settings {
             server_profiles: feature(Feature::ServerProfiles),
             docs: feature(Feature::Docs),
             scheduled_messages: feature(Feature::ScheduledMessages),
+            bulk: feature(Feature::Bulk),
             interactive_docs: feature(Feature::InteractiveDocs),
             member_lists: feature(Feature::MemberLists),
             profile_pictures: feature(Feature::ProfilePictures),
@@ -1554,6 +1556,16 @@ pub fn routes(
     key: ClientIp,
     swagger_ui: Option<&str>,
 ) -> Router<AppState> {
+    let (regular, downloads) = grouped_routes(state, roles, key, swagger_ui);
+    regular.merge(downloads)
+}
+
+pub(crate) fn grouped_routes(
+    state: AppState,
+    roles: &Roles,
+    key: ClientIp,
+    swagger_ui: Option<&str>,
+) -> (Router<AppState>, Router<AppState>) {
     let limits = state.limits.clone();
     let strict = http::layer(
         http::bucket(
@@ -1904,6 +1916,15 @@ pub fn routes(
             get(e2ee::compliance::export),
         );
     }
+    let downloads = if roles.api {
+        bulk::routes(state.clone(), key.clone())
+    } else {
+        Router::new()
+    };
+    (guarded(router, state, key), downloads)
+}
+
+fn guarded(router: Router<AppState>, state: AppState, key: ClientIp) -> Router<AppState> {
     router
         .layer(from_fn_with_state(state.clone(), staff_audit::with_request))
         .layer(from_fn(audit::with_reason))

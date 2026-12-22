@@ -1,5 +1,5 @@
 // An instance's document, read from this and other instances (older ones too).
-import type { AuthInfo, E2eeLimits, Features, ScreenShareLimits } from './api/gen'
+import type { AuthInfo, BulkLimits, E2eeLimits, Features, ScreenShareLimits } from './api/gen'
 
 // Older sites omit optional capabilities. They default to allowing P2P attachments.
 export type InstanceFeatures = Pick<
@@ -9,7 +9,12 @@ export type InstanceFeatures = Pick<
   Partial<
     Pick<
       Features,
-      'p2p_attachments' | 'sessions' | 'forward_attachment_choice' | 'web_push' | 'peer_wakes'
+      | 'bulk'
+      | 'p2p_attachments'
+      | 'sessions'
+      | 'forward_attachment_choice'
+      | 'web_push'
+      | 'peer_wakes'
     >
   >
 
@@ -36,6 +41,8 @@ export interface InstanceLimits {
   catch_up_delay_ms?: number
   // End-to-end encryption limits. Not every server sends them.
   e2ee?: E2eeLimits
+  // Bulk history download limits. Not every server sends them.
+  bulk?: BulkLimits
 }
 
 // ICE servers the instance offers for P2P connections; absent on instances before API 1.1.

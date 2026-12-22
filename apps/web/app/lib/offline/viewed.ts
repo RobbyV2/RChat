@@ -1,64 +1,22 @@
-import { background, statusOf } from '../api_errors'
+import { background, refusalOf, statusOf } from '../api_errors'
 import type { AccountSession } from '../client/session'
-import { hasBit } from '../perms'
-import type {
-  OfflineOwner,
-  OfflineStore,
-  StoredScope,
-  WindowAnchor,
-} from '../platform/offline_store'
-import {
-  automaticRoom,
-  eraseOfflineStore,
-  openOfflineStore,
-  StaleCopy,
-} from '../platform/web_offline_store'
+import type { OfflineStore, StoredScope, WindowAnchor } from '../platform/offline_store'
+import { automaticRoom, openOfflineStore, StaleCopy } from '../platform/web_offline_store'
 import { bool, jsonOr, lit, obj, str } from '../schema'
 import { Ended } from '../slices/ctx'
-import { channelMask } from '../selectors'
 import { readLocal, writeLocal } from '../settings'
-import { ChannelPermBit, type Message, type WsEvent } from '../types'
+import type { Message, WsEvent } from '../types'
 import { viewKey } from '../view'
 import { VIEWED_HISTORY_ENABLED } from './availability'
 import { partOf, scopeOf, type Part, type Scope } from './copy_layout'
-import { DEFAULT_RETENTION } from './retention'
+import { parseRetention, retentionJson, type Retention } from './retention'
+import { channelAllowed, ownerOf, eraseOwner, rememberOwner } from './owner'
+import { Downloader } from './downloader'
+import type { BackupSource } from './backup'
 
 const preference = obj({ v: lit(1), on: bool, device: str({ min: 1, max: 512 }) })
 const failure = background('offline history unavailable')
 const sessions = new WeakMap<AccountSession, ViewedHistory>()
-
-function ownerOf(account: AccountSession) {
-  const { instance, me, guest, e2ee } = account.store.getState()
-  const device = e2ee.device
-  if (!instance || !me || guest || device?.state !== 'active' || device.shared !== false)
-    return null
-  const owner: OfflineOwner = {
-    origin: account.conn.origin,
-    instance: instance.id,
-    username: me.username,
-    shared: false,
-    signal: account.lifetime.sessionMark(),
-  }
-  const key = account.conn.scoped(
-    'rchat_offline_viewed:' + JSON.stringify([owner.origin, owner.instance, owner.username])
-  )
-  return { owner, key, device: device.id }
-}
-
-function channelAllowed(account: AccountSession, server: string, channel: number) {
-  const s = account.store.getState()
-  const target = account.viewing.instanceTarget(s, server, channel)
-  if (
-    s.staffOpen.includes(channel) ||
-    !target ||
-    !account.viewing.canView(target) ||
-    !s.me?.servers.some(row => row.name === server) ||
-    s.servers[server]?.channels.find(c => c.id === channel)?.kind !== 'text'
-  )
-    return false
-  const mask = channelMask(s, server, channel)
-  return hasBit(mask, ChannelPermBit.ViewChannels) && hasBit(mask, ChannelPermBit.ReadHistory)
-}
 
 export interface ViewedPart {
   scope: Scope
@@ -137,13 +95,14 @@ function viewedRow(account: AccountSession, m: Message): Message | null {
     reply_count: m.reply_count,
     embeds: [],
     pin_message_id: null,
-    pinned_at: null,
+    pinned_at: m.pinned_at,
     poll: null,
     webhook: null,
   }
 }
 
 export class ViewedHistory {
+  readonly downloads: Downloader
   private opened?: Promise<OfflineStore>
   private readonly changes = new Set<() => void>()
   private generation = 0
@@ -156,6 +115,13 @@ export class ViewedHistory {
     private account: AccountSession,
     private binding: NonNullable<ReturnType<typeof ownerOf>>
   ) {
+    rememberOwner(account, binding.owner)
+    this.downloads = new Downloader(
+      account,
+      binding.owner,
+      () => this.current(),
+      () => this.changed()
+    )
     const expire = () => this.close()
     binding.owner.signal.addEventListener('abort', expire, { once: true })
     const storage = (event: StorageEvent) => {
@@ -219,7 +185,8 @@ export class ViewedHistory {
     if (on === this.enabled()) return
     try {
       if (!on) {
-        if (!writeLocal(key, null) || this.enabled()) throw new Error('Cannot turn off saved text')
+        if (!writeLocal(key, JSON.stringify({ v: 1, device, on: false })) || this.enabled())
+          throw new Error('Cannot turn off saved text')
         this.changed()
       }
       // Never grant a new binding access to a previous device's incomplete wipe.
@@ -232,7 +199,7 @@ export class ViewedHistory {
       )
         throw new Error('Cannot save this setting')
     } catch (error) {
-      if (on && this.current()) writeLocal(key, null)
+      if (on && this.current()) writeLocal(key, JSON.stringify({ v: 1, device, on: false }))
       this.failed = true
       throw error
     } finally {
@@ -266,12 +233,23 @@ export class ViewedHistory {
     return this.opened
   }
 
+  retention() {
+    return parseRetention(readLocal(this.binding.key + ':retention'))
+  }
+
+  async setRetention(policy: Retention) {
+    if (!this.current() || !writeLocal(this.binding.key + ':retention', retentionJson(policy)))
+      throw new Error('Could not save retention settings')
+    await this.trim()
+    this.changed()
+  }
+
   private async trim() {
     const room = await automaticRoom()
     if (!this.current()) return
     await (
       await this.store()
-    ).trim(DEFAULT_RETENTION, Math.floor(this.account.time.now() / 1000), room)
+    ).trim(this.retention(), Math.floor(this.account.time.now() / 1000), room)
   }
 
   private schedule(work: (store: OfflineStore) => Promise<void>) {
@@ -315,6 +293,9 @@ export class ViewedHistory {
         await store.apply(scope, server, {
           version,
           opened: Math.floor(this.account.time.now() / 1000),
+          retention: this.retention(),
+          label: this.downloads.target(scope, server)?.label,
+          sensitive: this.downloads.target(scope, server)?.sensitive,
           event: { kind: 'viewed', rows: safe, range },
         })
         await this.trim()
@@ -331,6 +312,76 @@ export class ViewedHistory {
     await this.lastWrite
     const rows = await (await this.store()).list(after)
     return this.enabled() ? rows : []
+  }
+
+  async backupSource(): Promise<BackupSource> {
+    if (!this.enabled()) throw new Error('Offline storage is disabled')
+    await this.lastWrite
+    const store = await this.store()
+    const records = await store.list()
+    const scopes: BackupSource['scopes'] = []
+    for (const record of records) {
+      const rows = await store.all(record.scope)
+      scopes.push({
+        scope: record.scope,
+        server: record.server,
+        label: record.label,
+        sensitive: record.sensitive,
+        rows,
+        count: rows.length,
+        sha256: '',
+      })
+    }
+    return {
+      origin: this.account.conn.origin,
+      instance: this.binding.owner.instance,
+      username: this.binding.owner.username,
+      exportedAt: this.account.time.now(),
+      scopes,
+    }
+  }
+
+  async restoreSource(source: BackupSource) {
+    if (!this.enabled()) throw new Error('Offline storage is disabled')
+    if (
+      source.origin !== this.account.conn.origin ||
+      source.instance !== this.binding.owner.instance ||
+      source.username !== this.binding.owner.username
+    )
+      throw new Error('This backup belongs to another account')
+    if (source.scopes.some(row => row.scope.startsWith('c:') !== !!row.server))
+      throw new Error('Backup conversation owner is invalid')
+    this.invalidated++
+    await this.lastWrite
+    const store = await this.store()
+    await store.clear()
+    const opened = Math.floor(this.account.time.now() / 1000)
+    for (const record of source.scopes) {
+      if (!record.rows.length) continue
+      for (const row of record.rows) {
+        if (row.e2ee || row.media || row.forward || row.follow)
+          throw new Error('Backup contains unsupported private data')
+      }
+      const ids = record.rows.map(row => row.id)
+      const from = Math.min(...ids)
+      const to = Math.max(...ids)
+      await store.apply(record.scope, record.server, {
+        version: await store.revision(record.scope),
+        opened,
+        label: record.label,
+        sensitive: record.sensitive,
+        retention: this.retention(),
+        event: {
+          kind: 'page',
+          rows: record.rows,
+          span: [from, to],
+          cursor: 'backup',
+          floor: null,
+          floorId: null,
+        },
+      })
+    }
+    this.changed()
   }
 
   async read(here: ViewedPart, anchor: WindowAnchor) {
@@ -364,6 +415,7 @@ export class ViewedHistory {
       void this.erase().catch(failure)
       return
     }
+    this.downloads.event(ev)
     if (!this.enabled()) return
     const removeMatching = (matches: (entry: StoredScope) => boolean) => {
       this.schedule(async store => {
@@ -430,6 +482,7 @@ export class ViewedHistory {
   }
 
   close() {
+    this.downloads.close()
     this.stop()
     if (sessions.get(this.account) === this) sessions.delete(this.account)
     void this.opened?.then(
@@ -444,9 +497,8 @@ export class ViewedHistory {
   }
 
   erase() {
-    writeLocal(this.binding.key, null)
     this.close()
-    return eraseOfflineStore(this.binding.owner)
+    return eraseOwner(this.account.conn, this.binding.owner)
   }
 }
 
@@ -468,8 +520,7 @@ export function forgetViewed(account: AccountSession) {
   else if (VIEWED_HISTORY_ENABLED) {
     const owner = ownerOf(account)
     if (!owner) return
-    writeLocal(owner.key, null)
-    void eraseOfflineStore(owner.owner).catch(failure)
+    void eraseOwner(account.conn, owner.owner).catch(failure)
   }
 }
 
@@ -495,6 +546,11 @@ export async function loadViewed(
     accept?.(rows)
     return rows
   } catch (error) {
+    const refusal = refusalOf(error)
+    if (history && place && (refusal.kind === 'offline' || statusOf(error) === 0)) {
+      const local = await history.read(place, { latest: true }).catch(() => null)
+      if (local?.rows.length) return local.rows
+    }
     if (history && (statusOf(error) === 403 || statusOf(error) === 404)) {
       if (place) history.forget(place.scope)
     }

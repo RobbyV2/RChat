@@ -88,6 +88,12 @@ settings! {
     MESSAGE_MAX_CHARS: Number<usize> = number(4000, 1, 100_000);
     MESSAGE_RATE_PER_MINUTE: Number<u32> = number(2400, 0, 100_000);
     MESSAGE_RATE_BURST: Number<u32> = number(100, 0, 100_000);
+    FEATURE_BULK: Switch = switch(true).live("bulk");
+    BULK_GAP_MS: Number<u32> = number(2000, 100, 60_000);
+    BULK_BURST: Number<u32> = number(2, 1, 20);
+    BULK_PAGE_MESSAGES: Number<i64> = number(2000, 1, 5000);
+    BULK_PAGE_KIB: Number<usize> = number(1024, 64, 16_384);
+    BULK_CONCURRENT: Number<usize> = number(8, 1, 256);
     FEATURE_SCHEDULED_MESSAGES: Switch = switch(true).live("scheduled_messages");
     SCHEDULED_PER_ACCOUNT: Number<i64> = number(100, 0, 10_000);
     CHANNEL_PINS_MAX: Number<i64> = number(100, 1, 1000);

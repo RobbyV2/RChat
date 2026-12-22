@@ -66,6 +66,7 @@ export interface SiteSettings {
   server_profiles: boolean
   docs: boolean
   scheduled_messages: boolean
+  bulk?: boolean
   interactive_docs: boolean
   // Who is in each server, their presence and mention suggestions.
   member_lists: boolean

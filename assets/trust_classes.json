@@ -89,6 +89,7 @@
     "socket": ["GET /move/relay", "GET /p2p/pipe", "GET /relay/stream", "GET /sfu/ws"]
   },
   "routes": {
+    "bulk": ["GET /bulk/{scope}/messages"],
     "create": [
       "POST /applications",
       "POST /bridge/join",

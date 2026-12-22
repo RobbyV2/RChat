@@ -265,6 +265,13 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
           },
         ]
       : []),
+    {
+      id: 'user_p2p_storage',
+      label: 'P2P storage',
+      line: 'Download and keep history from your P2P contacts.',
+      keywords: ['p2p', 'offline', 'storage', 'history', 'downloads'],
+      account: true,
+    },
     ...(SNIPPETS_ENABLED
       ? [
           {
@@ -684,12 +691,14 @@ export const settingsRows = (
     shell = desktop,
     security,
     funEffects = true,
+    p2p = false,
   }: {
     signedIn: boolean
     desktop: boolean
     shell?: boolean
     security?: { on: boolean; enrol: boolean; phrase: boolean; tokens?: boolean }
     funEffects?: boolean
+    p2p?: boolean
   }
 ): SearchRow[] =>
   (section === 'desktop' && !desktop ? [] : ROWS[section])
@@ -699,6 +708,7 @@ export const settingsRows = (
         : row.id !== 'user_device_proxy' && row.id !== 'user_proxy_rules'
     )
     .filter(r => signedIn || !r.account)
+    .filter(r => p2p || r.id !== 'user_p2p_storage')
     .filter(r => funEffects || (r.id !== 'user_fun' && r.id !== 'user_style'))
     .filter(r => {
       if (!security) return true

@@ -457,6 +457,8 @@ pub struct SettingsPatch {
     server_profiles: Option<bool>,
     /// The documentation site at `/docs`.
     docs: Option<bool>,
+    /// Downloading channel and DM histories for offline use.
+    bulk: Option<bool>,
     /// Scheduled messages this site sends for people later.
     scheduled_messages: Option<bool>,
     /// Running requests from the docs as the app's accounts.
@@ -754,6 +756,7 @@ async fn apply_settings(
         server_profiles,
         docs,
         scheduled_messages,
+        bulk,
         interactive_docs,
         member_lists,
         profile_pictures,
@@ -1023,6 +1026,7 @@ async fn apply_settings(
         server_profiles,
         docs,
         scheduled_messages,
+        bulk,
         interactive_docs,
         member_lists,
         profile_pictures,

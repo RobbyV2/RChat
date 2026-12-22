@@ -9,7 +9,7 @@ fn records() -> Value {
 }
 
 #[test]
-fn versions_recreate_the_recorded_v11_layout() {
+fn versions_recreate_the_recorded_layout() {
     let doc = records();
     assert_eq!(doc["db_version"], SCHEMA.len());
     let mut layout = json!({});

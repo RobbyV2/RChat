@@ -30,6 +30,13 @@ import type { Clock, Session } from './session'
 import { malformed, readWith, unentitled, volume } from './strike'
 import { anything, arr, bool, guarded, int, obj, str } from '../schema'
 import { refusedFor, type Refused } from './refused'
+import {
+  P2P_BULK_BYTES,
+  P2P_BULK_CAPABILITY,
+  P2P_BULK_LIMIT,
+  P2P_MESSAGE_MAX,
+  utf8Size,
+} from '../offline/p2p'
 
 // The outcome of checking an event from a peer: stored next, or refused (`Refused`: a strike,
 // none for an event of a newer version, or not stored for now).
@@ -198,6 +205,12 @@ export class Link {
   devices = ''
   peerHeads: string[] = []
   peerState: string[] = []
+  // Capabilities advertised in the peer's heads/hello. Unknown capabilities
+  // are retained for forward compatibility, but only bulk1 is acted on here.
+  peerCaps: string[] = []
+  // One bulk walk per link. It still consumes one of protocol's four pull
+  // credits because it uses the regular want/events frames.
+  bulkInFlight = new Set<number>()
   headsQueued = false
   headsTimer: unknown = null
   // The other side said its storage is full: no live pushes until peerFullMs passed.
@@ -248,6 +261,7 @@ const listFrames = (limits: SyncLimits) => ({
     limit: int({ min: 1 }),
     state: anything.optional(),
     hf: anything.optional(),
+    bulk: bool.optional(),
   }),
   ack: obj({
     ids: eventIds(limits.acksMax),
@@ -321,6 +335,8 @@ export class Sync {
   // The link a room's checkpoint comes from while it does (state pulls wait).
   private cpFrom = new Map<string, Link>()
   private headsTimers = new Map<string, unknown>()
+  private bulkLinks = new Map<string, { at: number; bytes: number; last: number }>()
+  private bulkNode = { at: 0, bytes: 0 }
   private t: (name: string) => string
 
   constructor(private deps: SyncDeps) {
@@ -495,7 +511,12 @@ export class Sync {
         cp: !!this.deps.checkpoints?.has(link.room),
       })
     )
-    this.send(link, { t: this.t('heads'), room: link.room, ...fields(frame) })
+    this.send(link, {
+      t: this.t('heads'),
+      room: link.room,
+      caps: [P2P_BULK_CAPABILITY, ...SYNC_CAPS],
+      ...fields(frame),
+    })
   }
 
   // After new events, every session of the room hears the new frontier (debounced).
@@ -532,6 +553,7 @@ export class Sync {
     const { heads, state } = answer<{ heads: string[]; state: string[] }>(link.protocol.peer())
     link.peerHeads = heads
     link.peerState = state
+    link.peerCaps = caps
     if (result === 'answer') void this.sendHeads(link, false, true)
     this.deps.onHeads?.(link)
     if (
@@ -607,7 +629,14 @@ export class Sync {
       ? this.linksOf(link.room).filter(l => l !== link && l.protocol.state()).length
       : 0
     const roots = from.filter(id => !this.elsewhere(link, id))
-    const ticket = link.protocol.begin(JSON.stringify(roots), state, others)
+    const useBulk =
+      !state &&
+      link.peerCaps.includes(P2P_BULK_CAPABILITY) &&
+      link.bulkInFlight.size === 0 &&
+      typeof link.protocol.beginBulk === 'function'
+    const ticket = useBulk
+      ? link.protocol.beginBulk(JSON.stringify(roots), this.limits.bulkLimit)
+      : link.protocol.begin(JSON.stringify(roots), state, others)
     if (ticket === undefined) return
     const { rid, from: ids } = answer<{ rid: number; from: string[] }>(ticket)
     const now = this.deps.clock.now()
@@ -627,8 +656,18 @@ export class Sync {
         : (room?.heads ?? []).map(h => h.id)
       if (link.closed) return
       const want = link.protocol.want(rid, JSON.stringify(held), JSON.stringify(theirs))
-      if (want !== undefined)
-        this.send(link, { t: this.t('want'), room: link.room, ...fields(want) })
+      if (want !== undefined) {
+        const frame = fields(want)
+        // `bulk` is an advisory extension to the regular want/events credit.
+        // A legacy peer ignores it because it never advertises bulk1.
+        if (useBulk && typeof frame.rid === 'number') link.bulkInFlight.add(frame.rid)
+        this.send(link, {
+          t: this.t('want'),
+          room: link.room,
+          ...frame,
+          ...(useBulk ? { bulk: true } : {}),
+        })
+      }
     }
     void send().catch(() => {
       // A failed local read must not keep a credit or block a walk on another link.
@@ -856,6 +895,14 @@ export class Sync {
     const evs = Array.isArray(m.evs) ? m.evs : null
     if (!isRid(rid) || !evs) return s.strike(unentitled('events'))
     const bytes = wireSize(evs)
+    const bulk = link.bulkInFlight.delete(rid)
+    if (
+      bulk &&
+      (evs.length > P2P_BULK_LIMIT ||
+        utf8Size(m) > P2P_MESSAGE_MAX ||
+        utf8Size(evs) > P2P_BULK_BYTES)
+    )
+      return s.strike(volume('events'))
     const batch = link.protocol.events(rid, evs.length, bytes, m.more === true, m.denied === true)
     if (batch === 'unentitled') return s.strike(unentitled('events'))
     if (batch === 'volume') return s.strike(volume('events'))
@@ -1068,23 +1115,69 @@ export class Sync {
 
   // ----- Serving -----
 
-  private serve(link: Link, rid: unknown, fn: () => Promise<Walked>) {
+  private bulkAllowed(link: Link) {
+    const now = this.deps.clock.now()
+    const key = `${link.ik}:${link.room}`
+    const one = this.bulkLinks.get(key)
+    const linkBytes = one && now - one.at < 60_000 ? one.bytes : 0
+    const nodeBytes = now - this.bulkNode.at < 60_000 ? this.bulkNode.bytes : 0
+    if (one && now - one.last < this.limits.bulkGapMs) return false
+    return (
+      linkBytes < this.limits.bulkLinkBytesPerMin && nodeBytes < this.limits.bulkNodeBytesPerMin
+    )
+  }
+
+  private bulkSpent(link: Link, bytes: number) {
+    const now = this.deps.clock.now()
+    const key = `${link.ik}:${link.room}`
+    const old = this.bulkLinks.get(key)
+    const next =
+      old && now - old.at < 60_000
+        ? { at: old.at, bytes: old.bytes + bytes, last: now }
+        : { at: now, bytes, last: now }
+    this.bulkLinks.set(key, next)
+    this.bulkNode =
+      now - this.bulkNode.at < 60_000
+        ? { ...this.bulkNode, bytes: this.bulkNode.bytes + bytes }
+        : { at: now, bytes }
+  }
+
+  private serve(link: Link, rid: unknown, fn: () => Promise<Walked>, bulk = false) {
     if (!isRid(rid)) return link.session.strike(malformed('rid'))
+    const servedBulk = bulk && this.bulkAllowed(link)
     if (!link.protocol.serve()) return link.session.strike(volume('requests'))
     this.queue(link, 256, async () => {
       try {
         const { events: found, more, denied } = await fn()
         // A record that didn't open here has no event to send: a peer asks someone else.
         const now = this.deps.clock.now()
-        const events = found.filter(e => !e.unreadable && !expired(e, now))
-        this.send(link, {
+        let events = found.filter(e => !e.unreadable && !expired(e, now))
+        if (servedBulk) {
+          let bytes = 0
+          let count = 0
+          events = events.filter(event => {
+            if (count >= P2P_BULK_LIMIT) return false
+            const next = utf8Size(event.wire) + 1
+            if (bytes + next > P2P_BULK_BYTES) return false
+            bytes += next
+            count += 1
+            return true
+          })
+        }
+        const message = {
           t: this.t('events'),
           rid,
           room: link.room,
           evs: events.map(e => e.wire),
           more,
           ...(denied ? { denied: true } : {}),
-        })
+        }
+        if (servedBulk && utf8Size(message) > P2P_MESSAGE_MAX) {
+          // Keep the protocol live if a single event is unusually large. The
+          // regular response path will return it in a later non-bulk pull.
+          this.send(link, { ...message, evs: [], more: true })
+        } else this.send(link, message)
+        if (servedBulk) this.bulkSpent(link, utf8Size(message))
         if (events.length) link.session.useful()
       } finally {
         link.protocol.served()
@@ -1099,8 +1192,9 @@ export class Sync {
     if ('unknown' in read) return
     if ('strike' in read) return s.strike(malformed('want'))
     const { from, hf } = read.v
+    const bulk = read.v.bulk === true && link.peerCaps.includes(P2P_BULK_CAPABILITY)
     let have = read.v.have
-    const limit = Math.min(read.v.limit, this.limits.wantLimit)
+    const limit = Math.min(read.v.limit, bulk ? P2P_BULK_LIMIT : this.limits.wantLimit)
     const state = read.v.state === true
     if (hf !== undefined) {
       const expanded =
@@ -1110,11 +1204,15 @@ export class Sync {
       if (expanded === undefined) return s.strike(malformed('want'))
       have = answer<string[]>(expanded)
     }
-    const bytes = this.limits.responseBytes
-    this.serve(link, m.rid, () =>
-      this.deps.serving
-        ? this.deps.serving.walk(link, from, have, limit, bytes, state)
-        : walkBack(this.deps.store.db, link.room, from, have, limit, bytes, this.deps.dag().walk)
+    const bytes = bulk ? P2P_BULK_BYTES : this.limits.responseBytes
+    this.serve(
+      link,
+      m.rid,
+      () =>
+        this.deps.serving
+          ? this.deps.serving.walk(link, from, have, limit, bytes, state)
+          : walkBack(this.deps.store.db, link.room, from, have, limit, bytes, this.deps.dag().walk),
+      bulk
     )
   }
 

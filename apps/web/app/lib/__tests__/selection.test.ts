@@ -703,6 +703,7 @@ describe('selection store', () => {
       'copy_links',
       'export_text',
       'export_json',
+      'export_archive',
       'select_mine',
       'exit',
     ])
@@ -749,11 +750,12 @@ describe('selection store', () => {
       'Pin',
       'Export as text',
       'Export as JSON',
+      'Export readable ZIP…',
       'Select all from this author',
       'Select mine',
       'Exit selection',
     ])
-    expect(menuItems(ctxFor(st(), { kind: 'selection', list: 'c1' }, 'menu')).length).toBe(10)
+    expect(menuItems(ctxFor(st(), { kind: 'selection', list: 'c1' }, 'menu')).length).toBe(11)
     expect(menuItems(ctxFor(st(), { kind: 'selection', list: 'c9' }, 'menu'))).toEqual([])
     const bar = selectionActions(st(), user('bob'))
     expect(bar.filter(a => a.primary).map(a => a.id)).toEqual([

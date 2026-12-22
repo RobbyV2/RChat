@@ -279,3 +279,35 @@ fn dials_count_towards_the_budget_and_relays_are_per_session_and_one_hop() {
     assert!(g.relay("typing", 1100.0, false, true, true));
     assert!(!g.relay("typing", 1200.0, false, true, true));
 }
+
+#[test]
+fn bulk_history_shares_credits_and_only_raises_its_own_limits() {
+    let mut l = link();
+    l.limits.requests = 4;
+    let bulk = l.begin_bulk(ids(1), 5_000).unwrap();
+    let want = l.want(bulk.rid, vec![], vec![]).unwrap();
+    assert!(want.bulk);
+    assert_eq!(want.limit, 2_000);
+    assert!(l.begin_bulk(ids(1), 1).is_none());
+    let gets: Vec<_> = ids(3)
+        .into_iter()
+        .map(|id| l.get(vec![id]).unwrap())
+        .collect();
+    assert!(l.get(vec!["extra".into()]).is_none());
+    assert_eq!(l.events(gets[0].rid, 1, 6000, false, false), Events::Volume);
+    assert_eq!(
+        l.events(bulk.rid, 2001, 123, false, false),
+        Events::Unentitled
+    );
+    assert_eq!(
+        l.events(bulk.rid, 2000, 960 * 1024 + 1, false, false),
+        Events::Volume
+    );
+    assert_eq!(
+        l.events(bulk.rid, 2000, 960 * 1024, false, false),
+        Events::History
+    );
+    assert!(l.get(vec!["extra".into()]).is_none());
+    l.pulls.finish(bulk.rid, Some(2000));
+    assert!(l.get(vec!["extra".into()]).is_some());
+}

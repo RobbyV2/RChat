@@ -73,3 +73,13 @@ test('a peer address shows the check rather than the kept shell', async () => {
   const shown = await sw.navigate('/p/room')
   expect(shown?.headers.get('x-trust-gate')).toBe('1')
 })
+
+test('an uncached deep link falls back to the cached app shell offline', async () => {
+  const sw = worker(() => {
+    throw new TypeError('offline')
+  })
+  sw.kept.set(origin + '/', page(false))
+  const response = await sw.navigate('/dm/42/99/')
+  expect(response?.status).toBe(200)
+  expect(await response?.text()).toContain('page')
+})

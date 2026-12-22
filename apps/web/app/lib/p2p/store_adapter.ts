@@ -102,7 +102,7 @@ export function atomic<T>(
 }
 
 // Inline-key records with no sealed fields and the out-of-line entries of meta.
-export function updateRecord<S extends 'self' | 'contacts' | 'rooms' | 'blobs' | 'meta'>(
+export function updateRecord<S extends 'self' | 'contacts' | 'rooms' | 'blobs' | 'meta' | 'kept'>(
   db: IDBDatabase,
   store: S,
   key: string,

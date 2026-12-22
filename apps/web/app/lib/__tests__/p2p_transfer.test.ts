@@ -207,6 +207,22 @@ const scene = async (opts: { server?: boolean } = {}) => {
     // Something storage dropped here: only its id stays.
     await a.store.db.put('dropped', { id: 'A'.repeat(43), room: server, layer: 'c' })
   }
+  await a.store.putKept({
+    id: 'kept-test',
+    identity: { local: 'local-test', ik: a.node.ik, name: 'Alice', epoch: 0 },
+    account: 'account-test',
+    room: server ?? room,
+    kind: server ? 'server' : 'dm',
+    name: server ? 'Club' : 'Bob',
+    owners: [],
+    generation: 1,
+    state: 'active',
+    keepAll: [],
+    started: clock.now(),
+    synced: null,
+    held: 0,
+    bytes: 0,
+  })
   await b.node.setPaused(true)
   await waitFor(() => !a.dms.online(room), 'Bob away')
   await a.dms.send(await a.dms.room(room), { body: 'sent while Bob was away' })

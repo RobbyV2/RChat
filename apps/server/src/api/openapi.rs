@@ -587,6 +587,7 @@ impl Modify for Bearer {
         super::widgets::post,
         super::widgets::guest_access,
 
+        super::bulk::bulk_messages,
         super::messages::channel_messages,
         super::messages::send_channel_message,
         super::messages::thread_messages,
@@ -843,6 +844,7 @@ impl Modify for Bearer {
         (name = "Moderation", description = "Kicks, bans, timeouts, server admins and the audit log. Each operation needs the matching server permission."),
         (name = "Roles", description = "Server roles: colored names with permission bits, assigned to members."),
         (name = "Channels", description = "Text and voice channels and their per-role or per-user permission overrides."),
+        (name = "Offline", description = "Download message history for offline use."),
         (name = "Messages", description = "Channel messages, deletion, link previews and read state."),
         (name = "Threads", description = "Replies attached to a root message."),
         (name = "Scheduled messages", description = "Messages this site sends for you at a time you pick, in channels, threads and DMs. They reach only your own connections (`scheduled_updated`, `scheduled_removed`) and are checked again as you when they are sent."),
@@ -1128,11 +1130,12 @@ pub(crate) mod tests {
     const ADMIN_REASON: &str =
         "site-admin only; site admins must stay hidden, so the public document leaves these out";
 
-    const ROUTE_SOURCES: [(&str, &str); 8] = [
+    const ROUTE_SOURCES: [(&str, &str); 9] = [
         ("", include_str!("metrics.rs")),
         ("", include_str!("brand.rs")),
         ("/scim", include_str!("scim.rs")),
         ("/api/v1", include_str!("mod.rs")),
+        ("/api/v1", include_str!("bulk.rs")),
         ("/api/v1", include_str!("health.rs")),
         ("/api/v1", include_str!("openapi.rs")),
         ("", include_str!("instance.rs")),

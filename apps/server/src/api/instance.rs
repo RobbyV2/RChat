@@ -98,6 +98,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         server_profiles: _,
         docs: _,
         scheduled_messages: _,
+        bulk,
         interactive_docs: _,
         member_lists: _,
         profile_pictures: _,
@@ -174,6 +175,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
             reports: true,
             report_forms: true,
             forward_attachment_choice: true,
+            bulk,
         },
         state.sso.auth_info(password_login, registration),
         &state.limits,
@@ -1955,6 +1957,7 @@ mod tests {
             reports: true,
             report_forms: true,
             forward_attachment_choice: true,
+            bulk: true,
         };
         let advertised = |config: InstanceConfig, origin: &'static str| {
             let (db, limits) = (state.db.clone(), state.limits.clone());
@@ -2028,6 +2031,7 @@ mod tests {
             reports: true,
             report_forms: true,
             forward_attachment_choice: true,
+            bulk: true,
         };
         let instance = Instance::load(&state.db, &InstanceConfig::default())
             .await
@@ -2211,6 +2215,7 @@ mod tests {
                 reports: true,
                 report_forms: true,
                 forward_attachment_choice: true,
+                bulk: true,
             },
             state.sso.auth_info(true, Default::default()),
             &state.limits,
