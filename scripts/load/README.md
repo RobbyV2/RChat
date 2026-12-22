@@ -20,8 +20,6 @@ For `client.ts`, start the server with `APP_MODE=full` instead, and the web app 
 
 ```sh
 bun run build
-cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/
-cp -r apps/web/public apps/web/.next/standalone/apps/web/
 PORT=3412 HOST=127.0.0.1 bun run start &
 ```
 

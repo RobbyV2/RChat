@@ -99,6 +99,10 @@ describe('app builds', () => {
     const packager = read('scripts/prepare_next_standalone.ts')
     expect(packager).toContain("join(web, '.next', 'static')")
     expect(packager).toContain("join(web, 'public')")
+    const recipe = read('jfiles/src/build.just')
+    expect(recipe).toContain("-- 'bun run build'")
+    expect(recipe).not.toContain('cp -r .next/static')
+    expect(recipe).not.toContain('cp -r public')
   })
 
   test('publishes the versioned static export with its checksum on both release channels', () => {

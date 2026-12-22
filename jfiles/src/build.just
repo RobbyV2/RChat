@@ -43,7 +43,7 @@ build-api-pgo:
 
 # Build Next.js for production (standalone)
 build-frontend: deps build-wasm
-  cd {{ROOT}} && {{STAMP}} frontend {{WEB_IN}} --out apps/web/.next/BUILD_ID apps/web/.next/standalone/apps/web/server.js -- 'bun run build && cd apps/web && rm -rf .next/standalone/apps/web/.next/static .next/standalone/apps/web/public && cp -r .next/static .next/standalone/apps/web/.next/static && cp -r public .next/standalone/apps/web/public'
+  cd {{ROOT}} && {{STAMP}} frontend {{WEB_IN}} --out apps/web/.next/BUILD_ID apps/web/.next/standalone/apps/web/server.js -- 'bun run build'
 
 # Usage: just src build-static https://api.example.com
 [doc("Build the static frontend baked with a remote API URL (for an api-only server)")]
