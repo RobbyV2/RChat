@@ -990,6 +990,12 @@ fn stage_state(channel_id: i64, room: &Room) -> WsEvent {
     }
 }
 
+fn push_live_stage_state(evs: &mut Vec<WsEvent>, channel_id: i64, room: &Room) {
+    if room.stage.live {
+        evs.push(stage_state(channel_id, room));
+    }
+}
+
 fn apply_stage_action(
     room: &mut Room,
     user: &str,
@@ -1066,6 +1072,7 @@ fn apply_stage_action(
             room.stage.topic = None;
             room.stage.speakers.clear();
             room.stage.hands.clear();
+            room.stage.muted.clear();
             room.stage.spotlight.clear();
         }
     }
@@ -1494,7 +1501,7 @@ impl Replica {
     // and whom staff muted there.
     fn room_events(&self, cid: i64, room: &Room, evs: &mut Vec<WsEvent>) {
         evs.push(room_snapshot(cid, room));
-        evs.push(stage_state(cid, room));
+        push_live_stage_state(evs, cid, room);
         if self.voice_mutes.is_empty() {
             return;
         }
@@ -1582,7 +1589,7 @@ impl Replica {
                 *lone_since = t;
             }
             evs.push(room_state(cid, room));
-            evs.push(stage_state(cid, room));
+            push_live_stage_state(evs, cid, room);
             if room.users.is_empty() {
                 self.take_room(cid);
             }
@@ -2452,6 +2459,7 @@ impl Replica {
                                 if room.set_audio(&user, audio) {
                                     evs.push(audio_ev(&room.server, channel_id, &user, audio));
                                 }
+                                push_live_stage_state(&mut evs, channel_id, room);
                             }
                             if let Some(addr) = addr {
                                 self.voice_addrs.insert(user, addr);
@@ -2479,7 +2487,7 @@ impl Replica {
                             room.users.push((user.clone(), conn));
                             room.touch(t);
                             evs.push(room_state(channel_id, room));
-                            evs.push(stage_state(channel_id, room));
+                            push_live_stage_state(&mut evs, channel_id, room);
                             if hushed {
                                 evs.push(hush_ev(&room.server, channel_id, &user, true));
                             }
