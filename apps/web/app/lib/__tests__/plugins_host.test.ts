@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { decodeEnvelope, encodeEnvelope } from '@rchat/plugin/protocol'
-import { activatePlugin } from '../plugins/host'
+import { activatePlugin, pluginWorkerBootstrap } from '../plugins/host'
 import { archive, pluginFiles, samplePlugin } from './helpers/plugin_package'
 
 test('plugin host activates a worker through a transferred message port', async () => {
@@ -77,6 +77,14 @@ test('activation never fetches a package or worker from the network', async () =
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('worker bootstrap removes ambient network and cross-worker globals before import', () => {
+  const source = pluginWorkerBootstrap('blob:worker')
+  expect(source).toContain('fetch')
+  expect(source).toContain('WebSocket')
+  expect(source).toContain('RTCPeerConnection')
+  expect(source).toContain('await import(\"blob:worker\")')
 })
 
 test('worker startup refuses a package that changed after inspection', async () => {

@@ -4,6 +4,34 @@ import { createPluginRuntime, type PortLike } from '@rchat/plugin/runtime'
 import type { PluginEnvelope } from '@rchat/plugin/protocol'
 import type { ServicePackage } from './package'
 
+const BLOCKED_WORKER_GLOBALS = [
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'EventSource',
+  'WebTransport',
+  'importScripts',
+  'Worker',
+  'SharedWorker',
+  'BroadcastChannel',
+  'indexedDB',
+  'caches',
+  'navigator.locks',
+  'RTCPeerConnection',
+] as const
+
+export const pluginWorkerBootstrap = (workerUrl: string) => `
+const blocked = ${JSON.stringify(BLOCKED_WORKER_GLOBALS)};
+for (const name of blocked) {
+  const parts = name.split('.');
+  let target = globalThis;
+  for (let i = 0; i < parts.length - 1; i++) target = target?.[parts[i]];
+  const key = parts[parts.length - 1];
+  try { if (target && key in target) Object.defineProperty(target, key, { value: undefined, configurable: false, writable: false }); } catch {}
+}
+await import(${JSON.stringify(workerUrl)});
+`
+
 const limits = {
   entries: 200,
   packed: 20 * 1024 * 1024,
@@ -40,13 +68,24 @@ export async function activatePlugin(
   const files = await readArchive(input, limits)
   const workerSource = files.get('worker.js')
   if (!workerSource) throw new Error('The plugin worker is missing.')
-  const source = URL.createObjectURL(
+  const bodySource = URL.createObjectURL(
     new Blob([new Uint8Array(workerSource).buffer as ArrayBuffer], { type: 'text/javascript' })
   )
-  const worker = factory(source, plugin.id)
+  const source = URL.createObjectURL(
+    new Blob([pluginWorkerBootstrap(bodySource)], { type: 'text/javascript' })
+  )
+  let worker: PluginWorker
+  try {
+    worker = factory(source, plugin.id)
+  } catch (error) {
+    URL.revokeObjectURL(source)
+    URL.revokeObjectURL(bodySource)
+    throw error
+  }
   if (typeof MessageChannel !== 'function') {
     worker.terminate()
     URL.revokeObjectURL(source)
+    URL.revokeObjectURL(bodySource)
     throw new Error('Plugin messaging is unavailable here.')
   }
   const channel = new MessageChannel()
@@ -73,6 +112,7 @@ export async function activatePlugin(
       channel.port1.close()
       worker.terminate()
       URL.revokeObjectURL(source)
+      URL.revokeObjectURL(bodySource)
     },
   }
 }
