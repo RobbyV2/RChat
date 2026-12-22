@@ -327,7 +327,6 @@ pub async fn create(
         &req.tags,
     )
     .await?;
-    let title = title;
     // `messages::send_to` indexes every top-level forum message so old clients and
     // webhooks get the same post row.  Update that row with the fields selected by
     // this endpoint instead of attempting a second insert.
@@ -379,13 +378,11 @@ pub async fn state(
     let moderator = crate::api::forum::config::is_moderator(&state.db, &channel, &user).await?;
     let author: String = row.try_get(1)?;
     let owner = author == user.username;
-    if req.locked.is_some() || req.pin_position.is_some() || req.faq.is_some() {
-        if !moderator {
-            return Err(ApiError::perm(
-                "Only moderators can change this post state",
-                "moderator",
-            ));
-        }
+    if (req.locked.is_some() || req.pin_position.is_some() || req.faq.is_some()) && !moderator {
+        return Err(ApiError::perm(
+            "Only moderators can change this post state",
+            "moderator",
+        ));
     }
     if (req.closed.is_some() || req.archived.is_some()) && !owner && !moderator {
         return Err(ApiError::perm(

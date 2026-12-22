@@ -59,19 +59,14 @@ pub struct ForumType {
     pub template: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, ToSchema)]
 #[schema(description = "The membership level allowed to create posts in a hosted forum.")]
 #[serde(rename_all = "lowercase")]
 pub enum ForumPosting {
+    #[default]
     Members,
     Moderators,
     Roles,
-}
-
-impl Default for ForumPosting {
-    fn default() -> Self {
-        Self::Members
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]

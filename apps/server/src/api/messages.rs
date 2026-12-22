@@ -3049,7 +3049,7 @@ async fn send_carrying(
             user.principal.at_message("send_thread_message", &root)?;
             match root.reply_home()? {
                 ThreadHome::Channel(channel) => {
-                    crate::api::forum::config::reply_gate(db, &channel, user, id).await?;
+                    crate::api::forum::config::reply_gate(db, channel, user, id).await?;
                     switches = channel.switches(&settings);
                     Dest::Thread(root.thread_right(db, id, &switches).await?)
                 }

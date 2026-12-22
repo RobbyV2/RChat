@@ -260,6 +260,7 @@ fn check_input(input: &SendInput) -> Result<(), &'static str> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert_object(
     tx: &mut AnyConnection,
     id: &str,
@@ -305,6 +306,7 @@ async fn insert_recipients(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert_box(
     tx: &mut AnyConnection,
     username: &str,
@@ -416,8 +418,7 @@ pub async fn create(
         ts: now_at,
         files: &input.files,
     };
-    let core =
-        serde_json::to_vec(&wire).map_err(|e| sqlx::Error::Protocol(e.to_string().into()))?;
+    let core = serde_json::to_vec(&wire).map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
     let id = content_id(&core);
     let cid = match parent {
         Some(parent_id) => {
@@ -507,8 +508,7 @@ pub async fn create(
             cc: cc.clone(),
             bcc: bcc.iter().any(|a| recipients.contains(a)),
         };
-        let body =
-            serde_json::to_vec(&bundle).map_err(|e| sqlx::Error::Protocol(e.to_string().into()))?;
+        let body = serde_json::to_vec(&bundle).map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
         sqlx::query("INSERT INTO letter_outbox(username,kind,host,cid,msg,rcpts,body,next_at,created_at,expires_at) VALUES($1,'bundle',$2,$3,$4,$5,$6,$7,$7,$8) ON CONFLICT(username,kind,host,cid,msg) DO NOTHING")
             .bind(&sender)
             .bind(&host)
@@ -827,7 +827,7 @@ pub async fn mark_delivered(
 /// Land a remote object for exactly one local recipient. This deliberately
 /// accepts a recipient username, never a client address or a whole-instance
 /// visibility query.
-#[allow(dead_code)]
+#[allow(clippy::too_many_arguments, dead_code)]
 pub async fn land_remote(
     db: &Db,
     recipient: &str,
@@ -842,7 +842,7 @@ pub async fn land_remote(
 ) -> sqlx::Result<()> {
     let recipient = normalize(recipient);
     let wire: WireCoreOwned = serde_json::from_slice(core)
-        .map_err(|e| sqlx::Error::Protocol(format!("invalid Letter core: {e}").into()))?;
+        .map_err(|e| sqlx::Error::Protocol(format!("invalid Letter core: {e}")))?;
     let expected_cid = if wire.cid.is_empty() { id } else { &wire.cid };
     if wire.kind != "msg"
         || content_id(core) != id
@@ -934,11 +934,11 @@ pub async fn land_remote(
 /// set this value to `allowlist` or `off` without changing recipient storage.
 #[allow(dead_code)]
 pub async fn remote_mode(db: &Db) -> sqlx::Result<String> {
-    Ok(sqlx::query_scalar::<_, String>(
+    sqlx::query_scalar::<_, String>(
         "SELECT COALESCE((SELECT value FROM settings WHERE key='letters_remote'),'open')",
     )
     .fetch_one(db)
-    .await?)
+    .await
 }
 
 #[cfg(test)]
