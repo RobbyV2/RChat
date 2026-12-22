@@ -1955,10 +1955,10 @@ impl<'a, S: Sets> View<'a, S> {
             .map_or_else(|| types[0].clone(), |t| Value::String(t.into()));
         let mut templates = Content::default();
         for t in valid_types {
-            if let Some(Value::String(body)) = parts.get(&format!("tpl:{t}")) {
-                if !body.is_empty() {
-                    templates.insert(t.into(), Value::String(body.clone()));
-                }
+            if let Some(Value::String(body)) = parts.get(&format!("tpl:{t}"))
+                && !body.is_empty()
+            {
+                templates.insert(t.into(), Value::String(body.clone()));
             }
         }
         let tags = parts

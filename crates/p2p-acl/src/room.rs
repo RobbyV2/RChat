@@ -1647,7 +1647,7 @@ impl AclRoom {
                         let Some(value) = mark.field("val").and_then(Value::as_i64) else {
                             continue;
                         };
-                        if !matches!(value, -1 | 0 | 1) {
+                        if !matches!(value, -1..=1) {
                             continue;
                         }
                         let version = mark.field("v").and_then(Value::as_i64).unwrap_or(0);
@@ -1686,7 +1686,7 @@ impl AclRoom {
                         } else if shown == -1 {
                             downs += 1;
                         }
-                        if me == Some(&*actor) {
+                        if me == Some(actor) {
                             mine = shown;
                         }
                     }
