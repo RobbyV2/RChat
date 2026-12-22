@@ -59,6 +59,26 @@ test('plugin host activates a worker through a transferred message port', async 
   expect(failed).toBe(true)
 })
 
+test('activation never fetches a package or worker from the network', async () => {
+  const original = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    throw new Error('network access is forbidden')
+  }) as typeof fetch
+  try {
+    const plugin = await samplePlugin()
+    const active = await activatePlugin(archive(pluginFiles()), plugin, () => ({
+      postMessage() {},
+      terminate() {},
+    }))
+    active.close()
+    expect(calls).toBe(0)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 test('worker startup refuses a package that changed after inspection', async () => {
   const plugin = await samplePlugin()
   let failed = false
