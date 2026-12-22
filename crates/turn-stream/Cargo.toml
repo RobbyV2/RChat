@@ -6,6 +6,6 @@ license = "MIT"
 description = "RChat relay tickets and multiplexed TURN streams"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 hmac = "0.13"
 sha2 = "0.11"
