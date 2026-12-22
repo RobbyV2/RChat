@@ -121,6 +121,8 @@ pub use rchat_wire::{
     ThreadPings,
     Updated,
     UserRef,
+    VoiceStageAction,
+    VoiceStageState,
     WsEvent,
 };
 

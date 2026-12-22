@@ -73114,6 +73114,29 @@
           {
             "type": "object",
             "required": [
+              "channel_id",
+              "action",
+              "type"
+            ],
+            "properties": {
+              "action": {
+                "$ref": "#/components/schemas/VoiceStageAction"
+              },
+              "channel_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "voice_stage"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "dm_id",
               "type"
             ],
@@ -97066,6 +97089,218 @@
         ],
         "description": "The single channel and controls available to this viewer."
       },
+      "VoiceStageAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "raise_hand"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "lower_hand"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "username",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "invite"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "username",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "move_up"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "username",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "move_down"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "username",
+              "muted",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "mute"
+                ]
+              },
+              "muted": {
+                "type": "boolean"
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "users",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "spotlight"
+                ]
+              },
+              "users": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "topic",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "start"
+                ]
+              },
+              "topic": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "end"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A moderation or participation command for a hosted stage. Older clients never send this\nvariant and continue to use ordinary voice controls. The server keeps all commands scoped to\nthe caller's current voice seat."
+      },
+      "VoiceStageState": {
+        "type": "object",
+        "description": "The stage portion of a hosted voice room. This is separate from `VoiceState` so clients that\nonly understand ordinary voice rooms can ignore it while still receiving the room roster.",
+        "required": [
+          "mode",
+          "live",
+          "speakers",
+          "hands",
+          "muted",
+          "spotlight"
+        ],
+        "properties": {
+          "hands": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "muted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "speakers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "spotlight": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "topic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "VoteApplication": {
         "type": "object",
         "description": "An owner vote on an open proposal.",
@@ -99235,6 +99470,34 @@
               },
               "username": {
                 "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The stage mode and moderation state of a voice room changed.",
+            "required": [
+              "server",
+              "channel_id",
+              "stage",
+              "type"
+            ],
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "server": {
+                "type": "string"
+              },
+              "stage": {
+                "$ref": "#/components/schemas/VoiceStageState"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "voice_stage"
+                ]
               }
             }
           },

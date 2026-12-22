@@ -1005,6 +1005,10 @@ export type ClientMsg = {
   screen?: boolean
   type: 'voice_audio'
 } | {
+  action: VoiceStageAction
+  channel_id: number
+  type: 'voice_stage'
+} | {
   attempt_id: number | null
   dm_id: number
   p2p?: boolean
@@ -4749,16 +4753,6 @@ export interface SeatAudio {
   username: string
 }
 
-export interface VoiceStageState {
-  hands: string[]
-  live: boolean
-  mode: string
-  muted: string[]
-  speakers: string[]
-  spotlight: string[]
-  topic: string | null
-}
-
 export interface SecondFactorReq {
   code?: string | null
   pending: string
@@ -5751,6 +5745,43 @@ export type View = RoomMetadata & {
   screen_share_off?: boolean
   users: string[]
   video_off?: boolean
+}
+
+export type VoiceStageAction = {
+  action: 'raise_hand'
+} & { muted?: never; topic?: never; username?: never; users?: never } | {
+  action: 'lower_hand'
+} & { muted?: never; topic?: never; username?: never; users?: never } | {
+  action: 'invite'
+  username: string
+} & { muted?: never; topic?: never; users?: never } | {
+  action: 'move_up'
+  username: string
+} & { muted?: never; topic?: never; users?: never } | {
+  action: 'move_down'
+  username: string
+} & { muted?: never; topic?: never; users?: never } | {
+  action: 'mute'
+  muted: boolean
+  username: string
+} & { topic?: never; users?: never } | {
+  action: 'spotlight'
+  users: string[]
+} & { muted?: never; topic?: never; username?: never } | {
+  action: 'start'
+  topic: string
+} & { muted?: never; username?: never; users?: never } | {
+  action: 'end'
+} & { muted?: never; topic?: never; username?: never; users?: never }
+
+export interface VoiceStageState {
+  hands: string[]
+  live: boolean
+  mode: string
+  muted: string[]
+  speakers: string[]
+  spotlight: string[]
+  topic: string | null
 }
 
 export type VoteApplication = {
@@ -7110,7 +7141,6 @@ export interface Decoded {
   SearchResult: SearchResult
   Season: Season
   SeatAudio: SeatAudio
-  VoiceStageState: VoiceStageState
   SecondFactorReq: SecondFactorReq
   SecondFactorStep: SecondFactorStep
   SecretReset: SecretReset
@@ -7219,6 +7249,8 @@ export interface Decoded {
   UserRef: UserRef
   UsernameReq: UsernameReq
   View: View
+  VoiceStageAction: VoiceStageAction
+  VoiceStageState: VoiceStageState
   VoteApplication: VoteApplication
   VoteReq: VoteReq
   WaitingMember: WaitingMember
@@ -7376,6 +7408,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     voice_join: obj({ channel_id: int(), deafened: opt(bool), muted: opt(bool), type: choice('voice_join') }),
     voice_leave: obj({ type: choice('voice_leave') }),
     voice_audio: obj({ camera: opt(bool), deafened: opt(bool), muted: opt(bool), screen: opt(bool), type: choice('voice_audio') }),
+    voice_stage: obj({ action: ref(() => decode.VoiceStageAction), channel_id: int(), type: choice('voice_stage') }),
     call_start: obj({ attempt_id: orNull(int()), dm_id: int(), p2p: opt(bool), peer_id: orNull(str()), relays: opt(arr(str())), type: choice('call_start'), video: opt(bool) }),
     p2p_hosting: obj({ ids: arr(str()), peer_id: str(), relay_sets: opt(arr(ref(() => decode.RelaySet))), relays: opt(record(arr(str()))), type: choice('p2p_hosting') }),
     p2p_who: obj({ hosters: arr(str()), type: choice('p2p_who') }),
@@ -7936,7 +7969,6 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SearchResult: ref((): Schema<SearchResult> => obj({ channel_name: str(), message: ref(() => decode.Message), server: str() }) as Schema<SearchResult>),
   Season: ref((): Schema<Season> => choice('new_year', 'lunar_new_year', 'valentines', 'leap_day', 'pi_day', 'st_patricks', 'holi', 'march_equinox', 'easter', 'april_fools', 'earth_day', 'eid_al_fitr', 'june_solstice', 'eid_al_adha', 'mid_autumn', 'september_equinox', 'halloween', 'diwali', 'day_of_the_dead', 'thanksgiving', 'hanukkah', 'december_solstice', 'christmas', 'friday_13') as Schema<Season>),
   SeatAudio: ref((): Schema<SeatAudio> => obj({ camera: opt(bool), deafened: bool, muted: bool, screen: opt(bool), username: str() }) as Schema<SeatAudio>),
-  VoiceStageState: ref((): Schema<VoiceStageState> => obj({ hands: arr(str()), live: bool, mode: str(), muted: arr(str()), speakers: arr(str()), spotlight: arr(str()), topic: orNull(str()) }) as Schema<VoiceStageState>),
   SecondFactorReq: ref((): Schema<SecondFactorReq> => obj({ code: opt(nullable(str())), pending: str(), phrase: opt(nullable(ref(() => decode.PhraseProof))), recovery_code: opt(nullable(str())), remember: opt(nullable(bool)), username: str() }) as Schema<SecondFactorReq>),
   SecondFactorStep: ref((): Schema<SecondFactorStep> => obj({ expires_at: int(), methods: arr(str()), pending: str(), tries_left: int(), username: orNull(str()) }) as Schema<SecondFactorStep>),
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
@@ -8045,6 +8077,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   UserRef: ref((): Schema<UserRef> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), display_name: str(), reply_preference: opt(ref(() => decode.ReplyPreference)), username: str() }) as Schema<UserRef>),
   UsernameReq: ref((): Schema<UsernameReq> => obj({ username: str() }) as Schema<UsernameReq>),
   View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), onboarding: orNull(ref(() => decode.FrameOnboarding)), participate: bool, quick_join: opt(bool), room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
+  VoiceStageAction: ref((): Schema<VoiceStageAction> => union(obj({ action: choice('raise_hand') }), obj({ action: choice('lower_hand') }), obj({ action: choice('invite'), username: str() }), obj({ action: choice('move_up'), username: str() }), obj({ action: choice('move_down'), username: str() }), obj({ action: choice('mute'), muted: bool, username: str() }), obj({ action: choice('spotlight'), users: arr(str()) }), obj({ action: choice('start'), topic: str() }), obj({ action: choice('end') })) as Schema<VoiceStageAction>),
+  VoiceStageState: ref((): Schema<VoiceStageState> => obj({ hands: arr(str()), live: bool, mode: str(), muted: arr(str()), speakers: arr(str()), spotlight: arr(str()), topic: orNull(str()) }) as Schema<VoiceStageState>),
   VoteApplication: ref((): Schema<VoteApplication> => obj({ yes: bool }) as Schema<VoteApplication>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
   WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), quarantined: bool, state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),

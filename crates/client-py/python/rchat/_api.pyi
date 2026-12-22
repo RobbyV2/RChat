@@ -1026,6 +1026,11 @@ _ClientMsgCase7 = TypedDict("_ClientMsgCase7", {
     "type": Literal["voice_audio"],
 })
 _ClientMsgCase8 = TypedDict("_ClientMsgCase8", {
+    "action": VoiceStageAction,
+    "channel_id": int,
+    "type": Literal["voice_stage"],
+})
+_ClientMsgCase9 = TypedDict("_ClientMsgCase9", {
     "attempt_id": NotRequired[int | None],
     "dm_id": int,
     "p2p": NotRequired[bool],
@@ -1034,82 +1039,82 @@ _ClientMsgCase8 = TypedDict("_ClientMsgCase8", {
     "type": Literal["call_start"],
     "video": NotRequired[bool],
 })
-_ClientMsgCase9 = TypedDict("_ClientMsgCase9", {
+_ClientMsgCase10 = TypedDict("_ClientMsgCase10", {
     "ids": list[str],
     "peer_id": str,
     "relay_sets": NotRequired[list[RelaySet]],
     "relays": NotRequired[dict[str, list[str]]],
     "type": Literal["p2p_hosting"],
 })
-_ClientMsgCase10 = TypedDict("_ClientMsgCase10", {
+_ClientMsgCase11 = TypedDict("_ClientMsgCase11", {
     "hosters": list[str],
     "type": Literal["p2p_who"],
 })
-_ClientMsgCase11 = TypedDict("_ClientMsgCase11", {
+_ClientMsgCase12 = TypedDict("_ClientMsgCase12", {
     "message_id": int,
     "peer_id": str,
     "type": Literal["p2p_peer"],
 })
-_ClientMsgCase12 = TypedDict("_ClientMsgCase12", {
+_ClientMsgCase13 = TypedDict("_ClientMsgCase13", {
     "attempt_id": NotRequired[int | None],
     "dm_id": int,
     "peer_id": NotRequired[str | None],
     "relays": NotRequired[list[str]],
     "type": Literal["call_accept"],
 })
-_ClientMsgCase13 = TypedDict("_ClientMsgCase13", {
+_ClientMsgCase14 = TypedDict("_ClientMsgCase14", {
     "dm_id": int,
     "type": Literal["call_decline"],
 })
-_ClientMsgCase14 = TypedDict("_ClientMsgCase14", {
+_ClientMsgCase15 = TypedDict("_ClientMsgCase15", {
     "dm_id": int,
     "type": Literal["call_leave"],
 })
-_ClientMsgCase15 = TypedDict("_ClientMsgCase15", {
+_ClientMsgCase16 = TypedDict("_ClientMsgCase16", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "payload": Any,
     "to": str,
     "type": Literal["rtc_signal"],
 })
-_ClientMsgCase16 = TypedDict("_ClientMsgCase16", {
+_ClientMsgCase17 = TypedDict("_ClientMsgCase17", {
     "scope": str,
     "type": Literal["typing"],
 })
-_ClientMsgCase17 = TypedDict("_ClientMsgCase17", {
+_ClientMsgCase18 = TypedDict("_ClientMsgCase18", {
     "scope": str,
     "type": Literal["typing_stop"],
 })
-_ClientMsgCase18 = TypedDict("_ClientMsgCase18", {
+_ClientMsgCase19 = TypedDict("_ClientMsgCase19", {
     "publications": list[str],
     "type": Literal["room_follow"],
 })
-_ClientMsgCase19 = TypedDict("_ClientMsgCase19", {
+_ClientMsgCase20 = TypedDict("_ClientMsgCase20", {
     "channel": str,
     "publication": str,
     "type": Literal["room_voice_join"],
 })
-_ClientMsgCase20 = TypedDict("_ClientMsgCase20", {
+_ClientMsgCase21 = TypedDict("_ClientMsgCase21", {
     "type": Literal["room_voice_leave"],
 })
-_ClientMsgCase21 = TypedDict("_ClientMsgCase21", {
+_ClientMsgCase22 = TypedDict("_ClientMsgCase22", {
     "payload": Any,
     "to": str,
     "type": Literal["room_rtc"],
 })
-_ClientMsgCase22 = TypedDict("_ClientMsgCase22", {
+_ClientMsgCase23 = TypedDict("_ClientMsgCase23", {
     "device": NotRequired[str | None],
     "payload": Any,
     "to": str,
     "txn": str,
     "type": Literal["e2ee_verify"],
 })
-_ClientMsgCase23 = TypedDict("_ClientMsgCase23", {
+_ClientMsgCase24 = TypedDict("_ClientMsgCase24", {
     "payload": Any,
     "scope": str,
     "type": Literal["e2ee_call"],
 })
-ClientMsg = _ClientMsgCase1 | _ClientMsgCase2 | _ClientMsgCase3 | _ClientMsgCase4 | _ClientMsgCase5 | _ClientMsgCase6 | _ClientMsgCase7 | _ClientMsgCase8 | _ClientMsgCase9 | _ClientMsgCase10 | _ClientMsgCase11 | _ClientMsgCase12 | _ClientMsgCase13 | _ClientMsgCase14 | _ClientMsgCase15 | _ClientMsgCase16 | _ClientMsgCase17 | _ClientMsgCase18 | _ClientMsgCase19 | _ClientMsgCase20 | _ClientMsgCase21 | _ClientMsgCase22 | _ClientMsgCase23
+ClientMsg = _ClientMsgCase1 | _ClientMsgCase2 | _ClientMsgCase3 | _ClientMsgCase4 | _ClientMsgCase5 | _ClientMsgCase6 | _ClientMsgCase7 | _ClientMsgCase8 | _ClientMsgCase9 | _ClientMsgCase10 | _ClientMsgCase11 | _ClientMsgCase12 | _ClientMsgCase13 | _ClientMsgCase14 | _ClientMsgCase15 | _ClientMsgCase16 | _ClientMsgCase17 | _ClientMsgCase18 | _ClientMsgCase19 | _ClientMsgCase20 | _ClientMsgCase21 | _ClientMsgCase22 | _ClientMsgCase23 | _ClientMsgCase24
 
 CloseTicketReq = TypedDict("CloseTicketReq", {
     "reason": NotRequired[str | None],
@@ -6089,6 +6094,52 @@ View = TypedDict("View", {
     "video_off": NotRequired[bool],
 })
 
+_VoiceStageActionCase1 = TypedDict("_VoiceStageActionCase1", {
+    "action": Literal["raise_hand"],
+})
+_VoiceStageActionCase2 = TypedDict("_VoiceStageActionCase2", {
+    "action": Literal["lower_hand"],
+})
+_VoiceStageActionCase3 = TypedDict("_VoiceStageActionCase3", {
+    "action": Literal["invite"],
+    "username": str,
+})
+_VoiceStageActionCase4 = TypedDict("_VoiceStageActionCase4", {
+    "action": Literal["move_up"],
+    "username": str,
+})
+_VoiceStageActionCase5 = TypedDict("_VoiceStageActionCase5", {
+    "action": Literal["move_down"],
+    "username": str,
+})
+_VoiceStageActionCase6 = TypedDict("_VoiceStageActionCase6", {
+    "action": Literal["mute"],
+    "muted": bool,
+    "username": str,
+})
+_VoiceStageActionCase7 = TypedDict("_VoiceStageActionCase7", {
+    "action": Literal["spotlight"],
+    "users": list[str],
+})
+_VoiceStageActionCase8 = TypedDict("_VoiceStageActionCase8", {
+    "action": Literal["start"],
+    "topic": str,
+})
+_VoiceStageActionCase9 = TypedDict("_VoiceStageActionCase9", {
+    "action": Literal["end"],
+})
+VoiceStageAction = _VoiceStageActionCase1 | _VoiceStageActionCase2 | _VoiceStageActionCase3 | _VoiceStageActionCase4 | _VoiceStageActionCase5 | _VoiceStageActionCase6 | _VoiceStageActionCase7 | _VoiceStageActionCase8 | _VoiceStageActionCase9
+
+VoiceStageState = TypedDict("VoiceStageState", {
+    "hands": list[str],
+    "live": bool,
+    "mode": str,
+    "muted": list[str],
+    "speakers": list[str],
+    "spotlight": list[str],
+    "topic": NotRequired[str | None],
+})
+
 VoteApplication = TypedDict("VoteApplication", {
     "yes": bool,
 })
@@ -6573,6 +6624,12 @@ _WsEventCase54 = TypedDict("_WsEventCase54", {
     "username": str,
 })
 _WsEventCase55 = TypedDict("_WsEventCase55", {
+    "channel_id": int,
+    "server": str,
+    "stage": VoiceStageState,
+    "type": Literal["voice_stage"],
+})
+_WsEventCase56 = TypedDict("_WsEventCase56", {
     "reason": NotRequired[str | None],
     "remaining": int,
     "server": str,
@@ -6580,33 +6637,33 @@ _WsEventCase55 = TypedDict("_WsEventCase55", {
     "until": NotRequired[int | None],
     "username": str,
 })
-_WsEventCase56 = TypedDict("_WsEventCase56", {
+_WsEventCase57 = TypedDict("_WsEventCase57", {
     "bio": bool,
     "profile": NotRequired[MemberLook | None],
     "server": str,
     "type": Literal["member_profile"],
     "username": str,
 })
-_WsEventCase57 = TypedDict("_WsEventCase57", {
+_WsEventCase58 = TypedDict("_WsEventCase58", {
     "count": int,
     "server": str,
     "type": Literal["pending_count"],
 })
-_WsEventCase58 = TypedDict("_WsEventCase58", {
+_WsEventCase59 = TypedDict("_WsEventCase59", {
     "server": str,
     "type": Literal["commands_changed"],
     "version": int,
 })
-_WsEventCase59 = TypedDict("_WsEventCase59", {
+_WsEventCase60 = TypedDict("_WsEventCase60", {
     "server": str,
     "type": Literal["automations_changed"],
     "version": int,
 })
-_WsEventCase60 = TypedDict("_WsEventCase60", {
+_WsEventCase61 = TypedDict("_WsEventCase61", {
     "server": NotRequired[str | None],
     "type": Literal["reports_changed"],
 })
-_WsEventCase61 = TypedDict("_WsEventCase61", {
+_WsEventCase62 = TypedDict("_WsEventCase62", {
     "answered_at": NotRequired[int | None],
     "call_id": NotRequired[str | None],
     "dm_id": int,
@@ -6619,14 +6676,14 @@ _WsEventCase61 = TypedDict("_WsEventCase61", {
     "type": Literal["call_state"],
     "video": NotRequired[bool],
 })
-_WsEventCase62 = TypedDict("_WsEventCase62", {
+_WsEventCase63 = TypedDict("_WsEventCase63", {
     "hoster": str,
     "ids": list[str],
     "online": bool,
     "peer_id": NotRequired[str | None],
     "type": Literal["p2p_availability"],
 })
-_WsEventCase63 = TypedDict("_WsEventCase63", {
+_WsEventCase64 = TypedDict("_WsEventCase64", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "from": str,
@@ -6634,7 +6691,7 @@ _WsEventCase63 = TypedDict("_WsEventCase63", {
     "to": str,
     "type": Literal["rtc_signal"],
 })
-_WsEventCase64 = TypedDict("_WsEventCase64", {
+_WsEventCase65 = TypedDict("_WsEventCase65", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6642,75 +6699,75 @@ _WsEventCase64 = TypedDict("_WsEventCase64", {
     "reason": str,
     "type": Literal["voice_ended"],
 })
-_WsEventCase65 = TypedDict("_WsEventCase65", {
+_WsEventCase66 = TypedDict("_WsEventCase66", {
     "message": str,
     "reason": NotRequired[Reason | None],
     "request": NotRequired[RefusedRequest | None],
     "type": Literal["error"],
 })
-_WsEventCase66 = TypedDict("_WsEventCase66", {
+_WsEventCase67 = TypedDict("_WsEventCase67", {
     "name": str,
     "type": Literal["guest_name"],
 })
-_WsEventCase67 = TypedDict("_WsEventCase67", {
+_WsEventCase68 = TypedDict("_WsEventCase68", {
     "dm_id": int,
     "dm_users": list[str],
     "type": Literal["dm_created"],
 })
-_WsEventCase68 = TypedDict("_WsEventCase68", {
+_WsEventCase69 = TypedDict("_WsEventCase69", {
     "dm_id": int,
     "dm_users": list[str],
     "seal": SealView,
     "type": Literal["dm_updated"],
 })
-_WsEventCase69 = TypedDict("_WsEventCase69", {
+_WsEventCase70 = TypedDict("_WsEventCase70", {
     "dm_id": int,
     "type": Literal["dm_closed"],
     "username": str,
 })
-_WsEventCase70 = TypedDict("_WsEventCase70", {
+_WsEventCase71 = TypedDict("_WsEventCase71", {
     "dm_id": int,
     "type": Literal["dm_reopened"],
     "username": str,
 })
-_WsEventCase71 = TypedDict("_WsEventCase71", {
+_WsEventCase72 = TypedDict("_WsEventCase72", {
     "message_ids": list[int],
     "scope": str,
     "type": Literal["group_pings_seen"],
     "username": str,
 })
-_WsEventCase72 = TypedDict("_WsEventCase72", {
+_WsEventCase73 = TypedDict("_WsEventCase73", {
     "blocked": BlockedUser,
     "type": Literal["user_blocked"],
     "username": str,
 })
-_WsEventCase73 = TypedDict("_WsEventCase73", {
+_WsEventCase74 = TypedDict("_WsEventCase74", {
     "blocked": str,
     "type": Literal["user_unblocked"],
     "username": str,
 })
-_WsEventCase74 = TypedDict("_WsEventCase74", {
+_WsEventCase75 = TypedDict("_WsEventCase75", {
     "message_id": int,
     "type": Literal["poll_voted"],
     "username": str,
 })
-_WsEventCase75 = TypedDict("_WsEventCase75", {
+_WsEventCase76 = TypedDict("_WsEventCase76", {
     "hook_id": int,
     "pending": int,
     "type": Literal["p2p_hook_queued"],
     "username": str,
 })
-_WsEventCase76 = TypedDict("_WsEventCase76", {
+_WsEventCase77 = TypedDict("_WsEventCase77", {
     "channel": str,
     "message": NotRequired[RoomMessage | None],
     "publication": str,
     "type": Literal["room_content"],
 })
-_WsEventCase77 = TypedDict("_WsEventCase77", {
+_WsEventCase78 = TypedDict("_WsEventCase78", {
     "publication": str,
     "type": Literal["room_updated"],
 })
-_WsEventCase78 = TypedDict("_WsEventCase78", {
+_WsEventCase79 = TypedDict("_WsEventCase79", {
     "channel": str,
     "ended": NotRequired[str | None],
     "hushed": bool,
@@ -6719,7 +6776,7 @@ _WsEventCase78 = TypedDict("_WsEventCase78", {
     "type": Literal["room_voice"],
     "users": list[RoomVoiceUser],
 })
-_WsEventCase79 = TypedDict("_WsEventCase79", {
+_WsEventCase80 = TypedDict("_WsEventCase80", {
     "channel": str,
     "from": str,
     "payload": Any,
@@ -6727,137 +6784,137 @@ _WsEventCase79 = TypedDict("_WsEventCase79", {
     "to": str,
     "type": Literal["room_rtc"],
 })
-_WsEventCase80 = TypedDict("_WsEventCase80", {
+_WsEventCase81 = TypedDict("_WsEventCase81", {
     "job": BulkJob,
     "type": Literal["bulk_delete_progress"],
     "username": str,
 })
-_WsEventCase81 = TypedDict("_WsEventCase81", {
+_WsEventCase82 = TypedDict("_WsEventCase82", {
     "notice": Notice,
     "type": Literal["notice"],
     "username": str,
 })
-_WsEventCase82 = TypedDict("_WsEventCase82", {
+_WsEventCase83 = TypedDict("_WsEventCase83", {
     "kind": Alert,
     "type": Literal["security_notice"],
     "username": str,
 })
-_WsEventCase83 = TypedDict("_WsEventCase83", {
+_WsEventCase84 = TypedDict("_WsEventCase84", {
     "scheduled": ScheduledMessage,
     "type": Literal["scheduled_updated"],
     "username": str,
 })
-_WsEventCase84 = TypedDict("_WsEventCase84", {
+_WsEventCase85 = TypedDict("_WsEventCase85", {
     "id": int,
     "sent_message_id": NotRequired[int | None],
     "type": Literal["scheduled_removed"],
     "username": str,
 })
-_WsEventCase85 = TypedDict("_WsEventCase85", {
+_WsEventCase86 = TypedDict("_WsEventCase86", {
     "channel_id": int,
     "type": Literal["staff_view_opened"],
     "username": str,
 })
-_WsEventCase86 = TypedDict("_WsEventCase86", {
+_WsEventCase87 = TypedDict("_WsEventCase87", {
     "missing": list[str],
     "server": str,
     "state": GateState,
     "type": Literal["member_gate"],
     "username": str,
 })
-_WsEventCase87 = TypedDict("_WsEventCase87", {
+_WsEventCase88 = TypedDict("_WsEventCase88", {
     "job": SealJob,
     "type": Literal["seal_job_progress"],
     "username": str,
 })
-_WsEventCase88 = TypedDict("_WsEventCase88", {
+_WsEventCase89 = TypedDict("_WsEventCase89", {
     "request": FriendRequest,
     "type": Literal["friend_request_added"],
     "username": str,
 })
-_WsEventCase89 = TypedDict("_WsEventCase89", {
+_WsEventCase90 = TypedDict("_WsEventCase90", {
     "other": str,
     "type": Literal["friend_request_removed"],
     "username": str,
 })
-_WsEventCase90 = TypedDict("_WsEventCase90", {
+_WsEventCase91 = TypedDict("_WsEventCase91", {
     "friend": Friend,
     "type": Literal["friend_added"],
     "username": str,
 })
-_WsEventCase91 = TypedDict("_WsEventCase91", {
+_WsEventCase92 = TypedDict("_WsEventCase92", {
     "friend": str,
     "type": Literal["friend_removed"],
     "username": str,
 })
-_WsEventCase92 = TypedDict("_WsEventCase92", {
+_WsEventCase93 = TypedDict("_WsEventCase93", {
     "friend": str,
     "online": bool,
     "type": Literal["friend_presence"],
     "username": str,
 })
-_WsEventCase93 = TypedDict("_WsEventCase93", {
+_WsEventCase94 = TypedDict("_WsEventCase94", {
     "application": str,
     "type": Literal["application_changed"],
     "username": str,
 })
-_WsEventCase94 = TypedDict("_WsEventCase94", {
+_WsEventCase95 = TypedDict("_WsEventCase95", {
     "type": Literal["grants_changed"],
     "username": str,
 })
-_WsEventCase95 = TypedDict("_WsEventCase95", {
+_WsEventCase96 = TypedDict("_WsEventCase96", {
     "type": Literal["sessions_changed"],
     "username": str,
 })
-_WsEventCase96 = TypedDict("_WsEventCase96", {
+_WsEventCase97 = TypedDict("_WsEventCase97", {
     "next": NotRequired[str | None],
     "restricted": bool,
     "type": Literal["protections_changed"],
     "username": str,
 })
-_WsEventCase97 = TypedDict("_WsEventCase97", {
+_WsEventCase98 = TypedDict("_WsEventCase98", {
     "on": bool,
     "type": Literal["two_factor_changed"],
     "username": str,
 })
-_WsEventCase98 = TypedDict("_WsEventCase98", {
+_WsEventCase99 = TypedDict("_WsEventCase99", {
     "privacy": Privacy,
     "type": Literal["privacy_changed"],
     "username": str,
 })
-_WsEventCase99 = TypedDict("_WsEventCase99", {
+_WsEventCase100 = TypedDict("_WsEventCase100", {
     "online": bool,
     "type": Literal["user_shown"],
     "username": str,
 })
-_WsEventCase100 = TypedDict("_WsEventCase100", {
+_WsEventCase101 = TypedDict("_WsEventCase101", {
     "type": Literal["banned"],
     "username": str,
 })
-_WsEventCase101 = TypedDict("_WsEventCase101", {
+_WsEventCase102 = TypedDict("_WsEventCase102", {
     "settings": PublicSettings,
     "type": Literal["settings_changed"],
 })
-_WsEventCase102 = TypedDict("_WsEventCase102", {
+_WsEventCase103 = TypedDict("_WsEventCase103", {
     "brand": Brand,
     "type": Literal["brand_changed"],
 })
-_WsEventCase103 = TypedDict("_WsEventCase103", {
+_WsEventCase104 = TypedDict("_WsEventCase104", {
     "type": Literal["tokens_revoked"],
     "username": str,
 })
-_WsEventCase104 = TypedDict("_WsEventCase104", {
+_WsEventCase105 = TypedDict("_WsEventCase105", {
     "device_id": str,
     "state": str,
     "type": Literal["e2ee_device"],
     "username": str,
 })
-_WsEventCase105 = TypedDict("_WsEventCase105", {
+_WsEventCase106 = TypedDict("_WsEventCase106", {
     "identity_seq": int,
     "type": Literal["e2ee_identity"],
     "username": str,
 })
-_WsEventCase106 = TypedDict("_WsEventCase106", {
+_WsEventCase107 = TypedDict("_WsEventCase107", {
     "bytes": int,
     "data": NotRequired[str | None],
     "epoch": int,
@@ -6866,14 +6923,14 @@ _WsEventCase106 = TypedDict("_WsEventCase106", {
     "kind": str,
     "type": Literal["e2ee_handshake"],
 })
-_WsEventCase107 = TypedDict("_WsEventCase107", {
+_WsEventCase108 = TypedDict("_WsEventCase108", {
     "device_id": str,
     "epoch": int,
     "group": str,
     "id": int,
     "type": Literal["e2ee_welcome"],
 })
-_WsEventCase108 = TypedDict("_WsEventCase108", {
+_WsEventCase109 = TypedDict("_WsEventCase109", {
     "after": int,
     "deadline": int,
     "device_id": str,
@@ -6883,7 +6940,7 @@ _WsEventCase108 = TypedDict("_WsEventCase108", {
     "refs": list[str],
     "type": Literal["e2ee_commit_request"],
 })
-_WsEventCase109 = TypedDict("_WsEventCase109", {
+_WsEventCase110 = TypedDict("_WsEventCase110", {
     "audience": str,
     "compliance": bool,
     "deadline": int,
@@ -6893,11 +6950,11 @@ _WsEventCase109 = TypedDict("_WsEventCase109", {
     "space": str,
     "type": Literal["e2ee_create_request"],
 })
-_WsEventCase110 = TypedDict("_WsEventCase110", {
+_WsEventCase111 = TypedDict("_WsEventCase111", {
     "device_id": str,
     "type": Literal["e2ee_approval"],
 })
-_WsEventCase111 = TypedDict("_WsEventCase111", {
+_WsEventCase112 = TypedDict("_WsEventCase112", {
     "device": str,
     "from": str,
     "payload": Any,
@@ -6905,19 +6962,19 @@ _WsEventCase111 = TypedDict("_WsEventCase111", {
     "txn": str,
     "type": Literal["e2ee_verify"],
 })
-_WsEventCase112 = TypedDict("_WsEventCase112", {
+_WsEventCase113 = TypedDict("_WsEventCase113", {
     "device": str,
     "from": str,
     "payload": Any,
     "scope": str,
     "type": Literal["e2ee_call"],
 })
-_WsEventCase113 = TypedDict("_WsEventCase113", {
+_WsEventCase114 = TypedDict("_WsEventCase114", {
     "count": int,
     "device_id": str,
     "type": Literal["e2ee_keypackages_low"],
 })
-_WsEventCase114 = TypedDict("_WsEventCase114", {
+_WsEventCase115 = TypedDict("_WsEventCase115", {
     "checked": list[str],
     "key": str,
     "live": list[str],
@@ -6925,7 +6982,7 @@ _WsEventCase114 = TypedDict("_WsEventCase114", {
     "peer_id": str,
     "type": Literal["p2p_hosted"],
 })
-_WsEventCase115 = TypedDict("_WsEventCase115", {
+_WsEventCase116 = TypedDict("_WsEventCase116", {
     "error": NotRequired[str | None],
     "expires_at": NotRequired[int | None],
     "message_id": int,
@@ -6934,10 +6991,10 @@ _WsEventCase115 = TypedDict("_WsEventCase115", {
     "token": NotRequired[str | None],
     "type": Literal["p2p_peer"],
 })
-_WsEventCase116 = TypedDict("_WsEventCase116", {
+_WsEventCase117 = TypedDict("_WsEventCase117", {
     "type": Literal["resync"],
 })
-_WsEventCase117 = TypedDict("_WsEventCase117", {
+_WsEventCase118 = TypedDict("_WsEventCase118", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6948,7 +7005,7 @@ _WsEventCase117 = TypedDict("_WsEventCase117", {
     "username": str,
     "type": Literal["typing"],
 })
-WsEvent = _WsEventCase1 | _WsEventCase2 | _WsEventCase3 | _WsEventCase4 | _WsEventCase5 | _WsEventCase6 | _WsEventCase7 | _WsEventCase8 | _WsEventCase9 | _WsEventCase10 | _WsEventCase11 | _WsEventCase12 | _WsEventCase13 | _WsEventCase14 | _WsEventCase15 | _WsEventCase16 | _WsEventCase17 | _WsEventCase18 | _WsEventCase19 | _WsEventCase20 | _WsEventCase21 | _WsEventCase22 | _WsEventCase23 | _WsEventCase24 | _WsEventCase25 | _WsEventCase26 | _WsEventCase27 | _WsEventCase28 | _WsEventCase29 | _WsEventCase30 | _WsEventCase31 | _WsEventCase32 | _WsEventCase33 | _WsEventCase34 | _WsEventCase35 | _WsEventCase36 | _WsEventCase37 | _WsEventCase38 | _WsEventCase39 | _WsEventCase40 | _WsEventCase41 | _WsEventCase42 | _WsEventCase43 | _WsEventCase44 | _WsEventCase45 | _WsEventCase46 | _WsEventCase47 | _WsEventCase48 | _WsEventCase49 | _WsEventCase50 | _WsEventCase51 | _WsEventCase52 | _WsEventCase53 | _WsEventCase54 | _WsEventCase55 | _WsEventCase56 | _WsEventCase57 | _WsEventCase58 | _WsEventCase59 | _WsEventCase60 | _WsEventCase61 | _WsEventCase62 | _WsEventCase63 | _WsEventCase64 | _WsEventCase65 | _WsEventCase66 | _WsEventCase67 | _WsEventCase68 | _WsEventCase69 | _WsEventCase70 | _WsEventCase71 | _WsEventCase72 | _WsEventCase73 | _WsEventCase74 | _WsEventCase75 | _WsEventCase76 | _WsEventCase77 | _WsEventCase78 | _WsEventCase79 | _WsEventCase80 | _WsEventCase81 | _WsEventCase82 | _WsEventCase83 | _WsEventCase84 | _WsEventCase85 | _WsEventCase86 | _WsEventCase87 | _WsEventCase88 | _WsEventCase89 | _WsEventCase90 | _WsEventCase91 | _WsEventCase92 | _WsEventCase93 | _WsEventCase94 | _WsEventCase95 | _WsEventCase96 | _WsEventCase97 | _WsEventCase98 | _WsEventCase99 | _WsEventCase100 | _WsEventCase101 | _WsEventCase102 | _WsEventCase103 | _WsEventCase104 | _WsEventCase105 | _WsEventCase106 | _WsEventCase107 | _WsEventCase108 | _WsEventCase109 | _WsEventCase110 | _WsEventCase111 | _WsEventCase112 | _WsEventCase113 | _WsEventCase114 | _WsEventCase115 | _WsEventCase116 | _WsEventCase117
+WsEvent = _WsEventCase1 | _WsEventCase2 | _WsEventCase3 | _WsEventCase4 | _WsEventCase5 | _WsEventCase6 | _WsEventCase7 | _WsEventCase8 | _WsEventCase9 | _WsEventCase10 | _WsEventCase11 | _WsEventCase12 | _WsEventCase13 | _WsEventCase14 | _WsEventCase15 | _WsEventCase16 | _WsEventCase17 | _WsEventCase18 | _WsEventCase19 | _WsEventCase20 | _WsEventCase21 | _WsEventCase22 | _WsEventCase23 | _WsEventCase24 | _WsEventCase25 | _WsEventCase26 | _WsEventCase27 | _WsEventCase28 | _WsEventCase29 | _WsEventCase30 | _WsEventCase31 | _WsEventCase32 | _WsEventCase33 | _WsEventCase34 | _WsEventCase35 | _WsEventCase36 | _WsEventCase37 | _WsEventCase38 | _WsEventCase39 | _WsEventCase40 | _WsEventCase41 | _WsEventCase42 | _WsEventCase43 | _WsEventCase44 | _WsEventCase45 | _WsEventCase46 | _WsEventCase47 | _WsEventCase48 | _WsEventCase49 | _WsEventCase50 | _WsEventCase51 | _WsEventCase52 | _WsEventCase53 | _WsEventCase54 | _WsEventCase55 | _WsEventCase56 | _WsEventCase57 | _WsEventCase58 | _WsEventCase59 | _WsEventCase60 | _WsEventCase61 | _WsEventCase62 | _WsEventCase63 | _WsEventCase64 | _WsEventCase65 | _WsEventCase66 | _WsEventCase67 | _WsEventCase68 | _WsEventCase69 | _WsEventCase70 | _WsEventCase71 | _WsEventCase72 | _WsEventCase73 | _WsEventCase74 | _WsEventCase75 | _WsEventCase76 | _WsEventCase77 | _WsEventCase78 | _WsEventCase79 | _WsEventCase80 | _WsEventCase81 | _WsEventCase82 | _WsEventCase83 | _WsEventCase84 | _WsEventCase85 | _WsEventCase86 | _WsEventCase87 | _WsEventCase88 | _WsEventCase89 | _WsEventCase90 | _WsEventCase91 | _WsEventCase92 | _WsEventCase93 | _WsEventCase94 | _WsEventCase95 | _WsEventCase96 | _WsEventCase97 | _WsEventCase98 | _WsEventCase99 | _WsEventCase100 | _WsEventCase101 | _WsEventCase102 | _WsEventCase103 | _WsEventCase104 | _WsEventCase105 | _WsEventCase106 | _WsEventCase107 | _WsEventCase108 | _WsEventCase109 | _WsEventCase110 | _WsEventCase111 | _WsEventCase112 | _WsEventCase113 | _WsEventCase114 | _WsEventCase115 | _WsEventCase116 | _WsEventCase117 | _WsEventCase118
 
 OperationId = Literal[
     "admin_list_announcements",
