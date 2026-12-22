@@ -1038,13 +1038,6 @@ fn apply_stage_action(
                 } else {
                     room.stage.muted.remove(&username);
                 }
-                evs.push(WsEvent::VoiceMuted {
-                    server: room.server.clone(),
-                    channel_id,
-                    username,
-                    muted,
-                    staff: false,
-                });
             }
         }
         VoiceStageAction::Spotlight { users } => {

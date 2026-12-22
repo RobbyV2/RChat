@@ -1892,7 +1892,7 @@ fn a_stage_mute_gates_speakers_and_ending_restores_open_audio() {
     let mut replica = Replica::default();
     replica.apply(1, audio_join("alice", 1, 5, false, false), T0);
     replica.apply(1, audio_join("bob", 2, 5, false, false), T0);
-    replica.apply(
+    let muted = replica.apply(
         1,
         Op::VoiceStage {
             user: "alice".into(),
@@ -1928,6 +1928,12 @@ fn a_stage_mute_gates_speakers_and_ending_restores_open_audio() {
             },
         },
         T0 + 3,
+    );
+    assert!(
+        muted
+            .events
+            .iter()
+            .all(|event| !matches!(event, WsEvent::VoiceMuted { .. }))
     );
     assert!(replica.stage_can_send_audio(5, "alice"));
     assert!(!replica.stage_can_send_audio(5, "bob"));
