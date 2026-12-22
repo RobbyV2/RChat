@@ -29,6 +29,7 @@ import { Dialog, FieldError, Masked } from './ui'
 
 export function OfflineStorage() {
   const account = useAccount()
+  const blocked = useStore(s => s.guest || s.streamer)
   const device = useStore(s => (s.guest || s.streamer ? null : s.e2ee.device))
   const username = useStore(s => s.me?.username)
   const instance = useStore(s => s.instance)
@@ -46,7 +47,7 @@ export function OfflineStorage() {
   const deviceEligible = device
     ? device.state === 'active' && device.shared === false
     : !encryptionEnabled
-  if (!deviceEligible || !username || !instance || !history) return null
+  if (blocked || !deviceEligible || !username || !instance || !history) return null
   return (
     <>
       <ListRow
