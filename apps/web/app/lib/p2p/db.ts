@@ -159,6 +159,10 @@ export interface RoomRecord {
   count: number
   // P2P servers: the ACL events among `count` (the content budgets don't count them).
   acount?: number
+  // Events and bytes currently held for explicit kept sets. These are exempt from automatic
+  // room and total budgets, while `count` and `bytes` still include them for the DAG.
+  keptCount?: number
+  keptBytes?: number
   // Arrival counter: every stored event takes the next number. Unread counts go by arrival.
   lastSeq: number
   readSeq: number
@@ -266,6 +270,9 @@ export interface EventRecord {
   // showed, evicted for space: fetched again only when it is viewed.
   purged?: true
   evicted?: true
+  // This event is covered by an active explicit kept set. Kept bodies are outside automatic
+  // eviction and automatic room/total budgets.
+  kept?: true
   // P2P servers: when a purged or evicted body came back (not evicted again for
   // DAG.backGraceMs).
   back?: number
@@ -523,6 +530,16 @@ export interface SearchMeta {
 // Bytes stored for every P2P server together (dag.ts), the search index included.
 export const SERVER_TOTAL_BYTES = 'sbytes'
 
+// Explicit kept-history accounting lives in meta so every writer can update it in the same
+// IndexedDB transaction as its event and room row.
+export const KEPT_TOTAL = 'kcount'
+export const KEPT_BYTES = 'kbytes'
+export const keptRoomKey = (room: string) => `kroom\n${room}`
+export const keptRoomBytesKey = (room: string) => `kbytes\n${room}`
+export const keptSenderKey = (room: string, sender: string) => `ksender\n${room}\n${sender}`
+export const keptDayKey = (room: string, sender: string, day: number) =>
+  `kday\n${room}\n${sender}\n${day}`
+
 export const SEARCH_META = 'search'
 export const SEARCH_V = 1
 export const SEARCH_STALE: SearchMeta = { v: SEARCH_V, done: false, at: '' }
@@ -748,6 +765,17 @@ export class P2pStore {
 
   async deleteKept(id: string) {
     await this.db.delete('kept', id)
+  }
+
+  async keptTotals() {
+    const [count, bytes] = await Promise.all([
+      this.db.get('meta', KEPT_TOTAL),
+      this.db.get('meta', KEPT_BYTES),
+    ])
+    return {
+      count: typeof count === 'number' ? count : 0,
+      bytes: typeof bytes === 'number' ? bytes : 0,
+    }
   }
 
   async updateBlob(h: string, fn: (cur: BlobRecord | undefined) => BlobRecord | null) {

@@ -1,7 +1,8 @@
-import type { Message } from '../types'
-import type { Scope } from './copy_layout'
-import { anything, parseJson } from '../schema'
-import { ZipWriter, blobReader, entryChunks, readZip } from './zip'
+import { decode, type Message } from '../api/gen'
+import { toHex } from '../bytes'
+import { bool, decoded, int, lit, obj, parseJson, str, type Infer } from '../schema'
+import { idOk, partOf, scopeOf, textCopy, type Scope } from './copy_layout'
+import { ZipWriter, blobReader, entryChunks, readZip, type Entry, type ReadAt } from './zip'
 
 const KIND = 'rchat-offline-backup'
 const VERSION = 1
@@ -9,23 +10,37 @@ const MAX_SCOPES = 1000
 const MAX_ROWS = 250_000
 const MAX_BYTES = 256 * 1024 * 1024
 
-export interface BackupScope {
-  scope: Scope
-  server: string | null
-  label?: string
-  sensitive?: boolean
-  count: number
-  sha256: string
+const MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+
+function validScope(scope: unknown): scope is Scope {
+  return typeof scope === 'string' && /^[cd]:[1-9]\d*$/.test(scope) && idOk(Number(scope.slice(2)))
 }
 
-export interface BackupManifest {
-  v: 1
-  kind: typeof KIND
-  origin: string
-  instance: string
-  username: string
-  exported_at: number
-  scopes: BackupScope[]
+const scopeSchema = obj({
+  scope: decoded(x => (validScope(x) ? x : null), 'a hosted conversation'),
+  server: str({ min: 1 }).nullable(),
+  label: str().optional(),
+  sensitive: bool.optional(),
+  count: int({ min: 0, max: MAX_ROWS }),
+  sha256: str().refine(x => /^[0-9a-f]{64}$/.test(x), 'a checksum'),
+}).refine(row => row.scope.startsWith('c:') === !!row.server, 'a matching server')
+
+const manifestSchema = obj({
+  v: lit(VERSION),
+  kind: lit(KIND),
+  origin: str({ min: 1 }),
+  instance: str({ min: 1 }),
+  username: str({ min: 1 }),
+  exported_at: int({ min: 0 }),
+  scopes: scopeSchema.array({ max: MAX_SCOPES }),
+})
+
+export type BackupScope = Infer<typeof scopeSchema>
+export type BackupManifest = Infer<typeof manifestSchema>
+
+export function checkBackupSize(scopes: number, rows: number) {
+  if (scopes > MAX_SCOPES) throw new Error('Too many saved conversations')
+  if (rows > MAX_ROWS) throw new Error('Backup contains too many messages')
 }
 
 export interface BackupSource {
@@ -37,45 +52,8 @@ export interface BackupSource {
 }
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value) + '\n')
-const hex = (bytes: ArrayBuffer) =>
-  [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2, '0')).join('')
-
-async function digest(rows: Message[]) {
-  const bytes = new TextEncoder().encode(rows.map(row => JSON.stringify(row) + '\n').join(''))
-  return { bytes, sha256: hex(await crypto.subtle.digest('SHA-256', bytes)) }
-}
-
-function validScope(scope: string): scope is Scope {
-  return /^[cd]:[1-9]\d*$/.test(scope)
-}
-
-function validManifest(value: unknown): value is BackupManifest {
-  if (!value || typeof value !== 'object') return false
-  const m = value as Partial<BackupManifest>
-  return (
-    m.v === VERSION &&
-    m.kind === KIND &&
-    typeof m.origin === 'string' &&
-    typeof m.instance === 'string' &&
-    typeof m.username === 'string' &&
-    Number.isSafeInteger(m.exported_at) &&
-    Array.isArray(m.scopes) &&
-    m.scopes.length <= MAX_SCOPES &&
-    m.scopes.every(
-      row =>
-        !!row &&
-        typeof row === 'object' &&
-        validScope(row.scope) &&
-        (row.server === null || typeof row.server === 'string') &&
-        (row.label === undefined || typeof row.label === 'string') &&
-        (row.sensitive === undefined || typeof row.sensitive === 'boolean') &&
-        Number.isSafeInteger(row.count) &&
-        row.count >= 0 &&
-        typeof row.sha256 === 'string' &&
-        /^[0-9a-f]{64}$/.test(row.sha256)
-    )
-  )
-}
+const checksum = async (bytes: Uint8Array<ArrayBuffer>) =>
+  toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
 
 export async function writeBackup(
   write: (chunk: Uint8Array) => Promise<void> | void,
@@ -83,7 +61,7 @@ export async function writeBackup(
 ) {
   if (!source.origin || !source.instance || !source.username)
     throw new Error('Invalid backup owner')
-  if (source.scopes.length > MAX_SCOPES) throw new Error('Too many saved conversations')
+  checkBackupSize(source.scopes.length, 0)
   const zip = new ZipWriter(write, { now: source.exportedAt })
   const manifest: BackupManifest = {
     v: VERSION,
@@ -96,40 +74,70 @@ export async function writeBackup(
   }
   let rows = 0
   let bytes = 0
+  const seen = new Set<Scope>()
   for (const scope of source.scopes) {
-    if (!validScope(scope.scope) || scope.scope.startsWith('c:') !== !!scope.server)
+    if (
+      !validScope(scope.scope) ||
+      scope.scope.startsWith('c:') !== !!scope.server ||
+      scope.server === ''
+    )
       throw new Error('Invalid saved conversation')
+    if (seen.has(scope.scope)) throw new Error('Duplicate saved conversation')
+    seen.add(scope.scope)
     rows += scope.rows.length
-    if (rows > MAX_ROWS) throw new Error('Backup contains too many messages')
-    const result = await digest(scope.rows)
-    bytes += result.bytes.length
+    checkBackupSize(source.scopes.length, rows)
+    const data = new TextEncoder().encode(
+      scope.rows.map(row => JSON.stringify(row) + '\n').join('')
+    )
+    bytes += data.length
     if (bytes > MAX_BYTES) throw new Error('Backup is too large')
+    const sha256 = await checksum(data)
     const safe = scope.scope.replace(':', '-')
-    await zip.add(`scopes/${safe}.jsonl`, [result.bytes])
+    await zip.add(`scopes/${safe}.jsonl`, [data])
     manifest.scopes.push({
       scope: scope.scope,
       server: scope.server,
       ...(scope.label ? { label: scope.label } : {}),
       ...(scope.sensitive ? { sensitive: true } : {}),
       count: scope.rows.length,
-      sha256: result.sha256,
+      sha256,
     })
   }
-  await zip.add('manifest.json', [encode(manifest)])
+  const index = encode(manifest)
+  if (index.length > MAX_MANIFEST_BYTES) throw new Error('Backup manifest is too large')
+  await zip.add('manifest.json', [index])
   return { bytes: await zip.finish(), rows, scopes: manifest.scopes.length }
 }
 
-function parseRows(bytes: Uint8Array) {
+async function readEntry(read: ReadAt, entry: Entry) {
+  const bytes = new Uint8Array(entry.size)
+  let at = 0
+  for await (const chunk of entryChunks(read, entry)) {
+    bytes.set(chunk, at)
+    at += chunk.length
+  }
+  return bytes
+}
+
+function parseRows(bytes: Uint8Array, spec: BackupScope) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   const rows: Message[] = []
+  const ids = new Set<number>()
   for (const line of text.split('\n')) {
     if (!line) continue
-    const parsed = parseJson(line, anything)
+    if (rows.length >= spec.count) throw new Error('Backup message count is incorrect')
+    const parsed = parseJson(line, decode.Message)
     if (!parsed.ok) throw new Error('Invalid backup message')
-    const value: unknown = parsed.value
-    if (!value || typeof value !== 'object') throw new Error('Invalid backup message')
-    rows.push(value as Message)
+    const row = parsed.value
+    if (!idOk(row.id) || ids.has(row.id) || scopeOf(row) !== spec.scope)
+      throw new Error('Invalid backup message destination or ID')
+    partOf(row)
+    const saved = textCopy(row)
+    if (!saved || row.media) throw new Error('Backup contains unsupported private data')
+    ids.add(row.id)
+    rows.push(saved)
   }
+  if (rows.length !== spec.count) throw new Error('Backup message count is incorrect')
   return rows
 }
 
@@ -137,59 +145,34 @@ export async function readBackup(file: Blob): Promise<BackupSource> {
   if (file.size > MAX_BYTES * 2) throw new Error('Backup is too large')
   const read = blobReader(file)
   const entries = await readZip(read, file.size)
-  const manifestEntry = entries.find(entry => entry.name === 'manifest.json')
-  if (!manifestEntry) throw new Error('Backup manifest is missing')
-  const manifestChunks: Uint8Array[] = []
-  let manifestSize = 0
-  for await (const chunk of entryChunks(read, manifestEntry)) {
-    manifestChunks.push(chunk)
-    manifestSize += chunk.length
-  }
-  const manifestBytes = new Uint8Array(manifestSize)
-  let manifestAt = 0
-  for (const chunk of manifestChunks) {
-    manifestBytes.set(chunk, manifestAt)
-    manifestAt += chunk.length
-  }
-  let manifest: unknown
-  try {
-    const parsed = parseJson(
-      new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes),
-      anything
-    )
-    if (!parsed.ok) throw new Error('invalid manifest shape')
-    manifest = parsed.value
-  } catch {
-    throw new Error('Backup manifest is invalid')
-  }
-  if (!validManifest(manifest)) throw new Error('Backup manifest is invalid')
   const byName = new Map(entries.map(entry => [entry.name, entry]))
+  const manifestEntry = byName.get('manifest.json')
+  if (!manifestEntry) throw new Error('Backup manifest is missing')
+  if (manifestEntry.size > MAX_MANIFEST_BYTES) throw new Error('Backup manifest is too large')
+  const manifestBytes = await readEntry(read, manifestEntry)
+  const parsed = parseJson(
+    new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes),
+    manifestSchema
+  )
+  if (!parsed.ok) throw new Error('Backup manifest is invalid')
+  const manifest = parsed.value
+  if (new Set(manifest.scopes.map(s => s.scope)).size !== manifest.scopes.length)
+    throw new Error('Duplicate backup conversation')
+  checkBackupSize(
+    manifest.scopes.length,
+    manifest.scopes.reduce((sum, spec) => sum + spec.count, 0)
+  )
+  if (entries.reduce((sum, e) => sum + e.size, 0) - manifestEntry.size > MAX_BYTES)
+    throw new Error('Backup is too large')
   const scopes: BackupSource['scopes'] = []
-  let total = 0
   for (const spec of manifest.scopes) {
     const name = `scopes/${spec.scope.replace(':', '-')}.jsonl`
     const entry = byName.get(name)
     if (!entry) throw new Error(`Backup data is missing for ${spec.scope}`)
-    const chunks: Uint8Array[] = []
-    let size = 0
-    for await (const chunk of entryChunks(read, entry)) {
-      size += chunk.length
-      if (size > MAX_BYTES) throw new Error('Backup is too large')
-      chunks.push(chunk)
-    }
-    const bytes = new Uint8Array(size)
-    let at = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, at)
-      at += chunk.length
-    }
-    const sum = hex(await crypto.subtle.digest('SHA-256', bytes))
-    if (sum !== spec.sha256) throw new Error(`Backup checksum failed for ${spec.scope}`)
-    const rows = parseRows(bytes)
-    if (rows.length !== spec.count) throw new Error(`Backup count failed for ${spec.scope}`)
-    total += rows.length
-    if (total > MAX_ROWS) throw new Error('Backup contains too many messages')
-    scopes.push({ ...spec, rows })
+    const bytes = await readEntry(read, entry)
+    if ((await checksum(bytes)) !== spec.sha256)
+      throw new Error(`Backup checksum failed for ${spec.scope}`)
+    scopes.push({ ...spec, rows: parseRows(bytes, spec) })
   }
   return {
     origin: manifest.origin,

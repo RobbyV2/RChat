@@ -40,6 +40,8 @@ import {
 import {
   deleteFile,
   dmRootOf,
+  KEPT_BYTES,
+  KEPT_TOTAL,
   serverWire,
   SERVER_TOTAL_BYTES,
   withFiles,
@@ -50,6 +52,7 @@ import {
   type RoomRecord,
   type ServerCache,
 } from './db'
+import { decideKept, policy as keptPolicyFromRows, moveKept, type KeptPolicy } from './kept'
 import { appendPings, pingOf } from './ping_records'
 import { PLAIN_FORM, searchForm, sealingOf, type SearchForm } from './sealed_db'
 
@@ -119,6 +122,8 @@ export interface InsertCtx {
   own?: boolean
   // Fields to store with the record (an import keeps what the exporting device decided).
   mark?: Pick<EventRecord, 'chan'>
+  // Active explicit kept sets. When omitted, the writer reads the sets from the database.
+  kept?: KeptPolicy
 }
 
 // Server rooms count against their own totals; the ACL events among them apart.
@@ -139,7 +144,15 @@ type MetaRW = { get(k: string): Promise<unknown>; put(v: unknown, k: string): Pr
 export const moveCounts = async (
   meta: MetaRW,
   r: RoomRecord,
-  d: { n?: number; acl?: number; bytes?: number }
+  d: {
+    n?: number
+    acl?: number
+    bytes?: number
+    kept?: number
+    keptBytes?: number
+    keptSender?: string
+    keptTs?: number
+  }
 ): Promise<RoomRecord> => {
   const num = async (k: string) => ((await meta.get(k)) as number | undefined) ?? 0
   const move = async (k: string, by = 0) => {
@@ -148,11 +161,16 @@ export const moveCounts = async (
   await move(SERVER_TOTAL, d.n)
   await move(SERVER_ACL, d.acl)
   await move(SERVER_TOTAL_BYTES, d.bytes)
+  const kept =
+    d.kept || d.keptBytes
+      ? await moveKept(meta, r, d.keptSender, d.keptTs, d.kept ?? 0, d.keptBytes ?? 0)
+      : null
   return {
     ...r,
     count: Math.max(0, r.count + (d.n ?? 0)),
     acount: Math.max(0, (r.acount ?? 0) + (d.acl ?? 0)),
     bytes: Math.max(0, (r.bytes ?? 0) + (d.bytes ?? 0)),
+    ...(kept ?? {}),
   }
 }
 
@@ -160,8 +178,11 @@ export const moveCounts = async (
 export const contentCounts = async (meta: { get(k: string): Promise<unknown> }, r: RoomRecord) => {
   const num = async (k: string) => ((await meta.get(k)) as number | undefined) ?? 0
   return {
-    room: Math.max(0, r.count - (r.acount ?? 0)),
-    total: Math.max(0, (await num(SERVER_TOTAL)) - (await num(SERVER_ACL))),
+    room: Math.max(0, r.count - (r.acount ?? 0) - (r.keptCount ?? 0)),
+    total: Math.max(
+      0,
+      (await num(SERVER_TOTAL)) - (await num(SERVER_ACL)) - (await num(KEPT_TOTAL))
+    ),
   }
 }
 
@@ -306,7 +327,7 @@ const childRange = (id: string) => IDBKeyRange.bound([id, ''], [id, '￿'])
 
 export type InsertTx = IDBPTransaction<
   P2pSchema,
-  ('rooms' | 'events' | 'children' | 'meta')[],
+  ('rooms' | 'events' | 'children' | 'meta' | 'kept')[],
   'readwrite'
 >
 
@@ -318,7 +339,7 @@ export const insertEvent = async (
   ctx: InsertCtx,
   inbox = LOCAL.inbox
 ): Promise<Inserted> => {
-  const tx = db.transaction(['rooms', 'events', 'children', 'meta'], 'readwrite')
+  const tx = db.transaction(['rooms', 'events', 'children', 'meta', 'kept'], 'readwrite')
   tx.done.catch(() => {})
   try {
     let res = await insertInto(tx, id, wire, receivedAt, ctx)
@@ -354,10 +375,14 @@ async function makeRoomForDmMessage(tx: InsertTx, wire: CheckedWire, now: number
   const room = await rooms.get(wire.ev.room)
   if (room?.kind !== 'dm') return false
   const meta = tx.objectStore('meta')
-  const total = ((await meta.get(TOTAL_BYTES)) as number | undefined) ?? 0
+  const total = Math.max(
+    0,
+    (((await meta.get(TOTAL_BYTES)) as number | undefined) ?? 0) -
+      (((await meta.get(KEPT_BYTES)) as number | undefined) ?? 0)
+  )
   const size = storedSize(wire)
   const needed = Math.max(
-    (room.bytes ?? 0) + size - ctx.lim.roomBytes,
+    Math.max(0, (room.bytes ?? 0) - (room.keptBytes ?? 0)) + size - ctx.lim.roomBytes,
     total + size - ctx.lim.totalBytes
   )
   const events = tx.objectStore('events')
@@ -373,6 +398,7 @@ async function makeRoomForDmMessage(tx: InsertTx, wire: CheckedWire, now: number
     const record = cursor.value
     if (
       record.sender !== ctx.me &&
+      !record.kept &&
       !record.redacted &&
       !record.unreadable &&
       (record.back === undefined || now - record.back >= ctx.lim.backGraceMs)
@@ -387,7 +413,10 @@ async function makeRoomForDmMessage(tx: InsertTx, wire: CheckedWire, now: number
   if (freed < needed || !headers.length) return false
   for (const header of headers) await events.put(header)
   await rooms.put({ ...room, bytes: Math.max(0, (room.bytes ?? 0) - freed) })
-  await meta.put(Math.max(0, total - freed), TOTAL_BYTES)
+  await meta.put(
+    Math.max(0, (((await meta.get(TOTAL_BYTES)) as number | undefined) ?? 0) - freed),
+    TOTAL_BYTES
+  )
   return true
 }
 
@@ -419,6 +448,31 @@ export const insertInto = async (
   const changedPoll = dmPollTarget(id, wire)
   const size = storedSize(wire)
   const { totalCap, totalBytes: totalMax, roomCap, roomBytes: roomMax } = ctx.lim
+  const keptTotal = ((await meta.get(KEPT_TOTAL)) as number | undefined) ?? 0
+  const keptBytes = ((await meta.get(KEPT_BYTES)) as number | undefined) ?? 0
+  const kept = ctx.kept ?? keptPolicyFromRows(await tx.objectStore('kept').getAll())
+  const keptDecision = await decideKept(
+    meta,
+    kept.sets,
+    room,
+    {
+      sender: ev.sender,
+      effTs: ev.ts,
+      wire,
+      layer: undefined,
+      redacted: wire.c === null,
+    },
+    size,
+    { dag: ctx.lim },
+    wire.c && typeof (wire.c as { ch?: unknown }).ch === 'string'
+      ? (wire.c as { ch: string }).ch
+      : undefined
+  )
+  if (keptDecision.full) {
+    if (!room.full || room.fullWhy !== keptDecision.full)
+      await tx.objectStore('rooms').put({ ...room, full: true, fullWhy: keptDecision.full })
+    return { status: 'full', why: keptDecision.full }
+  }
   if (have && maybeRestore) {
     if (!room.pollWanted?.includes(id)) return { status: 'dup', rec: have }
     const growth = size - storedSize(have.wire)
@@ -436,13 +490,15 @@ export const insertInto = async (
     if (changedPoll) await meta.put(true, dmPollCheck(rid, changedPoll))
     return { status: 'new', rec, ping: null, unread: false, freed: [], thread: null }
   }
-  const why = budget(
-    [room.count, total],
-    [roomBytes, totalBytes],
-    [roomCap, totalCap],
-    [roomMax, totalMax],
-    size
-  )
+  const why = keptDecision.keep
+    ? null
+    : budget(
+        [room.count - (room.keptCount ?? 0), total - keptTotal],
+        [roomBytes - (room.keptBytes ?? 0), totalBytes - keptBytes],
+        [roomCap, totalCap],
+        [roomMax, totalMax],
+        size
+      )
   if (why) {
     if (!room.full || room.fullWhy !== why)
       await tx.objectStore('rooms').put({ ...room, full: true, fullWhy: why })
@@ -502,6 +558,7 @@ export const insertInto = async (
     })
   }
   if (isRedacted) stored = redacted(wire)
+  const shouldKeep = keptDecision.keep && !isRedacted
   const rec: EventRecord = {
     ...ctx.mark,
     id,
@@ -515,6 +572,7 @@ export const insertInto = async (
     receivedAt,
     seq,
     redacted: isRedacted,
+    ...(shouldKeep ? { kept: true } : {}),
   }
   if (tid) rec.target = tid
   if (reply) rec.reply = reply
@@ -602,7 +660,8 @@ export const insertInto = async (
     bytes: roomBytes + size,
     full: false,
   }
-  await tx.objectStore('rooms').put(next)
+  const keptMove = shouldKeep ? await moveKept(meta, room, rec.sender, ev.ts, 1, size) : null
+  await tx.objectStore('rooms').put({ ...next, ...(keptMove ?? {}) })
   await meta.put(total + 1, TOTAL)
   await meta.put(totalBytes + size, TOTAL_BYTES)
   if (changedPoll) await meta.put(true, dmPollCheck(rid, changedPoll))
@@ -678,6 +737,8 @@ export interface ServerInsert {
   // and so do the events of a server of unknown rules (stored unchecked) up to
   // `unknownEvents` and `unknownBytes`.
   lim: StoreLimits
+  // Active explicit kept sets. When omitted, the writer reads the sets from the database.
+  kept?: KeptPolicy
 }
 
 export type ServerInserted = Inserted | { status: 'stale' }
@@ -697,19 +758,19 @@ export const refitFull = async (
   const num = async (k: string) => ((await meta.get(k)) as number | undefined) ?? 0
   const dm = kind === 'dm'
   const events = await num(dm ? TOTAL : SERVER_TOTAL)
-  const content = events - (dm ? 0 : await num(SERVER_ACL))
+  const content = events - (dm ? 0 : await num(SERVER_ACL)) - (await num(KEPT_TOTAL))
   const totalCap = dm ? caps.totalCap : caps.serverCap
   const totalMax = dm ? caps.totalBytes : caps.serverBytes
-  const bytes = await num(dm ? TOTAL_BYTES : SERVER_TOTAL_BYTES)
+  const bytes = (await num(dm ? TOTAL_BYTES : SERVER_TOTAL_BYTES)) - (await num(KEPT_BYTES))
   const out: string[] = []
   for (const r of await rooms.getAll()) {
     if (!r.full || r.kind !== kind) continue
     // Unknown rules: every event counts, up to what is stored of such a server.
     const u = !dm && unknown(r)
-    const count = u || dm ? r.count : r.count - (r.acount ?? 0)
+    const count = u ? r.count : r.count - (dm ? 0 : (r.acount ?? 0)) - (r.keptCount ?? 0)
     const fullWhy = budget(
       [count, u ? events : content],
-      [r.bytes ?? 0, bytes],
+      [Math.max(0, (r.bytes ?? 0) - (r.keptBytes ?? 0)), Math.max(0, bytes)],
       [u ? caps.unknownEvents : caps.roomCap, totalCap],
       [u ? caps.unknownBytes : caps.roomBytes, totalMax]
     )
@@ -807,7 +868,7 @@ export const unindexAll = async (
   let bytes = 0
   for (const e of [...recs.filter(r => r.type === 'msg'), ...recs.filter(r => r.type !== 'msg')]) {
     const n = await unindexOne(st, events, e, cut, form)
-    if (meta) await heldAdd(meta, room, e.sender, -n)
+    if (meta && !e.kept) await heldAdd(meta, room, e.sender, -n)
     bytes += n
   }
   return bytes
@@ -870,7 +931,7 @@ export const putAdopted = async (
 }
 
 const serverWrite = (db: P2pDatabase, local?: ServerInsert['local']) => {
-  const stores = ['rooms', 'events', 'children', 'meta', 'dropped', 'search'] as const
+  const stores = ['rooms', 'events', 'children', 'meta', 'dropped', 'search', 'kept'] as const
   return db.transaction(local ? [...stores, 'outbox' as const] : stores, 'readwrite')
 }
 
@@ -1080,31 +1141,54 @@ const insertServerRow = async (
   const totalBytes = ((await meta.get(SERVER_TOTAL_BYTES)) as number | undefined) ?? 0
   const size = storedSize(wire as unknown as Wire)
   const roomBytes = r.bytes ?? 0
+  const keptSets = ctx.kept ?? keptPolicyFromRows(await tx.objectStore('kept').getAll())
+  const c = wire.c as Record<string, unknown> | null
+  const channel = typeof c?.ch === 'string' ? c.ch : undefined
+  const keptDecision = await decideKept(
+    meta,
+    keptSets.sets,
+    r,
+    {
+      sender: ev.a,
+      effTs: ev.ts,
+      wire,
+      layer: ev.L,
+      redacted: c === null,
+    },
+    size,
+    ctx.lim,
+    channel
+  )
+  if (keptDecision.full) return { status: 'full', why: keptDecision.full }
   const cc = await contentCounts(meta, r)
   const dag = ctx.lim.dag
   const full =
     acl && !unknown
       ? null
-      : budget(
-          unknown ? [r.count, total] : [cc.room, cc.total],
-          [roomBytes, totalBytes],
-          [unknown ? dag.unknownEvents : dag.roomCap, dag.serverCap],
-          [unknown ? dag.unknownBytes : dag.roomBytes, dag.serverBytes],
-          size
-        )
+      : keptDecision.keep
+        ? null
+        : budget(
+            unknown ? [r.count, total] : [cc.room, cc.total],
+            [
+              Math.max(0, roomBytes - (r.keptBytes ?? 0)),
+              Math.max(0, totalBytes - (((await meta.get(KEPT_BYTES)) as number | undefined) ?? 0)),
+            ],
+            [unknown ? dag.unknownEvents : dag.roomCap, dag.serverCap],
+            [unknown ? dag.unknownBytes : dag.roomBytes, dag.serverBytes],
+            size
+          )
   if (full) {
     if (!r.full || r.fullWhy !== full) await putRoom({ ...r, full: true, fullWhy: full })
     return { status: 'full', why: full }
   }
   // Someone else's content counts against its share; past it, not stored for now (no strike).
   const share =
-    !acl && !unknown && ev.a !== ctx.me
+    !acl && !unknown && ev.a !== ctx.me && !keptDecision.matched
       ? await shareOf(k => meta.get(k), room, ev.a, size, receivedAt, ctx.lim, ev.t === 'purge')
       : null
   if (share && !share.ok) {
     return { status: 'quota' }
   }
-  const c = wire.c as Record<string, unknown> | null
   const prev = acl ? [] : (ev.prev ?? [])
   const parents: EventRecord[] = []
   for (const p of prev) {
@@ -1165,6 +1249,7 @@ const insertServerRow = async (
     seq,
     redacted: isRedacted,
     layer: ev.L,
+    ...(keptDecision.keep && !isRedacted ? { kept: true } : {}),
     dev: ev.dev,
     dseq: ev.seq,
   }
@@ -1251,7 +1336,7 @@ const insertServerRow = async (
       : 0
   const storedBytes = (gone ? storedSize(stored) : size) + indexed
   // Only a body eviction can free counts.
-  if (!acl && !unknown && !isRedacted) await heldAdd(meta, room, ev.a, size + indexed)
+  if (!acl && !unknown && !isRedacted && !rec.kept) await heldAdd(meta, room, ev.a, size + indexed)
   const next = answer<DevChain>(core().historyChain(JSON.stringify(chain), id, ev.seq, acl))
   await meta.put(next, ck)
   if (share) {
@@ -1280,7 +1365,11 @@ const insertServerRow = async (
       // ACL events of a server of known rules are stored whatever the room holds.
       full: acl && !unknown ? r.full : false,
     },
-    { ...countOf({ layer: ev.L, ...(gone ? { purged: true } : {}) }), bytes: storedBytes }
+    {
+      ...countOf({ layer: ev.L, ...(gone ? { purged: true } : {}) }),
+      bytes: storedBytes,
+      ...(rec.kept ? { kept: 1, keptBytes: size, keptSender: ev.a, keptTs: ev.ts } : {}),
+    }
   )
   await putRoom(moved)
   return {
@@ -1315,6 +1404,8 @@ export const dropServer = async (
   let n = 0
   let nAcl = 0
   let bytes = 0
+  let keptCount = 0
+  let keptBytes = 0
   const freed: string[] = []
   const gone = new Set<string>()
   // Messages, then edits, leave the index first, while everything is still stored.
@@ -1339,7 +1430,12 @@ export const dropServer = async (
     nAcl += k.acl
     const size = storedSize(e.wire)
     bytes += size
-    if (w.ev.L === 'c' && !e.purged && !e.redacted) await heldAdd(meta, room, e.sender, -size)
+    if (e.kept && !e.purged) {
+      keptCount += 1
+      keptBytes += size
+    }
+    if (w.ev.L === 'c' && !e.purged && !e.redacted && !e.kept)
+      await heldAdd(meta, room, e.sender, -size)
     if ((!e.redacted && !e.purged) || e.disappearAt !== undefined) freed.push(...(e.atts ?? []))
   }
   const rec = await tx.objectStore('rooms').get(room)
@@ -1353,7 +1449,13 @@ export const dropServer = async (
           missing: rec.missing.filter(m => !gone.has(m)),
           full: false,
         },
-        { n: -n, acl: -nAcl, bytes: -bytes }
+        {
+          n: -n,
+          acl: -nAcl,
+          bytes: -bytes,
+          kept: -keptCount,
+          keptBytes: -keptBytes,
+        }
       )
     )
   await tx.done
@@ -1383,6 +1485,8 @@ export const purgeServer = async (
   const form = searchForm(db, cut.exact)
   let saved = 0
   let counted = 0
+  let keptCount = 0
+  let keptBytes = 0
   const done: string[] = []
   const freed: string[] = []
   const mine: string[] = []
@@ -1411,6 +1515,7 @@ export const purgeServer = async (
       return
     }
     const next: EventRecord = { ...stripped(r), purged: true }
+    delete next.kept
     if (plan.evict) next.evicted = true
     if (plan.retainFiles && r.atts) next.atts = r.atts
     if (plan.expire) {
@@ -1420,6 +1525,10 @@ export const purgeServer = async (
     if (!plan.counted) {
       freed.push(...(r.atts ?? []))
       await events.put(next)
+      if (r.kept) {
+        keptCount += 1
+        keptBytes += storedSize(r.wire)
+      }
       done.push(r.id)
       return
     }
@@ -1427,14 +1536,18 @@ export const purgeServer = async (
     saved += gain
     // A purged record isn't counted, whether or not it had its body.
     counted += 1
-    if (!r.redacted) {
+    if (!r.redacted && !r.kept) {
       await heldAdd(meta, room, r.sender, -storedSize(r.wire))
+      ;(r.sender === me ? mine : freed).push(...(r.atts ?? []))
+    } else if (r.kept) {
+      keptCount += 1
+      keptBytes += storedSize(r.wire)
       ;(r.sender === me ? mine : freed).push(...(r.atts ?? []))
     }
     done.push(r.id)
     // Out of the index before the record goes (an edit while its message's rows are there).
     const ix = await unindexOne(tx.objectStore('search'), events, r, cut, form)
-    await heldAdd(meta, room, r.sender, -ix)
+    if (!r.kept) await heldAdd(meta, room, r.sender, -ix)
     saved += ix
     await events.put(next)
   }
@@ -1447,9 +1560,18 @@ export const purgeServer = async (
   }
   const rec = await tx.objectStore('rooms').get(room)
   if (rec && done.length)
-    await tx
-      .objectStore('rooms')
-      .put(await moveCounts(meta, { ...rec, full: false }, { n: -counted, bytes: -saved }))
+    await tx.objectStore('rooms').put(
+      await moveCounts(
+        meta,
+        { ...rec, full: false },
+        {
+          n: -counted,
+          bytes: -saved,
+          kept: -keptCount,
+          keptBytes: -keptBytes,
+        }
+      )
+    )
   const removed: string[] = []
   if (expire) {
     for (const h of new Set([...freed, ...mine])) {
@@ -1472,9 +1594,10 @@ export const restoreBody = async (
   id: string,
   wire: WireV2,
   now: number,
-  cut: IndexCut = LOCAL.search
+  cut: IndexCut,
+  limits: Pick<typeof LOCAL, 'dag'>
 ) => {
-  const tx = db.transaction(['events', 'rooms', 'meta', 'search'], 'readwrite')
+  const tx = db.transaction(['events', 'rooms', 'meta', 'search', 'kept'], 'readwrite')
   const events = tx.objectStore('events')
   const meta = tx.objectStore('meta')
   const r = await events.get(id)
@@ -1483,10 +1606,30 @@ export const restoreBody = async (
     return null
   }
   const { purged: _p, evicted: _e, ...rest } = r
+  const keptSets = keptPolicyFromRows(await tx.objectStore('kept').getAll())
+  const size = storedSize(wire as unknown as Wire)
+  const roomRec = await tx.objectStore('rooms').get(room)
+  const decision = roomRec
+    ? await decideKept(
+        meta,
+        keptSets.sets,
+        roomRec,
+        {
+          sender: r.sender,
+          effTs: r.effTs,
+          wire,
+          layer: r.layer,
+          redacted: false,
+        },
+        size,
+        limits,
+        r.chan
+      )
+    : { matched: false, keep: false, automatic: false }
   let next: EventRecord = { ...rest, wire: wire as unknown as Wire, redacted: false, back: now }
+  if (decision.keep) next.kept = true
   const atts = filesOf(r.type, wire.c)
   next = withFiles(next, atts)
-  const size = storedSize(next.wire)
   await events.put(next)
   const indexed = await indexEvent(
     tx.objectStore('search'),
@@ -1496,9 +1639,18 @@ export const restoreBody = async (
     searchForm(db, cut.exact)
   )
   const grown = size - storedSize(r.wire) + indexed
-  await heldAdd(meta, room, r.sender, size + indexed)
-  const rec = await tx.objectStore('rooms').get(room)
-  if (rec) await tx.objectStore('rooms').put(await moveCounts(meta, rec, { n: 1, bytes: grown }))
+  if (!decision.keep) await heldAdd(meta, room, r.sender, size + indexed)
+  const rec = roomRec
+  if (rec)
+    await tx.objectStore('rooms').put(
+      await moveCounts(meta, rec, {
+        n: 1,
+        bytes: grown,
+        ...(decision.keep
+          ? { kept: 1, keptBytes: size, keptSender: r.sender, keptTs: r.wire.ev.ts }
+          : {}),
+      })
+    )
   await tx.done
   return next
 }
@@ -1543,7 +1695,11 @@ const scanBodies = async (
   try {
     let cur = await tx.objectStore('events').index(index).openCursor(range)
     while (cur && scan.more()) {
-      const { id, sortKey, layer, type, back, purged, redacted, sender, wire } = cur.value
+      const { id, sortKey, layer, type, back, purged, redacted, kept, sender, wire } = cur.value
+      if (kept) {
+        cur = await cur.continue()
+        continue
+      }
       if (scan.consider(JSON.stringify({ id, sortKey, layer, type, back, purged, redacted }))) {
         const box = checkDelivery(sender) ? await outbox.get(id) : undefined
         if (!box || box.deliveredTo.length) scan.take(storedSize(wire))

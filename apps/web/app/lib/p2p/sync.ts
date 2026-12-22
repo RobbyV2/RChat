@@ -30,13 +30,7 @@ import type { Clock, Session } from './session'
 import { malformed, readWith, unentitled, volume } from './strike'
 import { anything, arr, bool, guarded, int, obj, str } from '../schema'
 import { refusedFor, type Refused } from './refused'
-import {
-  P2P_BULK_BYTES,
-  P2P_BULK_CAPABILITY,
-  P2P_BULK_LIMIT,
-  P2P_MESSAGE_MAX,
-  utf8Size,
-} from '../offline/p2p'
+import { P2P_BULK_CAPABILITY, P2P_MESSAGE_MAX, utf8Size } from '../offline/p2p'
 
 // The outcome of checking an event from a peer: stored next, or refused (`Refused`: a strike,
 // none for an event of a newer version, or not stored for now).
@@ -898,9 +892,9 @@ export class Sync {
     const bulk = link.bulkInFlight.delete(rid)
     if (
       bulk &&
-      (evs.length > P2P_BULK_LIMIT ||
+      (evs.length > this.limits.bulkLimit ||
         utf8Size(m) > P2P_MESSAGE_MAX ||
-        utf8Size(evs) > P2P_BULK_BYTES)
+        utf8Size(evs) > this.limits.bulkBytes)
     )
       return s.strike(volume('events'))
     const batch = link.protocol.events(rid, evs.length, bytes, m.more === true, m.denied === true)
@@ -1156,9 +1150,9 @@ export class Sync {
           let bytes = 0
           let count = 0
           events = events.filter(event => {
-            if (count >= P2P_BULK_LIMIT) return false
+            if (count >= this.limits.bulkLimit) return false
             const next = utf8Size(event.wire) + 1
-            if (bytes + next > P2P_BULK_BYTES) return false
+            if (bytes + next > this.limits.bulkBytes) return false
             bytes += next
             count += 1
             return true
@@ -1194,7 +1188,7 @@ export class Sync {
     const { from, hf } = read.v
     const bulk = read.v.bulk === true && link.peerCaps.includes(P2P_BULK_CAPABILITY)
     let have = read.v.have
-    const limit = Math.min(read.v.limit, bulk ? P2P_BULK_LIMIT : this.limits.wantLimit)
+    const limit = Math.min(read.v.limit, bulk ? this.limits.bulkLimit : this.limits.wantLimit)
     const state = read.v.state === true
     if (hf !== undefined) {
       const expanded =
@@ -1204,7 +1198,7 @@ export class Sync {
       if (expanded === undefined) return s.strike(malformed('want'))
       have = answer<string[]>(expanded)
     }
-    const bytes = bulk ? P2P_BULK_BYTES : this.limits.responseBytes
+    const bytes = bulk ? this.limits.bulkBytes : this.limits.responseBytes
     this.serve(
       link,
       m.rid,

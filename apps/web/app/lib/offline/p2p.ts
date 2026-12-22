@@ -10,8 +10,6 @@
 export const P2P_BULK_CAPABILITY = 'bulk1'
 export const P2P_PULL_CREDITS = 4
 export const P2P_BULK_PER_PEER = 1
-export const P2P_BULK_LIMIT = 2000
-export const P2P_BULK_BYTES = 960 * 1024
 export const P2P_MESSAGE_MAX = 1024 * 1024
 
 const encoder = new TextEncoder()

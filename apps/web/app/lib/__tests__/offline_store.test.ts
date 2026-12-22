@@ -128,3 +128,39 @@ test('ending the session closes every handle, including pending reads', async ()
   await assert.rejects(openOfflineStore(o))
   await eraseOfflineStore(o)
 })
+
+test('restore replacement is atomic and rejects invalid rows before clearing old text', async () => {
+  const o = owner('restore')
+  const store = await openOfflineStore(o)
+  try {
+    await append(store, [1, 2])
+    await assert.rejects(
+      store.replace(
+        [
+          {
+            scope: 'c:1',
+            server: 'club',
+            rows: [msg(8, { channel_id: 99, dm_id: null })],
+          },
+        ],
+        123,
+        DEFAULT_RETENTION,
+        () => {}
+      ),
+      /scope/
+    )
+    expect((await store.window('c:1', 'c:1', { latest: true })).rows.map(m => m.id)).toEqual([1, 2])
+
+    await store.replace(
+      [{ scope: 'd:2', server: null, rows: [msg(9, { channel_id: null, dm_id: 2 })] }],
+      123,
+      DEFAULT_RETENTION,
+      () => {}
+    )
+    expect(await store.scope('c:1')).toBeNull()
+    expect((await store.window('d:2', 'd:2', { latest: true })).rows.map(m => m.id)).toEqual([9])
+  } finally {
+    store.close()
+    await eraseOfflineStore(o)
+  }
+})

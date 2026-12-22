@@ -1,6 +1,11 @@
 import { background, refusalOf, statusOf } from '../api_errors'
 import type { AccountSession } from '../client/session'
-import type { OfflineStore, StoredScope, WindowAnchor } from '../platform/offline_store'
+import {
+  allScopes,
+  type OfflineStore,
+  type StoredScope,
+  type WindowAnchor,
+} from '../platform/offline_store'
 import { automaticRoom, openOfflineStore, StaleCopy } from '../platform/web_offline_store'
 import { bool, jsonOr, lit, obj, str } from '../schema'
 import { Ended } from '../slices/ctx'
@@ -8,11 +13,11 @@ import { readLocal, writeLocal } from '../settings'
 import type { Message, WsEvent } from '../types'
 import { viewKey } from '../view'
 import { VIEWED_HISTORY_ENABLED } from './availability'
-import { partOf, scopeOf, type Part, type Scope } from './copy_layout'
+import { partOf, scopeOf, textCopy, type Part, type Scope } from './copy_layout'
 import { parseRetention, retentionJson, type Retention } from './retention'
 import { channelAllowed, ownerOf, eraseOwner, rememberOwner } from './owner'
 import { Downloader } from './downloader'
-import type { BackupSource } from './backup'
+import { checkBackupSize, type BackupSource } from './backup'
 
 const preference = obj({ v: lit(1), on: bool, device: str({ min: 1, max: 512 }) })
 const failure = background('offline history unavailable')
@@ -57,48 +62,8 @@ export function viewedPart(account: AccountSession, key?: string): ViewedPart | 
   return { scope, server, part: scope }
 }
 
-function viewedRow(account: AccountSession, m: Message): Message | null {
-  if (
-    m.kind !== 'user' ||
-    !m.content ||
-    m.forward ||
-    m.follow ||
-    m.e2ee ||
-    m.unreadable ||
-    m.expires_at != null ||
-    Object.hasOwn(account.store.getState().blocked, m.author.username)
-  )
-    return null
-  // A text copy has no remote fetches or quoted previews. The referenced message may
-  // disappear, be hidden, or lie outside the pages this device has opened.
-  return {
-    id: m.id,
-    created_at: m.created_at,
-    edited_at: m.edited_at,
-    expires_at: null,
-    channel_id: m.channel_id,
-    dm_id: m.dm_id,
-    thread_root_id: m.thread_root_id,
-    content: m.content,
-    kind: m.kind,
-    author: {
-      username: m.author.username,
-      display_name: m.author.display_name,
-      avatar_kind: 'identicon',
-      avatar_color: null,
-      avatar_image: null,
-    },
-    call: null,
-    media: null,
-    reply_to: null,
-    forward: null,
-    reply_count: m.reply_count,
-    embeds: [],
-    pin_message_id: null,
-    pinned_at: m.pinned_at,
-    poll: null,
-    webhook: null,
-  }
+function viewedRow(account: AccountSession, m: Message) {
+  return Object.hasOwn(account.store.getState().blocked, m.author.username) ? null : textCopy(m)
 }
 
 export class ViewedHistory {
@@ -290,12 +255,13 @@ export class ViewedHistory {
         }
         if (!rows.length) return
         const range = { part, from: rows[0].id, to: rows[rows.length - 1].id }
+        const target = this.downloads.target(scope, server)
         await store.apply(scope, server, {
           version,
           opened: Math.floor(this.account.time.now() / 1000),
           retention: this.retention(),
-          label: this.downloads.target(scope, server)?.label,
-          sensitive: this.downloads.target(scope, server)?.sensitive,
+          label: target?.label,
+          sensitive: target?.sensitive,
           event: { kind: 'viewed', rows: safe, range },
         })
         await this.trim()
@@ -318,10 +284,13 @@ export class ViewedHistory {
     if (!this.enabled()) throw new Error('Offline storage is disabled')
     await this.lastWrite
     const store = await this.store()
-    const records = await store.list()
     const scopes: BackupSource['scopes'] = []
-    for (const record of records) {
+    let total = 0
+    for await (const record of allScopes(store.list)) {
+      checkBackupSize(scopes.length + 1, total + record.held)
       const rows = await store.all(record.scope)
+      if ((await store.revision(record.scope)) !== record.ver) throw new StaleCopy()
+      total += rows.length
       scopes.push({
         scope: record.scope,
         server: record.server,
@@ -332,6 +301,7 @@ export class ViewedHistory {
         sha256: '',
       })
     }
+    if (!this.enabled()) throw new Error('Offline storage is disabled')
     return {
       origin: this.account.conn.origin,
       instance: this.binding.owner.instance,
@@ -341,7 +311,7 @@ export class ViewedHistory {
     }
   }
 
-  async restoreSource(source: BackupSource) {
+  checkBackup(source: BackupSource) {
     if (!this.enabled()) throw new Error('Offline storage is disabled')
     if (
       source.origin !== this.account.conn.origin ||
@@ -349,38 +319,32 @@ export class ViewedHistory {
       source.username !== this.binding.owner.username
     )
       throw new Error('This backup belongs to another account')
-    if (source.scopes.some(row => row.scope.startsWith('c:') !== !!row.server))
-      throw new Error('Backup conversation owner is invalid')
-    this.invalidated++
+    if (!source.scopes.some(row => row.rows.length))
+      throw new Error('The backup contains no saved text.')
+  }
+
+  async restoreSource(source: BackupSource) {
+    this.checkBackup(source)
+    const at = ++this.invalidated
     await this.lastWrite
     const store = await this.store()
-    await store.clear()
-    const opened = Math.floor(this.account.time.now() / 1000)
-    for (const record of source.scopes) {
-      if (!record.rows.length) continue
-      for (const row of record.rows) {
-        if (row.e2ee || row.media || row.forward || row.follow)
-          throw new Error('Backup contains unsupported private data')
+    const copies = source.scopes.map(record => ({
+      ...record,
+      rows: record.rows.map(row => {
+        const text = viewedRow(this.account, row)
+        if (!text || row.media) throw new Error('Backup contains unsupported or blocked messages.')
+        return text
+      }),
+    }))
+    await store.replace(
+      copies,
+      Math.floor(this.account.time.now() / 1000),
+      this.retention(),
+      () => {
+        if (this.invalidated !== at || !this.enabled()) throw new StaleCopy()
       }
-      const ids = record.rows.map(row => row.id)
-      const from = Math.min(...ids)
-      const to = Math.max(...ids)
-      await store.apply(record.scope, record.server, {
-        version: await store.revision(record.scope),
-        opened,
-        label: record.label,
-        sensitive: record.sensitive,
-        retention: this.retention(),
-        event: {
-          kind: 'page',
-          rows: record.rows,
-          span: [from, to],
-          cursor: 'backup',
-          floor: null,
-          floorId: null,
-        },
-      })
-    }
+    )
+    this.failed = false
     this.changed()
   }
 
@@ -419,13 +383,8 @@ export class ViewedHistory {
     if (!this.enabled()) return
     const removeMatching = (matches: (entry: StoredScope) => boolean) => {
       this.schedule(async store => {
-        let after: Scope | undefined
-        for (;;) {
-          const rows = await store.list(after)
-          for (const row of rows) if (matches(row)) await store.remove(row.scope)
-          if (rows.length < 50) break
-          after = rows.at(-1)?.scope
-        }
+        for await (const row of allScopes(store.list))
+          if (matches(row)) await store.remove(row.scope)
       })
     }
     const serverGone = (server: string) => removeMatching(row => row.server === server)

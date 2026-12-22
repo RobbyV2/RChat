@@ -244,7 +244,7 @@ export async function restoreBody(
   // Room for it first: just its size, from bodies not fetched back lately.
   const full = await receive.contentFull(cx, room, w)
   if (full) await cx.evictForSpace(room, sizeOfWire(w), full === 'total', true)
-  const rec = await restoreIn(cx.db, room, id, w, cx.clock.now(), cx.local.search)
+  const rec = await restoreIn(cx.db, room, id, w, cx.clock.now(), cx.local.search, cx.local)
   const rt = cx.ensureRt(room)
   if (!rec) return { status: 'dropped' }
   rt.evictFrom.delete(rec.sender)

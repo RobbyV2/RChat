@@ -13,7 +13,15 @@ import {
 import { packPages, unpackPage, type PackedPage } from '../offline/page_codec'
 import { DEFAULT_RETENTION, MIB, deviceLimit, plan, type ScopeState } from '../offline/retention'
 import { lastingMessage } from '../selection'
-import type { Change, OfflineOwner, OfflineStore, StoredScope, WindowAnchor } from './offline_store'
+import {
+  allScopes,
+  SCOPE_PAGE_SIZE,
+  type Change,
+  type OfflineOwner,
+  type OfflineStore,
+  type StoredScope,
+  type WindowAnchor,
+} from './offline_store'
 
 type Page = PackedPage & { scope: Scope; part: Part; ver: number }
 type Key = [Scope, Part, number]
@@ -122,6 +130,47 @@ async function pack(scope: Scope, rows: Message[], ver: number) {
     }
   }
   return { pages, bytes }
+}
+
+type Prepared = { info: StoredScope; pages: Page[] }
+
+async function prepare(
+  scope: Scope,
+  server: string | null,
+  update: Change,
+  ver: number,
+  rows: Message[],
+  info?: StoredScope
+): Promise<Prepared | null> {
+  checkScope(scope)
+  if (scope.startsWith('c:') !== !!server || server === '') throw new Error('Wrong offline server')
+  const before = info ?? emptyCopy(scope, 'auto')
+  let next = applyUpdate({ ...before, rows }, update.event)
+  if (next.state !== 'available' || !next.rows.length) return null
+  const policy = ('retention' in update && update.retention) || DEFAULT_RETENTION
+  const limit = server ? policy.channels : policy.dms
+  if (!limit.count) return null
+  if (
+    next.rows.length > limit.count &&
+    next.rows.filter(m => m.thread_root_id === null).length > limit.count
+  )
+    next = applyUpdate(next, { kind: 'trim', keep: limit.count })
+  const { rows: all, ...record } = next
+  const { pages, bytes } = await pack(scope, all, ver)
+  const changed: StoredScope = {
+    ...record,
+    server,
+    ver,
+    bytes,
+    lastOpened: 'opened' in update ? update.opened : (info?.lastOpened ?? 0),
+    top: all.reduce((n, m) => n + Number(m.thread_root_id === null), 0),
+    held: all.length,
+    label: 'label' in update ? update.label : info?.label,
+    sensitive: 'sensitive' in update ? update.sensitive : info?.sensitive,
+    oldestAt: all.reduce((n, m) => Math.min(n, m.created_at), Number.MAX_SAFE_INTEGER),
+    newestAt: all.reduce((n, m) => Math.max(n, m.created_at), 0),
+  }
+  return { info: changed, pages }
 }
 
 const versionKey = (scope: Scope) => 'version:' + scope
@@ -255,46 +304,60 @@ export async function openOfflineStore(owner: OfflineOwner): Promise<OfflineStor
   }
 
   const apply = async (scope: Scope, server: string | null, update: Change) => {
-    checkScope(scope)
-    if (scope.startsWith('c:') !== !!server || server === '')
-      throw new Error('Wrong offline server')
     for (let attempt = 0; attempt < 8; attempt++) {
       const { info, ver, rows } = await read(scope)
       if ('version' in update && update.version !== ver) throw new StaleCopy()
       if (info && info.server !== server) throw new StaleCopy()
       if (!info && !('opened' in update)) return null
-      const before = info ?? emptyCopy(scope, 'auto')
-      let next = applyUpdate({ ...before, rows }, update.event)
-      if (next.state !== 'available' || !next.rows.length) {
-        if (await commit(scope, ver, null, [])) return null
-        continue
-      }
-      const policy = ('retention' in update && update.retention) || DEFAULT_RETENTION
-      const limit = server ? policy.channels : policy.dms
-      if (!limit.count) {
-        if (await commit(scope, ver, null, [])) return null
-        continue
-      }
-      if (next.rows.filter(m => m.thread_root_id === null).length > limit.count)
-        next = applyUpdate(next, { kind: 'trim', keep: limit.count })
-      const { rows: all, ...record } = next
-      const { pages, bytes } = await pack(scope, all, ver)
-      const changed: StoredScope = {
-        ...record,
-        server,
-        ver,
-        bytes,
-        lastOpened: 'opened' in update ? update.opened : (info?.lastOpened ?? 0),
-        top: all.reduce((n, m) => n + Number(m.thread_root_id === null), 0),
-        held: all.length,
-        label: 'label' in update ? update.label : info?.label,
-        sensitive: 'sensitive' in update ? update.sensitive : info?.sensitive,
-        oldestAt: all.reduce((n, m) => Math.min(n, m.created_at), Number.MAX_SAFE_INTEGER),
-        newestAt: all.reduce((n, m) => Math.max(n, m.created_at), 0),
-      }
-      if (await commit(scope, ver, changed, pages)) return changed
+      const prepared = await prepare(scope, server, update, ver, rows, info)
+      const changed = prepared?.info ?? null
+      if (await commit(scope, ver, changed, prepared?.pages ?? [])) return changed
     }
     throw new StaleCopy()
+  }
+
+  // Pack before opening the transaction. A concurrent write in another tab during
+  // preparation invalidates the entire replacement, including the clear.
+  async function replaceAll(prepared: Prepared[], expected?: number, check?: () => void) {
+    assertOpen()
+    const tx = db.transaction(['meta', 'scopes', 'pages'], 'readwrite', { durability: 'strict' })
+    const stop = () => {
+      try {
+        tx.abort()
+      } catch {
+        /* already finished */
+      }
+    }
+    owner.signal.addEventListener('abort', stop, { once: true })
+    try {
+      const meta = tx.objectStore('meta')
+      const counter = (await meta.get('counter')) ?? 0
+      if (expected !== undefined && expected !== counter) throw new StaleCopy()
+      assertOpen()
+      check?.()
+      const ver = counter + 1
+      if (!idOk(ver)) throw new Error('Invalid offline revision')
+      const scopes = tx.objectStore('scopes')
+      const pages = tx.objectStore('pages')
+      const jobs: Promise<unknown>[] = [
+        meta.clear(),
+        meta.put(ver, 'counter'),
+        meta.put(ver, 'cleared'),
+        scopes.clear(),
+        pages.clear(),
+      ]
+      for (const copy of prepared) {
+        jobs.push(scopes.add(copy.info))
+        for (const page of copy.pages) jobs.push(pages.add(page))
+      }
+      await Promise.all([...jobs, tx.done])
+    } catch (error) {
+      stop()
+      await tx.done.catch(() => {})
+      throw error
+    } finally {
+      owner.signal.removeEventListener('abort', stop)
+    }
   }
 
   async function remove(scope: Scope, expected?: number) {
@@ -398,7 +461,7 @@ export async function openOfflineStore(owner: OfflineOwner): Promise<OfflineStor
     const records = await db.getAll(
       'scopes',
       after ? IDBKeyRange.lowerBound(after, true) : undefined,
-      50
+      SCOPE_PAGE_SIZE
     )
     assertOpen()
     return records
@@ -419,17 +482,39 @@ export async function openOfflineStore(owner: OfflineOwner): Promise<OfflineStor
     list,
     window: windowOf,
     apply: (scope, server, update) => exclusive(() => apply(scope, server, update)),
+    replace: (copies, opened, retention, check) =>
+      exclusive(async () => {
+        const counter = (await db.get('meta', 'counter')) ?? 0
+        const prepared: Prepared[] = []
+        for (const { scope, server, label, sensitive, rows } of copies) {
+          assertOpen()
+          check()
+          const next = await prepare(
+            scope,
+            server,
+            {
+              version: counter + 1,
+              opened,
+              label,
+              sensitive,
+              retention,
+              // A backup cannot establish gap-free coverage or a live sync cursor.
+              event: { kind: 'viewed', rows },
+            },
+            counter + 1,
+            []
+          )
+          if (next) prepared.push(next)
+        }
+        if (!prepared.length)
+          throw new Error('No saved text can be restored with these retention settings.')
+        await replaceAll(prepared, counter, check)
+      }),
     remove: scope => exclusive(() => remove(scope)),
     trim: (policy, now, deviceRoom) =>
       exclusive(async () => {
         const all = new Map<Scope, StoredScope>()
-        let after: Scope | undefined
-        for (;;) {
-          const rows = await list(after)
-          for (const row of rows) all.set(row.scope, row)
-          if (rows.length < 50) break
-          after = rows.at(-1)?.scope
-        }
+        for await (const row of allScopes(list)) all.set(row.scope, row)
         const inventory: ScopeState[] = [...all.values()].map(s => ({
           ...(s.server ? { kind: 'channel' as const, server: s.server } : { kind: 'dm' as const }),
           scope: s.scope,
@@ -451,22 +536,7 @@ export async function openOfflineStore(owner: OfflineOwner): Promise<OfflineStor
             await apply(info.scope, info.server, { event: { kind: 'trim', keep: action.keep } })
         }
       }),
-    clear: () =>
-      exclusive(async () => {
-        const tx = db.transaction(['meta', 'scopes', 'pages'], 'readwrite', {
-          durability: 'strict',
-        })
-        const meta = tx.objectStore('meta')
-        const ver = ((await meta.get('counter')) ?? 0) + 1
-        await Promise.all([
-          meta.clear(),
-          meta.put(ver, 'counter'),
-          meta.put(ver, 'cleared'),
-          tx.objectStore('scopes').clear(),
-          tx.objectStore('pages').clear(),
-          tx.done,
-        ])
-      }),
+    clear: () => exclusive(() => replaceAll([])),
     close,
   }
 }

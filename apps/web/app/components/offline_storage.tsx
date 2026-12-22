@@ -506,8 +506,12 @@ function Copies({ history }: { history: ViewedHistory }) {
       setRemove(null)
       setReading(null)
       setRestore(null)
-    } catch {
-      setError('The storage change failed. Check the space available on this device.')
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'The storage change failed. Check the space available on this device.'
+      )
     } finally {
       setBusy(false)
     }
@@ -573,7 +577,10 @@ function Copies({ history }: { history: ViewedHistory }) {
           <Button disabled={busy} onClick={() => setRestore(null)}>
             Cancel
           </Button>
-          <Button disabled={busy} onClick={() => void run(() => history.restoreSource(restore))}>
+          <Button
+            disabled={busy || !on}
+            onClick={() => void run(() => history.restoreSource(restore))}
+          >
             Restore saved text
           </Button>
         </Row>
@@ -592,8 +599,8 @@ function Copies({ history }: { history: ViewedHistory }) {
         }
       />
       <p className="text-sm text-on-surface-variant">
-        Saves plain text you open, up to 300 messages per channel and 2,000 per direct message.
-        Anyone with access to this browser profile may read it. Signing out removes it.
+        Saves plain text you open according to the retention limits below. Anyone with access to
+        this browser profile may read it. Signing out removes it.
       </p>
       <p className="text-sm text-on-surface-variant">
         Encrypted and disappearing messages, forwards, attachments and P2P stay out. Open a
@@ -606,7 +613,7 @@ function Copies({ history }: { history: ViewedHistory }) {
       <RetentionControls history={history} disabled={busy || !on} />
       <Row gap="sm" wrap>
         <Button
-          disabled={busy}
+          disabled={busy || !on}
           onClick={() =>
             void run(async () => {
               const out = await startFile(
@@ -627,7 +634,7 @@ function Copies({ history }: { history: ViewedHistory }) {
           Back up saved text
         </Button>
         <Button
-          disabled={busy}
+          disabled={busy || !on}
           onClick={() => {
             const input = document.createElement('input')
             input.type = 'file'
@@ -635,10 +642,24 @@ function Copies({ history }: { history: ViewedHistory }) {
             input.onchange = () => {
               const file = input.files?.[0]
               if (!file) return
-              void run(async () => {
-                const source = await readBackup(file)
-                setRestore(source)
-              })
+              setBusy(true)
+              setError(null)
+              void readBackup(file).then(
+                source => {
+                  try {
+                    history.checkBackup(source)
+                    setRestore(source)
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : 'This backup cannot be restored.')
+                  } finally {
+                    setBusy(false)
+                  }
+                },
+                e => {
+                  setError(e instanceof Error ? e.message : 'This backup cannot be read.')
+                  setBusy(false)
+                }
+              )
             }
             input.click()
           }}

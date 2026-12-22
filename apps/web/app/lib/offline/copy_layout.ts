@@ -19,6 +19,49 @@ export function partOf(m: Message): Part {
   return `t:${m.thread_root_id}`
 }
 
+export function textCopy(m: Message): Message | null {
+  if (
+    m.kind !== 'user' ||
+    !m.content ||
+    m.forward ||
+    m.follow ||
+    m.e2ee ||
+    m.unreadable ||
+    m.expires_at != null
+  )
+    return null
+  // A text copy has no remote fetches or quoted previews. The referenced message may
+  // disappear, be hidden, or lie outside the pages this device has opened.
+  return {
+    id: m.id,
+    created_at: m.created_at,
+    edited_at: m.edited_at,
+    expires_at: null,
+    channel_id: m.channel_id,
+    dm_id: m.dm_id,
+    thread_root_id: m.thread_root_id,
+    content: m.content,
+    kind: m.kind,
+    author: {
+      username: m.author.username,
+      display_name: m.author.display_name,
+      avatar_kind: 'identicon',
+      avatar_color: null,
+      avatar_image: null,
+    },
+    call: null,
+    media: null,
+    reply_to: null,
+    forward: null,
+    reply_count: m.reply_count,
+    embeds: [],
+    pin_message_id: null,
+    pinned_at: m.pinned_at,
+    poll: null,
+    webhook: null,
+  }
+}
+
 export function addSpan(spans: Span[], [from, to]: Span): Span[] {
   if (from > to) return spans
   if (!Number.isSafeInteger(from) || from < 0 || !Number.isSafeInteger(to))
