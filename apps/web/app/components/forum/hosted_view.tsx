@@ -32,22 +32,20 @@ export function HostedForumView({ server, channelId }: Props) {
     setBusy(true)
     setError(null)
     try {
-      const [nextConfig, nextPage] = await Promise.all([
-        sendTo(account, ask.call(ops.forum_get, { path: { id: channelId } })),
-        sendTo(
-          account,
-          ask.call(ops.forum_posts_list, {
-            path: { id: channelId },
-            query: {
-              limit: 50,
-              sort: config?.sort ?? 'activity',
-              status: 'active',
-              type: filterType || undefined,
-              tags: filterTag === null ? undefined : String(filterTag),
-            },
-          })
-        ),
-      ])
+      const nextConfig = await sendTo(account, ask.call(ops.forum_get, { path: { id: channelId } }))
+      const nextPage = await sendTo(
+        account,
+        ask.call(ops.forum_posts_list, {
+          path: { id: channelId },
+          query: {
+            limit: 50,
+            sort: nextConfig.sort ?? 'activity',
+            status: 'active',
+            type: filterType || undefined,
+            tags: filterTag === null ? undefined : String(filterTag),
+          },
+        })
+      )
       setConfig(nextConfig)
       setPage(nextPage)
       setPostType(
@@ -58,7 +56,7 @@ export function HostedForumView({ server, channelId }: Props) {
     } finally {
       setBusy(false)
     }
-  }, [account, channelId, filterTag, filterType, config?.sort])
+  }, [account, channelId, filterTag, filterType])
 
   useEffect(() => {
     void load()

@@ -67,6 +67,7 @@ const MINUTE: Schedule = Schedule::new(60, 55_000);
 const REQUESTS: Schedule = Schedule::new(e2ee::committer::CHECK_SECS, 4_000);
 const DEVICES: Schedule = Schedule::new(e2ee::sessions::CHECK_SECS, 55_000);
 const ROSTERS: Schedule = Schedule::new(e2ee::driver::SWEEP_SECS, 55_000);
+const LETTERS: Schedule = Schedule::new(60, 55_000);
 const PURGES: Schedule = Schedule::new(
     api::admin::PURGE_SWEEP_SECS,
     (api::admin::PURGE_SWEEP_SECS - 5) * 1000,
@@ -159,6 +160,26 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
         }
         if let Err(e) = api::admin_cli::announce_resets(job.state()).await {
             warn!("could not look for passwords reset at the command line: {e}");
+        }
+    }));
+    // Remote Letters are persisted in a host-scoped outbox. The authenticated
+    // instance transport is not part of this server yet, so claim due rows and
+    // move them to a durable held state instead of leaving them indefinitely
+    // reported as queued or repeatedly burning retry attempts.
+    held.spawn(LETTERS.run(state.clone(), "letters-outbox", async |job| {
+        let state = job.state();
+        match db::letters::hold_due_without_transport(
+            &state.db,
+            "letters-outbox",
+            state.clock.unix(),
+        )
+        .await
+        {
+            Ok(true) => {
+                warn!("held a remote Letter delivery because the instance transport is unavailable")
+            }
+            Ok(false) => {}
+            Err(e) => warn!("remote Letter outbox sweep failed: {e}"),
         }
     }));
     held.spawn(

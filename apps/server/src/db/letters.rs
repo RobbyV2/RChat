@@ -18,6 +18,13 @@ use super::{Db, begin_write};
 const ID_TAG: &[u8] = b"rchat-letter2\0";
 const MAX_RECIPIENTS: usize = 50;
 
+/// The hosted server currently persists remote Letter bundles but does not yet
+/// have the authenticated instance-to-instance transport that can deliver
+/// them. Keeping this text in one place makes the durable held state explicit
+/// to operators and clients instead of leaving jobs looking permanently queued.
+pub const REMOTE_TRANSPORT_UNAVAILABLE: &str =
+    "Remote Letters transport is not configured on this server";
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SendInput {
     #[serde(default)]
@@ -812,6 +819,34 @@ pub async fn finish_job(
     .map(|_| ())
 }
 
+/// Move a claimed remote delivery into the durable `held` state. Held jobs do
+/// not consume retry attempts and remain available for a future transport
+/// worker to resume. The lease is cleared so shutdowns cannot strand the row.
+pub async fn hold_job(db: &Db, id: i64, reason: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE letter_outbox SET state='held',last_error=$1,lease_until=0,leased_by=NULL WHERE id=$2 AND state='leased'",
+    )
+    .bind(reason)
+    .bind(id)
+    .execute(db)
+    .await
+    .map(|_| ())
+}
+
+/// Claim at most one due remote bundle and hold it when no delivery transport
+/// is available. This is intentionally conservative. It preserves the signed
+/// bundle and recipient scope while making the missing integration observable.
+/// A future instance transport can select held rows and resume them without
+/// rebuilding the Letter.
+pub async fn hold_due_without_transport(db: &Db, worker: &str, now_at: i64) -> sqlx::Result<bool> {
+    let Some(row) = claim_due(db, worker, now_at).await? else {
+        return Ok(false);
+    };
+    let id: i64 = row.try_get("id")?;
+    hold_job(db, id, REMOTE_TRANSPORT_UNAVAILABLE).await?;
+    Ok(true)
+}
+
 #[allow(dead_code)]
 pub async fn mark_delivered(
     db: &Db,
@@ -986,5 +1021,32 @@ mod tests {
         assert_eq!(value["recipients"][0], "bob@example.test");
         assert!(value.get("device_ip").is_none());
         assert!(value.get("client_ip").is_none());
+    }
+
+    #[tokio::test]
+    async fn due_remote_bundle_becomes_held_when_transport_is_missing() {
+        let (state, path) =
+            crate::api::test_util::temp_state("letters_hold_missing_transport").await;
+        sqlx::query("INSERT INTO letter_outbox(username,kind,host,cid,msg,rcpts,body,next_at,created_at,expires_at) VALUES('alice','bundle','example.test','cid','msg','[]',X'01',0,0,604800)")
+            .execute(&state.db)
+            .await
+            .expect("outbox row");
+        assert!(
+            hold_due_without_transport(&state.db, "test-worker", 0)
+                .await
+                .expect("hold due row")
+        );
+        let row = sqlx::query("SELECT state,last_error,lease_until,leased_by FROM letter_outbox")
+            .fetch_one(&state.db)
+            .await
+            .expect("held row");
+        assert_eq!(row.try_get::<String, _>(0).unwrap(), "held");
+        assert_eq!(
+            row.try_get::<String, _>(1).unwrap(),
+            REMOTE_TRANSPORT_UNAVAILABLE
+        );
+        assert_eq!(row.try_get::<i64, _>(2).unwrap(), 0);
+        assert!(row.try_get::<Option<String>, _>(3).unwrap().is_none());
+        crate::api::test_util::done(state, path).await;
     }
 }
