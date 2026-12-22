@@ -82,6 +82,12 @@ try {
   await page.locator('[data-settings-section="general"]:visible').click()
   await page.locator('#row-user_offline:visible').click()
   const storage = page.getByRole('dialog', { name: 'Offline storage' })
+  await storage.getByText(/used of .* available/, { exact: false }).waitFor()
+  const persistence = storage.getByRole('button', { name: 'Keep offline data on this device' })
+  if (await persistence.count()) {
+    await persistence.click()
+    await page.waitForTimeout(500)
+  }
   const keep = storage.getByRole('switch', { name: 'Keep recent text on this device' })
   if (!(await keep.isChecked())) await keep.click()
   const download = storage.getByRole('button', { name: 'Download this conversation', exact: true })
@@ -127,6 +133,11 @@ try {
     .getByRole('button', { name: 'Delete offline download' })
     .first()
   await deleteDownload.waitFor()
+  const exportDownload = storageAgain
+    .getByRole('button', { name: 'Export offline download' })
+    .first()
+  await exportDownload.click()
+  await page.waitForTimeout(500)
   await deleteDownload.click()
   await storageAgain.getByText('No manual downloads yet.', { exact: true }).waitFor()
   assert.equal(
