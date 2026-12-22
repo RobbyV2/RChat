@@ -162,5 +162,7 @@ pub const SCHEMAS: &[&str] = &[
     "ThreadPings",
     "Updated",
     "UserRef",
+    "VoiceStageAction",
+    "VoiceStageState",
     "WsEvent",
 ];
