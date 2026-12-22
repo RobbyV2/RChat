@@ -9,7 +9,6 @@ import { fieldCls } from '../ui'
 import { ask, ops, sendTo } from '../../lib/asks'
 import { personCalled } from '../../lib/names'
 import { useAccount } from '../../lib/client/react'
-import { useStore } from '../../lib/store'
 import type { PostPage, PostSummary } from '../../lib/api/gen'
 
 type Props = { server: string; channelId: number }
@@ -49,7 +48,7 @@ export function HostedForumView({ server, channelId }: Props) {
   }, [load])
 
   const open = (post: PostSummary) => {
-    void useStore.getState().openMessage(post.id, 'push', {
+    void account.store.getState().openMessage(post.id, 'push', {
       kind: 'channel',
       server,
       channelId,

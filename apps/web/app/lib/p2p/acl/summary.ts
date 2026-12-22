@@ -251,6 +251,7 @@ export const emptySummary = (): Summary => ({
   memberList: null,
   colors: null,
   features: null,
+  ...(FORUMS_ENABLED ? { forums: dict() } : {}),
   channelFeatures: dict(),
   intake: dict(),
   annc: dict(),

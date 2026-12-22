@@ -1,14 +1,4 @@
-// Rooms in stage mode (spec §4.5.2), their SFU capacity (§4.5.5) and the P2P stage records
-// (§4.5.10). Pure. Revision 2: the rank rule (review I5), sticky mutes and keep-out (I6), the
-// hand cooldown (M14), room-wide audience mutes on a mesh (I4), capacity from the SFU's
-// forwarding budget (I2). Revision 3: "until the room empties" waits out the reconnect grace
-// (re-review RM6), video beyond the audio reservation is best-effort unless the room reserves it
-// (RI4), and the P2P stage is a per-entry merge with tombstones, presence and authority at each
-// record's ACL position (RC1, RI1, RM4). Revision 4 (re-review 2): best-effort video takes a capped
-// share of the copy's free streams and yields to any audio reservation (R2-I3); P2P entries order by
-// a per-entry counter with a kept floor (R2-I1), records dedupe by id and peers reconcile through a
-// digest in presence frames (R2-I2), pending records are bounded (R2-M1), a session is anchored to
-// its earliest valid record (R2-M2), and liveness reads presence only within ttl (R2-M3).
+// Shared stage controls for hosted and peer transports.
 
 export type Mode = 'open' | 'stage'
 export type Source = 'audio' | 'camera' | 'screen'
@@ -19,7 +9,7 @@ export interface Person {
   invitedBy: string | null
   muted: boolean // by a moderator (mirrors Room.mutes while they are in the room)
   stageApp: boolean // joined with VoiceJoin {stage: true}
-  moderator: boolean // a room moderator (§4.3)
+  moderator: boolean // a room moderator
   owner: boolean
   perms: number // instance: server-wide permission bits (can_moderate compares these)
   rank: number // P2P: higher is more senior (outranks)
@@ -44,7 +34,7 @@ export interface Room {
   sid: string | null
   spotlight: string[]
   emptySince: number | null
-  emptyAt: number | null // when the roster last became empty (RM6)
+  emptyAt: number | null // when the roster last became empty
   reserveVideo: boolean // RI4: reserve every participant at the full cost (lastN + tiles)
   people: Record<string, Person>
   mutes: Record<string, { until: number | null; by: string }> // null: until the room empties
@@ -139,9 +129,7 @@ const handsUp = (r: Room) => Object.values(r.people).filter(p => p.hand !== null
 export const canModerate = (actor: number, target: number) =>
   (target & ~actor) === 0 && target !== actor
 
-// Review I5: a room moderator may move down, mute or disconnect anyone who is neither a room
-// moderator nor the owner; between moderators the server rank rule decides (instance:
-// can_moderate on server bits; P2P: outranks). Yourself always.
+// A room moderator may move down, mute or disconnect anyone below them in rank.
 export const canAct = (
   order: Room['order'],
   by: Person | undefined,
@@ -158,9 +146,7 @@ export const canAct = (
 
 const tileOwner = (key: string) => key.split(':')[0]
 
-// Review I4: on a mesh every app in the room must hear the audience mute (older receivers then
-// drop listeners' media with their existing code); on the SFU the gate covers receivers, so only
-// older apps get it, for their own sending.
+// On a mesh every app hears the audience mute. On an SFU it is a server-side publish gate.
 const audienceMute = (r: Room, who: string, effects: Effect[]) => {
   if (r.transport === 'mesh')
     effects.push({ t: 'muted', to: who, reason: 'audience', scope: 'room' })
@@ -502,8 +488,7 @@ const endStage = (r: Room, effects: Effect[]) => {
   }
 }
 
-// §4.5.3 may_send: the SFU publish gate (a refused publish is accepted and forwarded nowhere,
-// review I3) and the mesh signalling check for announced video.
+// The SFU publish gate and the mesh signalling check for announced video.
 export const maySend = (r: Room, who: string, source: Source): boolean => {
   const p = r.people[who]
   if (!p || p.timedOut) return false
@@ -521,7 +506,7 @@ export const plays = (r: Room, from: string): boolean => {
   return r.mode === 'open' || p.role === 'speaker'
 }
 
-// ---- SFU capacity (review I2) ----
+// ---- SFU capacity ----
 
 export interface CapacityIn {
   freeStreams: number // forwarded streams the SFU copy has free now (SFU_MAX_STREAMS minus other calls)
@@ -545,7 +530,7 @@ export const stageCapacity = (c: CapacityIn): number => {
   return Math.min(carried, ...caps)
 }
 
-// Best-effort video (re-review RI4, R2-I3). After every participant's audio, video may use at most
+// Best-effort video. After every participant's audio, video may use at most
 // `share` (STAGE_VIDEO_SHARE, default half) of the streams left free on the copy, so the copy keeps
 // headroom for new calls; tiles go out breadth-first (the first tile, usually the spotlight, to
 // everyone in priority order: speakers, moderators, then listeners by join order; then the second
@@ -630,17 +615,17 @@ export const egressKbps = (
   tileKbps: number
 ) => lastN * (bitrateKbps + AUDIO_OVERHEAD_KBPS) + videoTiles * tileKbps
 
-// ---- P2P stage records (§4.5.10, revisions 3 and 4) ----
+// ---- P2P stage records ----
 //
 // The state is a merge of signed records, entry by entry; no record replaces another wholesale
-// (re-review RC1). Entries: `speaker:<ik>` (up, accepted invite, down), `topic`, `on`, `spot`
+// Entries include speaker state, topic, room state and spotlight state.
 // (session scope), and `mute:<ik>` (mute, unmute), `keepout:<ik>` (keepout, allow) (room scope,
-// sid "room", RM4). Revision 4: each record carries a per-entry counter `v` (1 plus the highest v
+// sid "room". Each record carries a per-entry counter `v` (1 plus the highest v
 // its signer held for that entry); per entry the highest (v, at, by, n) wins, so a stale record
 // never beats a later correction however the middle of the chain was pruned (R2-I1). Each app keeps
 // a per-entry floor (the highest v seen) and refuses records below it after pruning. An `end` is a
 // tombstone: its session never comes back. Authority is judged at each record's own ACL position
-// (RI1). Records are deduped by id only, never by the signer's counter (R2-I2). Liveness comes from
+// Records are deduped by id only, never by the signer's counter. Liveness comes from
 // every participant's signed presence (RC1 b).
 
 export type RecKind =
@@ -673,7 +658,7 @@ export interface StageRecord {
   on?: boolean // `start` and `on`: false for a rehearsal
   keys?: string[] // `spot`
   until?: number | null // `mute`, `keepout`: ms; null for a mute = until the room empties
-  ap: readonly string[] // the signer's ACL heads when signing (RI1)
+  ap: readonly string[] // the signer's ACL heads when signing
   arrival?: number // receiver-local, for the pending bound (R2-M1)
 }
 
@@ -691,7 +676,7 @@ export interface P2pCtx {
   // A room moderator at C(ap), and still one once the effective denies concurrent with that
   // position (denies that didn't see it) that act on the signer's roles are applied.
   moderatorAt: (ik: string, ap: readonly string[]) => boolean
-  canActAt: (by: string, to: string, ap: readonly string[]) => boolean // the rank rule of §4.3 at C(ap)
+  canActAt: (by: string, to: string, ap: readonly string[]) => boolean // rank at the signing position
   moderatorNow: (ik: string) => boolean // for liveness only
   deviceLive: (rec: StageRecord) => boolean
   // Identities present for this session (see livePresence; display only).
