@@ -101,3 +101,27 @@ test('worker startup refuses a package that changed after inspection', async () 
   }
   expect(failed).toBe(true)
 })
+
+test('worker crashes reject pending calls and clean up the active plugin', async () => {
+  const plugin = await samplePlugin()
+  let failed: ((event: Event) => void) | undefined
+  let terminated = false
+  const active = await activatePlugin(archive(pluginFiles()), plugin, () => ({
+    postMessage() {},
+    terminate() {
+      terminated = true
+    },
+    addEventListener(type, listener) {
+      if (type === 'error') failed = listener
+    },
+    removeEventListener() {},
+  }))
+
+  const pending = active.runtime.call('api.call', { path: '/never' })
+  failed?.(new Event('error'))
+  await expect(pending).rejects.toThrow('plugin worker failed')
+  expect(terminated).toBe(true)
+  await expect(active.runtime.call('api.call', { path: '/closed' })).rejects.toThrow(
+    'plugin runtime is closed'
+  )
+})

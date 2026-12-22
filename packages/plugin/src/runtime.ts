@@ -10,25 +10,51 @@ export interface PortLike {
   removeEventListener?(type: 'message', listener: (event: { data: Uint8Array }) => void): void
 }
 
+export class PluginRequestTimeoutError extends Error {
+  constructor() {
+    super('plugin request timed out')
+    this.name = 'PluginRequestTimeoutError'
+  }
+}
+
 export interface RuntimeOptions {
   readonly port: PortLike
   readonly globals?: Record<string, unknown>
   readonly maxPending?: number
   readonly budget?: Budget
+  /** Maximum time a host request may wait for a worker reply. Set to 0 to disable. */
+  readonly requestTimeoutMs?: number
 }
 
 export function createPluginRuntime(options: RuntimeOptions) {
-  const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
+  const pending = new Map<
+    number,
+    {
+      resolve(value: unknown): void
+      reject(error: Error): void
+      timer?: ReturnType<typeof setTimeout>
+    }
+  >()
   const listeners = new Map<string, Set<(value: unknown) => unknown | Promise<unknown>>>()
   const maxPending = options.maxPending ?? 1000
+  const requestTimeoutMs = options.requestTimeoutMs ?? 30_000
+  if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs < 0)
+    throw new RangeError('requestTimeoutMs must be a non-negative finite number')
   const meter = options.budget ? new PluginMeter(options.budget) : null
   let nextId = 1
   let closed = false
   const onMessage = async (event: { data: Uint8Array }) => {
-    const message = decodeEnvelope(event.data)
+    let message: PluginEnvelope
+    try {
+      message = decodeEnvelope(event.data)
+    } catch {
+      close(new Error('plugin sent an invalid message'))
+      return
+    }
     const waiter = pending.get(message.id)
     if (waiter) {
       pending.delete(message.id)
+      if (waiter.timer !== undefined) clearTimeout(waiter.timer)
       const body = message.body as { ok?: boolean; value?: unknown; error?: string }
       if (body?.ok === false) waiter.reject(new Error(body.error || 'plugin request failed'))
       else waiter.resolve(body?.value)
@@ -38,8 +64,8 @@ export function createPluginRuntime(options: RuntimeOptions) {
     const body = message.body as { point?: string; value?: unknown }
     for (const handler of listeners.get(body?.point || '') ?? []) await handler(body?.value)
   }
-  options.port.addEventListener('message', event => void onMessage(event))
   if (options.globals) hardenGlobals(options.globals)
+  let listener: (event: { data: Uint8Array }) => void = () => undefined
   const call = <T>(op: string, body: unknown): Promise<T> => {
     if (closed) return Promise.reject(new Error('plugin runtime is closed'))
     if (pending.size >= maxPending)
@@ -52,8 +78,23 @@ export function createPluginRuntime(options: RuntimeOptions) {
       return Promise.reject(error)
     }
     return new Promise<T>((resolve, reject) => {
-      pending.set(id, { resolve, reject })
-      options.port.postMessage(encoded)
+      const timer =
+        requestTimeoutMs > 0
+          ? setTimeout(() => {
+              const waiter = pending.get(id)
+              if (!waiter) return
+              pending.delete(id)
+              waiter.reject(new PluginRequestTimeoutError())
+            }, requestTimeoutMs)
+          : undefined
+      pending.set(id, { resolve, reject, timer })
+      try {
+        options.port.postMessage(encoded)
+      } catch (error) {
+        pending.delete(id)
+        if (timer !== undefined) clearTimeout(timer)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      }
     })
   }
   const context = (manifest: PluginContext['plugin']): PluginContext => {
@@ -90,15 +131,22 @@ export function createPluginRuntime(options: RuntimeOptions) {
   }
   const activate = async (definition: PluginDefinition) =>
     definition.activate(context(definition.manifest))
+  const close = (reason: Error = new Error('plugin runtime is closed')) => {
+    if (closed) return
+    closed = true
+    options.port.removeEventListener?.('message', listener)
+    pending.forEach(waiter => {
+      if (waiter.timer !== undefined) clearTimeout(waiter.timer)
+      waiter.reject(reason)
+    })
+    pending.clear()
+  }
+  listener = event => void onMessage(event)
+  options.port.addEventListener('message', listener)
   return {
     activate,
     call,
     context,
-    close: () => {
-      if (closed) return
-      closed = true
-      pending.forEach(waiter => waiter.reject(new Error('plugin runtime is closed')))
-      pending.clear()
-    },
+    close,
   }
 }

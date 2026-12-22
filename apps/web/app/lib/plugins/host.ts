@@ -43,6 +43,8 @@ const limits = {
 export interface PluginWorker {
   postMessage(message: unknown, transfer?: Transferable[]): void
   terminate(): void
+  addEventListener?(type: 'error' | 'messageerror', listener: (event: Event) => void): void
+  removeEventListener?(type: 'error' | 'messageerror', listener: (event: Event) => void): void
 }
 
 export type PluginWorkerFactory = (source: string, id: string) => PluginWorker
@@ -91,28 +93,41 @@ export async function activatePlugin(
   const channel = new MessageChannel()
   const port = channel.port1 as unknown as PortLike
   channel.port1.start()
-  worker.postMessage(
-    {
-      type: 'rchat-port',
-      version: 1,
-      plugin: { id: plugin.id, hash: plugin.hash },
-      port: channel.port2,
-    },
-    [channel.port2]
-  )
   const runtime = createPluginRuntime({ port })
   let closed = false
+  const shutdown = (reason?: Error) => {
+    if (closed) return
+    closed = true
+    runtime.close(reason)
+    channel.port1.close()
+    worker.terminate()
+    worker.removeEventListener?.('error', onWorkerFailure)
+    worker.removeEventListener?.('messageerror', onWorkerFailure)
+    URL.revokeObjectURL(source)
+    URL.revokeObjectURL(bodySource)
+  }
+  const onWorkerFailure = () => shutdown(new Error('plugin worker failed'))
+  worker.addEventListener?.('error', onWorkerFailure)
+  worker.addEventListener?.('messageerror', onWorkerFailure)
+  try {
+    worker.postMessage(
+      {
+        type: 'rchat-port',
+        version: 1,
+        plugin: { id: plugin.id, hash: plugin.hash },
+        port: channel.port2,
+      },
+      [channel.port2]
+    )
+  } catch (error) {
+    shutdown(error instanceof Error ? error : new Error(String(error)))
+    throw error
+  }
   return {
     plugin,
     runtime,
     close() {
-      if (closed) return
-      closed = true
-      runtime.close()
-      channel.port1.close()
-      worker.terminate()
-      URL.revokeObjectURL(source)
-      URL.revokeObjectURL(bodySource)
+      shutdown()
     },
   }
 }
