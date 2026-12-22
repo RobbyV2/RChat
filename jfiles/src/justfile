@@ -37,3 +37,7 @@ get-submodules:
 # Update submodules
 update-submodules:
   git submodule update --recursive --remote --merge
+
+# Manage a local plugin project
+plugin *args:
+  cd {{ROOT}} && bun run plugin {{args}}

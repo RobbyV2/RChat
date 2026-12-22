@@ -1,0 +1,13 @@
+{
+  "name": "example-rchat-plugin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "build": "bun run export"
+  },
+  "dependencies": {
+    "@rchat/plugin": "file:../../packages/plugin",
+    "@rchat/plugin-test": "file:../../packages/plugin-test"
+  }
+}

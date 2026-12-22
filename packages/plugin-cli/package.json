@@ -1,0 +1,12 @@
+{
+  "name": "@rchat/plugin-cli",
+  "version": "0.8.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "rchat-plugin": "src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  }
+}

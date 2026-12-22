@@ -1,0 +1,7 @@
+id = "example-plugin"
+name = "Example plugin"
+version = "0.1.0"
+min_app = "0.6.0"
+license = "MIT"
+worker = "worker.js"
+permissions = []

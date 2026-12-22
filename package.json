@@ -7,7 +7,8 @@
   "type": "module",
   "workspaces": [
     "apps/*",
-    "docs"
+    "docs",
+    "packages/*"
   ],
   "scripts": {
     "tauri": "tauri",
@@ -22,7 +23,8 @@
     "test:ui": "bun run --cwd apps/web test:ui",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,mjs}\"",
-    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,mjs}\""
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,mjs}\"",
+    "plugin": "bun packages/plugin-cli/src/index.ts"
   },
   "devDependencies": {
     "@bufbuild/buf": "1.74.0",
