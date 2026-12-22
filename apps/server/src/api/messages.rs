@@ -14655,8 +14655,7 @@ mod tests {
     async fn edits_and_sends_share_the_one_sqlite_writer() {
         let (state, path) = crate::api::test_util::temp_state_env(
             "edit_writer",
-            // Keep the one-connection assertion while allowing the test runtime to share a
-            // busy CI host with the rest of the server test suite.
+            // Keep the one-connection assertion while allowing bounded contention waiting.
             &[("DATABASE_ACQUIRE_TIMEOUT_SECS", "10")],
         )
         .await;
