@@ -10,6 +10,7 @@
     "./runtime": "./src/runtime.ts",
     "./globals": "./src/globals.ts",
     "./manifest": "./src/manifest.ts",
-    "./capabilities": "./src/capabilities.ts"
+    "./capabilities": "./src/capabilities.ts",
+    "./meter": "./src/meter.ts"
   }
 }
