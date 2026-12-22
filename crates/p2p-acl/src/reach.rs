@@ -177,6 +177,7 @@ pub struct Ix {
     pub features_ev: Vec<usize>,
     pub intake_ev: Map<Id, Vec<usize>>,
     pub annc_ev: Map<Id, Vec<usize>>,
+    pub forum_config_ev: Map<Id, Vec<usize>>,
     pub fol_ev: Map<Id, Vec<usize>>,
     pub fwr_ev: Map<Id, Vec<usize>>,
     pub hook_ev: Map<Id, Vec<usize>>,
@@ -517,6 +518,11 @@ impl Ix {
             "annc" => {
                 if let Some(ch) = c.s("ch") {
                     push_m(&mut self.annc_ev, ch, i);
+                }
+            }
+            "chcfg" => {
+                if let Some(ch) = c.s("ch").filter(|ch| ch.encode_utf16().count() == 11) {
+                    push_m(&mut self.forum_config_ev, ch, i);
                 }
             }
             "chfeatures" => {

@@ -745,6 +745,9 @@ impl<S: Sets> Facts for LazyFacts<'_, S> {
     fn features(&self) -> Option<C> {
         self.v.features_of(None)
     }
+    fn forum(&self, ch: &str) -> Option<C> {
+        self.v.forum_of(ch)
+    }
     fn channel_features(&self, ch: &str) -> Option<C> {
         self.v.features_of(Some(ch))
     }

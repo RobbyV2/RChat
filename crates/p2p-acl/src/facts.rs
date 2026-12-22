@@ -15,7 +15,7 @@ use rchat_p2p_proto::registers::{
 use rchat_place::profile::RESET_FIELDS;
 use rchat_place::voice::{USER_LIMIT_MAX, user_limit_ok};
 use rustc_hash::FxBuildHasher;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::js::{self, C, Content, Fields, Id};
 use crate::limits::EvalLimits;
@@ -156,6 +156,10 @@ pub trait Facts: ChanFacts {
     fn member_list(&self) -> Option<C>;
     fn colors(&self) -> Option<C>;
     fn features(&self) -> Option<C>;
+    /// The current forum configuration by channel, when forum support is enabled.
+    fn forum(&self, _ch: &str) -> Option<C> {
+        None
+    }
     fn channel_features(&self, ch: &str) -> Option<C>;
     fn intake(&self, ch: &str) -> Option<C>;
     fn annc(&self, ch: &str) -> Option<C>;
@@ -212,6 +216,7 @@ pub struct FullFacts {
     pub member_list: Option<C>,
     pub colors: Option<C>,
     pub features: Option<C>,
+    pub forums: Map<Id, C>,
     pub channel_features: Map<Id, C>,
     pub intake: Map<Id, C>,
     pub annc: Map<Id, C>,
@@ -477,6 +482,9 @@ impl Facts for Whole {
     }
     fn features(&self) -> Option<C> {
         self.0.features.clone()
+    }
+    fn forum(&self, ch: &str) -> Option<C> {
+        self.0.forums.get(ch).cloned()
     }
     fn channel_features(&self, ch: &str) -> Option<C> {
         self.0.channel_features.get(ch).cloned()
@@ -1761,6 +1769,285 @@ impl<'a, S: Sets> View<'a, S> {
         self.channel_register(self.ix.annc_ev.get(ch))
             .map(|x| self.ix.ev[x].c.clone())
     }
+    /// Forum settings are stored as signed, chunked channel configuration writes. Read only
+    /// complete writes whose author still holds ManageChannels, then apply the same register
+    /// winner to each configuration part as the web client.
+    pub fn forum_of(&self, ch: &str) -> Option<C> {
+        if self.channel(ch)?.s("kind") != Some("forum") {
+            return None;
+        }
+        #[derive(Default)]
+        struct Group {
+            part: String,
+            n: usize,
+            chunks: FxMap<usize, (usize, String, i64, Value)>,
+            bad: bool,
+        }
+        struct Candidate {
+            index: usize,
+            value: Value,
+        }
+        let mut groups: FxMap<(String, String, String), Group> = FxMap::default();
+        for &index in list(&self.ix.forum_config_ev, ch) {
+            if !self.live(index) {
+                continue;
+            }
+            let e = &self.ix.ev[index];
+            let facts = self.lf(index);
+            if !facts.mem(&e.a)
+                || perms_q(&*facts, &e.a) & CHANNELS == 0
+                || self.meta_denied(index, CHANNELS, None)
+            {
+                continue;
+            }
+            let Some(part) = e.c.s("part") else { continue };
+            let max = if part == "base" {
+                1
+            } else if part == "tags" {
+                4
+            } else if part == "guide" {
+                5
+            } else if part.strip_prefix("tpl:").is_some_and(|t| {
+                matches!(
+                    t,
+                    "discussion" | "question" | "announcement" | "poll" | "media" | "link"
+                )
+            }) {
+                3
+            } else {
+                continue;
+            };
+            let Some(rev) = e.c.s("rev").filter(|r| r.encode_utf16().count() == 11) else {
+                continue;
+            };
+            let Some(n) = e.c.i("n").and_then(|n| usize::try_from(n).ok()) else {
+                continue;
+            };
+            let Some(i) = e.c.i("i").and_then(|i| usize::try_from(i).ok()) else {
+                continue;
+            };
+            if n == 0 || n > max || i >= n || !e.c.has("v") {
+                continue;
+            }
+            let key = (e.a.to_string(), part.to_string(), rev.to_string());
+            let group = groups.entry(key).or_insert_with(|| Group {
+                part: part.to_string(),
+                n,
+                ..Group::default()
+            });
+            if group.n != n || group.chunks.contains_key(&i) {
+                group.bad = true;
+            } else {
+                group.chunks.insert(
+                    i,
+                    (
+                        index,
+                        e.dev.to_string(),
+                        e.seq,
+                        e.c.get("v").cloned().unwrap(),
+                    ),
+                );
+            }
+        }
+        let mut by_part: FxMap<String, Vec<Candidate>> = FxMap::default();
+        for group in groups.into_values() {
+            if group.bad || group.chunks.len() != group.n {
+                continue;
+            }
+            let mut all = Vec::with_capacity(group.n);
+            for i in 0..group.n {
+                let Some(row) = group.chunks.get(&i) else {
+                    all.clear();
+                    break;
+                };
+                all.push(row);
+            }
+            if all.is_empty() || all.windows(2).any(|w| w[0].1 != w[1].1 || w[0].2 >= w[1].2) {
+                continue;
+            }
+            let value = if group.part == "base" {
+                if !all[0].3.is_object() {
+                    continue;
+                }
+                all[0].3.clone()
+            } else if group.part == "tags" {
+                let mut out = Vec::new();
+                for row in &all {
+                    let Some(xs) = row.3.as_array() else {
+                        out.clear();
+                        break;
+                    };
+                    out.extend(xs.iter().cloned());
+                }
+                Value::Array(out)
+            } else {
+                let mut out = String::new();
+                for row in &all {
+                    let Some(s) = row.3.as_str() else {
+                        out.clear();
+                        break;
+                    };
+                    out.push_str(s);
+                }
+                Value::String(out)
+            };
+            by_part.entry(group.part).or_default().push(Candidate {
+                index: all[0].0,
+                value,
+            });
+        }
+        let mut parts: FxMap<String, Value> = FxMap::default();
+        for (part, candidates) in by_part {
+            let indexes: Vec<usize> = candidates.iter().map(|c| c.index).collect();
+            let Some((winner, _)) = self.register(&indexes) else {
+                continue;
+            };
+            if let Some(c) = candidates.into_iter().find(|c| c.index == winner) {
+                parts.insert(part, c.value);
+            }
+        }
+        let base = parts
+            .get("base")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let valid_types = [
+            "discussion",
+            "question",
+            "announcement",
+            "poll",
+            "media",
+            "link",
+        ];
+        let mut types: Vec<Value> = base
+            .get("types")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|v| v.as_str().is_some_and(|t| valid_types.contains(&t)))
+            .cloned()
+            .collect();
+        types.dedup();
+        if types.is_empty() {
+            types.push(Value::String("discussion".into()));
+        }
+        let votes = match base.get("votes").and_then(Value::as_str) {
+            Some("up") | Some("updown") => base.get("votes").unwrap().clone(),
+            _ => Value::String("off".into()),
+        };
+        let sort = match base.get("sort").and_then(Value::as_str) {
+            Some("new") | Some("replies") | Some("activity") | Some("top") | Some("hot") => {
+                base.get("sort").unwrap().clone()
+            }
+            _ => Value::String("activity".into()),
+        };
+        let sort = if votes == Value::String("off".into())
+            && matches!(sort.as_str(), Some("top" | "hot"))
+        {
+            Value::String("activity".into())
+        } else {
+            sort
+        };
+        let default_type = base
+            .get("default_type")
+            .and_then(Value::as_str)
+            .filter(|t| types.iter().any(|v| v.as_str() == Some(*t)))
+            .map_or_else(|| types[0].clone(), |t| Value::String(t.into()));
+        let mut templates = Content::default();
+        for t in valid_types {
+            if let Some(Value::String(body)) = parts.get(&format!("tpl:{t}")) {
+                if !body.is_empty() {
+                    templates.insert(t.into(), Value::String(body.clone()));
+                }
+            }
+        }
+        let tags = parts
+            .get("tags")
+            .cloned()
+            .unwrap_or_else(|| Value::Array(Vec::new()));
+        let archive = base
+            .get("archive_after")
+            .and_then(Value::as_i64)
+            .filter(|n| [0, 3600, 86400, 259200, 604800, 2592000].contains(n))
+            .unwrap_or(259200);
+        let close = base
+            .get("close_solved_after")
+            .and_then(Value::as_i64)
+            .filter(|n| (3600..=2592000).contains(n))
+            .unwrap_or(0);
+        let mut out = Content::default();
+        out.insert(
+            "guidelines".into(),
+            parts
+                .get("guide")
+                .cloned()
+                .unwrap_or_else(|| Value::String(String::new())),
+        );
+        out.insert("tags".into(), tags);
+        out.insert(
+            "require_tag".into(),
+            json!(base.get("require_tag").and_then(Value::as_bool) == Some(true)),
+        );
+        out.insert(
+            "layout".into(),
+            json!(
+                if base.get("layout").and_then(Value::as_str) == Some("gallery") {
+                    "gallery"
+                } else {
+                    "list"
+                }
+            ),
+        );
+        out.insert("sort".into(), sort);
+        out.insert("votes".into(), votes);
+        out.insert(
+            "default_reaction".into(),
+            base.get("default_reaction")
+                .filter(|v| v.is_string())
+                .cloned()
+                .unwrap_or(Value::Null),
+        );
+        out.insert("types".into(), Value::Array(types));
+        out.insert("templates".into(), Value::Object(templates));
+        out.insert("default_type".into(), default_type);
+        out.insert(
+            "posting".into(),
+            json!(match base.get("posting").and_then(Value::as_str) {
+                Some("moderators") => "moderators",
+                Some("roles") => "roles",
+                _ => "members",
+            }),
+        );
+        out.insert(
+            "post_roles".into(),
+            base.get("post_roles")
+                .and_then(Value::as_array)
+                .map_or_else(
+                    || Value::Array(Vec::new()),
+                    |xs| Value::Array(xs.iter().filter(|v| v.is_string()).cloned().collect()),
+                ),
+        );
+        out.insert(
+            "reply_slowmode".into(),
+            json!(
+                base.get("reply_slowmode")
+                    .and_then(Value::as_i64)
+                    .filter(|n| (0..=21600).contains(n))
+                    .unwrap_or(0)
+            ),
+        );
+        out.insert("archive_after".into(), json!(archive));
+        out.insert("close_solved_after".into(), json!(close));
+        out.insert(
+            "hide_downloads".into(),
+            json!(base.get("hide_downloads").and_then(Value::as_bool) == Some(true)),
+        );
+        out.insert(
+            "auto_follow".into(),
+            json!(base.get("auto_follow").and_then(Value::as_bool) != Some(false)),
+        );
+        Some(Rc::new(out))
+    }
     fn by_time(&self, a: usize, b: usize) -> Ordering {
         let ix = self.ix;
         ix.ev[a]
@@ -2450,6 +2737,11 @@ pub fn full_facts<S: Sets>(v: &View<'_, S>) -> FullFacts {
     let categories = keyed(&mut ix.category_ev.keys(), &|id| v.category_of(id));
     let intake = keyed(&mut ix.intake_ev.keys(), &|ch| v.intake_of(ch));
     let annc = keyed(&mut ix.annc_ev.keys(), &|ch| v.annc_of(ch));
+    let forums = ix
+        .forum_config_ev
+        .keys()
+        .filter_map(|ch| v.forum_of(ch).map(|c| (ch.clone(), c)))
+        .collect();
     let channel_features = keyed(&mut ix.channel_features_ev.keys(), &|ch| {
         v.features_of(Some(ch))
     });
@@ -2513,6 +2805,7 @@ pub fn full_facts<S: Sets>(v: &View<'_, S>) -> FullFacts {
         member_list: v.member_list_of(),
         colors: v.colors_of(),
         features: v.features_of(None),
+        forums,
         channel_features,
         intake,
         annc,

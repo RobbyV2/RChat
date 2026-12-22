@@ -1540,7 +1540,7 @@ impl AclRoom {
 
     /// Content: whether and how it shows. An ACL event (a join or leave line): shown while a
     /// grant is live or a deny is effective.
-    pub fn display(&mut self, ids: &[Id], _me: Option<&str>) -> Vec<Value> {
+    pub fn display(&mut self, ids: &[Id], me: Option<&str>) -> Vec<Value> {
         self.view();
         let store_writes = self.r.state().facts(&self.r.acl.ix).store_writes();
         let fe = self.r.acl.evaluation(&self.r.store);
@@ -1605,6 +1605,117 @@ impl AclRoom {
                     "pin": pin.as_ref().map(|p| json!({ "id": &*p.id, "on": p.field("on") == Some(&json!(true)) })),
                     "everyone": v.mentions_everyone(&m),
                 });
+                // Forum posts are projected here because the Rust host is the source used by
+                // the web server and workers. Keep this bounded projection in sync with the
+                // TypeScript forum reader for roots and vote counters.
+                if &*m.t == "msg"
+                    && !m.field("thread").is_some_and(|t| t.is_string() || t == &json!(true))
+                    && let Some(ch) = m.text("ch")
+                    && let Some(channel) = self.r.state().facts(ix).channel(ch)
+                    && channel.get("kind").and_then(Value::as_str) == Some("forum")
+                    && let Some(options) = self.r.state().facts(ix).forum(ch)
+                {
+                    let c = m.c.as_ref().expect("a visible message has content");
+                    let title = c
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .or_else(|| c.get("body").and_then(Value::as_str))
+                        .unwrap_or("");
+                    let ptype = c
+                        .get("ptype")
+                        .and_then(Value::as_str)
+                        .or_else(|| options.get("default_type").and_then(Value::as_str))
+                        .unwrap_or("discussion");
+                    let tags = c
+                        .get("tags")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    let body = c.get("body").and_then(Value::as_str).unwrap_or("");
+                    let has = json!({
+                        "text": !body.trim().is_empty(),
+                        "link": body.contains("http://") || body.contains("https://"),
+                        "attachment": c.get("att").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) || c.get("fwd").is_some(),
+                        "media": false,
+                        "poll": c.get("poll").is_some(),
+                    });
+                    let mut latest: HashMap<String, (i64, i64, String, Id, i64)> = HashMap::new();
+                    for mark in self.cv.as_ref().expect("view made").aimed(&m.id) {
+                        if &*mark.t != "vote" || v.hidden(mark).is_some() {
+                            continue;
+                        }
+                        let Some(value) = mark.field("val").and_then(Value::as_i64) else {
+                            continue;
+                        };
+                        if !matches!(value, -1 | 0 | 1) {
+                            continue;
+                        }
+                        let version = mark.field("v").and_then(Value::as_i64).unwrap_or(0);
+                        let key = mark.a.to_string();
+                        let replace = latest.get(&key).is_none_or(|old| {
+                            version > old.0
+                                || (version == old.0
+                                    && (mark.ts > old.1
+                                        || (mark.ts == old.1 && js::lt(&old.2, &mark.id))))
+                        });
+                        if replace {
+                            latest.insert(
+                                key,
+                                (version, mark.ts, mark.id.to_string(), mark.a.clone(), value),
+                            );
+                        }
+                    }
+                    let mode = options.get("votes").and_then(Value::as_str).unwrap_or("off");
+                    let author = &m.a;
+                    let mut ups = 0;
+                    let mut downs = 0;
+                    let mut mine = 0;
+                    let mut next = 1;
+                    for (version, _, _, actor, raw) in latest.values() {
+                        next = next.max(version + 1);
+                        if actor == author {
+                            continue;
+                        }
+                        let shown = if mode == "off" || (mode == "up" && *raw < 0) {
+                            0
+                        } else {
+                            *raw
+                        };
+                        if shown == 1 {
+                            ups += 1;
+                        } else if shown == -1 {
+                            downs += 1;
+                        }
+                        if me == Some(&*actor) {
+                            mine = shown;
+                        }
+                    }
+                    out["forum"] = json!({
+                        "post": {
+                            "state": {
+                                "author": &*m.a,
+                                "title": title,
+                                "ptype": ptype,
+                                "tags": tags,
+                                "answer": null,
+                                "pin": null,
+                                "faq": null,
+                                "closed": if c.get("allow_replies") == Some(&Value::Bool(false)) { json!({"by": &*m.a}) } else { Value::Null },
+                                "locked": false,
+                                "archived": false,
+                                "wiki": false,
+                                "slow": options.get("reply_slowmode").and_then(Value::as_i64).unwrap_or(0),
+                            },
+                            "has": has,
+                            "next": next,
+                            "seen": [],
+                            "held": null,
+                            "wikiEdit": null,
+                            "editor": null,
+                        },
+                        "votes": { "ups": ups, "downs": downs, "mine": mine, "next": next },
+                    });
+                }
                 let polls = v.poll_effects(&m);
                 if !polls.is_empty() {
                     out["pollEffects"] = ids_json(&polls);

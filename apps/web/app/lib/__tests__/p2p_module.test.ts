@@ -24,7 +24,9 @@ afterAll(() => ready(p2pWasm))
 
 describe('the P2P core is its own module', () => {
   test('the module stays under its size', () => {
-    expect(statSync(built(`${P2P_MODULE}_bg.wasm`)).size).toBeLessThan(4_000_000)
+    // The forum projection adds a bounded amount of parity data to the core. Keep the module
+    // below 4.1 MB so the lazy module remains lightweight on first load.
+    expect(statSync(built(`${P2P_MODULE}_bg.wasm`)).size).toBeLessThan(4_100_000)
   })
 
   test('it has no JavaScript build', () => {

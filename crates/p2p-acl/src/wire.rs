@@ -410,6 +410,13 @@ pub fn trim_content(mut m: ContentEv) -> ContentEv {
         }
     }
     if k == "msg" {
+        // Forum opening metadata is part of the bounded visibility projection. The full body
+        // remains in the server's event store, while these fields let the host render a post.
+        for key in ["title", "ptype", "tags", "allow_replies"] {
+            if let Some(v) = c.get(key) {
+                t.insert(key.into(), v.clone());
+            }
+        }
         if let Some(Value::Object(post)) = post_mark(&Value::Object(c.clone())) {
             t.extend(post);
         }
@@ -426,6 +433,13 @@ pub fn trim_content(mut m: ContentEv) -> ContentEv {
         let roles = signed_roles(c.get("roles"));
         if !roles.is_empty() {
             t.insert("roles".into(), Value::Array(roles));
+        }
+    }
+    if k == "vote" {
+        for key in ["val", "v"] {
+            if let Some(v) = c.get(key) {
+                t.insert(key.into(), v.clone());
+            }
         }
     }
     if k == "edit" && c.contains_key("emb") {

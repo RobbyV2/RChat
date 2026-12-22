@@ -889,7 +889,7 @@ impl ContentView {
         self.by_id.get(id)
     }
 
-    fn aimed(&self, id: &str) -> &[Rc<ContentEv>] {
+    pub(crate) fn aimed(&self, id: &str) -> &[Rc<ContentEv>] {
         self.aimed.get(id).map_or(&[], Vec::as_slice)
     }
 }
