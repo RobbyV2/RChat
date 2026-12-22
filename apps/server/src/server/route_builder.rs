@@ -76,6 +76,7 @@ pub fn register_routes(
         limited(peers.routes(key.clone()), key, &state.limits)
     });
     let router = api_router(config, state.clone());
+    let router = router.merge(crate::fed::routes(state.clone()));
     let router = if config.roles.api || config.roles.web {
         let pages = Router::new()
             .route(

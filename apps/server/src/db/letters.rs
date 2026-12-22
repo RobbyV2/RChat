@@ -819,6 +819,19 @@ pub async fn finish_job(
     .map(|_| ())
 }
 
+/// Return a failed attempt to the pending queue with bounded exponential backoff.
+pub async fn retry_job(db: &Db, id: i64, error: &str, next_at: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE letter_outbox SET state='pending',last_error=$1,next_at=$2,lease_until=0,leased_by=NULL WHERE id=$3 AND state='leased'",
+    )
+    .bind(error)
+    .bind(next_at)
+    .bind(id)
+    .execute(db)
+    .await
+    .map(|_| ())
+}
+
 /// Move a claimed remote delivery into the durable `held` state. Held jobs do
 /// not consume retry attempts and remain available for a future transport
 /// worker to resume. The lease is cleared so shutdowns cannot strand the row.
@@ -838,6 +851,7 @@ pub async fn hold_job(db: &Db, id: i64, reason: &str) -> sqlx::Result<()> {
 /// bundle and recipient scope while making the missing integration observable.
 /// A future instance transport can select held rows and resume them without
 /// rebuilding the Letter.
+#[allow(dead_code)]
 pub async fn hold_due_without_transport(db: &Db, worker: &str, now_at: i64) -> sqlx::Result<bool> {
     let Some(row) = claim_due(db, worker, now_at).await? else {
         return Ok(false);

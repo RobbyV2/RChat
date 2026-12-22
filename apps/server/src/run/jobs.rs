@@ -162,22 +162,10 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
             warn!("could not look for passwords reset at the command line: {e}");
         }
     }));
-    // Remote Letters are persisted in a host-scoped outbox. The authenticated
-    // instance transport is not part of this server yet, so claim due rows and
-    // move them to a durable held state instead of leaving them indefinitely
-    // reported as queued or repeatedly burning retry attempts.
     held.spawn(LETTERS.run(state.clone(), "letters-outbox", async |job| {
         let state = job.state();
-        match db::letters::hold_due_without_transport(
-            &state.db,
-            "letters-outbox",
-            state.clock.unix(),
-        )
-        .await
-        {
-            Ok(true) => {
-                warn!("held a remote Letter delivery because the instance transport is unavailable")
-            }
+        match crate::fed::deliver_due(state).await {
+            Ok(true) => {}
             Ok(false) => {}
             Err(e) => warn!("remote Letter outbox sweep failed: {e}"),
         }

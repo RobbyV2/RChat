@@ -8000,6 +8000,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-plugin"
+version = "0.8.0"
+
+[[package]]
+name = "rchat-plugin-manifest"
+version = "0.8.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rchat-plugin-meter"
+version = "0.8.0"
+
+[[package]]
 name = "rchat-pow"
 version = "0.8.0"
 dependencies = [
@@ -8092,6 +8108,7 @@ dependencies = [
  "multer",
  "percent-encoding",
  "ppp",
+ "prost",
  "quick-xml 0.41.0",
  "rand 0.10.3",
  "rand_chacha 0.10.0",
@@ -8102,6 +8119,7 @@ dependencies = [
  "rchat-content",
  "rchat-crypto",
  "rchat-e2ee",
+ "rchat-fed",
  "rchat-identity",
  "rchat-media-strip",
  "rchat-netguard",
@@ -8141,6 +8159,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "tokio-util",
+ "tower",
  "tower-http 0.7.1",
  "tower-layer",
  "tower-service",

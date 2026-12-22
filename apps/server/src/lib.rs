@@ -9,6 +9,7 @@ pub mod db;
 pub mod e2ee;
 pub mod env_file;
 pub mod fanout;
+pub mod fed;
 pub mod hub;
 pub mod identity;
 pub mod instance;

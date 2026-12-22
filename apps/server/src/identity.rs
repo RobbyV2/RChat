@@ -194,6 +194,11 @@ impl InstanceKey {
             .map_err(|_| anyhow::anyhow!("signing key is not an Ed25519 PKCS#8 PEM"))?;
         Ok(InstanceKey::from_seed_bytes(&seed))
     }
+
+    /// A clone of the active signing key for authenticated instance calls.
+    pub(crate) fn federation_signing_key(&self) -> sig::SigningKey {
+        self.signing.clone()
+    }
 }
 
 pub struct Keyring {

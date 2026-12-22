@@ -241,6 +241,17 @@ impl Instance {
     }
 
     #[cfg(test)]
+    pub fn ephemeral_at(origin: &str) -> Arc<Instance> {
+        let instance = match Arc::try_unwrap(Self::ephemeral()) {
+            Ok(instance) => instance,
+            Err(_) => unreachable!("the ephemeral instance has one owner"),
+        };
+        let mut instance = instance;
+        instance.public_url = Some(Url::parse(origin).expect("test origin"));
+        Arc::new(instance)
+    }
+
+    #[cfg(test)]
     pub fn with_ice(ice: IceConfig) -> Arc<Instance> {
         let base = Instance::ephemeral();
         let mut instance = Arc::into_inner(base).expect("fresh instance");

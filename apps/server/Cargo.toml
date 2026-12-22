@@ -78,7 +78,9 @@ rchat-wire = { path = "../../crates/wire", features = [
   "pacing",
 ] }
 rchat-e2ee = { path = "../../crates/e2ee", features = ["schema"] }
+rchat-fed = { path = "../../crates/fed" }
 rchat-identity = { path = "../../crates/identity", features = ["jose"] }
+prost = "=0.14.5"
 sha2 = "0.11.1"
 subtle = "2"
 jiff = { version = "0.2", default-features = false, features = [
@@ -163,6 +165,7 @@ rustix = { version = "1", default-features = false, features = [
 ] }
 
 [dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
 rchat-client = { path = "../../crates/client" }
 rchat-wasm = { path = "../../crates/wasm" }
 rchat-e2ee = { path = "../../crates/e2ee", features = ["fixtures"] }
