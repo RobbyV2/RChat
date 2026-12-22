@@ -123,6 +123,7 @@ pub fn declared(event: &WsEvent) -> Declared {
         VoiceState { .. }
         | VoiceAudio { .. }
         | VoiceMuted { .. }
+        | VoiceStage { .. }
         | VoiceEnded { .. }
         | RtcSignal { .. }
         | CallState { .. } => Scope("calls"),

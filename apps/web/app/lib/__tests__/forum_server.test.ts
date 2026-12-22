@@ -74,4 +74,51 @@ if (!FORUMS_ENABLED) {
     await rejects(save(bob, before, defaultForum), /Forum not found/)
     expect(view(bob)?.options).toEqual(next)
   }, 60_000)
+
+  test('two clients converge when a post vote and moderation state cross in flight', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const owner = await makeMember(hub, 'Owner', clock)
+    const bob = await makeMember(hub, 'Bob', clock)
+    const room = await owner.servers.create('Convergence')
+    await joinWithCode(clock, owner, room, bob)
+    const ch = await owner.servers.addChannel(room, 'Questions', { kind: 'forum' })
+    await pump(
+      clock,
+      () => !!bob.servers.views.view(room)?.channels.find(c => c.id === ch),
+      'forum reaches Bob'
+    )
+    const id = await owner.servers.messages.send(room, {
+      ch,
+      body: 'Please pin this answer',
+      forum: { ptype: 'discussion', title: 'Convergence post', tags: [] } as const,
+    })
+    const read = async (member: Member) =>
+      (await member.servers.loadChannel(room, ch, { limit: 20 })).messages.find(x => x.id === id)
+    await pump(clock, async () => !!(await read(bob))?.forum?.post, 'forum post reaches Bob')
+
+    await Promise.all([
+      bob.servers.forums.applyForumAction(room, ch, id, { kind: 'vote', value: 1 }, () => true),
+      owner.servers.forums.applyForumAction(
+        room,
+        ch,
+        id,
+        { kind: 'change', change: { field: 'pin', value: 0 } },
+        () => true
+      ),
+    ])
+    await pump(
+      clock,
+      async () => {
+        const [a, b] = await Promise.all([read(owner), read(bob)])
+        return (
+          a?.forum?.votes.ups === 1 &&
+          b?.forum?.votes.ups === 1 &&
+          a?.forum?.post?.state.pin === 0 &&
+          b?.forum?.post?.state.pin === 0
+        )
+      },
+      'forum state converges after concurrent vote and pin'
+    )
+  }, 60_000)
 }

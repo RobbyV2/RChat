@@ -1057,6 +1057,24 @@ impl Hub {
         });
     }
 
+    /// Apply a hosted stage command for a user already seated in `channel_id`.
+    pub fn voice_stage(&self, user: &str, channel_id: i64, action: rchat_wire::VoiceStageAction) {
+        if !self.replica(|r| r.seated(channel_id, user)) {
+            return;
+        }
+        self.post(Op::VoiceStage {
+            user: user.to_string(),
+            channel_id,
+            action,
+        });
+    }
+
+    /// Whether the hosted room currently allows this seat to publish microphone audio. Open
+    /// rooms allow everyone. A stage only allows the speakers tracked in the shared stage state.
+    pub fn stage_can_send_audio(&self, channel_id: i64, user: &str) -> bool {
+        self.replica(|r| r.stage_can_send_audio(channel_id, user))
+    }
+
     /// The voice channel of the seat connection `conn` of `user` holds.
     pub fn seat_of(&self, user: &str, conn: u64) -> Option<i64> {
         self.replica(|r| r.seat_of(user, conn))

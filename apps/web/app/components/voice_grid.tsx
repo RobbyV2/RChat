@@ -28,6 +28,7 @@ import {
   type RefObject,
 } from 'react'
 import {
+  Hand,
   HeadphoneOff,
   Headphones,
   MessageCircle,
@@ -56,7 +57,7 @@ import type { WatchControl } from '../lib/media_watch'
 import { useDisplay } from '../lib/display_store'
 import { claimApp, type CallClaim, type CallPlace } from '../lib/client/calls'
 import { call as callFeature, type Call, type CallState } from '../lib/place/call'
-import { stage as stageFeature, type Stage as StageOf } from '../lib/place/stage'
+import { stage as stageFeature, type Stage as StageOf, type StageState } from '../lib/place/stage'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import { useLive } from '../lib/place/react'
 import { client } from '../lib/client/client'
@@ -742,6 +743,35 @@ export function Tile({
         </Anchored>
       )}
     </div>
+  )
+}
+
+function StageAudienceControl({
+  stage,
+  state,
+}: {
+  stage: StageOf
+  state: ReturnType<typeof useLive<StageState>>
+}) {
+  if (
+    !state.joined ||
+    state.mode !== 'stage' ||
+    !state.live ||
+    !state.self ||
+    !stage.stageAction ||
+    state.speakers?.includes(state.self)
+  )
+    return null
+  const raised = state.hands?.includes(state.self) ?? false
+  return (
+    <CallButton
+      icon={Hand}
+      size="bar"
+      tone={raised ? 'on' : 'idle'}
+      label={raised ? 'Lower hand' : 'Raise hand'}
+      pressed={raised}
+      onClick={() => stage.stageAction?.({ action: raised ? 'lower_hand' : 'raise_hand' })}
+    />
   )
 }
 
@@ -1717,7 +1747,10 @@ function Stage({
       >
         <div ref={bar} className="pointer-events-auto" onFocus={wake}>
           {joined ? (
-            <CallControls />
+            <>
+              <StageAudienceControl stage={stage} state={st} />
+              <CallControls />
+            </>
           ) : st.join.kind === 'shut' ? (
             arrangedTiles.length > 0 && (
               <Surface

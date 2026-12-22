@@ -10,7 +10,10 @@ use super::{
     owner,
 };
 
-use crate::ws::{CallKind, CallPeer, CallPhase, CallRelays, SeatAudio, WsEvent};
+use crate::ws::{CallKind, CallPeer, CallPhase, CallRelays, SeatAudio, VoiceStageState, WsEvent};
+use rchat_wire::VoiceStageAction;
+
+const STAGE_SPEAKERS_MAX: usize = 25;
 
 fn link<K: Ord, V: Ord>(map: &mut BTreeMap<K, BTreeSet<V>>, key: K, val: V) {
     map.entry(key).or_default().insert(val);
@@ -40,6 +43,46 @@ pub(super) struct Room {
     // those not at the default are kept.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) audio: BTreeMap<String, Audio>,
+    /// Hosted stage state. The field is optional on old replicated snapshots, so an upgrade keeps
+    /// every existing room as an open room with no stage participants.
+    #[serde(default)]
+    pub(super) stage: StageState,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct StageState {
+    #[serde(default = "stage_open")]
+    pub(super) mode: String,
+    #[serde(default)]
+    pub(super) live: bool,
+    #[serde(default)]
+    pub(super) topic: Option<String>,
+    #[serde(default)]
+    pub(super) speakers: BTreeSet<String>,
+    #[serde(default)]
+    pub(super) hands: BTreeMap<String, i64>,
+    #[serde(default)]
+    pub(super) muted: BTreeSet<String>,
+    #[serde(default)]
+    pub(super) spotlight: Vec<String>,
+}
+
+fn stage_open() -> String {
+    "open".into()
+}
+
+impl StageState {
+    fn wire(&self) -> VoiceStageState {
+        VoiceStageState {
+            mode: self.mode.clone(),
+            live: self.live,
+            topic: self.topic.clone(),
+            speakers: self.speakers.iter().cloned().collect(),
+            hands: self.hands.keys().cloned().collect(),
+            muted: self.muted.iter().cloned().collect(),
+            spotlight: self.spotlight.clone(),
+        }
+    }
 }
 
 /// What someone in a voice room says about themselves: their mic is off, they hear nobody,
@@ -587,6 +630,13 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "is_false")]
         screen: bool,
     },
+    /// A hosted room's stage command. Access and moderator checks happen in the websocket layer,
+    /// then the state change is replicated with the room operation.
+    VoiceStage {
+        user: String,
+        channel_id: i64,
+        action: VoiceStageAction,
+    },
     CallStart {
         user: String,
         conn: u64,
@@ -785,6 +835,11 @@ impl Op {
                 camera: _,
                 screen: _,
             }
+            | Op::VoiceStage {
+                user: _,
+                channel_id: _,
+                action: _,
+            }
             | Op::CallStart {
                 user: _,
                 conn: _,
@@ -925,6 +980,100 @@ fn room_state(channel_id: i64, room: &Room) -> WsEvent {
         users: room.users.iter().map(|(u, _)| u.clone()).collect(),
         audio: None,
     }
+}
+
+fn stage_state(channel_id: i64, room: &Room) -> WsEvent {
+    WsEvent::VoiceStage {
+        server: room.server.clone(),
+        channel_id,
+        stage: room.stage.wire(),
+    }
+}
+
+fn apply_stage_action(
+    room: &mut Room,
+    user: &str,
+    action: VoiceStageAction,
+    at: i64,
+    evs: &mut Vec<WsEvent>,
+    channel_id: i64,
+) -> bool {
+    let before = room.stage.wire();
+    match action {
+        VoiceStageAction::RaiseHand => {
+            if room.stage.mode != "stage" || room.stage.speakers.contains(user) {
+                return false;
+            }
+            room.stage.hands.entry(user.to_string()).or_insert(at);
+        }
+        VoiceStageAction::LowerHand => {
+            room.stage.hands.remove(user);
+        }
+        VoiceStageAction::Invite { username } | VoiceStageAction::MoveUp { username } => {
+            if room.users.iter().any(|(u, _)| u == &username)
+                && (room.stage.speakers.contains(&username)
+                    || room.stage.speakers.len() < STAGE_SPEAKERS_MAX)
+            {
+                room.stage.speakers.insert(username.clone());
+                room.stage.hands.remove(&username);
+            }
+        }
+        VoiceStageAction::MoveDown { username } => {
+            room.stage.speakers.remove(&username);
+            room.stage.hands.remove(&username);
+            room.stage
+                .spotlight
+                .retain(|key| key.split(':').next() != Some(username.as_str()));
+        }
+        VoiceStageAction::Mute { username, muted } => {
+            if room.users.iter().any(|(u, _)| u == &username) {
+                if muted {
+                    room.stage.muted.insert(username.clone());
+                } else {
+                    room.stage.muted.remove(&username);
+                }
+                evs.push(WsEvent::VoiceMuted {
+                    server: room.server.clone(),
+                    channel_id,
+                    username,
+                    muted,
+                    staff: false,
+                });
+            }
+        }
+        VoiceStageAction::Spotlight { users } => {
+            room.stage.spotlight = users
+                .into_iter()
+                .filter(|key| {
+                    let owner = key.split(':').next().unwrap_or_default();
+                    room.stage.speakers.iter().any(|speaker| speaker == owner)
+                })
+                .take(4)
+                .collect();
+        }
+        VoiceStageAction::Start { topic } => {
+            if !room.users.iter().any(|(u, _)| u == user) {
+                return false;
+            }
+            room.stage.mode = "stage".into();
+            room.stage.live = true;
+            room.stage.topic = Some(topic);
+            room.stage.speakers.insert(user.to_string());
+            room.stage.hands.remove(user);
+        }
+        VoiceStageAction::End => {
+            room.stage.live = false;
+            room.stage.topic = None;
+            room.stage.speakers.clear();
+            room.stage.hands.clear();
+            room.stage.spotlight.clear();
+        }
+    }
+    let changed = room.stage.wire() != before;
+    if changed {
+        evs.push(stage_state(channel_id, room));
+    }
+    changed
 }
 
 // A room as a snapshot shows it: with what the people in it say about their own audio, in the
@@ -1345,6 +1494,7 @@ impl Replica {
     // and whom staff muted there.
     fn room_events(&self, cid: i64, room: &Room, evs: &mut Vec<WsEvent>) {
         evs.push(room_snapshot(cid, room));
+        evs.push(stage_state(cid, room));
         if self.voice_mutes.is_empty() {
             return;
         }
@@ -1405,6 +1555,7 @@ impl Replica {
                 users,
                 lone_since,
                 audio,
+                stage,
             } = room;
             let mut left = Vec::new();
             users.retain(|(u, c)| match gone(server, u, *c) {
@@ -1419,12 +1570,19 @@ impl Replica {
             }
             for user in &left {
                 audio.remove(user);
+                stage.speakers.remove(user);
+                stage.hands.remove(user);
+                stage.muted.remove(user);
+                stage
+                    .spotlight
+                    .retain(|key| key.split(':').next() != Some(user.as_str()));
                 unlink(&mut self.index.user_rooms, user.as_str(), &cid);
             }
             if users.len() == 1 {
                 *lone_since = t;
             }
             evs.push(room_state(cid, room));
+            evs.push(stage_state(cid, room));
             if room.users.is_empty() {
                 self.take_room(cid);
             }
@@ -2316,10 +2474,12 @@ impl Replica {
                                 users: Vec::new(),
                                 lone_since: 0,
                                 audio: BTreeMap::new(),
+                                stage: StageState::default(),
                             });
                             room.users.push((user.clone(), conn));
                             room.touch(t);
                             evs.push(room_state(channel_id, room));
+                            evs.push(stage_state(channel_id, room));
                             if hushed {
                                 evs.push(hush_ev(&room.server, channel_id, &user, true));
                             }
@@ -2358,6 +2518,18 @@ impl Replica {
                     && room.set_audio(&user, audio)
                 {
                     evs.push(audio_ev(&room.server, cid, &user, audio));
+                }
+                Outcome::Done
+            }
+            Op::VoiceStage {
+                user,
+                channel_id,
+                action,
+            } => {
+                if let Some(room) = self.rooms.get_mut(&channel_id)
+                    && room.users.iter().any(|(u, _)| u == &user)
+                {
+                    apply_stage_action(room, &user, action, t, &mut evs, channel_id);
                 }
                 Outcome::Done
             }
@@ -2743,6 +2915,20 @@ impl Replica {
         self.rooms
             .get(&channel_id)
             .is_some_and(|r| r.server == server && r.users.iter().any(|(u, _)| u == user))
+    }
+
+    pub(super) fn seated(&self, channel_id: i64, user: &str) -> bool {
+        self.rooms
+            .get(&channel_id)
+            .is_some_and(|room| room.users.iter().any(|(u, _)| u == user))
+    }
+
+    pub(super) fn stage_can_send_audio(&self, channel_id: i64, user: &str) -> bool {
+        self.rooms.get(&channel_id).is_none_or(|room| {
+            room.stage.mode != "stage"
+                || !room.stage.live
+                || (room.stage.speakers.contains(user) && !room.stage.muted.contains(user))
+        })
     }
 
     pub(super) fn in_active_call(&self, dm_id: i64, user: &str) -> bool {

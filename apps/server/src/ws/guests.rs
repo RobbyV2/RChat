@@ -99,6 +99,10 @@ pub(super) async fn guest_voice(
             seat_says(state, access, conn, said).await;
             Ok(())
         }
+        ClientMsg::VoiceStage {
+            channel_id: _,
+            action: _,
+        } => Err(Refused::account(ACCOUNT_FOR_VOICE)),
         ClientMsg::RtcSignal {
             to,
             channel_id: Some(channel_id),

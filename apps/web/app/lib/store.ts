@@ -485,6 +485,7 @@ export function createChatStore(acct: AccountSession) {
       voiceMuted: {},
       voiceHushed: {},
       voiceAudio: {},
+      voiceStage: {},
       timeouts: {},
       profileLocks: {},
       p2pAvailability: {},

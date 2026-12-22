@@ -28,6 +28,7 @@ import { Refused, refusal } from '../refusal'
 import type { RChatState } from '../store_types'
 import { NO_CONNECT, NO_VIDEO, TIMED_OUT_CAMERA, TIMED_OUT_SHARE, timedOutLine } from '../timeouts'
 import type { CallKind, VoiceMsg, WsEvent } from '../types'
+import type { VoiceStageAction } from '../realtime_types'
 import { SELF_AUDIO_IDLE, type SelfAudio, toggleDeafenAudio, toggleMicAudio } from '../voice_layout'
 import type { SeatAudio } from '../voice_status'
 import { defaultViewing } from '../viewing'
@@ -397,8 +398,17 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   }
 
   // Muted in the voice channel you are in: by the server (a timeout, or no Speak there), by
-  // your own clock, or by what you hold in the channel; in a P2P room's voice channel, by the
-  // room's timeout of you.
+  // your own clock, by a hosted stage audience gate, or by what you hold in the channel; in a
+  // P2P room's voice channel, by the room's timeout of you.
+  const stageMuted = (s: RChatState) => {
+    if (!s.voice || !s.me) return false
+    const stage = s.voiceStage[s.voice.channelId]
+    return (
+      stage?.mode === 'stage' &&
+      stage.live &&
+      (stage.muted.includes(s.me.username) || !stage.speakers.includes(s.me.username))
+    )
+  }
   const forcedMute = () => {
     const s = get()
     const claim = client.calls.current()
@@ -408,6 +418,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     return (
       voiceMutedIn(s, s.voice.channelId).includes(s.me.username) ||
       myTimeoutEnds(s, s.voice.server) !== null ||
+      stageMuted(s) ||
       !voiceCan().speak
     )
   }
@@ -430,7 +441,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   }
 
   // Whether your camera and screen stay off there: a timeout, or no Video in the channel.
-  const sightless = () => timedOutInVoice() || !voiceCan().video
+  const sightless = () => timedOutInVoice() || stageMuted(get()) || !voiceCan().video
 
   // Muted for everyone by staff in the voice channel you are in, as a guest.
   const staffMuted = () => {
@@ -683,9 +694,13 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     | 'declineCall'
     | 'hangupCall'
     | 'callLinks'
+    | 'stageAction'
   > = {
     callLinks: (dmId, links) => {
       if (get().call?.dmId === dmId && rtc.active()) rtc.relink(links)
+    },
+    stageAction: (channelId, action: VoiceStageAction) => {
+      home.ws.sendVoice({ type: 'voice_stage', channel_id: channelId, action })
     },
     joinVoice: (server, channelId) =>
       act(async () => {
@@ -994,6 +1009,11 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         audioAsked = null
         reconcileAudio()
       } else rtc.noteMuted(ev.username, audio.muted)
+    },
+
+    voice_stage: ev => {
+      if (rosterClosed(get(), ev.server, ev.channel_id, acct.viewing)) return
+      set(s => ({ voiceStage: { ...s.voiceStage, [ev.channel_id]: ev.stage } }))
     },
 
     call_state: ev => {

@@ -21,6 +21,7 @@ use crate::db::{ChannelKind, touch_interaction};
 use crate::hub::{Audio, CallEnd, VOICE_EVERY};
 use crate::state::AppState;
 use rchat_settings::features::{Calls, P2pFeature, ScreenShare, Video};
+use rchat_wire::VoiceStageAction;
 
 /// The refusal of a voice join without Connect in the channel.
 pub(crate) const NO_CONNECT: &str = "You can't join this voice channel";
@@ -322,6 +323,52 @@ pub(super) async fn voice_msg(
                 .voice_audio(user, conn, shown(state, user, conn, None, said).await);
             Ok(())
         }
+        ClientMsg::VoiceStage { channel_id, action } => {
+            let settings = Settings::cached(&state.db).await;
+            voice_on(&settings)?;
+            let channel = ws_voice_channel(&crate::ws::LAYER, &state.db, user, channel_id).await?;
+            if channel.kind() != ChannelKind::Voice {
+                return Err(Refused::invalid("Not a voice channel", "channel_id"));
+            }
+            let rights = channel.member_rights(&state.db).await?;
+            if !rights.holds(held::CONNECT)
+                || !state.hub.in_room(channel.server().name(), channel_id, user)
+            {
+                return Err(Refused::state("Join this voice room first"));
+            }
+            let needs_moderator = matches!(
+                action,
+                VoiceStageAction::Invite { .. }
+                    | VoiceStageAction::MoveUp { .. }
+                    | VoiceStageAction::MoveDown { .. }
+                    | VoiceStageAction::Mute { .. }
+                    | VoiceStageAction::Spotlight { .. }
+                    | VoiceStageAction::Start { .. }
+                    | VoiceStageAction::End
+            );
+            if needs_moderator && !rights.holds(held::MOVE_MEMBERS) {
+                return Err(Refused::perm(
+                    "Only room moderators can do that",
+                    "MoveMembers",
+                ));
+            }
+            if let VoiceStageAction::Start { topic } = &action {
+                let chars = topic.trim().chars().count();
+                if !(1..=120).contains(&chars) {
+                    return Err(Refused::invalid(
+                        "Topic must be 1 to 120 characters",
+                        "topic",
+                    ));
+                }
+            }
+            if let VoiceStageAction::Spotlight { users } = &action
+                && users.len() > 4
+            {
+                return Err(Refused::invalid("Spotlight takes up to 4 people", "users"));
+            }
+            state.hub.voice_stage(user, channel_id, action);
+            Ok(())
+        }
         ClientMsg::CallStart {
             attempt_id: _,
             dm_id,
@@ -550,14 +597,15 @@ pub(super) async fn shown(
         Some(cid) => video_switches(state, user, Some(cid), guest).await.ok(),
         None => None,
     };
+    let stage_muted = room.is_some_and(|cid| !state.hub.stage_can_send_audio(cid, user));
     match switches {
         Some(switches) => Audio {
-            muted,
+            muted: muted || stage_muted,
             deafened,
             camera: camera && switches.on::<Video>().is_ok(),
             screen: screen && switches.on::<ScreenShare>().is_ok(),
         },
-        None => Audio::sound(muted, deafened),
+        None => Audio::sound(muted || stage_muted, deafened),
     }
 }
 

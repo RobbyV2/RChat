@@ -92,7 +92,9 @@ import type { TypingMap } from './typing'
 import type { AnimPrefs } from './motion/setting'
 import type { SelfAudio } from './voice_layout'
 import type { SeatAudio } from './voice_status'
+import type { VoiceStageState } from './api/gen'
 import type { Tried } from './tried'
+import type { VoiceStageAction } from './realtime_types'
 
 // More that "Mark all as read" marks (P2P): whether it has anything unread, and marking it.
 export interface MarkAllExtra {
@@ -438,6 +440,9 @@ export interface RChatState extends E2eeActions {
   voiceHushed: Record<number, string[]>
   // what people in each voice channel say about their own mic and sound, when not the default
   voiceAudio: Record<number, Record<string, SeatAudio>>
+  // Hosted room stage mode and moderation state, by channel.
+  voiceStage: Record<number, VoiceStageState>
+  stageAction: (channelId: number, action: VoiceStageAction) => void
   // running timeouts by server and username, as moderators see them
   timeouts: Record<string, Record<string, Timeout>>
   // the ends (unix seconds) of the server profile locks a moderator here has learned of, by

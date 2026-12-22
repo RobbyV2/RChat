@@ -33,7 +33,8 @@ pub(crate) use calls::{end_dm_call, end_switched_off};
 pub use conn::{__path_handler, handler};
 pub use doc::EventDoc;
 pub use event::{
-    At, CallPeer, CallRelays, EditStub, SeatAudio, Updated, UserScope, WsEvent, to_bus_json,
+    At, CallPeer, CallRelays, EditStub, SeatAudio, Updated, UserScope, VoiceStageState, WsEvent,
+    to_bus_json,
 };
 pub(crate) use guests::{
     GUEST_PREFIX, GUEST_VOICE_BLOCK, REMOVED_BY_STAFF, guests_out_of_voice, is_guest,

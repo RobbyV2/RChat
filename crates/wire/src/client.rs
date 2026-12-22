@@ -42,6 +42,24 @@ pub struct RelaySet {
     pub ids: Vec<String>,
 }
 
+/// A moderation or participation command for a hosted stage. Older clients never send this
+/// variant and continue to use ordinary voice controls. The server keeps all commands scoped to
+/// the caller's current voice seat.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum VoiceStageAction {
+    RaiseHand,
+    LowerHand,
+    Invite { username: String },
+    MoveUp { username: String },
+    MoveDown { username: String },
+    Mute { username: String, muted: bool },
+    Spotlight { users: Vec<String> },
+    Start { topic: String },
+    End,
+}
+
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -85,6 +103,10 @@ pub enum ClientMsg {
         camera: bool,
         #[serde(default)]
         screen: bool,
+    },
+    VoiceStage {
+        channel_id: i64,
+        action: VoiceStageAction,
     },
     CallStart {
         attempt_id: Option<u64>,

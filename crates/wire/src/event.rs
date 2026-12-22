@@ -112,6 +112,20 @@ pub struct SeatAudio {
     pub screen: bool,
 }
 
+/// The stage portion of a hosted voice room. This is separate from `VoiceState` so clients that
+/// only understand ordinary voice rooms can ignore it while still receiving the room roster.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct VoiceStageState {
+    pub mode: String,
+    pub live: bool,
+    pub topic: Option<String>,
+    pub speakers: Vec<String>,
+    pub hands: Vec<String>,
+    pub muted: Vec<String>,
+    pub spotlight: Vec<String>,
+}
+
 pub use crate::RefusedRequest;
 
 /// Where the message an event is about lives: a channel of a server, or a DM with its two
@@ -498,6 +512,12 @@ pub enum WsEvent {
         camera: bool,
         #[serde(default)]
         screen: bool,
+    },
+    /// The stage mode and moderation state of a voice room changed.
+    VoiceStage {
+        server: String,
+        channel_id: i64,
+        stage: VoiceStageState,
     },
     /// A timeout of `username` in `server` started or changed (`until`, `remaining` seconds and
     /// the reason) or ended (`until` null). Only to that user and to members with the Timeout

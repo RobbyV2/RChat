@@ -234,6 +234,11 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             camera: _,
             screen: _,
         } => to(vec![Target::Server(server)]),
+        WsEvent::VoiceStage {
+            server,
+            channel_id: _,
+            stage: _,
+        } => to(vec![Target::Server(server)]),
         WsEvent::MemberTimeout {
             server,
             username,

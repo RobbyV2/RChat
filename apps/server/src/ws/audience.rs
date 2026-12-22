@@ -101,6 +101,11 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             camera: _,
             screen: _,
         } => in_channel(server, *channel_id),
+        WsEvent::VoiceStage {
+            server,
+            channel_id,
+            stage: _,
+        } => in_channel(server, *channel_id),
         WsEvent::ChannelDeleted { .. } => Audience::Routed,
         WsEvent::ServerCreated { .. } => Audience::Routed,
         WsEvent::ServerRenamed { .. } => Audience::Routed,

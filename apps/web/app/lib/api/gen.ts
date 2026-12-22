@@ -4749,6 +4749,16 @@ export interface SeatAudio {
   username: string
 }
 
+export interface VoiceStageState {
+  hands: string[]
+  live: boolean
+  mode: string
+  muted: string[]
+  speakers: string[]
+  spotlight: string[]
+  topic: string | null
+}
+
 export interface SecondFactorReq {
   code?: string | null
   pending: string
@@ -6118,6 +6128,11 @@ export type WsEvent = At & {
   type: 'voice_audio'
   username: string
 } | {
+  channel_id: number
+  server: string
+  stage: VoiceStageState
+  type: 'voice_stage'
+} | {
   reason: string | null
   remaining: number
   server: string
@@ -7095,6 +7110,7 @@ export interface Decoded {
   SearchResult: SearchResult
   Season: Season
   SeatAudio: SeatAudio
+  VoiceStageState: VoiceStageState
   SecondFactorReq: SecondFactorReq
   SecondFactorStep: SecondFactorStep
   SecretReset: SecretReset
@@ -7920,6 +7936,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SearchResult: ref((): Schema<SearchResult> => obj({ channel_name: str(), message: ref(() => decode.Message), server: str() }) as Schema<SearchResult>),
   Season: ref((): Schema<Season> => choice('new_year', 'lunar_new_year', 'valentines', 'leap_day', 'pi_day', 'st_patricks', 'holi', 'march_equinox', 'easter', 'april_fools', 'earth_day', 'eid_al_fitr', 'june_solstice', 'eid_al_adha', 'mid_autumn', 'september_equinox', 'halloween', 'diwali', 'day_of_the_dead', 'thanksgiving', 'hanukkah', 'december_solstice', 'christmas', 'friday_13') as Schema<Season>),
   SeatAudio: ref((): Schema<SeatAudio> => obj({ camera: opt(bool), deafened: bool, muted: bool, screen: opt(bool), username: str() }) as Schema<SeatAudio>),
+  VoiceStageState: ref((): Schema<VoiceStageState> => obj({ hands: arr(str()), live: bool, mode: str(), muted: arr(str()), speakers: arr(str()), spotlight: arr(str()), topic: orNull(str()) }) as Schema<VoiceStageState>),
   SecondFactorReq: ref((): Schema<SecondFactorReq> => obj({ code: opt(nullable(str())), pending: str(), phrase: opt(nullable(ref(() => decode.PhraseProof))), recovery_code: opt(nullable(str())), remember: opt(nullable(bool)), username: str() }) as Schema<SecondFactorReq>),
   SecondFactorStep: ref((): Schema<SecondFactorStep> => obj({ expires_at: int(), methods: arr(str()), pending: str(), tries_left: int(), username: orNull(str()) }) as Schema<SecondFactorStep>),
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
@@ -8100,6 +8117,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     voice_state: obj({ audio: orNull(arr(ref(() => decode.SeatAudio))), channel_id: int(), server: str(), type: choice('voice_state'), users: arr(str()) }),
     voice_muted: obj({ channel_id: int(), muted: bool, server: str(), staff: opt(bool), type: choice('voice_muted'), username: str() }),
     voice_audio: obj({ camera: opt(bool), channel_id: int(), deafened: bool, muted: bool, screen: opt(bool), server: str(), type: choice('voice_audio'), username: str() }),
+    voice_stage: obj({ channel_id: int(), server: str(), stage: ref(() => decode.VoiceStageState), type: choice('voice_stage') }),
     member_timeout: obj({ reason: orNull(str()), remaining: int(), server: str(), type: choice('member_timeout'), until: orNull(int()), username: str() }),
     member_profile: obj({ bio: bool, profile: orNull(ref(() => decode.MemberLook)), server: str(), type: choice('member_profile'), username: str() }),
     pending_count: obj({ count: int(), server: str(), type: choice('pending_count') }),

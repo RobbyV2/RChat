@@ -40,10 +40,22 @@ export interface RtcPayload {
   fk?: { id: number; k: string }
 }
 
+export type VoiceStageAction =
+  | { action: 'raise_hand' | 'lower_hand' | 'end' }
+  | { action: 'invite' | 'move_up' | 'move_down'; username: string }
+  | { action: 'mute'; username: string; muted: boolean }
+  | { action: 'spotlight'; users: string[] }
+  | { action: 'start'; topic: string }
+
 export type VoiceMsg =
   | { type: 'voice_join'; channel_id: number; muted?: boolean; deafened?: boolean }
   | { type: 'voice_leave' }
   | { type: 'voice_audio'; muted: boolean; deafened: boolean; camera?: boolean; screen?: boolean }
+  | {
+      type: 'voice_stage'
+      channel_id: number
+      action: VoiceStageAction
+    }
   | {
       type: 'call_start'
       attempt_id?: number

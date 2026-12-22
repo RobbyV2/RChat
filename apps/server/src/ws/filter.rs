@@ -843,6 +843,11 @@ pub(super) fn wants(
             camera: _,
             screen: _,
         } => in_server(server),
+        WsEvent::VoiceStage {
+            server,
+            channel_id: _,
+            stage: _,
+        } => in_server(server),
         WsEvent::MemberTimeout {
             server,
             username,

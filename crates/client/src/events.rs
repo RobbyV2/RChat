@@ -269,6 +269,7 @@ handlers! {
     VoiceState => on_voice_state,
     VoiceMuted => on_voice_muted,
     VoiceAudio => on_voice_audio,
+    VoiceStage => on_voice_stage,
     MemberTimeout => on_member_timeout,
     MemberProfile => on_member_profile,
     PendingCount => on_pending_count,

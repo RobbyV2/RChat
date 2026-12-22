@@ -15,6 +15,7 @@ import type { WatchControl } from '../media_watch'
 import { channelCan, hostedVoiceFull, voiceHushedIn, voiceMutedIn } from '../selectors'
 import type { RChatState } from '../store_types'
 import type { SelfAudio } from '../voice_layout'
+import type { VoiceStageAction } from '../realtime_types'
 import type { Channel, UserRef } from '../types'
 import type { SeatAudio } from '../voice_status'
 import { VOICE_CHANNEL_FULL } from '../voice_capacity'
@@ -88,6 +89,12 @@ export interface StageState {
   unseen: readonly string[]
   // What the seats said about their own mic and sound.
   roster: (who: string) => SeatAudio | null
+  // Hosted rooms expose the shared stage controls when the server supports them. Older
+  // transports leave these undefined and continue to render an open room.
+  mode?: 'open' | 'stage'
+  live?: boolean
+  speakers?: readonly string[]
+  hands?: readonly string[]
 }
 
 interface StageMedia {
@@ -101,6 +108,7 @@ interface StageMedia {
   // (null: it draws none). A call through the media server gets only those.
   show: (view: symbol, cameras: ReadonlyMap<string, Quality> | null) => void
   join: () => void
+  stageAction?: (action: VoiceStageAction) => void
 }
 
 interface SharePreview {
@@ -212,6 +220,7 @@ const hostedVoice = (place: HostedServer, channel: string | null): StageMedia =>
           s.selfAudio,
           s.voiceMuted,
           s.voiceHushed,
+          id === null ? undefined : s.voiceStage[id],
           s.me,
           s.guest,
           s.servers[server],
@@ -221,11 +230,16 @@ const hostedVoice = (place: HostedServer, channel: string | null): StageMedia =>
           s.instance,
         ] as const
       },
-      ([users, audio, voice, , selfAudio]): StageState => {
+      ([users, audio, voice, , selfAudio, , , stage]): StageState => {
         const s = initial ? store.getInitialState() : store.getState()
         const mine = voiceSelf(s)
         const guestOff = guestVoiceOff(s, server)
         const listed = muted(voiceMutedIn(s, id))
+        const audience =
+          stage?.mode === 'stage' && stage.live
+            ? (users ?? NONE).filter(user => !(stage.speakers ?? NONE).includes(user))
+            : NONE
+        const forced = stage?.muted?.length ? [...stage.muted, ...audience] : audience
         const can = id === null ? CAN_ALL : channelCan(s, server, id)
         const shut =
           guestOff ??
@@ -254,11 +268,15 @@ const hostedVoice = (place: HostedServer, channel: string | null): StageMedia =>
                 : { kind: 'join', can: can.connect },
           clear: true,
           selfAudio,
-          silenced: listed,
+          silenced: listed.length || forced.length ? [...new Set([...listed, ...forced])] : NONE,
           timeouts: NO_TIMEOUTS,
           hushed: hushed(voiceHushedIn(s, id)),
           unseen: NONE,
           roster: who => audio?.[who] ?? null,
+          mode: stage?.mode === 'stage' ? 'stage' : 'open',
+          live: stage?.live ?? false,
+          speakers: stage?.speakers ?? NONE,
+          hands: stage?.hands ?? NONE,
         }
       }
     )
@@ -276,6 +294,9 @@ const hostedVoice = (place: HostedServer, channel: string | null): StageMedia =>
     show: (view, cameras) => rtc.show(view, cameras),
     join: () => {
       if (id !== null) void store.getState().joinVoice(server, id)
+    },
+    stageAction: action => {
+      if (id !== null) store.getState().stageAction(id, action)
     },
   }
 }

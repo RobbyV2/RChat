@@ -4,6 +4,7 @@ use crate::hub::replica::{
     VOICE_MUTES_PER_SERVER,
 };
 use crate::ws::SeatAudio;
+use rchat_wire::VoiceStageAction;
 
 fn script() -> Vec<(u32, Op, i64)> {
     let s = |v: &str| v.to_string();
@@ -1884,6 +1885,64 @@ fn audio_op(user: &str, conn: u64, muted: bool, deafened: bool) -> Op {
         camera: false,
         screen: false,
     }
+}
+
+#[test]
+fn a_stage_mute_gates_speakers_and_ending_restores_open_audio() {
+    let mut replica = Replica::default();
+    replica.apply(1, audio_join("alice", 1, 5, false, false), T0);
+    replica.apply(1, audio_join("bob", 2, 5, false, false), T0);
+    replica.apply(
+        1,
+        Op::VoiceStage {
+            user: "alice".into(),
+            channel_id: 5,
+            action: VoiceStageAction::Start {
+                topic: "Town hall".into(),
+            },
+        },
+        T0 + 1,
+    );
+    replica.apply(
+        1,
+        Op::VoiceStage {
+            user: "alice".into(),
+            channel_id: 5,
+            action: VoiceStageAction::Invite {
+                username: "bob".into(),
+            },
+        },
+        T0 + 2,
+    );
+    assert!(replica.stage_can_send_audio(5, "alice"));
+    assert!(replica.stage_can_send_audio(5, "bob"));
+
+    replica.apply(
+        1,
+        Op::VoiceStage {
+            user: "alice".into(),
+            channel_id: 5,
+            action: VoiceStageAction::Mute {
+                username: "bob".into(),
+                muted: true,
+            },
+        },
+        T0 + 3,
+    );
+    assert!(replica.stage_can_send_audio(5, "alice"));
+    assert!(!replica.stage_can_send_audio(5, "bob"));
+
+    replica.apply(
+        1,
+        Op::VoiceStage {
+            user: "alice".into(),
+            channel_id: 5,
+            action: VoiceStageAction::End,
+        },
+        T0 + 4,
+    );
+    assert!(replica.stage_can_send_audio(5, "alice"));
+    assert!(replica.stage_can_send_audio(5, "bob"));
 }
 
 fn audio_of(evs: &[WsEvent]) -> Vec<(i64, String, bool, bool)> {
