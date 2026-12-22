@@ -25,6 +25,11 @@ function filesUnder(root: string, prefix: string, skip: Set<string>) {
   const files: string[] = []
   const visit = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
+      // Dotfiles are deployment metadata (for example `.nojekyll` and
+      // `.gitignore`) rather than browser assets. Some hosts return an error
+      // for them, which would make the service worker install fail while
+      // caching the shell.
+      if (name.startsWith('.')) continue
       const path = join(dir, name)
       const stat = statSafe(path)
       if (!stat) continue

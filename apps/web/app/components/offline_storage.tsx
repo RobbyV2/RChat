@@ -32,13 +32,21 @@ export function OfflineStorage() {
   const device = useStore(s => (s.guest || s.streamer ? null : s.e2ee.device))
   const username = useStore(s => s.me?.username)
   const instance = useStore(s => s.instance)
+  const encryptionEnabled = useStore(s => s.instance?.e2ee === true && s.settings.e2ee === true)
   const [open, setOpen] = useState(false)
   const [history, setHistory] = useState<ViewedHistory | null>(null)
   useEffect(() => {
     setOpen(false)
     setHistory(viewedHistory(account))
   }, [account, device, username, instance])
-  if (!device || !username || !instance || !history || device.shared !== false) return null
+  // Personal accounts on instances with E2EE disabled still have a valid local
+  // offline owner. In that mode no E2EE device is provisioned, so allow the
+  // fallback owner while continuing to exclude guests, streamers, and shared
+  // devices.
+  const deviceEligible = device
+    ? device.state === 'active' && device.shared === false
+    : !encryptionEnabled
+  if (!deviceEligible || !username || !instance || !history) return null
   return (
     <>
       <ListRow

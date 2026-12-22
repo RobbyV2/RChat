@@ -18,11 +18,11 @@ const markerKey = (conn: InstanceConnection, username: string) =>
   conn.scoped('rchat_offline_owner:' + JSON.stringify([conn.origin, username]))
 
 export function ownerOf(account: AccountSession) {
-  const { instance, me, guest, e2ee } = account.store.getState()
+  const { instance, me, guest, e2ee, settings } = account.store.getState()
   if (!instance || !me || guest) return null
   const device = e2ee.device
-  if (device ? device.state !== 'active' || device.shared !== false : instance.e2ee !== false)
-    return null
+  const encryptionEnabled = instance.e2ee && settings.e2ee === true
+  if (device ? device.state !== 'active' || device.shared !== false : encryptionEnabled) return null
   const owner: OfflineOwner = {
     origin: account.conn.origin,
     instance: instance.id,

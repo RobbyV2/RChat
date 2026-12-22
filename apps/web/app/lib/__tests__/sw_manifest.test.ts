@@ -8,6 +8,8 @@ function fixture() {
   mkdirSync(join(root, '.next', 'static', 'chunks'), { recursive: true })
   mkdirSync(join(root, 'public', 'icons'), { recursive: true })
   writeFileSync(join(root, '.next', 'static', 'chunks', 'app.js'), 'one')
+  writeFileSync(join(root, 'public', '.nojekyll'), 'metadata')
+  writeFileSync(join(root, '.next', 'static', 'chunks', '.gitignore'), 'metadata')
   writeFileSync(join(root, 'public', 'icons', 'icon.png'), 'icon')
   writeFileSync(join(root, 'public', 'sw.js'), 'worker')
   mkdirSync(join(root, 'out', 'login'), { recursive: true })
@@ -30,6 +32,8 @@ test('the shell manifest includes built static files and changes with file conte
     expect(first.files).toContain('/index.html')
     expect(first.files).toContain('/login/index.html')
     expect(first.files).toContain('/_next/static/route.txt')
+    expect(first.files).not.toContain('/.nojekyll')
+    expect(first.files).not.toContain('/_next/static/chunks/.gitignore')
     writeFileSync(join(root, '.next', 'static', 'chunks', 'app.js'), 'two')
     expect(manifestFor(root, join(root, 'out')).build).not.toBe(first.build)
   } finally {
