@@ -14224,7 +14224,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -14304,7 +14313,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/forum/tags": {
@@ -14383,7 +14401,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/forum/tags/{tag}": {
@@ -14462,7 +14489,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -14549,7 +14585,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/guest-messages": {
@@ -15124,7 +15169,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/moderators/{subject}": {
@@ -15202,7 +15256,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -15278,7 +15341,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/perms": {
@@ -16101,7 +16173,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -16178,7 +16259,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/threads": {
@@ -25094,7 +25184,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -25181,7 +25280,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/counts": {
@@ -25227,7 +25335,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}": {
@@ -25296,7 +25413,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/accept": {
@@ -25304,12 +25430,14 @@
         "tags": [
           "Letters"
         ],
-        "summary": "Accept a pending Letter request.",
+        "summary": "Accept a Letter request",
+        "description": "Accept a pending Letter request in the recipient's own box.",
         "operationId": "letters_accept",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of the pending Letter request.",
             "required": true,
             "schema": {
               "type": "string"
@@ -25327,6 +25455,7 @@
         ],
         "responses": {
           "200": {
+            "description": "The Letter request was accepted",
             "content": {
               "application/json": {
                 "schema": {
@@ -25346,6 +25475,7 @@
             }
           },
           "404": {
+            "description": "The request is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -25370,7 +25500,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/archive": {
@@ -25378,11 +25517,14 @@
         "tags": [
           "Letters"
         ],
+        "summary": "Archive a Letter thread",
+        "description": "Move a recipient's own Letter thread to the archive folder.",
         "operationId": "letters_archive",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
             "required": true,
             "schema": {
               "type": "string"
@@ -25400,6 +25542,7 @@
         ],
         "responses": {
           "200": {
+            "description": "The Letter thread was archived",
             "content": {
               "application/json": {
                 "schema": {
@@ -25419,6 +25562,7 @@
             }
           },
           "404": {
+            "description": "The Letter is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -25443,7 +25587,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/ignore": {
@@ -25451,12 +25604,14 @@
         "tags": [
           "Letters"
         ],
-        "summary": "Ignore a pending Letter request.",
+        "summary": "Ignore a Letter request",
+        "description": "Ignore a pending Letter request in the recipient's own box.",
         "operationId": "letters_ignore",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of the pending Letter request.",
             "required": true,
             "schema": {
               "type": "string"
@@ -25474,6 +25629,7 @@
         ],
         "responses": {
           "200": {
+            "description": "The Letter request was ignored",
             "content": {
               "application/json": {
                 "schema": {
@@ -25493,6 +25649,7 @@
             }
           },
           "404": {
+            "description": "The request is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -25517,7 +25674,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/leave": {
@@ -25525,11 +25691,14 @@
         "tags": [
           "Letters"
         ],
+        "summary": "Leave a Letter thread",
+        "description": "Leave a recipient's own Letter thread and stop receiving it until rejoined.",
         "operationId": "letters_leave",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
             "required": true,
             "schema": {
               "type": "string"
@@ -25547,6 +25716,7 @@
         ],
         "responses": {
           "200": {
+            "description": "The Letter thread was left",
             "content": {
               "application/json": {
                 "schema": {
@@ -25566,6 +25736,7 @@
             }
           },
           "404": {
+            "description": "The Letter is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -25590,7 +25761,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/messages": {
@@ -25688,7 +25868,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/mute": {
@@ -25696,11 +25885,14 @@
         "tags": [
           "Letters"
         ],
+        "summary": "Mute or unmute a Letter thread",
+        "description": "Set the muted state of a recipient's own Letter thread. Omitting the body mutes it.",
         "operationId": "letters_mute",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
             "required": true,
             "schema": {
               "type": "string"
@@ -25734,6 +25926,7 @@
         },
         "responses": {
           "200": {
+            "description": "The muted state was updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -25753,6 +25946,7 @@
             }
           },
           "404": {
+            "description": "The Letter is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -25777,7 +25971,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/pin": {
@@ -25785,11 +25988,14 @@
         "tags": [
           "Letters"
         ],
+        "summary": "Pin or unpin a Letter thread",
+        "description": "Set the pinned state of a recipient's own Letter thread. Omitting the body pins it.",
         "operationId": "letters_pin",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
             "required": true,
             "schema": {
               "type": "string"
@@ -25823,6 +26029,7 @@
         },
         "responses": {
           "200": {
+            "description": "The pinned state was updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -25842,6 +26049,7 @@
             }
           },
           "404": {
+            "description": "The Letter is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -25866,7 +26074,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/read": {
@@ -25874,12 +26091,14 @@
         "tags": [
           "Letters"
         ],
-        "summary": "Mark a recipient's own copy as read.",
+        "summary": "Mark a Letter read",
+        "description": "Mark the recipient's own copy of a Letter thread as read.",
         "operationId": "letters_mark_read",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
             "required": true,
             "schema": {
               "type": "string"
@@ -25897,6 +26116,7 @@
         ],
         "responses": {
           "200": {
+            "description": "The Letter was marked read",
             "content": {
               "application/json": {
                 "schema": {
@@ -25916,6 +26136,7 @@
             }
           },
           "404": {
+            "description": "The Letter is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -25940,7 +26161,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/rejoin": {
@@ -25948,11 +26178,14 @@
         "tags": [
           "Letters"
         ],
+        "summary": "Rejoin a Letter thread",
+        "description": "Rejoin a Letter thread previously left by the recipient.",
         "operationId": "letters_rejoin",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
             "required": true,
             "schema": {
               "type": "string"
@@ -25970,6 +26203,7 @@
         ],
         "responses": {
           "200": {
+            "description": "The Letter thread was rejoined",
             "content": {
               "application/json": {
                 "schema": {
@@ -25989,6 +26223,7 @@
             }
           },
           "404": {
+            "description": "The Letter is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -26013,7 +26248,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/restore": {
@@ -26021,11 +26265,14 @@
         "tags": [
           "Letters"
         ],
+        "summary": "Restore a Letter thread",
+        "description": "Move a recipient's own Letter thread back to the inbox folder.",
         "operationId": "letters_restore",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
             "required": true,
             "schema": {
               "type": "string"
@@ -26043,6 +26290,7 @@
         ],
         "responses": {
           "200": {
+            "description": "The Letter thread was restored to the inbox",
             "content": {
               "application/json": {
                 "schema": {
@@ -26062,6 +26310,7 @@
             }
           },
           "404": {
+            "description": "The Letter is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -26086,7 +26335,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/letters/{cid}/trash": {
@@ -26094,11 +26352,14 @@
         "tags": [
           "Letters"
         ],
+        "summary": "Trash a Letter thread",
+        "description": "Move a recipient's own Letter thread to the trash folder.",
         "operationId": "letters_trash",
         "parameters": [
           {
             "name": "cid",
             "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
             "required": true,
             "schema": {
               "type": "string"
@@ -26116,6 +26377,7 @@
         ],
         "responses": {
           "200": {
+            "description": "The Letter thread was moved to trash",
             "content": {
               "application/json": {
                 "schema": {
@@ -26135,6 +26397,7 @@
             }
           },
           "404": {
+            "description": "The Letter is absent or belongs to another recipient",
             "content": {
               "application/json": {
                 "schema": {
@@ -26159,7 +26422,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/link_previews": {
@@ -33124,7 +33396,9 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -42621,7 +42895,16 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": "never"
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/pow/challenge": {
@@ -68154,6 +68437,7 @@
       },
       "ActionResult": {
         "type": "object",
+        "description": "Result of a recipient-scoped Letter action.",
         "required": [
           "ok"
         ],
@@ -76104,19 +76388,22 @@
       },
       "FaqPatch": {
         "type": "object",
+        "description": "FAQ placement and question text for a hosted forum post.",
         "required": [
           "position"
         ],
         "properties": {
           "position": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Zero-based FAQ position."
           },
           "question": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Optional question shown with the FAQ entry."
           }
         }
       },
@@ -76494,6 +76781,7 @@
       },
       "FlagReq": {
         "type": "object",
+        "description": "Optional flag value used to pin or mute a Letter thread.",
         "properties": {
           "value": {
             "type": "boolean",
