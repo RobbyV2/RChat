@@ -6407,6 +6407,7 @@ mod tests {
                     .replace("{ord}", "0")
                     .replace("{index}", "0")
                     .replace("{subject}", "u:alice")
+                    .replace("{tag}", "1")
                     .replace("{guest}", "@guest:00000000000000aa")
                     .replace("{follow_id}", "1")
                     .replace("{aid}", "1")

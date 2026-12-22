@@ -125,8 +125,11 @@ pub struct ForumStatePatch {
 }
 
 #[derive(Clone, Debug, Deserialize, ToSchema)]
+#[schema(description = "FAQ placement and question text for a hosted forum post.")]
 pub struct FaqPatch {
+    /// Zero-based FAQ position.
     pub position: i64,
+    /// Optional question shown with the FAQ entry.
     pub question: Option<String>,
 }
 

@@ -189,7 +189,6 @@ CREATE TABLE IF NOT EXISTS votes(message_id {INT} NOT NULL REFERENCES messages(i
 CREATE TABLE IF NOT EXISTS vote_totals(message_id {INT} PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, ups {INT} NOT NULL DEFAULT 0, downs {INT} NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS thread_follows(username TEXT NOT NULL, root_id {INT} NOT NULL REFERENCES messages(id) ON DELETE CASCADE, level TEXT NOT NULL DEFAULT 'all', created_at {INT} NOT NULL, PRIMARY KEY(username, root_id));
 CREATE TABLE IF NOT EXISTS post_revisions(id {ID}, message_id {INT} NOT NULL REFERENCES messages(id) ON DELETE CASCADE, editor TEXT, title TEXT, content TEXT NOT NULL, created_at {INT} NOT NULL, hidden_by TEXT, hidden_at {INT});
-CREATE INDEX IF NOT EXISTS idx_channel_moderators_subject ON channel_moderators(subject);
 CREATE INDEX IF NOT EXISTS idx_forum_tags_channel ON forum_tags(channel_id, position);
 CREATE INDEX IF NOT EXISTS idx_forum_posts_activity ON forum_posts(channel_id, last_activity_at, message_id);
 CREATE INDEX IF NOT EXISTS idx_forum_posts_new ON forum_posts(channel_id, message_id);
@@ -316,7 +315,7 @@ CREATE TABLE IF NOT EXISTS blocks(blocker TEXT NOT NULL, blocked TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS friends(username TEXT NOT NULL, friend TEXT NOT NULL, created_at {INT} NOT NULL, PRIMARY KEY(username, friend));
 CREATE TABLE IF NOT EXISTS friend_requests(sender TEXT NOT NULL, recipient TEXT NOT NULL, created_at {INT} NOT NULL, PRIMARY KEY(sender, recipient));
 CREATE TABLE IF NOT EXISTS friend_pings(id {ID}, username TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('friend_request','friend_accept')), actor TEXT NOT NULL, created_at {INT} NOT NULL, seen {INT} NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS privacy(username TEXT PRIMARY KEY, dms TEXT NOT NULL DEFAULT 'everyone' CHECK(dms IN ('everyone','friends')), friend_requests TEXT NOT NULL DEFAULT 'everyone' CHECK(friend_requests IN ('everyone','servers','nobody')), profile TEXT);
+CREATE TABLE IF NOT EXISTS privacy(username TEXT PRIMARY KEY, dms TEXT NOT NULL DEFAULT 'everyone' CHECK(dms IN ('everyone','friends')), friend_requests TEXT NOT NULL DEFAULT 'everyone' CHECK(friend_requests IN ('everyone','servers','nobody')), profile TEXT, letters TEXT NOT NULL DEFAULT 'everyone' CHECK(letters IN ('everyone','known')), letters_remote TEXT NOT NULL DEFAULT 'requests' CHECK(letters_remote IN ('inbox','requests','off')));
 CREATE TABLE IF NOT EXISTS polls(message_id {INT} PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('single','multiple','ranked','rating','yes_no')), question TEXT NOT NULL, anonymous {INT} NOT NULL DEFAULT 0, results TEXT NOT NULL DEFAULT 'always' CHECK(results IN ('always','after_vote','after_close')), allow_change {INT} NOT NULL DEFAULT 1, allow_add {INT} NOT NULL DEFAULT 0, min_choices {INT} NOT NULL DEFAULT 1, max_choices {INT} NOT NULL DEFAULT 1, scale {INT}, closes_at {INT}, closed_at {INT}, closed_by TEXT, created_at {INT} NOT NULL, version {INT} NOT NULL DEFAULT 0, body {BYTES});
 CREATE TABLE IF NOT EXISTS poll_options(id {ID}, message_id {INT} NOT NULL REFERENCES messages(id) ON DELETE CASCADE, position {INT} NOT NULL, text TEXT NOT NULL, emoji TEXT, added_by TEXT, created_at {INT} NOT NULL, body {BYTES});
 CREATE TABLE IF NOT EXISTS poll_votes(message_id {INT} NOT NULL REFERENCES messages(id) ON DELETE CASCADE, voter TEXT NOT NULL, option_id {INT} NOT NULL, value {INT} NOT NULL, created_at {INT} NOT NULL, PRIMARY KEY(message_id, voter, option_id));
@@ -494,9 +493,6 @@ CREATE INDEX IF NOT EXISTS idx_e2ee_app_device_channels_group ON e2ee_app_device
 CREATE INDEX IF NOT EXISTS idx_e2ee_challenges_device ON e2ee_challenges(device_id);
 CREATE INDEX IF NOT EXISTS idx_e2ee_notices_message ON e2ee_notices(message_id);
 CREATE INDEX IF NOT EXISTS idx_e2ee_welcomes_group ON e2ee_welcomes(group_id);
--- Hosted Letters. Objects are shared by local copies, while letter_box is the
--- recipient-scoped visibility gate. Remote delivery jobs contain only a host,
--- never a device address.
 CREATE TABLE IF NOT EXISTS letter_objects(id TEXT PRIMARY KEY, cid TEXT NOT NULL, parent TEXT, author TEXT NOT NULL, uid TEXT NOT NULL DEFAULT '', local_author TEXT, kind TEXT NOT NULL DEFAULT 'msg' CHECK(kind IN ('msg','fwd','snap')), core {BYTES} NOT NULL, seal {BYTES} NOT NULL, certs {BYTES}, binding TEXT, subject TEXT NOT NULL DEFAULT '', body TEXT, salt {BYTES}, verified {INT} NOT NULL DEFAULT 1, depth {INT} NOT NULL DEFAULT 0, size {INT} NOT NULL, ts {INT} NOT NULL, received_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_rcpts(id TEXT NOT NULL REFERENCES letter_objects(id) ON DELETE CASCADE, field TEXT NOT NULL CHECK(field IN ('to','cc')), address TEXT NOT NULL, ord {INT} NOT NULL, PRIMARY KEY(id, field, address));
 CREATE TABLE IF NOT EXISTS letter_share(id TEXT NOT NULL REFERENCES letter_objects(id) ON DELETE CASCADE, shared TEXT NOT NULL, ord {INT} NOT NULL, PRIMARY KEY(id, shared));
@@ -509,9 +505,11 @@ CREATE TABLE IF NOT EXISTS letter_left(username TEXT NOT NULL, cid TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS letter_pending(id {ID}, username TEXT NOT NULL, cid TEXT NOT NULL, bundle {BYTES} NOT NULL, from_addr TEXT NOT NULL, created_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_anns(aid TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('edit','retract','react')), actor TEXT NOT NULL, core {BYTES} NOT NULL, seal {BYTES} NOT NULL, emoji TEXT, is_on {INT}, body TEXT, subject TEXT, ts {INT} NOT NULL, received_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_ann_box(username TEXT NOT NULL, aid TEXT NOT NULL REFERENCES letter_anns(aid) ON DELETE CASCADE, parked {INT} NOT NULL DEFAULT 0, PRIMARY KEY(username, aid));
+CREATE INDEX IF NOT EXISTS idx_letter_ann_box_aid ON letter_ann_box(aid);
 CREATE TABLE IF NOT EXISTS letter_files(id TEXT NOT NULL REFERENCES letter_objects(id) ON DELETE CASCADE, ord {INT} NOT NULL, sha256 TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size {INT} NOT NULL, media_id TEXT, expires_at {INT}, PRIMARY KEY(id, ord));
 CREATE TABLE IF NOT EXISTS letter_labels(id {ID}, username TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, position {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, UNIQUE(username, name));
 CREATE TABLE IF NOT EXISTS letter_thread_labels(username TEXT NOT NULL, cid TEXT NOT NULL, label_id {INT} NOT NULL REFERENCES letter_labels(id) ON DELETE CASCADE, PRIMARY KEY(username, cid, label_id));
+CREATE INDEX IF NOT EXISTS idx_letter_thread_labels_label ON letter_thread_labels(label_id);
 CREATE TABLE IF NOT EXISTS letter_drafts(id TEXT PRIMARY KEY, username TEXT NOT NULL, cid TEXT, parent TEXT, data TEXT NOT NULL, send_at {INT}, updated_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_outbox(id {ID}, username TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('bundle','ann','leave')), host TEXT NOT NULL, cid TEXT NOT NULL, msg TEXT, rcpts TEXT NOT NULL, body {BYTES} NOT NULL, state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','leased','done','failed','held')), attempts {INT} NOT NULL DEFAULT 0, next_at {INT} NOT NULL, lease_until {INT} NOT NULL DEFAULT 0, leased_by TEXT, last_error TEXT, created_at {INT} NOT NULL, finished_at {INT}, expires_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_delivered(id TEXT NOT NULL, host TEXT NOT NULL, username TEXT NOT NULL, at {INT} NOT NULL, PRIMARY KEY(id, host, username));
@@ -529,8 +527,6 @@ CREATE INDEX IF NOT EXISTS idx_letter_rcpts_address ON letter_rcpts(address, id)
 CREATE INDEX IF NOT EXISTS idx_letter_share_shared ON letter_share(shared);
 CREATE INDEX IF NOT EXISTS idx_letter_box_id ON letter_box(id);
 CREATE INDEX IF NOT EXISTS idx_letter_box_user_at ON letter_box(username, at);
-CREATE INDEX IF NOT EXISTS idx_letter_gaps_user ON letter_gaps(username, cid);
-CREATE INDEX IF NOT EXISTS idx_letter_pulls_user ON letter_pulls(username, cid);
 CREATE INDEX IF NOT EXISTS idx_letter_pulls_due ON letter_pulls(for_request, created_at);
 CREATE INDEX IF NOT EXISTS idx_letter_threads_list ON letter_threads(username, folder, pinned, last_at, cid);
 CREATE INDEX IF NOT EXISTS idx_letter_threads_requests ON letter_threads(username, request_at) WHERE request_at IS NOT NULL;

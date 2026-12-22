@@ -76,12 +76,14 @@ pub struct ListQuery {
 pub struct CountsQuery {}
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
+#[schema(description = "Result of a recipient-scoped Letter action.")]
 pub struct ActionResult {
     /// Whether the recipient-scoped row existed and was changed.
     pub ok: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+#[schema(description = "Optional flag value used to pin or mute a Letter thread.")]
 pub struct FlagReq {
     /// Desired state. Omitting the body enables the flag.
     #[serde(default = "default_true")]
@@ -319,9 +321,11 @@ pub(crate) async fn reply(
     post,
     path = "/api/v1/letters/{cid}/read",
     operation_id = "letters_mark_read",
+    summary = "Mark a Letter read",
+    description = "Mark the recipient's own copy of a Letter thread as read.",
     tag = "Letters",
-    params(("cid" = String, Path)),
-    responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)),
+    params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")),
+    responses((status = 200, description = "The Letter was marked read", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)),
     security(("bearer" = []))
 )]
 pub(crate) async fn mark_read(
@@ -341,9 +345,11 @@ pub(crate) async fn mark_read(
     post,
     path = "/api/v1/letters/{cid}/accept",
     operation_id = "letters_accept",
+    summary = "Accept a Letter request",
+    description = "Accept a pending Letter request in the recipient's own box.",
     tag = "Letters",
-    params(("cid" = String, Path)),
-    responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)),
+    params(("cid" = String, Path, description = "Content id of the pending Letter request.")),
+    responses((status = 200, description = "The Letter request was accepted", body = ActionResult), (status = 404, description = "The request is absent or belongs to another recipient", body = ApiErrorBody)),
     security(("bearer" = []))
 )]
 pub(crate) async fn accept(
@@ -363,9 +369,11 @@ pub(crate) async fn accept(
     post,
     path = "/api/v1/letters/{cid}/ignore",
     operation_id = "letters_ignore",
+    summary = "Ignore a Letter request",
+    description = "Ignore a pending Letter request in the recipient's own box.",
     tag = "Letters",
-    params(("cid" = String, Path)),
-    responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)),
+    params(("cid" = String, Path, description = "Content id of the pending Letter request.")),
+    responses((status = 200, description = "The Letter request was ignored", body = ActionResult), (status = 404, description = "The request is absent or belongs to another recipient", body = ApiErrorBody)),
     security(("bearer" = []))
 )]
 pub(crate) async fn ignore(
@@ -393,7 +401,7 @@ async fn move_folder(
     )
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/archive", operation_id = "letters_archive", tag = "Letters", params(("cid" = String, Path)), responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/archive", operation_id = "letters_archive", summary = "Archive a Letter thread", description = "Move a recipient's own Letter thread to the archive folder.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was archived", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn archive(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -402,7 +410,7 @@ pub(crate) async fn archive(
     move_folder(state, user.username, cid, "archive").await
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/trash", operation_id = "letters_trash", tag = "Letters", params(("cid" = String, Path)), responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/trash", operation_id = "letters_trash", summary = "Trash a Letter thread", description = "Move a recipient's own Letter thread to the trash folder.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was moved to trash", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn trash(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -411,7 +419,7 @@ pub(crate) async fn trash(
     move_folder(state, user.username, cid, "trash").await
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/restore", operation_id = "letters_restore", tag = "Letters", params(("cid" = String, Path)), responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/restore", operation_id = "letters_restore", summary = "Restore a Letter thread", description = "Move a recipient's own Letter thread back to the inbox folder.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was restored to the inbox", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn restore(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -420,7 +428,7 @@ pub(crate) async fn restore(
     move_folder(state, user.username, cid, "inbox").await
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/pin", operation_id = "letters_pin", tag = "Letters", params(("cid" = String, Path)), request_body = Option<FlagReq>, responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/pin", operation_id = "letters_pin", summary = "Pin or unpin a Letter thread", description = "Set the pinned state of a recipient's own Letter thread. Omitting the body pins it.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), request_body = Option<FlagReq>, responses((status = 200, description = "The pinned state was updated", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn pin(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -440,7 +448,7 @@ pub(crate) async fn pin(
     )
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/mute", operation_id = "letters_mute", tag = "Letters", params(("cid" = String, Path)), request_body = Option<FlagReq>, responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/mute", operation_id = "letters_mute", summary = "Mute or unmute a Letter thread", description = "Set the muted state of a recipient's own Letter thread. Omitting the body mutes it.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), request_body = Option<FlagReq>, responses((status = 200, description = "The muted state was updated", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn mute(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -460,7 +468,7 @@ pub(crate) async fn mute(
     )
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/leave", operation_id = "letters_leave", tag = "Letters", params(("cid" = String, Path)), responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/leave", operation_id = "letters_leave", summary = "Leave a Letter thread", description = "Leave a recipient's own Letter thread and stop receiving it until rejoined.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was left", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn leave(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -473,7 +481,7 @@ pub(crate) async fn leave(
     )
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/rejoin", operation_id = "letters_rejoin", tag = "Letters", params(("cid" = String, Path)), responses((status = 200, body = ActionResult), (status = 404, body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/rejoin", operation_id = "letters_rejoin", summary = "Rejoin a Letter thread", description = "Rejoin a Letter thread previously left by the recipient.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was rejoined", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn rejoin(
     State(state): State<AppState>,
     Authed(user): Authed,

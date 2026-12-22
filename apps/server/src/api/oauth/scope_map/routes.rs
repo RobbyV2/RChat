@@ -275,8 +275,8 @@ operations! {
         application_proposals, vote_application, application_removals, restore_application,
         connected_applications, narrow_grant, remove_connection, sign_out_application, application_activity,
         list_tokens, create_token, patch_token, rotate_token, revoke_token, revoke_tokens,
-        sso_list, ticket, unlink_ticket_provider, unlink, list, forget_every, forget_one,
-        two_factor_status, two_factor_off, two_factor_recovery_codes, two_factor_confirm,
+        sso_list, ticket, unlink_ticket_provider, unlink, forget_every, forget_one,
+        trusted_devices_list, two_factor_status, two_factor_off, two_factor_recovery_codes, two_factor_confirm,
         two_factor_begin,
     ];
     NEVER => [
@@ -328,6 +328,12 @@ operations! {
     ACCOUNT => [
         me, patch_me, put_my_avatar, delete_my_avatar, my_presence, get_privacy, patch_privacy,
         push_rules, update_push_rules, active, dismiss,
+        forum_get, forum_patch, forum_posts_list, forum_posts_create, forum_post_state,
+        forum_tag_create, forum_tag_patch, forum_tag_delete,
+        forum_moderators_list, forum_moderators_add, forum_moderators_remove,
+        letters_list, letters_counts, letters_create, letters_get, letters_reply,
+        letters_mark_read, letters_accept, letters_ignore, letters_archive, letters_trash,
+        letters_restore, letters_pin, letters_mute, letters_leave, letters_rejoin,
     ];
     ACCOUNT_SERVER => [
         put_presence, delete_profile, patch_profile, put_profile_avatar, delete_profile_avatar,
