@@ -49,7 +49,7 @@ pub(super) struct Room {
     pub(super) stage: StageState,
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct StageState {
     #[serde(default = "stage_open")]
     pub(super) mode: String,
@@ -69,6 +69,20 @@ pub(super) struct StageState {
 
 fn stage_open() -> String {
     "open".into()
+}
+
+impl Default for StageState {
+    fn default() -> Self {
+        Self {
+            mode: stage_open(),
+            live: false,
+            topic: None,
+            speakers: BTreeSet::new(),
+            hands: BTreeMap::new(),
+            muted: BTreeSet::new(),
+            spotlight: Vec::new(),
+        }
+    }
 }
 
 impl StageState {
