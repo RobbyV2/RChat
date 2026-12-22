@@ -11,6 +11,7 @@
     "./globals": "./src/globals.ts",
     "./manifest": "./src/manifest.ts",
     "./capabilities": "./src/capabilities.ts",
-    "./meter": "./src/meter.ts"
+    "./meter": "./src/meter.ts",
+    "./package_writer": "./src/package_writer.ts"
   }
 }
