@@ -19,6 +19,7 @@ export function createPluginRuntime(options: RuntimeOptions) {
   const listeners = new Map<string, Set<(value: unknown) => unknown | Promise<unknown>>>()
   const maxPending = options.maxPending ?? 1000
   let nextId = 1
+  let closed = false
   const onMessage = async (event: { data: Uint8Array }) => {
     const message = decodeEnvelope(event.data)
     const waiter = pending.get(message.id)
@@ -36,6 +37,7 @@ export function createPluginRuntime(options: RuntimeOptions) {
   options.port.addEventListener('message', event => void onMessage(event))
   if (options.globals) hardenGlobals(options.globals)
   const call = <T>(op: string, body: unknown): Promise<T> => {
+    if (closed) return Promise.reject(new Error('plugin runtime is closed'))
     if (pending.size >= maxPending)
       return Promise.reject(new Error('plugin message budget exceeded'))
     const id = nextId++
@@ -70,5 +72,15 @@ export function createPluginRuntime(options: RuntimeOptions) {
   })
   const activate = async (definition: PluginDefinition) =>
     definition.activate(context(definition.manifest))
-  return { activate, call, context, close: () => pending.clear() }
+  return {
+    activate,
+    call,
+    context,
+    close: () => {
+      if (closed) return
+      closed = true
+      pending.forEach(waiter => waiter.reject(new Error('plugin runtime is closed')))
+      pending.clear()
+    },
+  }
 }

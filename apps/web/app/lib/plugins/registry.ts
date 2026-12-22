@@ -16,7 +16,7 @@ export interface InstalledPackage {
 
 const KEY = 'rchat.plugins.v1'
 
-const storeOf = (options: PluginRegistryOptions): PluginStore =>
+const storeOf = (options: Pick<PluginRegistryOptions, 'device' | 'key'>): PluginStore =>
   createPluginStore(options.device, options.key ?? KEY)
 
 export async function installPluginPackage(
