@@ -192,6 +192,16 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("users", "username_key_alt TEXT"),
     ("servers", "public_read {INT}"),
     ("privacy", "profile TEXT"),
+    (
+        "privacy",
+        "letters TEXT NOT NULL DEFAULT 'everyone' CHECK(letters IN ('everyone','known'))",
+    ),
+    (
+        "privacy",
+        "letters_remote TEXT NOT NULL DEFAULT 'requests' CHECK(letters_remote IN ('inbox','requests','off'))",
+    ),
+    ("channels", "subkind TEXT NOT NULL DEFAULT ''"),
+    ("messages", "fwd_post_title TEXT"),
     ("servers", "guest_voice {INT} NOT NULL DEFAULT 1"),
     ("servers", "guest_voice_opt_in {INT} NOT NULL DEFAULT 0"),
     ("servers", "guest_chat_opt_in {INT} NOT NULL DEFAULT 0"),
@@ -538,7 +548,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 153: member warnings and moderator notes.
 /// 154: giveaway entries and repeatable draws.
 /// 155: grant-bound application devices and their signed chat lists.
-pub const SCHEMA_VERSION: i64 = 155;
+/// 156: hosted Letters objects, recipient boxes, delivery jobs and privacy choices.
+/// 157: forum channel subkind metadata and the forum channel kind.
+pub const SCHEMA_VERSION: i64 = 157;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

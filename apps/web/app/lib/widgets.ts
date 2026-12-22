@@ -5,7 +5,7 @@ export type WidgetMode = Mode
 export interface WidgetRoomMetadata {
   server: string
   channel_id: number
-  kind: 'text' | 'voice'
+  kind: 'text' | 'forum' | 'voice'
   sensitive?: boolean
   // For a frame of a published P2P server: the channel's id there. `server` is then the
   // publication's id.

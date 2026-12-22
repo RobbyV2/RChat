@@ -1,0 +1,990 @@
+//! Persistence and routing for hosted Letters.
+//!
+//! A `letter_box` row is the authorization fact for a recipient.  Queries in this
+//! module always carry the recipient username, including remote pull bookkeeping.
+//! Remote jobs are keyed by the recipient host.  No client or device address is
+//! stored or sent as part of a Letters job.
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::any::AnyRow;
+use sqlx::{AnyConnection, Row};
+use std::collections::{BTreeMap, BTreeSet};
+use utoipa::ToSchema;
+
+use super::{Db, begin_write};
+
+const ID_TAG: &[u8] = b"rchat-letter2\0";
+const MAX_RECIPIENTS: usize = 50;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct SendInput {
+    #[serde(default)]
+    /// To recipients visible in the signed core.
+    pub to: Vec<String>,
+    #[serde(default)]
+    /// CC recipients visible in the signed core.
+    pub cc: Vec<String>,
+    #[serde(default)]
+    pub bcc: Vec<String>,
+    #[serde(default)]
+    /// Subject shown to this recipient.
+    pub subject: String,
+    pub body: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[allow(dead_code)]
+pub struct ReplyInput {
+    pub parent: String,
+    #[serde(default)]
+    /// To recipients visible in the signed core.
+    pub to: Vec<String>,
+    #[serde(default)]
+    /// CC recipients visible in the signed core.
+    pub cc: Vec<String>,
+    #[serde(default)]
+    pub bcc: Vec<String>,
+    #[serde(default)]
+    /// Subject shown to this recipient.
+    pub subject: String,
+    pub body: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+/// One Letter row visible to a recipient.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct LetterSummary {
+    /// Letter content id.
+    pub cid: String,
+    /// Subject shown to this recipient.
+    pub subject: String,
+    /// Short body preview.
+    pub snippet: String,
+    /// Unix time of the latest visible message.
+    pub last_at: i64,
+    /// Whether this recipient has unread content.
+    pub unread: bool,
+    /// Number of visible messages.
+    pub count: i64,
+    /// Recipient folder.
+    pub folder: String,
+}
+
+/// One message visible in a recipient's Letter copy.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct LetterMessage {
+    /// Content id of the message.
+    pub id: String,
+    /// Letter content id.
+    pub cid: String,
+    /// Parent content id for replies.
+    pub parent: Option<String>,
+    /// Message author address.
+    pub author: String,
+    /// To recipients visible in the signed core.
+    pub to: Vec<String>,
+    /// CC recipients visible in the signed core.
+    pub cc: Vec<String>,
+    /// Subject shown to this recipient.
+    pub subject: String,
+    /// Body, absent for a removed message.
+    pub body: Option<String>,
+    /// Unix timestamp.
+    pub ts: i64,
+    /// Why this recipient holds the message.
+    pub reasons: String,
+    /// Sender address used for this copy.
+    pub from: String,
+    /// Whether this copy is read.
+    pub read: bool,
+    /// Whether this copy is hidden for this recipient.
+    pub hidden: bool,
+    /// Whether this is a pending request copy.
+    pub request: bool,
+}
+
+/// A recipient-scoped Letter view.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct LetterThread {
+    /// Letter content id.
+    pub cid: String,
+    /// Subject shown to this recipient.
+    pub subject: String,
+    /// Recipient folder.
+    pub folder: String,
+    /// Whether this recipient pinned the Letter.
+    pub pinned: bool,
+    /// Whether this recipient muted the Letter.
+    pub muted: bool,
+    /// Number of unread visible messages.
+    pub unread: i64,
+    /// Messages in this recipient's copy.
+    pub messages: Vec<LetterMessage>,
+}
+
+/// Result of creating a Letter, with local delivery and remote host job states.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct CreatedLetter {
+    /// Letter content id.
+    pub cid: String,
+    /// Content id of the message.
+    pub id: String,
+    /// Local recipient outcomes.
+    pub local: Vec<LocalDelivery>,
+    /// Remote origin outcomes.
+    pub remote: Vec<RemoteDelivery>,
+}
+
+/// Delivery state for one local recipient.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct LocalDelivery {
+    /// Recipient username.
+    pub to: String,
+    /// Delivery state.
+    pub status: String,
+}
+
+/// Delivery state for one remote origin host.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct RemoteDelivery {
+    /// Remote origin host.
+    pub host: String,
+    /// Host job state.
+    pub state: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct WireCore<'a> {
+    v: u8,
+    kind: &'a str,
+    cid: &'a str,
+    parent: Option<&'a str>,
+    author: &'a str,
+    subject: &'a str,
+    body: &'a str,
+    to: &'a [String],
+    cc: &'a [String],
+    ts: i64,
+    files: &'a [String],
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct WireCoreOwned {
+    #[allow(dead_code)]
+    v: u8,
+    #[allow(dead_code)]
+    kind: String,
+    cid: String,
+    parent: Option<String>,
+    author: String,
+    subject: String,
+    body: String,
+    #[allow(dead_code)]
+    to: Vec<String>,
+    #[allow(dead_code)]
+    cc: Vec<String>,
+    ts: i64,
+    #[allow(dead_code)]
+    files: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(crate) struct RemoteBundle {
+    pub(crate) version: u8,
+    pub(crate) host: String,
+    pub(crate) sender: String,
+    /// Retained for older adapters. New bundles use `recipients`.
+    pub(crate) recipient: String,
+    pub(crate) recipients: Vec<String>,
+    pub(crate) id: String,
+    pub(crate) cid: String,
+    pub(crate) core: Vec<u8>,
+    pub(crate) to: Vec<String>,
+    pub(crate) cc: Vec<String>,
+    pub(crate) bcc: bool,
+}
+
+fn normalize(input: &str) -> String {
+    input.trim().to_ascii_lowercase()
+}
+
+/// Returns `(local username, remote host)` for an address. An `@` is required
+/// for remote delivery and the host is kept exactly as an origin host string.
+pub fn address_parts(input: &str) -> Option<(String, Option<String>)> {
+    let input = normalize(input);
+    if input.is_empty() || input.chars().any(char::is_whitespace) {
+        return None;
+    }
+    match input.split_once('@') {
+        None => Some((input, None)),
+        Some((user, host)) if !user.is_empty() && !host.is_empty() && !host.contains('@') => {
+            Some((user.to_string(), Some(host.to_string())))
+        }
+        _ => None,
+    }
+}
+
+fn content_id(core: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(ID_TAG);
+    hash.update(core);
+    URL_SAFE_NO_PAD.encode(hash.finalize())
+}
+
+fn snippet(body: Option<&str>) -> String {
+    body.unwrap_or_default().chars().take(200).collect()
+}
+
+fn check_input(input: &SendInput) -> Result<(), &'static str> {
+    let count = input.to.len() + input.cc.len() + input.bcc.len();
+    if count == 0 {
+        return Err("no_recipients");
+    }
+    if count > MAX_RECIPIENTS {
+        return Err("too_many");
+    }
+    if input.subject.chars().count() > 200 {
+        return Err("subject_long");
+    }
+    if input.body.chars().count() > 20_000 {
+        return Err("body_long");
+    }
+    if input.files.len() > 10 {
+        return Err("too_many_files");
+    }
+    Ok(())
+}
+
+async fn insert_object(
+    tx: &mut AnyConnection,
+    id: &str,
+    cid: &str,
+    parent: Option<&str>,
+    author: &str,
+    subject: &str,
+    body: &str,
+    core: &[u8],
+    ts: i64,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO letter_objects(id,cid,parent,author,local_author,core,seal,subject,body,size,ts,received_at) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10,$10) ON CONFLICT(id) DO NOTHING")
+        .bind(id)
+        .bind(cid)
+        .bind(parent)
+        .bind(author)
+        .bind(core)
+        .bind(Vec::<u8>::new())
+        .bind(subject)
+        .bind(body)
+        .bind(core.len() as i64)
+        .bind(ts)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+async fn insert_recipients(
+    tx: &mut AnyConnection,
+    id: &str,
+    field: &str,
+    recipients: &[String],
+) -> sqlx::Result<()> {
+    for (ord, recipient) in recipients.iter().enumerate() {
+        sqlx::query("INSERT INTO letter_rcpts(id,field,address,ord) VALUES($1,$2,$3,$4) ON CONFLICT(id,field,address) DO NOTHING")
+            .bind(id)
+            .bind(field)
+            .bind(normalize(recipient))
+            .bind(ord as i64)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn insert_box(
+    tx: &mut AnyConnection,
+    username: &str,
+    cid: &str,
+    id: &str,
+    reason: &str,
+    from: &str,
+    at: i64,
+    unread: bool,
+) -> sqlx::Result<()> {
+    let inserted = sqlx::query("INSERT INTO letter_box(username,cid,id,reasons,from_addr,at,is_read) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(username,cid,id) DO NOTHING")
+        .bind(username)
+        .bind(cid)
+        .bind(id)
+        .bind(reason)
+        .bind(from)
+        .bind(at)
+        .bind(if unread { 0_i64 } else { 1_i64 })
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if inserted == 0 {
+        return Ok(());
+    }
+    sqlx::query("INSERT INTO letter_threads(username,cid,subject,last_at,unread,count) VALUES($1,$2,COALESCE((SELECT subject FROM letter_objects WHERE id=$3),''),$4,$5,1) ON CONFLICT(username,cid) DO UPDATE SET last_at=excluded.last_at, unread=letter_threads.unread + excluded.unread, count=letter_threads.count + 1, subject=CASE WHEN letter_threads.subject='' THEN excluded.subject ELSE letter_threads.subject END")
+        .bind(username)
+        .bind(cid)
+        .bind(id)
+        .bind(at)
+        .bind(if unread { 1_i64 } else { 0_i64 })
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// Create a root or reply and fan it out to local recipients. Remote addresses
+/// become one host-keyed outbox row per host. The body of that row is an
+/// instance-to-instance bundle and never contains a device IP.
+pub async fn create(
+    db: &Db,
+    sender: &str,
+    input: &SendInput,
+    parent: Option<&str>,
+    now_at: i64,
+) -> sqlx::Result<CreatedLetter> {
+    check_input(input).map_err(|e| sqlx::Error::Protocol(e.into()))?;
+    let sender = normalize(sender);
+    let mut to: Vec<String> = input.to.iter().map(|s| normalize(s)).collect();
+    let mut cc: Vec<String> = input.cc.iter().map(|s| normalize(s)).collect();
+    let mut bcc: Vec<String> = input.bcc.iter().map(|s| normalize(s)).collect();
+    to.sort();
+    to.dedup();
+    cc.retain(|a| !to.contains(a));
+    cc.sort();
+    cc.dedup();
+    bcc.retain(|a| !to.contains(a) && !cc.contains(a));
+    bcc.sort();
+    bcc.dedup();
+
+    let mut remote_hosts = BTreeSet::new();
+    for address in to.iter().chain(cc.iter()).chain(bcc.iter()) {
+        let Some((_, host)) = address_parts(address) else {
+            return Err(sqlx::Error::Protocol("invalid recipient address".into()));
+        };
+        if let Some(host) = host {
+            remote_hosts.insert(host);
+        }
+    }
+    if remote_hosts.len() > 10 {
+        return Err(sqlx::Error::Protocol("too_many_hosts".into()));
+    }
+    if !remote_hosts.is_empty() && matches!(remote_mode(db).await?.as_str(), "off" | "0") {
+        return Err(sqlx::Error::Protocol("remote_off".into()));
+    }
+
+    let mut tx = begin_write(db).await?;
+    if let Some(parent_id) = parent {
+        let row = sqlx::query("SELECT cid,author,body,subject FROM letter_objects o JOIN letter_box b ON b.id=o.id AND b.cid=o.cid WHERE o.id=$1 AND b.username=$2")
+            .bind(parent_id)
+            .bind(&sender)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if row.is_none() {
+            return Err(sqlx::Error::Protocol(
+                "parent is not held by this recipient".into(),
+            ));
+        }
+    }
+    let parent_cid = if let Some(parent_id) = parent {
+        Some(
+            sqlx::query_scalar::<_, String>("SELECT cid FROM letter_objects WHERE id=$1")
+                .bind(parent_id)
+                .fetch_one(&mut *tx)
+                .await?,
+        )
+    } else {
+        None
+    };
+    let wire = WireCore {
+        v: 1,
+        kind: "msg",
+        cid: parent_cid.as_deref().unwrap_or(""),
+        parent,
+        author: &sender,
+        subject: &input.subject,
+        body: &input.body,
+        to: &to,
+        cc: &cc,
+        ts: now_at,
+        files: &input.files,
+    };
+    let core =
+        serde_json::to_vec(&wire).map_err(|e| sqlx::Error::Protocol(e.to_string().into()))?;
+    let id = content_id(&core);
+    let cid = match parent {
+        Some(parent_id) => {
+            sqlx::query_scalar::<_, String>("SELECT cid FROM letter_objects WHERE id=$1")
+                .bind(parent_id)
+                .fetch_one(&mut *tx)
+                .await?
+        }
+        None => id.clone(),
+    };
+    insert_object(
+        &mut tx,
+        &id,
+        &cid,
+        parent,
+        &sender,
+        &input.subject,
+        &input.body,
+        &core,
+        now_at,
+    )
+    .await?;
+    insert_recipients(&mut tx, &id, "to", &to).await?;
+    insert_recipients(&mut tx, &id, "cc", &cc).await?;
+    for address in &bcc {
+        sqlx::query(
+            "INSERT INTO letter_bcc(id,address) VALUES($1,$2) ON CONFLICT(id,address) DO NOTHING",
+        )
+        .bind(&id)
+        .bind(address)
+        .execute(&mut *tx)
+        .await?;
+    }
+    insert_box(
+        &mut tx, &sender, &cid, &id, "author", &sender, now_at, false,
+    )
+    .await?;
+
+    let mut local = Vec::new();
+    let mut remote: BTreeMap<String, Vec<String>> = Default::default();
+    for (field, addresses) in [("to", &to), ("cc", &cc), ("bcc", &bcc)] {
+        for address in addresses {
+            let Some((name, host)) = address_parts(address) else {
+                return Err(sqlx::Error::Protocol("invalid recipient address".into()));
+            };
+            if let Some(host) = host {
+                remote.entry(host).or_default().push(address.clone());
+                continue;
+            }
+            let exists = sqlx::query(
+                "SELECT 1 FROM users WHERE username=$1 AND password_hash <> '!purging'",
+            )
+            .bind(&name)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some();
+            if !exists {
+                return Err(sqlx::Error::Protocol("unknown local recipient".into()));
+            }
+            let reason = if field == "to" {
+                "to"
+            } else if field == "cc" {
+                "cc"
+            } else {
+                "bcc"
+            };
+            insert_box(&mut tx, &name, &cid, &id, reason, &sender, now_at, true).await?;
+            local.push(LocalDelivery {
+                to: name,
+                status: "delivered".into(),
+            });
+        }
+    }
+    let mut remote_result = Vec::new();
+    for (host, recipients) in remote {
+        let recipient = recipients.first().cloned().unwrap_or_default();
+        let bundle = RemoteBundle {
+            version: 1,
+            host: host.clone(),
+            sender: sender.clone(),
+            recipient,
+            recipients: recipients.clone(),
+            id: id.clone(),
+            cid: cid.clone(),
+            core: core.clone(),
+            to: to.clone(),
+            cc: cc.clone(),
+            bcc: bcc.iter().any(|a| recipients.contains(a)),
+        };
+        let body =
+            serde_json::to_vec(&bundle).map_err(|e| sqlx::Error::Protocol(e.to_string().into()))?;
+        sqlx::query("INSERT INTO letter_outbox(username,kind,host,cid,msg,rcpts,body,next_at,created_at,expires_at) VALUES($1,'bundle',$2,$3,$4,$5,$6,$7,$7,$8) ON CONFLICT(username,kind,host,cid,msg) DO NOTHING")
+            .bind(&sender)
+            .bind(&host)
+            .bind(&cid)
+            .bind(&id)
+            .bind(serde_json::to_string(&recipients).unwrap_or_else(|_| "[]".into()))
+            .bind(body)
+            .bind(now_at)
+            .bind(now_at + 7 * 86_400)
+            .execute(&mut *tx)
+            .await?;
+        remote_result.push(RemoteDelivery {
+            host,
+            state: "queued".into(),
+        });
+    }
+    tx.commit().await?;
+    Ok(CreatedLetter {
+        cid,
+        id,
+        local,
+        remote: remote_result,
+    })
+}
+
+pub async fn list(
+    db: &Db,
+    username: &str,
+    folder: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> sqlx::Result<Vec<LetterSummary>> {
+    let folder = folder.unwrap_or("inbox");
+    let rows = sqlx::query("SELECT t.cid,t.subject,COALESCE((SELECT o.body FROM letter_objects o JOIN letter_box b ON b.id=o.id AND b.cid=o.cid WHERE b.username=t.username AND b.cid=t.cid ORDER BY o.ts DESC LIMIT 1),''),t.last_at,t.unread,t.count,t.folder FROM letter_threads t WHERE t.username=$1 AND t.folder=$2 ORDER BY t.pinned DESC,t.last_at DESC,t.cid DESC LIMIT $3 OFFSET $4")
+        .bind(username)
+        .bind(folder)
+        .bind(limit.clamp(1, 100))
+        .bind(offset.max(0))
+        .fetch_all(db)
+        .await?;
+    rows.into_iter()
+        .map(|r| {
+            Ok(LetterSummary {
+                cid: r.try_get(0)?,
+                subject: r.try_get(1)?,
+                snippet: snippet(Some(r.try_get::<String, _>(2)?.as_str())),
+                last_at: r.try_get(3)?,
+                unread: r.try_get::<i64, _>(4)? != 0,
+                count: r.try_get(5)?,
+                folder: r.try_get(6)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn counts(db: &Db, username: &str) -> sqlx::Result<(i64, i64)> {
+    let row = sqlx::query("SELECT COALESCE(SUM(CASE WHEN folder='inbox' THEN unread ELSE 0 END),0),COALESCE(SUM(CASE WHEN folder='requests' THEN 1 ELSE 0 END),0) FROM letter_threads WHERE username=$1")
+        .bind(username).fetch_one(db).await?;
+    Ok((row.try_get(0)?, row.try_get(1)?))
+}
+
+pub async fn thread(db: &Db, username: &str, cid: &str) -> sqlx::Result<Option<LetterThread>> {
+    let state = sqlx::query("SELECT subject,folder,pinned,muted,unread FROM letter_threads WHERE username=$1 AND cid=$2")
+        .bind(username).bind(cid).fetch_optional(db).await?;
+    let Some(state) = state else { return Ok(None) };
+    let rows = sqlx::query("SELECT o.id,o.cid,o.parent,o.author,o.subject,o.body,o.ts,b.reasons,b.from_addr,b.is_read,b.hidden,b.request FROM letter_box b JOIN letter_objects o ON o.id=b.id AND o.cid=b.cid WHERE b.username=$1 AND b.cid=$2 ORDER BY o.ts ASC,o.id ASC")
+        .bind(username).bind(cid).fetch_all(db).await?;
+    let mut messages = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id: String = row.try_get("id")?;
+        let to = addresses(db, &id, "to").await?;
+        let cc = addresses(db, &id, "cc").await?;
+        messages.push(LetterMessage {
+            id,
+            cid: row.try_get("cid")?,
+            parent: row.try_get("parent")?,
+            author: row.try_get("author")?,
+            to,
+            cc,
+            subject: row.try_get("subject")?,
+            body: row.try_get("body")?,
+            ts: row.try_get("ts")?,
+            reasons: row.try_get("reasons")?,
+            from: row.try_get("from_addr")?,
+            read: row.try_get::<i64, _>("is_read")? != 0,
+            hidden: row.try_get::<i64, _>("hidden")? != 0,
+            request: row.try_get::<i64, _>("request")? != 0,
+        });
+    }
+    Ok(Some(LetterThread {
+        cid: cid.into(),
+        subject: state.try_get("subject")?,
+        folder: state.try_get("folder")?,
+        pinned: state.try_get::<i64, _>("pinned")? != 0,
+        muted: state.try_get::<i64, _>("muted")? != 0,
+        unread: state.try_get("unread")?,
+        messages,
+    }))
+}
+
+/// Mark every visible message in a recipient's copy as read.
+pub async fn mark_read(db: &Db, username: &str, cid: &str) -> sqlx::Result<bool> {
+    let mut tx = begin_write(db).await?;
+    let exists = sqlx::query("SELECT 1 FROM letter_threads WHERE username=$1 AND cid=$2")
+        .bind(username)
+        .bind(cid)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some();
+    if !exists {
+        tx.commit().await?;
+        return Ok(false);
+    }
+    sqlx::query("UPDATE letter_box SET is_read=1 WHERE username=$1 AND cid=$2")
+        .bind(username)
+        .bind(cid)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE letter_threads SET unread=0 WHERE username=$1 AND cid=$2")
+        .bind(username)
+        .bind(cid)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Move a recipient's copy to a folder. The caller's row is the only row touched.
+pub async fn set_folder(
+    db: &Db,
+    username: &str,
+    cid: &str,
+    folder: &str,
+    at: i64,
+) -> sqlx::Result<bool> {
+    let changed = sqlx::query(
+        "UPDATE letter_threads SET folder=$1, trashed_at=CASE WHEN $1='trash' THEN COALESCE(trashed_at, $4) ELSE NULL END WHERE username=$2 AND cid=$3",
+    )
+    .bind(folder)
+    .bind(username)
+    .bind(cid)
+    .bind(at)
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok(changed != 0)
+}
+
+/// Set a per-recipient pin or mute flag.
+pub async fn set_flag(
+    db: &Db,
+    username: &str,
+    cid: &str,
+    column: &str,
+    value: bool,
+) -> sqlx::Result<bool> {
+    let sql = sqlx::AssertSqlSafe(format!(
+        "UPDATE letter_threads SET {column}=$1 WHERE username=$2 AND cid=$3"
+    ));
+    let changed = sqlx::query(sql)
+        .bind(if value { 1_i64 } else { 0_i64 })
+        .bind(username)
+        .bind(cid)
+        .execute(db)
+        .await?
+        .rows_affected();
+    Ok(changed != 0)
+}
+
+/// Accept a pending request and put it in the recipient's inbox.
+pub async fn accept_request(db: &Db, username: &str, cid: &str) -> sqlx::Result<bool> {
+    let mut tx = begin_write(db).await?;
+    let changed = sqlx::query(
+        "UPDATE letter_threads SET folder='inbox', request_from=NULL, request_at=NULL WHERE username=$1 AND cid=$2 AND folder='requests'",
+    )
+    .bind(username)
+    .bind(cid)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed != 0 {
+        sqlx::query("UPDATE letter_box SET request=0 WHERE username=$1 AND cid=$2")
+            .bind(username)
+            .bind(cid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(changed != 0)
+}
+
+/// Ignore a pending request. Its copy is retained in trash for auditability and
+/// is hidden from normal message views.
+pub async fn ignore_request(db: &Db, username: &str, cid: &str, at: i64) -> sqlx::Result<bool> {
+    let mut tx = begin_write(db).await?;
+    let changed = sqlx::query(
+        "UPDATE letter_threads SET folder='trash', request_from=NULL, request_at=NULL, trashed_at=COALESCE(trashed_at, $3) WHERE username=$1 AND cid=$2 AND folder='requests'",
+    )
+    .bind(username)
+    .bind(cid)
+    .bind(at)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed != 0 {
+        sqlx::query("UPDATE letter_box SET request=0, hidden=1 WHERE username=$1 AND cid=$2")
+            .bind(username)
+            .bind(cid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(changed != 0)
+}
+
+/// Leave a letter. New messages are not delivered to this recipient until a
+/// reply or an explicit rejoin action clears the marker.
+pub async fn leave(db: &Db, username: &str, cid: &str, at: i64) -> sqlx::Result<bool> {
+    let changed = sqlx::query(
+        "UPDATE letter_threads SET left_at=$1, folder='archive' WHERE username=$2 AND cid=$3",
+    )
+    .bind(at)
+    .bind(username)
+    .bind(cid)
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok(changed != 0)
+}
+
+pub async fn rejoin(db: &Db, username: &str, cid: &str) -> sqlx::Result<bool> {
+    let changed = sqlx::query(
+        "UPDATE letter_threads SET left_at=NULL, folder='inbox' WHERE username=$1 AND cid=$2",
+    )
+    .bind(username)
+    .bind(cid)
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok(changed != 0)
+}
+
+async fn addresses(db: &Db, id: &str, field: &str) -> sqlx::Result<Vec<String>> {
+    let sql = sqlx::AssertSqlSafe(format!(
+        "SELECT address FROM letter_rcpts WHERE id=$1 AND field='{field}' ORDER BY ord"
+    ));
+    sqlx::query(sql)
+        .bind(id)
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(|r| r.try_get(0))
+        .collect()
+}
+
+/// Claim a due remote delivery job. The claim is atomic on both SQLite and
+/// Postgres, so multiple job workers cannot expose a duplicate bundle.
+#[allow(dead_code)]
+pub async fn claim_due(db: &Db, worker: &str, now_at: i64) -> sqlx::Result<Option<AnyRow>> {
+    let mut tx = begin_write(db).await?;
+    let row = sqlx::query(
+        "SELECT id FROM letter_outbox WHERE state='pending' AND next_at <= $1 ORDER BY id LIMIT 1",
+    )
+    .bind(now_at)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else {
+        tx.commit().await?;
+        return Ok(None);
+    };
+    let id: i64 = row.try_get(0)?;
+    let changed = sqlx::query("UPDATE letter_outbox SET state='leased',leased_by=$1,lease_until=$2,attempts=attempts+1 WHERE id=$3 AND state='pending'")
+        .bind(worker).bind(now_at + 60).bind(id).execute(&mut *tx).await?.rows_affected();
+    tx.commit().await?;
+    if changed == 0 {
+        return Ok(None);
+    }
+    sqlx::query("SELECT * FROM letter_outbox WHERE id=$1")
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}
+
+#[allow(dead_code)]
+pub async fn finish_job(
+    db: &Db,
+    id: i64,
+    ok: bool,
+    error: Option<&str>,
+    at: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE letter_outbox SET state=$1,last_error=$2,finished_at=$3,lease_until=0 WHERE id=$4",
+    )
+    .bind(if ok { "done" } else { "failed" })
+    .bind(error)
+    .bind(at)
+    .bind(id)
+    .execute(db)
+    .await
+    .map(|_| ())
+}
+
+#[allow(dead_code)]
+pub async fn mark_delivered(
+    db: &Db,
+    id: &str,
+    host: &str,
+    username: &str,
+    at: i64,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO letter_delivered(id,host,username,at) VALUES($1,$2,$3,$4) ON CONFLICT(id,host,username) DO NOTHING")
+        .bind(id).bind(host).bind(username).bind(at).execute(db).await.map(|_| ())
+}
+
+/// Land a remote object for exactly one local recipient. This deliberately
+/// accepts a recipient username, never a client address or a whole-instance
+/// visibility query.
+#[allow(dead_code)]
+pub async fn land_remote(
+    db: &Db,
+    recipient: &str,
+    host: &str,
+    id: &str,
+    cid: &str,
+    author: &str,
+    subject: &str,
+    body: &str,
+    core: &[u8],
+    ts: i64,
+) -> sqlx::Result<()> {
+    let recipient = normalize(recipient);
+    let wire: WireCoreOwned = serde_json::from_slice(core)
+        .map_err(|e| sqlx::Error::Protocol(format!("invalid Letter core: {e}").into()))?;
+    let expected_cid = if wire.cid.is_empty() { id } else { &wire.cid };
+    if wire.kind != "msg"
+        || content_id(core) != id
+        || expected_cid != cid
+        || (!author.is_empty() && author != wire.author.as_str())
+    {
+        return Err(sqlx::Error::Protocol("invalid Letter content id".into()));
+    }
+    if matches!(remote_mode(db).await?.as_str(), "off" | "0") {
+        return Ok(());
+    }
+    let mut tx = begin_write(db).await?;
+    let exists =
+        sqlx::query("SELECT 1 FROM users WHERE username=$1 AND password_hash <> '!purging'")
+            .bind(&recipient)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some();
+    if !exists {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let remote_policy: String = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT letters_remote FROM privacy WHERE username=$1),'requests')",
+    )
+    .bind(&recipient)
+    .fetch_one(&mut *tx)
+    .await?;
+    if remote_policy == "off" {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let author = if author.is_empty() {
+        &wire.author
+    } else {
+        author
+    };
+    let subject = if subject.is_empty() {
+        &wire.subject
+    } else {
+        subject
+    };
+    let body = if body.is_empty() { &wire.body } else { body };
+    let ts = if ts == 0 { wire.ts } else { ts };
+    insert_object(
+        &mut tx,
+        id,
+        cid,
+        wire.parent.as_deref(),
+        author,
+        subject,
+        body,
+        core,
+        ts,
+    )
+    .await?;
+    insert_recipients(&mut tx, id, "to", &wire.to).await?;
+    insert_recipients(&mut tx, id, "cc", &wire.cc).await?;
+    insert_box(
+        &mut tx,
+        &recipient,
+        cid,
+        id,
+        "to",
+        &format!("{author}@{host}"),
+        ts,
+        true,
+    )
+    .await?;
+    if remote_policy == "requests" {
+        sqlx::query("UPDATE letter_box SET request=1 WHERE username=$1 AND cid=$2 AND id=$3")
+            .bind(&recipient)
+            .bind(cid)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE letter_threads SET folder='requests',request_from=$1,request_at=$2 WHERE username=$3 AND cid=$4")
+            .bind(format!("{author}@{host}"))
+            .bind(ts)
+            .bind(&recipient)
+            .bind(cid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await
+}
+
+/// The settings default remains open on an upgraded instance. Operators can
+/// set this value to `allowlist` or `off` without changing recipient storage.
+#[allow(dead_code)]
+pub async fn remote_mode(db: &Db) -> sqlx::Result<String> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE((SELECT value FROM settings WHERE key='letters_remote'),'open')",
+    )
+    .fetch_one(db)
+    .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_routing_keeps_only_the_origin_host() {
+        assert_eq!(
+            address_parts("Alice@example.test"),
+            Some(("alice".into(), Some("example.test".into())))
+        );
+        assert_eq!(address_parts("bob"), Some(("bob".into(), None)));
+        assert!(address_parts("alice @example.test").is_none());
+    }
+
+    #[test]
+    fn content_ids_are_stable_and_url_safe() {
+        let a = content_id(b"core");
+        assert_eq!(a, content_id(b"core"));
+        assert_eq!(a.len(), 43);
+        assert!(
+            a.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+        );
+    }
+
+    #[test]
+    fn remote_bundle_is_host_scoped_and_has_no_device_address() {
+        let bundle = RemoteBundle {
+            version: 1,
+            host: "example.test".into(),
+            sender: "alice".into(),
+            recipient: "bob@example.test".into(),
+            recipients: vec!["bob@example.test".into()],
+            id: "id".into(),
+            cid: "cid".into(),
+            core: vec![1, 2, 3],
+            to: vec!["bob@example.test".into()],
+            cc: Vec::new(),
+            bcc: false,
+        };
+        let value = serde_json::to_value(bundle).expect("bundle json");
+        assert_eq!(value["host"], "example.test");
+        assert_eq!(value["recipients"][0], "bob@example.test");
+        assert!(value.get("device_ip").is_none());
+        assert!(value.get("client_ip").is_none());
+    }
+}

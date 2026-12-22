@@ -1,4 +1,4 @@
-export const FORUMS_ENABLED = false
+export const FORUMS_ENABLED = true
 
 export const POST_TYPES = [
   'discussion',
@@ -330,4 +330,66 @@ export function withActivity(
         ? { by: null }
         : null),
   }
+}
+
+// Shared moderator decisions for hosted and P2P channels. The server and the peer reducer use
+// the same predicates so a list moderator has the same post and room powers on both transports.
+export interface InstanceMember {
+  username: string
+  owner: boolean
+  perms: number
+  roles: number[]
+}
+
+export interface ModeratorListEntry {
+  subject: string
+  since?: number
+}
+
+const listedModerator = (m: InstanceMember, since: number, list: readonly ModeratorListEntry[]) =>
+  list.some(
+    entry =>
+      (entry.subject === `u:${m.username}` && entry.since === since) ||
+      m.roles.some(role => entry.subject === `r:${role}`)
+  )
+
+export const forumModerator = (
+  m: InstanceMember,
+  since: number,
+  list: readonly ModeratorListEntry[]
+) => m.owner || (m.perms & (1 | 2)) !== 0 || listedModerator(m, since, list)
+
+export const roomModerator = (
+  m: InstanceMember,
+  since: number,
+  list: readonly ModeratorListEntry[]
+) => m.owner || (m.perms & (1 | 128)) !== 0 || listedModerator(m, since, list)
+
+export interface P2pMember {
+  owner: boolean
+  serverBits: number
+  channelBits: number
+  overwriteManageMessages: boolean
+}
+
+export const p2pForumModerator = (m: P2pMember) =>
+  m.owner || (m.serverBits & 1) !== 0 || (m.channelBits & 2) !== 0
+
+export const p2pRoomModerator = (m: P2pMember) =>
+  m.owner || (m.serverBits & (1 | 4)) !== 0 || m.overwriteManageMessages
+
+export const postTags = (
+  tags: readonly string[],
+  authorModerator: boolean,
+  options: Pick<ForumOptions, 'tags'>
+) => {
+  const known = new Map(options.tags.map(tag => [tag.id, tag.mod === true]))
+  const out: string[] = []
+  for (const id of tags) {
+    if (out.includes(id) || !known.has(id)) continue
+    if (known.get(id) && !authorModerator) continue
+    out.push(id)
+    if (out.length === FORUM_LIMIT.attached) break
+  }
+  return out
 }

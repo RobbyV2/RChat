@@ -79,7 +79,7 @@ export interface PreviewFacts {
   description: string | null
   counts: { members: number; online: number } | null
   voice: number
-  channels: ReadonlyMap<string, { name: string; kind: 'text' | 'voice' }>
+  channels: ReadonlyMap<string, { name: string; kind: 'text' | 'forum' | 'voice' }>
 }
 
 export type VisibleBlock =

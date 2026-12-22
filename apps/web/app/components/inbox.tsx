@@ -53,6 +53,9 @@ import { Loaded, useLoad } from './loaded'
 import { NameInput } from './name'
 import { FailureNotice } from './notices'
 import { InboxNotices } from './only_you'
+import { LettersPanel } from './letters/letters_panel'
+import { lettersService } from '../lib/letters/remote'
+import { sendTo } from '../lib/asks'
 import { PingBadge, pingLabel } from './ping_badge'
 import { RemindersList } from './reminders'
 import { ScheduledButton } from './scheduled'
@@ -141,7 +144,7 @@ function useLetters(inbox: InboxLoads) {
   return { letters, prefs: streamer ? privatePrefs : prefs, error, canEdit: !!owner && !streamer }
 }
 
-const TABS = ['Unread', 'All', 'Reminders'] as const
+const TABS = ['Unread', 'All', 'Reminders', 'Letters'] as const
 type InboxTab = (typeof TABS)[number]
 type Tool = 'folders' | 'filter' | 'rules' | 'queue'
 const ALL_VIEW = { ...DEFAULT_VIEW, unread: false }
@@ -177,7 +180,9 @@ function Empty({ line, clear }: { line: string; clear?: () => void }) {
 }
 
 function Panel({ onClose, afterJump }: PanelProps) {
-  const { mailbox } = useAccount()
+  const account = useAccount()
+  const { mailbox } = account
+  const username = useStore(s => s.me?.username ?? '')
   const [tab, setTab] = useState<InboxTab>('Unread')
   const [box, setBox] = useState<Box>('inbox')
   const [tool, setTool] = useState<Tool | null>(null)
@@ -185,7 +190,12 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const search = useRef<HTMLInputElement>(null)
   const unread = tab === 'Unread'
   const reminders = tab === 'Reminders'
-  const inbox = useInbox(unread ? DEFAULT_VIEW : ALL_VIEW, !reminders)
+  const lettersTab = tab === 'Letters'
+  const inbox = useInbox(unread ? DEFAULT_VIEW : ALL_VIEW, !reminders && !lettersTab)
+  const lettersRemote = useMemo(
+    () => lettersService(request => sendTo(account, request)),
+    [account]
+  )
   const list = useLoad(inbox.list)
   const marking = useLive(inbox.marking)
   const markFailed = useLive(inbox.markFailed)
@@ -240,7 +250,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
           : e.key === 'Home'
             ? TABS[0]
             : e.key === 'End'
-              ? TABS[2]
+              ? TABS[TABS.length - 1]
               : null
     if (!next) return
     e.preventDefault()
@@ -302,7 +312,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
               </Tab>
             ))}
           </Row>
-          {!reminders && !selection.active && (
+          {!reminders && !lettersTab && !selection.active && (
             <Row gap="none">
               {canEdit && (
                 <IconButton
@@ -332,198 +342,210 @@ function Panel({ onClose, afterJump }: PanelProps) {
           )}
         </Row>
       </Surface>
-      <InboxNotices onOpen={jump} />
-      {markFailed && !reminders && (
-        <Surface tone="plain" radius="none" pad="md" inset="bar">
-          <span role="alert" className="text-sm text-error">
-            Some notifications couldn’t be marked as read.
-          </span>
-        </Surface>
-      )}
-      {!reminders && canEdit && selection.active && (
-        <SelectionBar
-          selection={selection}
-          inbox={inbox}
-          marking={marking}
-          custom={custom}
-          error={error}
+      {lettersTab ? (
+        <LettersPanel
+          service={lettersRemote}
+          account={username}
+          home={account.conn.origin}
+          storage={account.handoff}
+          onClose={onClose ? () => onClose(false) : undefined}
         />
-      )}
-      {!reminders && canEdit && !selection.active && (
-        <Surface
-          tone="plain"
-          radius="none"
-          border="bottom"
-          pad="md"
-          inset="bar"
-          gap="xs"
-          place="shrink-0"
-        >
-          <Surface
-            row
-            gap="xs"
-            tone="high"
-            radius="lg"
-            pad="sm"
-            inset="bar"
-            look="focus-within:edge-primary"
-          >
-            <Search size={16} className="shrink-0 text-on-surface-variant" aria-hidden />
-            <NameInput
-              ref={search}
-              className={bareFieldCls}
-              type="search"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="Search loaded notifications"
-              placeholder="Search inbox"
-              value={filter.search}
-              maxLength={256}
-              onChange={e => setFilter({ ...filter, search: e.target.value })}
-            />
-            {filtered && (
-              <IconButton
-                label="Clear filters"
-                icon={X}
-                size="sm"
-                onClick={() => {
-                  reset()
-                  search.current?.focus()
-                }}
-              />
-            )}
-            <IconButton
-              label="Filter and sort"
-              icon={SlidersHorizontal}
-              size="sm"
-              pressed={hasFilters(filter)}
-              tone={hasFilters(filter) ? 'primary' : 'plain'}
-              aria-haspopup="dialog"
-              onClick={() => setTool('filter')}
-            />
-          </Surface>
-          <Row gap="2xs" justify="between">
-            <Button
-              icon={boxIcon(selected)}
-              place="min-w-0"
-              aria-haspopup="dialog"
-              label="Choose folder"
-              onClick={() => setTool('folders')}
-            >
-              <span className="truncate">
-                <LocalText>{boxTitle(selected)}</LocalText>
+      ) : (
+        <>
+          <InboxNotices onOpen={jump} />
+          {markFailed && !reminders && (
+            <Surface tone="plain" radius="none" pad="md" inset="bar">
+              <span role="alert" className="text-sm text-error">
+                Some notifications couldn’t be marked as read.
               </span>
-            </Button>
-            <span className="text-xs text-on-surface-variant" role="status">
-              {shown.length}
-              <span className="sr-only"> notifications shown</span>
-            </span>
-            <Button
-              icon={ArrowDownWideNarrow}
+            </Surface>
+          )}
+          {!reminders && canEdit && selection.active && (
+            <SelectionBar
+              selection={selection}
+              inbox={inbox}
+              marking={marking}
+              custom={custom}
+              error={error}
+            />
+          )}
+          {!reminders && canEdit && !selection.active && (
+            <Surface
+              tone="plain"
+              radius="none"
+              border="bottom"
+              pad="md"
+              inset="bar"
+              gap="xs"
               place="shrink-0"
-              aria-haspopup="dialog"
-              onClick={() => setTool('filter')}
             >
-              {ORDERS[prefs.order]}
-            </Button>
-          </Row>
-          {hasFilters(filter) && <FilterSummary filter={filter} entries={visible} />}
-          {error && <SaveError />}
-        </Surface>
-      )}
-      <Surface
-        id={panelId}
-        role="tabpanel"
-        aria-labelledby={tabId(tab)}
-        tone="plain"
-        radius="none"
-        pad="xs"
-        place="min-h-0 flex-1 overflow-y-auto"
-      >
-        {reminders ? (
-          <RemindersList />
-        ) : (
-          <Loaded
-            load={list}
-            what="notifications"
-            empty={<Empty line={unread ? "You're all caught up." : 'No notifications yet.'} />}
-          >
-            {found => (
-              <>
-                <InboxRows
-                  inbox={inbox}
-                  letters={letters}
-                  shown={shown}
-                  selection={selection.active}
-                  from={entry => {
-                    selection.close()
-                    setFilter({ ...clearFilter(), sender: senderKey(entry) })
-                  }}
-                  label={unread ? 'Unread notifications' : 'All notifications'}
-                  onOpen={entry => {
-                    const opened = inbox.open(entry, onClose)
-                    if (afterJump) void Promise.resolve(opened).then(afterJump)
-                  }}
-                  empty={
-                    <Empty
-                      line={
-                        filtered
-                          ? 'No matches in the loaded notifications.'
-                          : 'No loaded notifications in this folder.'
-                      }
-                      clear={filtered ? reset : undefined}
-                    />
-                  }
+              <Surface
+                row
+                gap="xs"
+                tone="high"
+                radius="lg"
+                pad="sm"
+                inset="bar"
+                look="focus-within:edge-primary"
+              >
+                <Search size={16} className="shrink-0 text-on-surface-variant" aria-hidden />
+                <NameInput
+                  ref={search}
+                  className={bareFieldCls}
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label="Search loaded notifications"
+                  placeholder="Search inbox"
+                  value={filter.search}
+                  maxLength={256}
+                  onChange={e => setFilter({ ...filter, search: e.target.value })}
                 />
-                {found.failure !== null && (
-                  <FailureNotice
-                    error={found.failure}
-                    lead="Could not load all notifications."
-                    retry={inbox.retry}
+                {filtered && (
+                  <IconButton
+                    label="Clear filters"
+                    icon={X}
+                    size="sm"
+                    onClick={() => {
+                      reset()
+                      search.current?.focus()
+                    }}
                   />
                 )}
-                {found.loadingMore ? (
-                  <RowsSkeleton rows={1} label="Loading older notifications" />
-                ) : (
-                  found.canPage &&
-                  (found.failure === null &&
-                  !selection.active &&
-                  shown.length > 0 &&
-                  complete &&
-                  prefs.order === 'recent' ? (
-                    <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
-                  ) : (
-                    <Button onClick={inbox.loadMore}>Load older notifications</Button>
-                  ))
+                <IconButton
+                  label="Filter and sort"
+                  icon={SlidersHorizontal}
+                  size="sm"
+                  pressed={hasFilters(filter)}
+                  tone={hasFilters(filter) ? 'primary' : 'plain'}
+                  aria-haspopup="dialog"
+                  onClick={() => setTool('filter')}
+                />
+              </Surface>
+              <Row gap="2xs" justify="between">
+                <Button
+                  icon={boxIcon(selected)}
+                  place="min-w-0"
+                  aria-haspopup="dialog"
+                  label="Choose folder"
+                  onClick={() => setTool('folders')}
+                >
+                  <span className="truncate">
+                    <LocalText>{boxTitle(selected)}</LocalText>
+                  </span>
+                </Button>
+                <span className="text-xs text-on-surface-variant" role="status">
+                  {shown.length}
+                  <span className="sr-only"> notifications shown</span>
+                </span>
+                <Button
+                  icon={ArrowDownWideNarrow}
+                  place="shrink-0"
+                  aria-haspopup="dialog"
+                  onClick={() => setTool('filter')}
+                >
+                  {ORDERS[prefs.order]}
+                </Button>
+              </Row>
+              {hasFilters(filter) && <FilterSummary filter={filter} entries={visible} />}
+              {error && <SaveError />}
+            </Surface>
+          )}
+          <Surface
+            id={panelId}
+            role="tabpanel"
+            aria-labelledby={tabId(tab)}
+            tone="plain"
+            radius="none"
+            pad="xs"
+            place="min-h-0 flex-1 overflow-y-auto"
+          >
+            {reminders ? (
+              <RemindersList />
+            ) : (
+              <Loaded
+                load={list}
+                what="notifications"
+                empty={<Empty line={unread ? "You're all caught up." : 'No notifications yet.'} />}
+              >
+                {found => (
+                  <>
+                    <InboxRows
+                      inbox={inbox}
+                      letters={letters}
+                      shown={shown}
+                      selection={selection.active}
+                      from={entry => {
+                        selection.close()
+                        setFilter({ ...clearFilter(), sender: senderKey(entry) })
+                      }}
+                      label={unread ? 'Unread notifications' : 'All notifications'}
+                      onOpen={entry => {
+                        const opened = inbox.open(entry, onClose)
+                        if (afterJump) void Promise.resolve(opened).then(afterJump)
+                      }}
+                      empty={
+                        <Empty
+                          line={
+                            filtered
+                              ? 'No matches in the loaded notifications.'
+                              : 'No loaded notifications in this folder.'
+                          }
+                          clear={filtered ? reset : undefined}
+                        />
+                      }
+                    />
+                    {found.failure !== null && (
+                      <FailureNotice
+                        error={found.failure}
+                        lead="Could not load all notifications."
+                        retry={inbox.retry}
+                      />
+                    )}
+                    {found.loadingMore ? (
+                      <RowsSkeleton rows={1} label="Loading older notifications" />
+                    ) : (
+                      found.canPage &&
+                      (found.failure === null &&
+                      !selection.active &&
+                      shown.length > 0 &&
+                      complete &&
+                      prefs.order === 'recent' ? (
+                        <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
+                      ) : (
+                        <Button onClick={inbox.loadMore}>Load older notifications</Button>
+                      ))
+                    )}
+                  </>
                 )}
-              </>
+              </Loaded>
             )}
-          </Loaded>
-        )}
-      </Surface>
-      {canEdit && tool === 'folders' && (
-        <FolderPicker
-          custom={custom}
-          letters={letters}
-          selected={selected}
-          pick={setBox}
-          close={closeTool}
-        />
+          </Surface>
+          {canEdit && tool === 'folders' && (
+            <FolderPicker
+              custom={custom}
+              letters={letters}
+              selected={selected}
+              pick={setBox}
+              close={closeTool}
+            />
+          )}
+          {canEdit && tool === 'filter' && (
+            <FilterPicker
+              filter={filter}
+              sort={prefs.order}
+              entries={visible}
+              close={closeTool}
+              apply={(next, order) => {
+                setFilter(next)
+                if (order !== prefs.order) mailbox.setOrder(order)
+              }}
+            />
+          )}
+          {canEdit && tool === 'rules' && <Rules letters={letters} close={closeTool} />}
+          {canEdit && tool === 'queue' && <ReviewQueue close={closeTool} jump={jump} />}
+        </>
       )}
-      {canEdit && tool === 'filter' && (
-        <FilterPicker
-          filter={filter}
-          sort={prefs.order}
-          entries={visible}
-          close={closeTool}
-          apply={(next, order) => {
-            setFilter(next)
-            if (order !== prefs.order) mailbox.setOrder(order)
-          }}
-        />
-      )}
-      {canEdit && tool === 'rules' && <Rules letters={letters} close={closeTool} />}
-      {canEdit && tool === 'queue' && <ReviewQueue close={closeTool} jump={jump} />}
     </Stack>
   )
 }

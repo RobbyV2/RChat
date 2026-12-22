@@ -5,7 +5,7 @@ import { guestIdOf } from '../p2p/voice_guests'
 import type { P2pApp } from '../p2p/app/runtime'
 import { peerVoiceFull } from '../p2p/roles'
 import type { MemberView } from '../p2p/server'
-import { hostedVoiceFull } from '../selectors'
+import { hostedVoiceFull, userRefFor } from '../selectors'
 import type { Channel } from '../types'
 import { shownMedia } from '../timeouts'
 import { channelTarget } from '../viewing'
@@ -173,7 +173,10 @@ const hosted = (account: AccountSession, server: string): Voice => {
       void store.getState().joinVoice(server, Number(key))
     },
     leave: () => store.getState().leaveVoice(),
-    seatMenu: null,
+    seatMenu: (_channel, seat, x, y) => {
+      const user = userRefFor(store.getState(), seat)
+      openActionMenu(x, y, { kind: 'member', user, server, where: 'list' }, undefined, account)
+    },
   }
 }
 

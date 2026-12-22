@@ -11,7 +11,33 @@ import {
   type ForumOptions,
   type ForumTag,
 } from '../forum/rules'
-import { b64u, bytesOf, canonical, canonicalBytes, randomBytes } from './canonical'
+import { b64u, bytesOf, canonical, randomBytes } from './canonical'
+
+// Forum settings are also used by standalone clients before the shared permission WASM has
+// loaded. Keep the wire's deterministic comparison available during that short bootstrap window.
+const fallbackCanonical = (value: unknown): string => {
+  if (value === null) return 'null'
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(fallbackCanonical).join(',')}]`
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return `{${Object.keys(record)
+      .filter(key => record[key] !== undefined)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${fallbackCanonical(record[key])}`)
+      .join(',')}}`
+  }
+  return 'null'
+}
+const forumCanonical = (value: unknown) => {
+  try {
+    return canonical(value)
+  } catch {
+    return fallbackCanonical(value)
+  }
+}
+const forumCanonicalBytes = (value: unknown) => new TextEncoder().encode(forumCanonical(value))
 
 type Chunk = { ch: string; part: string; rev: string; i: number; n: number; v: unknown }
 type Parts = Record<string, unknown>
@@ -181,7 +207,7 @@ function split(ch: string, part: string, rev: string, value: unknown) {
     let hi = items.length
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2)
-      if (canonicalBytes(event(slice(start, mid), 0, max)).length <= 4096) lo = mid
+      if (forumCanonicalBytes(event(slice(start, mid), 0, max)).length <= 4096) lo = mid
       else hi = mid - 1
     }
     if ((lo === start && items.length) || values.length === max)
@@ -238,11 +264,11 @@ export function forumSave(
   if (!shortId(ch)) throw new Error('Unknown forum')
   const before = partsOf(previous)
   const after = partsOf(next)
-  if (canonical(partsOf(fromParts(after))) !== canonical(after))
+  if (forumCanonical(partsOf(fromParts(after))) !== forumCanonical(after))
     throw new Error('Review the forum settings and try again')
   const writes: Chunk[] = []
   for (const part of partNames) {
-    if (canonical(before[part]) === canonical(after[part])) continue
+    if (forumCanonical(before[part]) === forumCanonical(after[part])) continue
     const rev = newId()
     if (!shortId(rev)) throw new Error('Cannot save these settings')
     writes.push(...split(ch, part, rev, after[part]))

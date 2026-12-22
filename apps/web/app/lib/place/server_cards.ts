@@ -100,7 +100,7 @@ function hosted({ account }: HostedAccount): ServerCards {
         (summary, position) => {
           const { name: id } = summary
           const detail = currentServer(s, id)
-          const channels = new Map<string, { name: string; kind: 'text' | 'voice' }>()
+          const channels = new Map<string, { name: string; kind: 'text' | 'forum' | 'voice' }>()
           for (const ch of detail?.channels ?? []) {
             if (viewing.canView(channelTarget(me.username, 'instance', id, ch, conn)))
               channels.set(String(ch.id), { name: ch.name, kind: ch.kind })
@@ -195,7 +195,7 @@ function peer({ account, app }: P2pIdentity): ServerCards {
         entries,
         (v, position) => {
           const { id } = v
-          const channels = new Map<string, { name: string; kind: 'text' | 'voice' }>()
+          const channels = new Map<string, { name: string; kind: 'text' | 'forum' | 'voice' }>()
           for (const ch of v.channels) {
             if (ch.gone || (ch.kind !== 'text' && ch.kind !== 'voice')) continue
             if (viewing.canView(app.listedChannelTarget(owner, id, ch)))

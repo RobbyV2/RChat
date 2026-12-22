@@ -20,7 +20,7 @@ import { built, type Live } from './live'
 // A channel as a server's settings list it.
 export interface ChannelRow {
   key: string
-  kind: 'text' | 'voice'
+  kind: 'text' | 'forum' | 'voice'
   name: string
   topic: string
   private: boolean

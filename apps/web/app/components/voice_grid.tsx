@@ -49,6 +49,8 @@ import {
   X,
   Eye,
   EyeOff,
+  Pin,
+  PinOff,
 } from 'lucide-react'
 import type { WatchControl } from '../lib/media_watch'
 import { useDisplay } from '../lib/display_store'
@@ -83,6 +85,8 @@ import {
   type LinkQuality,
   type LiveShare,
 } from '../lib/voice_layout'
+import { keepPins, readPins, togglePin, writePins } from '../lib/tile_pins'
+import { readLocal, writeLocal } from '../lib/settings'
 import { CallShareSetup, ShareControl } from './screen_share'
 import { CallStack, IncomingCard } from './call_card'
 import { CallStatsWatch, ConnectionButton } from './call_details'
@@ -364,6 +368,8 @@ export function Tile({
   width,
   height,
   onToggle,
+  pinned,
+  onTogglePin,
   playbackPlace,
   adding = false,
   onClose,
@@ -376,12 +382,16 @@ export function Tile({
   width?: number
   height?: number
   onToggle: () => void
+  pinned?: boolean
+  onTogglePin?: () => void
   // The reader watches another stream already, so watching this one adds it.
   adding?: boolean
   // Closes the tile of a share that ended.
   onClose?: () => void
 }) {
   const { user, stream, hasVideo, status, speaking, ownCamera, pending, tint, screen } = tile
+  const isPinned = pinned === true
+  const togglePinned = onTogglePin ?? (() => {})
   const hiddenCamera = useDisplay(s => ownCamera && !s.display.showOwnCamera)
   const mirror = useDisplay(s => ownCamera && s.display.mirrorOwnCamera)
   const changeDisplay = useDisplay(s => s.change)
@@ -623,6 +633,16 @@ export function Tile({
       )}
       {(ownCamera || playbackPlace || menu || watch?.watching) && (
         <Row gap="2xs" place="absolute top-1.5 right-1.5">
+          <IconButton
+            icon={pinned ? PinOff : Pin}
+            label={isPinned ? labelWith`Unpin ${name}` : labelWith`Pin ${name}`}
+            tooltip={isPinned ? 'Unpin tile' : 'Pin tile'}
+            size={compact ? 'xs' : 'sm'}
+            tone="overlay"
+            place="opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100"
+            pressed={isPinned}
+            onClick={togglePinned}
+          />
           {ownCamera && (
             <IconButton
               ref={cameraButton}
@@ -680,6 +700,20 @@ export function Tile({
               size={compact ? 'xs' : 'sm'}
             />
           )}
+        </Row>
+      )}
+      {!ownCamera && !playbackPlace && !menu && !watch?.watching && (
+        <Row gap="2xs" place="absolute top-1.5 right-1.5">
+          <IconButton
+            icon={pinned ? PinOff : Pin}
+            label={isPinned ? labelWith`Unpin ${name}` : labelWith`Pin ${name}`}
+            tooltip={isPinned ? 'Unpin tile' : 'Pin tile'}
+            size={compact ? 'xs' : 'sm'}
+            tone="overlay"
+            place="opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100"
+            pressed={isPinned}
+            onClick={togglePinned}
+          />
         </Row>
       )}
       {playbackPlace && volumeAnchor && (
@@ -1225,20 +1259,33 @@ export function VoiceGrid({
 }) {
   const here = featureAt(stageFeature, place)
   return isUnsupported(here) ? null : (
-    <Stage stage={here.at(channel)} place={place} topicInHeader={topicInHeader} />
+    <Stage stage={here.at(channel)} place={place} channel={channel} topicInHeader={topicInHeader} />
   )
 }
 
 function Stage({
   stage,
   place,
+  channel,
   topicInHeader,
 }: {
   stage: StageOf
   place: CallPlace
+  channel: string | null
   topicInHeader: boolean
 }) {
   const { store, lifetime } = useAccount()
+  const pinScope = [
+    place.kind,
+    place.id,
+    channel ?? '',
+    place.kind === 'p2pRoom' || place.kind === 'p2pDm' ? place.app.localId : 'account',
+  ].join(':')
+  const pinStorageKey = place.account.conn.scoped(`rchat_tile_pins:${pinScope}`)
+  const [pins, setPins] = useState<string[]>(() => readPins(readLocal(pinStorageKey)))
+  useEffect(() => {
+    setPins(readPins(readLocal(pinStorageKey)))
+  }, [pinStorageKey])
   const me = useStore(s => s.me)
   const coarse = useMedia(COARSE_QUERY)
   const st = useLive(stage.state)
@@ -1390,6 +1437,20 @@ function Stage({
       shareId: null,
     })
   }
+  const tileKeyStamp = tiles.map(t => t.key).join('|')
+  useEffect(() => {
+    const next = keepPins(pins, tileKeyStamp ? tileKeyStamp.split('|') : [])
+    if (next.length === pins.length && next.every((key, i) => key === pins[i])) return
+    setPins(next)
+    writeLocal(pinStorageKey, writePins(next))
+  }, [pinStorageKey, pins, tileKeyStamp])
+  const arrangedTiles = pins.length
+    ? [...tiles].sort((a, b) => {
+        const ai = pins.indexOf(a.key)
+        const bi = pins.indexOf(b.key)
+        return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi)
+      })
+    : tiles
   const head = st.head
   const relayed = useCall()?.state.relay ?? false
   const callDm = useStore(s => (s.call?.kind === 'rtc' ? s.call.dmId : null))
@@ -1401,13 +1462,13 @@ function Stage({
   const [focusRaw, setFocus] = useState<string | null>(null)
   const focus = keepFocus(
     focusRaw,
-    tiles.map(t => t.key)
+    arrangedTiles.map(t => t.key)
   )
   useEffect(() => {
     if (focus === null && focusRaw !== null) setFocus(null)
   }, [focus, focusRaw])
   const shares = useStable(
-    tiles.flatMap((t): LiveShare[] =>
+    arrangedTiles.flatMap((t): LiveShare[] =>
       t.screen && t.shareId !== null && t.hasVideo
         ? [{ key: t.key, id: t.shareId, own: t.user.username === self }]
         : []
@@ -1423,8 +1484,9 @@ function Stage({
   const preview = useStageStore(stage.preview)
   const previewKey =
     preview &&
-    tiles.find(t => t.screen && t.user.username === preview.who && t.shareId === preview.capture)
-      ?.key
+    arrangedTiles.find(
+      t => t.screen && t.user.username === preview.who && t.shareId === preview.capture
+    )?.key
   useEffect(() => {
     if (!preview || stage.preview.getState() !== preview) return
     if (previewKey) {
@@ -1444,10 +1506,10 @@ function Stage({
   const refocus = useRef<string | null>(null)
   const firstTile = useRef(0)
   useLayoutEffect(() => {
-    firstTile.current = Math.min(firstTile.current, Math.max(0, tiles.length - 1))
-  }, [tiles.length])
+    firstTile.current = Math.min(firstTile.current, Math.max(0, arrangedTiles.length - 1))
+  }, [arrangedTiles.length])
   useEscape(() => {
-    if (focus !== null) firstTile.current = tiles.findIndex(t => t.key === focus)
+    if (focus !== null) firstTile.current = arrangedTiles.findIndex(t => t.key === focus)
     refocus.current = focus
     setFocus(null)
   }, 'stage')
@@ -1461,7 +1523,7 @@ function Stage({
   })
 
   const box = useStageBox(area)
-  const anyVideo = tiles.some(t => t.hasVideo)
+  const anyVideo = arrangedTiles.some(t => t.hasVideo)
   const bar = useRef<HTMLDivElement>(null)
   const { idle, wake } = useIdle(joined && anyVideo && !coarse, bar)
   // The controls float over the stage's end: the stage keeps their height clear.
@@ -1474,10 +1536,10 @@ function Stage({
     setBarHeight(el.offsetHeight)
     return () => watch.disconnect()
   }, [joined])
-  const fit = fitGrid(tiles.length, box.width, box.height)
-  const pages = gridPages(tiles.length, box)
-  const focused = focus === null ? undefined : tiles.find(t => t.key === focus)
-  const others = tiles.filter(t => t.key !== focus)
+  const fit = fitGrid(arrangedTiles.length, box.width, box.height)
+  const pages = gridPages(arrangedTiles.length, box)
+  const focused = focus === null ? undefined : arrangedTiles.find(t => t.key === focus)
+  const others = arrangedTiles.filter(t => t.key !== focus)
   const paged = coarse && pages.count > 1
 
   // The others' cameras the stage draws, each with the layer its tile's size needs.
@@ -1492,7 +1554,7 @@ function Stage({
         : fit.height
   const drawn = useStable(
     joined
-      ? tiles.flatMap((t): [string, Quality][] =>
+      ? arrangedTiles.flatMap((t): [string, Quality][] =>
           t.screen || t.more || t.pending || t.key === self
             ? []
             : [[t.key, tileQuality(tileHeight(t), density)]]
@@ -1526,12 +1588,19 @@ function Stage({
         server={server}
         focused={mode === 'focus'}
         compact={mode === 'strip'}
+        pinned={pins.includes(t.key)}
         width={mode === 'grid' ? grid.width : undefined}
         height={mode === 'grid' ? grid.height : undefined}
         onToggle={() => {
           firstTile.current = tiles.findIndex(item => item.key === t.key)
           refocus.current = t.key
           setFocus(toggleFocus(focus, t.key))
+        }}
+        onTogglePin={() => {
+          const next = togglePin(pins, t.key)
+          setPins(next)
+          writeLocal(pinStorageKey, writePins(next))
+          if (focus === null && next.includes(t.key)) setFocus(t.key)
         }}
         adding={watchedNow.length > 0}
         onClose={t.ended ? () => setEnded(ended.filter(who => who !== t.user.username)) : undefined}
@@ -1621,15 +1690,15 @@ function Stage({
           </Stack>
         ) : paged ? (
           <VoicePages
-            tiles={tiles}
+            tiles={arrangedTiles}
             pages={pages}
             firstTile={firstTile}
             stageBox={box}
             renderTile={(t, fit) => tile(t, 'grid', fit)}
           />
-        ) : tiles.length > 0 ? (
+        ) : arrangedTiles.length > 0 ? (
           <Row gap="sm" justify="center" wrap look="min-h-full content-center-safe">
-            {box.width > 0 && tiles.map(t => tile(t, 'grid'))}
+            {box.width > 0 && arrangedTiles.map(t => tile(t, 'grid'))}
           </Row>
         ) : (
           <Stack gap="2xs" align="center" justify="center" place="h-full">
@@ -1650,7 +1719,7 @@ function Stage({
           {joined ? (
             <CallControls />
           ) : st.join.kind === 'shut' ? (
-            tiles.length > 0 && (
+            arrangedTiles.length > 0 && (
               <Surface
                 as="p"
                 pad="lg"

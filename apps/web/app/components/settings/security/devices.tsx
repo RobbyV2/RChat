@@ -24,7 +24,7 @@ export function RememberedDevices() {
   const forgetOnOpen = useStore(
     s => s.activeDialog?.kind === 'settings' && s.activeDialog.focus === 'forget_devices'
   )
-  const [load, source] = useAccountSource(() => ask.call(ops.list, {}), [])
+  const [load, source] = useAccountSource(() => ask.call(ops.trusted_devices_list, {}), [])
   const [chosen, choose] = useState<TrustedDevice | 'all' | null>(forgetOnOpen ? 'all' : null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

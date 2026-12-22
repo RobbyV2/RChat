@@ -67,7 +67,7 @@ pub(crate) async fn reports_of(db: &Db, server: &str) -> sqlx::Result<u64> {
 
 /// The text channels of `server`, oldest first.
 pub(crate) async fn text_channels(db: &Db, server: &str) -> sqlx::Result<Vec<i64>> {
-    sqlx::query("SELECT id FROM channels WHERE server = $1 AND kind = 'text' ORDER BY id")
+    sqlx::query("SELECT id FROM channels WHERE server = $1 AND (kind = 'text' OR subkind = 'forum') ORDER BY id")
         .bind(server)
         .fetch_all(db)
         .await?

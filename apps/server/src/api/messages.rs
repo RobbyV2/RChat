@@ -41,8 +41,8 @@ use crate::automations::guard;
 use crate::crypt::body::{Opened, Opener, Parts, Scope as SealScope, Writer};
 use crate::db::messages::{Pinned, Run, Span, slice};
 use crate::db::{
-    Db, LIVE_MESSAGE, MediaKind, Tokenizer, User, has_channel_index, has_fts, is_sqlite, now,
-    pool_key, touch_interaction,
+    ChannelKind, Db, LIVE_MESSAGE, MediaKind, Tokenizer, User, has_channel_index, has_fts,
+    is_sqlite, now, pool_key, touch_interaction,
 };
 use crate::limits::bucket::{Keyed, Policy};
 use crate::limits::shared::Rate;
@@ -2986,7 +2986,39 @@ pub(crate) async fn send_to(
     req: SendReq,
     claim: Option<&crate::api::scheduled::Claim>,
 ) -> Result<Message, ApiError> {
-    Box::pin(send_carrying(state, user, to, req, claim, Carried::Plain)).await
+    Box::pin(send_carrying(
+        state,
+        user,
+        to,
+        req,
+        claim,
+        Carried::Plain,
+        None,
+    ))
+    .await
+}
+
+/// Sends a new hosted forum post after applying its configured type and tag gate.  Forum posts
+/// still use the ordinary message storage and delivery path, while this extra context lets the
+/// shared sender validate the fields that are specific to the forum opening request.
+pub(crate) async fn send_forum_post(
+    state: &AppState,
+    user: &User,
+    channel_id: i64,
+    req: SendReq,
+    post_type: &str,
+    tags: &[i64],
+) -> Result<Message, ApiError> {
+    Box::pin(send_carrying(
+        state,
+        user,
+        SendTo::Channel(channel_id),
+        req,
+        None,
+        Carried::Plain,
+        Some((post_type, tags)),
+    ))
+    .await
 }
 
 /// `send_to` with what the message carries. Verified text of an encrypted message goes only
@@ -2998,23 +3030,26 @@ async fn send_carrying(
     req: SendReq,
     claim: Option<&crate::api::scheduled::Claim>,
     carried: Carried<'_>,
+    forum_post: Option<(&str, &[i64])>,
 ) -> Result<Message, ApiError> {
     let db = &state.db;
-    let channel;
+    let mut channel: Option<ResolvedChannel> = None;
     let root;
     let settings = Settings::cached(db).await;
     let switches;
     let dest = match to {
         SendTo::Channel(id) => {
-            channel = resolve_channel(db, id, Some(user), &Proof::none()).await?;
-            switches = channel.switches(&settings);
-            Dest::Channel(channel.send_right(db).await?)
+            channel = Some(resolve_channel(db, id, Some(user), &Proof::none()).await?);
+            let current = channel.as_ref().expect("channel was just resolved");
+            switches = current.switches(&settings);
+            Dest::Channel(current.send_right(db).await?)
         }
         SendTo::Thread(id) => {
             root = resolve_message(db, id, Some(user), &Proof::none()).await?;
             user.principal.at_message("send_thread_message", &root)?;
             match root.reply_home()? {
                 ThreadHome::Channel(channel) => {
+                    crate::api::forum::config::reply_gate(db, &channel, user, id).await?;
                     switches = channel.switches(&settings);
                     Dest::Thread(root.thread_right(db, id, &switches).await?)
                 }
@@ -3031,6 +3066,13 @@ async fn send_carrying(
             Dest::Dm(write)
         }
     };
+    if let (SendTo::Channel(channel_id), Some(channel)) = (to, channel.as_ref())
+        && channel.kind() == ChannelKind::Forum
+    {
+        let options = crate::api::forum::config::load(db, channel_id).await?;
+        let (post_type, tags) = forum_post.unwrap_or((&options.default_type, &[]));
+        crate::api::forum::config::opening_gate(db, channel, user, post_type, tags).await?;
+    }
     if req.e2ee.is_some() {
         return Err(ApiError::invalid(
             "This place doesn't take encrypted messages",
@@ -3055,6 +3097,46 @@ async fn send_carrying(
         state, user, req, dest, &settings, &switches, claim, carried,
     ))
     .await?;
+    if let (Some(root_id), Some(channel_id)) = (message.thread_root_id, message.channel_id) {
+        sqlx::query(
+            "UPDATE forum_posts SET reply_count = reply_count + 1, last_reply_id = $1, last_activity_at = $2, archived_at = CASE WHEN closed_at IS NULL AND locked_at IS NULL THEN NULL ELSE archived_at END WHERE message_id = $3 AND channel_id = $4",
+        )
+        .bind(message.id)
+        .bind(message.created_at)
+        .bind(root_id)
+        .bind(channel_id)
+        .execute(db)
+        .await?;
+    }
+    // A forum post is the ordinary top-level message plus a small indexed summary. Keeping this
+    // write beside the shared message path also makes old clients and rolling upgrades produce
+    // forum rows without a second message model.
+    if let SendTo::Channel(channel_id) = to
+        && message.thread_root_id.is_none()
+        && sqlx::query("SELECT 1 FROM channels WHERE id = $1 AND subkind = 'forum'")
+            .bind(channel_id)
+            .fetch_optional(db)
+            .await?
+            .is_some()
+    {
+        let title = message
+            .content
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("Untitled post")
+            .chars()
+            .take(150)
+            .collect::<String>();
+        sqlx::query("INSERT INTO forum_posts(message_id, channel_id, author, title, created_at, last_activity_at) VALUES($1,$2,$3,$4,$5,$5) ON CONFLICT(message_id) DO NOTHING")
+            .bind(message.id)
+            .bind(channel_id)
+            .bind(&user.username)
+            .bind(title)
+            .bind(message.created_at)
+            .execute(db)
+            .await?;
+    }
     crate::api::grants::record::posted(message.id);
     Ok(message)
 }
@@ -3761,6 +3843,7 @@ pub(crate) async fn forward_plain(
         send,
         None,
         Carried::Revealed(revealed),
+        None,
     ))
     .await
     .map(Json)

@@ -1382,7 +1382,7 @@ fn read_only_channels(
     }
     channels
         .iter()
-        .filter(|c| c.kind == ChannelKind::Text)
+        .filter(|c| c.kind == ChannelKind::Text || c.kind == ChannelKind::Forum)
         .filter(|c| rights.viewed(c.id).is_some_and(|a| !a.send()))
         .map(|c| c.id)
         .collect()
@@ -1474,7 +1474,7 @@ async fn server_detail(
         mod_totp,
     } = access.lite().clone();
     let rows = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE server = $1 ORDER BY position, id",
+        "SELECT id, name, CASE WHEN subkind = 'forum' THEN 'forum' ELSE kind END, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE server = $1 ORDER BY position, id",
     )
     .bind(&name)
     .fetch_all(db)
@@ -4848,16 +4848,25 @@ pub(crate) async fn add_channel(
     }
     let sql = match category_id {
         Some(_) => format!(
-            "INSERT INTO channels(server, name, kind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, {NEXT_POSITION} WHERE EXISTS(SELECT 1 FROM channel_categories WHERE id = $6 AND server = $1) RETURNING id"
+            "INSERT INTO channels(server, name, kind, subkind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, {NEXT_POSITION} WHERE EXISTS(SELECT 1 FROM channel_categories WHERE id = $7 AND server = $1) RETURNING id"
         ),
         None => format!(
-            "INSERT INTO channels(server, name, kind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, {NEXT_POSITION} RETURNING id"
+            "INSERT INTO channels(server, name, kind, subkind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, {NEXT_POSITION} RETURNING id"
         ),
     };
     let Some(row) = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(&key)
         .bind(&channel_name)
-        .bind(kind.as_str())
+        .bind(if kind == ChannelKind::Forum {
+            "text"
+        } else {
+            kind.as_str()
+        })
+        .bind(if kind == ChannelKind::Forum {
+            "forum"
+        } else {
+            ""
+        })
         .bind(state.clock.unix())
         .bind(i64::from(restrict_view))
         .bind(category_id)
@@ -5284,7 +5293,7 @@ pub(crate) async fn announce_channel(
     old_name: &str,
 ) -> Result<Channel, ApiError> {
     let row = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE id = $1",
+        "SELECT id, name, CASE WHEN subkind = 'forum' THEN 'forum' ELSE kind END, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE id = $1",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -7417,6 +7426,7 @@ pub(crate) async fn delete_role(
     for sql in [
         "DELETE FROM channel_perms WHERE subject = $1",
         "DELETE FROM category_perms WHERE subject = $1",
+        "DELETE FROM channel_moderators WHERE subject = $1",
     ] {
         sqlx::query(sql)
             .bind(format!("r:{id}"))

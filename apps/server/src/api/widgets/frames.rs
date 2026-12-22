@@ -395,6 +395,7 @@ pub(super) async fn frame_room(
         .map_err(|_| ApiError::unavailable(DOWN, Some(30)))?;
     let kind = match kind.as_str() {
         "text" => ChannelKind::Text,
+        "forum" => ChannelKind::Forum,
         "voice" => ChannelKind::Voice,
         _ => return Err(not_found()),
     };
@@ -412,7 +413,7 @@ pub(super) async fn frame_room(
     let participate = user.is_none()
         && send
         && match (frame.mode, kind) {
-            (Mode::PublicChat, ChannelKind::Text) => composer && guest_text,
+            (Mode::PublicChat, ChannelKind::Text | ChannelKind::Forum) => composer && guest_text,
             (Mode::Voice, ChannelKind::Voice) => guest_voice,
             (_, _) => false,
         };

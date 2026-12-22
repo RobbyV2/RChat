@@ -1136,13 +1136,20 @@ export class Sync {
         : { at: now, bytes }
   }
 
-  private serve(link: Link, rid: unknown, fn: () => Promise<Walked>, bulk = false) {
+  private serve(
+    link: Link,
+    rid: unknown,
+    fn: (bulk: boolean) => Promise<Walked>,
+    requestedBulk = false
+  ) {
     if (!isRid(rid)) return link.session.strike(malformed('rid'))
-    const servedBulk = bulk && this.bulkAllowed(link)
     if (!link.protocol.serve()) return link.session.strike(volume('requests'))
     this.queue(link, 256, async () => {
       try {
-        const { events: found, more, denied } = await fn()
+        // A link serializes serving work. Decide bulk at the point this request reaches the
+        // queue, after earlier responses have spent their gap and byte budgets.
+        const servedBulk = requestedBulk && this.bulkAllowed(link)
+        const { events: found, more, denied } = await fn(servedBulk)
         // A record that didn't open here has no event to send: a peer asks someone else.
         const now = this.deps.clock.now()
         let events = found.filter(e => !e.unreadable && !expired(e, now))
@@ -1166,12 +1173,20 @@ export class Sync {
           more,
           ...(denied ? { denied: true } : {}),
         }
-        if (servedBulk && utf8Size(message) > P2P_MESSAGE_MAX) {
-          // Keep the protocol live if a single event is unusually large. The
-          // regular response path will return it in a later non-bulk pull.
-          this.send(link, { ...message, evs: [], more: true })
+        const sent =
+          servedBulk && utf8Size(message) > P2P_MESSAGE_MAX
+            ? {
+                ...message,
+                // Keep the protocol live if a single event is unusually large. The regular
+                // response path will return it in a later non-bulk pull.
+                evs: [],
+                more: true,
+              }
+            : message
+        if (sent !== message) {
+          this.send(link, sent)
         } else this.send(link, message)
-        if (servedBulk) this.bulkSpent(link, utf8Size(message))
+        if (servedBulk) this.bulkSpent(link, utf8Size(sent))
         if (events.length) link.session.useful()
       } finally {
         link.protocol.served()
@@ -1186,9 +1201,8 @@ export class Sync {
     if ('unknown' in read) return
     if ('strike' in read) return s.strike(malformed('want'))
     const { from, hf } = read.v
-    const bulk = read.v.bulk === true && link.peerCaps.includes(P2P_BULK_CAPABILITY)
+    const requestedBulk = read.v.bulk === true && link.peerCaps.includes(P2P_BULK_CAPABILITY)
     let have = read.v.have
-    const limit = Math.min(read.v.limit, bulk ? this.limits.bulkLimit : this.limits.wantLimit)
     const state = read.v.state === true
     if (hf !== undefined) {
       const expanded =
@@ -1198,15 +1212,17 @@ export class Sync {
       if (expanded === undefined) return s.strike(malformed('want'))
       have = answer<string[]>(expanded)
     }
-    const bytes = bulk ? this.limits.bulkBytes : this.limits.responseBytes
     this.serve(
       link,
       m.rid,
-      () =>
-        this.deps.serving
+      bulk => {
+        const limit = Math.min(read.v.limit, bulk ? this.limits.bulkLimit : this.limits.wantLimit)
+        const bytes = bulk ? this.limits.bulkBytes : this.limits.responseBytes
+        return this.deps.serving
           ? this.deps.serving.walk(link, from, have, limit, bytes, state)
-          : walkBack(this.deps.store.db, link.room, from, have, limit, bytes, this.deps.dag().walk),
-      bulk
+          : walkBack(this.deps.store.db, link.room, from, have, limit, bytes, this.deps.dag().walk)
+      },
+      requestedBulk
     )
   }
 

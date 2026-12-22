@@ -168,3 +168,7 @@ export const toggleDeafenAudio = (s: SelfAudio): SelfAudio =>
   s.deafened
     ? { muted: s.restoreMute, deafened: false, restoreMute: false }
     : { muted: true, deafened: true, restoreMute: s.muted }
+
+// Room layout exports personal pins alongside the legacy single-focus helpers. The pin list is
+// local to the viewer and never changes the room's shared spotlight.
+export { MAX_TILE_PINS, keepPins, readPins, togglePin, writePins } from './tile_pins'

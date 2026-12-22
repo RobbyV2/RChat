@@ -15,6 +15,7 @@ import type { WireV2 } from './event_v2'
 import type { Cert, KeyPair, Profile, Revocation, Succession } from './keys'
 import { deviceKeys } from '../platform'
 import { Sealing, sealedDb, sealingOf, vaultOf } from './sealed_db'
+import type { KeptLimits, KeptStatus } from './kept'
 
 // P2P data lives only in this browser, in one IndexedDB database per instance and account. Each
 // schema version adds its stores and indexes in rchat_p2p::store::SCHEMA.
@@ -534,6 +535,10 @@ export const SERVER_TOTAL_BYTES = 'sbytes'
 // IndexedDB transaction as its event and room row.
 export const KEPT_TOTAL = 'kcount'
 export const KEPT_BYTES = 'kbytes'
+export const KEPT_DM_TOTAL = 'kdmcount'
+export const KEPT_DM_BYTES = 'kdmbytes'
+export const KEPT_SERVER_TOTAL = 'kscount'
+export const KEPT_SERVER_BYTES = 'ksbytes'
 export const keptRoomKey = (room: string) => `kroom\n${room}`
 export const keptRoomBytesKey = (room: string) => `kbytes\n${room}`
 export const keptSenderKey = (room: string, sender: string) => `ksender\n${room}\n${sender}`
@@ -765,6 +770,24 @@ export class P2pStore {
 
   async deleteKept(id: string) {
     await this.db.delete('kept', id)
+  }
+
+  // Kept-set writes reclassify existing events and rebuild all kept counters atomically. Callers
+  // use these methods instead of writing the `kept` store directly.
+  activateKept(set: KeptRecord, limits: KeptLimits) {
+    return import('./kept').then(({ activateKeptSet }) => activateKeptSet(this.db, set, limits))
+  }
+
+  reconcileKept(set: KeptRecord, limits: KeptLimits) {
+    return import('./kept').then(({ reconcileKeptSet }) => reconcileKeptSet(this.db, set, limits))
+  }
+
+  removeKept(id: string, limits: KeptLimits) {
+    return import('./kept').then(({ removeKeptSet }) => removeKeptSet(this.db, id, limits))
+  }
+
+  keptStatus(limits: KeptLimits): Promise<KeptStatus> {
+    return import('./kept').then(({ keptStatus }) => keptStatus(this.db, limits))
   }
 
   async keptTotals() {

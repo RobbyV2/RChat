@@ -138,7 +138,7 @@ pub(crate) async fn count(
 ///
 /// The account's devices that skip the authenticator code next to the password, newest first.
 /// Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/me/trusted_devices", tag = "Account", responses((status = 200, description = "The remembered devices", body = Vec<TrustedDevice>), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/me/trusted_devices", tag = "Account", operation_id = "trusted_devices_list", responses((status = 200, description = "The remembered devices", body = Vec<TrustedDevice>), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn list(
     State(state): State<AppState>,
     AuthedSession(session): AuthedSession,

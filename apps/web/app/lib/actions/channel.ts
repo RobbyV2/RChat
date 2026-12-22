@@ -129,7 +129,7 @@ const rowKey = (e: ListEntry) =>
 interface ChannelAt extends Room {
   key: string
   name: string
-  kind: 'text' | 'voice'
+  kind: 'text' | 'forum' | 'voice'
   category: string | null
   viewing: ViewingTarget | null
   invite: (() => void) | null

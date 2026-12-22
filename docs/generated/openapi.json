@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "servers": [
     {
@@ -7071,6 +7071,384 @@
         }
       }
     },
+    "/api/v1/channels/{id}/forum": {
+      "get": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Get forum configuration",
+        "description": "Return the hosted forum configuration for a channel visible to the signed-in user.",
+        "operationId": "forum_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current forum configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForumConfig"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Forum not found"
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      },
+      "patch": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Update forum configuration",
+        "description": "Replace the mutable hosted forum settings when the supplied version is current.",
+        "operationId": "forum_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForumConfigPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated forum configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForumConfig"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale forum settings"
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/channels/{id}/forum/tags": {
+      "post": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Create a forum tag",
+        "description": "Create a tag in a hosted forum managed by the signed-in user.",
+        "operationId": "forum_tag_create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The created forum tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForumTag"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/channels/{id}/forum/tags/{tag}": {
+      "delete": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Delete a forum tag",
+        "description": "Delete a tag from a hosted forum managed by the signed-in user.",
+        "operationId": "forum_tag_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "path",
+            "description": "Tag id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag was deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      },
+      "patch": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Update a forum tag",
+        "description": "Update a tag in a hosted forum managed by the signed-in user.",
+        "operationId": "forum_tag_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "path",
+            "description": "Tag id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated forum tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForumTag"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
     "/api/v1/channels/{id}/guest-messages": {
       "get": {
         "tags": [
@@ -7591,6 +7969,213 @@
             ]
           }
         }
+      }
+    },
+    "/api/v1/channels/{id}/moderators": {
+      "get": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "List forum moderators",
+        "description": "List the user and role subjects that moderate a hosted forum.",
+        "operationId": "forum_moderators_list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The forum moderator subjects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModeratorEntry"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/channels/{id}/moderators/{subject}": {
+      "put": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Add a forum moderator",
+        "description": "Grant a user or role moderator access to a hosted forum.",
+        "operationId": "forum_moderators_add",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "path",
+            "description": "u:username or r:role id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The moderator was added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      },
+      "delete": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Remove a forum moderator",
+        "description": "Remove a user or role from the hosted forum moderator list.",
+        "operationId": "forum_moderators_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "path",
+            "description": "u:username or r:role id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The moderator was removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
       }
     },
     "/api/v1/channels/{id}/perms": {
@@ -8255,6 +8840,242 @@
             ]
           }
         }
+      }
+    },
+    "/api/v1/channels/{id}/posts": {
+      "get": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "List forum posts",
+        "description": "List the hosted forum posts visible in a forum channel.",
+        "operationId": "forum_posts_list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort order such as `new`, `replies`, `top` or `hot`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Status filter such as `active`, `open`, `closed`, `locked` or `archived`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Configured post type to match.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "description": "Author username to match.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive title search term.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "description": "Comma-separated tag ids to match.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "match",
+            "in": "query",
+            "description": "Tag matching mode, `any` or `all`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "window",
+            "in": "query",
+            "description": "Optional top-score time window.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of posts to return.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of forum post summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostPage"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      },
+      "post": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Create a forum post",
+        "description": "Create a hosted forum post in a forum channel visible to the signed-in user.",
+        "operationId": "forum_posts_create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePost"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The newly created forum post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
       }
     },
     "/api/v1/channels/{id}/threads": {
@@ -17072,6 +17893,1172 @@
         }
       }
     },
+    "/api/v1/letters": {
+      "get": {
+        "tags": [
+          "Letters"
+        ],
+        "summary": "List the signed-in user's Letters.",
+        "description": "A row is returned only from that user's own recipient box.",
+        "operationId": "letters_list",
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "Folder to list. Defaults to `inbox`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Number of rows to return, from 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Offset used by the initial hosted implementation.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The signed-in user's recipient-scoped Letter summaries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LetterSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      },
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "summary": "Create a Letter.",
+        "description": "Local recipients are delivered in the same transaction and each remote host receives one queued instance-to-instance bundle.",
+        "operationId": "letters_create",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new Letter and local and host-scoped delivery states.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedLetter"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recipients, subject or body.; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/counts": {
+      "get": {
+        "tags": [
+          "Letters"
+        ],
+        "summary": "Return unread and request counts for the signed-in user's own box.",
+        "description": "Counts never include another recipient's rows.",
+        "operationId": "letters_counts",
+        "responses": {
+          "200": {
+            "description": "Unread and request counts for this recipient.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}": {
+      "get": {
+        "tags": [
+          "Letters"
+        ],
+        "summary": "Read one Letter from the signed-in recipient's own copy.",
+        "description": "Unknown and other-recipient content has the same 404 response.",
+        "operationId": "letters_get",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "description": "Content id of a Letter in the caller's own box.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recipient-scoped Letter view.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LetterThread"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found when the Letter is absent or belongs to another recipient.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/accept": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "summary": "Accept a pending Letter request.",
+        "operationId": "letters_accept",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/archive": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "operationId": "letters_archive",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/ignore": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "summary": "Ignore a pending Letter request.",
+        "operationId": "letters_ignore",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/leave": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "operationId": "letters_leave",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/messages": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "summary": "Reply to a message held by the signed-in recipient.",
+        "description": "The parent check runs before any remote jobs are queued, so a caller cannot inject a reply into another recipient's Letter.",
+        "operationId": "letters_reply",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "description": "Letter content id in the caller's own box.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The reply and its delivery states.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedLetter"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recipients or body.; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found when the Letter or parent is not held by this recipient.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/mute": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "operationId": "letters_mute",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FlagReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/pin": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "operationId": "letters_pin",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FlagReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/read": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "summary": "Mark a recipient's own copy as read.",
+        "operationId": "letters_mark_read",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/rejoin": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "operationId": "letters_rejoin",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/restore": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "operationId": "letters_restore",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
+    "/api/v1/letters/{cid}/trash": {
+      "post": {
+        "tags": [
+          "Letters"
+        ],
+        "operationId": "letters_trash",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
+      }
+    },
     "/api/v1/link_previews": {
       "post": {
         "tags": [
@@ -23983,7 +25970,7 @@
         ],
         "summary": "List remembered devices",
         "description": "The account's devices that skip the authenticator code next to the password, newest first.\nRequires a bearer token. General rate-limit bucket.",
-        "operationId": "list",
+        "operationId": "trusted_devices_list",
         "responses": {
           "200": {
             "description": "The remembered devices",
@@ -24034,9 +26021,7 @@
             "bearer": []
           }
         ],
-        "x-rchat-scope": {
-          "default": "never"
-        }
+        "x-rchat-scope": "never"
       },
       "delete": {
         "tags": [
@@ -33455,6 +35440,85 @@
             ]
           }
         }
+      }
+    },
+    "/api/v1/posts/{id}/state": {
+      "patch": {
+        "tags": [
+          "Forums"
+        ],
+        "summary": "Change forum post state",
+        "description": "Close, lock, archive, pin or add a hosted forum post to the FAQ.",
+        "operationId": "forum_post_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Forum post message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForumStatePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated forum post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": "never"
       }
     },
     "/api/v1/pow/challenge": {
@@ -58985,6 +61049,18 @@
         ],
         "description": "A session includes joined servers and DMs. Delegated tokens receive only the profile."
       },
+      "ActionResult": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the recipient-scoped row existed and was changed."
+          }
+        }
+      },
       "AddOptionReq": {
         "type": "object",
         "description": "A new option for a poll that allows adding them.",
@@ -62360,9 +64436,10 @@
       },
       "ChannelKind": {
         "type": "string",
-        "description": "`text` channels hold messages; `voice` channels hold voice and video calls.",
+        "description": "`text` channels hold messages, `forum` channels organize messages as posts, and `voice`\nchannels hold voice and video calls.",
         "enum": [
           "text",
+          "forum",
           "voice"
         ]
       },
@@ -63160,6 +65237,41 @@
           }
         }
       },
+      "CreatePost": {
+        "type": "object",
+        "description": "The title, type and body used to create a hosted forum post.",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Plain-text or Markdown post content."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Tag ids to attach to the post."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional post title."
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional configured post type identifier."
+          }
+        }
+      },
       "CreateReport": {
         "type": "object",
         "description": "Request body of `POST /api/v1/reports`.",
@@ -63220,6 +65332,56 @@
           "to": {
             "$ref": "#/components/schemas/ReportKind",
             "description": "Who it goes to."
+          }
+        }
+      },
+      "CreateReq": {
+        "type": "object",
+        "description": "A new Letter addressed to local or qualified remote accounts.",
+        "required": [
+          "to",
+          "body"
+        ],
+        "properties": {
+          "bcc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Blind-copy recipients. They are never written into the signed message core."
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain text body, at most 20,000 characters."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Carbon-copy recipients."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Previously uploaded file tokens."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Optional subject, at most 200 characters."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Local usernames or qualified remote accounts (`user@origin`).",
+            "example": [
+              "bob",
+              "carol@example.test"
+            ]
           }
         }
       },
@@ -63330,6 +65492,40 @@
             "type": "integer",
             "format": "int64",
             "description": "The report's id."
+          }
+        }
+      },
+      "CreatedLetter": {
+        "type": "object",
+        "description": "Result of creating a Letter, with local delivery and remote host job states.",
+        "required": [
+          "cid",
+          "id",
+          "local",
+          "remote"
+        ],
+        "properties": {
+          "cid": {
+            "type": "string",
+            "description": "Letter content id."
+          },
+          "id": {
+            "type": "string",
+            "description": "Content id of the message."
+          },
+          "local": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalDelivery"
+            },
+            "description": "Local recipient outcomes."
+          },
+          "remote": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemoteDelivery"
+            },
+            "description": "Remote origin outcomes."
           }
         }
       },
@@ -65187,6 +67383,24 @@
           }
         }
       },
+      "FaqPatch": {
+        "type": "object",
+        "required": [
+          "position"
+        ],
+        "properties": {
+          "position": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "FeatureChoice": {
         "type": "object",
         "description": "One explicit choice of a server or channel: a feature turned on or off there. A feature\nwithout a choice follows its default.",
@@ -65559,6 +67773,15 @@
           }
         }
       },
+      "FlagReq": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "boolean",
+            "description": "Desired state. Omitting the body enables the flag."
+          }
+        }
+      },
       "Follow": {
         "type": "object",
         "description": "A channel subscription as its destination managers see it.",
@@ -65882,6 +68105,392 @@
         "enum": [
           "csv",
           "json"
+        ]
+      },
+      "ForumConfig": {
+        "type": "object",
+        "description": "Complete hosted forum configuration returned by the API.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "archive_after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Inactivity period before a post is archived, in seconds."
+          },
+          "auto_follow": {
+            "type": "boolean",
+            "description": "Whether new posts automatically follow their authors."
+          },
+          "close_solved_after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Delay before a solved post is closed, in seconds."
+          },
+          "default_reaction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional default reaction emoji for posts."
+          },
+          "default_type": {
+            "type": "string",
+            "description": "Post type selected when a client omits one."
+          },
+          "guidelines": {
+            "type": "string",
+            "description": "Markdown or plain-text guidelines shown to forum members."
+          },
+          "hide_downloads": {
+            "type": "boolean",
+            "description": "Whether file downloads are hidden from forum readers."
+          },
+          "layout": {
+            "$ref": "#/components/schemas/ForumLayout",
+            "description": "How posts are laid out in the forum."
+          },
+          "post_roles": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Role ids allowed to create posts when posting is role-restricted."
+          },
+          "posting": {
+            "$ref": "#/components/schemas/ForumPosting",
+            "description": "Who may create posts in this forum."
+          },
+          "reply_slowmode": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minimum delay between replies, in seconds."
+          },
+          "require_tag": {
+            "type": "boolean",
+            "description": "Whether every new post must select a tag."
+          },
+          "sort": {
+            "$ref": "#/components/schemas/ForumSort",
+            "description": "Default ordering for posts in the forum."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForumTag"
+            },
+            "description": "Tags available for posts in this forum."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForumType"
+            },
+            "description": "Post types enabled in this forum."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic-concurrency version of this configuration."
+          },
+          "votes": {
+            "$ref": "#/components/schemas/ForumVotes",
+            "description": "Voting mode for posts in this forum."
+          }
+        }
+      },
+      "ForumConfigPatch": {
+        "type": "object",
+        "description": "Partial hosted forum configuration used for an optimistic update.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "archive_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Replacement archive delay in seconds, when supplied."
+          },
+          "auto_follow": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Replacement automatic-follow setting, when supplied."
+          },
+          "close_solved_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Replacement solved-post close delay in seconds, when supplied."
+          },
+          "default_reaction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement default reaction, when supplied."
+          },
+          "default_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement default post type, when supplied."
+          },
+          "guidelines": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement forum guidelines, when supplied."
+          },
+          "hide_downloads": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Replacement file-download visibility, when supplied."
+          },
+          "layout": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ForumLayout",
+                "description": "Replacement layout, when supplied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "post_roles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Replacement posting role ids, when supplied."
+          },
+          "posting": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ForumPosting",
+                "description": "Replacement posting policy, when supplied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reply_slowmode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Replacement reply delay in seconds, when supplied."
+          },
+          "require_tag": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Replacement requirement for post tags, when supplied."
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ForumSort",
+                "description": "Replacement post ordering, when supplied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ForumType"
+            },
+            "description": "Replacement enabled post types, when supplied."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Version the update is based on."
+          },
+          "votes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ForumVotes",
+                "description": "Replacement voting mode, when supplied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ForumLayout": {
+        "type": "string",
+        "description": "The presentation layout used by a hosted forum.",
+        "enum": [
+          "list",
+          "gallery"
+        ]
+      },
+      "ForumPosting": {
+        "type": "string",
+        "description": "The membership level allowed to create posts in a hosted forum.",
+        "enum": [
+          "members",
+          "moderators",
+          "roles"
+        ]
+      },
+      "ForumSort": {
+        "type": "string",
+        "description": "The default ordering used when listing hosted forum posts.",
+        "enum": [
+          "activity",
+          "new",
+          "replies",
+          "top",
+          "hot"
+        ]
+      },
+      "ForumStatePatch": {
+        "type": "object",
+        "description": "State changes for a hosted forum post.",
+        "properties": {
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Archive or restore the post. Restoring is available to the author and moderators."
+          },
+          "closed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Open or close the post. Closing is available to the author and moderators."
+          },
+          "faq": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FaqPatch",
+                "description": "FAQ position and optional short question, or null to remove the FAQ entry."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Lock or unlock replies. Only forum moderators may change this field."
+          },
+          "pin_position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Pin position, or null to remove the pin. Only moderators may pin."
+          }
+        }
+      },
+      "ForumTag": {
+        "type": "object",
+        "description": "A tag configured for a hosted forum.",
+        "required": [
+          "id",
+          "name",
+          "moderated",
+          "position"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional CSS color for the tag."
+          },
+          "emoji": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional emoji displayed with the tag."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stable tag id."
+          },
+          "moderated": {
+            "type": "boolean",
+            "description": "Whether moderators must approve use of this tag."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name of the tag."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ordering position of the tag in the forum."
+          }
+        }
+      },
+      "ForumType": {
+        "type": "object",
+        "description": "A post type that may be selected when creating a hosted forum post.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional template applied to new posts of this type."
+          },
+          "type": {
+            "type": "string",
+            "description": "Stable identifier for the post type."
+          }
+        }
+      },
+      "ForumVotes": {
+        "type": "string",
+        "description": "The voting mode available on a hosted forum post.",
+        "enum": [
+          "off",
+          "up",
+          "updown"
         ]
       },
       "ForwardPlain": {
@@ -68342,6 +70951,187 @@
           }
         }
       },
+      "LetterMessage": {
+        "type": "object",
+        "description": "One message visible in a recipient's Letter copy.",
+        "required": [
+          "id",
+          "cid",
+          "author",
+          "to",
+          "cc",
+          "subject",
+          "ts",
+          "reasons",
+          "from",
+          "read",
+          "hidden",
+          "request"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "Message author address."
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Body, absent for a removed message."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "CC recipients visible in the signed core."
+          },
+          "cid": {
+            "type": "string",
+            "description": "Letter content id."
+          },
+          "from": {
+            "type": "string",
+            "description": "Sender address used for this copy."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Whether this copy is hidden for this recipient."
+          },
+          "id": {
+            "type": "string",
+            "description": "Content id of the message."
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Parent content id for replies."
+          },
+          "read": {
+            "type": "boolean",
+            "description": "Whether this copy is read."
+          },
+          "reasons": {
+            "type": "string",
+            "description": "Why this recipient holds the message."
+          },
+          "request": {
+            "type": "boolean",
+            "description": "Whether this is a pending request copy."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject shown to this recipient."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "To recipients visible in the signed core."
+          },
+          "ts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp."
+          }
+        }
+      },
+      "LetterSummary": {
+        "type": "object",
+        "description": "One Letter row visible to a recipient.",
+        "required": [
+          "cid",
+          "subject",
+          "snippet",
+          "last_at",
+          "unread",
+          "count",
+          "folder"
+        ],
+        "properties": {
+          "cid": {
+            "type": "string",
+            "description": "Letter content id."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of visible messages."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Recipient folder."
+          },
+          "last_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix time of the latest visible message."
+          },
+          "snippet": {
+            "type": "string",
+            "description": "Short body preview."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject shown to this recipient."
+          },
+          "unread": {
+            "type": "boolean",
+            "description": "Whether this recipient has unread content."
+          }
+        }
+      },
+      "LetterThread": {
+        "type": "object",
+        "description": "A recipient-scoped Letter view.",
+        "required": [
+          "cid",
+          "subject",
+          "folder",
+          "pinned",
+          "muted",
+          "unread",
+          "messages"
+        ],
+        "properties": {
+          "cid": {
+            "type": "string",
+            "description": "Letter content id."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Recipient folder."
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LetterMessage"
+            },
+            "description": "Messages in this recipient's copy."
+          },
+          "muted": {
+            "type": "boolean",
+            "description": "Whether this recipient muted the Letter."
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Whether this recipient pinned the Letter."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject shown to this recipient."
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of unread visible messages."
+          }
+        }
+      },
       "Level": {
         "type": "string",
         "description": "Who may see an account's profile, least open first: `friends` (only an account's own\nchoice), `shared` (people who share a server, a direct conversation the account wrote in or\na friendship with it), `public_servers` (also everyone, for an account in a server anyone\ncan read) and `everyone`.",
@@ -68732,6 +71522,24 @@
           "provider": {
             "type": "string",
             "description": "Provider identifier."
+          }
+        }
+      },
+      "LocalDelivery": {
+        "type": "object",
+        "description": "Delivery state for one local recipient.",
+        "required": [
+          "to",
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Delivery state."
+          },
+          "to": {
+            "type": "string",
+            "description": "Recipient username."
           }
         }
       },
@@ -70439,6 +73247,19 @@
           "voice"
         ]
       },
+      "ModeratorEntry": {
+        "type": "object",
+        "description": "A user or role granted moderator access to a hosted forum.",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "Subject identifier in the form `u:username` or `r:role id`."
+          }
+        }
+      },
       "MoveClaim": {
         "type": "object",
         "description": "A claimed slot: the old device opens the relay with it.",
@@ -71046,6 +73867,37 @@
           "style": {
             "$ref": "#/components/schemas/SeparatorStyle",
             "description": "How the line is drawn; `dots` when left out."
+          }
+        }
+      },
+      "NewTag": {
+        "type": "object",
+        "description": "Fields used to create a hosted forum tag.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional CSS color for the tag."
+          },
+          "emoji": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional emoji displayed with the tag."
+          },
+          "moderated": {
+            "type": "boolean",
+            "description": "Whether moderators must approve use of this tag."
+          },
+          "name": {
+            "type": "string",
+            "description": "Tag display name."
           }
         }
       },
@@ -72813,6 +75665,48 @@
           "revoked"
         ]
       },
+      "PatchTag": {
+        "type": "object",
+        "description": "Fields that may be changed on a hosted forum tag.",
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement CSS color, or null to clear it."
+          },
+          "emoji": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement emoji, or null to clear it."
+          },
+          "moderated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Replacement moderation requirement."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement tag display name."
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Replacement ordering position."
+          }
+        }
+      },
       "PatchToken": {
         "type": "object",
         "description": "Change a personal token without replacing its credential.",
@@ -73757,6 +76651,171 @@
             "type": "integer",
             "format": "int64",
             "description": "Unix seconds of their current vote."
+          }
+        }
+      },
+      "PostPage": {
+        "type": "object",
+        "description": "A page of hosted forum post summaries.",
+        "required": [
+          "pinned",
+          "posts"
+        ],
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page, or null when there is no next page."
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostSummary"
+            },
+            "description": "Pinned posts returned on this page."
+          },
+          "posts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostSummary"
+            },
+            "description": "Unpinned posts returned on this page."
+          }
+        }
+      },
+      "PostSummary": {
+        "type": "object",
+        "description": "A summary of one hosted forum post.",
+        "required": [
+          "id",
+          "channel_id",
+          "title",
+          "type",
+          "author",
+          "created_at",
+          "last_activity_at",
+          "reply_count",
+          "ups",
+          "downs",
+          "tags",
+          "score",
+          "closed",
+          "locked",
+          "archived",
+          "solved",
+          "wiki",
+          "op_deleted"
+        ],
+        "properties": {
+          "answer_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Message id of the accepted answer, when one exists."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Whether the post has been archived."
+          },
+          "author": {
+            "type": "string",
+            "description": "Username of the post author."
+          },
+          "channel_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Forum channel containing the post."
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "Whether the post is closed."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp when the post was created."
+          },
+          "downs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of down-votes."
+          },
+          "faq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "FAQ position, or null when the post is not an FAQ."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Message id of the forum post."
+          },
+          "last_activity_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp of the latest activity."
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "Whether replies are locked."
+          },
+          "op_deleted": {
+            "type": "boolean",
+            "description": "Whether the original post was deleted."
+          },
+          "pinned": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Pin position, or null when the post is not pinned."
+          },
+          "reply_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of replies attached to the post."
+          },
+          "score": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Calculated vote score."
+          },
+          "solved": {
+            "type": "boolean",
+            "description": "Whether the post has a solved answer."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Tag ids attached to the post."
+          },
+          "title": {
+            "type": "string",
+            "description": "Post title."
+          },
+          "type": {
+            "type": "string",
+            "description": "Configured post type identifier."
+          },
+          "ups": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of up-votes."
+          },
+          "wiki": {
+            "type": "boolean",
+            "description": "Whether the post is a wiki."
           }
         }
       },
@@ -75951,6 +79010,24 @@
           }
         }
       },
+      "RemoteDelivery": {
+        "type": "object",
+        "description": "Delivery state for one remote origin host.",
+        "required": [
+          "host",
+          "state"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "Remote origin host."
+          },
+          "state": {
+            "type": "string",
+            "description": "Host job state."
+          }
+        }
+      },
       "RemovedSetting": {
         "oneOf": [
           {
@@ -76124,6 +79201,56 @@
           "partial": {
             "type": "boolean",
             "description": "Only `id` and `mention` are set: WebSocket events never carry the quoted message.\nClients fill it from a loaded copy of the original or by reading the reply through the\nmessage list (`around` = the reply's id)."
+          }
+        }
+      },
+      "ReplyReq": {
+        "type": "object",
+        "description": "A reply whose parent must be held by the signed-in recipient.",
+        "required": [
+          "parent",
+          "body"
+        ],
+        "properties": {
+          "bcc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Blind-copy recipients."
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain text body."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Carbon-copy recipients."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Previously uploaded file tokens."
+          },
+          "parent": {
+            "type": "string",
+            "description": "The message this reply is attached to. The recipient-scoped gate checks that it is held."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Optional subject."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Recipients in the To field."
           }
         }
       },
@@ -82991,6 +86118,14 @@
     {
       "name": "Direct messages",
       "description": "One-to-one conversations, including the conversation with yourself."
+    },
+    {
+      "name": "Letters",
+      "description": "Recipient-scoped hosted Letters with local delivery and host-keyed instance-to-instance jobs."
+    },
+    {
+      "name": "Forums",
+      "description": "Hosted forum configuration, tags and post summaries for forum channels."
     },
     {
       "name": "Blocking",

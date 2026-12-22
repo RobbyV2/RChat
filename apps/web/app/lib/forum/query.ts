@@ -1,3 +1,4 @@
+import { hot } from './rank'
 import {
   FORUM_LIMIT,
   isPostType,
@@ -89,10 +90,6 @@ export interface Card<T = unknown> {
   excerpt: string
   row: T
 }
-
-export const hot = (score: number, seconds: number) =>
-  Math.trunc(10000000 * Math.sign(score) * Math.log10(Math.max(Math.abs(score), 1))) +
-  Math.floor(((Math.floor(seconds) - 1134028003) * 2000) / 9)
 
 function rank(card: Card, sort: Sort) {
   switch (sort) {

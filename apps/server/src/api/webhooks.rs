@@ -550,7 +550,7 @@ async fn manager_channel(
         .filter(|c| c.server().name() == access.name())
         .ok_or_else(|| ApiError::invalid("Unknown channel", "channel_id"))?;
     match channel.kind() {
-        ChannelKind::Text => Ok(channel),
+        ChannelKind::Text | ChannelKind::Forum => Ok(channel),
         ChannelKind::Voice => Err(ApiError::invalid(
             "Webhooks post only in text channels",
             "channel_id",
@@ -1272,7 +1272,7 @@ async fn post(
     };
     let (kind, color) = override_avatar(avatar.as_deref(), hook)?;
     let channel = webhook_channel(db, hook.channel_id).await?;
-    if channel.kind() != ChannelKind::Text {
+    if channel.kind() != ChannelKind::Text && channel.kind() != ChannelKind::Forum {
         return Err(ApiError::conflict(
             StatusCode::BAD_REQUEST,
             "Voice channels cannot receive messages",

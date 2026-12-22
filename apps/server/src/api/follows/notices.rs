@@ -76,10 +76,9 @@ pub(in crate::api) async fn fill_channels(
     } else {
         std::collections::HashMap::new()
     };
-    for channel in channels
-        .iter_mut()
-        .filter(|c| c.kind == crate::db::ChannelKind::Text)
-    {
+    for channel in channels.iter_mut().filter(|c| {
+        c.kind == crate::db::ChannelKind::Text || c.kind == crate::db::ChannelKind::Forum
+    }) {
         channel.followers = sources.get(&channel.id).copied();
         channel.follows = Some(if with_follows.contains(&channel.id) {
             dest_counts(db, settings, channel.id).await?

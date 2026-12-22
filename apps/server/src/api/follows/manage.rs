@@ -73,7 +73,7 @@ impl FollowManage {
         {
             return Err(ApiError::perm("Missing permission", "ManageWebhooks"));
         }
-        if channel.kind() != ChannelKind::Text {
+        if channel.kind() != ChannelKind::Text && channel.kind() != ChannelKind::Forum {
             return Err(ApiError::invalid("Choose a text channel", "channel_id"));
         }
         let actor = webhooks::manager_actor(db, access, user).await?;

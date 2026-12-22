@@ -156,6 +156,16 @@ describe('signed forum posts', () => {
   })
 })
 
+test('the OP may revise title, tags and type after a later lock version', () => {
+  const lock = op(1, mod, { field: 'locked', value: true })
+  const title = op(1, author, { field: 'title', value: 'After lock' })
+  const type = op(1, author, { field: 'ptype', value: 'discussion' })
+  const post = resolve([lock, title, type]).post
+  expect(post.state.title).toBe('After lock')
+  expect(post.state.ptype).toBe('discussion')
+  expect(post.state.locked).toBe(true)
+})
+
 describe('channel settings registers', () => {
   const heavy = {
     ...options,

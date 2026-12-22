@@ -31,6 +31,7 @@ pub mod joining;
 #[cfg(test)]
 mod joining_tests;
 pub mod keys;
+pub mod letters;
 pub mod members;
 #[cfg(test)]
 mod members_tests;
@@ -2131,7 +2132,7 @@ impl ServerAccess {
         match &self.user {
             None => TextReading {
                 sql: format!(
-                    "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, ${next} AS since FROM channels c WHERE c.server = $1 AND c.kind = 'text' AND {room} AND {}",
+                    "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, ${next} AS since FROM channels c WHERE c.server = $1 AND (c.kind = 'text' OR c.subkind = 'forum') AND {room} AND {}",
                     overwrite_sql(masks::HISTORY, None),
                     overwrite_sql(masks::VIEW, None)
                 ),
@@ -2146,7 +2147,7 @@ impl ServerAccess {
                         .with_provider(user.sso_two_factor.is_some());
                 TextReading {
                     sql: format!(
-                        "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, COALESCE((SELECT mm.joined_at FROM members mm WHERE mm.server = $1 AND mm.username = ${name}), ${at}) AS since FROM channels c WHERE c.server = $1 AND c.kind = 'text' AND {room} AND {}",
+                        "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, COALESCE((SELECT mm.joined_at FROM members mm WHERE mm.server = $1 AND mm.username = ${name}), ${at}) AS since FROM channels c WHERE c.server = $1 AND (c.kind = 'text' OR c.subkind = 'forum') AND {room} AND {}",
                         overwrite_sql(masks::HISTORY, Some(&viewer)),
                         overwrite_sql(masks::VIEW, Some(&viewer))
                     ),
@@ -2340,7 +2341,7 @@ impl ServerAccess {
             return Err(not_found());
         }
         let row = sqlx::query(
-            "SELECT server, kind, name, slowmode_seconds, sensitive, text_only, user_limit, member_posts, announce FROM channels WHERE id = $1 AND server = $2",
+            "SELECT server, CASE WHEN subkind = 'forum' THEN 'forum' ELSE kind END, name, slowmode_seconds, sensitive, text_only, user_limit, member_posts, announce FROM channels WHERE id = $1 AND server = $2",
         )
         .bind(id)
         .bind(self.name())
@@ -2575,7 +2576,7 @@ pub(crate) async fn read_link_channel(
     viewer: Option<&User>,
 ) -> Result<ResolvedChannel, ApiError> {
     let mut channel = configured_channel(db, id, ChannelAccess::of(masks::READ_LINK)).await?;
-    if channel.kind() != ChannelKind::Text {
+    if channel.kind() != ChannelKind::Text && channel.kind() != ChannelKind::Forum {
         return Err(not_found());
     }
     if let Some(u) = viewer
@@ -2593,7 +2594,7 @@ async fn configured_channel(
     rights: ChannelAccess,
 ) -> Result<ResolvedChannel, ApiError> {
     let r = sqlx::query(
-        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, s.mod_totp, c.text_only, c.user_limit, c.member_posts, c.announce FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
+        "SELECT CASE WHEN c.subkind = 'forum' THEN 'forum' ELSE c.kind END, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, s.mod_totp, c.text_only, c.user_limit, c.member_posts, c.announce FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
     )
     .bind(id)
     .fetch_optional(db)
@@ -2986,7 +2987,7 @@ impl ResolvedChannel {
     /// the channel's kind.
     pub fn guest_allowed(&self, settings: &crate::api::Settings) -> bool {
         match self.kind {
-            ChannelKind::Text => settings
+            ChannelKind::Text | ChannelKind::Forum => settings
                 .guest_chat()
                 .is_some_and(|on| self.guest_send(&on).is_ok()),
             ChannelKind::Voice => settings
@@ -2997,7 +2998,9 @@ impl ResolvedChannel {
 
     fn guest_takes_part(&self, kind: ChannelKind) -> bool {
         let (opted_in, need) = match kind {
-            ChannelKind::Text => (self.server.lite.guest_chat, masks::GUEST_CHAT),
+            ChannelKind::Text | ChannelKind::Forum => {
+                (self.server.lite.guest_chat, masks::GUEST_CHAT)
+            }
             ChannelKind::Voice => (self.server.lite.guest_voice, masks::GUEST_VOICE),
         };
         self.kind == kind
@@ -4293,7 +4296,7 @@ pub(crate) async fn member_channel_rights(
 ) -> Result<HashMap<i64, ChannelAccess>, ApiError> {
     let open = (masks::VIEW | masks::SEND | masks::HISTORY) as i64;
     let channels = sqlx::query(
-        "SELECT c.id, c.server, c.restrict_view, c.restrict_send, s.everyone_perms FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 JOIN servers s ON s.name = c.server WHERE c.kind = 'text' AND (mem.gate <> 0 OR c.restrict_view <> 0 OR c.restrict_send <> 0 OR (s.everyone_perms IS NOT NULL AND (s.everyone_perms & $2) <> $2) OR EXISTS(SELECT 1 FROM channel_perms cp WHERE cp.channel_id = c.id))",
+        "SELECT c.id, c.server, c.restrict_view, c.restrict_send, s.everyone_perms FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 JOIN servers s ON s.name = c.server WHERE (c.kind = 'text' OR c.subkind = 'forum') AND (mem.gate <> 0 OR c.restrict_view <> 0 OR c.restrict_send <> 0 OR (s.everyone_perms IS NOT NULL AND (s.everyone_perms & $2) <> $2) OR EXISTS(SELECT 1 FROM channel_perms cp WHERE cp.channel_id = c.id))",
     )
     .bind(&user.username)
     .bind(open)
@@ -4303,7 +4306,7 @@ pub(crate) async fn member_channel_rights(
         return Ok(HashMap::new());
     }
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT cp.channel_id, {} FROM channel_perms cp JOIN channels c ON c.id = cp.channel_id JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE c.kind = 'text'",
+        "SELECT cp.channel_id, {} FROM channel_perms cp JOIN channels c ON c.id = cp.channel_id JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE (c.kind = 'text' OR c.subkind = 'forum')",
         perm_columns("cp")
     )))
     .bind(&user.username)
@@ -5167,7 +5170,7 @@ pub(crate) async fn ws_channel_now(
 
 async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>> {
     let row =
-        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE id = $1")
+        sqlx::query("SELECT server, name, CASE WHEN subkind = 'forum' THEN 'forum' ELSE kind END, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE id = $1")
             .bind(id)
             .fetch_optional(db)
             .await?;

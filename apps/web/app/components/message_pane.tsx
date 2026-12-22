@@ -74,6 +74,7 @@ import { BlockedList } from './blocking'
 import { Row, Stack, Surface } from './layout'
 import { BulkJobBar, SelectionBar, useChatEscape, useSelectionKeys } from './selection'
 import { ChatWorkNotices } from './own_load'
+import { HostedForumView } from './forum/hosted_view'
 import { Button, IconButton, LinkButton } from './controls'
 import { playsOn } from '../lib/motion/play'
 
@@ -548,6 +549,8 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
       {dm && <DmTrustBanner dm={dm} />}
       {shut && view?.kind === 'channel' ? (
         <StaffShut channel={view.channelId} />
+      ) : channel?.kind === 'forum' && view?.kind === 'channel' ? (
+        <HostedForumView server={view.server} channelId={view.channelId} />
       ) : isVoice && view?.kind === 'channel' ? (
         <VoiceGrid
           key={`c${view.channelId}`}

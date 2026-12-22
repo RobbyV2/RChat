@@ -92,27 +92,21 @@ export function nextFrontier<E extends P2pHistoryEvent>(
   events: readonly E[],
   overShare: (sender: string) => boolean = () => false
 ) {
-  const parentIds = new Set(events.flatMap(event => event.prev ?? []))
   const currentIds = new Set(events.map(event => event.id))
   const frontier: string[] = []
   let skipped = 0
   for (const event of events) {
-    const parents = event.prev ?? []
-    if (parents.length === 0) continue
-    if (parents.every(parent => !currentIds.has(parent))) {
-      if (overShare(event.sender)) {
-        skipped += parents.length
-        continue
-      }
-      frontier.push(...parents)
+    const parents = (event.prev ?? []).filter(parent => !currentIds.has(parent))
+    if (!parents.length) continue
+    if (overShare(event.sender)) {
+      skipped += parents.length
+      continue
     }
+    frontier.push(...parents)
   }
-  // A parent mentioned by a later event is not a head in this page. Keep only
-  // unique ids, and leave the filtering against `have` to the caller.
-  return {
-    frontier: unique(frontier).filter(id => !parentIds.has(id) || !currentIds.has(id)),
-    skipped,
-  }
+  // Leave filtering against `have` to the caller. A page can contain only one side
+  // of a merge, so every parent outside this page remains a valid next frontier.
+  return { frontier: unique(frontier), skipped }
 }
 
 const channelDone = <E extends P2pHistoryEvent>(
@@ -134,6 +128,8 @@ export async function downloadP2pHistory<E extends P2pHistoryEvent>(
   let partial = false
   let skipped = 0
   let pages = 0
+  let cursor = 0
+  const tried = new Set<number>()
   const pageSize = Math.max(1, Math.min(2000, Math.floor(options.pageSize ?? 2000)))
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? Number.MAX_SAFE_INTEGER))
   const progress = (done: boolean) =>
@@ -147,7 +143,21 @@ export async function downloadP2pHistory<E extends P2pHistoryEvent>(
 
   progress(false)
   while (frontier.length && pages < maxPages && options.peers.length) {
-    const batch = options.peers.slice(0, P2P_PULL_CREDITS)
+    const batch: P2pHistoryPeer<E>[] = []
+    const indexes: number[] = []
+    for (
+      let offset = 0;
+      offset < options.peers.length && batch.length < P2P_PULL_CREDITS;
+      offset++
+    ) {
+      const index = (cursor + offset) % options.peers.length
+      if (tried.has(index)) continue
+      tried.add(index)
+      indexes.push(index)
+      batch.push(options.peers[index])
+    }
+    if (!batch.length) break
+    cursor = (indexes.at(-1)! + 1) % options.peers.length
     const requested = frontier
     const results = await Promise.all(
       batch.map(async peer => {
@@ -177,9 +187,11 @@ export async function downloadP2pHistory<E extends P2pHistoryEvent>(
     if (!incoming.length) {
       // A peer can be online while holding no older history. Retain the
       // partial marker only when at least one peer explicitly had more.
-      break
+      if (tried.size >= options.peers.length) break
+      continue
     }
     events.push(...incoming)
+    tried.clear()
     const next = nextFrontier(incoming, options.overShare)
     skipped += next.skipped
     frontier = next.frontier.filter(id => !have.has(id))

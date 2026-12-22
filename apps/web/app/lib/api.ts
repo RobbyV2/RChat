@@ -997,6 +997,28 @@ export const endpoints = (c: ApiClient) => ({
     c.call(ops.list_inbox, {
       query: { ...Object.fromEntries(new URLSearchParams(inboxParams(query))), cursor },
     }),
+  lettersList: (folder = 'inbox') => c.call(ops.letters_list, { query: { folder, limit: 50 } }),
+  lettersGet: (cid: string) => c.call(ops.letters_get, { path: { cid } }),
+  lettersCreate: (body: {
+    to: string[]
+    cc: string[]
+    bcc: string[]
+    subject: string
+    body: string
+    files?: string[]
+  }) => c.call(ops.letters_create, { body }),
+  lettersReply: (
+    cid: string,
+    body: {
+      parent: string
+      to: string[]
+      cc: string[]
+      bcc: string[]
+      subject: string
+      body: string
+      files?: string[]
+    }
+  ) => c.call(ops.letters_reply, { path: { cid }, body }),
   dmMessages: (id: number, page: PageOpts = {}) =>
     c.call(ops.dm_messages, { path: { id }, query: page }),
   sendDmMessage: (id: number, content: string, opts: SendOpts = {}) =>

@@ -169,7 +169,7 @@ pub(crate) async fn bulk_messages(
                 &Proof::headers(&headers, &state.limits),
             )
             .await?;
-            if channel.kind() != ChannelKind::Text {
+            if channel.kind() != ChannelKind::Text && channel.kind() != ChannelKind::Forum {
                 return Err(not_found());
             }
             (

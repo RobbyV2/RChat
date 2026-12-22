@@ -32,6 +32,7 @@ pub mod error;
 pub mod features;
 pub(crate) mod follows;
 pub mod form_heads;
+pub mod forum;
 pub(crate) mod forward_auth;
 pub mod friends;
 pub mod gifs;
@@ -46,6 +47,7 @@ pub mod instance;
 pub mod instance_audit;
 pub(crate) mod invites_pause;
 pub mod join_modes;
+pub mod letters;
 pub mod link_previews;
 pub mod lookup;
 pub mod media;
@@ -2565,6 +2567,25 @@ fn api_routes(
             ),
         )
         .route(
+            "/channels/{id}/forum",
+            get(forum::config::get).patch(forum::config::patch),
+        )
+        .route(
+            "/channels/{id}/posts",
+            get(forum::posts::list).post(forum::posts::create),
+        )
+        .route("/posts/{id}/state", patch(forum::posts::state))
+        .route("/channels/{id}/forum/tags", post(forum::tags::create))
+        .route(
+            "/channels/{id}/forum/tags/{tag}",
+            patch(forum::tags::patch).delete(forum::tags::delete),
+        )
+        .route("/channels/{id}/moderators", get(forum::moderators::list))
+        .route(
+            "/channels/{id}/moderators/{subject}",
+            put(forum::moderators::add).delete(forum::moderators::remove),
+        )
+        .route(
             "/servers/{name}/widgets",
             get(widgets::list).post(widgets::create),
         )
@@ -2606,6 +2627,20 @@ fn api_routes(
             disappearing::history(get(threads::channel_threads)),
         )
         .route("/dms", get(dms::list_dms).post(dms::open_dm))
+        .route("/letters", get(letters::list).post(letters::create))
+        .route("/letters/counts", get(letters::counts))
+        .route("/letters/{cid}", get(letters::get))
+        .route("/letters/{cid}/messages", post(letters::reply))
+        .route("/letters/{cid}/read", post(letters::mark_read))
+        .route("/letters/{cid}/accept", post(letters::accept))
+        .route("/letters/{cid}/ignore", post(letters::ignore))
+        .route("/letters/{cid}/archive", post(letters::archive))
+        .route("/letters/{cid}/trash", post(letters::trash))
+        .route("/letters/{cid}/restore", post(letters::restore))
+        .route("/letters/{cid}/pin", post(letters::pin))
+        .route("/letters/{cid}/mute", post(letters::mute))
+        .route("/letters/{cid}/leave", post(letters::leave))
+        .route("/letters/{cid}/rejoin", post(letters::rejoin))
         .route(
             "/dms/{id}/messages",
             disappearing::history(get(messages::dm_messages).post(messages::send_dm)),

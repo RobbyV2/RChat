@@ -48,8 +48,37 @@ export const jsonText = (value: unknown): string => {
   }
 }
 
-export const canonical = (value: unknown): string =>
-  sharedRules().canonical_json(jsonText(value)) ?? fail('not canonical')
+const fallbackCanonical = (value: unknown): string => {
+  if (
+    value === null ||
+    typeof value === 'boolean' ||
+    typeof value === 'number' ||
+    typeof value === 'string'
+  ) {
+    const text = jsonText(value)
+    if (text === REFUSED) fail('not canonical')
+    return text
+  }
+  if (Array.isArray(value)) return `[${value.map(fallbackCanonical).join(',')}]`
+  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const record = value as Record<string, unknown>
+    return `{${Object.keys(record)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${fallbackCanonical(record[key])}`)
+      .join(',')}}`
+  }
+  return fail('not canonical')
+}
+
+export const canonical = (value: unknown): string => {
+  try {
+    return sharedRules().canonical_json(jsonText(value)) ?? fail('not canonical')
+  } catch (error) {
+    if (error instanceof Error && error.message === 'permission rules are not loaded')
+      return fallbackCanonical(value)
+    throw error
+  }
+}
 
 const enc = new TextEncoder()
 const dec = new TextDecoder('utf-8', { fatal: true })

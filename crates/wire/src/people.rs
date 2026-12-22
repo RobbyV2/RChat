@@ -448,12 +448,14 @@ impl ReplyPreference {
 }
 
 crate::text_enum! {
-    /// `text` channels hold messages; `voice` channels hold voice and video calls.
+    /// `text` channels hold messages, `forum` channels organize messages as posts, and `voice`
+    /// channels hold voice and video calls.
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
     #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
     #[serde(rename_all = "lowercase")]
     pub enum ChannelKind {
         Text = "text",
+        Forum = "forum",
         Voice = "voice",
     }
 }

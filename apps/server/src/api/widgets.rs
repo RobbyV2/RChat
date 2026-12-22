@@ -66,7 +66,9 @@ impl Mode {
         match self {
             Self::Members => true,
             Self::Voice => kind == ChannelKind::Voice,
-            Self::PublicChat | Self::PublicRead | Self::ReadLink => kind == ChannelKind::Text,
+            Self::PublicChat | Self::PublicRead | Self::ReadLink => {
+                kind == ChannelKind::Text || kind == ChannelKind::Forum
+            }
         }
     }
 
@@ -692,7 +694,7 @@ async fn room(
     let settings = Settings::cached(db).await;
     let switches = Switches::site(&settings);
     let interactive = match channel.kind() {
-        ChannelKind::Text => {
+        ChannelKind::Text | ChannelKind::Forum => {
             matches!(config.mode, Mode::PublicChat | Mode::Members)
                 && config.composer
                 && switches.part::<WidgetChat>().is_some()
@@ -880,7 +882,9 @@ pub(crate) async fn view(
         Opened::Room(shown) => {
             check_revision(&headers, &shown.viewing_revision())?;
             let room_messages = match shown.kind {
-                ChannelKind::Text => frames::frame_messages(&state, &shown).await?,
+                ChannelKind::Text | ChannelKind::Forum => {
+                    frames::frame_messages(&state, &shown).await?
+                }
                 ChannelKind::Voice => vec![],
             };
             let place = super::visitors::GuestPlace::Room(&shown.frame.publication);
@@ -903,13 +907,16 @@ pub(crate) async fn view(
         }
     };
     check_room_revision(&headers, &channel)?;
-    if participate && user.is_none() && channel.kind() == ChannelKind::Text {
+    if participate
+        && user.is_none()
+        && (channel.kind() == ChannelKind::Text || channel.kind() == ChannelKind::Forum)
+    {
         participate =
             guest_chat::paused_until(&state.db, &widget.server, &headers, state.clock.unix())
                 .await?
                 .is_none();
     }
-    let messages = if channel.kind() == ChannelKind::Text {
+    let messages = if channel.kind() == ChannelKind::Text || channel.kind() == ChannelKind::Forum {
         messages::read_channel(
             &state.db,
             &channel,
@@ -938,7 +945,7 @@ pub(crate) async fn view(
                 choices.part::<ScreenShare>().is_none(),
             )
         }
-        ChannelKind::Text => (false, false),
+        ChannelKind::Text | ChannelKind::Forum => (false, false),
     };
     Ok(Json(View {
         room: RoomMetadata::from_channel(&channel),
@@ -983,7 +990,7 @@ pub(crate) async fn locations(
     };
     let (_, channel) = authorized_channel(&state, widget, user.as_ref(), &proof).await?;
     check_room_revision(&headers, &channel)?;
-    if channel.kind() != ChannelKind::Text {
+    if channel.kind() != ChannelKind::Text && channel.kind() != ChannelKind::Forum {
         return Err(not_found());
     }
     messages::locations(
@@ -1021,7 +1028,10 @@ pub(crate) async fn post(
         Opened::Server(r) => r,
         Opened::Room(shown) => return frame_post(&state, *shown, text, &headers).await,
     };
-    if !r.participate || r.channel.kind() != ChannelKind::Text || text.thread_root_id.is_some() {
+    if !r.participate
+        || (r.channel.kind() != ChannelKind::Text && r.channel.kind() != ChannelKind::Forum)
+        || text.thread_root_id.is_some()
+    {
         return Err(not_found());
     }
     let path = Path(r.channel.id());

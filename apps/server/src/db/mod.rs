@@ -13,6 +13,7 @@ pub(crate) mod instance;
 pub(crate) mod invites;
 pub(crate) mod job_queue;
 pub(crate) mod kept;
+pub(crate) mod letters;
 pub(crate) mod media;
 pub(crate) mod members;
 pub(crate) mod messages;
@@ -111,6 +112,16 @@ pub(crate) fn reply_preference(row: &AnyRow) -> sqlx::Result<Option<ReplyPrefere
 pub(crate) fn channel_kind(s: &str) -> sqlx::Result<ChannelKind> {
     ChannelKind::from_text(s)
         .ok_or_else(|| sqlx::Error::Decode(format!("invalid channel kind: {s}").into()))
+}
+
+/// Decodes the stored kind pair. Forums use the text kind in the legacy `kind` column so an
+/// upgraded SQLite database keeps its original CHECK constraint.
+#[allow(dead_code)]
+pub(crate) fn channel_kind_columns(kind: &str, subkind: Option<&str>) -> sqlx::Result<ChannelKind> {
+    if subkind == Some("forum") {
+        return Ok(ChannelKind::Forum);
+    }
+    channel_kind(kind)
 }
 
 pub(crate) fn media_kind(s: &str) -> sqlx::Result<MediaKind> {

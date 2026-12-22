@@ -52,7 +52,7 @@ export interface ChannelEntry {
   key: string
   name: string
   topic?: string
-  kind: 'text' | 'voice'
+  kind: 'text' | 'forum' | 'voice'
   // Only some members see it.
   private: boolean
   // The channel on screen.
@@ -261,6 +261,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
         const shut = new Set(collapsed ?? [])
         const entry = (c: (typeof detail.channels)[number]): ChannelEntry => ({
           ...(c.announcement ? { announcement: true } : {}),
+          ...(c.kind === 'forum' ? { forum: true } : {}),
           key: String(c.id),
           name: c.name,
           ...(c.topic &&
@@ -268,7 +269,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
           account.viewing.canView(channelTarget(me, 'instance', server, c, account.conn))
             ? { topic: c.topic }
             : {}),
-          kind: c.kind === 'voice' ? 'voice' : 'text',
+          kind: c.kind === 'voice' ? 'voice' : c.kind === 'forum' ? 'forum' : 'text',
           private: !!c.restrict_view,
           active: c.id === active,
           connected: c.id === voice,
@@ -397,7 +398,9 @@ const hosted = (account: AccountSession, server: string): Channels => {
           : {
               mode: 'create',
               category: editing.category === null ? null : String(editing.category),
-              kind: editing.kind === 'voice' ? 'voice' : 'text',
+              kind:
+                editing.kind === 'voice' ? 'voice' : editing.kind === 'forum' ? 'forum' : 'text',
+              ...(FORUMS_ENABLED ? { forums: true } : {}),
               textOnly: !!editing.textOnly,
               name,
               max: null,
@@ -476,7 +479,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
     },
     nameDraft: name => edit.getState().setName(name),
     setDraftKind: kind => {
-      if (kind !== 'forum') edit.getState().setKind(kind)
+      edit.getState().setKind(kind)
     },
     setDraftTextOnly: on => edit.getState().setTextOnly(on),
     submitDraft: () => {

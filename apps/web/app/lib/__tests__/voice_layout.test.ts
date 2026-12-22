@@ -16,6 +16,7 @@ import {
   spokenDuration,
   toggleFocus,
 } from '../voice_layout'
+import { keepPins, readPins, togglePin, writePins } from '../tile_pins'
 
 describe('voice grid layout', () => {
   test('column caps follow the participant tiers', () => {
@@ -91,6 +92,29 @@ describe('focus state', () => {
     expect(keepFocus('bob', ['alice', 'bob'])).toBe('bob')
     expect(keepFocus('bob', ['alice'])).toBeNull()
     expect(keepFocus(null, ['alice'])).toBeNull()
+  })
+})
+
+describe('personal tile pins', () => {
+  test('keeps up to four pins in the order they were selected', () => {
+    expect(togglePin([], 'alice')).toEqual(['alice'])
+    expect(togglePin(['alice', 'bob'], 'alice')).toEqual(['bob'])
+    expect(togglePin(['alice', 'bob', 'carol', 'dave'], 'erin')).toEqual([
+      'bob',
+      'carol',
+      'dave',
+      'erin',
+    ])
+  })
+
+  test('drops pins for seats that left and rejects malformed saved data', () => {
+    expect(keepPins(['alice', 'alice', 'gone'], ['alice', 'bob'])).toEqual(['alice'])
+    expect(readPins('{bad')).toEqual([])
+    expect(readPins(JSON.stringify(['alice', 3, 'bob']))).toEqual([])
+  })
+
+  test('serializes only the bounded pin list', () => {
+    expect(writePins(['alice', 'alice', 'bob'])).toBe('["alice","bob"]')
   })
 })
 
