@@ -407,7 +407,7 @@ pub struct Settings {
     #[serde(default = "yes")]
     pub scheduled_messages: bool,
     /// Signed-in users may download channel and DM histories for offline use.
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub bulk: bool,
     /// Whether the docs this instance serves, and the docs the apps carry, may run requests as
     /// the accounts the app holds on this instance. Only the docs read it; it gates no endpoint.
