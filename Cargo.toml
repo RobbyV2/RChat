@@ -27,6 +27,8 @@ members = [
   "crates/media-strip",
   "crates/media-strip-wasm",
   "crates/mesh",
+  "crates/plugin-manifest",
+  "crates/plugin-meter",
   "crates/plugin-sdk",
   "crates/netcard",
   "crates/netguard",
