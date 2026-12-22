@@ -1,6 +1,7 @@
 import { decodeEnvelope, encodeEnvelope, type PluginEnvelope } from './protocol'
 import type { PluginContext, PluginDefinition } from './dto'
 import { hardenGlobals } from './globals'
+import { capabilitiesFor } from './capabilities'
 
 export interface PortLike {
   postMessage(message: Uint8Array): void
@@ -46,30 +47,38 @@ export function createPluginRuntime(options: RuntimeOptions) {
       options.port.postMessage(encodeEnvelope({ op, id, body, parts: [] }))
     })
   }
-  const context = (manifest: PluginContext['plugin']): PluginContext => ({
-    plugin: manifest,
-    api: { call: (path, input) => call('api.call', { path, input }) },
-    storage: {
-      get: key => call('storage.get', { key }),
-      set: (key, value) => call('storage.set', { key, value }).then(() => undefined),
-      remove: key => call('storage.remove', { key }).then(() => undefined),
-    },
-    ui: {
-      toast: message => call('ui.toast', { message }).then(() => undefined),
-      registerAction: (id, label, run) => {
-        void call('ui.action.register', { id, label })
-        return () => void call('ui.action.remove', { id })
+  const context = (manifest: PluginContext['plugin']): PluginContext => {
+    const ports = {
+      api: {
+        call: <T = unknown>(path: string, input?: unknown) => call<T>('api.call', { path, input }),
       },
-    },
-    hooks: {
-      on: (point, handler) => {
-        const set = listeners.get(point) ?? new Set()
-        set.add(handler)
-        listeners.set(point, set)
-        return () => set.delete(handler)
+      storage: {
+        get: <T = unknown>(key: string) => call<T | null>('storage.get', { key }),
+        set: (key: string, value: unknown) =>
+          call('storage.set', { key, value }).then(() => undefined),
+        remove: (key: string) => call('storage.remove', { key }).then(() => undefined),
       },
-    },
-  })
+      ui: {
+        toast: (message: string) => call('ui.toast', { message }).then(() => undefined),
+        registerAction: (id: string, label: string, _run: () => void | Promise<void>) => {
+          void call('ui.action.register', { id, label })
+          return () => void call('ui.action.remove', { id })
+        },
+      },
+      hooks: {
+        on: (point: string, handler: (value: unknown) => unknown | Promise<unknown>) => {
+          const set = listeners.get(point) ?? new Set()
+          set.add(handler)
+          listeners.set(point, set)
+          return () => set.delete(handler)
+        },
+      },
+    }
+    return Object.freeze({
+      plugin: manifest,
+      ...capabilitiesFor(manifest.permissions.required, ports),
+    })
+  }
   const activate = async (definition: PluginDefinition) =>
     definition.activate(context(definition.manifest))
   return {

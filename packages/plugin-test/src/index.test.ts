@@ -12,7 +12,7 @@ test('the host answers API and storage calls through the protocol', async () => 
     min_app: '0.6.0',
     api: 1 as const,
     license: 'MIT',
-    permissions: { required: [], optional: [] },
+    permissions: { required: ['account:api', 'storage:local', 'ui:actions'], optional: [] },
     parts: { worker: 'worker.js' as const },
   }
   const context = runtime.context(manifest)

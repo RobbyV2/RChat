@@ -14,17 +14,17 @@ export interface PluginManifest {
 
 export interface PluginContext {
   readonly plugin: PluginManifest
-  readonly api: { call<T = unknown>(path: string, input?: unknown): Promise<T> }
-  readonly storage: {
+  readonly api?: { call<T = unknown>(path: string, input?: unknown): Promise<T> }
+  readonly storage?: {
     get<T = unknown>(key: string): Promise<T | null>
     set(key: string, value: unknown): Promise<void>
     remove(key: string): Promise<void>
   }
-  readonly ui: {
+  readonly ui?: {
     toast(message: string): Promise<void>
     registerAction(id: string, label: string, run: () => void | Promise<void>): () => void
   }
-  readonly hooks: {
+  readonly hooks?: {
     on(point: string, handler: (value: unknown) => unknown | Promise<unknown>): () => void
   }
 }

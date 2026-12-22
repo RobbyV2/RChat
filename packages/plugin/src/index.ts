@@ -9,6 +9,10 @@ export function definePlugin(definition: {
   readonly id: string
   readonly name: string
   readonly version: string
+  readonly permissions?: {
+    readonly required?: readonly string[]
+    readonly optional?: readonly string[]
+  }
   readonly activate: PluginDefinition['activate']
 }): PluginDefinition {
   return {
@@ -19,7 +23,10 @@ export function definePlugin(definition: {
       min_app: '0.6.0',
       api: 1,
       license: 'MIT',
-      permissions: { required: [], optional: [] },
+      permissions: {
+        required: Object.freeze([...(definition.permissions?.required ?? [])]),
+        optional: Object.freeze([...(definition.permissions?.optional ?? [])]),
+      },
       parts: { worker: 'worker.js' },
     },
     activate: definition.activate,

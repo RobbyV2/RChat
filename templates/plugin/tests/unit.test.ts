@@ -12,7 +12,7 @@ test('the template plugin can use its host', async () => {
     min_app: '0.6.0',
     api: 1 as const,
     license: 'MIT',
-    permissions: { required: [], optional: [] },
+    permissions: { required: ['storage:local'], optional: [] },
     parts: { worker: 'worker.js' as const },
   }
   await expect(runtime.context(manifest).storage.get('missing')).resolves.toBeNull()
