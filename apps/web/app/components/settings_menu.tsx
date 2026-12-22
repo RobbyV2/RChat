@@ -29,6 +29,7 @@ import { ProtectionBanner } from './protection_banner'
 import { SecondProof } from './settings/security/code_field'
 import { ModeratorReminders } from './server_safety'
 import { DeveloperApps } from './settings/developer/applications'
+import { PluginManagerSection } from './settings/plugins'
 import { ConnectedApps } from './settings/connected_apps'
 import { PersonalTokens } from './settings/security/tokens'
 import { FactorSettings } from './settings/security/two_factor'
@@ -1655,9 +1656,12 @@ function SectionBody({ section, funEffects }: { section: SettingsSection; funEff
       return <SecuritySection />
     case 'developer':
       return (
-        <PageRow id="user_developer">
-          <DeveloperApps />
-        </PageRow>
+        <Stack as="section" gap="xl">
+          <PageRow id="user_developer">
+            <DeveloperApps />
+          </PageRow>
+          <PluginManagerSection />
+        </Stack>
       )
     case 'applications':
       return (
