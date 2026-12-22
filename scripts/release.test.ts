@@ -91,6 +91,16 @@ describe('release meta', () => {
 describe('app builds', () => {
   const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
 
+  test('the hosted web build packages static assets into Next standalone output', () => {
+    const web = JSON.parse(read('apps/web/package.json')) as {
+      scripts?: Record<string, string>
+    }
+    expect(web.scripts?.build).toContain('bun ../../scripts/prepare_next_standalone.ts')
+    const packager = read('scripts/prepare_next_standalone.ts')
+    expect(packager).toContain("join(web, '.next', 'static')")
+    expect(packager).toContain("join(web, 'public')")
+  })
+
   test('publishes the versioned static export with its checksum on both release channels', () => {
     const desktop = read('.github/workflows/desktop.yml')
     const release = read('.github/workflows/release.yml')
