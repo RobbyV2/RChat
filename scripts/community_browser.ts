@@ -360,8 +360,6 @@ const CHECKS: Record<string, () => Promise<void>> = {
       archive.length > bytes.length && archive.includes('RCHATFILES1'),
       'the export carries files'
     )
-    await close(original)
-
     const destination = await signIn(alice, 'phone', 'light')
     const off = button(destination, 'Turn on P2P')
     await openP2p(destination, off)
@@ -387,6 +385,26 @@ const CHECKS: Record<string, () => Promise<void>> = {
     must(await sees(destination, 'browser takes over', 90000), 'the fresh profile takes over')
     await looked(destination, 'p2p-move-preview')
     await button(destination, 'Import').click()
+    // Keep the exporting browser alive through takeover. The old copy must remain explicitly
+    // read-only and announce that its data is stale, rather than continuing to look current.
+    const moving = original.locator('[data-p2p-moving]:visible')
+    await original.keyboard.press('Escape')
+    must(
+      await until(async () => {
+        await openP2p(original, original.locator('[data-p2p-status]'))
+        return (await moving.count()) > 0
+      }, 90000),
+      'the exported browser marks its stale identity as read-only'
+    )
+    must(
+      await sees(
+        original,
+        'You exported your P2P data to move it. Sending is paused here so nothing is lost.',
+        1000
+      ),
+      'the stale browser explains that sending is paused'
+    )
+    await looked(original, 'p2p-moved-old-copy')
     const tile = destination.locator('[aria-label*="' + room + '"]:visible').first()
     await openP2p(destination, tile)
     await tile.click()
@@ -404,6 +422,7 @@ const CHECKS: Record<string, () => Promise<void>> = {
     must(await sees(destination, 'Welcome back', 60000), 'the moved identity receives a reply')
     await looked(destination, 'p2p-move-room')
     await close(destination)
+    await close(original)
     await close(peer)
   },
   p2p_storage: async () => {
