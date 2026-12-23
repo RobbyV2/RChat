@@ -175,6 +175,7 @@ struct WireCore<'a> {
     body: &'a str,
     to: &'a [String],
     cc: &'a [String],
+    share: &'a [String],
     ts: i64,
     files: &'a [String],
 }
@@ -390,7 +391,7 @@ pub async fn create(
 
     let mut tx = begin_write(db).await?;
     if let Some(parent_id) = parent {
-        let row = sqlx::query("SELECT cid,author,body,subject FROM letter_objects o JOIN letter_box b ON b.id=o.id AND b.cid=o.cid WHERE o.id=$1 AND b.username=$2")
+        let row = sqlx::query("SELECT o.cid,o.author,o.body,o.subject FROM letter_objects o JOIN letter_box b ON b.id=o.id AND b.cid=o.cid WHERE o.id=$1 AND b.username=$2")
             .bind(parent_id)
             .bind(&sender)
             .fetch_optional(&mut *tx)
@@ -411,6 +412,18 @@ pub async fn create(
     } else {
         None
     };
+    let mut share = Vec::new();
+    let mut current = parent.map(str::to_owned);
+    while let Some(id) = current {
+        current = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT parent FROM letter_objects WHERE id=$1",
+        )
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await?;
+        share.push(id);
+    }
+    share.reverse();
     let wire = WireCore {
         v: 1,
         kind: "msg",
@@ -421,6 +434,7 @@ pub async fn create(
         body: &input.body,
         to: &to,
         cc: &cc,
+        share: &share,
         ts: now_at,
         files: &input.files,
     };
@@ -1073,6 +1087,53 @@ mod tests {
         );
         assert_eq!(row.try_get::<i64, _>(2).unwrap(), 0);
         assert!(row.try_get::<Option<String>, _>(3).unwrap().is_none());
+        crate::api::test_util::done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn reply_core_keeps_the_parent_path_for_recipient_pulls() {
+        let (state, path) = crate::api::test_util::temp_state("letters_share_path").await;
+        crate::db::NewUser::plain("alice").add(&state.db).await;
+        crate::db::NewUser::plain("bob").add(&state.db).await;
+        let root = create(
+            &state.db,
+            "alice",
+            &SendInput {
+                to: vec!["bob".into()],
+                cc: Vec::new(),
+                bcc: Vec::new(),
+                subject: "Root".into(),
+                body: "Root body".into(),
+                files: Vec::new(),
+            },
+            None,
+            100,
+        )
+        .await
+        .expect("root");
+        let reply = create(
+            &state.db,
+            "alice",
+            &SendInput {
+                to: vec!["bob".into()],
+                cc: Vec::new(),
+                bcc: Vec::new(),
+                subject: "Reply".into(),
+                body: "Reply body".into(),
+                files: Vec::new(),
+            },
+            Some(&root.id),
+            101,
+        )
+        .await
+        .expect("reply");
+        let core: Vec<u8> = sqlx::query_scalar("SELECT core FROM letter_objects WHERE id=$1")
+            .bind(reply.id)
+            .fetch_one(&state.db)
+            .await
+            .expect("reply core");
+        let value: serde_json::Value = serde_json::from_slice(&core).expect("wire core");
+        assert_eq!(value["share"], serde_json::json!([root.id]));
         crate::api::test_util::done(state, path).await;
     }
 }
