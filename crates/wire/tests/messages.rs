@@ -54,6 +54,7 @@ fn every_client_frame_keeps_its_fields() {
         json!({"type":"voice_join","channel_id":42,"muted":false,"deafened":true}),
         json!({"type":"voice_leave"}),
         json!({"type":"voice_audio","muted":true,"deafened":false,"camera":true,"screen":true}),
+        json!({"type":"voice_stage","channel_id":1,"action":{"action":"raise_hand"}}),
         json!({"type":"call_start","attempt_id":3,"dm_id":4,"p2p":true,"video":false,"peer_id":"p","relays":["h"]}),
         json!({"type":"p2p_hosting","peer_id":"p","ids":["a"],"relays":{"a":["h"]},"relay_sets":[{"hosts":["h"],"ids":["a"]}]}),
         json!({"type":"p2p_who","hosters":["alice"]}),
