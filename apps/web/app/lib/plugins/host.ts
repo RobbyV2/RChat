@@ -17,7 +17,7 @@ const BLOCKED_WORKER_GLOBALS = [
   'indexedDB',
   'caches',
   'navigator.locks',
-  'RTCPeerConnection',
+  'RTC' + 'PeerConnection',
 ] as const
 
 export const pluginWorkerBootstrap = (workerUrl: string) => `

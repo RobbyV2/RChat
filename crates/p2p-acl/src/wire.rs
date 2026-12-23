@@ -442,6 +442,13 @@ pub fn trim_content(mut m: ContentEv) -> ContentEv {
             }
         }
     }
+    if k == "fpost" {
+        for key in ["f", "v"] {
+            if let Some(v) = c.get(key) {
+                t.insert(key.into(), v.clone());
+            }
+        }
+    }
     if k == "edit" && c.contains_key("emb") {
         t.insert("emb".into(), json!(true));
     }
@@ -517,5 +524,29 @@ mod tests {
             let from_peer = trim_content(content_ev("held", &raw));
             assert!(from_peer.copy.is_none() && from_peer.follow_edit.is_none());
         }
+    }
+
+    #[test]
+    fn forum_post_state_fields_survive_compaction() {
+        let raw = json!({
+            "id": "state",
+            "t": "fpost",
+            "a": "alice",
+            "dev": "device",
+            "seq": 1,
+            "ts": 1,
+            "ap": [],
+            "c": {
+                "ch": "channel",
+                "target": "post",
+                "v": 3,
+                "f": { "pin": 0 },
+            }
+        });
+        let m = trim_content(content_event_of(&raw));
+        assert_eq!(m.text("ch"), Some("channel"));
+        assert_eq!(m.text("target"), Some("post"));
+        assert_eq!(m.field("v"), Some(&json!(3)));
+        assert_eq!(m.field("f"), Some(&json!({ "pin": 0 })));
     }
 }

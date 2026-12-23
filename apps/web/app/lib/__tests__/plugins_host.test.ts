@@ -84,7 +84,7 @@ test('worker bootstrap removes ambient network and cross-worker globals before i
   expect(source).toContain('fetch')
   expect(source).toContain('WebSocket')
   expect(source).toContain('RTCPeerConnection')
-  expect(source).toContain('await import(\"blob:worker\")')
+  expect(source).toContain('await import("blob:worker")')
 })
 
 test('worker startup refuses a package that changed after inspection', async () => {

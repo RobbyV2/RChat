@@ -463,6 +463,10 @@
     "bus": "{\"type\":\"voice_muted\",\"server\":\"s\",\"channel_id\":1,\"username\":\"s\",\"muted\":true,\"staff\":true}",
     "client": "{\"type\":\"voice_muted\",\"server\":\"s\",\"channel_id\":1,\"username\":\"s\",\"muted\":true,\"staff\":true}"
   },
+  "voice_stage": {
+    "bus": "{\"type\":\"voice_stage\",\"server\":\"s\",\"channel_id\":1,\"stage\":{\"mode\":\"s\",\"live\":true,\"topic\":\"s\",\"speakers\":[\"s\"],\"hands\":[\"s\"],\"muted\":[\"s\"],\"spotlight\":[\"s\"]}}",
+    "client": "{\"type\":\"voice_stage\",\"server\":\"s\",\"channel_id\":1,\"stage\":{\"mode\":\"s\",\"live\":true,\"topic\":\"s\",\"speakers\":[\"s\"],\"hands\":[\"s\"],\"muted\":[\"s\"],\"spotlight\":[\"s\"]}}"
+  },
   "voice_state": {
     "bus": "{\"type\":\"voice_state\",\"server\":\"s\",\"channel_id\":1,\"users\":[\"s\"],\"audio\":[{\"username\":\"s\",\"muted\":true,\"deafened\":true,\"camera\":true,\"screen\":true}]}",
     "client": "{\"type\":\"voice_state\",\"server\":\"s\",\"channel_id\":1,\"users\":[\"s\"],\"audio\":[{\"username\":\"s\",\"muted\":true,\"deafened\":true,\"camera\":true,\"screen\":true}]}"

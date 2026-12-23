@@ -1,4 +1,5 @@
 import type { DeviceStore } from '../platform/device_store'
+import { jsonOr, guarded } from '../schema'
 
 const VERSION = 1
 const MAX_PLUGINS = 24
@@ -42,19 +43,17 @@ const validRecord = (value: unknown): value is InstalledPlugin => {
   )
 }
 
+const storedState = guarded((value: unknown): value is StoredState => {
+  if (!value || typeof value !== 'object') return false
+  const state = value as Record<string, unknown>
+  return state.version === VERSION && Array.isArray(state.plugins)
+}, 'plugin state')
+
 const parse = (raw: string | null): StoredState => {
-  if (!raw) return { version: VERSION, plugins: [] }
-  try {
-    const value: unknown = JSON.parse(raw)
-    if (!value || typeof value !== 'object') throw new Error('invalid state')
-    const state = value as Record<string, unknown>
-    if (state.version !== VERSION || !Array.isArray(state.plugins)) throw new Error('invalid state')
-    const plugins = state.plugins.filter(validRecord)
-    const unique = new Map(plugins.map(plugin => [plugin.id, plugin]))
-    return { version: VERSION, plugins: [...unique.values()].slice(0, MAX_PLUGINS) }
-  } catch {
-    return { version: VERSION, plugins: [] }
-  }
+  const state = jsonOr(raw, storedState, { version: VERSION, plugins: [] })
+  const plugins = state.plugins.filter(validRecord)
+  const unique = new Map(plugins.map(plugin => [plugin.id, plugin]))
+  return { version: VERSION, plugins: [...unique.values()].slice(0, MAX_PLUGINS) }
 }
 
 export interface PluginStore {

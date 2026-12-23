@@ -1,4 +1,4 @@
-import { decodeEnvelope, encodeEnvelope, type PluginEnvelope } from '@rchat/plugin/protocol'
+import { decodeEnvelope, encodeEnvelope } from '@rchat/plugin/protocol'
 import type { PortLike } from '@rchat/plugin/runtime'
 
 export interface TestHostOptions {

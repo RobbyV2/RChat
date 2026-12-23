@@ -33,6 +33,8 @@ const METHOD: &str = "/rchat.fed.v1.LettersService/Deliver";
 const MAX_BODY: usize = 2 * 1024 * 1024;
 const RETRY_BASE: i64 = 60;
 const RETRY_MAX: i64 = 3600;
+const RESPONSE_MAX: usize = 64 * 1024;
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[derive(Default)]
 struct ReplayCache {
@@ -55,6 +57,23 @@ fn response(status: StatusCode, body: &'static str) -> Response {
     (status, body).into_response()
 }
 
+async fn bounded_response(mut response: reqwest::Response) -> Result<Vec<u8>, ()> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > RESPONSE_MAX as u64)
+    {
+        return Err(());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+        if bytes.len().saturating_add(chunk.len()) > RESPONSE_MAX {
+            return Err(());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 fn call_parts(headers: &HeaderMap) -> Option<(CallHead, Vec<u8>)> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let encoded = value.strip_prefix("RChat-Fed ")?;
@@ -65,20 +84,8 @@ fn call_parts(headers: &HeaderMap) -> Option<(CallHead, Vec<u8>)> {
     Some((call, sig))
 }
 
-async fn caller_keys(origin: &Origin) -> Option<rchat_fed::keys::KeySet> {
-    let url = format!("{}/.well-known/jwks.json", origin.as_str());
-    let bytes = reqwest::Client::new()
-        .get(url)
-        .timeout(std::time::Duration::from_secs(5))
-        .send()
-        .await
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .bytes()
-        .await
-        .ok()?;
-    let set: crate::identity::JwkSet = serde_json::from_slice(&bytes).ok()?;
+async fn caller_keys(state: &AppState, origin: &Origin) -> Option<rchat_fed::keys::KeySet> {
+    let set = state.instance.verifier.keys(origin.as_str()).await.ok()?;
     let keys = set
         .keys
         .into_iter()
@@ -98,7 +105,9 @@ async fn authorize(
     let (head, sig) = call_parts(headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let issuer = Origin::accept(&head.iss, &rchat_fed::call::Ports::Any)
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    let keys = caller_keys(&issuer).await.ok_or(StatusCode::UNAUTHORIZED)?;
+    let keys = caller_keys(state, &issuer)
+        .await
+        .ok_or(StatusCode::UNAUTHORIZED)?;
     authorize_with_keys(state, body, &head, &sig, keys)
 }
 
@@ -324,7 +333,21 @@ pub(crate) async fn deliver_due(state: &AppState) -> sqlx::Result<bool> {
         },
     );
     let url = format!("{}/fed/rchat.fed.v1.LettersService/Deliver", peer.as_str());
-    let result = reqwest::Client::new()
+    let client = match reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            let attempts: i64 = row.try_get("attempts").unwrap_or(1);
+            let delay = RETRY_BASE.saturating_mul(1_i64 << attempts.min(6));
+            let next = state.clock.unix() + delay.min(RETRY_MAX);
+            db::letters::retry_job(&state.db, id, &error.to_string(), next).await?;
+            return Ok(true);
+        }
+    };
+    let result = client
         .post(url)
         .header(header::AUTHORIZATION, signed.authorization)
         .header(header::CONTENT_TYPE, "application/proto")
@@ -333,7 +356,19 @@ pub(crate) async fn deliver_due(state: &AppState) -> sqlx::Result<bool> {
         .await;
     match result {
         Ok(reply) if reply.status().is_success() => {
-            db::letters::finish_job(&state.db, id, true, None, state.clock.unix()).await?;
+            let accepted = bounded_response(reply)
+                .await
+                .ok()
+                .and_then(|body| pb::decode::<DeliverResponse>(&body, RESPONSE_MAX).ok())
+                .is_some_and(|reply| reply.accepted);
+            if accepted {
+                db::letters::finish_job(&state.db, id, true, None, state.clock.unix()).await?;
+            } else {
+                let attempts: i64 = row.try_get("attempts").unwrap_or(1);
+                let delay = RETRY_BASE.saturating_mul(1_i64 << attempts.min(6));
+                let next = state.clock.unix() + delay.min(RETRY_MAX);
+                db::letters::retry_job(&state.db, id, "invalid federation response", next).await?;
+            }
         }
         Ok(reply) => {
             let attempts: i64 = row.try_get("attempts").unwrap_or(1);

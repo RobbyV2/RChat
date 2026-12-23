@@ -382,6 +382,7 @@ fn only_channel_events_meet_the_channel_gate() {
             "voice_audio",
             "voice_ended",
             "voice_muted",
+            "voice_stage",
             "voice_state",
         ]
     );

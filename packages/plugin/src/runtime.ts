@@ -111,6 +111,7 @@ export function createPluginRuntime(options: RuntimeOptions) {
       ui: {
         toast: (message: string) => call('ui.toast', { message }).then(() => undefined),
         registerAction: (id: string, label: string, _run: () => void | Promise<void>) => {
+          void _run
           void call('ui.action.register', { id, label })
           return () => void call('ui.action.remove', { id })
         },

@@ -1,7 +1,15 @@
-#![no_std]
+#![cfg_attr(target_arch = "wasm32", no_std)]
 
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicUsize, Ordering};
+
+#[cfg(all(target_arch = "wasm32", not(test)))]
+#[panic_handler]
+fn panic_handler(_info: &core::panic::PanicInfo<'_>) -> ! {
+    loop {
+        core::hint::spin_loop();
+    }
+}
 
 /// The stable ABI identifier used by RChat plugin packages.
 pub const ABI: &[u8] = b"rchat-1";

@@ -40,7 +40,14 @@ export function runtimeCredits(
 }
 
 export function webCredits() {
-  return runtimeCredits(manifest(join(web, 'package.json')).dependencies, name => {
+  const dependencies = manifest(join(web, 'package.json')).dependencies
+  if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) {
+    throw new Error('Missing web dependencies')
+  }
+  const publicDependencies = Object.fromEntries(
+    Object.entries(dependencies).filter(([name]) => !name.startsWith('@rchat/'))
+  )
+  return runtimeCredits(publicDependencies, name => {
     const path = join('node_modules', name, 'package.json')
     const file = join(web, path)
     return manifest(existsSync(file) ? file : join(web, '../..', path))

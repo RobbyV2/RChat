@@ -25,8 +25,8 @@ use crate::packed::{Packed, StDelta, apply_delta, diff_packed, same_packed};
 use crate::reach::{Map, Set};
 use crate::room_checkpoint::CpRun;
 use crate::rules::{
-    AclEv, Cls, Local, RULES_HISTORY, Rank, Rec, can_view, id_op, introduces, known_rules, may_pin,
-    outranks_in, poster, reads_history, rkey, rules_of,
+    AclEv, Cls, Local, RULES_HISTORY, Rank, Rec, can_send, can_view, id_op, introduces,
+    known_rules, may_pin, outranks_in, poster, reads_history, rkey, rules_of,
 };
 use crate::state::{EvalResult, Kind, State, Status};
 use crate::summary::{SumMemo, SummarySource, build_summary, diff_summary, no_summary};
@@ -1639,6 +1639,60 @@ impl AclRoom {
                         "media": false,
                         "poll": c.get("poll").is_some(),
                     });
+                    let mut post_pin = Value::Null;
+                    let mut post_next = 1_i64;
+                    let mut post_seen: Vec<Value> = Vec::new();
+                    let mut edits: Vec<Rc<ContentEv>> = self
+                        .cv
+                        .as_ref()
+                        .expect("view made")
+                        .aimed(&m.id)
+                        .iter()
+                        .filter(|op| {
+                            &*op.t == "fpost"
+                                && op.text("ch") == Some(ch)
+                                && v.hidden(op).is_none()
+                                && v.after(&m, op)
+                        })
+                        .cloned()
+                        .collect();
+                    edits.sort_by(|a, b| {
+                        let av = a.field("v").and_then(Value::as_i64).unwrap_or(0);
+                        let bv = b.field("v").and_then(Value::as_i64).unwrap_or(0);
+                        av.cmp(&bv)
+                            .then_with(|| a.ts.cmp(&b.ts))
+                            .then_with(|| js::cmp(&a.id, &b.id))
+                    });
+                    for op in edits {
+                        let Some(version) = op.field("v").and_then(Value::as_i64) else {
+                            continue;
+                        };
+                        let Some(fields) = op.field("f").and_then(Value::as_object) else {
+                            continue;
+                        };
+                        let st = v.state_of(&op);
+                        let f = st.facts(ix);
+                        let actor = &op.a;
+                        let moderator = may_pin(&*f, actor, ch, f.rules());
+                        if !f.mem(actor) || !can_send(&*f, actor, ch, f.rules()) {
+                            continue;
+                        }
+                        let mut changed = false;
+                        if moderator
+                            && let Some(pin) = fields.get("pin")
+                            && (pin.is_null()
+                                || pin
+                                    .as_i64()
+                                    .is_some_and(|position| (0..5).contains(&position)))
+                        {
+                            post_pin = pin.clone();
+                            changed = true;
+                        }
+                        if changed {
+                            post_next = post_next.max(version.saturating_add(1));
+                            post_seen.push(json!(&*op.id));
+                        }
+                    }
                     let mut latest: HashMap<String, (i64, i64, String, Id, i64)> = HashMap::new();
                     for mark in self.cv.as_ref().expect("view made").aimed(&m.id) {
                         if &*mark.t != "vote" || v.hidden(mark).is_some() {
@@ -1698,7 +1752,7 @@ impl AclRoom {
                                 "ptype": ptype,
                                 "tags": tags,
                                 "answer": null,
-                                "pin": null,
+                                "pin": post_pin,
                                 "faq": null,
                                 "closed": if c.get("allow_replies") == Some(&Value::Bool(false)) { json!({"by": &*m.a}) } else { Value::Null },
                                 "locked": false,
@@ -1707,8 +1761,8 @@ impl AclRoom {
                                 "slow": options.get("reply_slowmode").and_then(Value::as_i64).unwrap_or(0),
                             },
                             "has": has,
-                            "next": next,
-                            "seen": [],
+                            "next": post_next,
+                            "seen": post_seen,
                             "held": null,
                             "wikiEdit": null,
                             "editor": null,

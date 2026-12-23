@@ -923,7 +923,7 @@ pub fn seen_for(d: &AclEv, v: &str) -> i64 {
 }
 
 impl<'a> Vis<'a> {
-    fn state_of(&self, m: &ContentEv) -> EvalResult {
+    pub(crate) fn state_of(&self, m: &ContentEv) -> EvalResult {
         self.acl.content_state_of(&m.ap, self.cx)
     }
 
@@ -955,7 +955,7 @@ impl<'a> Vis<'a> {
         bit(&self.closure(&m.ap).0, x)
     }
     /// t.ap ⊆ C(r.ap): r's position is at or after t's.
-    fn after(&self, t: &ContentEv, r: &ContentEv) -> bool {
+    pub(crate) fn after(&self, t: &ContentEv, r: &ContentEv) -> bool {
         t.ap.iter()
             .all(|p| self.ix.at.get(p).is_some_and(|&i| self.in_c(r, i)))
     }

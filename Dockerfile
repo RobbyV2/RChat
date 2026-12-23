@@ -41,6 +41,7 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/web/package.json ./apps/web/
 COPY docs/package.json ./docs/
+COPY packages/plugin/package.json ./packages/plugin/
 RUN bun install --frozen-lockfile
 
 COPY . ./

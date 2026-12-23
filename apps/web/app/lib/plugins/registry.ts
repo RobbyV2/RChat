@@ -1,6 +1,7 @@
 import { inspectServices, type Inspection, type ServicePackage } from './package'
 import { createPluginStore, type InstalledPlugin, type PluginStore } from './store'
 import type { DeviceStore } from '../platform/device_store'
+import { time } from '../platform/time'
 
 export interface PluginRegistryOptions {
   readonly device: DeviceStore
@@ -44,7 +45,7 @@ export async function installPluginPackage(
       pinned: previous?.pinned ?? false,
       grants,
     },
-    options.now ?? Date.now
+    options.now ?? (() => time().now())
   )
   return { plugin, record }
 }

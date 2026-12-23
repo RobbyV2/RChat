@@ -18,10 +18,9 @@ use super::{Db, begin_write};
 const ID_TAG: &[u8] = b"rchat-letter2\0";
 const MAX_RECIPIENTS: usize = 50;
 
-/// The hosted server currently persists remote Letter bundles but does not yet
-/// have the authenticated instance-to-instance transport that can deliver
-/// them. Keeping this text in one place makes the durable held state explicit
-/// to operators and clients instead of leaving jobs looking permanently queued.
+/// Durable reason used when remote delivery cannot start because the instance
+/// has no public transport address. Keeping this text in one place makes the
+/// held state explicit to operators and clients.
 pub const REMOTE_TRANSPORT_UNAVAILABLE: &str =
     "Remote Letters transport is not configured on this server";
 
@@ -921,6 +920,19 @@ pub async fn land_remote(
     .fetch_one(&mut *tx)
     .await?;
     if remote_policy == "off" {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let recorded = sqlx::query(
+        "INSERT INTO letter_delivered(id,host,username,at) VALUES($1,$2,$3,$4) ON CONFLICT(id,host,username) DO NOTHING",
+    )
+    .bind(id)
+    .bind(host)
+    .bind(&recipient)
+    .bind(ts)
+    .execute(&mut *tx)
+    .await?;
+    if recorded.rows_affected() == 0 {
         tx.commit().await?;
         return Ok(());
     }

@@ -88,6 +88,15 @@ if (!FORUMS_ENABLED) {
       () => !!bob.servers.views.view(room)?.channels.find(c => c.id === ch),
       'forum reaches Bob'
     )
+    const voting = { ...defaultForum, votes: 'up' as const }
+    await owner.servers.forums.saveForum(room, ch, defaultForum, voting, () => true)
+    await pump(
+      clock,
+      () =>
+        bob.servers.views.view(room)?.channels.find(c => c.id === ch)?.forum?.options.votes ===
+        'up',
+      'forum voting reaches Bob'
+    )
     const id = await owner.servers.messages.send(room, {
       ch,
       body: 'Please pin this answer',
@@ -96,7 +105,6 @@ if (!FORUMS_ENABLED) {
     const read = async (member: Member) =>
       (await member.servers.loadChannel(room, ch, { limit: 20 })).messages.find(x => x.id === id)
     await pump(clock, async () => !!(await read(bob))?.forum?.post, 'forum post reaches Bob')
-
     await Promise.all([
       bob.servers.forums.applyForumAction(room, ch, id, { kind: 'vote', value: 1 }, () => true),
       owner.servers.forums.applyForumAction(
