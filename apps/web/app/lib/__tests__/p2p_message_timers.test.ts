@@ -3,6 +3,8 @@ import { loadPerms } from './helpers/perms'
 import { ManualTime } from '../clock'
 import { deadlineList } from '../deadline_list'
 import { postTimer, validTimerSetting } from '../message_timer'
+import { unload } from '../perms'
+import { previewTimer } from '../place/timer'
 import { b64u, randomBytes } from '../p2p/canonical'
 import { expiresMs, mayKeepCopy } from '../p2p/disappear'
 import { readPings } from '../p2p/ping_log'
@@ -48,6 +50,17 @@ describe('message timers', () => {
     expect(postTimer(0, [0], i => roles[i])).toBe(0)
     expect(expiresMs(60_000, 20_000, 300)).toBe(320_000)
     expect(expiresMs(20_000, 60_000, 300)).toBe(320_000)
+  })
+
+  test('a message box drawn before the rules are loaded has no estimate yet', async () => {
+    const estimate = () => previewTimer({ disappear_seconds: 300 }, [], [])
+    unload()
+    try {
+      expect(estimate()).toBe(0)
+    } finally {
+      await loadPerms()
+    }
+    expect(estimate()).toBe(300)
   })
 
   test('one wake for a mixed page, including a duration longer than a browser timeout', () => {

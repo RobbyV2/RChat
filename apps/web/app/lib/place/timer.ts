@@ -1,6 +1,7 @@
 import type { AccountSession } from '../client/session'
 import type { P2pApp } from '../p2p/app/runtime'
 import { postTimer, validTimerSetting, type TimerSetting } from '../message_timer'
+import { loaded } from '../perms'
 import { errorText } from '../slices/ctx'
 
 export type SaveTimer = (key: string, seconds: TimerSetting) => Promise<string | null>
@@ -44,12 +45,13 @@ export function peerTimer(app: P2pApp, room: string, scope: 'role' | 'channel'):
   }
 }
 
-// A composer's estimate. Only the actual send decides the deadline.
+// A composer's estimate, none until the rules are loaded. Only the actual send decides the deadline.
 export function previewTimer<Id>(
   channel: { disappear_seconds?: number | null } | undefined,
   roles: readonly { id: Id; disappear_seconds?: number | null }[] | undefined,
   mine: readonly Id[] | undefined
 ) {
+  if (!loaded()) return 0
   return postTimer(
     channel?.disappear_seconds,
     mine ?? [],

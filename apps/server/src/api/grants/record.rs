@@ -161,7 +161,7 @@ impl Activity {
             place,
             target,
         } = self;
-        let mut scoped = Box::pin(CURRENT.scope(ctx, request));
+        let mut scoped = std::pin::pin!(CURRENT.scope(ctx, request));
         let response = scoped.as_mut().await;
         if response.status().is_success()
             && let Some(ctx) = scoped.as_mut().take_value()
