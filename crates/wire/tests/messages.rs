@@ -47,7 +47,7 @@ fn every_client_frame_keeps_its_fields() {
         .map(|x| x["properties"]["type"]["enum"][0].as_str().unwrap())
         .collect::<BTreeSet<_>>();
     let frames = [
-        json!({"type":"auth","token":"session","caps":["e2ee1"],"trust":"token"}),
+        json!({"type":"auth","token":"session","caps":["e2ee1"],"trust":"token","client":"device"}),
         json!({"type":"trust","trust":"token"}),
         json!({"type":"viewing","server":null}),
         json!({"type":"subscribe","servers":["s"],"grants":{"s":"grant"}}),

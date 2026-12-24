@@ -298,7 +298,7 @@ async fn run(
     state: AppState,
     mut socket: WebSocket,
     mut slot: AddrSlot,
-    upgrade: super::trust::Upgrade,
+    mut upgrade: super::trust::Upgrade,
 ) {
     let mut drain = super::drain::Drain::subscribe(&state.hub);
     let conn = state.hub.next_conn();
@@ -309,7 +309,12 @@ async fn run(
         }
         auth = tokio::time::timeout(state.hub.auth_wait(), first_frame(&mut socket)) => auth,
     };
-    let super::protocol::First { token, caps, trust } = match auth {
+    let super::protocol::First {
+        token,
+        caps,
+        trust,
+        client,
+    } = match auth {
         Ok(Some(first)) => first,
         Ok(None) => return,
         Err(_) => {
@@ -318,6 +323,7 @@ async fn run(
             return;
         }
     };
+    upgrade.known_as(client.as_deref());
     if let Some(bearer) = token.as_deref()
         && crate::api::oauth::principal::kind(bearer).is_some()
     {
@@ -696,7 +702,7 @@ async fn run(
                         Ok(ClientMsg::Trust { trust }) => {
                             paying.renew(&state, &trust).await;
                         }
-                        Ok(ClientMsg::Auth { token: _, caps: _, trust: _ }) | Err(_) => {}
+                        Ok(ClientMsg::Auth { token: _, caps: _, trust: _, client: _ }) | Err(_) => {}
                         Ok(other) => {
                             let now = Instant::now();
                             let ready = match (access.voice_name(), &other) {

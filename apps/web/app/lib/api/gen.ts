@@ -978,6 +978,7 @@ export interface Choice {
 
 export type ClientMsg = {
   caps?: string[]
+  client: string | null
   token: string | null
   trust: string | null
   type: 'auth'
@@ -7401,7 +7402,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ChannelPicks: ref((): Schema<ChannelPicks> => obj({ hide: opt(arr(int())), mode: ref(() => decode.ChannelMode), show: opt(arr(int())) }) as Schema<ChannelPicks>),
   Choice: ref((): Schema<Choice> => obj({ id: str(), label: str() }) as Schema<Choice>),
   ClientMsg: ref((): Schema<ClientMsg> => tagged('type', {
-    auth: obj({ caps: opt(arr(str())), token: orNull(str()), trust: orNull(str()), type: choice('auth') }),
+    auth: obj({ caps: opt(arr(str())), client: orNull(str()), token: orNull(str()), trust: orNull(str()), type: choice('auth') }),
     trust: obj({ trust: str(), type: choice('trust') }),
     viewing: obj({ server: orNull(str()), type: choice('viewing') }),
     subscribe: obj({ grants: opt(record(str())), servers: arr(str()), type: choice('subscribe') }),

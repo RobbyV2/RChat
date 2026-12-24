@@ -273,6 +273,7 @@ impl Worker {
                 token: token.as_ref().map(|s| s.expose().clone()),
                 caps: self.active.capabilities(),
                 trust: self.trust.as_ref().map(|t| t.expose().clone()),
+                client: None,
             },
         )
         .await?;

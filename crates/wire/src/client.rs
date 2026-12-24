@@ -73,6 +73,9 @@ pub enum ClientMsg {
         /// A general trust token, while the instance asks for them.
         #[serde(default)]
         trust: Option<String>,
+        /// A guest's `X-Trust-Client` id, from a browser, which can't send the header here.
+        #[serde(default)]
+        client: Option<String>,
     },
     /// A new general trust token for the socket, after `trust_low` or before the old one ends.
     Trust {

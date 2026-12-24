@@ -72956,6 +72956,13 @@
                 },
                 "description": "What the app supports: `e2ee1` for end-to-end encryption."
               },
+              "client": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A guest's `X-Trust-Client` id, from a browser, which can't send the header here."
+              },
               "token": {
                 "type": [
                   "string",

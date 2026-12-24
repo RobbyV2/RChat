@@ -503,6 +503,7 @@ pub(super) async fn voice_msg(
             token: _,
             caps: _,
             trust: _,
+            client: _,
         }
         | ClientMsg::Trust { trust: _ }
         | ClientMsg::Viewing { server: _ }

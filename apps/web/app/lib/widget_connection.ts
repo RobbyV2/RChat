@@ -441,6 +441,7 @@ export class WidgetConnection {
           token: this.token?.reveal(TO_REQUEST) ?? null,
           grant: this.token ? null : (this.grant?.reveal(TO_REQUEST) ?? null),
           ...(trust ? { trust } : {}),
+          ...(trust && !this.token ? { client: this.trust.clientId() } : {}),
         })
       )
     }

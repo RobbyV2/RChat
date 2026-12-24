@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use axum::http::{HeaderMap, HeaderValue, header};
 use rchat_pow::service::{Advice, Error, Socket};
 
-use crate::api::trust::asker::Asker;
+use crate::api::trust::asker::{Asker, CLIENT_HEADER};
 use crate::api::trust::settings::PowSettings;
 use crate::api::{ResolvedCaller, resolve_caller};
 use crate::state::AppState;
@@ -23,6 +23,16 @@ pub(super) struct Upgrade {
     pub headers: HeaderMap,
     /// Its network or this computer needs no token.
     pub exempt: bool,
+}
+
+impl Upgrade {
+    /// Takes the client id of the first frame when the upgrade carried none: a browser can't
+    /// send headers with one.
+    pub(super) fn known_as(&mut self, client: Option<&str>) {
+        if let Some(id) = client.and_then(|id| HeaderValue::from_str(id).ok()) {
+            self.headers.entry(CLIENT_HEADER).or_insert(id);
+        }
+    }
 }
 
 /// Settles the rent of a socket that writes its own frames (a widget's): false when it must

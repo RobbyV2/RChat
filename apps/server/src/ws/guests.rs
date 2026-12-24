@@ -153,6 +153,7 @@ pub(super) async fn guest_voice(
             token: _,
             caps: _,
             trust: _,
+            client: _,
         }
         | ClientMsg::Trust { trust: _ }
         | ClientMsg::Viewing { server: _ }

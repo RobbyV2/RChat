@@ -6,7 +6,7 @@ use tokio_tungstenite::tungstenite::Message as T;
 
 use crate::api::test_util::{done, temp_state};
 use crate::api::trust::testing::{
-    AT, DEVICE_A, Served, Who, general, get, serve, sign_up, store, turn_on,
+    AT, DEVICE_A, DEVICE_B, Served, Who, general, get, serve, sign_up, store, turn_on,
 };
 use crate::state::AppState;
 
@@ -24,8 +24,8 @@ async fn started(tag: &str) -> (AppState, std::path::PathBuf, Served) {
     (state, path, served)
 }
 
-/// A socket from `who`, signed in with its session (if any) and the trust token `trust`.
-async fn open(served: &Served, who: &Who, trust: Option<&str>) -> Client {
+/// A socket from `who`, before its first frame.
+async fn dial(served: &Served, who: &Who) -> Client {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut req = format!("ws://{}/ws", served.addr)
         .into_client_request()
@@ -36,7 +36,12 @@ async fn open(served: &Served, who: &Who, trust: Option<&str>) -> Client {
     if let Some(id) = who.client {
         headers.insert("x-trust-client", id.parse().expect("header"));
     }
-    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.expect("dial");
+    tokio_tungstenite::connect_async(req).await.expect("dial").0
+}
+
+/// A socket from `who`, signed in with its session (if any) and the trust token `trust`.
+async fn open(served: &Served, who: &Who, trust: Option<&str>) -> Client {
+    let mut ws = dial(served, who).await;
     let first = json!({"type": "auth", "token": who.bearer, "trust": trust});
     ws.send(T::text(first.to_string())).await.expect("auth");
     ws
@@ -78,6 +83,28 @@ async fn a_socket_without_a_token_is_told_why_and_closed_with_4029() {
     assert_eq!(next_of(&mut ws, "never").await, Err(4029));
     let mut forged = open(&served, &guest, Some("t1.1.e30.AAAAAAAAAAAAAAAAAAAAAA")).await;
     assert!(next_of(&mut forged, "error").await.is_ok());
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn a_browser_guest_names_its_client_id_in_the_first_frame() {
+    let (state, path, served) = started("ws_trust_browser").await;
+    let guest = Who::guest("192.0.2.1", DEVICE_A);
+    let token = general(&served, &guest).await;
+    let browser = Who {
+        client: None,
+        ..guest
+    };
+    for (client, answer) in [
+        (Some(DEVICE_A), "guest_name"),
+        (Some(DEVICE_B), "error"),
+        (None, "error"),
+    ] {
+        let mut ws = dial(&served, &browser).await;
+        let first = json!({"type": "auth", "trust": token, "client": client});
+        ws.send(T::text(first.to_string())).await.expect("auth");
+        assert!(next_of(&mut ws, answer).await.is_ok(), "{client:?}");
+    }
     done(state, path).await;
 }
 

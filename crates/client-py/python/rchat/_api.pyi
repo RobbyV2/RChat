@@ -992,6 +992,7 @@ Choice = TypedDict("Choice", {
 
 _ClientMsgCase1 = TypedDict("_ClientMsgCase1", {
     "caps": NotRequired[list[str]],
+    "client": NotRequired[str | None],
     "token": NotRequired[str | None],
     "trust": NotRequired[str | None],
     "type": Literal["auth"],

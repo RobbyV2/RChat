@@ -8,6 +8,7 @@ use tokio_tungstenite::tungstenite::Message as Wire;
 
 use super::*;
 use crate::api::test_util::{add_member, done, mem_user, site_sets, temp_state};
+use crate::api::trust::testing::{self, Who};
 use crate::server::client_ip::{ClientIp, ProxyTrust};
 
 type Socket =
@@ -72,10 +73,15 @@ async fn widget(state: &AppState, channel: i64, mode: &str) -> (String, String) 
     (w.id, ticket)
 }
 
-async fn dial(addr: SocketAddr, id: &str, ticket: &str, token: Option<&str>) -> Socket {
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws?widget={id}"))
+async fn connect(addr: SocketAddr, id: &str) -> Socket {
+    tokio_tungstenite::connect_async(format!("ws://{addr}/ws?widget={id}"))
         .await
-        .expect("connect");
+        .expect("connect")
+        .0
+}
+
+async fn dial(addr: SocketAddr, id: &str, ticket: &str, token: Option<&str>) -> Socket {
+    let mut socket = connect(addr, id).await;
     let hello = serde_json::json!({ "ticket": ticket, "parent": HOST, "token": token });
     socket
         .send(Wire::Text(hello.to_string().into()))
@@ -442,13 +448,23 @@ async fn a_widget_socket_pays_for_its_sign_in_like_a_guest_socket() {
     let (state, path) = world("widget_socket_trust").await;
     let channel = general(&state.db).await;
     let (id, ticket) = widget(&state, channel, "public_chat").await;
-    crate::api::trust::testing::turn_on(&state).await;
+    testing::turn_on(&state).await;
     let (addr, server) = serve(&state).await;
     let mut refused = dial(addr, &id, &ticket, None).await;
     let error = until(&mut refused, "error").await;
     assert_eq!(error["reason"]["kind"], "trust_required");
     assert_eq!(next(&mut refused, Duration::from_secs(10)).await, None);
-    crate::api::trust::testing::store(&state, &[("pow", "0")]).await;
+    let served = testing::serve(&state).await;
+    let trust = testing::general(&served, &Who::guest("", testing::DEVICE_A)).await;
+    let mut paid = connect(addr, &id).await;
+    let hello = serde_json::json!({
+        "ticket": ticket, "parent": HOST, "trust": trust, "client": testing::DEVICE_A
+    });
+    paid.send(Wire::Text(hello.to_string().into()))
+        .await
+        .expect("hello");
+    until(&mut paid, "widget_ready").await;
+    testing::store(&state, &[("pow", "0")]).await;
     let mut open = dial(addr, &id, &ticket, None).await;
     until(&mut open, "widget_ready").await;
     server.abort();

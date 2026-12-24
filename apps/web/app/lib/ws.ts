@@ -60,6 +60,8 @@ export interface WsEndpoints {
   // The trust token the connection signs in with, solved first when none is held; null, at once
   // or later, when the instance asks for none.
   trust?: () => Promise<string | null> | null
+  // The device's client id, which a guest's trust token is bound to.
+  client?: () => string
 }
 
 // What this app supports, announced at sign-in: `e2ee1` takes part in end-to-end encryption.
@@ -272,6 +274,7 @@ export class WsClient {
         token: this.token?.reveal(TO_REQUEST) ?? null,
         caps: CAPS,
         ...(trust ? { trust } : {}),
+        ...(trust && !this.token ? { client: this.endpoints.client?.() } : {}),
       })
       if (this.token) this.send({ type: 'viewing', server: this.viewing })
       if (this.subs.size) this.sendSubscribe()

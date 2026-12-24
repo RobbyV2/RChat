@@ -37,6 +37,9 @@ struct Hello {
     /// A general trust token, while the instance asks for them.
     #[serde(default)]
     trust: Option<String>,
+    /// A guest's `X-Trust-Client` id, from a browser, which can't send the header here.
+    #[serde(default)]
+    client: Option<String>,
 }
 
 impl Hello {
@@ -376,7 +379,7 @@ pub(super) async fn run(
     id: String,
     mut socket: WebSocket,
     mut slot: AddrSlot,
-    upgrade: super::trust::Upgrade,
+    mut upgrade: super::trust::Upgrade,
 ) {
     let auth = tokio::select! {
         _ = super::drain::Drain::stopping(&state.hub) => {
@@ -398,6 +401,7 @@ pub(super) async fn run(
         return;
     };
     let guest = user.is_none();
+    upgrade.known_as(hello.client.as_deref());
     let session = hello.token.as_deref().filter(|_| !guest);
     let Ok(mut paying) =
         super::trust::Paying::open(&state, &upgrade, session, hello.trust.as_deref()).await

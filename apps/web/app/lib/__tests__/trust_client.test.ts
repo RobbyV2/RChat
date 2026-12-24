@@ -382,6 +382,7 @@ describe('the realtime connection', () => {
         asked.push(`t1.socket${next}.tag`)
         return `t1.socket${next}.tag`
       },
+      client: () => 'AAECAwQFBgcICQoLDA0ODw',
     })
     own(client, c => c.stop())
     return { client, sockets, asked }
@@ -397,7 +398,22 @@ describe('the realtime connection', () => {
     client.start(Secret.of('s'))
     await settle()
     open(sockets[0])
-    expect(JSON.parse(sockets[0].sent[0])).toMatchObject({ type: 'auth', trust: 't1.socket1.tag' })
+    const first = JSON.parse(sockets[0].sent[0])
+    expect(first).toMatchObject({ type: 'auth', trust: 't1.socket1.tag' })
+    expect(first.client).toBeUndefined()
+  })
+
+  test('a guest signs in with the client id its token is bound to', async () => {
+    const { client, sockets } = opened()
+    client.start(null)
+    await settle()
+    open(sockets[0])
+    expect(JSON.parse(sockets[0].sent[0])).toMatchObject({
+      type: 'auth',
+      token: null,
+      trust: 't1.socket1.tag',
+      client: 'AAECAwQFBgcICQoLDA0ODw',
+    })
   })
 
   test('trust_low asks for a new token for the one in use, and renewTrust moves the socket', async () => {

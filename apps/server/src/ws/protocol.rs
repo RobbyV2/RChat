@@ -168,11 +168,12 @@ impl Caps {
 
 pub use rchat_wire::E2EE_CAP;
 
-/// The first frame's session token, what the app supports and its trust token.
+/// The first frame's session token, what the app supports, its trust token and client id.
 pub(super) struct First {
     pub token: Option<String>,
     pub caps: Caps,
     pub trust: Option<String>,
+    pub client: Option<String>,
 }
 
 pub(super) async fn first_frame(socket: &mut WebSocket) -> Option<First> {
@@ -180,15 +181,22 @@ pub(super) async fn first_frame(socket: &mut WebSocket) -> Option<First> {
         match socket.recv().await {
             Some(Ok(Frame::Text(text))) => {
                 return Some(match serde_json::from_str::<ClientMsg>(&text) {
-                    Ok(ClientMsg::Auth { token, caps, trust }) => First {
+                    Ok(ClientMsg::Auth {
+                        token,
+                        caps,
+                        trust,
+                        client,
+                    }) => First {
                         token,
                         caps: Caps::of(&caps),
                         trust,
+                        client,
                     },
                     Ok(_) | Err(_) => First {
                         token: None,
                         caps: Caps::default(),
                         trust: None,
+                        client: None,
                     },
                 });
             }

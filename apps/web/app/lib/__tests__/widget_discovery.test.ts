@@ -986,6 +986,7 @@ test('where the instance asks for trust tokens, the widget solves and signs its 
         await flush()
         expect(sockets).toHaveLength(1)
         expect(hellos[0]).toMatchObject({ ticket: 'ticket', trust: 't1.widget.tag' })
+        expect((hellos[0] as { client: string }).client).toMatch(/^[A-Za-z0-9_-]{22}$/)
         expect(asked.filter(p => p === '/api/pow/challenge')).toHaveLength(1)
         expect(asked.slice(0, 2)).toEqual(['/api/instance', '/api/settings'])
       }

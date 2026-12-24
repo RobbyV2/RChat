@@ -390,6 +390,7 @@ export class InstanceConnection {
     reachable: () => this.api.reachable(this.health()),
     timings: () => limitsOf(this.info),
     trust: () => this.trust.socketToken(),
+    client: () => this.trust.clientId(),
   }
 
   health() {
