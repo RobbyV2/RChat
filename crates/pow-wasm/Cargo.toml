@@ -1,6 +1,6 @@
 [package]
 name = "rchat-pow-wasm"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 license = "MIT"
 description = "The proof-of-work solver as a raw wasm module: memory, seed_ptr, pow_chunk"

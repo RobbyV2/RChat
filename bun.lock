@@ -23,7 +23,7 @@
     },
     "apps/web": {
       "name": "@rchat/web",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@bufbuild/protobuf": "2.16.0",
         "@noble/curves": "2.4.0",
@@ -67,7 +67,7 @@
     },
     "docs": {
       "name": "@rchat/docs",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@astrojs/markdown-satteri": "0.4.10",
         "@astrojs/starlight": "0.43.1",
@@ -85,18 +85,18 @@
     },
     "packages/plugin": {
       "name": "@rchat/plugin",
-      "version": "0.8.0",
+      "version": "0.8.1",
     },
     "packages/plugin-cli": {
       "name": "@rchat/plugin-cli",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "bin": {
         "rchat-plugin": "src/index.ts",
       },
     },
     "packages/plugin-test": {
       "name": "@rchat/plugin-test",
-      "version": "0.8.0",
+      "version": "0.8.1",
     },
   },
   "packages": {
