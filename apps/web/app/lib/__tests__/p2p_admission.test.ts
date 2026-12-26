@@ -10,7 +10,9 @@ import {
   type OnboardingConfig,
 } from '../automation_source'
 import type { MyOnboarding, ServerOnboarding, WaitingMember } from '../api/gen'
-import { admission, memberRole, missingFor, waits } from '../p2p/server/admission'
+import { admission, memberRole, missingFor, onAnswer, waits } from '../p2p/server/admission'
+import type { Message } from '../p2p/frames'
+import type { Session } from '../p2p/session'
 import type { ServerCtx } from '../p2p/server/context'
 import { ServerStorageFull } from '../p2p/server/types'
 import type { Summary } from '../p2p/acl/summary'
@@ -423,8 +425,99 @@ describe('changes queued during admission', () => {
     await joinWithCode(clock, owner, room, reader)
     const ik = reader.node.ik
     const cx = servers as unknown as ServerCtx
-    return { servers, cx, role, room, ik, settings, reader, clock }
+    return { servers, cx, role, room, ik, settings, reader, clock, hub, owner }
   }
+
+  const applicationRoom = async () => {
+    const setup = await pending()
+    const { settings, reader, room, clock } = setup
+    const saved = await settings.save({
+      ...(await settings.load()).config,
+      requirements: { approval: true },
+      application: [
+        { id: 'intro', text: 'Introduce yourself', required: true, max: 5 },
+        { id: 'more', text: 'Anything else?', required: false, max: 1000 },
+      ],
+    })
+    expect(saved).toHaveProperty('ok')
+    const steps = p2pJoinSteps(reader.servers, room)
+    await pump(
+      clock,
+      async () => kinds((await steps.mine()).missing).includes('application'),
+      'the joiner receives the application'
+    )
+    return { ...setup, steps }
+  }
+
+  test('private applications survive unrelated edits, can be cleared and wait for approval', async () => {
+    const { steps, servers, room, ik, role } = await applicationRoom()
+    const list = p2pWaiting(servers, room)
+    const picks = { why: ['art'] }
+    const invalid: Record<string, string>[] = [{ intro: 'abcdef' }, { gone: 'abc' }]
+    for (const bad of invalid)
+      await expect(steps.answer(picks, bad)).rejects.toThrow("don't fit this server's application")
+    const submitted = await steps.answer(picks, { intro: '  hi 🐱!  ', more: '  ' })
+    const application = { intro: 'hi 🐱!' }
+    expect(submitted.application).toEqual(application)
+    expect(kinds(submitted.missing)).toEqual(['rules', 'approval'])
+    expect((await steps.agree(1)).application).toEqual(application)
+    expect((await steps.answer({ why: ['music'] })).application).toEqual(application)
+    expect(await list.list()).toMatchObject([
+      { id: ik, application, answers: { why: ['music'] }, missing: ['approval'] },
+    ])
+    expect(kinds((await steps.answer(picks, {})).missing)).toEqual(['application', 'approval'])
+    expect(await list.list()).toMatchObject([
+      { application: {}, missing: ['application', 'approval'] },
+    ])
+    await steps.answer(picks, application)
+    expect(servers.sumOf(room).members[ik].roles).not.toContain(role)
+    await list.letIn(ik, false)
+    expect(servers.sumOf(room).members[ik].roles).toContain(role)
+  }, 120_000)
+
+  test('older answer frames preserve the form and invalid replacements never reach the list', async () => {
+    const { cx, room, ik, servers } = await applicationRoom()
+    const replies: Message[] = []
+    const strikes: string[] = []
+    const session = {
+      remote: { ik },
+      send: async (m: Message) => replies.push(m),
+      strike: ({ what }: { what: string }) => strikes.push(what),
+    } as unknown as Session
+    const frame = { t: 'onb_answer', room, v: 1, answers: { why: ['art'] } }
+    await onAnswer(cx, { ...frame, application: { intro: ' hi ' } }, session)
+    expect(replies.at(-1)).toMatchObject({ ok: false, left: ['approval'] })
+    await onAnswer(cx, { ...frame, answers: { why: ['music'] } }, session)
+    expect(replies.at(-1)).toMatchObject({ ok: false, left: ['approval'] })
+    await onAnswer(cx, { ...frame, application: { intro: 'six!!!' } }, session)
+    expect(replies.at(-1)?.ok).toBe(false)
+    await onAnswer(cx, { ...frame, application: { intro: ['wrong type'] } }, session)
+    expect(strikes).toEqual(['application'])
+    expect(await servers.admission.waitingList(room)).toMatchObject([
+      { application: { intro: 'hi' }, answers: { why: ['music'] }, missing: ['approval'] },
+    ])
+  }, 120_000)
+
+  test('only current moderators receive or read a private application', async () => {
+    const { servers, room, steps, ik, reader, clock, owner, hub } = await applicationRoom()
+    const other = await makeMember(hub, 'Moderator', clock)
+    await joinWithCode(clock, owner, room, other)
+    const who = other.node.ik
+    await servers.admission.letIn(room, who)
+    const mod = await servers.roles.createRole(room, { name: 'Mods', color: null, bits: ROLES })
+    const seesRole = (m: Member) => m.servers.sumOf(room).members[who]?.roles.includes(mod)
+    await pump(clock, () => seesRole(reader) === false, 'the joiner sees an ordinary member')
+    const application = { intro: 'hello' }
+    await steps.answer({ why: ['art'] }, application)
+    expect(await other.store.meta('onb_waiting')).toBeUndefined()
+    await servers.roles.assignRole(room, who, mod)
+    await pump(clock, () => !!seesRole(reader) && !!seesRole(other), 'a moderator is appointed')
+    await steps.check()
+    expect(await other.servers.admission.waitingList(room)).toMatchObject([{ ik, application }])
+    await servers.roles.revokeRole(room, who, mod)
+    await pump(clock, () => seesRole(other) === false, 'the moderator loses authority')
+    expect(await other.servers.admission.waitingList(room)).toEqual([])
+  }, 120_000)
 
   for (const path of ['moderator', 'setup', 'automatic']) {
     test(`a bridge published ahead of a queued ${path} grant never gets Member`, async () => {

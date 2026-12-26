@@ -69,6 +69,7 @@ export interface AutomationModule {
   automation_onboarding_validate_p2p(config: string, server: string): string
   automation_onboarding_rules_changed(before: string, after: string): boolean
   automation_onboarding_answers(config: string, answers: string): string
+  automation_onboarding_application(config: string, application: string): string
   automation_onboarding_rules_due(config: string, facts: string): number | undefined
   automation_check_save(body: string, place: string): string
   automation_check_needs(body: string, place: string): string
@@ -468,8 +469,10 @@ export const missing = (config: unknown, facts: unknown): Record<string, unknown
   )
 
 export type OnbAnswers = Record<string, string[]>
+export type OnbApplication = Record<string, string>
 
 const answersRead = obj({ ok: opt(record(arr(str()))), problems: opt(arr(problem)) })
+const applicationRead = obj({ ok: opt(record(str())), problems: opt(arr(problem)) })
 
 // A member's picks as the config takes them (known choices only, in the config's order), or what
 // is wrong with them.
@@ -480,6 +483,18 @@ export const checkAnswers = (
   const out = jsonOr(
     rules().automation_onboarding_answers(JSON.stringify(config), JSON.stringify(answers)),
     answersRead,
+    null
+  )
+  return out?.ok ? { ok: out.ok } : { problems: out?.problems ?? UNREAD }
+}
+
+export const checkApplication = (
+  config: unknown,
+  application: OnbApplication
+): { ok: OnbApplication } | { problems: Problem[] } => {
+  const out = jsonOr(
+    rules().automation_onboarding_application(JSON.stringify(config), JSON.stringify(application)),
+    applicationRead,
     null
   )
   return out?.ok ? { ok: out.ok } : { problems: out?.problems ?? UNREAD }

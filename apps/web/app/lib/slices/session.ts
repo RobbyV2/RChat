@@ -1407,6 +1407,18 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     client.commitNotice(acct)
   }
 
+  // A pending member may have no visible channel until they complete onboarding.
+  // Keep the current conversation underneath the form instead of opening a hidden channel.
+  const offerJoining = (server: string, nav: Nav) => {
+    const detail = get().servers[server]
+    if (!get().me || !detail?.gate || detail.channels.length || detail.gate.state === 'in')
+      return false
+    syncUrl(get().view, nav)
+    if (!get().view) set({ home: true })
+    get().openDialog({ kind: 'join_steps', server })
+    return true
+  }
+
   // `retrying`: a boot that tries again after a 429, so it must not fall back yet.
   const canOpenDm = async (id: number) => {
     if (get().guest || !get().me) return false
@@ -1534,7 +1546,10 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     void pruneScopes()
     const wanted = target.kind === 'channel' ? target.channelId : null
     const channel = detail.channels.find(c => c.id === wanted) ?? detail.channels[0]
-    if (!channel) return fallback()
+    if (!channel) {
+      if (!offerJoining(target.server, nav)) return fallback()
+      return
+    }
     if (cur?.kind === 'channel' && cur.server === target.server && cur.channelId === channel.id)
       return syncUrl(cur, 'replace')
     await readsHub.ready()
@@ -2751,7 +2766,10 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         putServer(name, detail)
         void pruneScopes()
         const target = detail.channels.find(c => c.id === channelId) ?? detail.channels[0]
-        if (!target) throw new Error(`No channels you can view in ${detail.display_name}`)
+        if (!target) {
+          if (offerJoining(name, nav)) return
+          throw new Error(`No channels you can view in ${detail.display_name}`)
+        }
         await get().openChannel(
           name,
           target.id,
@@ -2768,6 +2786,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           (labelsOffline() || !target || !canView(target)) &&
           !(await admitChannel(server, channelId, intent))
         ) {
+          if (intent === navigation && (!current || current()) && offerJoining(server, nav)) return
           if (intent === navigation && nav !== 'push') {
             syncUrl(get().view, 'replace')
             if (!get().view) set({ home: true })

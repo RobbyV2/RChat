@@ -50,11 +50,21 @@ The gear next to the server name opens Server settings, and so does a right-clic
 
 ## Onboarding
 
-Server settings, Onboarding opens for members with Manage automations or Kick, and members with Manage automations and Manage channels can edit onboarding. Ask new members to join step by step enables onboarding. New members then agree to the rules and answer the questions asked Before joining before they can talk; questions asked After joining come once they are in. An answer can give a role. Requirements set an account age and a time in the server, and on hosted servers a backup phrase or single sign-on. Member role is given to everyone who is let in.
+Open **Server settings → Onboarding** to set up the steps people take before they can talk. Members with Manage automations or Kick can open this section. Editing it requires both Manage automations and Manage channels.
 
-Before they are let in, new members read everything everyone can read, or only the waiting room. A channel marked People can talk here before they're let in takes their messages.
+Turn on **Ask new members to join step by step**. You can show rules, ask people to choose answers that give them roles, and set minimum account or membership ages. Hosted servers can also require a backup phrase or single sign-on. Choose whether new members can read public channels or see only a waiting room. You can let them talk in that room while they wait.
 
-With A moderator lets each new member in, new members wait in Waiting to be let in until someone presses Let in. Ask everyone to agree again asks every member to agree to the changed rules before they talk again.
+### Applications to join
+
+1. Turn on **A moderator lets each new member in**. On a P2P server, set up the Member role so the server can hold access until approval.
+2. Choose **Add application question** for each written answer you want. You can ask up to five questions. Set an answer limit of 1 to 1,000 characters and choose which questions are required.
+3. Choose **Save**. Turning off moderator approval and saving removes the questions.
+
+To apply, open **Finish joining**, complete the required steps and choose **Submit application**. Moderators can read your answers. You can review and update them while you wait. On a P2P server your device sends the answers directly to moderators when they are online.
+
+Moderators can review answers under **Waiting to be let in** and choose **Let in**. Hosted servers also offer **Hold** to keep someone waiting and **Let in anyway** to override unfinished steps. Check the person's answers before using an override.
+
+Questions marked **After joining** appear once members are in. Use **Ask everyone to agree again** when you change the rules.
 
 ## Moderation
 

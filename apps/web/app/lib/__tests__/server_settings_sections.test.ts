@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  ROOM_SECTION_TEXT,
   SERVER_SECTION_LABELS,
   serverSettingsRows,
   serverSettingsSections,
@@ -109,6 +110,13 @@ describe('serverSettingsRows', () => {
 
   test('no row offers a server icon, which hosted servers do not have', () => {
     for (const section of ALL) expect(text(section)).not.toContain('icon')
+  })
+
+  test('join forms and approval find onboarding on both kinds of server', () => {
+    for (const term of ['join applications', 'application form', 'approval', 'waiting list']) {
+      expect(text('onboarding')).toContain(term)
+      expect(ROOM_SECTION_TEXT.onboarding.keywords).toContain(term)
+    }
   })
 
   test('on the built-in server, Overview has no rename and Access is guest participation', () => {

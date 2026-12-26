@@ -18,6 +18,7 @@ import { FieldError, sectionCls } from './ui'
 import { notAName } from '../lib/label'
 import { useAction } from './loaded'
 import { ChannelPicks, freshId, GuideEditor } from './onboarding_join/editor'
+import { ApplicationEditor, ReviewAnswers } from './onboarding_join/application'
 
 type Question = NonNullable<OnboardingConfig['questions']>[number]
 type Choice = NonNullable<Question['options']>[number]
@@ -63,7 +64,7 @@ export function OnboardingSection({ place }: { place: OnboardingPlace }) {
   if (!state) return retry || <p className="text-sm text-on-surface-variant">Loading…</p>
   return (
     <Stack gap="2xl" data-onboarding-section>
-      {moderates && <WaitingSection at={at} />}
+      {moderates && <WaitingSection at={at} config={state.config} />}
       {retry}
       <Editor
         key={place.id}
@@ -112,6 +113,12 @@ function Editor({
     }))
   }
   const req = draft.requirements ?? {}
+  const prompts = draft.application ?? []
+  const invalidForm =
+    req.approval &&
+    prompts.some(
+      p => !p.text?.trim() || !Number.isInteger(p.max) || !p.max || p.max < 1 || p.max > 1000
+    )
   const rules = draft.rules ?? { version: 0, intro: '', items: [] }
   const items: Rule[] = rules.items ?? []
   const questions: Question[] = draft.questions ?? []
@@ -122,7 +129,9 @@ function Editor({
   }
   const save = () =>
     run(async () => {
-      const saved = await at.source.save(draft)
+      const saved = await at.source.save(
+        !req.approval && prompts.length ? { ...draft, application: [] } : draft
+      )
       if ('problems' in saved) {
         setProblems(saved.problems)
         return
@@ -182,9 +191,33 @@ function Editor({
           label="A moderator lets each new member in"
           value={req.approval === true}
           disabled={locked}
-          onChange={approval => set({ requirements: { ...req, approval } })}
+          onChange={approval =>
+            set({ ...(approval && { enabled: true }), requirements: { ...req, approval } })
+          }
         />
       </Stack>
+      {req.approval ? (
+        <Stack gap="sm">
+          <ApplicationEditor
+            prompts={prompts}
+            disabled={locked}
+            change={application => set({ application })}
+          />
+          {invalidForm && (
+            <FieldError message="Enter each question and an answer limit from 1 to 1,000." />
+          )}
+          {!draft.enabled && (
+            <p className="text-sm text-on-surface-variant">
+              Turn on step-by-step joining to require applications.
+            </p>
+          )}
+        </Stack>
+      ) : prompts.length > 0 ? (
+        <p className="text-sm text-on-surface-variant" role="status">
+          Saving without moderator approval removes the application questions. Turn approval back on
+          to keep them.
+        </p>
+      ) : null}
       <Stack gap="sm">
         <p className={sectionCls}>Before they are let in</p>
         <Select
@@ -573,7 +606,7 @@ function Editor({
       )}
       {manages && (
         <Row gap="sm" justify="end">
-          <Button variant="filled" busy={busy} disabled={conflict} onClick={save}>
+          <Button variant="filled" busy={busy} disabled={conflict || invalidForm} onClick={save}>
             Save
           </Button>
         </Row>
@@ -584,7 +617,7 @@ function Editor({
 
 // The members who wait to be let in, with what is left for each, their answers, and the steps a
 // moderator takes on them.
-function WaitingSection({ at }: { at: OnboardingAt }) {
+function WaitingSection({ at, config }: { at: OnboardingAt; config: OnboardingConfig }) {
   const count = useLive(at.waitingCount)
   const restores = useLive(at.restores)
   const askConfirm = useStore(s => s.askConfirm)
@@ -592,10 +625,25 @@ function WaitingSection({ at }: { at: OnboardingAt }) {
   const [rows, setRows] = useState<WaitingMember[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const request = useRef(0)
   const load = useCallback(() => {
-    at.waiting.list().then(setRows, (e: unknown) => setError(errorText(e)))
+    const id = ++request.current
+    setError(null)
+    at.waiting.list().then(
+      next => {
+        if (id === request.current) setRows(next)
+      },
+      (e: unknown) => {
+        if (id === request.current) setError(errorText(e))
+      }
+    )
   }, [at])
-  useEffect(load, [load, count])
+  useEffect(() => {
+    load()
+    return () => {
+      request.current++
+    }
+  }, [load, count, config])
   const act = (id: string, run: () => Promise<void>) => {
     setBusy(id)
     setNotice(null)
@@ -701,14 +749,7 @@ function WaitingSection({ at }: { at: OnboardingAt }) {
                       .filter(Boolean)
                       .join(' · ') || 'Nothing left'}
             </p>
-            {Object.keys(w.answers).length > 0 && (
-              <p className="text-xs text-on-surface-variant">
-                Answers:{' '}
-                {Object.entries(w.answers)
-                  .map(([q, picks]) => `${q}: ${picks.join(', ')}`)
-                  .join('; ')}
-              </p>
-            )}
+            <ReviewAnswers member={w} config={config} />
           </Surface>
         ))
       )}

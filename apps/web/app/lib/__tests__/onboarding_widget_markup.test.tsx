@@ -66,3 +66,47 @@ test('the app confirms an answer draft only for the chosen identity, room and si
   clearAnswers(person, 'abc')
   expect(pendingAnswers(person, 'abc', config)).toBeNull()
 })
+
+const form: OnboardingConfig = {
+  requirements: { approval: true },
+  application: [
+    { id: 'goal', text: 'Why join?', required: true, max: 5 },
+    { id: 'more', text: 'Anything else?', required: false, max: 12 },
+  ],
+}
+
+test('the application asks only current questions and counts whole Unicode characters', () => {
+  expect(joinAnswers(form, false, {}, { goal: '  ' })).toBeNull()
+  expect(joinAnswers(form, false, {}, { goal: '123456' })).toBeNull()
+  expect(
+    joinAnswers(form, false, {}, { goal: '  🍐🍐🍐🍐🍐  ', more: ' ', removed: 'omit' })
+  ).toEqual({
+    rules_version: null,
+    answers: {},
+    application: { goal: '🍐🍐🍐🍐🍐' },
+  })
+  expect(joinAnswers(form, false, {}, { goal: 'art', more: 'cards' })?.application).toEqual({
+    goal: 'art',
+    more: 'cards',
+  })
+  expect(joinAnswers({ application: [form.application![1]] }, false, {})?.application).toEqual({})
+  expect(joinAnswers({}, false, {}, { removed: 'omit' })).not.toHaveProperty('application')
+})
+
+test('quick join shows written questions, who sees the answers and the character limits', () => {
+  const html = renderToStaticMarkup(
+    <InlineJoin config={form} name="Club" peer={false} cancel={() => {}} join={async () => {}} />
+  )
+  for (const word of [
+    'Why join?',
+    'Anything else?',
+    '(required)',
+    '(optional)',
+    '0 / 5',
+    '0 / 12',
+    'Server moderators',
+  ])
+    expect(html).toContain(word)
+  expect(html.match(/<textarea/g)).toHaveLength(2)
+  expect(html).toContain('disabled=""')
+})

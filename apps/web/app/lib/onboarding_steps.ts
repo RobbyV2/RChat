@@ -1,7 +1,25 @@
 import type { JoinOnboarding, OnboardingConfig, OnboardingQuestion } from './api/gen'
 
 export type Answers = Record<string, string[]>
-export type QuickAnswers = Required<Pick<JoinOnboarding, 'rules_version' | 'answers'>>
+export type Application = NonNullable<JoinOnboarding['application']>
+export type QuickAnswers = Required<Pick<JoinOnboarding, 'rules_version' | 'answers'>> &
+  Pick<JoinOnboarding, 'application'>
+
+// Only submit answers to current prompts. An explicit empty application clears earlier
+// optional replies. Omitting the field entirely preserves them on unrelated updates.
+export function applicationAnswers(
+  config: OnboardingConfig,
+  draft: Application
+): Application | null {
+  const filled: [string, string][] = []
+  for (const { id, required, max } of config.application ?? []) {
+    if (!id) continue
+    const text = Object.hasOwn(draft, id) ? draft[id].trim() : ''
+    if ((required && !text) || [...text].length > (max ?? 1000)) return null
+    if (text) filled.push([id, text])
+  }
+  return Object.fromEntries(filled)
+}
 
 export const beforeQuestions = (config: OnboardingConfig) =>
   (config.questions ?? []).filter(q => (q.when ?? 'before') === 'before')
@@ -27,10 +45,13 @@ export function toggleAnswer(picks: Answers, q: OnboardingQuestion, choice: stri
 export function joinAnswers(
   config: OnboardingConfig,
   agreed: boolean,
-  picks: Answers
+  picks: Answers,
+  draft: Application = {}
 ): QuickAnswers | null {
   const rules = !!config.rules?.items?.length
   if (rules && !agreed) return null
+  const application = applicationAnswers(config, draft)
+  if (!application) return null
   const answers: [string, string[]][] = []
   for (const q of beforeQuestions(config)) {
     if (!q.id) continue
@@ -43,6 +64,7 @@ export function joinAnswers(
   return {
     rules_version: rules ? (config.rules?.version ?? 0) : null,
     answers: Object.fromEntries(answers),
+    ...(config.application?.length ? { application } : {}),
   }
 }
 

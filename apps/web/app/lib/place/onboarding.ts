@@ -22,7 +22,7 @@ import type { HostedServer, P2pRoom } from './place'
 import { ops } from '../api/gen'
 import { roomGuide, serverGuide } from './guide'
 import { pendingAnswers, clearAnswers } from '../widget_join'
-import type { QuickAnswers } from '../onboarding_steps'
+import type { Application, QuickAnswers } from '../onboarding_steps'
 import type { OnboardingConfig } from '../automation_source'
 import { proveMembership } from './onboarding_proof'
 
@@ -81,8 +81,15 @@ const hosted = (place: HostedServer): OnboardingAt => {
       sendTo(account, ask.call(ops.reprompt, { path: { name }, body: { hold } })),
     agreeServerRules: (name: string, version: number) =>
       sendTo(account, ask.call(ops.agree_rules, { path: { name }, body: { version } })),
-    answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>
-      sendTo(account, ask.call(ops.put_answers, { path: { name }, body: { answers } })),
+    answerServerOnboarding: (
+      name: string,
+      answers: Record<string, string[]>,
+      application?: Application
+    ) =>
+      sendTo(
+        account,
+        ask.call(ops.put_answers, { path: { name }, body: { answers, application } })
+      ),
     checkServerOnboarding: (name: string) =>
       sendTo(account, ask.call(ops.check_onboarding, { path: { name } })),
     waitingMembers: (name: string, cursor?: string) =>
@@ -206,8 +213,12 @@ const peer = (place: P2pRoom): OnboardingAt => {
       host().postDoc(r, kind, ch, c),
     admission: {
       myAdmission: (r: string) => host().admission.myAdmission(r),
-      answer: (r: string, v: number | null, a: Record<string, string[]> | null) =>
-        host().admission.answer(r, v, a),
+      answer: (
+        r: string,
+        v: number | null,
+        a: Record<string, string[]> | null,
+        application?: Application
+      ) => host().admission.answer(r, v, a, application),
       waitingList: (r: string) => host().admission.waitingList(r),
       letIn: (r: string, ik: string) => host().admission.letIn(r, ik),
       restore: (r: string, ik: string) => host().admission.restore(r, ik),
@@ -226,7 +237,7 @@ const peer = (place: P2pRoom): OnboardingAt => {
       draft: config => pendingAnswers(app, room, config),
       clear: () => clearAnswers(app, room),
       submit: async steps => {
-        await host().admission.answer(room, steps.rules_version, steps.answers)
+        await host().admission.answer(room, steps.rules_version, steps.answers, steps.application)
         clearAnswers(app, room)
       },
     },

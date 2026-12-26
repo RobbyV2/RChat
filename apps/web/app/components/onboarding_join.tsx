@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MyJoining, OnboardingConfig } from '../lib/automation_source'
 import { onboarding, type OnboardingAt } from '../lib/place/onboarding'
 import { isUnsupported } from '../lib/place/feature'
@@ -9,8 +9,14 @@ import { missingLine } from '../lib/onboarding_text'
 import { solveTime } from '../lib/place/onboarding_proof'
 import { useClock } from '../lib/client/react'
 import { Button, CheckRow } from './controls'
-import { beforeQuestions, joinAnswers } from '../lib/onboarding_steps'
+import {
+  applicationAnswers,
+  beforeQuestions,
+  joinAnswers,
+  type Application,
+} from '../lib/onboarding_steps'
 import { JoinRules, JoinQuestions } from './onboarding_join/steps'
+import { JoinApplication } from './onboarding_join/application'
 import { GateNote } from './gate_note'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError, sectionCls } from './ui'
@@ -51,20 +57,31 @@ function Banner({ at }: { at: OnboardingAt }) {
   const { me: mine, config } = data
   const due = mine.rulesDue !== null
   const offer = mine.state === 'pending' && at.widget?.draft(config)
+  const applied =
+    mine.state === 'pending' &&
+    !!config.application?.length &&
+    mine.missing.length > 0 &&
+    mine.missing.every(item => item.kind === 'approval')
   if (mine.state === 'in' && !due) return <GuidePanel at={at} data={data} />
   const line =
     mine.state === 'held'
       ? 'A moderator has to let you in.'
-      : mine.state === 'pending'
-        ? "You're not in yet. Finish joining this server first."
-        : 'Agree to the updated rules to keep talking.'
+      : applied
+        ? 'Your application is waiting for moderator approval.'
+        : mine.state === 'pending'
+          ? "You're not in yet. Finish joining this server first."
+          : 'Agree to the updated rules to keep talking.'
   return (
     <>
       <GateNote data-join-banner role="status">
         <span className="min-w-0 flex-1">{line}</span>
         {mine.state !== 'held' && (
           <Button variant="tonal" onClick={() => setOpen(true)}>
-            {mine.state === 'pending' ? 'Finish joining' : 'Read the rules'}
+            {applied
+              ? 'Review application'
+              : mine.state === 'pending'
+                ? 'Finish joining'
+                : 'Read the rules'}
           </Button>
         )}
       </GateNote>
@@ -91,14 +108,16 @@ function Banner({ at }: { at: OnboardingAt }) {
 
 // The rules to agree to, the questions asked before joining, and what else is left, with a step
 // for each the member takes here.
-function JoinSteps({
+export function JoinSteps({
   at,
+  actor,
   mine,
   config,
   onDone,
   onClose,
 }: {
   at: OnboardingAt
+  actor?: ReactNode
   mine: MyJoining
   config: OnboardingConfig
   onDone: (next: MyJoining) => void
@@ -111,8 +130,15 @@ function JoinSteps({
   const widget = mine.state === 'pending' ? at.widget : undefined
   const draft = widget?.draft(config)
   const [picks, setPicks] = useState<Record<string, string[]>>(draft?.answers ?? mine.answers)
+  const [writing, setWriting] = useState<Application>(mine.application ?? {})
+  const [saved, setSaved] = useState(false)
+  const prompts = config.application ?? []
+  const application = applicationAnswers(config, writing)
+  const complete = questions.every(
+    q => !q.required || (q.id && Object.hasOwn(picks, q.id) && picks[q.id].length)
+  )
   const [agreed, setAgreed] = useState(!!draft && draft.rules_version === version)
-  const answer = draft && joinAnswers(config, agreed, picks)
+  const answer = draft && joinAnswers(config, agreed, picks, writing)
   const { busy, error, run: runAction } = useAction()
   const step = (run: () => Promise<MyJoining>) => {
     void runAction(() => run().then(onDone))
@@ -145,7 +171,11 @@ function JoinSteps({
     .map(m => missingLine(m))
     .filter((line): line is string => line !== null)
   return (
-    <Dialog title={mine.state === 'pending' ? 'Finish joining' : 'The rules'} onClose={onClose}>
+    <Dialog
+      title={mine.state === 'pending' ? 'Finish joining' : 'The rules'}
+      actor={actor}
+      onClose={onClose}
+    >
       <Stack gap="xl" data-join-steps>
         {(rules.items?.length ?? 0) > 0 && (
           <Stack gap="sm">
@@ -172,18 +202,54 @@ function JoinSteps({
             )}
           </Stack>
         )}
-        {mine.state === 'pending' && questions.length > 0 && (
+        {mine.state === 'pending' && (questions.length > 0 || prompts.length > 0) && (
           <Stack gap="md">
-            <JoinQuestions config={config} picks={picks} onChange={setPicks} disabled={busy} />
+            <JoinQuestions
+              config={config}
+              picks={picks}
+              onChange={next => {
+                setPicks(next)
+                setSaved(false)
+              }}
+              disabled={busy}
+            />
+            <JoinApplication
+              prompts={prompts}
+              draft={writing}
+              change={next => {
+                setWriting(next)
+                setSaved(false)
+              }}
+              disabled={busy}
+            />
             {!draft && (
-              <Row gap="sm">
+              <Row gap="sm" wrap>
                 <Button
                   variant="filled"
                   busy={busy}
-                  onClick={() => step(() => at.steps.answer(picks))}
+                  disabled={!application || !complete}
+                  onClick={() =>
+                    step(async () => {
+                      const next = await at.steps.answer(
+                        picks,
+                        prompts.length && application ? application : undefined
+                      )
+                      setSaved(true)
+                      return next
+                    })
+                  }
                 >
-                  Save answers
+                  {prompts.length
+                    ? Object.keys(mine.application ?? {}).length
+                      ? 'Update application'
+                      : 'Submit application'
+                    : 'Save answers'}
                 </Button>
+                {saved && (
+                  <span role="status" className="text-sm text-on-surface-variant">
+                    Answers saved.
+                  </span>
+                )}
               </Row>
             )}
           </Stack>

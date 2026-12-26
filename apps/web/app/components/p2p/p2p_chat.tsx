@@ -1,6 +1,7 @@
 'use client'
 
 import { ChatFoot } from '../chat_foot'
+import { JoinBanner } from '../onboarding_join'
 import { personCalled } from '../../lib/names'
 import { FORUMS_ENABLED } from '../../lib/forum/rules'
 import { ForumView } from '../forum/view'
@@ -193,6 +194,7 @@ function ForumOrTimeline(props: ChatBodyProps) {
       <main {...props.dataAttr} className="relative flex h-full min-w-0 flex-1 flex-col bg-surface">
         {props.header}
         {props.above}
+        <JoinBanner />
         <ForumView
           key={scope}
           forum={{ ...forum, room, ch }}

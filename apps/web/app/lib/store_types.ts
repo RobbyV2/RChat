@@ -188,6 +188,7 @@ export type ActiveDialog =
   | { kind: 'account_switcher'; manage?: boolean }
   | { kind: 'move'; role?: 'new' | 'old' }
   | { kind: 'add_server'; join?: string; locked?: boolean; tab?: 'create' | 'join' }
+  | { kind: 'join_steps'; server: string }
   | { kind: 'app_preview'; server: string }
   | {
       kind: 'server_settings'

@@ -2,6 +2,7 @@
 // signed `onb` and `auto` docs for a P2P one. Screens read and save them through
 // `OnboardingSource` and `AutomationSource` and never ask which.
 import { refusalOf } from './api_errors'
+import type { Application } from './onboarding_steps'
 import { isRecord } from './bytes'
 import { outHookOf } from './p2p/out_hooks'
 import {
@@ -624,6 +625,7 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
 // Hosted servers keep it on the instance; on a P2P server the device keeps it and the members who
 // let people in act on it.
 export interface MyJoining {
+  application?: Application
   guide?: import('./server_onboarding').GuideProgress
   state: 'in' | 'pending' | 'held' | 'rules'
   missing: Record<string, unknown>[]
@@ -636,14 +638,18 @@ export interface MyJoining {
 export interface JoinSteps {
   mine(): Promise<MyJoining>
   agree(version: number): Promise<MyJoining>
-  answer(answers: Record<string, string[]>): Promise<MyJoining>
+  answer(answers: Record<string, string[]>, application?: Application): Promise<MyJoining>
   check(): Promise<MyJoining>
 }
 
 export interface HostedJoinApi {
   serverOnboarding(name: string): Promise<ServerOnboarding>
   agreeServerRules(name: string, version: number): Promise<MyOnboarding>
-  answerServerOnboarding(name: string, answers: Record<string, string[]>): Promise<MyOnboarding>
+  answerServerOnboarding(
+    name: string,
+    answers: Record<string, string[]>,
+    application?: Application
+  ): Promise<MyOnboarding>
   checkServerOnboarding(name: string): Promise<MyOnboarding>
 }
 
@@ -659,6 +665,7 @@ const hostedJoining = (o: MyOnboarding): MyJoining => ({
   rulesVersion: o.rules_version,
   rulesDue: o.rules_due,
   answers: o.answers,
+  application: o.application,
 })
 
 const IN: MyJoining = { state: 'in', missing: [], rulesVersion: null, rulesDue: null, answers: {} }
@@ -669,7 +676,8 @@ export const hostedJoinSteps = (api: HostedJoinApi, server: string): JoinSteps =
     return me ? hostedJoining(me) : IN
   },
   agree: async version => hostedJoining(await api.agreeServerRules(server, version)),
-  answer: async answers => hostedJoining(await api.answerServerOnboarding(server, answers)),
+  answer: async (answers, application) =>
+    hostedJoining(await api.answerServerOnboarding(server, answers, application)),
   check: async () => hostedJoining(await api.checkServerOnboarding(server)),
 })
 
@@ -677,6 +685,7 @@ export const hostedJoinSteps = (api: HostedJoinApi, server: string): JoinSteps =
 export interface P2pJoinHost {
   readonly admission: {
     myAdmission(room: string): Promise<{
+      application?: Application
       state: 'in' | 'pending' | 'held'
       missing: Record<string, unknown>[]
       rulesVersion: number | null
@@ -686,7 +695,8 @@ export interface P2pJoinHost {
     answer(
       room: string,
       v: number | null,
-      answers: Record<string, string[]> | null
+      answers: Record<string, string[]> | null,
+      application?: Application
     ): Promise<boolean>
   }
 }
@@ -699,8 +709,8 @@ export const p2pJoinSteps = (host: P2pJoinHost, room: string): JoinSteps => {
       await host.admission.answer(room, version, null)
       return mine()
     },
-    answer: async answers => {
-      await host.admission.answer(room, null, answers)
+    answer: async (answers, application) => {
+      await host.admission.answer(room, null, answers, application)
       return mine()
     },
     check: async () => {
@@ -713,6 +723,7 @@ export const p2pJoinSteps = (host: P2pJoinHost, room: string): JoinSteps => {
 
 // The members of a server who wait to be let in, as its moderators see and act on them.
 export interface WaitingMember {
+  application?: Application
   // The username on a hosted server, the identity key on a P2P one.
   id: string
   // The name shown for them.
@@ -761,6 +772,7 @@ export const hostedWaiting = (api: HostedWaitingApi, server: string): WaitingLis
           joinedAt: w.joined_at * 1000,
           missing: kindsOf(w.missing),
           answers: w.answers,
+          ...(Object.keys(w.application).length ? { application: w.application } : {}),
         })
       cursor = page.next ?? undefined
     } while (cursor)
@@ -783,6 +795,7 @@ export interface P2pWaitingHost {
     waitingList(room: string): Promise<
       {
         ik: string
+        application?: Application
         state: 'pending' | 'held'
         joinedAt: number | null
         missing: string[]

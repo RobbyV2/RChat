@@ -1,6 +1,7 @@
 'use client'
 
 import { ChatFoot } from './chat_foot'
+import { JoinBanner } from './onboarding_join'
 import { ChannelOnlyYou } from './only_you'
 import { isNotice } from '../lib/system_messages'
 import { sealedDm } from '../lib/e2ee/search'
@@ -533,6 +534,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           }
         />
       </PaneHeader>
+      {!shut && (isVoice || channel?.kind === 'forum') && <JoinBanner />}
       {view?.kind === 'channel' && channel?.kind === 'text' && !shut && (
         <FollowNotice channel={String(channel.id)} name={channel.name} />
       )}

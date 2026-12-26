@@ -699,8 +699,23 @@ const CHECKS: Record<string, () => Promise<void>> = {
       },
       alice.token
     )
+    const owner = await at(alice, 'desktop', 'light', n, room.id)
+    await serverSettings(owner, 'onboarding')
+    const editor = owner.locator('[data-onboarding-editor]:visible').first()
+    await editor.getByRole('button', { name: 'Add application question' }).click()
+    await editor
+      .getByLabel('Application question 1', { exact: true })
+      .fill('What would you like to build?')
+    await editor.getByLabel('Answer limit (characters)').fill('50')
+    await editor.getByRole('button', { name: 'Save', exact: true }).click()
+    must(await sees(editor, 'Saved.'), 'the owner saves an application form')
+    await close(owner)
     const joined = await api('POST', `/servers/${n}/join`, {}, bob.token)
     must(joined.gate?.state === 'pending', 'bob waits')
+    must(
+      joined.gate.missing.some((step: { kind: string }) => step.kind === 'application'),
+      'a required question prevents admission'
+    )
     const seen = await api('GET', `/servers/${n}`, undefined, bob.token)
     must(
       seen.channels.every((c: { id: number }) => c.id === room.id),
@@ -715,7 +730,15 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await steps.getByRole('checkbox', { name: /read the rules and agree/ }).check()
     await steps.getByRole('button', { name: 'Agree', exact: true }).click()
     await steps.getByRole('radio', { name: 'Yes' }).check()
-    await steps.getByRole('button', { name: 'Save answers' }).click()
+    const submit = steps.getByRole('button', { name: 'Submit application' })
+    const answer = steps.getByRole('textbox', { name: /What would you like to build/ })
+    await answer.fill('  ')
+    must(await submit.isDisabled(), 'empty application is not submitted')
+    await answer.fill('a'.repeat(51))
+    must(await submit.isDisabled(), 'an answer over the limit is not submitted')
+    await answer.fill('A small greenhouse')
+    await submit.click()
+    must(await sees(steps, 'Answers saved.'), 'the server accepted the application')
     must(await sees(steps, 'Still to do'), 'approval is still to do')
     await looked(page, 'onboarding-steps-desktop-dark')
     await page.keyboard.press('Escape')
@@ -725,6 +748,9 @@ const CHECKS: Record<string, () => Promise<void>> = {
     const waiting = mod.locator('[data-waiting-list]:visible').first()
     const row = waiting.locator(`[data-waiting="${bob.username}"]`)
     await row.waitFor()
+    must(await sees(row, 'What would you like to build?'), 'a moderator sees the question')
+    must(await sees(row, 'A small greenhouse'), 'a moderator sees the written answer')
+    must(await sees(row, 'Do you play?'), 'the choice question is readable')
     await looked(mod, 'onboarding-waiting-phone-light')
     await waiting.getByRole('button', { name: 'Let in', exact: true }).click()
     must(await until(async () => (await row.count()) === 0), 'the waiting row goes')

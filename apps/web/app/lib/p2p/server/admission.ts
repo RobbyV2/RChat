@@ -3,10 +3,12 @@ import { ONBOARDING_RUN } from '../../automation_device'
 import {
   assembleOnboarding,
   checkAnswers,
+  checkApplication,
   missing,
   ONB_PARTS,
   rulesDue,
   type OnbAnswers,
+  type OnbApplication,
   type OnbPart,
 } from '../../automation'
 import { onboardingOf, type Docs } from '../automation_docs'
@@ -21,7 +23,7 @@ import { can, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state
 import { ROLES, rulesOf } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import { malformed, readWith, unentitled, volume } from '../strike'
-import { anything, int, obj, str } from '../../schema'
+import { anything, int, obj, record, str } from '../../schema'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { memberRoleNow } from './roles'
@@ -36,11 +38,16 @@ import { ServerAuthorityDenied, ServerError } from './types'
 // the role. An answer nobody took is offered again when such a member comes online, for 7 days.
 // Nothing of it reaches the instance.
 
-export interface OnbAnswer {
-  room: string
+interface Submission {
   // The rules version agreed to.
   v: number | null
   answers: OnbAnswers
+  // A missing field leaves a previous submission alone. An empty map clears it.
+  application?: OnbApplication
+}
+
+export interface OnbAnswer extends Submission {
+  room: string
   at: number
 }
 
@@ -53,6 +60,7 @@ export interface MyAdmission {
   // The rules version this identity is asked to agree to while it is behind it.
   rulesDue: number | null
   answers: OnbAnswers
+  application?: OnbApplication
 }
 
 const QUEUE_MS = 7 * 86_400_000
@@ -94,13 +102,7 @@ export const waits = (s: Summary, role: string | null, ik: string) => {
 // What `ik` still has to do, by the facts every device of the server sees alike: their join and
 // what they answered. The instance's facts (account age, a backup phrase, SSO, proof of work)
 // can't be asked for in a P2P server.
-const factsOf = (
-  s: Summary,
-  ik: string,
-  answer: Pick<OnbAnswer, 'v' | 'answers'> | null,
-  now: number,
-  gate: number
-) => ({
+const factsOf = (s: Summary, ik: string, answer: Submission | null, now: number, gate: number) => ({
   now: Math.floor(now / 1000),
   gate,
   account_created_at: 0,
@@ -112,7 +114,7 @@ const factsOf = (
   pow_exempt: false,
   rules_version: answer?.v ?? null,
   answered: Object.keys(answer?.answers ?? {}),
-  application_filled: [],
+  application_filled: Object.keys(answer?.application ?? {}),
   approved: false,
   approval_required: false,
   managed: false,
@@ -124,13 +126,26 @@ export const missingFor = (
   config: Record<string, unknown>,
   s: Summary,
   ik: string,
-  answer: Pick<OnbAnswer, 'v' | 'answers'> | null,
+  answer: Submission | null,
   now: number
 ): Record<string, unknown>[] | null => missing(config, factsOf(s, ik, answer, now, PENDING))
 
 // Whether `ik` gives roles here, so answers go to them.
 const admits = (s: Summary, ik: string) =>
-  membershipOf(s, ik) === 'join' && (s.owners.includes(ik) || can(s, ik, ROLES))
+  membershipOf(s, ik) === 'join' &&
+  (s.owners.includes(ik) || can(s, ik, ROLES)) &&
+  !bridgesOf(s).includes(ik)
+
+// Check text on both ends of the private exchange. A queued application can also
+// outlive its prompts, so recheck it before displaying or forwarding it.
+const formOf = (
+  config: Record<string, unknown>,
+  application?: OnbApplication
+): Pick<Submission, 'application'> | null => {
+  if (application === undefined) return {}
+  const result = checkApplication(config, application)
+  return 'ok' in result ? { application: result.ok } : null
+}
 
 const answersOf = (raw: unknown) => (Array.isArray(raw) ? (raw as OnbAnswer[]) : [])
 
@@ -153,9 +168,13 @@ const wireOf = (a: OnbAnswer): Message => ({
   room: a.room,
   ...(a.v !== null ? { v: a.v } : {}),
   answers: a.answers,
+  ...(a.application ? { application: a.application } : {}),
 })
 
 const offer = async (cx: ServerCtx, s: Session, a: OnbAnswer) => {
+  // Dialing and retries can outlast a moderator's authority.
+  if (!s.remote || !admits(cx.sumOf(a.room), s.remote.ik) || cx.myMembership(a.room) !== 'join')
+    return false
   const reply = await cx.request(s, wireOf(a))
   return reply?.t === 'onb_answered' && reply.room === a.room && reply.ok === true
 }
@@ -189,11 +208,14 @@ export async function myAnswer(cx: ServerCtx, room: string): Promise<OnbAnswer |
 export async function myAdmission(cx: ServerCtx, room: string): Promise<MyAdmission> {
   const s = cx.sumOf(room)
   const config = await configOf(cx, room)
-  const mine = await myAnswer(cx, room)
+  const kept = await myAnswer(cx, room)
+  const form = formOf(config, kept?.application)
+  const mine = kept && { v: kept.v, answers: kept.answers, ...form }
   const base = {
     rulesVersion: mine?.v ?? null,
     rulesDue: rulesDue(config, factsOf(s, cx.me, mine, cx.clock.now(), IN)),
     answers: mine?.answers ?? {},
+    ...form,
   }
   const role = memberRole(config, s)
   if (!role || !waits(s, role, cx.me)) return { state: 'in', missing: [], ...base }
@@ -212,7 +234,8 @@ export async function answer(
   cx: ServerCtx,
   room: string,
   v: number | null,
-  answers: OnbAnswers | null
+  answers: OnbAnswers | null,
+  application?: OnbApplication
 ): Promise<boolean> {
   if (cx.myMembership(room) !== 'join') throw new ServerError('Join the server first')
   const config = await configOf(cx, room)
@@ -221,7 +244,10 @@ export async function answer(
     const picks = answers ?? before?.answers ?? {}
     const read = checkAnswers(config, picks)
     if ('problems' in read) throw new ServerError("Those answers don't fit this server's questions")
-    const next = { room, v: v ?? before?.v ?? null, answers: read.ok, at: cx.clock.now() }
+    const form = formOf(config, application ?? before?.application)
+    if (!form && application !== undefined)
+      throw new ServerError("Those answers don't fit this server's application")
+    const next = { room, v: v ?? before?.v ?? null, answers: read.ok, ...form, at: cx.clock.now() }
     return [[...queue.filter(x => x.room !== room), next], next]
   })
   const s = cx.sumOf(room)
@@ -244,8 +270,9 @@ export async function retryAnswers(cx: ServerCtx, s: Session) {
     const st = cx.sumOf(a.room)
     if (cx.myMembership(a.room) !== 'join' || !admits(st, ik)) continue
     const config = await configOf(cx, a.room).catch(() => null)
-    if (config && waits(st, memberRole(config, st), cx.me) && (await offer(cx, s, a)))
-      cx.changed(a.room)
+    if (!config || !waits(st, memberRole(config, st), cx.me)) continue
+    const { application, ...rest } = a
+    if (await offer(cx, s, { ...rest, ...formOf(config, application) })) cx.changed(a.room)
   }
 }
 
@@ -275,10 +302,8 @@ async function heldMembers(cx: ServerCtx, room: string, role: string, only?: str
   return new Set(decode<string[]>(core().serverHeld(JSON.stringify(rows))))
 }
 
-interface Waiting {
+interface Waiting extends Submission {
   ik: string
-  v: number | null
-  answers: OnbAnswers
   at: number
 }
 
@@ -289,13 +314,24 @@ const readWaiting = async (cx: ServerCtx): Promise<WaitingStore> => {
   return isRecord(raw) ? (raw as WaitingStore) : {}
 }
 
-const keepWaiting = async (cx: ServerCtx, room: string, w: Waiting) => {
+const keepWaiting = async (
+  cx: ServerCtx,
+  room: string,
+  config: Record<string, unknown>,
+  w: Waiting
+) => {
   const tx = cx.db.transaction('meta', 'readwrite')
   const raw = await tx.store.get(WAITING_META)
   const all = isRecord(raw) ? (raw as WaitingStore) : {}
-  const list = [...(all[room] ?? []).filter(x => x.ik !== w.ik), w].slice(-WAITING_MAX)
+  const rows = all[room] ?? []
+  // A rules acknowledgment from an older device knows nothing about applications.
+  const kept = w.application
+    ? w
+    : { ...w, ...formOf(config, rows.find(x => x.ik === w.ik)?.application) }
+  const list = [...rows.filter(x => x.ik !== w.ik), kept].slice(-WAITING_MAX)
   await tx.store.put({ ...all, [room]: list }, WAITING_META)
   await tx.done
+  return kept
 }
 
 export interface WaitingRow {
@@ -306,6 +342,7 @@ export interface WaitingRow {
   // What is left by the last answer this device got from them.
   missing: string[]
   answers: OnbAnswers
+  application?: OnbApplication
 }
 
 // The same queue backs the count and the moderator's list. The signed summary is
@@ -326,23 +363,32 @@ export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingR
   const config = await configOf(cx, room)
   const role = memberRole(config, s)
   if (!role) return []
-  const kept = new Map(((await readWaiting(cx))[room] ?? []).map(w => [w.ik, w]))
+  const kept = new Map(
+    (admits(s, cx.me) ? ((await readWaiting(cx))[room] ?? []) : []).map(w => [w.ik, w])
+  )
   const now = cx.clock.now()
   const rows: WaitingRow[] = []
   const ids = waitingIds(s, role)
   if (!ids.length) return []
   const holds = await heldMembers(cx, room, role)
   const quarantine = holds.size ? await snapshots(cx, room, role) : null
+  const moderator = admits(cx.sumOf(room), cx.me)
   for (const ik of ids) {
-    const w = kept.get(ik) ?? null
+    if (!moderator && ik !== cx.me) continue
+    const w = moderator ? kept.get(ik) : undefined
+    const form = formOf(config, w?.application)
+    const submitted = w ? { v: w.v, answers: w.answers, ...form } : null
     const held = holds.has(ik)
     rows.push({
       ik,
       state: held ? 'held' : 'pending',
       ...(held && quarantine?.[ik] ? { quarantined: true } : {}),
       joinedAt: memberOf(s, ik)?.joinTs ?? null,
-      missing: held ? ['held'] : (missingFor(config, s, ik, w, now) ?? []).map(m => String(m.kind)),
+      missing: held
+        ? ['held']
+        : (missingFor(config, s, ik, submitted, now) ?? []).map(m => String(m.kind)),
       answers: w?.answers ?? {},
+      ...form,
     })
   }
   return rows.sort((a, b) => (a.joinedAt ?? 0) - (b.joinedAt ?? 0) || (a.ik < b.ik ? -1 : 1))
@@ -430,6 +476,11 @@ const answerFrame = obj({
   room: str(),
   v: int({ min: 0 }).optional(),
   answers: anything.optional(),
+  // At most two UTF-16 code units per character. The shared validator counts
+  // Unicode characters against each prompt's individual limit.
+  application: record(str({ max: 2_000 }), { max: 5 })
+    .refine(a => Object.keys(a).every(id => id.length > 0 && id.length <= 16), 'prompt ids')
+    .optional(),
 })
 
 export async function onAnswer(cx: ServerCtx, m: Message, s: Session) {
@@ -457,26 +508,38 @@ export async function onAnswer(cx: ServerCtx, m: Message, s: Session) {
   if (!waits(st, role, r.ik)) return reply(true)
   const read = checkAnswers(config, answers)
   if ('problems' in read) return reply(false)
-  const left = missingFor(config, st, r.ik, { v: v ?? null, answers: read.ok }, cx.clock.now())
+  const form = formOf(config, frame.v.application)
+  if (!form) return reply(false)
+  const submitted = { v: v ?? null, answers: read.ok, ...form }
+  const left = missingFor(config, st, r.ik, submitted, cx.clock.now())
   if (left === null) return reply(false)
   if (await heldIn(cx, room, role, r.ik)) return reply(false, ['held'])
+  if (!admits(cx.sumOf(room), cx.me)) return reply(false)
   if (left.length) {
-    await keepWaiting(cx, room, {
+    const kept = await keepWaiting(cx, room, config, {
       ik: r.ik,
-      v: v ?? null,
-      answers: read.ok,
+      ...submitted,
       at: cx.clock.now(),
-    }).catch(() => {})
+    }).catch(() => null)
+    if (!kept) return reply(false)
+    const remaining =
+      kept.application && !submitted.application
+        ? (missingFor(config, st, r.ik, kept, cx.clock.now()) ?? left)
+        : left
     cx.changed(room)
     return reply(
       false,
-      left.map(x => String(x.kind))
+      remaining.map(x => String(x.kind))
     )
   }
-  const turn = admission(cx, room, r.ik, role, docs.onboarding.requirements?.author ?? null, {
-    v: v ?? null,
-    answers: read.ok,
-  })
+  const turn = admission(
+    cx,
+    room,
+    r.ik,
+    role,
+    docs.onboarding.requirements?.author ?? null,
+    submitted
+  )
   const taken = take(cx, turn)
   const first = await Promise.race([taken, Promise.resolve(null)])
   reply(first === null || first === 'busy' || first === 'acted' || first === 'seen')
@@ -494,7 +557,7 @@ export const admission = (
   ik: string,
   role: string,
   author: string | null,
-  submitted: Pick<OnbAnswer, 'v' | 'answers'>
+  submitted: Submission
 ): Turn => {
   const turn: Turn = {
     room,
@@ -525,7 +588,11 @@ export const admission = (
         const docs = await roomDocs(cx, room)
         if (docs.onboarding.requirements?.author !== author) return
         const config = assembled(docs)
-        if (memberRole(config, s) !== role || 'problems' in checkAnswers(config, submitted.answers))
+        if (
+          memberRole(config, s) !== role ||
+          'problems' in checkAnswers(config, submitted.answers) ||
+          !formOf(config, submitted.application)
+        )
           return
         const left = missingFor(config, s, ik, submitted, cx.clock.now())
         if (left?.length !== 0 || (await heldIn(cx, room, role, ik))) return

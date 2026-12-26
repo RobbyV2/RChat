@@ -35,6 +35,63 @@ import { AboutLine } from './server_about'
 import { aboutText } from '../lib/server_about'
 import { time } from '../lib/platform/time'
 import { ops } from '../lib/asks'
+import { HostedServer } from '../lib/place/place'
+import { onboardingOf } from '../lib/place/onboarding'
+import { useLive } from '../lib/place/react'
+import { Refreshed, useAccountWork, useRefreshWhen } from './loaded'
+import { JoinSteps } from './onboarding_join'
+
+// A server with no visible channels has no chat footer for its join banner.
+function JoinWithoutChannel({ server }: { server: string }) {
+  const account = useAccount()
+  const at = onboardingOf(HostedServer.open(account, server))
+  const close = useStore(s => s.closeDialog)
+  const detail = useStore(s => s.servers[server])
+  const [load, source] = useAccountWork(() => at.source.load(), [at], { everyMs: 30_000 })
+  useRefreshWhen(source, useLive(at.revision))
+  const actor = <Name of={serverName(detail ?? { name: server })} look="min-w-0 truncate text-sm" />
+  return (
+    <Refreshed load={load} known={null} what="joining steps">
+      {(state, notice) => {
+        const mine = state?.me
+        if (detail && state && mine && (mine.state === 'pending' || mine.state === 'rules'))
+          return (
+            <JoinSteps
+              key={state.rulesVersion}
+              at={at}
+              actor={actor}
+              mine={mine}
+              config={state.config}
+              onDone={me => source.change(current => ({ ...current, me }))}
+              onClose={close}
+            />
+          )
+        return (
+          <Dialog title="Finish joining" actor={actor} onClose={close}>
+            {notice}
+            {!detail ? (
+              <p>This server is no longer available.</p>
+            ) : !state ? (
+              !notice && <p role="status">Loading joining steps…</p>
+            ) : mine?.state === 'held' ? (
+              <p role="status">A moderator has to let you in.</p>
+            ) : (
+              <Button
+                variant="filled"
+                onClick={() => {
+                  close()
+                  void account.store.getState().openServer(server)
+                }}
+              >
+                Open server
+              </Button>
+            )}
+          </Dialog>
+        )
+      }}
+    </Refreshed>
+  )
+}
 
 function AddServerDialog({
   join,
@@ -484,6 +541,8 @@ function AccountServerDialog({
 }
 export function ServerDialogs() {
   const dialog = useStore(s => s.activeDialog)
+  if (dialog?.kind === 'join_steps')
+    return <JoinWithoutChannel key={dialog.server} server={dialog.server} />
   if (dialog?.kind === 'following')
     return <FollowDialog key={dialog.pane + dialog.server + dialog.channel} request={dialog} />
   if (dialog?.kind === 'peer_code')

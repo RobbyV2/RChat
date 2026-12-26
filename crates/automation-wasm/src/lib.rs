@@ -691,27 +691,38 @@ pub fn automation_onboarding_rules_changed(before: &str, after: &str) -> bool {
 
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
-enum AnswersRead {
-    Ok(onboarding::Answers),
+enum AnswersRead<T> {
+    Ok(T),
     Problems(Vec<validate::Problem>),
+}
+
+fn checked_answers<'a, T: Deserialize<'a> + Serialize>(
+    config: &str,
+    answers: &'a str,
+    check: fn(&Onboarding, &T) -> Result<T, Vec<validate::Problem>>,
+) -> String {
+    let (Some(config), Some(answers)) = (read::<Onboarding>(config), read::<T>(answers)) else {
+        return write(&AnswersRead::<T>::Problems(vec![validate::Problem {
+            path: String::new(),
+            reason: validate::Reason::Missing,
+        }]));
+    };
+    write(&match check(&config, &answers) {
+        Ok(kept) => AnswersRead::Ok(kept),
+        Err(problems) => AnswersRead::Problems(problems),
+    })
 }
 
 /// A member's picks as the config takes them, or what is wrong with them.
 #[wasm_bindgen]
 pub fn automation_onboarding_answers(config: &str, answers: &str) -> String {
-    let (Some(config), Some(answers)) = (
-        read::<Onboarding>(config),
-        read::<onboarding::Answers>(answers),
-    ) else {
-        return write(&AnswersRead::Problems(vec![validate::Problem {
-            path: String::new(),
-            reason: validate::Reason::Missing,
-        }]));
-    };
-    write(&match onboarding::check_answers(&config, &answers) {
-        Ok(kept) => AnswersRead::Ok(kept),
-        Err(problems) => AnswersRead::Problems(problems),
-    })
+    checked_answers(config, answers, onboarding::check_answers)
+}
+
+/// A member's application with blank answers removed and each prompt's limit checked.
+#[wasm_bindgen]
+pub fn automation_onboarding_application(config: &str, application: &str) -> String {
+    checked_answers(config, application, onboarding::check_application)
 }
 
 /// The rules version a member is asked to agree to by banner, or no value when they aren't behind

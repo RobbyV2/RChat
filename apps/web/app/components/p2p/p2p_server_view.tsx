@@ -3,6 +3,7 @@ import { useChannelKeys, useRailKeys, useServerKeys } from '../channel_keys'
 import { FollowNotice } from '../channel_follows'
 import { TicketBar } from '../tickets/bar'
 import { ServerCommands } from '../server_commands'
+import { JoinBanner } from '../onboarding_join'
 import { roomSwitches } from '../../lib/place/features'
 import { Name, useNameLabel, useNameLabels } from '../name'
 import { roomName, p2pName } from '../../lib/names'
@@ -544,6 +545,9 @@ function P2pChannelPaneBody({
         className="flex min-w-0 flex-1 flex-col bg-surface"
       >
         {header}
+        <PlaceProvider place={P2pRoom.open(identity, room)}>
+          <JoinBanner />
+        </PlaceProvider>
         <VoiceGrid
           key={`v${v.id}${voiceCh.id}`}
           place={P2pRoom.open(identity, v.id)}
@@ -568,6 +572,11 @@ function P2pChannelPaneBody({
     return (
       <main data-p2p-channel-pane className="flex min-w-0 flex-1 flex-col bg-surface">
         {header}
+        {!waiting && !v.readOnly && !v.upgraded && v.me === 'join' && (
+          <PlaceProvider place={P2pRoom.open(identity, room)}>
+            <JoinBanner />
+          </PlaceProvider>
+        )}
         <Surface pad="xl" tone="plain" radius="none" place="flex-1">
           <div className="flex flex-1 flex-col text-center text-on-surface-variant">
             <Stack gap="sm" align="center" justify="center" place="flex-1">

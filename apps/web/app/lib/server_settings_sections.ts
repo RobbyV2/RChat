@@ -107,6 +107,20 @@ export const serverSettingsSections = ({
 
 type RowText = Omit<SearchRow, 'section' | 'id'>
 
+const JOIN_KEYWORDS = [
+  'join applications',
+  'application form',
+  'approval',
+  'review',
+  'answers',
+  'rules',
+  'questions',
+  'waiting room',
+  'waiting list',
+  'let in',
+  'welcome',
+]
+
 const ROWS: Record<ServerSettingsSection, RowText> = {
   invites: {
     label: 'Invite link',
@@ -151,8 +165,8 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
   },
   onboarding: {
     label: 'Onboarding',
-    line: 'Rules, questions and the waiting list for new members.',
-    keywords: ['rules', 'questions', 'waiting room', 'waiting list', 'let in', 'welcome'],
+    line: 'Join applications, rules, questions and the waiting list for new members.',
+    keywords: JOIN_KEYWORDS,
   },
   automations: {
     label: 'Automations',
@@ -275,7 +289,7 @@ export const ROOM_SECTION_TEXT: Record<RoomSettingsSection, { label: string; key
     },
     onboarding: {
       label: 'Onboarding',
-      keywords: ['rules', 'questions', 'waiting room', 'member role', 'let in', 'welcome'],
+      keywords: [...JOIN_KEYWORDS, 'member role'],
     },
     automations: {
       label: 'Automations',

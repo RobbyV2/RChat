@@ -7,7 +7,7 @@ import { devicePush, newPushDevice } from '../push_device_settings'
 import { loadApiHistory, useApiDoc } from '../api_console'
 import { historyKey } from '../openapi'
 import { useStore, resetSessionCaches } from '../store'
-import { logoutAnswer, me, serverDetail } from './fixtures'
+import { logoutAnswer, me, serverAnswer, serverDetail } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -190,6 +190,56 @@ describe('session', () => {
     useStore.setState({ token: Secret.of('tok'), me: me('bob'), authExpired: true })
     st().logout()
     expect(calls.some(c => c.url.endsWith('/auth/logout'))).toBe(false)
+  })
+
+  test('a gated server with no visible channels opens joining steps over the prior view', async () => {
+    api.setToken(Secret.of('tok'))
+    useStore.setState({
+      token: Secret.of('tok'),
+      me: me('bob'),
+      guest: false,
+      activeDialog: null,
+      view: { kind: 'dm', dmId: 5 },
+    })
+    const gate = { state: 'pending' as const, missing: [{ kind: 'application' }] }
+    reply = () => new Response(writeJson(serverAnswer('club', { gate })))
+    for (const enter of [() => st().openServer('club'), () => st().openChannel('club', 7)]) {
+      await enter()
+      expect(st().activeDialog).toEqual({ kind: 'join_steps', server: 'club' })
+      expect(st().view).toEqual({ kind: 'dm', dmId: 5 })
+      expect(st().error).toBeNull()
+      st().closeDialog()
+    }
+    expect(calls.some(c => c.url.includes('/messages'))).toBe(false)
+  })
+
+  test('loading a gated server URL shows the form even before opening a conversation', async () => {
+    api.setToken(Secret.of('tok'))
+    useStore.setState({
+      token: Secret.of('tok'),
+      me: me('bob'),
+      guest: false,
+      activeDialog: null,
+      view: null,
+      home: false,
+    })
+    const gate = { state: 'pending' as const, missing: [{ kind: 'application' }] }
+    reply = () => new Response(writeJson(serverAnswer('club', { gate })))
+    Object.assign(window.location, { pathname: '/s/club/', href: 'http://x/s/club/' })
+    await st().syncFromUrl('replace')
+    expect(st().activeDialog).toEqual({ kind: 'join_steps', server: 'club' })
+    expect(st().home).toBe(true)
+    expect(st().view).toBeNull()
+    st().closeDialog()
+  })
+
+  test('a server without visible channels or joining steps reports a channel error', async () => {
+    api.setToken(Secret.of('tok'))
+    useStore.setState({ token: Secret.of('tok'), me: me('bob'), guest: false, activeDialog: null })
+    reply = () => new Response(writeJson(serverAnswer('club')))
+    await st().openServer('club')
+    expect(st().activeDialog).toBeNull()
+    expect(st().error).toContain('No channels you can view in club')
   })
 
   test('a server that answers banned is dropped once with a notice and no error toast', async () => {

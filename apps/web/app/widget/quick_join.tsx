@@ -4,7 +4,12 @@ import { useEffect, useState } from 'react'
 import type { WidgetConnection } from '../lib/widget_connection'
 import type { WidgetRoom } from '../lib/widgets'
 import type { OnboardingConfig, ServerOnboarding } from '../lib/api/gen'
-import { joinAnswers, type Answers, type QuickAnswers } from '../lib/onboarding_steps'
+import {
+  joinAnswers,
+  type Answers,
+  type Application,
+  type QuickAnswers,
+} from '../lib/onboarding_steps'
 import { openRoomJoin } from '../lib/widget_join'
 import { invitePath } from '../lib/invite'
 import { Button, CheckRow } from '../components/controls'
@@ -12,6 +17,7 @@ import { Row, Stack, Surface } from '../components/layout'
 import { useAction } from '../components/loaded'
 import { FieldError, Masked } from '../components/ui'
 import { JoinQuestions, JoinRules } from '../components/onboarding_join/steps'
+import { JoinApplication } from '../components/onboarding_join/application'
 
 export function InlineJoin({
   config,
@@ -27,9 +33,10 @@ export function InlineJoin({
   join: (steps: QuickAnswers) => Promise<void>
 }) {
   const [picks, change] = useState<Answers>({})
+  const [draft, setDraft] = useState<Application>({})
   const [agree, check] = useState(false)
   const { busy, error, run } = useAction()
-  const steps = joinAnswers(config, agree, picks)
+  const steps = joinAnswers(config, agree, picks, draft)
   return (
     <Stack gap="md" data-widget-steps>
       <p className="text-sm font-medium">
@@ -51,6 +58,12 @@ export function InlineJoin({
         />
       )}
       <JoinQuestions config={config} picks={picks} onChange={change} disabled={busy} />
+      <JoinApplication
+        prompts={config.application ?? []}
+        draft={draft}
+        change={setDraft}
+        disabled={busy}
+      />
       <FieldError message={error} />
       <Row gap="sm" wrap>
         <Button disabled={busy} onClick={cancel}>
@@ -134,7 +147,14 @@ function JoinBar({
     }
   }
   return (
-    <Surface tone="plain" radius="none" border="bottom" pad="sm" inset="bar" place="shrink-0">
+    <Surface
+      tone="plain"
+      radius="none"
+      border="bottom"
+      pad="sm"
+      inset="bar"
+      place={open ? 'min-h-0 max-h-full overflow-y-auto overscroll-contain' : 'shrink-0'}
+    >
       {state === 'in' ? (
         <p className="text-sm" role="status">
           Joined <Masked text={server} />.

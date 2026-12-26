@@ -752,6 +752,7 @@ export const placeActions: Action[] = [
   {
     id: 'waiting_list',
     title: 'Waiting list',
+    keywords: ['join applications', 'review', 'approval'],
     label: ctx => notAName(`Waiting (${waitingCount(ctx)})`),
     icon: DoorOpen,
     scope: 'server',
