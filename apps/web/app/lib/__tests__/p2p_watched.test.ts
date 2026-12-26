@@ -29,3 +29,19 @@ test('a thread reply is seen only in its own open thread', () => {
     false
   )
 })
+
+test('an unfocused P2P window does not suppress notifications for its open conversation', () => {
+  const page = globalThis as { document?: unknown }
+  const before = page.document
+  try {
+    let focused = false
+    page.document = { visibilityState: 'visible', hasFocus: () => focused }
+    const watching = () =>
+      watchedNow({ thread: null }, { room: 'r1' }, true, follows(chatScope('r1')))
+    expect(watching()).toBe(false)
+    focused = true
+    expect(watching()).toBe(true)
+  } finally {
+    page.document = before
+  }
+})

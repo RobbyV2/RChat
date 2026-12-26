@@ -10,8 +10,11 @@ import {
   type ReminderLine,
 } from '../lib/actions/reminders'
 import { useAccount } from '../lib/client/react'
+import { accountNoticeTag } from '../lib/client/tab_lock'
+import { openAccountNotice } from '../lib/client/notice_owner'
 import type { AccountSession } from '../lib/client/session'
 import { notifications } from '../lib/platform'
+import { inForeground } from '../lib/platform/notifications'
 import { runHeld } from '../lib/reminders'
 import { whenText } from '../lib/scheduled'
 import { errorText, useStore } from '../lib/store'
@@ -25,9 +28,16 @@ const alertDesktop = (acct: AccountSession, title: string, note: string, tag: st
   const s = acct.store.getState()
   const system = notifications()
   if (system.reminder || !s.notifyPrefs.desktop || system.permission() !== 'granted') return
-  if (typeof document === 'undefined') return
-  if (document.visibilityState === 'visible' && document.hasFocus()) return
-  system.show({ title, body: s.streamer ? '' : note, tag, onClick: () => {} })
+  if (inForeground()) return
+  system.show({
+    title,
+    body: s.streamer ? '' : note,
+    tag: accountNoticeTag(acct, tag),
+    signal: acct.lifetime.sessionMark(),
+    onClick: acct.lifetime.inSession(() => {
+      void openAccountNotice(acct, () => acct.store.getState().setInboxOpen(true))
+    }),
+  })
 }
 
 // Fires the reminders this device holds for the signed-in account while the app runs, and says

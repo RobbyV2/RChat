@@ -28,6 +28,7 @@ import { ListReactPicker } from './list_picker'
 import { useStore } from '../lib/store'
 import type { Message } from '../lib/types'
 import { followsThread } from '../lib/notify'
+import { inForeground } from '../lib/platform/notifications'
 import { newSince } from '../lib/lists'
 import { Composer } from './composer'
 import { ComposerStatus } from './typing_indicator'
@@ -64,8 +65,6 @@ export interface ThreadScroll {
   first: number | undefined
   last: number | undefined
 }
-
-const onScreen = () => typeof document === 'undefined' || document.visibilityState === 'visible'
 
 // Follows the open thread's list: keeps its place while pages load, marks the thread read at
 // the bottom, and closes it on Escape unless `escape` took the key.
@@ -109,12 +108,10 @@ export function useThreadScroll(
     focus,
     detached: away,
     outCount,
-    onBottom: () => {
-      if (onScreen()) thread.markRead()
-    },
+    onBottom: () => thread.markRead(),
   })
   useEffect(() => {
-    if (scope !== null && unseen && following && !away && onScreen()) thread.markRead()
+    if (scope !== null && unseen && following && !away && inForeground()) thread.markRead()
   }, [thread, scope, unseen, following, away])
   return {
     listRef,

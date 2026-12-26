@@ -25,6 +25,7 @@ import {
 } from '../provider_confirmation'
 import { parseLogoutFlag, SSO_LOGOUT_KEY } from '../sso'
 import { authBrowser } from '../platform'
+import { inForeground } from '../platform/notifications'
 import {
   acceptHostedPolicy,
   allowsAccountOrigin,
@@ -1108,7 +1109,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         }
         if (!acct.socketAllowed) return
         home.ws.ensureConnected()
-        if (acct.mode !== 'shown') return
+        if (acct.mode !== 'shown' || !inForeground()) return
         const { atBottom, messages, reads, unreadAnchor, panel } = get()
         const view = shownView(acct, get().view)
         if (panel?.kind === 'thread') {

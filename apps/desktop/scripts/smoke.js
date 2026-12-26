@@ -166,6 +166,20 @@
     await ownServer()
 
     settings.click()
+    if (info.os === 'linux') {
+      await wait('notification settings', () => {
+        document.querySelector('[data-settings-section="notifications"]')?.click()
+        return exact('button', 'Send test notification')
+      })
+      await invoke('set_mute_notifications', { on: true })
+      await wait('global mute', () => find('p', 'Notifications are muted for all accounts.'))
+      if (await invoke('notify', { id: 42, title: 'Muted', body: 'Muted' }))
+        throw new Error('muted notification was accepted')
+      await invoke('set_mute_notifications', { on: false })
+      const unmuted = await wait('unmute', () => exact('button', 'Send test notification'))
+      unmuted.click()
+      await wait('native notification click', () => exact('p', 'Test notification opened.'), 10000)
+    }
     await wait('desktop settings', () => {
       document.querySelector('[data-settings-section="desktop"]')?.click()
       return find('p', 'Window and notifications')

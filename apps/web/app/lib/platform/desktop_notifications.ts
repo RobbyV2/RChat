@@ -1,21 +1,48 @@
-import type { Invoke } from './desktop'
+import { listen, type Invoke } from './desktop'
 import { permissionOf, type Notifier, type Permission } from './notifications'
 
-// System notifications from the desktop shell. The permission comes from the notification
-// plugin (macOS asks the user; other systems report granted). Clicking a notice focuses the app on
-// most systems but does not call `onClick`.
-export const desktopNotifier = (call: Invoke, mobile = false): Notifier => {
+// Windows and macOS do not report every dismissal. Bound the number of retained
+// callbacks even on a long-running tray session. Tags never leave this document.
+const MAX_ACTIVE = 64
+
+export const desktopNotifier = (call: Invoke, mobile = false, register = listen): Notifier => {
+  type Active = { tag: string; finish: (why: 'click' | 'close' | 'gone') => void }
+  const active = new Map<number, Active>()
+  // Each document starts at a different id so a click left over from a reload
+  // won't be routed to the first message in the new session.
+  let nextId = crypto.getRandomValues(new Int32Array(1))[0] & 0x7fffffff
+  let listening: Promise<void> | undefined
+  const actions = () =>
+    (listening ??= register('notification-action', payload => {
+      if (!Array.isArray(payload) || payload.length !== 2) return
+      const [id, clicked] = payload
+      if (Number.isInteger(id) && typeof clicked === 'boolean')
+        active.get(id)?.finish(clicked ? 'click' : 'gone')
+    }).then(
+      () => {},
+      () => {
+        // Still send the alert. A native click raises the window independently.
+        listening = undefined
+      }
+    ))
+
   let state: Permission = 'default'
   const listeners = new Set<(p: Permission) => void>()
-  const settle = (raw: unknown) => {
-    const next = permissionOf(raw)
-    if (next !== state) {
+  let revision = 0
+  let asking: Promise<Permission> | undefined
+  const check = async (command: 'notify_permission' | 'notify_request') => {
+    const at = ++revision
+    const next = await call(command).then(permissionOf, () => state)
+    if (at === revision && next !== state) {
       state = next
-      for (const cb of listeners) cb(next)
+      if (state !== 'granted') for (const notice of active.values()) notice.finish('close')
+      for (const cb of listeners) cb(state)
     }
     return state
   }
-  const refresh = () => call<string>('notify_permission').then(settle, () => state)
+  const refresh = () => {
+    if (!asking) void check('notify_permission')
+  }
   // The mobile plugin uses a signed 32-bit id. Keep it stable across launches
   // and distinct from the default immediate notification id.
   const reminder = async (scope: string, key: string, at: number | null) => {
@@ -24,21 +51,63 @@ export const desktopNotifier = (call: Invoke, mobile = false): Notifier => {
     const id = new DataView(digest).getUint32(0) & 0x7fffffff || 1
     await call('notify_reminder', { id, at })
   }
-  void refresh()
+  refresh()
   return {
     ...(mobile ? { reminder } : {}),
     supported: () => true,
     permission: () => state,
-    requestPermission: () => call<string>('notify_request').then(settle, () => state),
-    show: ({ title, body }) => {
-      if (state === 'denied') return null
-      void call('notify', { title, body }).catch(() => {})
-      return { close: () => {} }
+    requestPermission: () =>
+      (asking ??= check('notify_request').finally(() => {
+        asking = undefined
+      })),
+    show: ({ title, body, tag, onClick, signal }) => {
+      if (state !== 'granted' || signal?.aborted) return null
+      if (mobile) {
+        void call('notify', { title, body }).catch(refresh)
+        return { close: () => {} }
+      }
+      for (const notice of active.values()) {
+        if (notice.tag === tag) notice.finish('close')
+      }
+      if (active.size >= MAX_ACTIVE) active.values().next().value?.finish('close')
+      nextId = (nextId % 0x7fffffff) + 1
+      const id = nextId
+      let sent = false
+      const finish: Active['finish'] = why => {
+        if (!active.delete(id)) return
+        signal?.removeEventListener('abort', close)
+        if (sent && why !== 'gone') void call('notify_close', { id }).catch(() => {})
+        if (why === 'click') onClick()
+      }
+      const close = () => finish('close')
+      active.set(id, { tag, finish })
+      signal?.addEventListener('abort', close, { once: true })
+      void actions().then(async () => {
+        if (!active.has(id)) return
+        sent = true
+        try {
+          if (!(await call<boolean>('notify', { title, body, id }))) finish('gone')
+        } catch {
+          finish('gone')
+          refresh()
+        }
+      })
+      return { close }
     },
     onPermissionChange: cb => {
       listeners.add(cb)
-      void refresh()
-      return () => void listeners.delete(cb)
+      if (listeners.size === 1) {
+        globalThis.window?.addEventListener?.('focus', refresh)
+        globalThis.document?.addEventListener?.('visibilitychange', refresh)
+        refresh()
+      }
+      return () => {
+        listeners.delete(cb)
+        if (!listeners.size) {
+          globalThis.window?.removeEventListener?.('focus', refresh)
+          globalThis.document?.removeEventListener?.('visibilitychange', refresh)
+        }
+      }
     },
     setBadge: count => {
       const n = Math.max(0, Math.floor(count))

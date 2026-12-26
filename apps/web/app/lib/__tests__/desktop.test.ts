@@ -1,4 +1,4 @@
-import { testClock, type ManualTime } from './helpers/test_clock'
+import { flush, testClock, type ManualTime } from './helpers/test_clock'
 import { afterEach, describe, expect, test, beforeEach } from 'bun:test'
 import {
   desktopInfo,
@@ -120,22 +120,27 @@ describe('desktop notifier', () => {
     const { call, calls } = fakeInvoke({
       notify_permission: () => 'granted',
       notify_request: () => 'granted',
+      notify: () => true,
     })
-    const n = desktopNotifier(call)
+    const n = desktopNotifier(call, false, async () => () => {})
     expect(n.supported()).toBe(true)
     await Promise.resolve()
     await Promise.resolve()
     expect(n.permission()).toBe('granted')
     expect(await n.requestPermission()).toBe('granted')
     const handle = n.show({ title: 'Alice', body: 'hi', tag: 'c1', onClick: () => {} })
+    await flush()
     handle?.close()
     n.setBadge(3.7)
     n.setBadge(-1)
     await Promise.resolve()
+    const id = (calls[2].args as { id: number }).id
+    expect(id).toBeGreaterThan(0)
     expect(calls.map(c => [c.cmd, c.args])).toEqual([
       ['notify_permission', undefined],
       ['notify_request', undefined],
-      ['notify', { title: 'Alice', body: 'hi' }],
+      ['notify', { title: 'Alice', body: 'hi', id }],
+      ['notify_close', { id }],
       ['set_badge', { count: 3 }],
       ['set_badge', { count: 0 }],
     ])
@@ -143,6 +148,116 @@ describe('desktop notifier', () => {
     n.setTitle('• @Alice')
     n.setMark('pings')
     expect((g.document as { title: string }).title).toBe('• @Alice')
+  })
+
+  test('a late startup check cannot reverse a grant; external changes refresh on focus', async () => {
+    const savedWindow = g.window
+    const page = new EventTarget()
+    g.window = page
+    g.document = new EventTarget()
+    try {
+      const stale = Promise.withResolvers<string>()
+      let answer: Promise<string> | string = stale.promise
+      const { call } = fakeInvoke({
+        notify_permission: () => answer,
+        notify_request: () => 'granted',
+      })
+      const n = desktopNotifier(call)
+      const seen: string[] = []
+      const stop = n.onPermissionChange(p => void seen.push(p))
+      expect(await n.requestPermission()).toBe('granted')
+      stale.resolve('denied')
+      await flush()
+      expect(n.permission()).toBe('granted')
+      answer = 'denied'
+      page.dispatchEvent(new Event('focus'))
+      await flush()
+      expect(seen).toEqual(['granted', 'denied'])
+      stop()
+      answer = 'granted'
+      page.dispatchEvent(new Event('focus'))
+      await flush()
+      expect(n.permission()).toBe('denied')
+    } finally {
+      g.window = savedWindow
+    }
+  })
+
+  test('native clicks only open their live delivery once, across replacement, dismissal and logout', async () => {
+    const { call, calls } = fakeInvoke({
+      notify_permission: () => 'granted',
+      notify: () => true,
+    })
+    const events: ((payload?: unknown) => void)[] = []
+    const n = desktopNotifier(call, false, async (event, receive) => {
+      expect(event).toBe('notification-action')
+      events.push(receive)
+      return () => {}
+    })
+    await flush()
+    const session = new AbortController()
+    const opened: string[] = []
+    const show = (tag: string, body: string) =>
+      n.show({
+        title: 'Alice',
+        body,
+        tag,
+        signal: session.signal,
+        onClick: () => void opened.push(body),
+      })
+    const first = show('work|c1', 'first')
+    await flush()
+    show('work|c1', 'second')
+    show('personal|c1', 'other account')
+    show('work|c2', 'dismissed')
+    show('work|c3', 'cancelled')?.close()
+    await flush()
+    expect(events).toHaveLength(1)
+    const ids = calls.filter(c => c.cmd === 'notify').map(c => (c.args as { id: number }).id)
+    expect(new Set(ids).size).toBe(4)
+    const [old, latest, other, dismissed] = ids
+    first?.close()
+    events[0]([old, true])
+    events[0]([dismissed, false])
+    events[0]([dismissed, true])
+    events[0]([latest, 'true'])
+    expect(opened).toEqual([])
+    events[0]([latest, true])
+    events[0]([latest, true])
+    session.abort()
+    events[0]([other, true])
+    expect(opened).toEqual(['second'])
+    expect(calls.filter(c => c.cmd === 'notify_close').map(c => c.args)).toEqual([
+      { id: old },
+      { id: latest },
+      { id: other },
+    ])
+  })
+
+  test('a notification arrives even if click registration fails and cannot navigate when muted', async () => {
+    const { call, calls } = fakeInvoke({
+      notify_permission: () => 'granted',
+      notify: () => false,
+    })
+    let receive: ((payload?: unknown) => void) | undefined
+    const n = desktopNotifier(call, false, async (_, cb) => {
+      if (!receive) {
+        receive = cb
+        throw new Error('no action events')
+      }
+      receive = cb
+      return () => {}
+    })
+    await flush()
+    const clicks: string[] = []
+    for (const tag of ['a', 'b']) {
+      n.show({ title: 'A', body: 'B', tag, onClick: () => void clicks.push(tag) })
+      await flush()
+    }
+    const sent = calls.filter(c => c.cmd === 'notify')
+    expect(sent).toHaveLength(2)
+    for (const item of sent) receive?.([(item.args as { id: number }).id, true])
+    expect(clicks).toEqual([])
   })
 
   test('a denied permission stops notices and tells listeners', async () => {
@@ -168,7 +283,7 @@ describe('desktop notifier', () => {
       throw 'nope'
     })
     expect(await n.requestPermission()).toBe('default')
-    expect(n.show({ title: 't', body: 'b', tag: 'x', onClick: () => {} }) === null).toBe(false)
+    expect(n.show({ title: 't', body: 'b', tag: 'x', onClick: () => {} })).toBeNull()
     n.setBadge(1)
     await Promise.resolve()
   })

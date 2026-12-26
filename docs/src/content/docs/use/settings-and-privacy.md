@@ -39,6 +39,8 @@ The instance may also filter profanity in server content before posting when ena
 
 ## Notifications
 
+In the desktop app, turn on **Settings → Notifications → Desktop notifications** and choose **Send test notification**. Select the system alert to return to RChat. If it does not appear, check the desktop app's **Mute notifications** setting, your operating system's notification permissions and Do Not Disturb. These alerts work while the app is running, including when another window has focus.
+
 To receive alerts when RChat is closed, open **Settings > Notifications > Background notifications** and turn on **Receive on this device**. Choose **Enable notifications** in the banner and allow the browser's permission request. Set this up separately for each account and browser that should receive alerts. If the browser previously blocked notifications, allow notifications for your site in browser settings first.
 
 Notifications start with a short description of where the activity happened. Turn on **Message previews** to include eligible message text, sealed to a key only this browser holds. Older sites and browsers without a usable preview key show the generic description. Turn off **Notification sound** to receive alerts quietly. Your site can disable background delivery or previews. Streamer mode hides previews. Encrypted messages and spoilers always use a generic description.

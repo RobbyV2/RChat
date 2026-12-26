@@ -976,6 +976,44 @@ describe('desktop notifications', () => {
     }
   })
 
+  test('a visible but unfocused DM stays unread and alerts for messages and pings', () => {
+    useStore.setState({ view: { kind: 'dm', dmId: 4 }, atBottom: { d4: true } })
+    g.document = { visibilityState: 'visible', hasFocus: () => true }
+    dispatch(inDm(10))
+    expect(st().reads.d4.lastRead).toBe(10)
+    g.document = { visibilityState: 'visible', hasFocus: () => false }
+    dispatch(inDm(11))
+    dispatch(pinged(ping({ scope: 'd4', server: null, message_id: 12 })))
+    expect(fake.shown).toHaveLength(2)
+    expect(st().reads.d4.lastRead).toBe(10)
+    expect(dmPingCount(st())).toBe(1)
+  })
+
+  test('a hosted incoming call alerts once in the background and respects DM mute', () => {
+    const call = (state: 'ringing' | 'ended'): WsEvent => ({
+      type: 'call_state',
+      dm_id: 4,
+      dm_users: ['alice', 'bob'],
+      from: 'alice',
+      kind: 'rtc',
+      state,
+      video: true,
+      answered_at: null,
+      call_id: null,
+    })
+    try {
+      dispatch(call('ringing'))
+      dispatch(call('ringing'))
+      expect(fake.shown.map(n => n.title)).toEqual(['alice is video calling you'])
+      dispatch(call('ended'))
+      st().muteScope(dm, 'forever')
+      dispatch(call('ringing'))
+      expect(fake.shown).toHaveLength(1)
+    } finally {
+      dispatch(call('ended'))
+    }
+  })
+
   test('none while the tab has focus, without permission, or switched off', () => {
     g.document = { visibilityState: 'visible', hasFocus: () => true }
     dispatch(inDm(11))

@@ -10,6 +10,7 @@ import { Calls, type CallView } from '../calls'
 import type { P2pState } from './store'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
+import { inForeground } from '../../platform/notifications'
 import { micGate } from '../../mic_gate'
 import { guestIdOf, guestLeg } from '../voice_guests'
 import { p2pSfu } from '../../sfu/p2p'
@@ -72,7 +73,7 @@ export function createCallsPart(
     const rule = resolveNotify(p2pHost.prefs(), { kind: 'p2p', room: v.room }, time().now())
     const quiet = !pingToast(rule) || !allowsAlert(p2pHost.prefs(), 'calls', time().now())
     useP2p.setState({ callQuiet: quiet })
-    if (quiet || typeof document === 'undefined' || document.visibilityState === 'visible') return
+    if (quiet || inForeground()) return
     p2pHost.alert({
       key: `p2p-call:${v.id}`,
       actor: parts.dms.p2pUser(v.peer),

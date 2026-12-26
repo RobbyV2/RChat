@@ -90,7 +90,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: ./.github/actions/apt-install
         with:
-          packages: libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev xvfb gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice lld
+          packages: libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev xvfb gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice lld python3-dbus python3-gi
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
         with:

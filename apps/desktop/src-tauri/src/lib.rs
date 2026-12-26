@@ -341,6 +341,30 @@ fn set_desktop_settings(app: AppHandle, settings: settings::PageSettings) -> Res
     })
 }
 
+// Only an opaque delivery id returns to the page. The owning account and destination
+// stay in the document that created the notice.
+#[cfg(desktop)]
+fn notification_actions(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
+    let main = app.clone();
+    app.notification().on_action(move |action| {
+        if action.action_id() == "tap"
+            && let Some(notice) = action.notification()
+        {
+            show_main(&main);
+            let _ = main.emit_to(MAIN, "notification-action", (notice.id(), true));
+        }
+    })
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn notify_close(app: AppHandle, id: i32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.notification().remove_active(vec![id]))
+        .await
+        .map_err(|e| plain(e, "Could not close the notification"))?
+        .map_err(|e| plain(e, "Could not close the notification"))
+}
+
 // Commands that reach a mobile plugin run off the main thread there, as the plugins' own do.
 // While notifications are muted, nothing is shown, whichever page path asked.
 #[cfg_attr(desktop, tauri::command)]
@@ -350,15 +374,36 @@ fn notify(
     shell: State<'_, Shell>,
     title: String,
     body: String,
-) -> Result<(), String> {
+    id: Option<i32>,
+) -> Result<bool, String> {
     if shell.settings().mute_notifications {
-        return Ok(());
+        return Ok(false);
     }
-    app.notification()
+    // A NUL anywhere rejects a D-Bus string. Freedesktop notification bodies
+    // also support markup, including links and images supplied by the sender.
+    let body = body.replace('\0', " ");
+    #[cfg(target_os = "linux")]
+    let body = body
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let mut notice = app
+        .notification()
         .builder()
-        .title(title)
-        .body(body)
+        .title(title.replace('\0', " "))
+        .body(body);
+    if let Some(id) = id {
+        notice = notice.id(id);
+        #[cfg(target_os = "linux")]
+        {
+            notice = notice.on_close(move || {
+                let _ = app.emit_to(MAIN, "notification-action", (id, false));
+            });
+        }
+    }
+    notice
         .show()
+        .map(|()| true)
         .map_err(|e| plain(e, "Could not show the notification"))
 }
 
@@ -1024,6 +1069,8 @@ pub fn run() {
             desktop_settings,
             set_desktop_settings,
             notify,
+            #[cfg(desktop)]
+            notify_close,
             notify_permission,
             notify_request,
             #[cfg(mobile)]
@@ -1181,6 +1228,7 @@ pub fn run() {
             smoke::own_server(&handle);
             #[cfg(desktop)]
             {
+                notification_actions(&handle)?;
                 app_menu::init(&handle)?;
                 let tray = desktop::tray_now_or_later(&handle);
                 let plan = desktop::plan(&handle, tray);

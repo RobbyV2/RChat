@@ -19,6 +19,7 @@
     "allow-desktop-settings",
     "allow-set-desktop-settings",
     "allow-notify",
+    "allow-notify-close",
     "allow-notify-permission",
     "allow-notify-request",
     "allow-set-badge",

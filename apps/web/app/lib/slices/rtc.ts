@@ -15,11 +15,15 @@ import { DENIED_CALL, hidesIp } from '../relays'
 import { JoinAborted } from '../rtc'
 import { AUDIO_LEFT_OUT } from '../screen'
 import { CAN_ALL } from '../channel_perms'
+import { allowsAlert, pingToast } from '../notify'
+import { inForeground } from '../platform/notifications'
 import {
   channelCan,
   channelMask,
   hostedVoiceFull,
   myTimeoutEnds,
+  scopeRule,
+  userRefFor,
   voiceHushedIn,
   voiceMutedIn,
 } from '../selectors'
@@ -1040,7 +1044,34 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         void get()
           .ensureDms([ev.dm_id])
           .catch(() => {})
+      const previous = get().call
       set(s => applyCallState(s, ev))
+      const current = get()
+      if (
+        ev.state === 'ringing' &&
+        ev.from !== me.username &&
+        ev.dm_users.includes(me.username) &&
+        !(previous?.state === 'ringing' && previous.dmId === ev.dm_id) &&
+        !current.blocked[ev.from] &&
+        !inForeground() &&
+        allowsAlert(current.notifyPrefs, 'calls', acct.time.now()) &&
+        pingToast(scopeRule(current, { kind: 'dm', id: ev.dm_id }))
+      ) {
+        const actor = userRefFor(current, ev.from)
+        current.alertFrom({
+          key: `call:${ev.dm_id}`,
+          actor,
+          action: ev.video ? 'is video calling you' : 'is calling you',
+          body: '',
+          server: null,
+          channel: null,
+          dm: true,
+          message: true,
+          name: actor.display_name,
+          generic: 'Incoming call',
+          go: () => get().openDm(ev.dm_id),
+        })
+      }
       if (ev.state !== 'active') return
       if (ev.kind === 'rtc') {
         rtc.sync(ev.dm_users)

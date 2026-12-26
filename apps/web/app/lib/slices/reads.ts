@@ -43,7 +43,8 @@ import {
 import type { RChatState } from '../store_types'
 import type { Message, Unread, WsEvent } from '../types'
 import { viewKey } from '../view'
-import { pageVisible, shownKey, type GetState, type Handlers, type SetState } from './ctx'
+import { shownKey, type GetState, type Handlers, type SetState } from './ctx'
+import { inForeground } from '../platform/notifications'
 import type { Cancel } from '../clock'
 import { ownWork, persistently } from '../own_loads'
 import { markUnreadFrom, unreadHolds } from '../mark_unread'
@@ -270,7 +271,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
         view: shownKey(acct, s.view),
         thread: s.panel?.kind === 'thread' ? s.panel.root.id : null,
         following: key => s.atBottom[key] === true && !detached(key),
-        visible: pageVisible(),
+        visible: inForeground(),
       },
       target ? scopeRule(s, target) : undefined
     )
@@ -508,7 +509,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
           view: shownKey(acct, s.view),
           thread: s.panel?.kind === 'thread' ? s.panel.root.id : null,
           following: key => s.atBottom[key] === true && !detached(key),
-          visible: pageVisible(),
+          visible: inForeground(),
         },
         target ? scopeRule(s, target) : undefined
       )

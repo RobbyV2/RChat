@@ -4,9 +4,10 @@ import { p2pName, personCalled, roomName, serverCalled } from '../lib/names'
 import { Covered } from './covered'
 import { useP2p } from '../lib/client/p2p_react'
 
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../lib/store'
-import { notifications, type Permission } from '../lib/platform'
+import { notifications, type NoticeHandle, type Permission } from '../lib/platform'
+import { desktopInfo, inShell, watchTray } from '../lib/platform/desktop'
 import { ruleSummary, type NotifyScope, type Rule } from '../lib/notify'
 
 import { p2pOverride } from '../lib/p2p/alerts'
@@ -42,15 +43,66 @@ const subscribePermission = (cb: () => void) => notifications().onPermissionChan
 const readPermission = () => notifications().permission()
 const serverPermission = (): Permission => 'default'
 
+// The OS can suppress a notification even when the shell reports permission.
+// A click provides an end-to-end check without exposing any account details.
+function DesktopTest() {
+  const [muted, setMuted] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+  const test = useRef<NoticeHandle | null>(null)
+  useEffect(() => {
+    const stop = watchTray(
+      tray => setMuted(tray.muted),
+      () => {}
+    )
+    return () => {
+      stop()
+      test.current?.close()
+    }
+  }, [])
+  if (muted)
+    return (
+      <p role="status" className="text-xs text-on-surface-variant">
+        Notifications are muted for all accounts. Turn off Mute notifications in Desktop settings.
+      </p>
+    )
+  const send = () => {
+    test.current = notifications().show({
+      title: 'RChat',
+      body: 'Select this test notification to return to RChat.',
+      tag: 'desktop-test',
+      onClick: () => setStatus('Test notification opened.'),
+    })
+    setStatus(
+      test.current
+        ? 'If nothing appears, check your system notification settings and Do Not Disturb.'
+        : 'Could not send a test notification.'
+    )
+  }
+  return (
+    <>
+      <Button place="self-start" onClick={send}>
+        Send test notification
+      </Button>
+      {status && (
+        <p role="status" className="text-xs text-on-surface-variant">
+          {status}
+        </p>
+      )}
+    </>
+  )
+}
+
 export function DesktopSwitch() {
   const on = useStore(s => s.notifyPrefs.desktop)
   const setDesktop = useStore(s => s.setDesktopNotify)
   const [help, setHelp] = useState<string | null>(null)
   const permission = useSyncExternalStore(subscribePermission, readPermission, serverPermission)
   const phone = !!notifications().reminder
-  const blocked = phone
-    ? 'Allow notifications in your device settings, then try again.'
-    : "Notifications are blocked for this site. Allow them in your browser's site settings, then try again."
+  const desktop = inShell() && desktopInfo() !== null
+  const blocked =
+    phone || desktop
+      ? 'Allow notifications in your device settings, then try again.'
+      : "Notifications are blocked for this site. Allow them in your browser's site settings, then try again."
 
   const toggle = (next: boolean) => {
     setHelp(null)
@@ -87,7 +139,7 @@ export function DesktopSwitch() {
         onChange={toggle}
       />
       <SettingNotes>
-        {help ? (
+        {help && permission !== 'granted' ? (
           <p role="alert" className="text-xs text-error">
             {help}
           </p>
@@ -95,9 +147,12 @@ export function DesktopSwitch() {
           <p className="text-xs text-on-surface-variant">
             {phone
               ? 'Shows alerts in the background. Reminders can arrive when the app is closed. Their notes stay in the app.'
-              : 'Shows a system notification for anything that would pop up here, while this tab is in the background. Streamer mode leaves out names and message text.'}
+              : desktop
+                ? 'Shows alerts for this account while RChat is running in the background. Streamer mode hides names and message text.'
+                : 'Shows a system notification for anything that would pop up here, while this tab is in the background. Streamer mode leaves out names and message text.'}
           </p>
         )}
+        {desktop && permission === 'granted' && <DesktopTest />}
       </SettingNotes>
     </>
   )

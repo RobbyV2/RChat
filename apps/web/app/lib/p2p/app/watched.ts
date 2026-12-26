@@ -1,4 +1,5 @@
 import { chatScope, threadScope, type P2pState } from './store'
+import { inForeground } from '../../platform/notifications'
 
 // Whether something that arrives is seen as it comes, in a P2P conversation or a P2P server's
 // channel: a thread reply in its open thread, anything else in the open conversation (`open`),
@@ -8,7 +9,7 @@ export const watchedNow = (
   at: { room: string; ch?: string | null; thread?: string | null },
   open: boolean,
   following: (scope: string) => boolean,
-  visible = typeof document === 'undefined' || document.visibilityState === 'visible'
+  visible = inForeground()
 ): boolean => {
   if (!visible) return false
   const t = st.thread

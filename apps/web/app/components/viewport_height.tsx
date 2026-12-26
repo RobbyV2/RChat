@@ -17,6 +17,7 @@ import {
   type PillEvent,
 } from '../lib/follow'
 import { time } from '../lib/platform/time'
+import { inForeground } from '../lib/platform/notifications'
 import { Surface } from './layout'
 import { Button } from './controls'
 import { FUNCTIONAL } from '../lib/motion/functional'
@@ -130,7 +131,7 @@ export function useChatScroll(opts: {
     if (!el || !live.current.scope) return
     apply(placed(el, live.current.detached))
     anchor.current = firstVisible(el)
-    if (nearBottom(el)) live.current.onBottom()
+    if (nearBottom(el) && inForeground()) live.current.onBottom()
   }, [list, apply])
 
   const toBottom = useCallback(() => {
@@ -183,6 +184,15 @@ export function useChatScroll(opts: {
     })
     ro.observe(el)
     ro.observe(inner)
+    // Programmatic scrolling can continue behind another window. A short list
+    // might never scroll again when focus returns.
+    const resume = () => {
+      const cur = live.current
+      if (cur.positioned && !cur.stale && !cur.detached && inForeground() && nearBottom(el))
+        cur.onBottom()
+    }
+    window.addEventListener('focus', resume)
+    document.addEventListener('visibilitychange', resume)
     const mark = () => {
       input.current.at = time().elapsed()
     }
@@ -206,6 +216,8 @@ export function useChatScroll(opts: {
       el.addEventListener(t, onTouch, { passive: true })
     return () => {
       ro.disconnect()
+      window.removeEventListener('focus', resume)
+      document.removeEventListener('visibilitychange', resume)
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('keydown', onKey)
       el.removeEventListener('pointerdown', onPointer)
@@ -221,7 +233,7 @@ export function useChatScroll(opts: {
     const { touching, at } = input.current
     apply(scrolled(follow.current, el, userScrolling(touching, at, time().elapsed()), cur.detached))
     anchor.current = firstVisible(el)
-    if (nearBottom(el)) cur.onBottom()
+    if (nearBottom(el) && inForeground()) cur.onBottom()
   }, [list, apply])
 
   return {

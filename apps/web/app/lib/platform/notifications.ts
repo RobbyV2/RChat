@@ -12,7 +12,15 @@ export interface NoticeOptions {
   // Alert again when replacing a notice with the same tag.
   renotify?: boolean
   onClick: () => void
+  // A sign-out invalidates outstanding notices, even if the OS still shows them.
+  signal?: AbortSignal
 }
+
+// A chat can stay visible behind another window. Receiving a message there is
+// not the same as seeing it. Headless consumers have no window to check.
+export const inForeground = () =>
+  typeof document === 'undefined' ||
+  (document.visibilityState === 'visible' && (document.hasFocus?.() ?? true))
 
 // What the favicon shows: nothing, an unread dot, or a notification dot.
 export type TabMark = 'none' | 'unread' | 'pings'

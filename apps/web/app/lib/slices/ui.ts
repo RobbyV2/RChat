@@ -58,6 +58,7 @@ import {
   notifySetting,
 } from '../notify'
 import { notifications } from '../platform'
+import { inForeground } from '../platform/notifications'
 import { maskOf, maskOutsideCode, setMasking, profanitySetting } from '../profanity'
 import { dmView, serverNames } from '../selectors'
 import { type ShowSpoilers, spoilersSetting } from '../spoilers'
@@ -423,7 +424,7 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
         const system = notifications()
         const state = get()
         if (!state.notifyPrefs.desktop || system.permission() !== 'granted') return
-        if (document.visibilityState === 'visible' && document.hasFocus()) return
+        if (inForeground()) return
         const { title, body } = desktopText(notice, state.streamer)
         const mask = maskOf(state)
         const recipient = resolveNoticeActor(client.book.getState(), acct, notice.key)
@@ -442,6 +443,7 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
           title: mask(label ? label + ' · ' + title : title),
           body: notice.file ? maskOf(state, false, true)(body) : maskOutsideCode(body, mask),
           tag: accountNoticeTag(acct, notice.key),
+          signal: acct.lifetime.sessionMark(),
           renotify: true,
           onClick: acct.lifetime.inSession(() => {
             const { me, guest } = get()

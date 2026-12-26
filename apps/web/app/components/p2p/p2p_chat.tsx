@@ -278,10 +278,7 @@ function IdentityChatBody(props: ChatBodyProps) {
     focus: focus !== null,
     detached: false,
     outCount: ownCount,
-    onBottom: () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible')
-        list.markRead(messages[messages.length - 1]?.id ?? '')
-    },
+    onBottom: () => list.markRead(messages[messages.length - 1]?.id ?? ''),
   })
   const fresh = newSince(shared, scroll.leftAt, me ?? undefined)
   const flash = useP2pFlash(listRef, scope, focus, num, shared, scroll.settle)

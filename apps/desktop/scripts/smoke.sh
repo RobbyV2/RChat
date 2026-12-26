@@ -5,7 +5,7 @@
 # Usage: apps/desktop/scripts/smoke.sh http://localhost:3000 [screenshot.png]
 # With RCHAT_SMOKE_SERVER=<port> the app also runs its own server on that port, and the page
 # checks that it answers and serves the web app.
-# Needs xvfb-run (and ImageMagick `import` for the screenshot), or a KDE kwin_wayland (and
+# Needs python3-dbus, python3-gi and xvfb-run (and ImageMagick `import` for the screenshot), or a KDE kwin_wayland (and
 # spectacle for the screenshot).
 set -euo pipefail
 
@@ -62,6 +62,15 @@ INNER
 chmod +x "$inner"
 export APP=$app LINK=$link SHOT=$shot WORK=$work
 
+# Activate a test notification server only on this run's private D-Bus session.
+export NOTIFICATION_WATCHER="$here/notification_watcher.py"
+mkdir -p "$XDG_DATA_HOME/dbus-1/services"
+cat > "$XDG_DATA_HOME/dbus-1/services/org.freedesktop.Notifications.service" <<'SERVICE'
+[D-BUS Service]
+Name=org.freedesktop.Notifications
+Exec=/bin/sh -c 'exec /usr/bin/python3 -I "$NOTIFICATION_WATCHER"'
+SERVICE
+
 if command -v xvfb-run > /dev/null; then
   # The virtual X11 desktop uses the GTK file chooser, settings and notification portals.
   mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
@@ -80,6 +89,10 @@ else
 fi
 
 code=$(cat "$work/code" 2> /dev/null || echo 1)
+if [ "$code" = 0 ] && [ ! -f "$work/notification-closed" ]; then
+  echo "The app did not close the clicked notification" >&2
+  code=1
+fi
 saved=$(cd "$RCHAT_SMOKE_SAVE" && ls -A)
 if [ "$code" = 0 ] && { [ "$saved" != smoke.txt ] || [ "$(cat "$RCHAT_SMOKE_SAVE/smoke.txt")" != "hello world" ]; }; then
   echo "Saves left: $saved" >&2

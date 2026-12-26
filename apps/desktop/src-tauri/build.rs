@@ -3,6 +3,7 @@ fn main() {
         "desktop_settings",
         "set_desktop_settings",
         "notify",
+        "notify_close",
         "notify_permission",
         "notify_request",
         "notify_reminder",

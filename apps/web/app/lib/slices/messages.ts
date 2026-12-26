@@ -168,10 +168,10 @@ import {
   LIST_MAX,
   PAGE,
   type SetState,
-  pageVisible,
   settled,
   shownView,
 } from './ctx'
+import { inForeground } from '../platform/notifications'
 import { sleep, type Cancel } from '../clock'
 import { refusalOf, statusOf } from '../api_errors'
 import { ops } from '../api/gen'
@@ -1759,7 +1759,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   const watching = (scope: string) => {
     const view = shownView(acct, get().view)
     return (
-      view !== null && viewKey(view) === scope && get().atBottom[scope] === true && pageVisible()
+      view !== null && viewKey(view) === scope && get().atBottom[scope] === true && inForeground()
     )
   }
 
@@ -3301,7 +3301,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           ? panel?.kind === 'thread' && panel.root.id === rootId
           : view !== null && viewKey(view) === scope
       const watched =
-        open && get().atBottom[shownIn] === true && !detached(shownIn) && pageVisible()
+        open && get().atBottom[shownIn] === true && !detached(shownIn) && inForeground()
       const follows =
         rootId !== null
           ? followsThread(get().notifyPrefs, threadKey(rootId), m.dm_id !== null)
