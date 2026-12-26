@@ -24,7 +24,7 @@ use rchat_crypto::random;
 use rchat_fed::{
     call::{CALL_TAG, Call, Origin, Signer, sign_call},
     keys::{Jwk, key_set, verified},
-    pb::{self, CallHead, DeliverRequest, DeliverResponse, Delivery, LetterObject, Via},
+    pb::{self, CallHead, DeliverRequest, DeliverResponse, Delivery, LetterObject},
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -702,6 +702,7 @@ async fn deliver_objects(state: &AppState, origin: &Origin, request: &DeliverReq
             &object.id,
             if cid.is_empty() { &object.id } else { &cid },
             &author,
+            delivery.via(),
             &subject,
             &text,
             &object.core,
@@ -739,11 +740,7 @@ fn make_request(bundle: &db::letters::RemoteBundle) -> Option<DeliverRequest> {
         let (to, _) = db::letters::address_parts(recipient)?;
         rcpt.push(Delivery {
             to,
-            via: if bundle.bcc {
-                Via::Bcc as i32
-            } else {
-                Via::To as i32
-            },
+            via: bundle.via(recipient) as i32,
             object: bundle.id.clone(),
             wraps: Vec::new(),
         });
@@ -945,12 +942,15 @@ mod tests {
             "https://receiver.example",
         ));
         crate::db::NewUser::plain("alice").add(&sender.db).await;
-        crate::db::NewUser::plain("bob").add(&receiver.db).await;
+        crate::db::NewUser::plain("eve").add(&sender.db).await;
+        for name in ["bob", "carol", "dave"] {
+            crate::db::NewUser::plain(name).add(&receiver.db).await;
+        }
 
         let input = db::letters::SendInput {
-            to: vec!["bob@receiver.example".into()],
-            cc: Vec::new(),
-            bcc: Vec::new(),
+            to: vec!["bob@receiver.example".into(), "eve".into()],
+            cc: vec!["carol@receiver.example".into()],
+            bcc: vec!["dave@receiver.example".into()],
             subject: "Cross-instance hello".into(),
             body: "Delivered through the signed bundle path".into(),
             files: Vec::new(),
@@ -965,7 +965,7 @@ mod tests {
         let body: Vec<u8> = row.try_get(0).unwrap();
         let bundle: db::letters::RemoteBundle = serde_json::from_slice(&body).unwrap();
         let request = make_request(&bundle).unwrap();
-        assert_eq!(request.rcpt.len(), 1);
+        assert_eq!(request.rcpt.len(), 3);
         assert_eq!(request.rcpt[0].to, "bob");
         assert_eq!(created.remote[0].host, "receiver.example");
 
@@ -1019,6 +1019,18 @@ mod tests {
             .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].subject, "Cross-instance hello");
+        assert_eq!(rows[0].author, "alice@sender.example");
+        for (user, via) in [("bob", "to"), ("carol", "cc"), ("dave", "bcc")] {
+            let view = db::letters::thread(&receiver.db, user, &created.cid)
+                .await
+                .unwrap()
+                .unwrap();
+            let msg = &view.messages[0];
+            assert_eq!(msg.author, "alice@sender.example");
+            assert_eq!(msg.reasons, via);
+            assert_eq!(msg.to, ["bob@receiver.example", "eve@sender.example"]);
+            assert_eq!(msg.cc, ["carol@receiver.example"]);
+        }
 
         done(sender, sender_path).await;
         done(receiver, receiver_path).await;

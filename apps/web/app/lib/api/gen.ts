@@ -2453,10 +2453,13 @@ export interface LetterMessage {
 }
 
 export interface LetterSummary {
+  author?: string
   cid: string
   count: number
   folder: string
   last_at: number
+  muted?: boolean
+  pinned?: boolean
   snippet: string
   subject: string
   unread: boolean
@@ -2465,6 +2468,7 @@ export interface LetterSummary {
 export interface LetterThread {
   cid: string
   folder: string
+  left?: boolean
   messages: LetterMessage[]
   muted: boolean
   pinned: boolean
@@ -7639,8 +7643,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LeaderboardEntry: ref((): Schema<LeaderboardEntry> => obj({ level: orNull(int()), rank: int(), username: str(), value: int() }) as Schema<LeaderboardEntry>),
   LeaderboardHidden: ref((): Schema<LeaderboardHidden> => obj({ hidden: bool }) as Schema<LeaderboardHidden>),
   LetterMessage: ref((): Schema<LetterMessage> => obj({ author: str(), body: orNull(str()), cc: arr(str()), cid: str(), from: str(), hidden: bool, id: str(), parent: orNull(str()), read: bool, reasons: str(), request: bool, subject: str(), to: arr(str()), ts: int() }) as Schema<LetterMessage>),
-  LetterSummary: ref((): Schema<LetterSummary> => obj({ cid: str(), count: int(), folder: str(), last_at: int(), snippet: str(), subject: str(), unread: bool }) as Schema<LetterSummary>),
-  LetterThread: ref((): Schema<LetterThread> => obj({ cid: str(), folder: str(), messages: arr(ref(() => decode.LetterMessage)), muted: bool, pinned: bool, subject: str(), unread: int() }) as Schema<LetterThread>),
+  LetterSummary: ref((): Schema<LetterSummary> => obj({ author: opt(str()), cid: str(), count: int(), folder: str(), last_at: int(), muted: opt(bool), pinned: opt(bool), snippet: str(), subject: str(), unread: bool }) as Schema<LetterSummary>),
+  LetterThread: ref((): Schema<LetterThread> => obj({ cid: str(), folder: str(), left: opt(bool), messages: arr(ref(() => decode.LetterMessage)), muted: bool, pinned: bool, subject: str(), unread: int() }) as Schema<LetterThread>),
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
   Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), bulk: opt(ref(() => decode.BulkLimits)), catch_up_delay_ms: int(), e2ee: opt(ref(() => decode.E2eeLimits)), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), message_rate_burst: opt(int()), message_rate_per_minute: opt(int()), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), screen_share: opt(ref(() => decode.ScreenShareLimits)), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
   Link: ref((): Schema<Link> => obj({ label: str(), url: str() }) as Schema<Link>),

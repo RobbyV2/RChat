@@ -3,8 +3,6 @@
 //! A caller can open a letter only when their own `letter_threads` row exists.
 //! There is intentionally no site-admin or whole-instance bypass.
 
-use sqlx::Row;
-
 use crate::api::ApiError;
 use crate::db::{Db, letters};
 
@@ -27,57 +25,17 @@ impl LetterAccess {
             .ok_or_else(not_found)
     }
 
-    pub async fn message(&self, db: &Db, id: &str) -> Result<letters::LetterMessage, ApiError> {
-        let row = sqlx::query("SELECT o.id,o.cid,o.parent,o.author,o.subject,o.body,o.ts,b.reasons,b.from_addr,b.is_read,b.hidden,b.request FROM letter_box b JOIN letter_objects o ON o.id=b.id AND o.cid=b.cid WHERE b.username=$1 AND b.cid=$2 AND b.id=$3")
+    pub async fn require_message(&self, db: &Db, id: &str) -> Result<(), ApiError> {
+        sqlx::query("SELECT 1 FROM letter_box WHERE username=$1 AND cid=$2 AND id=$3 AND hidden=0")
             .bind(&self.username)
             .bind(&self.cid)
             .bind(id)
             .fetch_optional(db)
             .await
             .map_err(ApiError::internal)?
-            .ok_or_else(not_found)?;
-        let to = recipient_addresses(db, id, "to").await?;
-        let cc = recipient_addresses(db, id, "cc").await?;
-        Ok(letters::LetterMessage {
-            id: row.try_get("id").map_err(ApiError::internal)?,
-            cid: row.try_get("cid").map_err(ApiError::internal)?,
-            parent: row.try_get("parent").map_err(ApiError::internal)?,
-            author: row.try_get("author").map_err(ApiError::internal)?,
-            to,
-            cc,
-            subject: row.try_get("subject").map_err(ApiError::internal)?,
-            body: row.try_get("body").map_err(ApiError::internal)?,
-            ts: row.try_get("ts").map_err(ApiError::internal)?,
-            reasons: row.try_get("reasons").map_err(ApiError::internal)?,
-            from: row.try_get("from_addr").map_err(ApiError::internal)?,
-            read: row
-                .try_get::<i64, _>("is_read")
-                .map_err(ApiError::internal)?
-                != 0,
-            hidden: row
-                .try_get::<i64, _>("hidden")
-                .map_err(ApiError::internal)?
-                != 0,
-            request: row
-                .try_get::<i64, _>("request")
-                .map_err(ApiError::internal)?
-                != 0,
-        })
+            .map(|_| ())
+            .ok_or_else(not_found)
     }
-}
-
-async fn recipient_addresses(db: &Db, id: &str, field: &str) -> Result<Vec<String>, ApiError> {
-    let sql = sqlx::AssertSqlSafe(format!(
-        "SELECT address FROM letter_rcpts WHERE id=$1 AND field='{field}' ORDER BY ord"
-    ));
-    sqlx::query(sql)
-        .bind(id)
-        .fetch_all(db)
-        .await
-        .map_err(ApiError::internal)?
-        .into_iter()
-        .map(|row| row.try_get(0).map_err(ApiError::internal))
-        .collect()
 }
 
 /// Resolve the caller's own copy. The same 404 is returned for an unknown CID,

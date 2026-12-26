@@ -3179,10 +3179,16 @@ pub struct LetterMessage {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct LetterSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
     pub cid: String,
     pub count: i64,
     pub folder: String,
     pub last_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
     pub snippet: String,
     pub subject: String,
     pub unread: bool,
@@ -3192,6 +3198,8 @@ pub struct LetterSummary {
 pub struct LetterThread {
     pub cid: String,
     pub folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<bool>,
     pub messages: Vec<LetterMessage>,
     pub muted: bool,
     pub pinned: bool,

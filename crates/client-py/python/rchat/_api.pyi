@@ -2573,10 +2573,13 @@ LetterMessage = TypedDict("LetterMessage", {
 })
 
 LetterSummary = TypedDict("LetterSummary", {
+    "author": NotRequired[str],
     "cid": str,
     "count": int,
     "folder": str,
     "last_at": int,
+    "muted": NotRequired[bool],
+    "pinned": NotRequired[bool],
     "snippet": str,
     "subject": str,
     "unread": bool,
@@ -2585,6 +2588,7 @@ LetterSummary = TypedDict("LetterSummary", {
 LetterThread = TypedDict("LetterThread", {
     "cid": str,
     "folder": str,
+    "left": NotRequired[bool],
     "messages": list[LetterMessage],
     "muted": bool,
     "pinned": bool,

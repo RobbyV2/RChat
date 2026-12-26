@@ -6,6 +6,7 @@
 //! stored or sent as part of a Letters job.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use rchat_fed::pb::Via;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::any::AnyRow;
@@ -67,6 +68,15 @@ pub struct ReplyInput {
 pub struct LetterSummary {
     /// Letter content id.
     pub cid: String,
+    /// Author of the latest visible message, qualified for a remote sender.
+    #[schema(required = false)]
+    pub author: String,
+    /// Whether this recipient pinned the Letter.
+    #[schema(required = false)]
+    pub pinned: bool,
+    /// Whether this recipient muted the Letter.
+    #[schema(required = false)]
+    pub muted: bool,
     /// Subject shown to this recipient.
     pub subject: String,
     /// Short body preview.
@@ -127,6 +137,9 @@ pub struct LetterThread {
     pub pinned: bool,
     /// Whether this recipient muted the Letter.
     pub muted: bool,
+    /// Whether this recipient left the Letter and stopped receiving replies.
+    #[schema(required = false)]
+    pub left: bool,
     /// Number of unread visible messages.
     pub unread: i64,
     /// Messages in this recipient's copy.
@@ -214,6 +227,21 @@ pub(crate) struct RemoteBundle {
     pub(crate) to: Vec<String>,
     pub(crate) cc: Vec<String>,
     pub(crate) bcc: bool,
+}
+
+impl RemoteBundle {
+    /// A single destination can contain both visible and blind recipients.
+    pub(crate) fn via(&self, address: &str) -> Via {
+        if self.to.iter().any(|a| a == address) {
+            Via::To
+        } else if self.cc.iter().any(|a| a == address) {
+            Via::Cc
+        } else if self.bcc {
+            Via::Bcc
+        } else {
+            Via::To
+        }
+    }
 }
 
 fn normalize(input: &str) -> String {
@@ -322,28 +350,66 @@ async fn insert_box(
     reason: &str,
     from: &str,
     at: i64,
-    unread: bool,
+    screen_new: bool,
 ) -> sqlx::Result<()> {
-    let inserted = sqlx::query("INSERT INTO letter_box(username,cid,id,reasons,from_addr,at,is_read) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(username,cid,id) DO NOTHING")
-        .bind(username)
-        .bind(cid)
-        .bind(id)
-        .bind(reason)
-        .bind(from)
-        .bind(at)
-        .bind(if unread { 0_i64 } else { 1_i64 })
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let unread = reason != "author";
+    let mut request = false;
+    if unread {
+        let copy =
+            sqlx::query("SELECT folder,left_at FROM letter_threads WHERE username=$1 AND cid=$2")
+                .bind(username)
+                .bind(cid)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if let Some(row) = copy {
+            // A pending request exposes only the initial message. A reply or an
+            // explicit acceptance resumes delivery. Leaving stops both local and
+            // remote deliveries until this recipient rejoins.
+            if row.try_get::<Option<i64>, _>("left_at")?.is_some()
+                || row.try_get::<String, _>("folder")? == "requests"
+            {
+                return Ok(());
+            }
+        } else {
+            request = screen_new;
+        }
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO letter_box(username,cid,id,reasons,from_addr,at,is_read,request)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(username,cid,id) DO NOTHING",
+    )
+    .bind(username)
+    .bind(cid)
+    .bind(id)
+    .bind(reason)
+    .bind(from)
+    .bind(at)
+    .bind(i64::from(!unread))
+    .bind(i64::from(request))
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     if inserted == 0 {
         return Ok(());
     }
-    sqlx::query("INSERT INTO letter_threads(username,cid,subject,last_at,unread,count) VALUES($1,$2,COALESCE((SELECT subject FROM letter_objects WHERE id=$3),''),$4,$5,1) ON CONFLICT(username,cid) DO UPDATE SET last_at=excluded.last_at, unread=letter_threads.unread + excluded.unread, count=letter_threads.count + 1, subject=CASE WHEN letter_threads.subject='' THEN excluded.subject ELSE letter_threads.subject END")
+    sqlx::query(
+        "INSERT INTO letter_threads(username,cid,subject,last_at,unread,count,folder,request_from,request_at)
+         VALUES($1,$2,COALESCE((SELECT subject FROM letter_objects WHERE id=$3),''),$4,$5,1,$6,$7,$8)
+         ON CONFLICT(username,cid) DO UPDATE SET
+            last_at=CASE WHEN excluded.last_at>letter_threads.last_at THEN excluded.last_at ELSE letter_threads.last_at END,
+            unread=letter_threads.unread + excluded.unread, count=letter_threads.count + 1,
+            folder=CASE WHEN letter_threads.folder='archive' AND letter_threads.muted=0 AND excluded.unread=1
+                        THEN 'inbox' ELSE letter_threads.folder END,
+            subject=CASE WHEN letter_threads.subject='' THEN excluded.subject ELSE letter_threads.subject END",
+    )
         .bind(username)
         .bind(cid)
         .bind(id)
         .bind(at)
-        .bind(if unread { 1_i64 } else { 0_i64 })
+        .bind(i64::from(unread))
+        .bind(if request { "requests" } else { "inbox" })
+        .bind(request.then_some(from))
+        .bind(request.then_some(at))
         .execute(&mut *tx)
         .await?;
     Ok(())
@@ -390,40 +456,46 @@ pub async fn create(
     }
 
     let mut tx = begin_write(db).await?;
-    if let Some(parent_id) = parent {
-        let row = sqlx::query("SELECT o.cid,o.author,o.body,o.subject FROM letter_objects o JOIN letter_box b ON b.id=o.id AND b.cid=o.cid WHERE o.id=$1 AND b.username=$2")
-            .bind(parent_id)
-            .bind(&sender)
-            .fetch_optional(&mut *tx)
-            .await?;
-        if row.is_none() {
-            return Err(sqlx::Error::Protocol(
-                "parent is not held by this recipient".into(),
-            ));
-        }
-    }
+    let mut share = Vec::new();
     let parent_cid = if let Some(parent_id) = parent {
-        Some(
-            sqlx::query_scalar::<_, String>("SELECT cid FROM letter_objects WHERE id=$1")
-                .bind(parent_id)
-                .fetch_one(&mut *tx)
-                .await?,
+        let cid = sqlx::query_scalar::<_, String>(
+            "SELECT cid FROM letter_box WHERE id=$1 AND username=$2 AND hidden=0",
         )
+        .bind(parent_id)
+        .bind(&sender)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| sqlx::Error::Protocol("parent is not held by this recipient".into()))?;
+        // Remote copies can have gaps. Share only the path this author actually holds.
+        let mut current = Some(parent_id.to_owned());
+        let mut seen = BTreeSet::new();
+        while let Some(id) = current {
+            if !seen.insert(id.clone()) {
+                break;
+            }
+            let Some(next) = sqlx::query_scalar::<_, Option<String>>(
+                "SELECT o.parent FROM letter_objects o
+                 JOIN letter_box b ON b.id=o.id AND b.cid=o.cid
+                 WHERE b.username=$1 AND b.cid=$2 AND b.id=$3 AND b.hidden=0",
+            )
+            .bind(&sender)
+            .bind(&cid)
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?
+            else {
+                break;
+            };
+            share.push(id);
+            current = next;
+        }
+        share.reverse();
+        accept_in(&mut tx, &sender, &cid).await?;
+        rejoin_in(&mut tx, &sender, &cid).await?;
+        Some(cid)
     } else {
         None
     };
-    let mut share = Vec::new();
-    let mut current = parent.map(str::to_owned);
-    while let Some(id) = current {
-        current = sqlx::query_scalar::<_, Option<String>>(
-            "SELECT parent FROM letter_objects WHERE id=$1",
-        )
-        .bind(&id)
-        .fetch_one(&mut *tx)
-        .await?;
-        share.push(id);
-    }
-    share.reverse();
     let wire = WireCore {
         v: 1,
         kind: "msg",
@@ -440,15 +512,7 @@ pub async fn create(
     };
     let core = serde_json::to_vec(&wire).map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
     let id = content_id(&core);
-    let cid = match parent {
-        Some(parent_id) => {
-            sqlx::query_scalar::<_, String>("SELECT cid FROM letter_objects WHERE id=$1")
-                .bind(parent_id)
-                .fetch_one(&mut *tx)
-                .await?
-        }
-        None => id.clone(),
-    };
+    let cid = parent_cid.unwrap_or_else(|| id.clone());
     insert_object(
         &mut tx,
         &id,
@@ -488,24 +552,30 @@ pub async fn create(
                 remote.entry(host).or_default().push(address.clone());
                 continue;
             }
-            let exists = sqlx::query(
-                "SELECT 1 FROM users WHERE username=$1 AND password_hash <> '!purging'",
+            let policy = sqlx::query_scalar::<_, String>(
+                "SELECT CASE WHEN p.letters='known'
+                    AND NOT EXISTS (SELECT 1 FROM friends WHERE username=$1 AND friend=$2)
+                    AND NOT EXISTS (SELECT 1 FROM letter_known WHERE username=$1 AND address=$2)
+                    THEN 'requests' ELSE 'inbox' END
+                 FROM users u LEFT JOIN privacy p ON p.username=u.username
+                 WHERE u.username=$1 AND u.password_hash <> '!purging'",
             )
             .bind(&name)
+            .bind(&sender)
             .fetch_optional(&mut *tx)
             .await?
-            .is_some();
-            if !exists {
-                return Err(sqlx::Error::Protocol("unknown local recipient".into()));
-            }
-            let reason = if field == "to" {
-                "to"
-            } else if field == "cc" {
-                "cc"
-            } else {
-                "bcc"
-            };
-            insert_box(&mut tx, &name, &cid, &id, reason, &sender, now_at, true).await?;
+            .ok_or_else(|| sqlx::Error::Protocol("unknown local recipient".into()))?;
+            insert_box(
+                &mut tx,
+                &name,
+                &cid,
+                &id,
+                field,
+                &sender,
+                now_at,
+                policy == "requests",
+            )
+            .await?;
             local.push(LocalDelivery {
                 to: name,
                 status: "delivered".into(),
@@ -562,19 +632,37 @@ pub async fn list(
     offset: i64,
 ) -> sqlx::Result<Vec<LetterSummary>> {
     let folder = folder.unwrap_or("inbox");
-    let rows = sqlx::query("SELECT t.cid,t.subject,COALESCE((SELECT o.body FROM letter_objects o JOIN letter_box b ON b.id=o.id AND b.cid=o.cid WHERE b.username=t.username AND b.cid=t.cid ORDER BY o.ts DESC LIMIT 1),''),t.last_at,t.unread,t.count,t.folder FROM letter_threads t WHERE t.username=$1 AND t.folder=$2 ORDER BY t.pinned DESC,t.last_at DESC,t.cid DESC LIMIT $3 OFFSET $4")
-        .bind(username)
-        .bind(folder)
-        .bind(limit.clamp(1, 100))
-        .bind(offset.max(0))
-        .fetch_all(db)
-        .await?;
+    // Pick the sender and preview from the same visible copy, including ties
+    // between messages sent during one second. Sent is a view across folders.
+    let rows = sqlx::query(
+        "SELECT t.cid,t.subject,o.body,t.last_at,t.unread,t.count,t.folder,
+                b.from_addr AS author,t.pinned,t.muted
+         FROM letter_threads t
+         JOIN letter_box b ON b.username=t.username AND b.cid=t.cid
+            AND b.id=(SELECT x.id FROM letter_box x
+                      WHERE x.username=t.username AND x.cid=t.cid AND x.hidden=0
+                      ORDER BY x.at DESC,x.id DESC LIMIT 1)
+         JOIN letter_objects o ON o.id=b.id AND o.cid=b.cid
+         WHERE t.username=$1 AND (t.folder=$2 OR ($2='sent' AND EXISTS (
+            SELECT 1 FROM letter_box sent WHERE sent.username=t.username AND sent.cid=t.cid
+            AND sent.reasons='author' AND sent.hidden=0)))
+         ORDER BY t.pinned DESC,t.last_at DESC,t.cid DESC LIMIT $3 OFFSET $4",
+    )
+    .bind(username)
+    .bind(folder)
+    .bind(limit.clamp(1, 100))
+    .bind(offset.max(0))
+    .fetch_all(db)
+    .await?;
     rows.into_iter()
         .map(|r| {
             Ok(LetterSummary {
                 cid: r.try_get(0)?,
+                author: r.try_get("author")?,
+                pinned: r.try_get::<i64, _>("pinned")? != 0,
+                muted: r.try_get::<i64, _>("muted")? != 0,
                 subject: r.try_get(1)?,
-                snippet: snippet(Some(r.try_get::<String, _>(2)?.as_str())),
+                snippet: snippet(r.try_get::<Option<String>, _>("body")?.as_deref()),
                 last_at: r.try_get(3)?,
                 unread: r.try_get::<i64, _>(4)? != 0,
                 count: r.try_get(5)?,
@@ -585,37 +673,85 @@ pub async fn list(
 }
 
 pub async fn counts(db: &Db, username: &str) -> sqlx::Result<(i64, i64)> {
-    let row = sqlx::query("SELECT COALESCE(SUM(CASE WHEN folder='inbox' THEN unread ELSE 0 END),0),COALESCE(SUM(CASE WHEN folder='requests' THEN 1 ELSE 0 END),0) FROM letter_threads WHERE username=$1")
-        .bind(username).fetch_one(db).await?;
+    let row = sqlx::query(
+        "SELECT COUNT(CASE WHEN folder='inbox' AND unread>0 AND muted=0 THEN 1 END),
+                COUNT(CASE WHEN folder='requests' THEN 1 END)
+         FROM letter_threads WHERE username=$1",
+    )
+    .bind(username)
+    .fetch_one(db)
+    .await?;
     Ok((row.try_get(0)?, row.try_get(1)?))
 }
 
 pub async fn thread(db: &Db, username: &str, cid: &str) -> sqlx::Result<Option<LetterThread>> {
-    let state = sqlx::query("SELECT subject,folder,pinned,muted,unread FROM letter_threads WHERE username=$1 AND cid=$2")
+    let state = sqlx::query("SELECT subject,folder,pinned,muted,unread,left_at FROM letter_threads WHERE username=$1 AND cid=$2")
         .bind(username).bind(cid).fetch_optional(db).await?;
     let Some(state) = state else { return Ok(None) };
-    let rows = sqlx::query("SELECT o.id,o.cid,o.parent,o.author,o.subject,o.body,o.ts,b.reasons,b.from_addr,b.is_read,b.hidden,b.request FROM letter_box b JOIN letter_objects o ON o.id=b.id AND o.cid=b.cid WHERE b.username=$1 AND b.cid=$2 ORDER BY o.ts ASC,o.id ASC")
-        .bind(username).bind(cid).fetch_all(db).await?;
+    let rows = sqlx::query(
+        "SELECT o.id,o.cid,o.parent,o.subject,o.body,o.ts,b.reasons,b.from_addr,b.is_read,b.request
+         FROM letter_box b JOIN letter_objects o ON o.id=b.id AND o.cid=b.cid
+         WHERE b.username=$1 AND b.cid=$2 AND b.hidden=0 ORDER BY o.ts ASC,o.id ASC",
+    )
+    .bind(username)
+    .bind(cid)
+    .fetch_all(db)
+    .await?;
+    // Load all visible To and Cc fields together instead of two more queries per message.
+    let mut recipients = BTreeMap::<String, (Vec<String>, Vec<String>)>::new();
+    for row in sqlx::query(
+        "SELECT r.id,r.field,r.address,b.from_addr
+         FROM letter_box b JOIN letter_rcpts r ON r.id=b.id
+         WHERE b.username=$1 AND b.cid=$2 AND b.hidden=0 ORDER BY r.id,r.field,r.ord",
+    )
+    .bind(username)
+    .bind(cid)
+    .fetch_all(db)
+    .await?
+    {
+        let (to, cc) = recipients.entry(row.try_get("id")?).or_default();
+        let mut address: String = row.try_get("address")?;
+        let from: String = row.try_get("from_addr")?;
+        // A bare address on an incoming Letter is local to the sender's instance.
+        if let Some((_, host)) = from.split_once('@')
+            && !address.contains('@')
+        {
+            address = format!("{address}@{host}");
+        }
+        match row.try_get::<String, _>("field")?.as_str() {
+            "to" => to.push(address),
+            "cc" => cc.push(address),
+            _ => {}
+        }
+    }
     let mut messages = Vec::with_capacity(rows.len());
     for row in rows {
         let id: String = row.try_get("id")?;
-        let to = addresses(db, &id, "to").await?;
-        let cc = addresses(db, &id, "cc").await?;
+        let (to, cc) = recipients.remove(&id).unwrap_or_default();
+        let request = row.try_get::<i64, _>("request")? != 0;
+        let mut body: Option<String> = row.try_get("body")?;
+        if request
+            && let Some(text) = &mut body
+            && let Some((end, _)) = text.char_indices().nth(2_000)
+        {
+            text.truncate(end);
+        }
+        let from = row.try_get::<String, _>("from_addr")?;
         messages.push(LetterMessage {
             id,
             cid: row.try_get("cid")?,
             parent: row.try_get("parent")?,
-            author: row.try_get("author")?,
+            author: from.clone(),
             to,
             cc,
             subject: row.try_get("subject")?,
-            body: row.try_get("body")?,
+            body,
             ts: row.try_get("ts")?,
             reasons: row.try_get("reasons")?,
-            from: row.try_get("from_addr")?,
+            from,
             read: row.try_get::<i64, _>("is_read")? != 0,
-            hidden: row.try_get::<i64, _>("hidden")? != 0,
-            request: row.try_get::<i64, _>("request")? != 0,
+            hidden: false,
+            request,
         });
     }
     Ok(Some(LetterThread {
@@ -624,6 +760,7 @@ pub async fn thread(db: &Db, username: &str, cid: &str) -> sqlx::Result<Option<L
         folder: state.try_get("folder")?,
         pinned: state.try_get::<i64, _>("pinned")? != 0,
         muted: state.try_get::<i64, _>("muted")? != 0,
+        left: state.try_get::<Option<i64>, _>("left_at")?.is_some(),
         unread: state.try_get("unread")?,
         messages,
     }))
@@ -664,17 +801,44 @@ pub async fn set_folder(
     folder: &str,
     at: i64,
 ) -> sqlx::Result<bool> {
+    let mut tx = begin_write(db).await?;
     let changed = sqlx::query(
-        "UPDATE letter_threads SET folder=$1, trashed_at=CASE WHEN $1='trash' THEN COALESCE(trashed_at, $4) ELSE NULL END WHERE username=$2 AND cid=$3",
+        "UPDATE letter_threads SET folder=$1,
+            trashed_at=CASE WHEN $1='trash' THEN COALESCE(trashed_at,$4) ELSE NULL END
+         WHERE username=$2 AND cid=$3 AND folder<>'requests'",
     )
     .bind(folder)
     .bind(username)
     .bind(cid)
     .bind(at)
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
-    Ok(changed != 0)
+    let result = if changed != 0 {
+        true
+    } else if folder == "trash" {
+        discard_request(&mut tx, username, cid).await?
+    } else {
+        refuse_pending(&mut tx, username, cid).await?
+    };
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// Distinguish a pending request from a missing copy without exposing other recipients.
+async fn refuse_pending(tx: &mut AnyConnection, username: &str, cid: &str) -> sqlx::Result<bool> {
+    if sqlx::query(
+        "SELECT 1 FROM letter_threads WHERE username=$1 AND cid=$2 AND folder='requests'",
+    )
+    .bind(username)
+    .bind(cid)
+    .fetch_optional(tx)
+    .await?
+    .is_some()
+    {
+        return Err(sqlx::Error::Protocol("pending_request".into()));
+    }
+    Ok(false)
 }
 
 /// Set a per-recipient pin or mute flag.
@@ -701,8 +865,15 @@ pub async fn set_flag(
 /// Accept a pending request and put it in the recipient's inbox.
 pub async fn accept_request(db: &Db, username: &str, cid: &str) -> sqlx::Result<bool> {
     let mut tx = begin_write(db).await?;
+    let result = accept_in(&mut tx, username, cid).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+async fn accept_in(tx: &mut AnyConnection, username: &str, cid: &str) -> sqlx::Result<bool> {
     let changed = sqlx::query(
-        "UPDATE letter_threads SET folder='inbox', request_from=NULL, request_at=NULL WHERE username=$1 AND cid=$2 AND folder='requests'",
+        "UPDATE letter_threads SET folder='inbox', request_from=NULL, request_at=NULL, request_class=NULL
+         WHERE username=$1 AND cid=$2 AND folder='requests'",
     )
     .bind(username)
     .bind(cid)
@@ -713,75 +884,76 @@ pub async fn accept_request(db: &Db, username: &str, cid: &str) -> sqlx::Result<
         sqlx::query("UPDATE letter_box SET request=0 WHERE username=$1 AND cid=$2")
             .bind(username)
             .bind(cid)
-            .execute(&mut *tx)
+            .execute(tx)
             .await?;
     }
-    tx.commit().await?;
     Ok(changed != 0)
 }
 
-/// Ignore a pending request. Its copy is retained in trash for auditability and
-/// is hidden from normal message views.
-pub async fn ignore_request(db: &Db, username: &str, cid: &str, at: i64) -> sqlx::Result<bool> {
+/// Ignore and Trash discard just the pending recipient's copy.
+pub async fn ignore_request(db: &Db, username: &str, cid: &str) -> sqlx::Result<bool> {
     let mut tx = begin_write(db).await?;
+    let result = discard_request(&mut tx, username, cid).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+async fn discard_request(tx: &mut AnyConnection, username: &str, cid: &str) -> sqlx::Result<bool> {
     let changed = sqlx::query(
-        "UPDATE letter_threads SET folder='trash', request_from=NULL, request_at=NULL, trashed_at=COALESCE(trashed_at, $3) WHERE username=$1 AND cid=$2 AND folder='requests'",
+        "DELETE FROM letter_threads WHERE username=$1 AND cid=$2 AND folder='requests'",
     )
     .bind(username)
     .bind(cid)
-    .bind(at)
     .execute(&mut *tx)
     .await?
     .rows_affected();
     if changed != 0 {
-        sqlx::query("UPDATE letter_box SET request=0, hidden=1 WHERE username=$1 AND cid=$2")
+        sqlx::query("DELETE FROM letter_box WHERE username=$1 AND cid=$2")
             .bind(username)
             .bind(cid)
-            .execute(&mut *tx)
+            .execute(tx)
             .await?;
     }
-    tx.commit().await?;
     Ok(changed != 0)
 }
 
 /// Leave a letter. New messages are not delivered to this recipient until a
 /// reply or an explicit rejoin action clears the marker.
 pub async fn leave(db: &Db, username: &str, cid: &str, at: i64) -> sqlx::Result<bool> {
+    let mut tx = begin_write(db).await?;
     let changed = sqlx::query(
-        "UPDATE letter_threads SET left_at=$1, folder='archive' WHERE username=$2 AND cid=$3",
+        "UPDATE letter_threads SET left_at=$1, folder='archive', trashed_at=NULL
+         WHERE username=$2 AND cid=$3 AND folder<>'requests'",
     )
     .bind(at)
     .bind(username)
     .bind(cid)
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
-    Ok(changed != 0)
+    let result = changed != 0 || refuse_pending(&mut tx, username, cid).await?;
+    tx.commit().await?;
+    Ok(result)
 }
 
 pub async fn rejoin(db: &Db, username: &str, cid: &str) -> sqlx::Result<bool> {
+    let mut tx = begin_write(db).await?;
+    let result = rejoin_in(&mut tx, username, cid).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+async fn rejoin_in(tx: &mut AnyConnection, username: &str, cid: &str) -> sqlx::Result<bool> {
     let changed = sqlx::query(
-        "UPDATE letter_threads SET left_at=NULL, folder='inbox' WHERE username=$1 AND cid=$2",
+        "UPDATE letter_threads SET left_at=NULL, folder='inbox', trashed_at=NULL
+         WHERE username=$1 AND cid=$2 AND left_at IS NOT NULL AND folder<>'requests'",
     )
     .bind(username)
     .bind(cid)
-    .execute(db)
+    .execute(tx)
     .await?
     .rows_affected();
     Ok(changed != 0)
-}
-
-async fn addresses(db: &Db, id: &str, field: &str) -> sqlx::Result<Vec<String>> {
-    let sql = sqlx::AssertSqlSafe(format!(
-        "SELECT address FROM letter_rcpts WHERE id=$1 AND field='{field}' ORDER BY ord"
-    ));
-    sqlx::query(sql)
-        .bind(id)
-        .fetch_all(db)
-        .await?
-        .into_iter()
-        .map(|r| r.try_get(0))
-        .collect()
 }
 
 /// Claim a due remote delivery job. The claim is atomic on both SQLite and
@@ -897,6 +1069,7 @@ pub async fn land_remote(
     id: &str,
     cid: &str,
     author: &str,
+    via: Via,
     subject: &str,
     body: &str,
     core: &[u8],
@@ -981,27 +1154,16 @@ pub async fn land_remote(
         &recipient,
         cid,
         id,
-        "to",
+        match via {
+            Via::Cc => "cc",
+            Via::Bcc => "bcc",
+            _ => "to",
+        },
         &format!("{author}@{host}"),
         ts,
-        true,
+        remote_policy == "requests",
     )
     .await?;
-    if remote_policy == "requests" {
-        sqlx::query("UPDATE letter_box SET request=1 WHERE username=$1 AND cid=$2 AND id=$3")
-            .bind(&recipient)
-            .bind(cid)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("UPDATE letter_threads SET folder='requests',request_from=$1,request_at=$2 WHERE username=$3 AND cid=$4")
-            .bind(format!("{author}@{host}"))
-            .bind(ts)
-            .bind(&recipient)
-            .bind(cid)
-            .execute(&mut *tx)
-            .await?;
-    }
     tx.commit().await
 }
 
@@ -1087,6 +1249,146 @@ mod tests {
         );
         assert_eq!(row.try_get::<i64, _>(2).unwrap(), 0);
         assert!(row.try_get::<Option<String>, _>(3).unwrap().is_none());
+        crate::api::test_util::done(state, path).await;
+    }
+
+    fn draft(to: &str, body: &str) -> SendInput {
+        SendInput {
+            to: vec![to.into()],
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            subject: "A letter".into(),
+            body: body.into(),
+            files: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn folders_unread_and_leave_state_follow_the_recipient() {
+        let (state, path) = crate::api::test_util::temp_state("letters_folders").await;
+        let db = &state.db;
+        crate::db::NewUser::plain("alice").add(db).await;
+        crate::db::NewUser::plain("bob").add(db).await;
+        let root = create(db, "alice", &draft("bob", "Hello"), None, 1)
+            .await
+            .unwrap();
+        let cid = root.cid.as_str();
+        let parent = Some(root.id.as_str());
+        assert_eq!(
+            list(db, "alice", Some("sent"), 10, 0).await.unwrap().len(),
+            1
+        );
+        assert!(
+            list(db, "bob", Some("sent"), 10, 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        set_flag(db, "bob", cid, "pinned", true).await.unwrap();
+        set_folder(db, "bob", cid, "archive", 2).await.unwrap();
+        create(db, "alice", &draft("bob", "New"), parent, 3)
+            .await
+            .unwrap();
+        let inbox = list(db, "bob", None, 10, 0).await.unwrap();
+        assert_eq!(inbox[0].author, "alice");
+        assert_eq!(inbox[0].snippet, "New");
+        assert!(inbox[0].pinned && !inbox[0].muted);
+        assert_eq!(inbox[0].count, 2);
+        assert_eq!(counts(db, "bob").await.unwrap(), (1, 0));
+        set_flag(db, "bob", cid, "muted", true).await.unwrap();
+        assert_eq!(counts(db, "bob").await.unwrap(), (0, 0));
+        set_folder(db, "bob", cid, "archive", 4).await.unwrap();
+        create(db, "alice", &draft("bob", "Quiet"), parent, 5)
+            .await
+            .unwrap();
+        let archived = list(db, "bob", Some("archive"), 10, 0).await.unwrap();
+        assert!(archived[0].muted && archived[0].unread);
+        assert_eq!(archived[0].snippet, "Quiet");
+        assert!(leave(db, "bob", cid, 6).await.unwrap());
+        create(db, "alice", &draft("bob", "Away"), parent, 7)
+            .await
+            .unwrap();
+        let left = thread(db, "bob", cid).await.unwrap().unwrap();
+        assert!(left.left);
+        assert_eq!(left.messages.len(), 3);
+        assert!(rejoin(db, "bob", cid).await.unwrap());
+        create(db, "alice", &draft("bob", "Back"), parent, 8)
+            .await
+            .unwrap();
+        let back = thread(db, "bob", cid).await.unwrap().unwrap();
+        assert!(!back.left);
+        assert_eq!(back.messages.len(), 4);
+        assert_eq!(back.messages[3].body.as_deref(), Some("Back"));
+        assert!(leave(db, "bob", cid, 9).await.unwrap());
+        create(db, "bob", &draft("alice", "Reply"), parent, 10)
+            .await
+            .unwrap();
+        assert!(!thread(db, "bob", cid).await.unwrap().unwrap().left);
+        let sent = list(db, "alice", Some("sent"), 10, 0).await.unwrap();
+        assert_eq!(sent[0].author, "bob");
+        assert_eq!(sent[0].snippet, "Reply");
+        assert!(!sent[0].pinned && !sent[0].muted);
+        crate::api::test_util::done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn requests_need_explicit_consent_and_discard_only_the_recipients_copy() {
+        let (state, path) = crate::api::test_util::temp_state("letters_requests").await;
+        let db = &state.db;
+        crate::db::NewUser::plain("alice").add(db).await;
+        crate::db::NewUser::plain("bob").add(db).await;
+        sqlx::query("INSERT INTO privacy(username,letters) VALUES('bob','known') ON CONFLICT(username) DO UPDATE SET letters='known'")
+            .execute(db).await.unwrap();
+        let text = "☀".repeat(2_001);
+        let root = create(db, "alice", &draft("bob", &text), None, 1)
+            .await
+            .unwrap();
+        let cid = root.cid.as_str();
+        let first = thread(db, "bob", cid).await.unwrap().unwrap();
+        assert!(first.messages[0].request);
+        assert_eq!(
+            first.messages[0].body.as_ref().unwrap().chars().count(),
+            2_000
+        );
+        assert_eq!(counts(db, "bob").await.unwrap(), (0, 1));
+        for folder in ["archive", "inbox"] {
+            assert!(
+                matches!(set_folder(db, "bob", cid, folder, 2).await, Err(sqlx::Error::Protocol(reason)) if reason=="pending_request")
+            );
+        }
+        assert!(leave(db, "bob", cid, 2).await.is_err());
+        assert!(!rejoin(db, "bob", cid).await.unwrap());
+        assert!(accept_request(db, "bob", cid).await.unwrap());
+        create(db, "alice", &draft("bob", "Second"), Some(&root.id), 3)
+            .await
+            .unwrap();
+        let accepted = thread(db, "bob", cid).await.unwrap().unwrap();
+        assert_eq!(accepted.folder, "inbox");
+        assert_eq!(accepted.messages.len(), 2);
+        assert_eq!(accepted.messages[0].body.as_ref(), Some(&text));
+        assert!(accepted.messages.iter().all(|m| !m.request));
+        for time in [4, 5] {
+            let request = create(db, "alice", &draft("bob", "Other"), None, time)
+                .await
+                .unwrap();
+            let other = request.cid.as_str();
+            if time == 4 {
+                assert!(ignore_request(db, "bob", other).await.unwrap());
+            } else {
+                assert!(set_folder(db, "bob", other, "trash", 6).await.unwrap());
+            }
+            assert!(thread(db, "bob", other).await.unwrap().is_none());
+            assert!(thread(db, "alice", other).await.unwrap().is_some());
+        }
+        let request = create(db, "alice", &draft("bob", "Reply to accept"), None, 7)
+            .await
+            .unwrap();
+        create(db, "bob", &draft("alice", "Yes"), Some(&request.id), 8)
+            .await
+            .unwrap();
+        let replied = thread(db, "bob", &request.cid).await.unwrap().unwrap();
+        assert_eq!(replied.folder, "inbox");
+        assert!(replied.messages.iter().all(|m| !m.request));
         crate::api::test_util::done(state, path).await;
     }
 

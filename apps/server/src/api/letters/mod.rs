@@ -63,7 +63,7 @@ pub struct ReplyReq {
 /// Filters for the recipient's own Letter list.
 #[derive(Clone, Debug, Deserialize, IntoParams)]
 pub struct ListQuery {
-    /// Folder to list. Defaults to `inbox`.
+    /// One of inbox, requests, sent, archive, trash. Defaults to inbox.
     pub folder: Option<String>,
     /// Number of rows to return, from 1 to 100. Defaults to 50.
     pub limit: Option<i64>,
@@ -115,6 +115,9 @@ fn input_error(error: &sqlx::Error) -> Option<ApiError> {
             "too_many_files" => ApiError::invalid("At most 10 files.", "files"),
             "invalid recipient address" => ApiError::invalid("That isn't an address.", "to"),
             "unknown local recipient" => ApiError::invalid("No account named here.", "to"),
+            "pending_request" => {
+                ApiError::invalid("Accept or ignore this request first.", "folder")
+            }
             "remote_off" => {
                 ApiError::invalid("Letters to other instances are off on this instance.", "to")
             }
@@ -289,10 +292,7 @@ pub(crate) async fn reply(
         return Err(crate::api::access::not_found());
     }
     let access = resolve_letter(&state.read(), &user.username, &cid).await?;
-    let parent = access.message(&state.read(), &req.parent).await?;
-    if parent.cid != cid {
-        return Err(crate::api::access::not_found());
-    }
+    access.require_message(&state.read(), &req.parent).await?;
     let input = letters::SendInput {
         to: req.to,
         cc: req.cc,
@@ -382,7 +382,7 @@ pub(crate) async fn ignore(
     Path(cid): Path<String>,
 ) -> Result<Json<ActionResult>, ApiError> {
     action(
-        letters::ignore_request(&state.db, &user.username, &cid, state.clock.unix())
+        letters::ignore_request(&state.db, &user.username, &cid)
             .await
             .map_err(db_error)?,
     )
@@ -401,7 +401,7 @@ async fn move_folder(
     )
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/archive", operation_id = "letters_archive", summary = "Archive a Letter thread", description = "Move a recipient's own Letter thread to the archive folder.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was archived", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/archive", operation_id = "letters_archive", summary = "Archive a Letter thread", description = "Move a recipient's own Letter thread to the archive folder.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was archived", body = ActionResult), (status = 400, description = "Accept or ignore this request first", body = ApiErrorBody), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn archive(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -419,7 +419,7 @@ pub(crate) async fn trash(
     move_folder(state, user.username, cid, "trash").await
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/restore", operation_id = "letters_restore", summary = "Restore a Letter thread", description = "Move a recipient's own Letter thread back to the inbox folder.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was restored to the inbox", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/restore", operation_id = "letters_restore", summary = "Restore a Letter thread", description = "Move a recipient's own Letter thread back to the inbox folder.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was restored to the inbox", body = ActionResult), (status = 400, description = "Accept or ignore this request first", body = ApiErrorBody), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn restore(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -468,7 +468,7 @@ pub(crate) async fn mute(
     )
 }
 
-#[utoipa::path(post, path = "/api/v1/letters/{cid}/leave", operation_id = "letters_leave", summary = "Leave a Letter thread", description = "Leave a recipient's own Letter thread and stop receiving it until rejoined.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was left", body = ActionResult), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/letters/{cid}/leave", operation_id = "letters_leave", summary = "Leave a Letter thread", description = "Leave a recipient's own Letter thread and stop receiving it until rejoined.", tag = "Letters", params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")), responses((status = 200, description = "The Letter thread was left", body = ActionResult), (status = 400, description = "Accept or ignore this request first", body = ApiErrorBody), (status = 404, description = "The Letter is absent or belongs to another recipient", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn leave(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -524,6 +524,7 @@ pub(crate) async fn deliver_remote(
         &wire.id,
         &wire.cid,
         &wire.sender,
+        wire.via(&format!("{recipient}@{host}")),
         "",
         "",
         &wire.core,

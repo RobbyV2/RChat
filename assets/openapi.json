@@ -25098,7 +25098,7 @@
           {
             "name": "folder",
             "in": "query",
-            "description": "Folder to list. Defaults to `inbox`.",
+            "description": "One of inbox, requests, sent, archive, trash. Defaults to inbox.",
             "required": false,
             "schema": {
               "type": [
@@ -25552,7 +25552,7 @@
             }
           },
           "400": {
-            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "Accept or ignore this request first; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25726,7 +25726,7 @@
             }
           },
           "400": {
-            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "Accept or ignore this request first; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26300,7 +26300,7 @@
             }
           },
           "400": {
-            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "Accept or ignore this request first; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -80212,6 +80212,10 @@
           "folder"
         ],
         "properties": {
+          "author": {
+            "type": "string",
+            "description": "Author of the latest visible message, qualified for a remote sender."
+          },
           "cid": {
             "type": "string",
             "description": "Letter content id."
@@ -80229,6 +80233,14 @@
             "type": "integer",
             "format": "int64",
             "description": "Unix time of the latest visible message."
+          },
+          "muted": {
+            "type": "boolean",
+            "description": "Whether this recipient muted the Letter."
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Whether this recipient pinned the Letter."
           },
           "snippet": {
             "type": "string",
@@ -80264,6 +80276,10 @@
           "folder": {
             "type": "string",
             "description": "Recipient folder."
+          },
+          "left": {
+            "type": "boolean",
+            "description": "Whether this recipient left the Letter and stopped receiving replies."
           },
           "messages": {
             "type": "array",
