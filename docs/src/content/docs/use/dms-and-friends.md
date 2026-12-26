@@ -11,6 +11,16 @@ A DM is a conversation between two accounts on one instance. Every account also 
 
 The instance can limit who starts DMs (everyone, friends or nobody). Existing conversations keep working.
 
+## Letters
+
+Open **Inbox → Letters** and choose **New letter** to start a conversation with a subject. Enter local usernames or addresses such as `alex@example.org` for another instance. Check the To, Cc and Bcc fields before sending. Bcc recipients are hidden from the other recipients. An address on another instance can take time to reach, even after the letter has been queued.
+
+**Reply** answers the sender of a received letter. **Reply all** includes the visible recipients. A blind copy offers only **Reply** so you can keep your address private. Replying to an earlier message starts a branch. Use **Timeline** to read all replies or **By branch** to follow one path.
+
+Use **Sent** to find your outgoing letters and **Requests** to review new contacts. **Archive** files a conversation away. **Leave** stops further replies from reaching you until you rejoin from Archive. Search covers the letters currently loaded in the chosen folder. Select **Load older letters** to include another page.
+
+Drafts stay in the current tab. To continue an unsent new letter, choose **Resume draft** in that tab.
+
 ## Encrypted messages
 
 When the instance has end-to-end encryption on and the other person has encryption set up, the lock beside the message box encrypts outgoing messages. The lock starts on (change the default via Encrypt new messages by default in the palette) and remembers your choice per DM on this device. Encrypted messages carry a lock; once a DM has encrypted messages, plain messages show Not encrypted. When a message cannot be encrypted (encryption turned off, missing recipient devices, a changed key, an unverified new device), the app asks before sending plain. Delete and send encrypted, in your plain message's menu, resends the message encrypted. Edits, reactions and votes on an encrypted message are encrypted too, and a poll created with the lock on is an encrypted poll: both people see who voted, nobody can add options, and the author can close but not reopen the poll. Files sent with the lock on are encrypted locally so only ciphertext reaches the server (P2P files cannot be encrypted yet). Encrypted messages have no link previews. Forwarding an encrypted message into a locked DM re-encrypts the copy and shows Forwarded from the author once the author's signature verifies; forwarding anywhere else prompts first because the server will be able to read the copy.

@@ -1,4 +1,6 @@
-import type { Addr, LetterDraft, LetterMessage, StoredMailbox, Via } from './types'
+import type { Addr, LetterDraft, LetterMessage, LetterNode, StoredMailbox, Via } from './types'
+import { displayQualified } from '../qualified'
+import { letterHost } from './address'
 
 export type ReplyMode = 'reply' | 'all'
 export type Warning = 'bcc' | 'not_recipient' | 'dropped'
@@ -105,6 +107,34 @@ export const getsChain = (
   const already = new Set([parent.author, ...parent.to, ...parent.cc].map(x => x.toLowerCase()))
   return unique([...draft.to, ...draft.cc, ...draft.bcc], new Set([actor.toLowerCase()])).filter(
     x => !already.has(x)
+  )
+}
+
+// The hosted projection can mix bare and locally qualified usernames on the same letter.
+// Resolve both forms before removing the current account from Reply all.
+export const hostedReply = (
+  home: string,
+  account: string,
+  cid: string,
+  node: LetterNode,
+  mode: ReplyMode
+) => {
+  const host = letterHost(home)
+  const local = (person: string) => displayQualified(person, host)
+  return replyDraft(
+    {
+      actor: local(account),
+      parent: {
+        ...node,
+        cid,
+        author: local(node.author),
+        to: node.to.map(local),
+        cc: node.cc.map(local),
+      },
+      holding: node,
+      threadLeft: false,
+    },
+    mode
   )
 }
 

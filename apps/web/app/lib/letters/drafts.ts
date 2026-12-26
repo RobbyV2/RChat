@@ -56,6 +56,8 @@ export const loadDraft = (storage: StorageLike, key: string): StoredDraft | null
 }
 
 export const saveDraft = (storage: StorageLike, key: string, draft: LetterDraft, now: number) => {
+  const addresses = [...draft.to, ...draft.cc, ...draft.bcc]
+  if (addresses.length > 500 || addresses.some(address => address.length > 320)) return false
   const value: StoredDraft = {
     v: 1,
     id: key,
@@ -69,8 +71,11 @@ export const saveDraft = (storage: StorageLike, key: string, draft: LetterDraft,
     cid: draft.cid,
   }
   try {
-    storage.setItem(key, JSON.stringify(value))
-    return loadDraft(storage, key) !== null
+    // The session store may swallow a quota error. An older value at the same key
+    // doesn't mean this edit was saved.
+    const serialized = JSON.stringify(value)
+    storage.setItem(key, serialized)
+    return storage.getItem(key) === serialized
   } catch {
     return false
   }
@@ -79,7 +84,7 @@ export const saveDraft = (storage: StorageLike, key: string, draft: LetterDraft,
 export const deleteDraft = (storage: StorageLike, key: string) => {
   try {
     storage.removeItem(key)
-    return true
+    return storage.getItem(key) === null
   } catch {
     return false
   }

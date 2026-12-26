@@ -1,29 +1,37 @@
 'use client'
 
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import {
   Archive,
-  ArchiveX,
-  Check,
+  ArrowLeft,
+  Ellipsis,
   Inbox,
-  Mail,
+  LogOut,
   Pin,
-  Plus,
-  RotateCcw,
+  PinOff,
+  RefreshCw,
+  SquarePen,
   Trash2,
-  UserCheck,
-  UserX,
+  Volume2,
   VolumeX,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, IconButton } from '../controls'
+import { Button, Chip, IconButton, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
+import { Loaded, More, useAction, usePages, useSource } from '../loaded'
+import { FieldError } from '../ui'
 import { LetterComposer } from './letter_composer'
-import { LetterList, type LetterRow } from './letter_list'
+import { LetterList, rowFromSummary } from './letter_list'
 import { LetterView } from './letter_view'
-import { threadView, type LettersService } from '../../lib/letters/remote'
-import type { StorageLike } from '../../lib/letters/drafts'
-import type { ConversationView } from '../../lib/letters/types'
+import { hostedReply, type ReplyMode } from '../../lib/letters/compose'
+import { draftKey, loadDraft, type StorageLike } from '../../lib/letters/drafts'
+import {
+  LETTER_PAGE_SIZE,
+  threadView,
+  type LettersService,
+  type RemoteLetterThread,
+} from '../../lib/letters/remote'
+import type { LetterNode } from '../../lib/letters/types'
 
 interface LettersPanelProps {
   service: LettersService
@@ -33,282 +41,417 @@ interface LettersPanelProps {
   onClose?: () => void
 }
 
-type LetterFolder = 'inbox' | 'requests' | 'archive' | 'trash'
-const FOLDERS: readonly { id: LetterFolder; label: string }[] = [
-  { id: 'inbox', label: 'Inbox' },
-  { id: 'requests', label: 'Requests' },
-  { id: 'archive', label: 'Archive' },
-  { id: 'trash', label: 'Trash' },
-]
+const FOLDERS = {
+  inbox: { label: 'Inbox', empty: 'No letters yet. Choose New letter to start a conversation.' },
+  sent: { label: 'Sent', empty: 'Letters you send will appear here.' },
+  requests: { label: 'Requests', empty: 'No requests to review.' },
+  archive: { label: 'Archive', empty: 'Your archived letters will appear here.' },
+  trash: { label: 'Trash', empty: 'Trash is empty.' },
+} as const
+type Folder = keyof typeof FOLDERS
+type Compose = 'new' | { node: LetterNode; mode: ReplyMode }
+
+const MOVES = {
+  accept: 'Request accepted and moved to Inbox.',
+  ignore: 'Request ignored.',
+  archive: 'Letter archived.',
+  trash: 'Letter moved to Trash.',
+  restore: 'Letter moved to Inbox.',
+  leave: 'You left this letter. Rejoin it in Archive.',
+  rejoin: 'You rejoined this letter.',
+} as const
+
+function Reader({
+  service,
+  cid,
+  folder,
+  back,
+  reply,
+  read,
+  changed,
+}: {
+  service: LettersService
+  cid: string
+  folder: Folder
+  back: () => void
+  reply: (node: LetterNode, mode: ReplyMode) => void
+  read: (cid: string) => void
+  changed: (message?: string) => void
+}) {
+  const [load, source] = useSource(signal => service.get(cid, signal), [service, cid])
+  const [more, setMore] = useState(false)
+  const { busy, error, run } = useAction()
+  const id = useId()
+  const move = (action: keyof typeof MOVES) =>
+    void run(async () => {
+      const fn = service[action]
+      if (!fn) throw new Error('This action needs a newer server.')
+      await fn(cid)
+      changed(MOVES[action])
+      back()
+    })
+  const toggle = (name: 'pin' | 'mute', value: boolean) =>
+    void run(async () => {
+      const fn = service[name]
+      if (!fn) throw new Error('This action needs a newer server.')
+      await fn(cid, value)
+      source.change(thread => ({ ...thread, [name === 'pin' ? 'pinned' : 'muted']: value }))
+      changed()
+    })
+  return (
+    <Stack
+      gap="sm"
+      place="min-h-0 flex-1"
+      onKeyDown={e => {
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.defaultPrevented) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (more) setMore(false)
+        else if (!busy) back()
+      }}
+    >
+      <Row gap="xs" justify="between">
+        <Button icon={ArrowLeft} disabled={busy} onClick={back}>
+          Back to {FOLDERS[folder].label}
+        </Button>
+        {load.status === 'ready' && (
+          <Loaded load={load} what="this letter" skeleton={null} hold={false}>
+            {thread =>
+              thread.folder !== 'requests' &&
+              thread.folder !== 'trash' && (
+                <Row gap="none">
+                  <IconButton
+                    icon={thread.pinned ? PinOff : Pin}
+                    label={thread.pinned ? 'Unpin' : 'Pin'}
+                    disabled={busy}
+                    onClick={() => toggle('pin', !thread.pinned)}
+                  />
+                  <IconButton
+                    icon={thread.muted ? Volume2 : VolumeX}
+                    label={thread.muted ? 'Unmute' : 'Mute'}
+                    disabled={busy}
+                    onClick={() => toggle('mute', !thread.muted)}
+                  />
+                  <IconButton
+                    icon={Ellipsis}
+                    label="More letter actions"
+                    aria-expanded={more}
+                    aria-controls={more ? id : undefined}
+                    onClick={() => setMore(!more)}
+                  />
+                </Row>
+              )
+            }
+          </Loaded>
+        )}
+      </Row>
+      <FieldError message={error} />
+      <Stack gap="sm" place="min-h-0 flex-1 overflow-y-auto">
+        <Loaded load={load} what="this letter">
+          {thread => (
+            <>
+              {thread.folder === 'requests' ? (
+                <Surface tone="secondary" pad="md" gap="xs">
+                  <p className="text-sm">Accept this request to move it to your inbox and reply.</p>
+                  <Row gap="xs" wrap>
+                    <Button variant="filled" disabled={busy} onClick={() => move('accept')}>
+                      Accept
+                    </Button>
+                    <Button variant="danger" disabled={busy} onClick={() => move('ignore')}>
+                      Ignore
+                    </Button>
+                  </Row>
+                </Surface>
+              ) : thread.folder === 'trash' || thread.left ? (
+                <Surface tone="secondary" pad="md" gap="xs">
+                  <p className="text-sm">
+                    {thread.left
+                      ? 'You left this letter and won’t receive replies.'
+                      : 'This letter is in Trash.'}
+                  </p>
+                  <Button
+                    icon={Inbox}
+                    place="self-start"
+                    variant="tonal"
+                    disabled={busy}
+                    onClick={() => move(thread.left ? 'rejoin' : 'restore')}
+                  >
+                    {thread.left ? 'Rejoin' : 'Move to inbox'}
+                  </Button>
+                </Surface>
+              ) : null}
+              {more && (
+                <Surface id={id} pad="xs" radius="lg">
+                  {thread.folder === 'archive' ? (
+                    !thread.left && (
+                      <Button
+                        align="start"
+                        icon={Inbox}
+                        disabled={busy}
+                        onClick={() => move(thread.left === undefined ? 'rejoin' : 'restore')}
+                      >
+                        Move to inbox
+                      </Button>
+                    )
+                  ) : (
+                    <Button
+                      align="start"
+                      icon={Archive}
+                      disabled={busy}
+                      onClick={() => move('archive')}
+                    >
+                      Archive
+                    </Button>
+                  )}
+                  {!thread.left && (
+                    <Button
+                      align="start"
+                      icon={LogOut}
+                      disabled={busy}
+                      onClick={() => move('leave')}
+                    >
+                      Leave letter
+                    </Button>
+                  )}
+                  <Button
+                    align="start"
+                    variant="danger"
+                    icon={Trash2}
+                    disabled={busy}
+                    onClick={() => move('trash')}
+                  >
+                    Move to trash
+                  </Button>
+                </Surface>
+              )}
+              <Thread
+                thread={thread}
+                service={service}
+                read={read}
+                reply={busy ? undefined : reply}
+              />
+            </>
+          )}
+        </Loaded>
+      </Stack>
+    </Stack>
+  )
+}
+
+function Thread({
+  thread,
+  service,
+  read,
+  reply,
+}: {
+  thread: RemoteLetterThread
+  service: LettersService
+  read: (cid: string) => void
+  reply?: (node: LetterNode, mode: ReplyMode) => void
+}) {
+  const conversation = useMemo(() => threadView(thread), [thread])
+  const { error, run } = useAction()
+  const { cid, unread } = thread
+  const markRead = useCallback(() => {
+    if (!unread || !service.markRead) return
+    void run(async () => {
+      await service.markRead?.(cid)
+      read(cid)
+    })
+  }, [cid, unread, read, run, service])
+  useEffect(markRead, [markRead])
+  return (
+    <>
+      {error && (
+        <Row gap="xs" wrap>
+          <span role="alert" className="text-sm text-error">
+            Couldn’t mark this letter as read.
+          </span>
+          <Button onClick={markRead}>Try again</Button>
+        </Row>
+      )}
+      <LetterView
+        conversation={conversation}
+        onReply={
+          reply && thread.folder !== 'trash' && thread.folder !== 'requests'
+            ? (id, mode) => {
+                const node = conversation.nodes.find(item => item.id === id)
+                if (node) reply(node, mode)
+              }
+            : undefined
+        }
+      />
+    </>
+  )
+}
 
 export function LettersPanel({ service, account, home, storage, onClose }: LettersPanelProps) {
-  const [rows, setRows] = useState<LetterRow[]>([])
-  const [selected, setSelected] = useState<ConversationView | null>(null)
-  const [compose, setCompose] = useState(false)
-  const [replyTo, setReplyTo] = useState<string | null>(null)
-  const [busy, setBusy] = useState(true)
-  const [actionBusy, setActionBusy] = useState(false)
-  const [folder, setFolder] = useState<LetterFolder>('inbox')
-  const [threadState, setThreadState] = useState<{
-    pinned: boolean
-    muted: boolean
-    left: boolean
-  } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const refresh = useCallback(async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      const summaries = await service.list(folder)
-      setRows(
-        summaries.map(summary => ({
-          cid: summary.cid,
-          subject: summary.subject,
-          snippet: summary.snippet,
-          people: [],
-          unread: summary.unread,
-          lastAt: summary.last_at,
-          request: folder === 'requests',
-        }))
-      )
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Letters could not be loaded.')
-    } finally {
-      setBusy(false)
-    }
-  }, [folder, service])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
-
-  const open = async (cid: string) => {
-    setError(null)
-    try {
-      const remote = await service.get(cid)
-      const view = threadView(remote)
-      if (service.markRead && remote.unread > 0) {
-        await service.markRead(cid)
-        view.nodes = view.nodes.map(node => ({ ...node, read: true }))
-      }
-      setSelected(view)
-      setThreadState({
-        pinned: remote.pinned,
-        muted: remote.muted,
-        left: remote.folder === 'trash',
-      })
-      setCompose(false)
-      setReplyTo(null)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'That letter could not be opened.')
-    }
+  const [folder, setFolder] = useState<Folder>('inbox')
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [compose, setCompose] = useState<Compose | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const key = draftKey(home, account, 'new')
+  const [hasDraft, setHasDraft] = useState(() => !!loadDraft(storage, key))
+  const [list, source] = usePages(
+    async (cursor, signal) => {
+      const offset = Number(cursor)
+      const items = await service.list(folder, offset, signal)
+      return { items, next: items.length < LETTER_PAGE_SIZE ? null : String(offset + items.length) }
+    },
+    letter => letter.cid,
+    [service, folder]
+  )
+  const read = useCallback(
+    (cid: string) => {
+      source.change(rows => rows.map(row => (row.cid === cid ? { ...row, unread: false } : row)))
+    },
+    [source]
+  )
+  const changed = (message?: string) => {
+    setNotice(message ?? null)
+    source.refresh()
   }
 
-  const action = async (
-    name:
-      'accept' | 'ignore' | 'archive' | 'trash' | 'restore' | 'pin' | 'mute' | 'leave' | 'rejoin'
-  ) => {
-    if (!selected) return
-    const fn = service[name]
-    if (!fn) {
-      setError('This action needs a newer server.')
-      return
-    }
-    setActionBusy(true)
-    setError(null)
-    try {
-      await fn(selected.cid)
-      if (name === 'pin' || name === 'mute') {
-        setThreadState(current =>
-          current ? { ...current, [name === 'pin' ? 'pinned' : 'muted']: true } : current
-        )
-      } else {
-        setSelected(null)
-        setThreadState(null)
-      }
-      await refresh()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The letter action failed.')
-    } finally {
-      setActionBusy(false)
-    }
+  if (compose) {
+    const reply = compose === 'new' ? null : compose
+    return (
+      <LetterComposer
+        account={account}
+        home={home}
+        draftId={reply ? (reply.mode === 'all' ? 'all:' : '') + reply.node.id : 'new'}
+        storage={storage}
+        initial={
+          reply && selected
+            ? hostedReply(home, account, selected, reply.node, reply.mode)
+            : undefined
+        }
+        mode={reply?.mode}
+        parent={reply?.node}
+        onSend={async draft => {
+          const sent =
+            reply && selected ? await service.reply(selected, draft) : await service.create(draft)
+          setSelected(null)
+          changed(
+            sent.remote?.length
+              ? 'Queued for delivery to other instances.'
+              : reply
+                ? 'Reply sent.'
+                : 'Letter sent.'
+          )
+        }}
+        onClose={() => {
+          setHasDraft(!!loadDraft(storage, key))
+          setCompose(null)
+        }}
+      />
+    )
   }
 
-  const initial = useMemo(() => {
-    if (!replyTo || !selected) return undefined
-    const node = selected.nodes.find(item => item.id === replyTo)
-    if (!node) return undefined
-    return {
-      to: [node.author],
-      cc: node.cc,
-      bcc: [],
-      subject: node.subject,
-      body: '',
-      parent: node.id,
-      cid: selected.cid,
-    }
-  }, [replyTo, selected])
+  if (selected)
+    return (
+      <Surface tone="plain" radius="none" pad="sm" place="min-h-0 flex-1">
+        <Reader
+          key={selected}
+          service={service}
+          cid={selected}
+          folder={folder}
+          back={() => setSelected(null)}
+          reply={(node, mode) => setCompose({ node, mode })}
+          read={read}
+          changed={changed}
+        />
+      </Surface>
+    )
 
-  const send = async (draft: Parameters<LettersService['create']>[0]) => {
-    if (selected && replyTo) await service.reply(selected.cid, draft)
-    else await service.create(draft)
-    setCompose(false)
-    setReplyTo(null)
-    await refresh()
-  }
-
+  const needle = query.trim().toLowerCase()
   return (
-    <Stack gap="none" place="h-full min-h-0 w-full">
-      <Surface as="header" tone="plain" radius="none" pad="md" inset="bar" place="shrink-0">
+    <Stack gap="none" place="min-h-0 min-w-0 flex-1">
+      <Surface
+        as="header"
+        tone="plain"
+        radius="none"
+        pad="md"
+        inset="bar"
+        gap="xs"
+        border="bottom"
+        place="shrink-0"
+      >
         <Row gap="xs">
-          <Mail size={18} aria-hidden className="text-on-surface-variant" />
-          <span className="font-medium">Letters</span>
-          <Row gap="none" place="ml-auto shrink-0">
-            <Button
-              icon={Plus}
-              onClick={() => {
-                setSelected(null)
-                setReplyTo(null)
-                setCompose(true)
-              }}
-            >
-              New letter
-            </Button>
-            {onClose && <IconButton icon={X} label="Close letters" onClick={onClose} />}
-          </Row>
+          <TextField
+            type="search"
+            label="Search loaded letters"
+            labelShown={false}
+            placeholder="Search letters"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+          />
+          <IconButton icon={RefreshCw} label="Refresh letters" onClick={() => changed()} />
+          <Button
+            icon={SquarePen}
+            variant="filled"
+            place="shrink-0"
+            onClick={() => {
+              setNotice(null)
+              setCompose('new')
+            }}
+          >
+            {hasDraft ? 'Resume draft' : 'New letter'}
+          </Button>
+          {onClose && <IconButton icon={X} label="Close letters" onClick={onClose} />}
         </Row>
-        <Row gap="2xs" role="tablist" aria-label="Letter folders" wrap>
-          {FOLDERS.map(item => (
-            <Button
-              key={item.id}
-              size="sm"
-              variant={folder === item.id ? 'tonal' : 'text'}
-              aria-pressed={folder === item.id}
+        <Row gap="2xs" role="group" aria-label="Letter folders" wrap>
+          {(Object.keys(FOLDERS) as Folder[]).map(item => (
+            <Chip
+              key={item}
+              variant="reaction"
+              place="grow"
+              on={folder === item}
               onClick={() => {
-                setFolder(item.id)
-                setSelected(null)
-                setThreadState(null)
+                setQuery('')
+                setNotice(null)
+                setFolder(item)
               }}
             >
-              {item.label}
-            </Button>
+              <span className="text-xs">{FOLDERS[item].label}</span>
+            </Chip>
           ))}
         </Row>
       </Surface>
-      {error && (
-        <Surface tone="plain" radius="none" pad="md" inset="bar">
-          <span role="alert" className="text-sm text-error">
-            {error}
-          </span>
-        </Surface>
-      )}
-      <Surface tone="plain" radius="none" pad="sm" place="min-h-0 flex-1 overflow-y-auto">
-        {compose ? (
-          <LetterComposer
-            account={account}
-            home={home}
-            draftId={replyTo ?? 'new'}
-            storage={storage}
-            initial={initial}
-            onSend={send}
-            onClose={() => {
-              setCompose(false)
-              setReplyTo(null)
-            }}
-          />
-        ) : selected ? (
-          <Stack gap="sm">
-            <Row gap="xs" wrap>
-              <Button icon={Inbox} onClick={() => setSelected(null)}>
-                Back to letters
-              </Button>
-              {folder === 'requests' ? (
-                <>
-                  <Button
-                    variant="accept"
-                    icon={UserCheck}
-                    busy={actionBusy}
-                    onClick={() => void action('accept')}
-                  >
-                    Accept
-                  </Button>
-                  <Button
-                    variant="danger"
-                    icon={UserX}
-                    busy={actionBusy}
-                    onClick={() => void action('ignore')}
-                  >
-                    Ignore
-                  </Button>
-                </>
-              ) : (
-                <>
-                  {folder === 'trash' ? (
-                    <Button
-                      icon={RotateCcw}
-                      busy={actionBusy}
-                      onClick={() => void action('restore')}
-                    >
-                      Restore
-                    </Button>
-                  ) : (
-                    <>
-                      <Button
-                        icon={Archive}
-                        busy={actionBusy}
-                        onClick={() => void action('archive')}
-                      >
-                        Archive
-                      </Button>
-                      <Button
-                        icon={Trash2}
-                        variant="danger"
-                        busy={actionBusy}
-                        onClick={() => void action('trash')}
-                      >
-                        Trash
-                      </Button>
-                    </>
-                  )}
-                  {!threadState?.pinned && (
-                    <Button icon={Pin} busy={actionBusy} onClick={() => void action('pin')}>
-                      Pin
-                    </Button>
-                  )}
-                  {!threadState?.muted && (
-                    <Button icon={VolumeX} busy={actionBusy} onClick={() => void action('mute')}>
-                      Mute
-                    </Button>
-                  )}
-                  {!threadState?.left && (
-                    <Button icon={ArchiveX} busy={actionBusy} onClick={() => void action('leave')}>
-                      Leave
-                    </Button>
-                  )}
-                  {threadState?.left && (
-                    <Button icon={Check} busy={actionBusy} onClick={() => void action('rejoin')}>
-                      Rejoin
-                    </Button>
-                  )}
-                </>
-              )}
-            </Row>
-            <LetterView
-              conversation={selected}
-              onReply={id => {
-                setReplyTo(id)
-                setCompose(true)
-              }}
-            />
-          </Stack>
-        ) : busy ? (
-          <Surface tone="plain" pad="xl" align="center">
-            <span role="status">Loading letters…</span>
-          </Surface>
-        ) : (
-          <LetterList rows={rows} onOpen={cid => void open(cid)} />
+      <Surface tone="plain" radius="none" pad="sm" gap="xs" place="min-h-0 flex-1 overflow-y-auto">
+        {notice && (
+          <p role="status" className="text-sm text-primary">
+            {notice}
+          </p>
         )}
+        <Loaded
+          load={list}
+          what="letters"
+          empty={<LetterList rows={[]} onOpen={setSelected} empty={FOLDERS[folder].empty} />}
+        >
+          {pages => {
+            const rows = pages.items.filter(
+              row =>
+                !needle ||
+                [row.subject, row.author, row.snippet].some(text =>
+                  text?.toLowerCase().includes(needle)
+                )
+            )
+            return (
+              <>
+                <LetterList
+                  rows={rows.map(rowFromSummary)}
+                  onOpen={cid => {
+                    setNotice(null)
+                    setSelected(cid)
+                  }}
+                  empty="No matches in the loaded letters."
+                />
+                <More pages={pages} label="Load older letters" />
+              </>
+            )
+          }}
+        </Loaded>
       </Surface>
     </Stack>
   )

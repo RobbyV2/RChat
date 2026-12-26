@@ -1,4 +1,5 @@
 import type { Addr } from './types'
+import { displayQualified, hostOf, isHost, normalizeHost } from '../qualified'
 
 export interface AddressChip {
   value: Addr
@@ -11,14 +12,15 @@ export interface AddressChip {
 
 const p2p = /^p2p:[A-Za-z0-9_-]{1,64}$/
 const name = /^[a-z0-9_.-]{1,100}$/
-const host = /^[a-z0-9.-]{1,253}(?::[0-9]{1,5})?$/
+
+export const letterHost = (home: string) => hostOf(home) ?? normalizeHost(home)
 
 export const normalizeAddress = (raw: string, home: string): Addr => {
   const value = raw.trim()
   if (value.startsWith('p2p:')) return value
   const at = value.lastIndexOf('@')
   if (at > 0) return `${value.slice(0, at).toLowerCase()}@${value.slice(at + 1).toLowerCase()}`
-  return `${value.toLowerCase()}@${home.toLowerCase()}`
+  return `${value.toLowerCase()}@${letterHost(home)}`
 }
 
 export const parseAddress = (raw: string, home: string): AddressChip => {
@@ -28,7 +30,7 @@ export const parseAddress = (raw: string, home: string): AddressChip => {
   const at = value.lastIndexOf('@')
   const user = at > 0 ? value.slice(0, at) : ''
   const hostPart = at > 0 ? value.slice(at + 1) : ''
-  const valid = name.test(user) && host.test(hostPart)
+  const valid = name.test(user) && isHost(hostPart)
   return {
     value,
     name: user,
@@ -39,17 +41,32 @@ export const parseAddress = (raw: string, home: string): AddressChip => {
   }
 }
 
+export const addressTokens = (raw: string) => raw.split(/[\s,;]+/u).filter(Boolean)
+
 export const parseAddressList = (raw: string, home: string): AddressChip[] => {
   const seen = new Set<string>()
   const out: AddressChip[] = []
-  for (const token of raw
-    .split(/[\s,;]+/u)
-    .map(x => x.trim())
-    .filter(Boolean)) {
+  for (const token of addressTokens(raw)) {
     const chip = parseAddress(token, home)
     if (seen.has(chip.value)) continue
     seen.add(chip.value)
     out.push(chip)
   }
   return out
+}
+
+// The hosted endpoint routes every qualified address to federation, even a local host.
+// Keep full origins for storage keys and strip the local host only at the address boundary.
+export const hostedAddresses = (text: string, home: string) => {
+  const host = letterHost(home)
+  const chips = parseAddressList(text, host)
+  const error = chips.some(chip => !chip.valid)
+    ? 'Enter a username or name@instance. Separate recipients with commas.'
+    : chips.some(chip => chip.p2p)
+      ? 'Use a hosted account for this letter. P2P contacts need a direct message.'
+      : null
+  return {
+    values: [...new Set(chips.map(chip => displayQualified(chip.value, host)))],
+    error,
+  }
 }

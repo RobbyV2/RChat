@@ -1,48 +1,20 @@
 import type { ConversationView, LetterDraft } from './types'
 import { ask, ops, type Ask } from '../asks'
+import type { LetterMessage, LetterSummary, LetterThread, CreatedLetter } from '../api/gen'
 
-export interface RemoteLetterSummary {
-  cid: string
-  subject: string
-  snippet: string
-  last_at: number
-  unread: boolean
-  count: number
-  folder: string
-}
+export type RemoteLetterSummary = LetterSummary
+export type RemoteLetterMessage = LetterMessage
+export type RemoteLetterThread = LetterThread
+type SentLetter = Pick<CreatedLetter, 'cid' | 'id'> &
+  Partial<Pick<CreatedLetter, 'local' | 'remote'>>
 
-export interface RemoteLetterMessage {
-  id: string
-  cid: string
-  parent: string | null
-  author: string
-  to: string[]
-  cc: string[]
-  subject: string
-  body: string | null
-  ts: number
-  reasons: string
-  from: string
-  read: boolean
-  hidden: boolean
-  request: boolean
-}
-
-export interface RemoteLetterThread {
-  cid: string
-  subject: string
-  folder: string
-  pinned: boolean
-  muted: boolean
-  unread: number
-  messages: RemoteLetterMessage[]
-}
+export const LETTER_PAGE_SIZE = 50
 
 export interface LettersService {
-  list(folder?: string): Promise<RemoteLetterSummary[]>
-  get(cid: string): Promise<RemoteLetterThread>
-  create(draft: LetterDraft): Promise<{ cid: string; id: string }>
-  reply(cid: string, draft: LetterDraft): Promise<{ cid: string; id: string }>
+  list(folder?: string, offset?: number, signal?: AbortSignal): Promise<RemoteLetterSummary[]>
+  get(cid: string, signal?: AbortSignal): Promise<RemoteLetterThread>
+  create(draft: LetterDraft): Promise<SentLetter>
+  reply(cid: string, draft: LetterDraft): Promise<SentLetter>
   /** Lifecycle operations are optional while talking to an older 0.8 server. */
   markRead?(cid: string): Promise<void>
   accept?(cid: string): Promise<void>
@@ -50,52 +22,47 @@ export interface LettersService {
   archive?(cid: string): Promise<void>
   trash?(cid: string): Promise<void>
   restore?(cid: string): Promise<void>
-  pin?(cid: string): Promise<void>
-  mute?(cid: string): Promise<void>
+  pin?(cid: string, value?: boolean): Promise<void>
+  mute?(cid: string, value?: boolean): Promise<void>
   leave?(cid: string): Promise<void>
   rejoin?(cid: string): Promise<void>
 }
 
-const optionalCall = <T>(
-  send: <U>(request: Ask<U>) => Promise<U>,
-  name: string,
-  args: unknown
-): Promise<T> => {
-  const operation = (ops as unknown as Record<string, unknown>)[name]
-  if (!operation) return Promise.reject(new Error('This Letters action needs a newer server.'))
-  return send(ask.call(operation as never, args as never) as Ask<T>)
-}
-
 export const lettersService = (send: <T>(request: Ask<T>) => Promise<T>): LettersService => {
-  const lifecycle = (name: string) => (cid: string) =>
-    optionalCall<{ ok?: boolean }>(send, name, { path: { cid } }).then(() => undefined)
+  const lifecycle = (op: typeof ops.letters_archive) => async (cid: string) => {
+    await send(ask.call(op, { path: { cid } }))
+  }
+  const toggle =
+    (op: typeof ops.letters_pin) =>
+    async (cid: string, value = true) => {
+      await send(ask.call(op, { path: { cid }, body: { value } }))
+    }
   return {
-    list: folder =>
-      send(ask.call(ops.letters_list, { query: { folder, limit: 50 } })) as Promise<
-        RemoteLetterSummary[]
-      >,
-    get: cid => send(ask.call(ops.letters_get, { path: { cid } })) as Promise<RemoteLetterThread>,
-    create: draft =>
-      send(ask.call(ops.letters_create, { body: draft })) as Promise<{ cid: string; id: string }>,
+    list: (folder, offset = 0, signal) =>
+      send(
+        ask.call(ops.letters_list, { query: { folder, offset, limit: LETTER_PAGE_SIZE }, signal })
+      ),
+    get: (cid, signal) => send(ask.call(ops.letters_get, { path: { cid }, signal })),
+    create: draft => send(ask.call(ops.letters_create, { body: draft })),
     reply: (cid, draft) => {
       if (!draft.parent) throw new Error('A reply needs its parent message.')
       return send(
         ask.call(ops.letters_reply, {
           path: { cid },
-          body: draft as LetterDraft & { parent: string },
+          body: { ...draft, parent: draft.parent },
         })
-      ) as Promise<{ cid: string; id: string }>
+      )
     },
-    markRead: lifecycle('letters_mark_read'),
-    accept: lifecycle('letters_accept'),
-    ignore: lifecycle('letters_ignore'),
-    archive: lifecycle('letters_archive'),
-    trash: lifecycle('letters_trash'),
-    restore: lifecycle('letters_restore'),
-    pin: lifecycle('letters_pin'),
-    mute: lifecycle('letters_mute'),
-    leave: lifecycle('letters_leave'),
-    rejoin: lifecycle('letters_rejoin'),
+    markRead: lifecycle(ops.letters_mark_read),
+    accept: lifecycle(ops.letters_accept),
+    ignore: lifecycle(ops.letters_ignore),
+    archive: lifecycle(ops.letters_archive),
+    trash: lifecycle(ops.letters_trash),
+    restore: lifecycle(ops.letters_restore),
+    pin: toggle(ops.letters_pin),
+    mute: toggle(ops.letters_mute),
+    leave: lifecycle(ops.letters_leave),
+    rejoin: lifecycle(ops.letters_rejoin),
   }
 }
 
@@ -126,7 +93,9 @@ export const threadView = (thread: RemoteLetterThread): ConversationView => {
   const path = (leaf: string) => {
     const out: string[] = []
     let current: string | null = leaf
-    while (current) {
+    const seen = new Set<string>()
+    while (current && !seen.has(current)) {
+      seen.add(current)
       const message = byId.get(current)
       if (!message) break
       out.push(current)
@@ -142,7 +111,12 @@ export const threadView = (thread: RemoteLetterThread): ConversationView => {
     })
   )
   const participants = new Set<string>()
+  const addresses = (message: RemoteLetterMessage) =>
+    new Set([message.author, ...message.to, ...message.cc])
   const nodes = messages.map(message => {
+    const parent = message.parent ? byId.get(message.parent) : undefined
+    const before = parent && addresses(parent)
+    const current = addresses(message)
     participants.add(message.author)
     message.to.forEach(person => participants.add(person))
     message.cc.forEach(person => participants.add(person))
@@ -152,7 +126,8 @@ export const threadView = (thread: RemoteLetterThread): ConversationView => {
       author: message.author,
       to: [...message.to],
       cc: [...message.cc],
-      bcc: reasonsToVia(message.reasons) === 'bcc' ? [message.from] : null,
+      // 'from' is the sender, including on a blind copy. The server never sends the envelope.
+      bcc: null,
       subject: message.subject,
       body: message.body ?? '[This message is no longer available.]',
       at: message.ts,
@@ -163,8 +138,8 @@ export const threadView = (thread: RemoteLetterThread): ConversationView => {
       hidden: message.hidden,
       depth: path(message.id).length - 1,
       branch: branchOf.get(message.id) ?? 0,
-      added: [],
-      dropped: [],
+      added: before ? [...current].filter(person => !before.has(person)) : [],
+      dropped: before ? [...before].filter(person => !current.has(person)) : [],
     }
   })
   return {
@@ -175,6 +150,6 @@ export const threadView = (thread: RemoteLetterThread): ConversationView => {
     leaves,
     branches,
     participants: [...participants].sort(),
-    youLeft: thread.folder === 'trash',
+    youLeft: thread.left ?? false,
   }
 }

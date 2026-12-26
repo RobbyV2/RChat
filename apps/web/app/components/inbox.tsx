@@ -281,7 +281,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
           <span className="font-medium">Inbox</span>
           <ViewActorTag header />
           <Row gap="none" place="ml-auto shrink-0">
-            {canEdit && (
+            {canEdit && !lettersTab && (
               <>
                 <IconButton
                   icon={ListFilter}
@@ -292,12 +292,12 @@ function Panel({ onClose, afterJump }: PanelProps) {
                 <QueueButton open={() => setTool('queue')} />
               </>
             )}
-            <ScheduledButton />
+            {!lettersTab && <ScheduledButton />}
             {onClose && <IconButton icon={X} label="Close inbox" onClick={() => onClose(false)} />}
           </Row>
         </Row>
         <Row gap="xs" justify="between" wrap>
-          <Row gap="none" role="tablist" aria-label="Inbox" onKeyDown={navigate}>
+          <Row gap="none" role="tablist" aria-label="Inbox" onKeyDown={navigate} wrap>
             {TABS.map(name => (
               <Tab
                 key={name}
@@ -343,13 +343,20 @@ function Panel({ onClose, afterJump }: PanelProps) {
         </Row>
       </Surface>
       {lettersTab ? (
-        <LettersPanel
-          service={lettersRemote}
-          account={username}
-          home={account.conn.origin}
-          storage={account.handoff}
-          onClose={onClose ? () => onClose(false) : undefined}
-        />
+        <Stack
+          gap="none"
+          id={panelId}
+          role="tabpanel"
+          aria-labelledby={tabId(tab)}
+          place="min-h-0 min-w-0 flex-1"
+        >
+          <LettersPanel
+            service={lettersRemote}
+            account={username}
+            home={account.conn.origin}
+            storage={account.handoff}
+          />
+        </Stack>
       ) : (
         <>
           <InboxNotices onOpen={jump} />

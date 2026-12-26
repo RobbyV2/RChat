@@ -1,11 +1,15 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { Send, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Send, Trash2, X } from 'lucide-react'
 import { Button, IconButton, TextArea, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
+import { useAction } from '../loaded'
+import { Name } from '../name'
+import { FieldError } from '../ui'
 import { useClock } from '../../lib/client/react'
-import { parseAddressList } from '../../lib/letters/address'
+import { addressTokens, hostedAddresses, letterHost } from '../../lib/letters/address'
+import { getsChain, type ReplyMode } from '../../lib/letters/compose'
 import {
   deleteDraft,
   draftKey,
@@ -13,7 +17,8 @@ import {
   saveDraft,
   type StorageLike,
 } from '../../lib/letters/drafts'
-import type { LetterDraft } from '../../lib/letters/types'
+import type { LetterDraft, LetterNode } from '../../lib/letters/types'
+import { personCalled } from '../../lib/names'
 
 export interface LetterComposerProps {
   account: string
@@ -21,11 +26,19 @@ export interface LetterComposerProps {
   draftId: string
   storage: StorageLike
   initial?: Partial<LetterDraft>
+  parent?: LetterNode
+  mode?: ReplyMode
   onSend: (draft: LetterDraft) => Promise<void>
   onClose?: () => void
 }
 
-const listText = (values: readonly string[]) => values.join(', ')
+const fields = (draft: Partial<LetterDraft>) => ({
+  to: draft.to?.join(', ') ?? '',
+  cc: draft.cc?.join(', ') ?? '',
+  bcc: draft.bcc?.join(', ') ?? '',
+  subject: draft.subject ?? '',
+  body: draft.body ?? '',
+})
 
 export function LetterComposer({
   account,
@@ -33,126 +46,258 @@ export function LetterComposer({
   draftId,
   storage,
   initial,
+  parent,
+  mode,
   onSend,
   onClose,
 }: LetterComposerProps) {
   const clock = useClock()
   const key = draftKey(home, account, draftId)
-  const saved = useMemo(() => loadDraft(storage, key), [storage, key])
-  const [toText, setToText] = useState(listText(saved?.to ?? initial?.to ?? []))
-  const [ccText, setCcText] = useState(listText(saved?.cc ?? initial?.cc ?? []))
-  const [bccText, setBccText] = useState(listText(saved?.bcc ?? initial?.bcc ?? []))
-  const [subject, setSubject] = useState(saved?.subject ?? initial?.subject ?? '')
-  const [body, setBody] = useState(saved?.body ?? initial?.body ?? '')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const to = useMemo(() => parseAddressList(toText, home), [toText, home])
-  const cc = useMemo(() => parseAddressList(ccText, home), [ccText, home])
-  const bcc = useMemo(() => parseAddressList(bccText, home), [bccText, home])
-  const draft = useMemo<LetterDraft>(
+  const [saved] = useState(() => loadDraft(storage, key))
+  const [form, setForm] = useState(() => fields(saved ?? initial ?? {}))
+  const [copies, setCopies] = useState(!!(form.cc || form.bcc))
+  const [savedForm, setSavedForm] = useState(saved ? form : null)
+  const [edited, setEdited] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const { busy, error, run, fail } = useAction()
+  const toInput = useRef<HTMLInputElement>(null)
+  const messageInput = useRef<HTMLTextAreaElement>(null)
+  const host = letterHost(home)
+  const recipients = useMemo(
     () => ({
-      to: to.filter(x => x.valid).map(x => x.value),
-      cc: cc.filter(x => x.valid).map(x => x.value),
-      bcc: bcc.filter(x => x.valid).map(x => x.value),
-      subject,
-      body,
-      parent: saved?.parent ?? initial?.parent,
-      cid: saved?.cid ?? initial?.cid,
+      to: hostedAddresses(form.to, host),
+      cc: hostedAddresses(form.cc, host),
+      bcc: hostedAddresses(form.bcc, host),
     }),
-    [to, cc, bcc, subject, body, saved?.parent, saved?.cid, initial?.parent, initial?.cid]
+    [form.to, form.cc, form.bcc, host]
   )
-
-  useEffect(() => {
-    const cancel = clock.after(2000, () => saveDraft(storage, key, draft, clock.now()))
-    return cancel
-  }, [clock, storage, key, draft])
-
-  const invalid = [...to, ...cc, ...bcc].filter(x => !x.valid)
-  const submit = async () => {
-    if (!draft.to.length && !draft.cc.length && !draft.bcc.length) {
-      setError('Add at least one recipient.')
-      return
-    }
-    if (invalid.length) {
-      setError('Fix the recipient addresses before sending.')
-      return
-    }
-    setError(null)
-    setBusy(true)
-    try {
-      await onSend(draft)
-      deleteDraft(storage, key)
-      onClose?.()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The letter could not be sent.')
-    } finally {
-      setBusy(false)
-    }
+  const draft: LetterDraft = {
+    to: recipients.to.values,
+    cc: recipients.cc.values,
+    bcc: recipients.bcc.values,
+    subject: form.subject,
+    body: form.body,
+    parent: initial?.parent,
+    cid: initial?.cid,
+  }
+  const invalid = recipients.to.error ?? recipients.cc.error ?? recipients.bcc.error
+  const count = draft.to.length + draft.cc.length + draft.bcc.length
+  const title = mode === 'all' ? 'Reply all' : initial?.parent ? 'Reply' : 'New letter'
+  const update = (field: keyof typeof form, value: string) => {
+    fail(null)
+    setEdited(true)
+    setDiscarding(false)
+    setForm(current => ({ ...current, [field]: value }))
   }
 
+  useEffect(() => {
+    if (initial?.parent && !saved) messageInput.current?.focus()
+    else toInput.current?.focus()
+  }, [initial?.parent, saved])
+
+  // Keep partial addresses in the draft. Only sending normalizes and validates recipients.
+  // Closing the inbox or switching tabs also flushes the last edit before the timer fires.
+  const pending = useRef<(() => boolean) | null>(null)
+  useEffect(() => {
+    if (!edited || savedForm === form) return
+    const write = () =>
+      saveDraft(
+        storage,
+        key,
+        {
+          ...form,
+          to: addressTokens(form.to),
+          cc: addressTokens(form.cc),
+          bcc: addressTokens(form.bcc),
+          parent: initial?.parent,
+          cid: initial?.cid,
+        },
+        clock.now()
+      )
+    pending.current = write
+    return clock.after(2000, () => {
+      if (pending.current !== write) return
+      const ok = write()
+      setSaveFailed(!ok)
+      if (ok) {
+        pending.current = null
+        setSavedForm(form)
+      }
+    })
+  }, [clock, storage, key, form, edited, savedForm, initial?.parent, initial?.cid])
+  useEffect(
+    () => () => {
+      pending.current?.()
+    },
+    []
+  )
+
+  const close = () => {
+    if (busy) return
+    if (pending.current && !pending.current()) {
+      setSaveFailed(true)
+      return
+    }
+    pending.current = null
+    onClose?.()
+  }
+  const discard = () => {
+    if (!deleteDraft(storage, key)) return fail('Could not discard this draft.')
+    pending.current = null
+    onClose?.()
+  }
+  const submit = () => {
+    if (discarding) return
+    if (invalid) return fail(invalid)
+    if (!count) return fail('Add at least one recipient.')
+    if (count > 50) return fail('A letter can go to at most 50 people.')
+    void run(async () => {
+      await onSend(draft)
+      pending.current = null
+      deleteDraft(storage, key)
+      onClose?.()
+    })
+  }
   return (
     <Surface
       as="form"
-      tone="high"
-      radius="lg"
-      pad="lg"
+      aria-label={title}
+      tone="plain"
+      radius="none"
+      pad="md"
       gap="md"
+      place="min-h-0 flex-1 overflow-y-auto"
+      onKeyDown={e => {
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing || !onClose) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (discarding) setDiscarding(false)
+        else close()
+      }}
       onSubmit={e => {
         e.preventDefault()
-        void submit()
+        submit()
       }}
     >
-      <Row gap="sm" justify="between">
-        <span className="text-lg font-medium">New letter</span>
-        {onClose && <IconButton icon={X} label="Close composer" onClick={onClose} />}
+      <Row gap="xs" justify="between">
+        <Stack gap="3xs" place="min-w-0">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <span className="truncate text-xs text-on-surface-variant">
+            From <Name of={personCalled(`${account}@${host}`, null, true)} />
+          </span>
+        </Stack>
+        {onClose && <IconButton icon={X} label="Close composer" disabled={busy} onClick={close} />}
       </Row>
-      <Stack gap="sm">
-        <TextField
-          label="To"
-          value={toText}
-          onChange={e => setToText(e.target.value)}
-          autoComplete="off"
-        />
-        <TextField
-          label="CC"
-          value={ccText}
-          onChange={e => setCcText(e.target.value)}
-          autoComplete="off"
-        />
-        <TextField
-          label="BCC"
-          value={bccText}
-          onChange={e => setBccText(e.target.value)}
-          autoComplete="off"
-        />
+      <Stack gap="sm" as="fieldset" disabled={busy} place="min-w-0 shrink-0">
+        <Stack gap="2xs">
+          <Row gap="xs" align="end">
+            <Stack gap="none" place="min-w-0 flex-1">
+              <TextField
+                ref={toInput}
+                label="To"
+                value={form.to}
+                onChange={e => update('to', e.target.value)}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Username or name@instance"
+                wrong={!!recipients.to.error}
+              />
+            </Stack>
+            {!copies && <Button onClick={() => setCopies(true)}>Cc / Bcc</Button>}
+          </Row>
+          <span className="text-xs text-on-surface-variant">Separate recipients with commas.</span>
+        </Stack>
+        {copies && (
+          <>
+            <TextField
+              label="Cc"
+              value={form.cc}
+              wrong={!!recipients.cc.error}
+              onChange={e => update('cc', e.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <TextField
+              label="Bcc"
+              value={form.bcc}
+              wrong={!!recipients.bcc.error}
+              onChange={e => update('bcc', e.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="Hidden from other recipients"
+            />
+          </>
+        )}
         <TextField
           label="Subject"
-          value={subject}
-          onChange={e => setSubject(e.target.value)}
+          value={form.subject}
+          onChange={e => update('subject', e.target.value)}
           maxLength={200}
         />
         <TextArea
+          ref={messageInput}
           label="Message"
-          value={body}
-          onChange={e => setBody(e.target.value)}
+          value={form.body}
+          onChange={e => update('body', e.target.value)}
           resize="y"
-          rows={8}
+          grow={false}
+          maxLength={20000}
+          rows={5}
         />
       </Stack>
-      {invalid.length > 0 && (
-        <span className="text-sm text-error" role="alert">
-          {invalid.map(x => x.error).join(' ')}
-        </span>
+      {parent?.via === 'bcc' && (
+        <p className="text-sm text-on-surface-variant">
+          You received a blind copy. Adding recipients can reveal that you received it.
+        </p>
       )}
-      {error && (
-        <span className="text-sm text-error" role="alert">
-          {error}
-        </span>
+      {parent?.via === 'chain' && (
+        <p className="text-sm text-on-surface-variant">
+          You weren’t on this earlier message. A reply will show you received a copy.
+        </p>
       )}
-      <Row gap="sm" justify="end">
-        <Button type="submit" icon={Send} busy={busy}>
-          Send
-        </Button>
+      {parent && !invalid && getsChain(parent, account, draft).length > 0 && (
+        <p className="text-sm text-on-surface-variant">
+          New recipients may see earlier messages in this conversation.
+        </p>
+      )}
+      <FieldError
+        message={
+          error ??
+          (saveFailed ? 'This tab couldn’t save the draft. Keep it open or try again.' : null)
+        }
+      />
+      <Row gap="xs" justify="between" wrap>
+        {discarding ? (
+          <>
+            <Button onClick={() => setDiscarding(false)}>Keep editing</Button>
+            <Button variant="danger" icon={Trash2} onClick={discard}>
+              Discard draft
+            </Button>
+          </>
+        ) : (
+          <>
+            <Row gap="xs">
+              {(edited || saved) && onClose && (
+                <IconButton
+                  icon={Trash2}
+                  label="Discard draft"
+                  disabled={busy}
+                  onClick={() => setDiscarding(true)}
+                />
+              )}
+              <span role="status" className="text-xs text-on-surface-variant">
+                {savedForm === form && !saveFailed ? 'Draft saved in this tab' : ''}
+              </span>
+            </Row>
+            <Button type="submit" variant="filled" icon={Send} busy={busy}>
+              Send
+            </Button>
+          </>
+        )}
       </Row>
     </Surface>
   )

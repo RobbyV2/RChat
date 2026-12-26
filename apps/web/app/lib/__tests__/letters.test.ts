@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { parseAddress, parseAddressList } from '../letters/address'
-import { getsChain, replyDraft } from '../letters/compose'
+import { hostedAddresses, parseAddress, parseAddressList } from '../letters/address'
+import { getsChain, hostedReply, replyDraft } from '../letters/compose'
+import { lettersService, threadView, type RemoteLetterThread } from '../letters/remote'
 import { deleteDraft, draftKey, loadDraft, saveDraft, type StorageLike } from '../letters/drafts'
 import { LetterMailbox } from '../letters/mailbox'
 import type { LetterDraft } from '../letters/types'
+import { sendTo } from '../asks'
+import type { Api } from '../api'
+import { ops } from '../api/gen'
 
 const draft = (to: string[], body = 'hello'): LetterDraft => ({
   to,
@@ -46,6 +50,17 @@ describe('letter addresses', () => {
       'bob@a.test',
       'carol@b.test',
     ])
+  })
+
+  test('hosted recipients use local usernames and reserve qualification for remote delivery', () => {
+    expect(hostedAddresses('Bob, @Bob@a.test:3800; eve@b.test', 'http://A.test:3800')).toEqual({
+      values: ['bob', 'eve@b.test'],
+      error: null,
+    })
+    expect(hostedAddresses('bob@a.test', 'https://a.test:3100').values).toEqual(['bob@a.test'])
+    expect(hostedAddresses('bob@', 'https://a.test').error).not.toBeNull()
+    expect(hostedAddresses('bob@a.test:99999', 'https://a.test').error).not.toBeNull()
+    expect(hostedAddresses('p2p:Ab_12', 'https://a.test').error).not.toBeNull()
   })
 })
 
@@ -168,6 +183,17 @@ describe('letter compose and visibility', () => {
 })
 
 describe('letter drafts', () => {
+  test('a silent storage failure never reports an old draft as the current edit', () => {
+    const storage = new Memory()
+    const key = draftKey('https://a.test', 'Alice', 'new')
+    expect(saveDraft(storage, key, draft(['bob']), 12)).toBe(true)
+    storage.setItem = () => {}
+    storage.removeItem = () => {}
+    expect(saveDraft(storage, key, draft(['bob'], 'edited'), 13)).toBe(false)
+    expect(deleteDraft(storage, key)).toBe(false)
+    expect(loadDraft(storage, key)?.body).toBe('hello')
+  })
+
   test('drafts are account and instance scoped and validated on read', () => {
     const storage = new Memory()
     const key = draftKey('https://a.test', 'Alice', 'new')
@@ -183,5 +209,97 @@ describe('letter drafts', () => {
     expect(loadDraft(storage, key)).toBeNull()
     expect(deleteDraft(storage, key)).toBe(true)
     expect(loadDraft(storage, key)).toBeNull()
+  })
+})
+
+describe('hosted Letters', () => {
+  const thread: RemoteLetterThread = {
+    cid: 't1',
+    subject: 'Plan',
+    folder: 'archive',
+    pinned: false,
+    muted: false,
+    unread: 1,
+    messages: [
+      {
+        id: 'm1',
+        cid: 't1',
+        parent: null,
+        author: 'alex@b.test',
+        from: 'alex@b.test',
+        to: ['bob@a.test', 'alice'],
+        cc: ['eve@b.test'],
+        subject: 'Plan',
+        body: 'Meet tomorrow?',
+        ts: 123,
+        reasons: 'to',
+        read: false,
+        hidden: false,
+        request: false,
+      },
+    ],
+  }
+
+  test('a reply goes to the author, while reply all omits this account and handles own posts', () => {
+    const node = threadView(thread).nodes[0]
+    const respond = (account: string, mode: 'reply' | 'all') =>
+      hostedReply('https://a.test', account, thread.cid, node, mode)
+    expect(respond('bob', 'reply')).toMatchObject({ to: ['alex@b.test'], cc: [], bcc: [] })
+    expect(respond('bob', 'all')).toMatchObject({
+      to: ['alex@b.test', 'alice'],
+      cc: ['eve@b.test'],
+      bcc: [],
+      parent: 'm1',
+      cid: thread.cid,
+    })
+    expect(respond('alex@b.test', 'reply')).toMatchObject({ to: ['bob', 'alice'], cc: [] })
+  })
+
+  test('a blind copy never labels the sender as a Bcc recipient', () => {
+    const node = threadView({ ...thread, messages: [{ ...thread.messages[0], reasons: 'bcc' }] })
+      .nodes[0]
+    expect(node.bcc).toBeNull()
+    expect(hostedReply('https://a.test', 'dana', thread.cid, node, 'all')).toMatchObject({
+      to: ['alex@b.test'],
+      cc: [],
+      bcc: [],
+      warnings: ['bcc'],
+    })
+  })
+
+  test('trash is independent of leaving and recipient changes compare against the actual parent', () => {
+    expect(threadView({ ...thread, folder: 'trash' }).youLeft).toBe(false)
+    expect(threadView({ ...thread, left: true }).youLeft).toBe(true)
+    const root = thread.messages[0]
+    const view = threadView({
+      ...thread,
+      messages: [
+        root,
+        { ...root, id: 'm2', parent: 'm1', to: ['carol'], hidden: true },
+        { ...root, id: 'm3', parent: 'm1', to: ['alice', 'dana'] },
+      ],
+    })
+    expect(view.nodes[1]).toMatchObject({ added: ['dana'], dropped: ['bob@a.test'] })
+    expect(view.participants).not.toContain('carol')
+  })
+
+  test('pin and mute can be cleared and a subsequent page carries its offset and signal', async () => {
+    const calls: unknown[][] = []
+    const api = {
+      call: (...args: unknown[]) => {
+        calls.push(args)
+        return Promise.resolve({ ok: true })
+      },
+    } as unknown as Api
+    const service = lettersService(request => sendTo({ api }, request))
+    const signal = new AbortController().signal
+    await service.pin?.('t1', false)
+    await service.mute?.('t1', false)
+    await service.list('sent', 50, signal)
+    expect(calls).toEqual([
+      [ops.letters_pin, { path: { cid: 't1' }, body: { value: false } }],
+      [ops.letters_mute, { path: { cid: 't1' }, body: { value: false } }],
+      [ops.letters_list, { query: { folder: 'sent', offset: 50, limit: 50 }, signal }],
+    ])
   })
 })

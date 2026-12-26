@@ -1279,6 +1279,66 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await close(owner)
   },
 
+  letters: async () => {
+    const { n, general } = await server('letters', bob)
+    const subject = 'Garden plans ' + RUN
+    const question = 'Could you bring the seedlings?'
+    const answer = 'I will bring them tomorrow.'
+    const open = async (user: User, size: Size) => {
+      const page = await at(user, size, size === 'phone' ? 'light' : 'dark', n, general)
+      await dismissNotificationOffer(page)
+      await composer(page).waitFor()
+      await page.locator('[data-inbox-button]:visible').first().click()
+      const panel = page.getByRole('dialog', { name: 'Inbox', exact: true })
+      await panel.getByRole('tab', { name: 'Letters' }).click()
+      const click = (name: string) => panel.getByRole('button', { name, exact: true }).click()
+      const field = (name: string) => panel.getByRole('textbox', { name, exact: true })
+      const row = panel.getByText(subject, { exact: true })
+      const read = (text: string) =>
+        panel.getByRole('article').getByText(text, { exact: true }).waitFor()
+      return { page, panel, click, field, row, read }
+    }
+    const sender = await open(alice, 'desktop')
+    await sender.click('New letter')
+    await sender.field('To').fill(bob.username)
+    await sender.field('Subject').fill(subject)
+    await sender.field('Message').fill(question)
+    await sender.click('Send')
+    await sender.panel.getByText('Letter sent.', { exact: true }).waitFor()
+    await sender.click('Sent')
+    await sender.row.waitFor()
+    await looked(sender.page, 'letters-sent-desktop')
+
+    const recipient = await open(bob, 'phone')
+    await recipient.row.click()
+    await recipient.read(question)
+    await looked(recipient.page, 'letters-received-phone')
+    await recipient.click('Reply')
+    must((await recipient.field('To').inputValue()) === alice.username, 'reply names the author')
+    await recipient.field('Message').fill(answer)
+    await recipient.click('Send')
+    await recipient.panel.getByText('Reply sent.', { exact: true }).waitFor()
+    await recipient.row.click()
+    await recipient.read(answer)
+    await recipient.click('More letter actions')
+    await recipient.click('Archive')
+    await recipient.panel.getByText('Letter archived.', { exact: true }).waitFor()
+    await recipient.row.waitFor({ state: 'hidden' })
+    await recipient.click('Archive')
+    await recipient.row.click()
+    await recipient.read(question)
+    await recipient.read(answer)
+    await looked(recipient.page, 'letters-archive-phone')
+
+    // Archiving one copy leaves the other person's inbox intact.
+    await sender.click('Inbox')
+    await sender.row.click()
+    await sender.read(answer)
+    await looked(sender.page, 'letters-reply-desktop')
+    await close(recipient.page)
+    await close(sender.page)
+  },
+
   reminders: async () => {
     const { n, general } = await server('remind', bob)
     await api(
