@@ -118,6 +118,16 @@ for (const engine of [chromium, firefox]) {
             name + ' must be visible without scrolling'
           )
         }
+        await button('Choose folder').click()
+        const folders = page.getByRole('dialog', { name: 'Folders', exact: true })
+        const folderBody = folders.locator(':scope > div')
+        await folders.getByRole('button', { name: /All folders/ }).waitFor()
+        assert.equal(await folderBody.evaluate(el => getComputedStyle(el).flexBasis), 'auto')
+        assert.ok(
+          await folderBody.evaluate(el => el.scrollHeight <= el.clientHeight + 1),
+          'The default folders should all fit without scrolling'
+        )
+        await folders.getByRole('button', { name: 'Close' }).click()
         await button('Filter and sort').click()
         await actionInView('Apply')
         await button('Apply').click()

@@ -371,6 +371,26 @@ try {
     await page.close()
   }
 
+  for (const viewport of [DESKTOP, PHONE]) {
+    const { page, errors } = await open(browser, 'enroll', { viewport })
+    const dialog = page.getByRole('dialog', { name: 'Add a P2P identity' })
+    const body = dialog.locator(':scope > div')
+    await dialog.getByRole('button', { name: 'I trust this app' }).waitFor()
+    // Catch a zero basis even on engines that size 0% from the content here.
+    assert.equal(await body.evaluate(el => getComputedStyle(el).flexBasis), 'auto')
+    assert.ok(
+      await body.evaluate(el => el.scrollHeight <= el.clientHeight + 1),
+      'The P2P trust prompt and actions should fit without scrolling'
+    )
+    // A keyboard leaves less room. The body should still scroll to the final action.
+    await page.evaluate(() => document.documentElement.style.setProperty('--app-height', '200px'))
+    assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight > 48))
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
   {
     // The first prompt in DOM order opens last. The native top layer must
     // receive Tab and Escape before the preview or its owning page.
@@ -697,13 +717,20 @@ try {
     assert.equal(await page.locator('[data-setting-row][data-flash]').count(), 0)
     const highlight = page.locator('#row-user_streamer')
     assert.equal(await highlight.evaluate(row => getComputedStyle(row).animationName), 'none')
-    const offsets = await page.evaluate(() =>
-      ['user_theme', 'user_streamer', 'user_animations'].map(id => {
-        const row = document.getElementById(`row-${id}`)!
-        const label = row.querySelector('[role="switch"] > span')!
-        return label.getBoundingClientRect().left - row.getBoundingClientRect().left
-      })
-    )
+    // The theme chooser and switch rows should share the same text inset.
+    const labelOffset = (id: string, label: string) =>
+      page
+        .locator(`#row-${id}`)
+        .getByText(label, { exact: true })
+        .evaluate(el => {
+          const row = el.closest('[data-setting-row]')!
+          return el.getBoundingClientRect().left - row.getBoundingClientRect().left
+        })
+    const offsets = await Promise.all([
+      labelOffset('user_theme', 'Theme'),
+      labelOffset('user_streamer', 'Streamer mode'),
+      labelOffset('user_animations', 'Animations'),
+    ])
     assert(
       offsets.every(x => x === offsets[0] && x > 0),
       JSON.stringify(offsets)

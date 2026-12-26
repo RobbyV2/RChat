@@ -1,6 +1,8 @@
 // Run with bun scripts/anchored_panel_browser.ts and Playwright Chromium installed.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import postcss from 'postcss'
+import tailwind from '@tailwindcss/postcss'
 import { chromium } from 'playwright-core'
 
 const entry = fileURLToPath(
@@ -9,6 +11,7 @@ const entry = fileURLToPath(
 const bundle = await Bun.build({
   entrypoints: [entry],
   target: 'browser',
+  external: ['/fonts/*'],
   define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
 })
 if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build panel fixture')
@@ -92,6 +95,41 @@ try {
   await panel.waitFor({ state: 'detached' })
   assert.equal(await panel.count(), 0)
 
+  const base = fileURLToPath(new URL('../apps/web', import.meta.url))
+  const from = base + '/app/globals.css'
+  const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })
+  await page.addStyleTag({ content: css })
+  for (const width of [840, 390]) {
+    await page.setViewportSize({ width, height: 300 })
+    await page.locator('[data-topic]').click()
+    const topic = page.getByRole('dialog', { name: 'Garden' })
+    await topic.waitFor()
+    assert(
+      await topic.locator('p').evaluate(text => {
+        const body = text.parentElement!
+        return getComputedStyle(body).flexBasis === 'auto' && body.scrollHeight <= body.clientHeight
+      }),
+      'A short topic should open at its natural height'
+    )
+    await page.keyboard.press('Escape')
+    await topic.waitFor({ state: 'detached' })
+
+    await page.getByRole('button', { name: /Connection details/ }).click()
+    const stats = page.getByRole('dialog', { name: 'Connection' })
+    await stats.waitFor()
+    assert(
+      await stats.evaluate(el => {
+        if (getComputedStyle(el).overflowY !== 'auto' || el.scrollHeight <= el.clientHeight)
+          return false
+        el.scrollTop = el.scrollHeight
+        const last = el.querySelector('[data-call-people]')!.lastElementChild!
+        return last.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 1
+      }),
+      'The last participant should be reachable in a short window'
+    )
+    await page.keyboard.press('Escape')
+    await stats.waitFor({ state: 'detached' })
+  }
   assert.deepEqual(errors, [])
   console.log(
     'An anchored panel keeps its node and state across modes, closes on Esc from the top down, on a press outside and by its anchor, and gives focus back.'

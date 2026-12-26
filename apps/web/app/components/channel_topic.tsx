@@ -213,7 +213,7 @@ function TopicWindow({
             border="top"
             inset="bar"
             pad="lg"
-            place="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            place="min-h-0 flex-auto overflow-y-auto overscroll-contain"
             onClickCapture={e => {
               if (e.target instanceof Element && e.target.closest('a')) onClose()
             }}

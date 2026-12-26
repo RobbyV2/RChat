@@ -325,7 +325,7 @@ function AccountList({
   }
   return (
     <Stack gap="none" ref={list} onKeyDown={keys} place="min-h-0">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-auto overflow-y-auto">
         {model.groups.map((g, gi) => {
           const accounts = g.rows.filter(r => r.local === null && r.username !== null)
           return (

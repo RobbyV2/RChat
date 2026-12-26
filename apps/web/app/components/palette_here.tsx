@@ -100,7 +100,7 @@ export function PaletteHere({ request }: { request: HereRequest }) {
     control.current = node
   }
   return (
-    <Stack gap="none" place="min-h-0 flex-1" data-here-form={request.id}>
+    <Stack gap="none" place="min-h-0 flex-auto" data-here-form={request.id}>
       <Inset pad="md" inset="sides" border="bottom">
         <Row gap="sm">
           <IconButton

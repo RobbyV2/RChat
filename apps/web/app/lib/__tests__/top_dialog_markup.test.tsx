@@ -18,7 +18,7 @@ test('a top dialog is a labelled modal dialog with the shared look and a scrolli
   expect(cls).toContain('backdrop:bg-scrim/60')
   expect(cls).toContain('w-[min(24rem,calc(100%-2rem))]')
   const body = /<div class="([^"]+)"><h2 id="t">/.exec(html)?.[1].split(' ')
-  for (const cls of ['min-h-0', 'flex-1', 'overflow-y-auto', 'overscroll-contain', 'p-6'])
+  for (const cls of ['min-h-0', 'flex-auto', 'overflow-y-auto', 'overscroll-contain', 'p-6'])
     expect(body).toContain(cls)
   expect(html).not.toContain('<footer')
 })
@@ -31,7 +31,8 @@ test('a wide top dialog is 32rem at most', () => {
   )
   expect(attr(html, 'class')?.split(' ')).toContain('w-[min(32rem,calc(100%-2rem))]')
   const body = /<div class="([^"]+)">x<\/div>/.exec(html)?.[1].split(' ')
-  for (const cls of ['overflow-y-auto', 'p-6', 'flex', 'flex-col']) expect(body).toContain(cls)
+  for (const cls of ['flex-auto', 'overflow-y-auto', 'p-6', 'flex', 'flex-col'])
+    expect(body).toContain(cls)
 })
 
 test('top dialog actions stay outside the scrolling body and can scroll on short screens', () => {

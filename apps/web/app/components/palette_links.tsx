@@ -219,7 +219,7 @@ function Choices({
           />
         </Row>
       </Inset>
-      <Surface pad="sm" tone="plain" radius="none" place="min-h-0 flex-1 overflow-y-auto">
+      <Surface pad="sm" tone="plain" radius="none" place="min-h-0 flex-auto overflow-y-auto">
         <Stack gap="xs" role="listbox" id={id} aria-label={home ? 'Threads' : 'Places'}>
           {rows.map((item, i) => {
             const Icon = symbol[item.kind]
@@ -296,7 +296,7 @@ export function PaletteLinks({ draft }: { draft: DraftLinkTarget }) {
     setHome(null)
   }
   return (
-    <Stack gap="none" place="min-h-0 flex-1">
+    <Stack gap="none" place="min-h-0 flex-auto">
       <Inset pad="md" inset="sides" border="bottom">
         <Row gap="sm">
           <IconButton icon={ArrowLeft} label="Back" onClick={back} />

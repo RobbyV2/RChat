@@ -417,7 +417,7 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-auto flex-col">
       <Surface pad="md" inset="bar" tone="plain" radius="none" border="bottom" place="shrink-0">
         <Row gap="sm">
           <IconButton icon={ArrowLeft} label="Back" size="lg" onClick={back} />
@@ -476,7 +476,7 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
           pad="sm"
           tone="plain"
           radius="none"
-          place="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          place="min-h-0 flex-auto overflow-y-auto overscroll-contain"
         >
           {shown.map((c, i) => (
             <Surface
@@ -631,7 +631,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
 
   let n = 0
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-auto flex-col">
       <Inset pad="lg" inset="sides" border="bottom" place="shrink-0">
         <Row gap="md">
           <Search size={18} aria-hidden className="shrink-0 text-on-surface-variant" />
@@ -671,7 +671,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
           })}
         </Row>
       </Inset>
-      <Inset pad="sm" place="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <Inset pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
         <div id={listId} role="listbox" aria-label="Results" aria-busy={apiMode && apiLoading}>
           {sections.map((sec, ix) => (
             <div

@@ -477,7 +477,9 @@ function Panel({
   height = 'fit',
   surface = 'high',
   grip = true,
-  scroll = false,
+  // A content-sized panel may grow past the viewport, e.g. a call's participant list.
+  // Taller sheet modes give their list a separate scroller under a fixed header.
+  scroll = height === 'fit',
   selectable = true,
   role = 'dialog',
   motion,
@@ -526,8 +528,8 @@ function Panel({
 // backdrop, under a grip (`gripProps` makes it a drag handle): `fit` is as high as what it holds
 // (85% at most), `list` too but at least 16rem (a list that loads), `half` 60% and `tall` 85% of
 // the app. Otherwise it floats at `float.place` in the app's area, over `float.backdrop`. A
-// `scroll` panel scrolls itself; one that is not `selectable` keeps a long press from selecting
-// its text. It is a modal dialog (or a `menu`); a dialog floating with no backdrop is not modal.
+// `scroll` panel scrolls itself (the default for `fit`). Turn off `selectable` to keep a long press
+// from selecting text. A dialog floating without a backdrop is nonmodal.
 // What it holds keeps its state when it turns from a sheet to a floating panel. `overlay` takes
 // the handlers of the layer under it.
 export function Sheet({
@@ -1120,8 +1122,10 @@ export function TopDialog({
       }`}
       {...(backdrop ? beside : {})}
     >
+      {/* The native dialog fits its contents. A zero flex basis can leave just the padding
+          as its intrinsic height. Start at the body's natural height and shrink at the cap. */}
       <div
-        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain p-6${wide ? ' flex flex-col' : ''}`}
+        className={`min-h-0 flex-auto overflow-y-auto overscroll-contain p-6${wide ? ' flex flex-col' : ''}`}
       >
         {children}
       </div>

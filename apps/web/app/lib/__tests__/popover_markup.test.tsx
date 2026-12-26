@@ -27,13 +27,25 @@ describe('Anchored', () => {
       'edge-outline-variant',
       'bg-surface-container-high',
       'shadow-elevation-3',
-      'overflow-hidden',
     ])
       expect(classes(panel)).toContain(c)
     expect(/^<div data-popover="" class="pointer-events-none [^"]* z-popover"/.test(html)).toBe(
       true
     )
     expect(html).not.toContain('data-backdrop')
+  })
+
+  test('content-sized panels scroll at the cap and fixed headers can keep their own scroller', () => {
+    for (const size of ['card', 'text', 'list'] as const) {
+      const panel = classes(panelOf(render({ size })))
+      expect(panel).toContain('overflow-y-auto')
+      expect(panel).toContain('overscroll-contain')
+    }
+    for (const height of ['list', 'half', 'tall'] as const) {
+      expect(classes(panelOf(render({ height })))).toContain('overflow-hidden')
+      expect(classes(panelOf(render({ height, scroll: true })))).toContain('overflow-y-auto')
+    }
+    expect(classes(panelOf(render({ scroll: false })))).toContain('overflow-hidden')
   })
 
   test('until its place is measured it is laid out unseen and takes no presses', () => {

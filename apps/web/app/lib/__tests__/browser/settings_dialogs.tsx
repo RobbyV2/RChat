@@ -254,6 +254,7 @@ const openP2p = () => {
   )
 }
 if (scene === 'p2p') openP2p()
+if (scene === 'enroll') identity.p2p.openDialog({ kind: 'enable' })
 Object.assign(window, { fixture: { shown, identity, openP2p } })
 
 function Fields() {
