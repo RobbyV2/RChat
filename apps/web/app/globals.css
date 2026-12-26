@@ -1615,7 +1615,8 @@ body {
 
 /* The title of the desktop window clears the window's own buttons. */
 .titlebar-clear-mac {
-  padding-inline: 5rem;
+  /* The native buttons keep their size when the app's text shrinks. */
+  padding-inline: max(80px, 5rem);
 }
 
 .titlebar-clear {

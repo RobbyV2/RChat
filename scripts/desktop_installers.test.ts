@@ -69,6 +69,28 @@ describe('desktop export activation', () => {
 })
 
 describe('ownership of desktop integrations', () => {
+  test('the macOS traffic lights are centered in the drag strip at every app zoom', () => {
+    const [main] = JSON.parse(read('tauri.macos.conf.json')).app.windows
+    expect(main).toMatchObject({
+      label: 'main',
+      decorations: true,
+      titleBarStyle: 'Overlay',
+      hiddenTitle: true,
+    })
+    const { x, y } = main.trafficLightPosition
+    const css = read('../../web/app/globals.css')
+    const height = css.match(/html\[data-chrome='macos'\] \{[^}]*--titlebar-h: (\d+)px/)
+    const clearance = css.match(/\.titlebar-clear-mac \{[^}]*padding-inline: max\((\d+)px,/)
+    // Both Tao and Wry set the native title bar height to the button height plus y.
+    // AppKit centers the buttons in that bar, sharing y between the top and bottom.
+    const diameter = 14
+    const pitch = 20
+    expect(diameter + y).toBe(Number(height?.[1]))
+    expect(y).toBeGreaterThan(0)
+    expect(x).toBeGreaterThan(0)
+    expect(Number(clearance?.[1])).toBeGreaterThan(x + 2 * pitch + diameter)
+  })
+
   test('native menu and AppImage permissions are scoped to their windows and platforms', () => {
     const capability = (name: string) => JSON.parse(read(`capabilities/${name}.json`))
     expect(capability('appimage')).toMatchObject({
