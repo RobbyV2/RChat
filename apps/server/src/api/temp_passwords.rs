@@ -95,29 +95,86 @@ pub(crate) async fn reset(
     hours: i64,
     t: i64,
 ) -> Result<Issued, ApiError> {
-    let temp_password = generate();
-    let hash = crate::api::auth::hash_password(&temp_password).await?;
-    let expires_at = expiry(hours, t);
-    let mut tx = db.begin().await?;
-    let changed = crate::db::accounts::reset_password(&mut tx, username, &hash).await?;
-    if changed != 1 {
-        return Err(not_found());
+    let prepared = Prepared::new().await?;
+    let mut tx = crate::db::begin_write(db).await?;
+    match by {
+        Issuer::Account(_) => super::site_admins::ordinary_target(&mut tx, username).await?,
+        Issuer::Cli => super::two_factor::requirements::hold_site_admins(&mut tx).await?,
     }
-    mark(&mut tx, username, by.username(), expires_at, t).await?;
-    crate::api::auth::end_sessions(&mut tx, username, None, t).await?;
-    by.record(
-        &mut tx,
-        "user.temp_password",
-        username,
-        serde_json::json!({ "expires_at": expires_at }),
-        t,
-    )
-    .await?;
+    let issued = prepared.apply(&mut tx, username, by, hours, t).await?;
     tx.commit().await?;
-    Ok(Issued {
-        temp_password: crate::secret::Handed::new(temp_password),
-        expires_at,
-    })
+    Ok(issued)
+}
+
+/// Do password work before taking the transaction and site-admin lock.
+pub(crate) struct Prepared {
+    password: crate::secret::Handed,
+    hash: String,
+}
+
+impl Prepared {
+    pub(crate) async fn new() -> Result<Self, ApiError> {
+        let password = generate();
+        let hash = super::auth::hash_password(&password).await?;
+        Ok(Self {
+            password: crate::secret::Handed::new(password),
+            hash,
+        })
+    }
+
+    pub(crate) async fn apply(
+        self,
+        conn: &mut sqlx::AnyConnection,
+        username: &str,
+        by: Issuer<'_>,
+        hours: i64,
+        t: i64,
+    ) -> Result<Issued, ApiError> {
+        if matches!(by, Issuer::Account(_)) {
+            let settings = super::site_admins::settings_on(conn).await?;
+            if !super::access_profiles::enabled_in(
+                conn,
+                username,
+                rchat_access_policy::Switch::PasswordLogin,
+                settings.password_login,
+            )
+            .await?
+            {
+                let denied = if settings.password_login {
+                    ApiError::off_account(
+                        axum::http::StatusCode::BAD_REQUEST,
+                        super::admin_users::PASSWORDS_OFF,
+                        &rchat_settings::items::AUTH_PASSWORD_LOGIN,
+                    )
+                } else {
+                    ApiError::off_site(
+                        axum::http::StatusCode::BAD_REQUEST,
+                        super::admin_users::PASSWORDS_OFF,
+                        &rchat_settings::items::AUTH_PASSWORD_LOGIN,
+                    )
+                };
+                return Err(denied);
+            }
+        }
+        let expires_at = expiry(hours, t);
+        if crate::db::accounts::reset_password(conn, username, &self.hash).await? != 1 {
+            return Err(not_found());
+        }
+        mark(conn, username, by.username(), expires_at, t).await?;
+        super::auth::end_sessions(conn, username, None, t).await?;
+        by.record(
+            conn,
+            "user.temp_password",
+            username,
+            serde_json::json!({ "expires_at": expires_at }),
+            t,
+        )
+        .await?;
+        Ok(Issued {
+            temp_password: self.password,
+            expires_at,
+        })
+    }
 }
 
 /// Takes the temporary mark off `username`, whose password is its own from here on. Says

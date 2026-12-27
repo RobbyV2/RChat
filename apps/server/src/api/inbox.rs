@@ -12,8 +12,10 @@ use crate::api::{
     ApiError, ApiErrorBody, Authed, OkResp, UserRef, cursor_int, decode_cursor, encode_cursor, ok,
     user_from, user_refs,
 };
+use crate::api::{Settings, SettingsExt as _};
 use crate::crypt::body::{Opener, Parts, Scope};
 use crate::db::{Db, LIVE_MESSAGE, User};
+const VISIBLE_FILENAME: &str = crate::db::room_file_field!("media_filename");
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -35,6 +37,10 @@ pub enum InboxSource {
     Group,
     /// A friend request or an accepted request; `id` is the friend ping id.
     Friend,
+    /// An opt-in room event update. Its id changes on each update.
+    Event,
+    /// A followed thread, identified by its root. Read using the thread scope.
+    Follow,
 }
 
 impl InboxSource {
@@ -43,6 +49,8 @@ impl InboxSource {
             InboxSource::Ping => 0,
             InboxSource::Group => 1,
             InboxSource::Friend => 2,
+            InboxSource::Event => 3,
+            InboxSource::Follow => 4,
         }
     }
 
@@ -51,6 +59,8 @@ impl InboxSource {
             0 => Some(InboxSource::Ping),
             1 => Some(InboxSource::Group),
             2 => Some(InboxSource::Friend),
+            3 => Some(InboxSource::Event),
+            4 => Some(InboxSource::Follow),
             _ => None,
         }
     }
@@ -76,6 +86,12 @@ pub enum InboxKind {
     FriendRequest,
     /// `actor` accepted your friend request.
     FriendAccept,
+    EventDue,
+    EventMoved,
+    EventCancelled,
+    EventStarted,
+    /// Replies in a followed post or thread.
+    Following,
 }
 
 impl InboxKind {
@@ -96,7 +112,7 @@ impl InboxKind {
 pub struct InboxItem {
     /// Where it comes from.
     pub source: InboxSource,
-    /// Ping id, message id (`group`) or friend ping id; unique within `source`.
+    /// Unique within the source. For a follow, the id is the thread root.
     pub id: i64,
     /// What it is about.
     pub kind: InboxKind,
@@ -130,6 +146,10 @@ pub struct InboxItem {
     pub message_id: Option<i64>,
     /// Thread root when the message is a thread reply.
     pub thread_root_id: Option<i64>,
+    /// Replies since the thread read mark, excluding personal notifications.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub new_replies: Option<i64>,
     /// The start of the message text as written (at most 200 characters, a spoiler cut open
     /// is closed again); clients mask markdown and spoilers. `null` for friend items.
     pub content: Option<String>,
@@ -151,6 +171,9 @@ pub struct InboxUntil {
     pub groups: i64,
     /// Id of the newest friend ping the inbox lists; 0 when it lists none.
     pub friends: i64,
+    /// Newest room event update, including changes to an existing event.
+    #[serde(default)]
+    pub events: i64,
 }
 
 /// A page of the inbox.
@@ -177,11 +200,17 @@ pub enum InboxFilter {
     Reactions,
     /// Friend requests and accepted requests.
     Friends,
+    /// Scheduled stage reminders and updates.
+    Events,
+    /// Followed threads and posts, with include=follows.
+    Following,
 }
 
 /// Inbox filters and paging.
 #[derive(Deserialize, IntoParams)]
 pub struct InboxQuery {
+    /// Set to follows to include coalesced thread notifications.
+    include: Option<String>,
     /// `true`: only unread items. Default `false`.
     unread: Option<bool>,
     /// Only this kind.
@@ -223,6 +252,7 @@ pub struct InboxReadAll {
 
 #[derive(Clone, Debug, Default)]
 struct Filter {
+    follows: bool,
     unread: bool,
     kind: Option<InboxFilter>,
     server: Option<String>,
@@ -249,6 +279,7 @@ impl Filter {
             return Err(ApiError::invalid("Invalid server", "server"));
         }
         Ok(Filter {
+            follows: false,
             unread,
             kind,
             server,
@@ -258,7 +289,18 @@ impl Filter {
 
     fn wants(&self, source: InboxSource) -> bool {
         match source {
-            InboxSource::Ping => self.kind != Some(InboxFilter::Friends),
+            InboxSource::Ping => !matches!(
+                self.kind,
+                Some(InboxFilter::Friends | InboxFilter::Events | InboxFilter::Following)
+            ),
+            InboxSource::Follow => {
+                self.follows
+                    && matches!(self.kind, None | Some(InboxFilter::Following))
+                    && !self.dms
+            }
+            InboxSource::Event => {
+                matches!(self.kind, None | Some(InboxFilter::Events)) && !self.dms
+            }
             InboxSource::Group => {
                 matches!(self.kind, None | Some(InboxFilter::Mentions)) && !self.dms
             }
@@ -275,20 +317,23 @@ impl Filter {
             Some(InboxFilter::Mentions) => Some("mention"),
             Some(InboxFilter::Replies) => Some("reply"),
             Some(InboxFilter::Reactions) => Some("reaction"),
-            Some(InboxFilter::Friends) | None => None,
+            Some(InboxFilter::Friends | InboxFilter::Events | InboxFilter::Following) | None => {
+                None
+            }
         }
     }
 }
 
 /// Channels of the reader's servers that the read-time gate needs: the ones they can not view,
 /// and the ones they view without read history (messages before their join stay hidden).
-struct Gate {
-    hidden: Vec<i64>,
-    no_history: Vec<i64>,
+pub(super) struct Gate {
+    pub(super) hidden: Vec<i64>,
+    pub(super) no_history: Vec<i64>,
+    events: bool,
 }
 
 impl Gate {
-    async fn load(db: &Db, user: &User) -> Result<Gate, ApiError> {
+    pub(super) async fn load(db: &Db, user: &User) -> Result<Gate, ApiError> {
         let rights = member_channel_rights(db, user).await?;
         let mut hidden = Vec::new();
         let mut no_history = Vec::new();
@@ -301,10 +346,14 @@ impl Gate {
         }
         hidden.sort_unstable();
         no_history.sort_unstable();
-        Ok(Gate { hidden, no_history })
+        Ok(Gate {
+            hidden,
+            no_history,
+            events: Settings::cached(db).await.room_events,
+        })
     }
 
-    fn not_in(column: &str, ids: &[i64]) -> String {
+    pub(super) fn not_in(column: &str, ids: &[i64]) -> String {
         match ids {
             [] => String::new(),
             ids => format!(" AND {column} NOT IN ({})", join_ids(ids)),
@@ -395,7 +444,7 @@ impl Key {
 }
 
 /// Blocks hide everything `col` (a username column) caused for the reader (`$1`).
-fn not_blocked(col: &str) -> String {
+pub(super) fn not_blocked(col: &str) -> String {
     format!(" AND NOT EXISTS(SELECT 1 FROM blocks b WHERE b.blocker = $1 AND b.blocked = {col})")
 }
 
@@ -449,7 +498,7 @@ fn ping_sql(
         conds.push_str(" AND m.dm_id IS NOT NULL");
     }
     format!(
-        "SELECT p.id, p.kind, p.created_at, p.seen, p.actor, p.emoji, m.id, m.thread_root_id, m.content, m.media_filename, m.media_spoiler, m.channel_id, m.dm_id, c.server, c.name, s.display_name, m.author, m.body, m.expires_at FROM pings p JOIN messages m ON m.id = p.message_id LEFT JOIN messages rt ON rt.id = m.thread_root_id LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN servers s ON s.name = c.server LEFT JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE p.username = $1 AND {seen} AND {LIVE_MESSAGE}{actor_live}{actor_blocked}{author_blocked} AND ((m.channel_id IS NOT NULL AND (c.kind = 'text' OR c.subkind = 'forum') AND mem.username IS NOT NULL{hidden}{history}) OR (m.dm_id IS NOT NULL AND EXISTS(SELECT 1 FROM dms d WHERE d.id = m.dm_id AND (d.user_a = $1 OR d.user_b = $1) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (d.user_a, d.user_b) AND pu.password_hash = '!purging')))){conds}{extra}",
+        "SELECT p.id, p.kind, p.created_at, p.seen, p.actor, p.emoji, m.id, m.thread_root_id, m.content, {VISIBLE_FILENAME} AS media_filename, m.media_spoiler, m.channel_id, m.dm_id, c.server, c.name, s.display_name, m.author, m.body, m.expires_at FROM pings p JOIN messages m ON m.id = p.message_id LEFT JOIN messages rt ON rt.id = m.thread_root_id LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN servers s ON s.name = c.server LEFT JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE p.username = $1 AND {seen} AND {LIVE_MESSAGE}{actor_live}{actor_blocked}{author_blocked} AND ((m.channel_id IS NOT NULL AND (c.kind = 'text' OR c.subkind = 'forum') AND mem.username IS NOT NULL{hidden}{history}) OR (m.dm_id IS NOT NULL AND EXISTS(SELECT 1 FROM dms d WHERE d.id = m.dm_id AND (d.user_a = $1 OR d.user_b = $1) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (d.user_a, d.user_b) AND pu.password_hash = '!purging')))){conds}{extra}",
         actor_live = live("p.actor"),
         actor_blocked = not_blocked("p.actor"),
         author_blocked = not_blocked("m.author"),
@@ -480,7 +529,7 @@ fn group_sql(gate: &Gate, filter: &Filter, place: &str) -> String {
         false => String::new(),
     };
     format!(
-        "SELECT g.message_id AS message_id, g.created_at AS created_at, CAST(CASE WHEN {GROUP_UNREAD} THEN 1 ELSE 0 END AS BIGINT) AS unread, g.channel_id AS channel_id, g.server AS server, g.actor AS actor FROM group_pings g JOIN channels c ON c.id = g.channel_id JOIN messages m ON m.id = g.message_id WHERE {place} AND (c.kind = 'text' OR c.subkind = 'forum') AND g.actor <> $1 AND {LIVE_MESSAGE}{blocked} AND {mine} AND NOT EXISTS(SELECT 1 FROM group_pings g2 WHERE g2.message_id = g.message_id AND g2.id < g.id AND {earlier}) AND NOT EXISTS(SELECT 1 FROM pings p WHERE p.message_id = g.message_id AND p.username = $1 AND p.kind <> 'reaction' AND p.seen IN (0, 1)){hidden}{unread}",
+        "SELECT g.message_id AS message_id, g.created_at AS created_at, CAST(CASE WHEN {GROUP_UNREAD} THEN 1 ELSE 0 END AS BIGINT) AS unread, g.channel_id AS channel_id, g.server AS server, g.actor AS actor FROM group_pings g JOIN channels c ON c.id = g.channel_id JOIN messages m ON m.id = g.message_id WHERE {place} AND (c.kind = 'text' OR c.subkind = 'forum' OR (c.kind = 'voice' AND m.kind = 'stage_start' AND m.channel_id = c.id)) AND g.actor <> $1 AND {LIVE_MESSAGE}{blocked} AND {mine} AND NOT EXISTS(SELECT 1 FROM group_pings g2 WHERE g2.message_id = g.message_id AND g2.id < g.id AND {earlier}) AND NOT EXISTS(SELECT 1 FROM pings p WHERE p.message_id = g.message_id AND p.username = $1 AND p.kind <> 'reaction' AND p.seen IN (0, 1)){hidden}{unread}",
         blocked = not_blocked("g.actor"),
         mine = addressed("g"),
         earlier = addressed("g2"),
@@ -592,6 +641,7 @@ async fn ping_items(
         };
         let expires_at: Option<i64> = r.try_get(18)?;
         out.push(InboxItem {
+            new_replies: None,
             source: InboxSource::Ping,
             expires_at,
             id: r.try_get(0)?,
@@ -733,7 +783,7 @@ async fn group_items(
         }
     }
     let msg_sql = format!(
-        "SELECT m.id, m.content, m.media_filename, m.media_spoiler, c.name, s.display_name, m.channel_id, m.author, m.body, m.expires_at FROM messages m JOIN channels c ON c.id = m.channel_id JOIN servers s ON s.name = c.server WHERE m.id IN ({list}) AND {LIVE_MESSAGE}"
+        "SELECT m.id, m.content, {VISIBLE_FILENAME} AS media_filename, m.media_spoiler, c.name, s.display_name, m.channel_id, m.author, m.body, m.expires_at FROM messages m JOIN channels c ON c.id = m.channel_id JOIN servers s ON s.name = c.server WHERE m.id IN ({list}) AND {LIVE_MESSAGE}"
     );
     type Snippet = (String, Option<String>, bool, String, String, Option<i64>);
     let mut messages: HashMap<i64, Snippet> = HashMap::new();
@@ -795,6 +845,7 @@ async fn group_items(
             None => continue,
         };
         out.push(InboxItem {
+            new_replies: None,
             source: InboxSource::Group,
             expires_at,
             id: row.message_id,
@@ -814,6 +865,100 @@ async fn group_items(
             content: expires_at.is_none().then(|| excerpt(&content)),
             media_filename: media.filter(|_| expires_at.is_none()),
             media_spoiler: spoiler,
+        });
+    }
+    Ok(out)
+}
+
+fn event_sql(gate: &Gate, filter: &Filter, binds: &mut Vec<Bind>) -> String {
+    let mut extra = Gate::not_in("e.channel_id", &gate.hidden);
+    if !gate.events {
+        extra.push_str(" AND 1 = 0");
+    }
+    if filter.unread {
+        extra.push_str(" AND p.seen = 0");
+    }
+    if let Some(server) = &filter.server {
+        binds.push(Bind::S(server.clone()));
+        extra.push_str(&format!(" AND e.server = ${}", binds.len()));
+    }
+    let blocked = not_blocked("e.created_by");
+    format!(
+        "SELECT COALESCE(p.stamp, p.id) AS id, p.what, p.created_at, p.seen, e.created_by, e.channel_id, e.server, s.display_name, c.name, e.title
+         FROM room_event_pings p JOIN room_events e ON e.id = p.event_id
+         JOIN channels c ON c.id = e.channel_id JOIN servers s ON s.name = e.server
+         JOIN members m ON m.server = e.server AND m.username = p.username
+         WHERE p.username = $1 AND c.kind = 'voice'{blocked}{extra}"
+    )
+}
+
+async fn event_items(
+    db: &Db,
+    user: &User,
+    gate: &Gate,
+    filter: &Filter,
+    after: Option<Key>,
+    only: Option<i64>,
+    limit: i64,
+) -> Result<Vec<InboxItem>, ApiError> {
+    let mut binds = vec![Bind::S(user.username.clone())];
+    let mut sql = event_sql(gate, filter, &mut binds);
+    if let Some(key) = after {
+        sql.push_str(&key.after(
+            InboxSource::Event,
+            "p.created_at",
+            "COALESCE(p.stamp, p.id)",
+            &mut binds,
+        ));
+    }
+    if let Some(id) = only {
+        binds.push(Bind::I(id));
+        sql.push_str(&format!(" AND COALESCE(p.stamp, p.id) = ${}", binds.len()));
+    }
+    binds.push(Bind::I(limit));
+    sql.push_str(&format!(
+        " ORDER BY p.created_at DESC, COALESCE(p.stamp, p.id) DESC LIMIT ${}",
+        binds.len()
+    ));
+    let rows = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql)), &binds)
+        .fetch_all(db)
+        .await?;
+    let actors: Vec<String> = rows
+        .iter()
+        .filter_map(|r| r.try_get::<Option<String>, _>(4).transpose())
+        .collect::<sqlx::Result<_>>()?;
+    let refs = user_refs(db, &actors).await;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let kind = match r.try_get::<String, _>(1)?.as_str() {
+            "due" => InboxKind::EventDue,
+            "moved" => InboxKind::EventMoved,
+            "cancelled" => InboxKind::EventCancelled,
+            "started" => InboxKind::EventStarted,
+            _ => continue,
+        };
+        let actor = r.try_get::<Option<String>, _>(4)?;
+        out.push(InboxItem {
+            new_replies: None,
+            source: InboxSource::Event,
+            id: r.try_get(0)?,
+            kind,
+            unread: r.try_get::<i64, _>(3)? == 0,
+            created_at: r.try_get(2)?,
+            expires_at: None,
+            actor: user_from(&refs, actor.as_deref().unwrap_or("Room event")),
+            emoji: None,
+            role: None,
+            group_kinds: Vec::new(),
+            scope: Some(format!("c{}", r.try_get::<i64, _>(5)?)),
+            server: Some(r.try_get(6)?),
+            server_name: r.try_get(7)?,
+            channel_name: Some(r.try_get(8)?),
+            message_id: None,
+            thread_root_id: None,
+            content: Some(r.try_get(9)?),
+            media_filename: None,
+            media_spoiler: false,
         });
     }
     Ok(out)
@@ -858,6 +1003,7 @@ async fn friend_items(
         };
         let actor: String = r.try_get(4)?;
         out.push(InboxItem {
+            new_replies: None,
             source: InboxSource::Friend,
             expires_at: None,
             id: r.try_get(0)?,
@@ -886,7 +1032,7 @@ async fn friend_items(
 /// they joined, in a text channel they can view.
 fn until_groups_sql(gate: &Gate) -> String {
     format!(
-        "SELECT MAX((SELECT g.message_id FROM group_pings g WHERE g.channel_id = c.id AND g.created_at >= mem.joined_at ORDER BY g.message_id DESC LIMIT 1)) FROM members mem JOIN channels c ON c.server = mem.server WHERE mem.username = $1 AND c.kind = 'text'{}",
+        "SELECT MAX((SELECT g.message_id FROM group_pings g WHERE g.channel_id = c.id AND g.created_at >= mem.joined_at ORDER BY g.message_id DESC LIMIT 1)) FROM members mem JOIN channels c ON c.server = mem.server WHERE mem.username = $1 AND (c.kind = 'text' OR (c.kind = 'voice' AND EXISTS(SELECT 1 FROM messages stage WHERE stage.channel_id = c.id AND stage.kind = 'stage_start'))){}",
         Gate::not_in("c.id", &gate.hidden)
     )
 }
@@ -933,6 +1079,11 @@ async fn until_now(db: &Db, user: &User, gate: &Gate) -> Result<InboxUntil, ApiE
     Ok(InboxUntil {
         pings,
         groups: max(until_groups_sql(gate)).await?,
+        events: max(format!(
+            "SELECT MAX(q.id) FROM ({}) q",
+            event_sql(gate, &Filter::default(), &mut Vec::new())
+        ))
+        .await?,
         friends: max(format!(
             "SELECT MAX(q.id) FROM ({}) q",
             friend_sql(&Filter::default(), "")
@@ -962,6 +1113,35 @@ async fn inbox_page(
     if filter.wants(InboxSource::Friend) {
         all.extend(friend_items(db, user, filter, after, None, limit + 1).await?);
     }
+    if gate.events && filter.wants(InboxSource::Event) {
+        all.extend(event_items(db, user, gate, filter, after, None, limit + 1).await?);
+    }
+    if filter.wants(InboxSource::Follow) {
+        // Follow is the highest source rank. Other sources at the cursor's
+        // timestamp have already passed every follow at that time.
+        let before = after.map_or((i64::MAX, i64::MAX), |key| {
+            (
+                key.created_at,
+                if key.rank == InboxSource::Follow.rank() {
+                    key.id
+                } else {
+                    0
+                },
+            )
+        });
+        all.extend(
+            crate::api::forum::notifications::items(
+                db,
+                user,
+                gate,
+                filter.server.as_deref(),
+                filter.unread,
+                before,
+                limit + 1,
+            )
+            .await?,
+        );
+    }
     all.sort_by_key(|i| std::cmp::Reverse(Key::of(i)));
     let more = all.len() as i64 > limit;
     all.truncate(limit as usize);
@@ -982,8 +1162,9 @@ async fn inbox_page(
 /// messages from before the user joined are left out where they have no read history, the
 /// message still exists, and nothing from a user they blocked is listed. Items that fail are
 /// left out without a gap. `unread=true` lists only unread items; `kind`, `server` and `dms`
-/// narrow the list. The text is the raw start of the message. Requires a bearer token. General
-/// rate-limit bucket.
+/// narrow the list. `include=follows` adds one item per followed thread, optionally filtered
+/// with `kind=following`. Its preview is the post title or opening excerpt. Mark the listed
+/// thread scopes through `/read` or `/read/batch`. Requires a bearer token. General rate limit.
 #[utoipa::path(get, path = "/api/v1/inbox", tag = "Inbox", params(InboxQuery), responses((status = 200, description = "A page of the inbox, with the cursor for the next page and the bounds for marking all read", body = InboxPage), (status = 400, description = "Invalid cursor, `server` combined with `dms` (`Choose a server or DMs, not both`), or an unknown `kind` or a non-integer `limit` (plain-text framework error)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn list_inbox(
     State(state): State<AppState>,
@@ -991,6 +1172,7 @@ pub(crate) async fn list_inbox(
     Query(q): Query<InboxQuery>,
 ) -> Result<Json<InboxPage>, ApiError> {
     let InboxQuery {
+        include,
         unread,
         kind,
         server,
@@ -998,7 +1180,8 @@ pub(crate) async fn list_inbox(
         cursor,
         limit,
     } = q;
-    let filter = Filter::new(unread.unwrap_or(false), kind, server, dms.unwrap_or(false))?;
+    let mut filter = Filter::new(unread.unwrap_or(false), kind, server, dms.unwrap_or(false))?;
+    filter.follows = include.as_deref() == Some("follows");
     let after = match cursor.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         Some(raw) => Some(Key::decode(raw)?),
         None => None,
@@ -1078,6 +1261,12 @@ pub(crate) async fn read_item(
     let db = &state.db;
     let filter = Filter::default();
     match source {
+        InboxSource::Follow => {
+            return Err(ApiError::invalid(
+                "Mark the thread read with /read or /read/batch",
+                "source",
+            ));
+        }
         InboxSource::Ping => {
             let gate = Gate::load(db, &user).await?;
             let item = ping_items(db, &user, &gate, &filter, None, Some(id), 1)
@@ -1105,6 +1294,15 @@ pub(crate) async fn read_item(
                 .await?
                 .ok_or_else(not_found)?;
             mark_groups(&state, &user, &[row]).await?;
+        }
+        InboxSource::Event => {
+            let gate = Gate::load(db, &user).await?;
+            event_items(db, &user, &gate, &filter, None, Some(id), 1)
+                .await?
+                .pop()
+                .ok_or_else(not_found)?;
+            sqlx::query("UPDATE room_event_pings SET seen = 1 WHERE COALESCE(stamp, id) = $1 AND username = $2 AND seen = 0")
+                .bind(id).bind(&user.username).execute(db).await?;
         }
         InboxSource::Friend => {
             let item = friend_items(db, &user, &filter, None, Some(id), 1)
@@ -1158,6 +1356,7 @@ pub(crate) async fn read_all(
         pings,
         groups,
         friends,
+        events,
     } = until;
     let filter = Filter::new(true, kind, server, dms.unwrap_or(false))?;
     let db = &state.db;
@@ -1215,6 +1414,17 @@ pub(crate) async fn read_all(
         )
         .await?;
         mark_groups(&state, &user, &rows).await?;
+    }
+    if events > 0 && filter.wants(InboxSource::Event) {
+        let gate = Gate::load(db, &user).await?;
+        let mut binds = vec![Bind::S(user.username.clone()), Bind::I(events)];
+        let listed = event_sql(&gate, &filter, &mut binds);
+        let sql = format!(
+            "UPDATE room_event_pings SET seen = 1 WHERE username = $1 AND COALESCE(stamp, id) <= $2 AND COALESCE(stamp, id) IN (SELECT q.id FROM ({listed}) q)"
+        );
+        bind_all(sqlx::query(sqlx::AssertSqlSafe(sql)), &binds)
+            .execute(db)
+            .await?;
     }
     if filter.wants(InboxSource::Friend) {
         let sql = format!(

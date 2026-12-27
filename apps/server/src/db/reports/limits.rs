@@ -1,9 +1,11 @@
 use sqlx::{AnyConnection, Row};
 
 use crate::api::ApiError;
+use crate::api::access_profiles::account_limit;
 use crate::api::reports::ReportKind;
 use crate::limits::Limits;
 
+use rchat_access_policy::Limit;
 pub(crate) use rchat_reports::caps::{Caps, Class};
 use rchat_reports::caps::{DAY, WEEK};
 
@@ -39,6 +41,8 @@ pub(crate) async fn allowed(
     let count = |sql: String| sqlx::query(sqlx::AssertSqlSafe(sql));
     match class {
         Class::Feedback => {
+            let feedback_per_week =
+                account_limit(conn, reporter, Limit::Feedback, feedback_per_week).await?;
             if feedback_per_week == 0 {
                 return Ok(true);
             }
@@ -54,6 +58,9 @@ pub(crate) async fn allowed(
             Ok(sent < feedback_per_week)
         }
         Class::Abuse { target_key } => {
+            let targets_per_day =
+                account_limit(conn, reporter, Limit::ReportTargets, targets_per_day).await?;
+            let per_week = account_limit(conn, reporter, Limit::ReportWeek, per_week).await?;
             if same_target_secs > 0 {
                 let again = count(format!(
                     "SELECT 1 FROM reports WHERE {MINE} AND target_key = $3 AND created_at > $4 LIMIT 1"

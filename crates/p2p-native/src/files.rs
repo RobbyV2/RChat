@@ -49,6 +49,11 @@ impl Manifest {
         self.size
     }
 
+    /// Store with the signed size and root to reopen encrypted blocks after a restart.
+    pub fn hashes(&self) -> &[u8] {
+        &self.hashes
+    }
+
     pub(crate) fn page(&self, from: u32, limit: usize) -> Option<serde_json::Value> {
         if u64::from(from) >= block_count(self.size) {
             return None;

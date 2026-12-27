@@ -33,7 +33,7 @@ const workerFactory = () => ({
   terminate() {},
 })
 
-test('disable closes the running worker and revokes its persisted grants', async () => {
+test('disable closes the running worker and revoke removes the installation', async () => {
   const bytes = new Uint8Array(archive(pluginFiles()))
   const device = memory()
   const lifecycle = createPluginLifecycle({ device, inspection, workerFactory, now: () => 4 })
@@ -48,4 +48,52 @@ test('disable closes the running worker and revokes its persisted grants', async
   expect(await lifecycle.start(bytes)).toBeNull()
   expect(lifecycle.revoke('translate')).toBe(true)
   expect(lifecycle.active('translate')).toBeNull()
+})
+
+test('an update requesting another permission cannot use the previous approval', async () => {
+  const lifecycle = createPluginLifecycle({ device: memory(), inspection, workerFactory })
+  const first = archive(pluginFiles())
+  const update = archive(
+    pluginFiles({ version: '1.3.0', permissions: { required: ['ui:slots'], optional: [] } })
+  )
+  await lifecycle.install(first)
+  expect(await lifecycle.start(first)).not.toBeNull()
+  await lifecycle.install(update)
+  expect(await lifecycle.start(update)).toBeNull()
+  expect(lifecycle.active('translate')).toBeNull()
+})
+
+test('revoking while a worker starts closes it before it becomes active', async () => {
+  const bytes = archive(pluginFiles())
+  let stopped = 0
+  const lifecycle = createPluginLifecycle({
+    device: memory(),
+    inspection,
+    workerFactory: () => ({
+      postMessage() {
+        lifecycle.revoke('translate')
+      },
+      terminate() {
+        stopped++
+      },
+    }),
+  })
+  await lifecycle.install(bytes)
+  expect(await lifecycle.start(bytes)).toBeNull()
+  expect(stopped).toBe(1)
+  expect(lifecycle.active('translate')).toBeNull()
+  expect(await lifecycle.start(bytes)).toBeNull()
+})
+
+test('a failure to persist disablement or revocation still stops the worker and reports failure', async () => {
+  for (const action of ['disable', 'revoke'] as const) {
+    const device = memory()
+    const bytes = archive(pluginFiles())
+    const lifecycle = createPluginLifecycle({ device, inspection, workerFactory })
+    await lifecycle.install(bytes)
+    expect(await lifecycle.start(bytes)).not.toBeNull()
+    device.write = () => false
+    expect(lifecycle[action]('translate')).toBe(false)
+    expect(lifecycle.active('translate')).toBeNull()
+  }
 })

@@ -12,7 +12,9 @@ import { forgetLocated } from './forward_locate'
 import { forgetPlaceLocations } from './place_locations'
 import { NO_PINGS } from './pings'
 import { NO_GROUP_PINGS } from './group_pings'
-import { EMPTY_NOTIFY } from './notify'
+import { EMPTY_NOTIFY, allowsAlert, pingToast, resolve as resolveNotify } from './notify'
+import { stageNotice } from './room_events'
+import { openHostedEventRoom } from './room_event_navigation'
 import { maskOf } from './profanity'
 import { EMPTY_PREFS } from './emoji'
 import { DEFAULT_ROUTE } from './call_choice'
@@ -83,11 +85,14 @@ export const IGNORED = [
   'automations_changed',
   'commands_changed',
   'p2p_hook_queued',
+  'remote',
   'room_content',
   'room_updated',
   'room_voice',
   'room_rtc',
   'reports_changed',
+  'room_event',
+  'inbox',
   'tokens_revoked',
   'user_shown',
 ] as const satisfies readonly WsEvent['type'][]
@@ -454,6 +459,8 @@ export function createChatStore(acct: AccountSession) {
       ...onlyYouInitial(),
       ...ownLoadsInitial(),
       sealJobs: {},
+      roomEventsRev: {},
+      eventInboxRev: 0,
       reportsRev: {},
       automationsRev: {},
       commandsRev: {},
@@ -495,6 +502,7 @@ export function createChatStore(acct: AccountSession) {
       home: false,
       invite: null,
       configLink: null,
+      profilePostLink: null,
       messages: {},
       older: {},
       newer: {},
@@ -641,6 +649,53 @@ export function createChatStore(acct: AccountSession) {
           }))
           return
         }
+        if (ev.type === 'room_event' || ev.type === 'inbox') {
+          const s = get()
+          const { server, channel_id: id } = ev
+          if (!s.me || !s.settings.room_events) return
+          if (ev.type === 'inbox' && ev.username !== s.me.username) return
+          if (!s.me.servers.some(x => x.name === server)) {
+            // A member can receive a reminder before opening the page of
+            // server memberships containing this room. Verify it first.
+            if (s.serversMore && ev.type === 'inbox') {
+              void s.ensureServers([server]).then(
+                acct.lifetime.inSession(() => {
+                  if (get().me?.servers.some(x => x.name === server)) get().applyWsEvent(ev)
+                }),
+                () => {}
+              )
+            }
+            return
+          }
+          set({
+            roomEventsRev: { ...s.roomEventsRev, [server]: (s.roomEventsRev[server] ?? 0) + 1 },
+            eventInboxRev: s.eventInboxRev + Number(ev.type === 'inbox'),
+          })
+          if (ev.type === 'inbox') {
+            const now = acct.time.now()
+            const rule = resolveNotify(s.notifyPrefs, { kind: 'channel', server, id }, now)
+            if (!pingToast(rule) || !allowsAlert(s.notifyPrefs, null, now)) return
+            const target = instanceTarget(s, server, id)
+            const show = target && canView(target)
+            s.alertFrom({
+              key: 'room-event:' + id,
+              name:
+                ev.what === 'started' && !s.voiceStage[id]?.live
+                  ? 'Stage started'
+                  : stageNotice(ev.what),
+              action: '',
+              actor: null,
+              body: show ? ev.title : '',
+              server,
+              channel: show ? target.name : null,
+              dm: false,
+              message: false,
+              generic: 'Room event',
+              go: acct.lifetime.inSession(() => openHostedEventRoom(acct, server, id)),
+            })
+          }
+          return
+        }
         if (ev.type === 'reports_changed') {
           const key = ev.server ?? ''
           set(s => ({ reportsRev: { ...s.reportsRev, [key]: (s.reportsRev[key] ?? 0) + 1 } }))
@@ -725,7 +780,10 @@ export function createChatStore(acct: AccountSession) {
     )
       chatStore.setState({ panel: null })
     const notices = s.notices.filter(
-      n => !keys.has(n.key) && !(n.key.startsWith('c') && hidden.has(Number(n.key.slice(1))))
+      n =>
+        !keys.has(n.key) &&
+        !(n.key.startsWith('c') && hidden.has(Number(n.key.slice(1)))) &&
+        !(n.key.startsWith('room-event:') && hidden.has(Number(n.key.slice('room-event:'.length))))
     )
     const linkCards = Object.entries(s.linkCards).filter(
       ([, c]) => c?.channel_id == null || !hidden.has(c.channel_id)
@@ -773,7 +831,7 @@ export function createChatStore(acct: AccountSession) {
     followVoiceRights(s, prev)
     followE2ee(s, prev)
     followMessages(s, prev)
-    if (s.settings !== prev.settings) sessionHub.p2pGate.settings(s.settings)
+    if (s.settings !== prev.settings && s.settingsLoaded) sessionHub.p2pGate.settings(s.settings)
     if (
       (acct.mode === 'lite' || acct.mode === 'parked') &&
       ((s.messages !== prev.messages && Object.keys(s.messages).length) ||

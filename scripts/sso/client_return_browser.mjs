@@ -1,6 +1,7 @@
 // Run by the ignored oidc::tests::client_login_chromium test with the local Rust fake IdP.
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { createServer } from 'node:http'
 import process from 'node:process'
 import { chromium } from 'playwright-core'
 const [clientOrigin, instance, username] = process.argv.slice(2)
@@ -149,8 +150,60 @@ try {
   )
   await openNavigation()
   await tile.waitFor()
+  // The CLI starts a browser outside RChat. There is no window.opener to
+  // acknowledge a web popup, and no navigation to loopback before consent.
+  const returns = []
+  const listener = createServer((req, res) => {
+    const url = new globalThis.URL(req.url, 'http://127.0.0.1')
+    if (url.pathname === '/sso') returns.push(url.searchParams)
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
+    res.end('Return to the terminal')
+  })
+  await new Promise((resolve, reject) => {
+    listener.once('error', reject)
+    listener.listen(0, '127.0.0.1', resolve)
+  })
+  try {
+    const port = String(listener.address().port)
+    for (const approve of [false, true]) {
+      const verifier = randomBytes(32).toString('base64url')
+      const state = randomBytes(32).toString('base64url')
+      const url = new globalThis.URL(instance + '/api/auth/oidc/fake/start')
+      url.search = new globalThis.URLSearchParams({
+        return: 'loopback',
+        port,
+        state,
+        challenge: createHash('sha256').update(verifier).digest('base64url'),
+      }).toString()
+      const tab = await context.newPage()
+      await tab.goto(url.href)
+      await tab.getByRole('heading', { name: /RChat command line/ }).waitFor()
+      assert.equal(returns.length, 0)
+      await tab.getByRole('button', { name: approve ? 'Allow' : 'Cancel' }).click()
+      await tab.waitForURL(u => u.origin === 'http://127.0.0.1:' + port && u.pathname === '/sso')
+      assert.equal(returns.length, 1)
+      const query = returns.shift()
+      assert.equal(query.get('state'), state)
+      if (approve) {
+        const exchanged = await globalThis.fetch(instance + '/api/auth/oidc/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: query.get('code'), verifier }),
+        })
+        assert.equal(exchanged.status, 200)
+        assert.equal((await exchanged.json()).user.username, username)
+      } else {
+        assert.equal(query.get('error'), 'denied')
+        assert.equal(query.has('code'), false)
+      }
+      await tab.close()
+    }
+  } finally {
+    listener.closeAllConnections()
+    await new Promise(resolve => listener.close(resolve))
+  }
   globalThis.console.log(
-    'PASS cross-origin static client with real OIDC endpoints and a local fake provider: exact-origin consent, cancel, approve, pinned mismatch and restart, username selection, switching two accounts, and standalone sign-in to the existing sibling'
+    'PASS cross-origin static client with real OIDC endpoints and a local fake provider: exact-origin consent, cancel, approve, pinned mismatch and restart, username selection, switching two accounts, standalone sign-in to the existing sibling and CLI loopback consent'
   )
 } finally {
   await browser.close()

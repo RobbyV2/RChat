@@ -170,6 +170,9 @@ pub struct WordsResp {
 /// A new account. Give exactly one of `password` or `words`.
 #[derive(Deserialize, ToSchema)]
 pub struct RegisterReq {
+    /// Registration code. Required in codes mode and optional when sign-up is open.
+    #[schema(value_type = Option<String>, format = Password, max_length = 200)]
+    code: Option<crate::secret::Secret>,
     /// 1 to 100 characters, not blank, without `@`, control, format or invisible characters,
     /// variation selectors, spaces other than U+0020 or spaces at either end. Unique
     /// case-insensitively and in look-alike characters: a name that passes for another account's
@@ -392,7 +395,7 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError::from(anyhow::anyhow!("{e}"))
 }
 
-async fn off_runtime<T: Send + 'static>(
+pub(super) async fn off_runtime<T: Send + 'static>(
     work: Work,
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, ApiError> {
@@ -743,15 +746,16 @@ fn lock_order(defaults: &[String]) -> Vec<&str> {
 /// order (`rchat` unless the instance changed the list; each emits `member_joined` to its
 /// members and to the user, plus its join message as `message` when join messages are on) and
 /// gets their self DM. A default server that is missing, bans the username or is full
-/// (`SERVER_MEMBERS_MAX`) is skipped, and so are the ones past `SERVERS_PER_ACCOUNT`. Answers 404
-/// unless `registration` is `open` and `password_login` is on in `GET /api/v1/settings`. No
-/// authentication. Strict and general rate-limit buckets.
+/// (`SERVER_MEMBERS_MAX`) is skipped, and so are the ones past `SERVERS_PER_ACCOUNT`. Registration
+/// must be `open` or `codes`. If password sign-in is off by default, a registration code can
+/// assign a profile that allows it. A domain that disables password sign-in refuses both forms.
+/// No authentication. Strict and general rate-limit buckets.
 /// Sign-ups are rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and
 /// `RARE_REQUESTS_PER_DAY` (100) a day per client address (an IPv6 /64 counts as one) by default,
 /// whatever the username. With `SIGNUPS_PER_NETWORK_PER_DAY` set, one network (an IPv4 address
 /// or an IPv6 /48) signs up at most that many a day, counted across copies when `REDIS_URL` is
 /// set.
-#[utoipa::path(post, path = "/api/v1/auth/register", tag = "Auth", request_body = RegisterReq, responses((status = 200, description = "Account created; returns a session token and the new user's profile", body = AuthResp), (status = 400, description = "Blank (also a name of only marks or variation selectors), too long (over 100 characters, also in lower case), NUL-containing, `@`-containing or profanity-filtered username; a username that holds control, format or invisible characters (`Username has invalid characters`); one that holds a variation selector or a space other than U+0020, starts or ends with a space, or is or passes for another account's username in another case or in look-alike characters, or mixes letters so that it would pass for more names than an account stores (a capital that passes for l next to a Cherokee letter, for example) (`Username is taken`); one that is or passes for a banned username (`Username is banned`); empty password; not exactly one of `password` and `words`; words that are not 7 words from the word set; a missing or invalid avatar color for `color` avatars; or an invalid background color for `identicon` avatars. Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 404, description = "`Not found`: password sign-up is off (`registration` is not `open`, or `password_login` is off)", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. `Too many new accounts from your network. Try again later.` (JSON, reason `rate`, with `Retry-After`): past `SIGNUPS_PER_NETWORK_PER_DAY`. Too many requests in the strict bucket", body = ApiErrorBody)), security(()))]
+#[utoipa::path(post, path = "/api/v1/auth/register", tag = "Auth", request_body = RegisterReq, responses((status = 200, description = "Account created; returns a session token and the new user's profile", body = AuthResp), (status = 400, description = "Missing or invalid registration code; blank (also a name of only marks or variation selectors), too long (over 100 characters, also in lower case), NUL-containing, `@`-containing or profanity-filtered username; a username that holds control, format or invisible characters (`Username has invalid characters`); one that holds a variation selector or a space other than U+0020, starts or ends with a space, or is or passes for another account's username in another case or in look-alike characters, or mixes letters so that it would pass for more names than an account stores (a capital that passes for l next to a Cherokee letter, for example) (`Username is taken`); one that is or passes for a banned username (`Username is banned`); empty password; not exactly one of `password` and `words`; words that are not 7 words from the word set; a missing or invalid avatar color for `color` avatars; or an invalid background color for `identicon` avatars. Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 404, description = "`Not found`: password sign-up is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. `Too many new accounts from your network. Try again later.` (JSON, reason `rate`, with `Retry-After`): past `SIGNUPS_PER_NETWORK_PER_DAY`. Too many requests in the strict bucket", body = ApiErrorBody)), security(()))]
 pub(crate) async fn register(
     State(state): State<AppState>,
     paid: crate::api::trust::SigninPaid,
@@ -763,15 +767,28 @@ pub(crate) async fn register(
 
 async fn register_unpaid(state: &AppState, req: RegisterReq) -> Result<Json<AuthResp>, ApiError> {
     let RegisterReq {
+        code,
         username,
         password,
         words,
         avatar_kind,
         avatar_color,
     } = req;
-    if !Settings::cached(&state.db).await.password_signup() {
+    use super::features::Registration;
+    use crate::infrastructure::domains;
+    let settings = domains::settings(Settings::cached(&state.db).await);
+    if !domains::password_allowed()
+        || !matches!(
+            settings.registration,
+            Registration::Open | Registration::Codes
+        )
+        || (code.is_none()
+            && settings.registration == Registration::Open
+            && !settings.password_login)
+    {
         return Err(not_found());
     }
+    let submitted = super::registration::submitted(state, &settings, code.as_ref()).await?;
     rare::take(state, Rare::SignUp, None)?;
     let key = username_key(&username)?;
     if password.as_ref().is_some_and(|p| p.expose().is_empty()) {
@@ -781,17 +798,47 @@ async fn register_unpaid(state: &AppState, req: RegisterReq) -> Result<Json<Auth
     let avatar_color = check_avatar(avatar_kind, avatar_color)?;
     check_profanity(&state.db, ProfanityTarget::Usernames, &username).await?;
     let password_hash = hash_password(&secret).await?;
-    let defaults = crate::api::policy::Policy::cached(&state.db)
-        .await
-        .default_servers
-        .clone();
     crate::api::network_caps::take(state, crate::api::network_caps::Kind::SignUp).await?;
     let mut tx = crate::db::begin_write(&state.db).await?;
+    // Recheck under the policy lock. A change during password work or a stale
+    // settings cache must never turn a code-only sign-up into a first admin.
+    let signup = super::registration::current_mode(&mut tx, submitted.is_some()).await?;
+    let defaults = &signup.defaults;
+    let (_, exclusive) = super::site_admins::policy(&mut tx, state.limits.site_admins_min).await?;
     let t = state.clock.unix();
-    let joined = add_account(
+    let spent = match &submitted {
+        Some(code) => {
+            let Some(spent) = super::registration::spend(state, &mut tx, code, defaults, t).await?
+            else {
+                // Do not hold the registration and admin locks while contacting Redis.
+                tx.rollback().await?;
+                return Err(super::registration::failed(state, code).await);
+            };
+            Some(spent)
+        }
+        None => None,
+    };
+    let filtered;
+    let defaults = if spent.is_none() {
+        (_, filtered) =
+            super::access_profiles::prepare_registration(&mut tx, signup.profile, defaults, &[])
+                .await?;
+        &filtered
+    } else {
+        defaults
+    };
+    let joined = add_account_with_access(
         &mut tx,
         &state.limits,
-        &defaults,
+        defaults,
+        spent.as_ref().map_or_else(
+            || {
+                signup
+                    .profile
+                    .map_or(InitialAccess::Default, InitialAccess::Assigned)
+            },
+            InitialAccess::Registration,
+        ),
         NewAccount {
             username: &key,
             display_name: &username,
@@ -799,7 +846,7 @@ async fn register_unpaid(state: &AppState, req: RegisterReq) -> Result<Json<Auth
             password_kind,
             avatar_kind,
             avatar_color: avatar_color.as_deref(),
-            first_is_admin: true,
+            first_is_admin: signup.primary && signup.mode == Registration::Open && !exclusive,
         },
         t,
     )
@@ -807,6 +854,9 @@ async fn register_unpaid(state: &AppState, req: RegisterReq) -> Result<Json<Auth
     let token = new_token();
     super::sessions::issue(&mut tx, &token, &key, t, super::sessions::SignIn::Password).await?;
     tx.commit().await?;
+    if let Some(code) = submitted {
+        super::registration::refund(state, &code).await;
+    }
     let user = match get_user(&state.db, &key).await? {
         Some(user) => user,
         None => return Err(anyhow::anyhow!("user missing after insert").into()),
@@ -898,6 +948,43 @@ pub(crate) async fn add_account(
     account: NewAccount<'_>,
     t: i64,
 ) -> Result<Joined, ApiError> {
+    add_account_with_access(tx, limits, defaults, InitialAccess::Default, account, t).await
+}
+
+enum InitialAccess<'a> {
+    Default,
+    Registration(&'a super::registration::Spent),
+    Assigned(i64),
+}
+
+/// The host command and the site use the same account and membership rules.
+pub(super) async fn add_admin_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    limits: &Limits,
+    defaults: &[String],
+    profile_id: Option<i64>,
+    account: NewAccount<'_>,
+    t: i64,
+) -> Result<Joined, ApiError> {
+    let (_, servers) =
+        super::access_profiles::prepare_registration(tx, profile_id, defaults, &[]).await?;
+    let access = profile_id.map_or(InitialAccess::Default, InitialAccess::Assigned);
+    add_account_with_access(tx, limits, &servers, access, account, t).await
+}
+
+async fn add_account_with_access(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    limits: &Limits,
+    defaults: &[String],
+    access: InitialAccess<'_>,
+    account: NewAccount<'_>,
+    t: i64,
+) -> Result<Joined, ApiError> {
+    let spent = match &access {
+        InitialAccess::Registration(code) => Some(*code),
+        _ => None,
+    };
+    let servers = spent.map_or(defaults, |code| code.servers.as_slice());
     let NewAccount {
         username: key,
         display_name,
@@ -907,7 +994,7 @@ pub(crate) async fn add_account(
         avatar_color,
         first_is_admin,
     } = account;
-    lock_account_creation(tx, defaults).await?;
+    lock_account_creation(tx, servers).await?;
     let user_count = accounts::any_account(tx).await?;
     crate::db::insert_user(
         tx,
@@ -918,27 +1005,76 @@ pub(crate) async fn add_account(
             password_kind,
             avatar_kind: avatar_kind.as_str(),
             avatar_color,
-            is_site_admin: first_is_admin && user_count == 0,
+            is_site_admin: first_is_admin
+                && user_count == 0
+                && !crate::infrastructure::domains::alias(),
             created_at: t,
         },
     )
     .await?;
+    crate::infrastructure::domains::record_home(tx, key).await?;
+    // Apply the profile before the first membership cap is evaluated.
+    match access {
+        InitialAccess::Default => {}
+        InitialAccess::Registration(code) => code.record(tx, key, t).await?,
+        InitialAccess::Assigned(id) => {
+            sqlx::query("UPDATE users SET profile_id=$1,profile_source='site',policy_rev=policy_rev+1 WHERE username=$2")
+                .bind(id).bind(key).execute(&mut **tx).await?;
+        }
+    }
+    let joined = initial_memberships(tx, limits, defaults, spent, key, t).await?;
+    crate::db::dms::open_own(tx, key).await?;
+    Ok(joined)
+}
+
+/// A managed account has its profile assigned before its first membership.
+pub(crate) async fn join_managed(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    limits: &Limits,
+    defaults: &[String],
+    key: &str,
+    t: i64,
+) -> Result<Joined, ApiError> {
+    let profile: Option<i64> = sqlx::query_scalar("SELECT profile_id FROM users WHERE username=$1")
+        .bind(key)
+        .fetch_one(&mut **tx)
+        .await?;
+    let (_, servers) = super::access_profiles::prepare_managed(tx, profile, defaults).await?;
+    for name in lock_order(&servers) {
+        lock_server(tx, name).await?;
+    }
+    initial_memberships(tx, limits, &servers, None, key, t).await
+}
+
+async fn initial_memberships(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    limits: &Limits,
+    defaults: &[String],
+    spent: Option<&super::registration::Spent>,
+    key: &str,
+    t: i64,
+) -> Result<Joined, ApiError> {
+    use rchat_access_policy::decide::JoinCause;
+    let servers = spent.map_or(defaults, |code| code.servers.as_slice());
     let mut joined = Vec::new();
-    for server in defaults {
+    for server in servers {
         let room = crate::api::servers::account_has_room(tx, limits, key).await?
             && crate::api::servers::server_has_room(tx, limits, server).await?;
-        if !room {
+        if !room || crate::fed::rooms::admission::defer_initial(tx, server, key, t).await? {
             continue;
         }
-        let inserted = crate::db::members::add_default(tx, server, key, t).await?;
-        if inserted == 0 {
+        let cause = match spent {
+            Some(code) if code.extra.contains(server) => JoinCause::Registration,
+            Some(_) if !defaults.contains(server) => JoinCause::Profile,
+            _ => JoinCause::Default,
+        };
+        if !crate::api::servers::insert_initial_member(tx, server, key, cause, t).await? {
             continue;
         }
         shift_member_count(tx, server, 1).await?;
         let notice = post_system(tx, server, key, SystemKind::Join, t).await?;
         joined.push((server.clone(), notice));
     }
-    crate::db::dms::open_own(tx, key).await?;
     Ok(joined)
 }
 
@@ -1173,6 +1309,20 @@ pub(crate) async fn login_at(
     let account = account.filter(|user| {
         user.suspended_at.is_none() && user.password_hash != crate::db::NO_PASSWORD_HASH
     });
+    let account = match account {
+        Some(user)
+            if !super::access_profiles::enabled(
+                db,
+                &user.username,
+                rchat_access_policy::Switch::PasswordLogin,
+                Settings::cached(db).await.password_login,
+            )
+            .await? =>
+        {
+            None
+        }
+        account => account,
+    };
     let hash = match &account {
         Some(user) => user.password_hash.as_str(),
         None => dummy_hash().await,
@@ -1181,6 +1331,7 @@ pub(crate) async fn login_at(
         (true, Some(user)) => user,
         (_, _) => return Err(invalid_credentials()),
     };
+    crate::infrastructure::domains::before_factor(db, &user.username, true).await?;
     let temp = crate::db::temp_password(db, &user.username).await?;
     if temp.is_some_and(|temp| temp.expired(t)) {
         return Err(invalid_credentials());
@@ -1320,6 +1471,13 @@ async fn change_password_at(
         return Err(ApiError::invalid("Password required", "password"));
     }
     let user = &session.user;
+    if !crate::sso::accounts::may_set_password(state, user).await? {
+        return Err(ApiError::off_account(
+            StatusCode::NOT_FOUND,
+            "Password sign-in is off",
+            &rchat_settings::items::AUTH_PASSWORD_LOGIN,
+        ));
+    }
     let (new_secret, new_kind) = secret_from(&user.username, new_password, new_words, true)?;
     let token = &session.token;
     let settings = Settings::cached(&state.db).await;
@@ -1357,13 +1515,6 @@ async fn change_password_at(
             return Err(ApiError::invalid(
                 "Omit current when setting a first password",
                 "current",
-            ));
-        }
-        if !crate::sso::accounts::may_set_password(state, user).await {
-            return Err(ApiError::off_site(
-                StatusCode::FORBIDDEN,
-                "Password sign-in is off",
-                &rchat_settings::items::AUTH_PASSWORD_LOGIN,
             ));
         }
         let proof = reauth
@@ -1441,16 +1592,23 @@ pub struct LogoutResp {
 
 /// Log out
 ///
-/// Revokes the session token used for this request and closes its WebSocket connections. The
-/// account's other sessions stay signed in. Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/auth/logout", tag = "Auth", responses((status = 200, description = "Signed out: the login token used for this request is revoked and its live connections close; the account's other sessions stay signed in", body = LogoutResp), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+/// Revokes this session and any sessions linked by an approved domain handoff.
+/// Other sign-ins stay active. Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/auth/logout", tag = "Auth", responses((status = 200, description = "Signed out of this session and linked domain sessions. Other sign-ins remain active.", body = LogoutResp), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn logout(
     State(state): State<AppState>,
     crate::api::SetupUser(user): crate::api::SetupUser,
     headers: HeaderMap,
 ) -> Result<impl axum::response::IntoResponse, ApiError> {
     let token = bearer_token(&headers).unwrap_or_default().to_string();
-    let revoked = accounts::end_session(&state.db, &secret_key(&token), &user.username).await?;
+    let logout_origin =
+        crate::infrastructure::domains::providers::logout_origin(&state, &secret_key(&token)).await;
+    let revoked = crate::infrastructure::domains::handoff::end_family(
+        &state.db,
+        &secret_key(&token),
+        &user.username,
+    )
+    .await?;
     if revoked.is_some() {
         state.hub.broadcast(WsEvent::TokensRevoked {
             username: user.username.clone(),
@@ -1467,7 +1625,7 @@ pub(crate) async fn logout(
         .map(ToString::to_string);
     if let Some(provider) = revoked.and_then(|id| state.sso.provider(&id))
         && provider.config.end_session
-        && let Some(public) = &state.instance.public_url
+        && let Some(public) = &logout_origin
         && let Ok(meta) = provider.metadata(state.sso.http()).await
     {
         end_session_url = crate::sso::flow::end_session_url(&provider, &meta, public);
@@ -1562,6 +1720,10 @@ impl From<NotAdded> for ApiError {
 /// format or invisible characters, not passing for the instance staff, through the name
 /// profanity filter. Whether it passes for another account is the caller's to check.
 pub(crate) async fn shaped_display_name(db: &Db, raw: &str) -> Result<String, ApiError> {
+    shape_name(&Settings::cached(db).await, raw)
+}
+
+fn shape_name(settings: &Settings, raw: &str) -> Result<String, ApiError> {
     let name = raw.trim().to_string();
     check_len(&name, DISPLAY_NAME_MAX, "Display name")?;
     if names::name_keys(&name).iter().any(String::is_empty) {
@@ -1576,7 +1738,7 @@ pub(crate) async fn shaped_display_name(db: &Db, raw: &str) -> Result<String, Ap
     if names::passes_for_staff(&name) {
         return Err(ApiError::invalid("That name is reserved", "display_name"));
     }
-    check_profanity(db, ProfanityTarget::Usernames, &name).await?;
+    settings.check_profanity(ProfanityTarget::Usernames, &name)?;
     Ok(name)
 }
 
@@ -1589,11 +1751,12 @@ pub(crate) async fn shaped_display_name(db: &Db, raw: &str) -> Result<String, Ap
 /// (`names::capitals_pass_for_another`). Checking any other new name is a rare request.
 pub(crate) async fn clean_display_name(
     _names: &On<'_, DisplayNames>,
+    settings: &Settings,
     state: &AppState,
     user: &User,
     raw: &str,
 ) -> Result<String, ApiError> {
-    clean_name_for(state, user, raw, &user.display_name).await
+    distinct_name(state, user, shape_name(settings, raw)?, &user.display_name).await
 }
 
 /// `raw` as a name `user` shows somewhere, under the rules of `clean_display_name`, where
@@ -1604,8 +1767,17 @@ pub(crate) async fn clean_name_for(
     raw: &str,
     current: &str,
 ) -> Result<String, ApiError> {
+    let name = shaped_display_name(&state.db, raw).await?;
+    distinct_name(state, user, name, current).await
+}
+
+async fn distinct_name(
+    state: &AppState,
+    user: &User,
+    name: String,
+    current: &str,
+) -> Result<String, ApiError> {
     let db = &state.db;
-    let name = shaped_display_name(db, raw).await?;
     let refused = match (name == current, name.to_lowercase() == user.username) {
         (true, _) => false,
         (false, false) => {
@@ -1675,10 +1847,19 @@ pub(crate) async fn patch_me(
         bio,
         reply_preference,
     } = req;
-    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let settings = super::access_profiles::content::profile(
+        &state.db,
+        &user.username,
+        avatar_kind.is_some() || banner_color.is_some() || bio.is_some(),
+        display_name.is_some(),
+    )
+    .await?;
+    let switches = Switches::site(&settings);
     let display_name = match (display_name, switches.part::<DisplayNames>()) {
         (Some(_), None) => return Err(not_found()),
-        (Some(raw), Some(names)) => Some(clean_display_name(&names, &state, &user, &raw).await?),
+        (Some(raw), Some(names)) => {
+            Some(clean_display_name(&names, &settings, &state, &user, &raw).await?)
+        }
         (None, _) => None,
     };
     let avatar = match avatar_kind {
@@ -1693,7 +1874,7 @@ pub(crate) async fn patch_me(
         Some(text) => {
             let text = clean_bio(text.as_deref().unwrap_or(""))?;
             if let Some(text) = &text {
-                check_profanity(&state.db, ProfanityTarget::Bios, text).await?;
+                settings.check_profanity(ProfanityTarget::Bios, text)?;
             }
             Some(text)
         }
@@ -1741,6 +1922,13 @@ pub(crate) async fn patch_me(
     }
     if let Some(hidden) = appear_offline {
         accounts::set_appear_offline(&mut tx, &user.username, hidden).await?;
+    }
+    if avatar.is_some()
+        || display_name
+            .as_ref()
+            .is_some_and(|n| *n != user.display_name)
+    {
+        crate::fed::servers::people::changed(&mut tx, &user.username, state.clock.unix()).await?;
     }
     if avatar.is_some()
         || bio.is_some()
@@ -2232,6 +2420,7 @@ mod tests {
             State(state.clone()),
             Default::default(),
             Json(RegisterReq {
+                code: None,
                 username: name.to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
@@ -2251,6 +2440,7 @@ mod tests {
             State(state.clone()),
             Default::default(),
             Json(RegisterReq {
+                code: None,
                 username: "Wendy".to_string(),
                 password: None,
                 words: Some(picked.clone()),
@@ -2267,6 +2457,7 @@ mod tests {
             State(state.clone()),
             Default::default(),
             Json(RegisterReq {
+                code: None,
                 username: "mallory".to_string(),
                 password: None,
                 words: Some(vec!["definitelynotintheset".to_string(); 7]),
@@ -2319,6 +2510,11 @@ mod tests {
         let _ = register_text(&state, "alice")
             .await
             .expect("open by default");
+        crate::db::NewUser::plain("operator")
+            .admin(true)
+            .add(&state.db)
+            .await;
+        crate::api::test_util::allow_password(&state, "operator").await;
         for (body, open) in [
             (serde_json::json!({"registration": "sso"}), false),
             (serde_json::json!({"registration": "closed"}), false),
@@ -2358,9 +2554,10 @@ mod tests {
                 remember: None,
             }),
         )
-        .await
-        .expect("existing passwords still sign in");
-        assert!(!back.token.expose().is_empty());
+        .await;
+        assert!(
+            matches!(back, Err(ApiError(StatusCode::UNAUTHORIZED, ref error, None)) if error == "Invalid credentials")
+        );
         done(state, path).await;
     }
 
@@ -2371,6 +2568,7 @@ mod tests {
             State(state.clone()),
             Default::default(),
             Json(RegisterReq {
+                code: None,
                 username: "erin".to_string(),
                 password: Some(crate::secret::Secret::new(String::new())),
                 words: None,
@@ -3685,6 +3883,7 @@ mod tests {
             State(state.clone()),
             Default::default(),
             Json(RegisterReq {
+                code: None,
                 username: "June".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
@@ -3701,6 +3900,7 @@ mod tests {
             State(state.clone()),
             Default::default(),
             Json(RegisterReq {
+                code: None,
                 username: "Kit".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
@@ -5164,6 +5364,7 @@ mod tests {
             State(state.clone()),
             Default::default(),
             Json(RegisterReq {
+                code: None,
                 username: "Sam".to_string(),
                 password: None,
                 words: Some(picked.clone()),

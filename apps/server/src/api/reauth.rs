@@ -291,6 +291,29 @@ pub enum Purpose {
     SignOutSessions {
         target: String,
     },
+    /// Stop holding a local copy, bound to its immutable room id.
+    FedRoomStop {
+        target: String,
+    },
+    /// Authorize sharing a server with a specific partner.
+    ServerShare {
+        target: String,
+    },
+    /// An address change or ownership check, bound to the reviewed domain and action.
+    Domains {
+        target: String,
+    },
+    /// Changing site administration, bound to the target account number.
+    SiteAdmins {
+        target: String,
+    },
+    /// The canonical instance host, a newline and the exact key thumbprint.
+    FedTrust {
+        key: String,
+    },
+    FedDistrust {
+        key: String,
+    },
     /// Resetting the authenticator for another account (lowercase username).
     AdminResetTwoFactor {
         target: String,
@@ -367,6 +390,12 @@ impl Purpose {
             Purpose::StaffView { .. } => "staff_view",
             Purpose::DeleteAccount => "delete_account",
             Purpose::SignOutSessions { .. } => "sign_out_sessions",
+            Purpose::ServerShare { .. } => "server_share",
+            Purpose::FedRoomStop { .. } => "fed_room_stop",
+            Purpose::Domains { .. } => "domains",
+            Purpose::SiteAdmins { .. } => "site_admins",
+            Purpose::FedTrust { .. } => "fed_trust",
+            Purpose::FedDistrust { .. } => "fed_distrust",
             Purpose::AdminResetTwoFactor { .. } => "admin_two_factor",
             Purpose::AdminMoreTime { .. } => "admin_more_time",
             Purpose::SealData { .. } => "seal-data",
@@ -392,6 +421,7 @@ impl Purpose {
     pub fn context(&self) -> &str {
         match self {
             Purpose::SetPhrase { key } => key,
+            Purpose::FedTrust { key } | Purpose::FedDistrust { key } => key,
             Purpose::RemovePhrase
             | Purpose::SetPassword
             | Purpose::DeleteAccount
@@ -403,7 +433,12 @@ impl Purpose {
             | Purpose::NewRecoveryCodes
             | Purpose::PersonalToken
             | Purpose::PasswordChange => "",
-            Purpose::SignOutSessions { target } | Purpose::AdminResetTwoFactor { target } => target,
+            Purpose::FedRoomStop { target }
+            | Purpose::ServerShare { target }
+            | Purpose::Domains { target }
+            | Purpose::SiteAdmins { target }
+            | Purpose::SignOutSessions { target }
+            | Purpose::AdminResetTwoFactor { target } => target,
             Purpose::ApproveDeviceSignIn { code } => code,
             Purpose::ApplicationSecret { id } | Purpose::ApplicationConsent { id } => id,
             Purpose::AdminMoreTime { extension } => extension,
@@ -430,6 +465,12 @@ impl Purpose {
             | Purpose::UnlinkIdp { .. }
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
+            | Purpose::ServerShare { .. }
+            | Purpose::FedRoomStop { .. }
+            | Purpose::Domains { .. }
+            | Purpose::SiteAdmins { .. }
+            | Purpose::FedTrust { .. }
+            | Purpose::FedDistrust { .. }
             | Purpose::AdminResetTwoFactor { .. }
             | Purpose::AdminMoreTime { .. }
             | Purpose::SignOutSessions { .. }
@@ -462,6 +503,12 @@ impl Purpose {
             | Purpose::P2pData { .. }
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
+            | Purpose::ServerShare { .. }
+            | Purpose::FedRoomStop { .. }
+            | Purpose::Domains { .. }
+            | Purpose::SiteAdmins { .. }
+            | Purpose::FedTrust { .. }
+            | Purpose::FedDistrust { .. }
             | Purpose::AdminResetTwoFactor { .. }
             | Purpose::AdminMoreTime { .. }
             | Purpose::SignOutSessions { .. }
@@ -498,6 +545,11 @@ impl Purpose {
             Purpose::ApplicationConsent { .. } => signin::Purpose::ApplicationConsentStrong,
             Purpose::PersonalToken => signin::Purpose::PersonalToken,
             Purpose::PasswordChange => signin::Purpose::PasswordChange,
+            Purpose::Domains { .. }
+            | Purpose::ServerShare { .. }
+            | Purpose::SiteAdmins { .. }
+            | Purpose::FedRoomStop { .. } => signin::Purpose::SiteAdmins,
+            Purpose::FedTrust { .. } | Purpose::FedDistrust { .. } => signin::Purpose::Ordinary,
             Purpose::AdminResetTwoFactor { .. } => signin::Purpose::AdminResetTwoFactor,
             Purpose::UnlinkIdp { .. }
             | Purpose::P2pData { .. }

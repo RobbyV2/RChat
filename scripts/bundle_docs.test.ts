@@ -2,12 +2,14 @@ import { describe, expect, test } from 'bun:test'
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -51,6 +53,29 @@ describe('docs in the static app', () => {
     }
   })
 
+  test('a linked docs build stays readable after the build directory goes away', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rchat-linked-docs-'))
+    try {
+      const build = join(root, 'build')
+      const out = join(root, 'apps/web/out')
+      mkdirSync(build)
+      mkdirSync(join(root, 'docs'))
+      mkdirSync(out, { recursive: true })
+      writeFileSync(join(build, 'index.html'), 'docs')
+      writeFileSync(join(build, 'index.html.gz'), 'compressed')
+      symlinkSync(build, join(root, 'docs/dist'), 'junction')
+      expect(bundleDocs(['--built'], {}, root)).toBe('bundled')
+      rmSync(build, { recursive: true })
+      expect(lstatSync(join(out, 'docs')).isDirectory()).toBe(true)
+      expect(readFileSync(join(out, 'docs/index.html'), 'utf8')).toBe('docs')
+      expect(readdirSync(join(out, 'docs'))).toEqual(['index.html'])
+      expect(bundleDocs([], { DOCS_BUILD: 'off' }, root)).toBe('skipped')
+      expect(existsSync(join(out, 'docs'))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test('hosted and bundled docs keep the same page and script hashes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rchat-bundled-docs-'))
     try {
@@ -76,10 +101,13 @@ describe('docs in the static app', () => {
 
   test('the client build and the app builds bundle them', () => {
     expect(BUILDS.tauri.command).toContain('bun run build:desktop && bun scripts/bundle_docs.ts')
+    expect(BUILDS.tauri.env).toContain('DOCS_BUILD')
     const recipes = read('jfiles/src/build.just')
-    for (const recipe of ['build-static api_url', 'build-client'])
-      expect(recipes.slice(recipes.indexOf(`${recipe}:`)).split('\n\n')[0]).toContain(
-        'bun scripts/bundle_docs.ts'
-      )
+    for (const recipe of ['build-static api_url', 'build-client']) {
+      const build = recipes.slice(recipes.indexOf(`${recipe}:`)).split('\n\n')[0]
+      expect(build).toContain('bun scripts/bundle_docs.ts')
+      expect(build).toContain('--env DOCS_BUILD')
+      expect(build).toContain('--out apps/web/out --')
+    }
   })
 })

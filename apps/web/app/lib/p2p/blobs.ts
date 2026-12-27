@@ -1978,6 +1978,11 @@ export class Blobs {
     for (const h of hs) {
       const rec = await this.db.get('blobs', h)
       if ((keepOwn && rec?.own) || rec?.pic?.length) continue
+      if (await this.db.countFromIndex('letters_box', 'file', h)) continue
+      // An account carrier has no recipient box of its own.
+      const jobs = await this.db.getAllFromIndex('letters_outbox', 'file', h)
+      if (jobs.some(j => j.carrier && j.status !== 'expired' && j.status !== 'unsupported'))
+        continue
       let keep = false
       for (const r of await this.db.getAllFromIndex('events', 'att', h))
         if (!r.redacted && (await counts(r))) {

@@ -69,6 +69,7 @@ pub struct Row {
 pub const GROUPS: &[&str] = &[
     "Accounts",
     "Servers",
+    "Other instances",
     "Privacy",
     "Messages and files",
     "Calls",
@@ -119,6 +120,30 @@ const fn feature(f: &'static FeatureSwitch) -> Row {
     }
 }
 
+const fn federation_choices() -> View {
+    View::Choice {
+        options: &[
+            Opt {
+                value: "off",
+                label: "Off",
+                line: None,
+            },
+            Opt {
+                value: "listed",
+                label: "Only listed instances",
+                line: None,
+            },
+            Opt {
+                value: "any",
+                label: "Any instance",
+                line: None,
+            },
+        ],
+        list: false,
+        note: None,
+    }
+}
+
 const fn features(group: &'static str) -> Place {
     Place::Features { group, under: None }
 }
@@ -133,17 +158,143 @@ const fn under(group: &'static str, key: &'static str) -> Place {
 /// Every row, in the page's order.
 pub const ROWS: &[Row] = &[
     row(
+        &STORAGE_PLACEMENT.setting,
+        features("Messages and files"),
+        "Storage rules",
+        "Choose file destinations by type. Use default or version 1 JSON up to 200000 characters.",
+        &[],
+        View::Link {
+            to: "storage",
+            action: "Open storage",
+        },
+    ),
+    row(
+        &FILECOIN.setting,
+        features("Messages and files"),
+        "Filecoin tiers",
+        "Show Filecoin tier schedules for IPFS files, on or off.",
+        &["warm", "cold"],
+        View::Link {
+            to: "storage",
+            action: "Open storage",
+        },
+    ),
+    row(
+        &FILECOIN_MIN_MIB.setting,
+        features("Messages and files"),
+        "Filecoin minimum size",
+        "Minimum file size for a warm copy in MiB, 0 to 1024.",
+        &[],
+        View::Link {
+            to: "storage",
+            action: "Open storage",
+        },
+    ),
+    row(
+        &FILECOIN_SPEND_CAP_MONTH.setting,
+        features("Messages and files"),
+        "Filecoin monthly cap",
+        "Maximum committed monthly rate in USDFC, 0 to 1000000000. Zero blocks new commitments.",
+        &[],
+        View::Link {
+            to: "storage",
+            action: "Open storage",
+        },
+    ),
+    row(
+        &MESH.setting,
+        features("Other instances"),
+        "Mesh devices",
+        "Let people pair a device with spaces they can read, on or off.",
+        &[],
+        View::Link {
+            to: "networks",
+            action: "Open networks",
+        },
+    ),
+    row(
+        &MESH_UPLINK.setting,
+        features("Other instances"),
+        "Upload mesh messages",
+        "Accept messages from paired devices, on or off.",
+        &[],
+        View::Link {
+            to: "networks",
+            action: "Open networks",
+        },
+    ),
+    row(
+        &MESH_RATE_SECS.setting,
+        features("Other instances"),
+        "Radio send interval",
+        "Seconds between messages, 10 to 3600.",
+        &[],
+        View::Link {
+            to: "networks",
+            action: "Open networks",
+        },
+    ),
+    row(
+        &MESH_DAYS_KEPT.setting,
+        features("Other instances"),
+        "Mesh delivery window",
+        "Days to accept delayed messages, 1 to 90.",
+        &[],
+        View::Link {
+            to: "networks",
+            action: "Open networks",
+        },
+    ),
+    row(
+        &MESH_DAYS_AHEAD.setting,
+        features("Other instances"),
+        "Mesh keys for offline use",
+        "Days to prepare for offline reading, 1 to 30.",
+        &[],
+        View::Link {
+            to: "networks",
+            action: "Open networks",
+        },
+    ),
+    row(
+        &MESH_HELD_PER_HOUR.setting,
+        features("Other instances"),
+        "Held mesh messages",
+        "Messages to hold per hour for each account in a space, 10 to 100000.",
+        &[],
+        View::Link {
+            to: "networks",
+            action: "Open networks",
+        },
+    ),
+    row(
+        &MESH_UPLINK_PER_MIN.setting,
+        features("Other instances"),
+        "Mesh messages per minute",
+        "Messages a gateway can submit per minute, 1 to 6000.",
+        &[],
+        View::Link {
+            to: "networks",
+            action: "Open networks",
+        },
+    ),
+    row(
         &AUTH_REGISTRATION.setting,
         features("Accounts"),
         "New accounts",
         "Who can sign up with a password.",
-        &["sign-up", "signup", "registration", "register"],
+        &["sign-up", "signup", "registration", "register", "codes"],
         View::Choice {
             options: &[
                 Opt {
                     value: "open",
                     label: "Open",
                     line: Some("Anyone can create an account."),
+                },
+                Opt {
+                    value: "codes",
+                    label: "Only with a registration code",
+                    line: Some("People sign up with a code you give them."),
                 },
                 Opt {
                     value: "sso",
@@ -158,6 +309,28 @@ pub const ROWS: &[Row] = &[
             ],
             list: true,
             note: None,
+        },
+    ),
+    row(
+        &SSO_GROUP_PROFILES.setting,
+        features("Accounts"),
+        "Sign-on rules",
+        "Assign an access profile using the first matching group.",
+        &["SSO", "SCIM", "provider"],
+        View::Link {
+            to: "profiles",
+            action: "Show in Access profiles",
+        },
+    ),
+    row(
+        &SSO_UNMATCHED.setting,
+        features("Accounts"),
+        "When no group matches",
+        "Refuse sign-in or assign a profile when no sign-on rule matches.",
+        &["SSO", "SCIM", "provider"],
+        View::Link {
+            to: "profiles",
+            action: "Show in Access profiles",
         },
     ),
     feature(&features::PASSWORD_LOGIN),
@@ -223,7 +396,23 @@ pub const ROWS: &[Row] = &[
     feature(&features::GUESTS),
     feature(&features::GUEST_CHAT),
     feature(&features::GUEST_VOICE),
+    feature(&features::GUEST_POSTS),
     feature(&features::DISPLAY_NAMES),
+    feature(&features::PROFILE_POSTS),
+    feature(&features::PUBLIC_POSTS),
+    feature(&features::POST_RSS),
+    feature(&features::POST_FOLLOWS),
+    feature(&features::POST_REPLIES),
+    feature(&features::POST_BOOSTS),
+    feature(&features::POST_FAVORITES),
+    feature(&features::POST_TAGS),
+    feature(&features::POST_SEARCH),
+    feature(&features::POST_POLLS),
+    feature(&features::POST_NOTICES),
+    feature(&features::POST_BOOKMARKS),
+    feature(&features::SOCIAL_FEED),
+    feature(&features::SOCIAL_RANKING),
+    feature(&features::RECOMMENDATIONS),
     feature(&features::ONBOARDING),
     feature(&features::BACKUP_PHRASE),
     feature(&features::TWO_FACTOR),
@@ -488,6 +677,37 @@ pub const ROWS: &[Row] = &[
             action: "Edit in Servers",
         },
     ),
+    feature(&features::FED),
+    feature(&features::FED_ALLOWLIST),
+    feature(&features::FED_INVITES),
+    feature(&features::FED_PROFILES),
+    feature(&features::FED_REPORTS),
+    feature(&features::FED_DIRECTORY),
+    row(
+        &FEATURE_FED_SERVERS_IN.setting,
+        under("Other instances", "fed"),
+        "Accept members from other instances",
+        "Server managers choose whether to accept members from the instances you allow.",
+        &["federation", "remote"],
+        federation_choices(),
+    ),
+    row(
+        &FEATURE_FED_SERVERS_OUT.setting,
+        under("Other instances", "fed"),
+        "Let people join servers on other instances",
+        "Members use their account here to read and post on those servers.",
+        &["federation", "remote"],
+        federation_choices(),
+    ),
+    row(
+        &FEATURE_FED_SERVERS_HOLD.setting,
+        under("Other instances", "fed"),
+        "Share servers with other instances",
+        "Lets this instance share copies of its servers and store copies of other instances' servers.",
+        &["federation", "remote", "hold", "partners"],
+        federation_choices(),
+    ),
+    feature(&features::ACTIVITYPUB),
     row(
         &PROFILE_VISIBILITY.setting,
         features("Privacy"),
@@ -591,11 +811,18 @@ pub const ROWS: &[Row] = &[
         View::Number { unit: "days" },
     ),
     feature(&features::P2P_ATTACHMENTS),
+    feature(&features::POST_MEDIA),
+    feature(&features::POST_VIDEO),
+    feature(&features::POST_AUDIO),
     feature(&features::ASSET_PREVIEWS),
     feature(&features::OUTGOING_WEBHOOKS),
     feature(&features::INCOMING_WEBHOOKS),
     feature(&features::SERVER_ONBOARDING),
     feature(&features::AUTOMATIONS),
+    feature(&features::WORKSPACE_APPS),
+    feature(&features::APP_LINKS),
+    feature(&features::APPS_REMOTE),
+    feature(&features::ROOM_EVENTS),
     feature(&features::REMINDERS),
     feature(&features::FUN_EFFECTS),
     feature(&features::DEVICE_MOVE),

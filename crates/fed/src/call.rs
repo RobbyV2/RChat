@@ -270,45 +270,97 @@ pub async fn check_call<C: CheckContext>(
         .map(|call| call.head)
 }
 
+/// A parsed envelope, before key lookup. Its issuer is suitable for selecting
+/// a key set only. Nothing about the caller has been authenticated yet.
+pub struct Envelope {
+    issuer: Origin,
+    head: CallHead,
+    encoded: Vec<u8>,
+    signature: Vec<u8>,
+}
+
+impl Envelope {
+    pub fn read(
+        authorization: Option<&str>,
+        ports: &Ports,
+        audience: &str,
+    ) -> Result<Self, CallError> {
+        let (encoded, signature) = parts(authorization).ok_or(CallError::Header)?;
+        let head = CallHead::decode(encoded.as_slice()).map_err(|_| CallError::Header)?;
+        let issuer = Origin::accept(&head.iss, ports)?;
+        if head.aud != audience {
+            return Err(CallError::Aud);
+        }
+        Ok(Self {
+            issuer,
+            head,
+            encoded,
+            signature,
+        })
+    }
+
+    pub fn issuer(&self) -> &Origin {
+        &self.issuer
+    }
+    pub fn head(&self) -> &CallHead {
+        &self.head
+    }
+
+    pub fn check(&self, path: &str, body: &[u8], now: i64) -> Result<(), CallError> {
+        let head = &self.head;
+        if head.method != path {
+            return Err(CallError::Method);
+        }
+        if !in_window(head.iat, head.exp, now) {
+            return Err(CallError::Time);
+        }
+        if head.body_len != body.len() as u64 || head.body_sha256 != Sha256::digest(body).as_slice()
+        {
+            return Err(CallError::Body);
+        }
+        if head.jti.len() != JTI_BYTES {
+            return Err(CallError::Jti);
+        }
+        Ok(())
+    }
+
+    /// Check exactly the bytes signed by the peer, including unknown protobuf
+    /// fields. Call-key eligibility and replay claims are separate checks.
+    pub fn check_signature(&self, keys: &KeySet) -> Result<(), CallError> {
+        let key = keys.get(&self.head.kid).ok_or(CallError::Kid)?;
+        if !verified(key, &[CALL_TAG, &self.encoded].concat(), &self.signature) {
+            return Err(CallError::Forged);
+        }
+        Ok(())
+    }
+}
+
 pub async fn verify_call<'a, C: CheckContext>(
     authorization: Option<&str>,
     path: &str,
     body: &'a [u8],
     c: &mut C,
 ) -> Result<VerifiedCall<'a>, CallError> {
-    let (head_bytes, sig) = parts(authorization).ok_or(CallError::Header)?;
-    let head = CallHead::decode(head_bytes.as_slice()).map_err(|_| CallError::Header)?;
-    let iss = Origin::accept(&head.iss, c.ports())?;
-    if head.aud != c.aud() {
-        return Err(CallError::Aud);
-    }
+    let envelope = Envelope::read(authorization, c.ports(), c.aud())?;
     if !c.serves(path) {
         return Err(CallError::Unimplemented);
     }
-    if head.method != path {
-        return Err(CallError::Method);
-    }
-    if !in_window(head.iat, head.exp, c.now()) {
-        return Err(CallError::Time);
-    }
-    if head.body_len != body.len() as u64 || head.body_sha256 != Sha256::digest(body).as_slice() {
-        return Err(CallError::Body);
-    }
-    if head.jti.len() != JTI_BYTES {
-        return Err(CallError::Jti);
-    }
+    envelope.check(path, body, c.now())?;
+    let Envelope {
+        issuer: iss, head, ..
+    } = &envelope;
     let hello = path == HELLO_METHOD;
     let jti = URL_SAFE_NO_PAD.encode(&head.jti);
-    let mut keys = c.cached_keys(&iss);
+    let mut keys = c.cached_keys(iss);
     if keys.is_none() && !hello {
         return Err(CallError::Kid);
     }
     if hello && keys.as_ref().is_none_or(|set| !set.contains_key(&head.kid)) {
         let now = c.now();
-        let stamped = !head.stamp.is_empty() && c.stamp_ok(&head) && c.stamp_once(&jti, now);
+        let stamped = !head.stamp.is_empty() && c.stamp_ok(head) && c.stamp_once(&jti, now);
         let network = c.network().to_string();
-        let fetched = match c.may_fetch(&network, &iss, hello, stamped) {
-            Fetch::Ok => c.fetch_keys(&iss).await.ok_or(CallError::Keys),
+        let fetched = match c.may_fetch(&network, iss, hello, stamped) {
+            Fetch::Ok => c.fetch_keys(iss).await.ok_or(CallError::Keys),
             Fetch::Busy => Err(CallError::Busy),
             Fetch::StampNeeded => Err(CallError::StampNeeded),
         };
@@ -318,13 +370,10 @@ pub async fn verify_call<'a, C: CheckContext>(
             (Err(error), None) => return Err(error),
         };
     }
-    let key = keys
-        .as_ref()
-        .and_then(|set| set.get(&head.kid))
-        .ok_or(CallError::Kid)?;
-    if !verified(key, &[CALL_TAG, &head_bytes].concat(), &sig) {
-        return Err(CallError::Forged);
-    }
+    envelope.check_signature(&keys.ok_or(CallError::Kid)?)?;
+    let Envelope {
+        issuer: iss, head, ..
+    } = envelope;
     if !c.seen(&iss, &jti, head.exp) {
         return Err(CallError::Replay);
     }

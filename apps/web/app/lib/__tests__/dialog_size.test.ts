@@ -46,6 +46,16 @@ describe('named sizes', () => {
     lacks(dialogLayout({ size: 'xl' }).panel, 'h-full')
   })
 
+  test('small screens keep content room and scroll focused controls below the sticky heading', () => {
+    for (const size of ['lg', 'xl', 'settings', 'full'] as const) {
+      const fit = dialogLayout({ size, full: true })
+      has(fit.panel, 'max-sm:px-4', 'scroll-pt-24', 'scroll-pb-6', 'overflow-y-auto')
+      has(fit.header, 'max-sm:-mx-4', 'max-sm:px-4', 'sticky')
+      const bare = dialogLayout({ size, full: true, chrome: 'bare' })
+      lacks(bare.panel, 'scroll-pt-24', 'scroll-pb-6', 'max-sm:px-4')
+    }
+  })
+
   test('full fills phones with a sticky header and is the medium card from sm up', () => {
     const fit = dialogLayout({ full: true })
     has(

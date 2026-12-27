@@ -28,6 +28,13 @@ pub(crate) async fn ban(
     .bind(reason)
     .execute(&mut *conn)
     .await?;
+    // A replacement is an independent ban, even when it lands in the same
+    // second as an instance ban. Only an instance ban adds the tag back.
+    sqlx::query("DELETE FROM server_fed_bans WHERE server = $1 AND username = $2")
+        .bind(ban.server())
+        .bind(ban.target())
+        .execute(&mut *conn)
+        .await?;
     Ok(())
 }
 
@@ -87,25 +94,6 @@ pub(crate) async fn unban(conn: &mut sqlx::AnyConnection, lifted: &Lifted) -> sq
     .await?
     .rows_affected()
         > 0)
-}
-
-/// Adds `username` to the default server `server` at signup, unless the server is being
-/// deleted or bans them. The number of rows added.
-pub(crate) async fn add_default(
-    conn: &mut sqlx::AnyConnection,
-    server: &str,
-    username: &str,
-    t: i64,
-) -> sqlx::Result<u64> {
-    Ok(sqlx::query(
-        "INSERT INTO members(server, username, is_admin, joined_at) SELECT s.name, $2, 0, $3 FROM servers s WHERE s.name = $1 AND COALESCE(s.password_hash, '') <> '!purging' AND NOT EXISTS(SELECT 1 FROM server_bans b WHERE b.server = s.name AND b.username = $2 AND (b.expires_at IS NULL OR b.expires_at > $3))",
-    )
-    .bind(server)
-    .bind(username)
-    .bind(t)
-    .execute(&mut *conn)
-    .await?
-    .rows_affected())
 }
 
 /// Whether `username` is an admin of `server`, the permissions granted to them directly and

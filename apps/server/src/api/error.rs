@@ -42,6 +42,7 @@ pub enum Cap {
     JsonMaxMib,
     GuestGrants,
     BulkDeleteJobs,
+    ProfileJobs,
     BrandImageBytes,
     PollOptions,
     MessageReactions,
@@ -55,6 +56,8 @@ pub enum Cap {
     SigninBodyKib,
     BulkChangesBodyKib,
     ApplicationApi,
+    PlacementGroups,
+    PlacementOwnStreams,
 }
 
 impl Cap {
@@ -69,6 +72,7 @@ impl Cap {
             Cap::JsonMaxMib => "json_max_mib",
             Cap::GuestGrants => "guest_grants",
             Cap::BulkDeleteJobs => "bulk_delete_jobs",
+            Cap::ProfileJobs => "profile_jobs",
             Cap::BrandImageBytes => "brand_image_bytes",
             Cap::PollOptions => "poll_options",
             Cap::MessageReactions => "message_reactions",
@@ -82,6 +86,8 @@ impl Cap {
             Cap::SigninBodyKib => "signin_body_kib",
             Cap::BulkChangesBodyKib => "bulk_changes_body_kib",
             Cap::ApplicationApi => "oauth_api",
+            Cap::PlacementGroups => "placement_groups_max",
+            Cap::PlacementOwnStreams => "placement_own_streams_max",
         }
     }
 }
@@ -246,17 +252,35 @@ impl ApiError {
         ApiError::because(StatusCode::FORBIDDEN, text, reason)
     }
 
+    /// A profile-only option has no instance setting to name.
+    pub(crate) fn profile_off(error: &'static str, key: &'static str) -> ApiError {
+        Self::profile_off_at(StatusCode::FORBIDDEN, error, key)
+    }
+
+    /// Preserve the endpoint's normal status when a profile hides a capability.
+    pub(crate) fn profile_off_at(
+        status: StatusCode,
+        error: &'static str,
+        key: &'static str,
+    ) -> ApiError {
+        let message = crate::infrastructure::domains::caps::message(key);
+        ApiError::because(
+            status,
+            message.as_deref().unwrap_or(error),
+            Reason::by(ReasonKind::OffAccount, key),
+        )
+    }
+
     /// Refused because the setting `control` leaves this account out.
     pub fn off_account(
         status: StatusCode,
         error: impl Into<String>,
         control: impl Into<Control>,
     ) -> ApiError {
-        ApiError::because(
-            status,
-            error,
-            named_reason(ReasonKind::OffAccount, control.into()),
-        )
+        let control = control.into();
+        let error = crate::infrastructure::domains::caps::message(&control.name())
+            .unwrap_or_else(|| error.into());
+        ApiError::because(status, error, named_reason(ReasonKind::OffAccount, control))
     }
 
     /// Refused because the server's own setting `control` is off. Only for callers who can
@@ -290,6 +314,23 @@ impl ApiError {
             status,
             error,
             named_reason(ReasonKind::Limit, control.into()),
+        )
+    }
+
+    /// An effective limit may differ from the site default.
+    pub(crate) fn account_limit(
+        status: StatusCode,
+        error: impl Into<String>,
+        key: &'static str,
+        value: u32,
+    ) -> ApiError {
+        ApiError::because(
+            status,
+            error,
+            Reason {
+                value: Some(value),
+                ..Reason::by(ReasonKind::Limit, key)
+            },
         )
     }
 
@@ -428,6 +469,17 @@ impl ApiError {
         ApiError::because(StatusCode::TOO_MANY_REQUESTS, error, reason)
     }
 
+    pub(crate) fn registration_wait(seconds: u64) -> ApiError {
+        ApiError::because(
+            StatusCode::TOO_MANY_REQUESTS,
+            super::budget::SLOW_DOWN,
+            Reason {
+                retry_after: Some(seconds),
+                ..Reason::by(ReasonKind::Limit, "registration_codes")
+            },
+        )
+    }
+
     pub fn slowmode(wait: u64) -> ApiError {
         ApiError::because(
             StatusCode::TOO_MANY_REQUESTS,
@@ -489,6 +541,27 @@ impl ApiError {
             ..Reason::by(ReasonKind::Confirm, control)
         };
         ApiError::because(status, error, reason)
+    }
+
+    pub(crate) fn federation(
+        kind: ReasonKind,
+        message: &'static str,
+        retry_after: Option<u64>,
+    ) -> ApiError {
+        let status = match kind {
+            ReasonKind::Busy | ReasonKind::Halted | ReasonKind::Unreachable => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+            _ => StatusCode::FORBIDDEN,
+        };
+        ApiError::because(
+            status,
+            message,
+            Reason {
+                retry_after,
+                ..Reason::of(kind)
+            },
+        )
     }
 
     /// 503: the server can't do it right now.
@@ -722,6 +795,7 @@ mod tests {
             Cap::JsonMaxMib,
             Cap::GuestGrants,
             Cap::BulkDeleteJobs,
+            Cap::ProfileJobs,
             Cap::BrandImageBytes,
             Cap::SfuCalls,
             Cap::SigninBodyKib,
@@ -768,6 +842,19 @@ mod tests {
                 None,
                 r#"{"error":"Not found"}"#.to_string()
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn account_limits_name_the_effective_value() {
+        let limit =
+            ApiError::account_limit(StatusCode::PAYLOAD_TOO_LARGE, "Too large", "upload_mib", 4);
+        let (status, wait, body) = sent(limit).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(wait, None);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            json!({"error":"Too large","reason":{"kind":"limit","control":"upload_mib","value":4}})
         );
     }
 
@@ -963,7 +1050,23 @@ mod tests {
                 ReasonKind::Keys | ReasonKind::Ended | ReasonKind::Encryption => {
                     Some(StatusCode::CONFLICT)
                 }
-                ReasonKind::OffSite
+                ReasonKind::ServersOutOff
+                | ReasonKind::AccountNotAllowed
+                | ReasonKind::HostNotAllowed
+                | ReasonKind::RemoteServerCap
+                | ReasonKind::ServersInOff
+                | ReasonKind::HostRefused
+                | ReasonKind::ServerClosed
+                | ReasonKind::ServerListsOnly
+                | ReasonKind::HostBanned
+                | ReasonKind::Banned
+                | ReasonKind::NameTakenHere
+                | ReasonKind::RemoteMemberCap
+                | ReasonKind::Encrypted
+                | ReasonKind::Unreachable
+                | ReasonKind::Halted
+                | ReasonKind::Busy
+                | ReasonKind::OffSite
                 | ReasonKind::OffAccount
                 | ReasonKind::OffServer
                 | ReasonKind::OffChannel

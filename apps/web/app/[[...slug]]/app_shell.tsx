@@ -46,6 +46,8 @@ import { ContextMenu } from '../components/context_menu'
 import { MediaLightbox } from '../components/media_lightbox'
 import { ReactionPickerHost } from '../components/reactions'
 import { ProfileCard } from '../components/profile_card'
+import { ProfilePostDialog, PublicPostPage } from '../components/profile_posts'
+import { ProfileLinkPage } from '../components/profile_posts/linked_profile'
 import { ServerRail } from '../components/server_rail'
 import { ChannelSidebar } from '../components/channel_sidebar'
 import { MessagePane } from '../components/message_pane'
@@ -57,6 +59,7 @@ import { HeldReminderRunner } from '../components/reminders'
 import { SealEarlierDialog } from '../components/server_storage'
 import { E2eeDialogs } from '../components/e2ee/approve_device'
 import MemberSidebar from '../components/member_sidebar'
+import { startAccountPolicy } from '../lib/account_policy'
 import { AdminHost, AdminDialogHost } from '../components/admin/admin_host'
 import { RoomVisitHost } from '../components/visit/room_visit'
 import { HostedLeaderboard } from '../components/leaderboard'
@@ -78,7 +81,7 @@ import { ViewingPrompt } from '../components/viewing_prompt'
 import { RelayPrompt } from '../components/relay_settings'
 import SettingsMenu from '../components/settings_menu'
 import { TabTitle } from '../components/tab_title'
-import ThreadPanel from '../components/thread_panel'
+import ThreadPanel from '../components/forum/hosted_thread'
 import SearchPanel from '../components/search_panel'
 import FriendsPanel, { AddFriendsDialog } from '../components/friends'
 import { InboxHost, InboxPanel, useTotalInboxCount } from '../components/inbox'
@@ -398,6 +401,7 @@ function ShellBanners({ multiple }: { multiple: boolean }) {
 export function SessionServices() {
   const account = useAccount()
   useEffect(() => {
+    const stopPolicy = startAccountPolicy(account)
     const stopCounts = startAccountCounts(account)
     const stopHome = account.home.startSync()
     const ownerOf = (s: RChatState) => s.me?.username ?? (s.guest ? 'guest' : null)
@@ -433,6 +437,7 @@ export function SessionServices() {
       document.removeEventListener('visibilitychange', onWake)
       window.removeEventListener('storage', reload)
       stopHistory()
+      stopPolicy()
       stopCounts()
       stopIndex()
       stopHome()
@@ -442,6 +447,9 @@ export function SessionServices() {
 }
 
 function OverlayLayer() {
+  const account = useAccount()
+  const target = useStore(s => s.profilePostLink)
+  const closePost = useStore(s => s.closeProfilePost)
   const ready = useStore(s => !!s.me || s.guest)
   const restricted = useStore(s => setupRequired(s.me))
   const local = useP2p(s => s.home || !!s.server)
@@ -480,6 +488,13 @@ function OverlayLayer() {
       <ConfirmDialog />
       <SlowCheckDialog />
       <ProfileCard />
+      {target &&
+        account === client.shown() &&
+        (target.kind === 'profile' ? (
+          <ProfileLinkPage author={target.author} />
+        ) : (
+          <ProfilePostDialog target={target} onClose={closePost} />
+        ))}
       <ContextMenu />
       <ReactionPickerHost />
     </>
@@ -523,6 +538,7 @@ function Chat() {
   const atHome = useStore(s => s.home)
   const invite = useStore(s => s.invite)
   const configLink = useStore(s => s.configLink)
+  const postLink = useStore(s => s.profilePostLink)
   const dialog = useStore(s => s.activeDialog)
   const confirming = useStore(s => s.confirm !== null)
   const panel = useStore(s => s.panel)
@@ -701,6 +717,17 @@ function Chat() {
 
   if (!me && !guest) {
     if (signedOut) return <SignedOutAccount account={account} />
+    if (postLink && postLink.kind !== 'peer')
+      return (
+        <>
+          {postLink.kind === 'profile' ? (
+            <ProfileLinkPage author={postLink.author} />
+          ) : (
+            <PublicPostPage target={postLink} />
+          )}
+          <ProfileCard />
+        </>
+      )
     return (
       <>
         {!invite && !configLink && (
@@ -742,11 +769,11 @@ function Chat() {
       <SkipLink />
       <AnnouncementBanner />
       {narrow && <TrustChip phone />}
-      {narrow && <PhoneNavigation id={phoneId} page={page} show={phone.show} />}
+      {narrow && <PhoneNavigation id={phoneId} page={phone.tab} show={phone.show} />}
       <div
         id={`${phoneId}-panel-home`}
         role={narrow ? 'tabpanel' : undefined}
-        aria-labelledby={narrow ? `${phoneId}-home` : undefined}
+        aria-labelledby={narrow ? `${phoneId}-${phone.homeTab}` : undefined}
         className={`min-h-0 flex-1 overflow-hidden ${page === 'home' ? 'flex' : 'hidden'}`}
       >
         <div data-shell-nav className="relative hidden h-full md:flex">

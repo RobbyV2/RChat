@@ -4,6 +4,7 @@ import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } 
 import { Ellipsis, Filter, LayoutGrid, List, Pin, Plus, Settings } from 'lucide-react'
 import { useP2p, useP2pApp } from '../../lib/client/p2p_react'
 import { useStore } from '../../lib/client/react'
+import { clip } from '../../lib/p2p/rate'
 import { useMask } from '../../lib/store'
 import { personCalled } from '../../lib/names'
 import {
@@ -187,9 +188,9 @@ function PostCard({
         }
         leading={state.pin !== null && <Pin aria-label="Pinned" size={15} />}
         description={
-          card.excerpt && (
+          card.body && (
             <Covered what="preview" look="line-clamp-3">
-              {card.excerpt}
+              {clip(card.body, 180)}
             </Covered>
           )
         }
@@ -296,7 +297,7 @@ export function ForumView({
         created: p.ts / 1000,
         replies: p.replies ?? 0,
         score: p.forum!.votes.ups - p.forum!.votes.downs,
-        excerpt: clean(p.body).replace(/\s+/g, ' ').trim().slice(0, 180),
+        body: clean(p.body).replace(/\s+/g, ' ').trim(),
         row,
       })
     }

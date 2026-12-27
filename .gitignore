@@ -93,3 +93,9 @@ rchat.db*
 /apps/web/public/sw-manifest.json
 /apps/web/out/sw-manifest.js
 /apps/web/out/sw-manifest.json
+
+# Operator-local server plugin sources and generated launcher
+/server-plugins.toml
+/server-plugins.lock
+/plugins/local/
+/plugins/.build/

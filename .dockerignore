@@ -20,7 +20,19 @@ target
 **/values.private.yaml
 .DS_Store
 i.txt
+# The stock image builds its own assets. Host builds can link these outside the checkout.
 apps/web/public/wasm
+apps/web/public/noise
+apps/web/public/sw-manifest.js
+apps/web/public/sw-manifest.json
 docs/dist
 docs/.astro
+docs/src/content/docs/reference
+docs/src/styles/theme.css
+docs/src/styles/app-tailwind.css
+# Local server plugins and their launcher belong only to the operator's build.
+server-plugins.toml
+server-plugins.lock
+plugins/local/
+plugins/.build/
 !.env.local.example

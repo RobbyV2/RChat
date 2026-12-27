@@ -16,6 +16,7 @@ import { hostOf } from './qualified'
 import type { Invite } from './types'
 import { sameSecret } from './secret'
 import { ops } from './api/gen'
+import { inviteArgs } from './fed/lookup'
 
 const INFO_TTL = 5 * 60 * 1000
 const INVITE_TTL = 30 * 1000
@@ -193,6 +194,28 @@ export function createInviteCache(account: AccountSession) {
     return audience.read(conn, server, password, 'metadata', fresh)
   }
 
+  // The home instance has already negotiated this service. Never resolve the
+  // other site's API from the browser or retry a refusal with a direct fetch.
+  async function homePreview(
+    host: string,
+    server: string,
+    password: string | null,
+    signal: AbortSignal
+  ) {
+    const current = forCredentials(account)
+    const card = await sendTo(
+      account,
+      ask.call(ops.fed_invite, {
+        ...inviteArgs(host, server, password),
+        signal,
+      })
+    )
+    if (!current() || signal.aborted) throw new Ended()
+    if (card.host !== host || card.server.name !== server.toLowerCase())
+      throw new InstanceError('The preview was for a different invite.')
+    return card
+  }
+
   const requestPreview = (key: string) => {
     requested.add(key)
     if (requested.size > CACHE_MAX) requested.delete(requested.values().next().value as string)
@@ -201,6 +224,7 @@ export function createInviteCache(account: AccountSession) {
   return {
     remoteConnection,
     remoteInvite,
+    homePreview,
     watch,
     requestPreview,
     previewRequested: (key: string) => requested.has(key),

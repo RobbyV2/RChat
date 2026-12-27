@@ -91,7 +91,7 @@ fn address(env: &Env<'_>, item: &rchat_settings::Secret) -> Result<Option<String
     Ok(raw)
 }
 
-fn postgres(raw: &str, name: &str, ca: Option<&str>, remote: bool) -> Result<Url> {
+pub(crate) fn postgres(raw: &str, name: &str, ca: Option<&str>, remote: bool) -> Result<Url> {
     let mut url = Url::parse(raw)
         .ok()
         .filter(|u| matches!(u.scheme(), "postgres" | "postgresql") && !u.cannot_be_a_base())

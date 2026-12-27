@@ -279,6 +279,11 @@ pub(crate) async fn pause_account(
     username: &str,
     t: i64,
 ) -> sqlx::Result<u64> {
+    // A previously read Letter job can no longer consume this revision either.
+    sqlx::query("UPDATE letter_drafts SET send_at=NULL,updated_at=updated_at+1 WHERE username=$1 AND send_at IS NOT NULL")
+        .bind(username)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("UPDATE scheduled_messages SET status = 'paused', claim = NULL, updated_at = $1 WHERE username = $2 AND status IN ('waiting', 'sending')")
         .bind(t)
         .bind(username)
@@ -663,11 +668,7 @@ async fn room_for(
         return Ok(());
     }
     crate::api::servers::lock_account(conn, username).await?;
-    let waiting: i64 = sqlx::query("SELECT COUNT(*) FROM scheduled_messages WHERE username = $1 AND status IN ('waiting', 'sending')")
-        .bind(username)
-        .fetch_one(&mut *conn)
-        .await?
-        .try_get(0)?;
+    let waiting = crate::db::letters::drafts::waiting(conn, username).await?;
     match waiting < most {
         true => Ok(()),
         false => Err(ApiError::limit(

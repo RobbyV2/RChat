@@ -10,17 +10,46 @@ use crate::api::placeholders;
 use crate::crypt::media::{Facts, MediaKey};
 use crate::db::Db;
 
-/// The files counted against an account: its own uploads and those charged to it, each from its
-/// upload (`$2` is now) until it is removed, for at most the instance default (`$3`). Time a
-/// server adds counts against that server (`media.kept_by`). One sum per column, so each walks
-/// its own index (`idx_media_uploader`, `idx_media_charged_to`).
-pub(crate) const ACCOUNT_USED: &str = "SELECT CAST((SELECT COALESCE(SUM(size), 0) FROM media WHERE uploader = $1 AND uploaded_at > $2 - $3 AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2)) + (SELECT COALESCE(SUM(size), 0) FROM media WHERE charged_to = $1 AND (uploader IS NULL OR uploader <> $1) AND uploaded_at > $2 - $3 AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2)) AS BIGINT)";
+// Both queries bind the billed account, current time and default TTL first.
+// Time a server adds past the default TTL counts against that server. Keep
+// separate sums so each charge uses its own index.
+macro_rules! account_media {
+    () => {
+        "(SELECT COALESCE(SUM(size), 0) FROM media WHERE uploader = $1
+            AND uploaded_at > $2 - $3 AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2))
+        + (SELECT COALESCE(SUM(size), 0) FROM media WHERE charged_to = $1 AND (uploader IS NULL OR uploader <> $1)
+            AND uploaded_at > $2 - $3 AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2))"
+    };
+}
+
+// Preflight, reservations and conditional inserts must agree, including
+// while a pin is still being published. Deleting the grant releases space.
+macro_rules! account_reserved {
+    () => {
+        concat!(
+            account_media!(),
+            " + (SELECT COALESCE(SUM(padded_size), 0) FROM media_ipfs_pins
+                 WHERE uid = (SELECT uid FROM users WHERE username = $1))"
+        )
+    };
+}
+
+/// Originals only, for callers that account for pinned ciphertext separately.
+pub(crate) const ACCOUNT_USED: &str = concat!("SELECT CAST(", account_media!(), " AS BIGINT)");
+/// All bytes currently charged to the account.
+pub(crate) const ACCOUNT_RESERVED: &str =
+    concat!("SELECT CAST(", account_reserved!(), " AS BIGINT)");
 /// The files of a server's webhooks, counted for the same time (`idx_media_charged_server`).
 pub(crate) const HOOKS_USED: &str = "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM media WHERE charged_server = $1 AND uploaded_at > $2 - $3 AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2)";
-/// Stores a file (`$1` to `$6`, charged to `$9` and `$10`) unless it takes the account `$11`,
-/// or the webhooks of the server `$10`, past the budget `$7` (0 for none) at the time `$8`,
-/// counted like `ACCOUNT_USED` and `HOOKS_USED` with the instance default `$12`.
-pub(crate) const STORE: &str = "INSERT INTO media(id, filename, mime, size, data, uploader, uploaded_at, charged_to, charged_server) SELECT $1, $2, $3, $4, NULL, $5, $6, $9, $10 WHERE $7 = 0 OR ((SELECT COALESCE(SUM(size), 0) FROM media WHERE uploader = $11 AND uploaded_at > $8 - $12 AND (ttl IS NULL OR ttl = 0 OR ttl >= $12 OR uploaded_at + ttl > $8)) + (SELECT COALESCE(SUM(size), 0) FROM media WHERE charged_to = $11 AND (uploader IS NULL OR uploader <> $11) AND uploaded_at > $8 - $12 AND (ttl IS NULL OR ttl = 0 OR ttl >= $12 OR uploaded_at + ttl > $8)) + $4 <= $7 AND ($10 IS NULL OR (SELECT COALESCE(SUM(size), 0) FROM media WHERE charged_server = $10 AND uploaded_at > $8 - $12 AND (ttl IS NULL OR ttl = 0 OR ttl >= $12 OR uploaded_at + ttl > $8)) + $4 <= $7))";
+/// Check both the account and shared webhook budgets in the insert.
+pub(crate) const STORE: &str = concat!(
+    "INSERT INTO media(id, filename, mime, size, data, uploader, uploaded_at, charged_to, charged_server)
+     SELECT $4, $5, $6, $7, NULL, $8, $2, $10, $11 WHERE $9 = 0 OR (",
+    account_reserved!(),
+    " + $7 <= $9 AND ($11 IS NULL OR (SELECT COALESCE(SUM(size), 0) FROM media
+       WHERE charged_server = $11 AND uploaded_at > $2 - $3
+       AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2)) + $7 <= $9))"
+);
 
 /// Whose stored bytes a budget counts.
 #[derive(Clone, Copy)]
@@ -31,8 +60,7 @@ pub(crate) enum Counted {
     Hooks,
 }
 
-/// The bytes counted against `key` at `at`: each file from its upload until it is removed, for
-/// at most `default_ttl` seconds.
+/// Count originals for at most `default_ttl` seconds and pins until released.
 pub(crate) async fn used(
     db: &Db,
     counted: Counted,
@@ -41,7 +69,7 @@ pub(crate) async fn used(
     default_ttl: i64,
 ) -> sqlx::Result<i64> {
     let sql = match counted {
-        Counted::Account => ACCOUNT_USED,
+        Counted::Account => ACCOUNT_RESERVED,
         Counted::Hooks => HOOKS_USED,
     };
     sqlx::query(sql)
@@ -92,18 +120,17 @@ pub(crate) struct NewFile<'a> {
 /// The number of rows added.
 pub(crate) async fn add(conn: &mut sqlx::AnyConnection, file: &NewFile<'_>) -> sqlx::Result<u64> {
     Ok(sqlx::query(STORE)
+        .bind(file.account)
+        .bind(file.uploaded_at)
+        .bind(file.default_ttl)
         .bind(file.id)
         .bind(file.filename)
         .bind(file.mime)
         .bind(file.size)
         .bind(file.uploader)
-        .bind(file.uploaded_at)
         .bind(file.budget)
-        .bind(file.uploaded_at)
         .bind(file.charged_to.clone())
         .bind(file.charged_server.clone())
-        .bind(file.account)
-        .bind(file.default_ttl)
         .execute(&mut *conn)
         .await?
         .rows_affected())
@@ -158,12 +185,12 @@ pub(crate) async fn add_chunk(
 }
 
 /// Marks the file as encrypted by its sender, which shows nothing of it while it loads.
-pub(crate) async fn mark_e2ee(db: &Db, id: &str) -> sqlx::Result<()> {
+pub(crate) async fn mark_e2ee(conn: &mut sqlx::AnyConnection, id: &str) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE media SET e2ee = 1, thumbhash = NULL, width = NULL, height = NULL WHERE id = $1",
     )
     .bind(id)
-    .execute(db)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }

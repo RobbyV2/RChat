@@ -1,3 +1,4 @@
+import { dmWriteBlock } from '../policy'
 import { hostedTimerKey, timerFor, timerLabel } from '../disappearing'
 import { dmLockOf, dmSendOf } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
@@ -11,7 +12,8 @@ export const postLabel = (label: string, timer: number) =>
 export function textPost(s: RChatState, view: View, root: number | null) {
   if (view.kind === 'channel') return { encrypted: false, timer: 0, label: 'Hosted channel' }
   const dm = s.dms.find(d => d.id === view.dmId && !d.closed)
-  if (!dm || s.blocked[dm.other.username]) return null
+  if (!dm || s.blocked[dm.other.username] || (!dm.is_self && dmWriteBlock(s, dm.other.username)))
+    return null
   const timer = timerFor(s.dmTimers, hostedTimerKey(dm.id))
   const lock = dmLockOf(s, dm.id)
   const choice = dm.is_self ? { send: 'plain' } : dmSendOf(s, dm, lock.encrypt)

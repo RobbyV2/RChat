@@ -26,7 +26,11 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 - Servers with text channels, voice channels, threads, categories and roles
 - [Automations](docs/src/content/docs/use/automations.md) with counters, levels, a leaderboard, giveaways and staff safety
 - A searchable [command log](docs/src/content/docs/use/command-log.md) with local history and JSON or CSV export
-- Direct messages, friends, blocking and an email-style inbox with filters and spam controls
+- Direct messages, friends, blocking and an inbox for Letters with forwarding, scheduled delivery, rules and optional encryption
+- Profile posts, a Following feed and RSS for public posts
+- A searchable server browser with previews, forum answers and scheduled stages
+- [Workspace apps](docs/src/content/docs/run/workspace-apps.md) for forms, boards, documents and spreadsheets in supported hosted conversations
+- A [command line client](docs/src/content/docs/use/command-line.md) for terminal chat, file transfers, voice calls, offline reading and scripting
 - Voice, video and screen share, in channels and in DMs, with live microphone, camera and output switching
 - P2P contacts, DMs, servers, calls and files, kept on the members' devices
 - Replies, mentions, reactions (including system messages), pins, forwarding, polls, link previews, scheduled messages and a combined GIF/emoji picker with a local GIF library
@@ -34,7 +38,7 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 - File uploads and text-only channels
 - Restricted channels, slow mode, server passwords and invite links
 - Two-factor sign-in with an authenticator app, recovery codes and optional backup phrases
-- Moderation, a profanity filter and a site admin panel
+- Moderation, a profanity filter and a site admin panel with registration codes, access profiles and multiple site administrators
 - Onboarding with server rules, questions and a waiting list
 - Server and client-side automations for filters, welcomes, role panels, tickets, starboards, sticky messages, logs and server commands
 - Reminders of messages and notes
@@ -46,7 +50,8 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 - Accounts with no email or phone number, plus encrypted device transfer
 - Search, a command palette, notification settings and settings sync
 - Dark and light themes, responsive phone, foldable and desktop layouts, a PWA, and desktop (with auto-updates and custom streamer-mode program lists) and mobile apps
-- Many instances, each with an independent name and identity
+- [Federation](docs/src/content/docs/run/other-instances.md) for joining remote servers, sharing rooms and exchanging Letters between instances
+- Optional [server plugins](docs/src/content/docs/run/server-plugins.md) compiled into the operator's server
 
 ## Setup
 
@@ -66,11 +71,30 @@ just src install
 just src dev
 ```
 
-`just src install` installs the JavaScript packages, the WebAssembly Rust target, wasm-pack, wasm-bindgen and the Tauri CLI. Open http://localhost:3000. The first account you register is the site admin. `just --list src` lists the other commands.
+`just src install` installs the JavaScript packages, the WebAssembly Rust target, wasm-pack, wasm-bindgen and the Tauri CLI. Open http://localhost:3000. With open registration, the first account becomes the site admin. `just --list src` lists the other commands.
 
 Every instance serves the docs at http://localhost:3000/docs/ (`/docs`), built by `just src prod` and the Docker image, or by `bun run build:docs` for `just src dev`.
 
 Use `just py` to build the [Python client](docs/src/content/docs/api/client-library.md) in a local virtual environment. The same guide covers Rust.
+
+### Command-line client
+
+Download the `rchat-cli` archive for your platform from [GitHub Releases](https://github.com/RobbyV2/RChat/releases), compare its SHA-256 with the corresponding entry in `SHA256SUMS`, then extract `rchat-cli` or `rchat-cli.exe` into a directory on your PATH. The archive includes reference pages and shell completions.
+
+Run `rchat-cli version --verbose` to check the installed build. Release packages include both the server and embedded web client. `rchat-cli web` opens a local listener for the web app. `rchat-cli serve` runs an instance. A local `cargo build --locked --release -p rchat-cli-core --bin rchat-cli` builds only the command-line client. See [building the full CLI](docs/src/content/docs/run/install.md#command-line-package) and the [CLI guide](docs/src/content/docs/use/command-line.md).
+
+List API operations with `rchat-cli api`. Use `rchat-cli admin` for the site administrator commands. These lists are available offline. Replace `chat.example` and `alice` with your own instance and username.
+
+```sh
+rchat-cli api --tag Letters
+rchat-cli --instance chat.example account login alice
+rchat-cli whoami
+rchat-cli account list
+```
+
+Enter passwords and authenticator codes only at the prompts. Use `rchat-cli account use <account-id>` to switch accounts and `rchat-cli account logout` to sign out. For automation, grant only the necessary permissions to a personal token and set `RCHAT_TOKEN_FILE` to the path of its private file.
+
+The Docker image includes the CLI at `/usr/local/bin/rchat-cli`. The [server commands](docs/src/content/docs/run/accounts-cli.md) manage the instance directly.
 
 ## Deployment
 
@@ -96,6 +120,8 @@ The compliance archive runs on the replica where `E2EE_COMPLIANCE_KEY_FILE` and 
 
 Back up SQLite with `server db backup <path> --recipient age1...` (restored with `server db restore`); on Postgres use `pg_dump`.
 
+Ended server passwords and invites keep their IDs and use counts for join history. Allow space for all the passwords a server issues. Managers can export older entries through `GET /api/v1/servers/{key}/passwords?ended=1`, following `next` as the next request's `cursor`.
+
 ### Sign-in (SSO)
 
 OIDC sign-in and SCIM provisioning are configured in [.env.local.example](.env.local.example). Create the local site admin with `server user create <name>` first. [deploy/authentik](deploy/authentik/README.md) is a local example.
@@ -116,6 +142,10 @@ Two-factor secrets and sign-in keys use `ACCOUNT_SECRETS_KEY` when set. Without 
 
 Every setting is documented in [.env.local.example](.env.local.example) with defaults and ranges. Copy `.env.local.example` to `.env.local`, or pass the environment variable names directly (`docker run -e NAME=value`). The Compose stack reads `RCHAT_*` variables from `deploy/.env`, and Kubernetes reads `deploy/k8s/config.yaml`.
 
+Set `RCHAT_CONFIG` to an [access file](deploy/rchat.toml.example) or supply its contents in `RCHAT_CONFIG_TOML`. Run `server config check` to review warnings and account IDs before `server config apply`. Keep registration codes in separate files using `code_file`. Use `server config export --users` to include account assignments in an export.
+
+File settings stay locked if the file disappears. Apply a file containing only `version = 1` to release all locks and revoke file-managed codes. A missing or invalid configured file stops startup. After a rolling update, apply the final file once more. `SITE_ADMINS_MIN` defaults to one usable administrator. The file can override this with `[site_admins]` and `min = 0` to allow removing the last administrator.
+
 | Variable               | Default     | What it does                                                                           |
 | ---------------------- | ----------- | -------------------------------------------------------------------------------------- |
 | `APP_MODE`             | `full`      | `full` serves the API and the app. `api-only` serves only the API.                     |
@@ -124,7 +154,7 @@ Every setting is documented in [.env.local.example](.env.local.example) with def
 | `DATABASE_URL`         | `rchat.db`  | A sqlite file, or a `postgres://` URL.                                                 |
 | `PUBLIC_URL`           | none        | The address people open, for example `https://chat.example.com`.                       |
 | `INSTANCE_NAME`        | `RChat`     | The name people see for your instance.                                                 |
-| `AUTH_REGISTRATION`    | `open`      | Who can sign up with a password: `open`, `sso` or `closed`.                            |
+| `AUTH_REGISTRATION`    | `open`      | Sign-up mode. Choose `open`, `codes`, `sso` or `closed`.                               |
 | `FEATURE_FILE_UPLOADS` | `on`        | File uploads to this instance, `on` or `off`.                                          |
 | `UPLOAD_MAX_MIB`       | `25`        | The largest upload in MiB. Raise your proxy's body size limit to match.                |
 | `S3_ENDPOINT`          | none        | Stores uploads in an S3 bucket, with `S3_BUCKET`, `S3_ACCESS_KEY` and `S3_SECRET_KEY`. |
@@ -142,7 +172,7 @@ The apps connect to an instance you enter on first launch. They need the [Tauri 
 
 ## Releases
 
-Stable releases and weekly pre-releases (every Monday) are on [GitHub Releases](https://github.com/RobbyV2/RChat/releases): the apps, the web client alone, the server and `SHA256SUMS`.
+Stable releases and weekly pre-releases (every Monday) are on [GitHub Releases](https://github.com/RobbyV2/RChat/releases). Each includes the apps, the standalone web client, the command-line client, the server and `SHA256SUMS`.
 
 ## License
 

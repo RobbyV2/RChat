@@ -1,5 +1,5 @@
 import { time } from '../platform/time'
-export type FedService = 'letters' | 'invites' | 'profiles' | 'reports' | 'directory'
+export type FedService = 'letters' | 'invites' | 'profiles' | 'reports' | 'directory' | 'servers'
 
 export type HostStatus = {
   host: string
@@ -54,6 +54,10 @@ export type OutboxEvent = { host: string; reachable?: boolean }
 export const statusCache = () => {
   const rows = new Map<string, { at: number; status: HostStatus }>()
   return {
+    remaining(host: string, now = time().now()) {
+      const hit = rows.get(host)
+      return hit ? Math.max(0, hit.at + STATUS_TTL - now) : 0
+    },
     get(host: string, now = time().now()) {
       const hit = rows.get(host)
       return hit && now - hit.at < STATUS_TTL ? hit.status : undefined

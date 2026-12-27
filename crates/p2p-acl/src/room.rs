@@ -25,8 +25,8 @@ use crate::packed::{Packed, StDelta, apply_delta, diff_packed, same_packed};
 use crate::reach::{Map, Set};
 use crate::room_checkpoint::CpRun;
 use crate::rules::{
-    AclEv, Cls, Local, RULES_HISTORY, Rank, Rec, can_send, can_view, id_op, introduces,
-    known_rules, may_pin, outranks_in, poster, reads_history, rkey, rules_of,
+    AclEv, Cls, Local, RULES_HISTORY, Rank, Rec, can_view, id_op, introduces, known_rules, may_pin,
+    outranks_in, poster, reads_history, rkey, rules_of,
 };
 use crate::state::{EvalResult, Kind, State, Status};
 use crate::summary::{SumMemo, SummarySource, build_summary, diff_summary, no_summary};
@@ -1538,6 +1538,47 @@ impl AclRoom {
         Value::Object(self.vis().follow_reports(versions).into_iter().collect())
     }
 
+    /// Ephemeral controls use the signed ACL position without entering the content DAG.
+    /// Missing heads wait for room sync. A later demotion cannot revoke an earlier act.
+    pub fn stage_authority(&mut self, m: &ContentEv) -> Option<bool> {
+        if self.r.unknown_rules.is_some() || m.ap.is_empty() || m.ap.len() > 10 {
+            return Some(false);
+        }
+        if !m.ap.iter().all(|p| self.r.indexed(p)) {
+            return None;
+        }
+        self.view();
+        let v = self.vis();
+        let st = v.state_of(m);
+        let f = st.facts(&self.r.acl.ix);
+        if !f.mem(&m.a) || !f.dev_has(&m.a, &m.dev) {
+            return Some(false);
+        }
+        let to = m.text("to");
+        if m.t.as_ref() == "down" && to == Some(&*m.a) {
+            return Some(true);
+        }
+        if !v.schedules_stage(m) {
+            return Some(false);
+        }
+        if let Some(target) = to
+            && target != &*m.a
+            && matches!(
+                &*m.t,
+                "up" | "invite" | "down" | "mute" | "unmute" | "keepout" | "allow"
+            )
+        {
+            let ch = m.text("ch")?;
+            return Some(
+                f.mem(target)
+                    && !f.owner(target)
+                    && (!crate::rules::schedules_stage(&*f, target, ch)
+                        || outranks_in(&*f, &m.a, target)),
+            );
+        }
+        Some(true)
+    }
+
     /// Content: whether and how it shows. An ACL event (a join or leave line): shown while a
     /// grant is live or a deny is effective.
     pub fn display(&mut self, ids: &[Id], me: Option<&str>) -> Vec<Value> {
@@ -1605,170 +1646,19 @@ impl AclRoom {
                     "pin": pin.as_ref().map(|p| json!({ "id": &*p.id, "on": p.field("on") == Some(&json!(true)) })),
                     "everyone": v.mentions_everyone(&m),
                 });
-                // Forum posts are projected here because the Rust host is the source used by
-                // the web server and workers. Keep this bounded projection in sync with the
-                // TypeScript forum reader for roots and vote counters.
                 if &*m.t == "msg"
-                    && !m.field("thread").is_some_and(|t| t.is_string() || t == &json!(true))
-                    && let Some(ch) = m.text("ch")
-                    && let Some(channel) = self.r.state().facts(ix).channel(ch)
-                    && channel.get("kind").and_then(Value::as_str) == Some("forum")
-                    && let Some(options) = self.r.state().facts(ix).forum(ch)
+                    && let Some(forum) = v.forum_summary(&m, me, &self.bodiless)
                 {
-                    let c = m.c.as_ref().expect("a visible message has content");
-                    let title = c
-                        .get("title")
-                        .and_then(Value::as_str)
-                        .or_else(|| c.get("body").and_then(Value::as_str))
-                        .unwrap_or("");
-                    let ptype = c
-                        .get("ptype")
-                        .and_then(Value::as_str)
-                        .or_else(|| options.get("default_type").and_then(Value::as_str))
-                        .unwrap_or("discussion");
-                    let tags = c
-                        .get("tags")
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default();
-                    let body = c.get("body").and_then(Value::as_str).unwrap_or("");
-                    let has = json!({
-                        "text": !body.trim().is_empty(),
-                        "link": body.contains("http://") || body.contains("https://"),
-                        "attachment": c.get("att").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) || c.get("fwd").is_some(),
-                        "media": false,
-                        "poll": c.get("poll").is_some(),
-                    });
-                    let mut post_pin = Value::Null;
-                    let mut post_next = 1_i64;
-                    let mut post_seen: Vec<Value> = Vec::new();
-                    let mut edits: Vec<Rc<ContentEv>> = self
-                        .cv
-                        .as_ref()
-                        .expect("view made")
-                        .aimed(&m.id)
-                        .iter()
-                        .filter(|op| {
-                            &*op.t == "fpost"
-                                && op.text("ch") == Some(ch)
-                                && v.hidden(op).is_none()
-                                && v.after(&m, op)
-                        })
-                        .cloned()
-                        .collect();
-                    edits.sort_by(|a, b| {
-                        let av = a.field("v").and_then(Value::as_i64).unwrap_or(0);
-                        let bv = b.field("v").and_then(Value::as_i64).unwrap_or(0);
-                        av.cmp(&bv)
-                            .then_with(|| a.ts.cmp(&b.ts))
-                            .then_with(|| js::cmp(&a.id, &b.id))
-                    });
-                    for op in edits {
-                        let Some(version) = op.field("v").and_then(Value::as_i64) else {
-                            continue;
-                        };
-                        let Some(fields) = op.field("f").and_then(Value::as_object) else {
-                            continue;
-                        };
-                        let st = v.state_of(&op);
-                        let f = st.facts(ix);
-                        let actor = &op.a;
-                        let moderator = may_pin(&*f, actor, ch, f.rules());
-                        if !f.mem(actor) || !can_send(&*f, actor, ch, f.rules()) {
-                            continue;
-                        }
-                        let mut changed = false;
-                        if moderator
-                            && let Some(pin) = fields.get("pin")
-                            && (pin.is_null()
-                                || pin
-                                    .as_i64()
-                                    .is_some_and(|position| (0..5).contains(&position)))
-                        {
-                            post_pin = pin.clone();
-                            changed = true;
-                        }
-                        if changed {
-                            post_next = post_next.max(version.saturating_add(1));
-                            post_seen.push(json!(&*op.id));
-                        }
-                    }
-                    let mut latest: HashMap<String, (i64, i64, String, Id, i64)> = HashMap::new();
-                    for mark in self.cv.as_ref().expect("view made").aimed(&m.id) {
-                        if &*mark.t != "vote" || v.hidden(mark).is_some() {
-                            continue;
-                        }
-                        let Some(value) = mark.field("val").and_then(Value::as_i64) else {
-                            continue;
-                        };
-                        if !matches!(value, -1..=1) {
-                            continue;
-                        }
-                        let version = mark.field("v").and_then(Value::as_i64).unwrap_or(0);
-                        let key = mark.a.to_string();
-                        let replace = latest.get(&key).is_none_or(|old| {
-                            version > old.0
-                                || (version == old.0
-                                    && (mark.ts > old.1
-                                        || (mark.ts == old.1 && js::lt(&old.2, &mark.id))))
+                    if forum.is_null() {
+                        return json!({
+                            "hidden": Hidden::Forum.json_stored(), "edit": null, "reactions": [],
+                            "pin": null, "everyone": false,
                         });
-                        if replace {
-                            latest.insert(
-                                key,
-                                (version, mark.ts, mark.id.to_string(), mark.a.clone(), value),
-                            );
-                        }
                     }
-                    let mode = options.get("votes").and_then(Value::as_str).unwrap_or("off");
-                    let author = &m.a;
-                    let mut ups = 0;
-                    let mut downs = 0;
-                    let mut mine = 0;
-                    let mut next = 1;
-                    for (version, _, _, actor, raw) in latest.values() {
-                        next = next.max(version + 1);
-                        if actor == author {
-                            continue;
-                        }
-                        let shown = if mode == "off" || (mode == "up" && *raw < 0) {
-                            0
-                        } else {
-                            *raw
-                        };
-                        if shown == 1 {
-                            ups += 1;
-                        } else if shown == -1 {
-                            downs += 1;
-                        }
-                        if me == Some(actor) {
-                            mine = shown;
-                        }
+                    if let Some(id) = forum["post"]["wikiEdit"].as_str() {
+                        out["edit"] = json!(id);
                     }
-                    out["forum"] = json!({
-                        "post": {
-                            "state": {
-                                "author": &*m.a,
-                                "title": title,
-                                "ptype": ptype,
-                                "tags": tags,
-                                "answer": null,
-                                "pin": post_pin,
-                                "faq": null,
-                                "closed": if c.get("allow_replies") == Some(&Value::Bool(false)) { json!({"by": &*m.a}) } else { Value::Null },
-                                "locked": false,
-                                "archived": false,
-                                "wiki": false,
-                                "slow": options.get("reply_slowmode").and_then(Value::as_i64).unwrap_or(0),
-                            },
-                            "has": has,
-                            "next": post_next,
-                            "seen": post_seen,
-                            "held": null,
-                            "wikiEdit": null,
-                            "editor": null,
-                        },
-                        "votes": { "ups": ups, "downs": downs, "mine": mine, "next": next },
-                    });
+                    out["forum"] = forum;
                 }
                 let polls = v.poll_effects(&m);
                 if !polls.is_empty() {
@@ -1808,6 +1698,9 @@ impl AclRoom {
                 }
                 if let Some(a) = alts.filter(|a| Some(&a.id) != edit.as_ref()) {
                     out["altEdit"] = json!(&*a.id);
+                }
+                if &*m.t == "revent" {
+                    out["roomEvent"] = json!(v.schedules_stage(&m));
                 }
                 if &*m.t == "pin" {
                     let st = self.r.acl.content_state_of(&m.ap, &self.r.store);

@@ -1230,6 +1230,46 @@ async fn reading_versions_takes_the_writer_only_to_remove_aged_ones() {
 }
 
 #[tokio::test]
+async fn an_account_policy_caps_new_backups_and_preserves_existing_copies() {
+    each_db("p2p_backup_account", |state| async move {
+        add_user(&state, "alice", None).await;
+        let alice = user(&state, "alice").await;
+        let key = ik(1);
+        let profile = sqlx::query_scalar::<_,i64>(
+            "INSERT INTO profiles(name,name_key,created_at,updated_at) VALUES('Class','class',1,1) RETURNING id"
+        ).fetch_one(&state.db).await.unwrap();
+        sqlx::query("UPDATE users SET profile_id=$1 WHERE uid=$2").bind(profile).bind(alice.uid).execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO profile_values(profile_id,key,value) VALUES($1,'p2p_backup_mib','1')")
+            .bind(profile).execute(&state.db).await.unwrap();
+        put(&state, "alice", &key, 1, b"original", T0).await.unwrap();
+        for declared in [None, Some((MIB + 1) as u64)] {
+            let result = put_at(&state, &alice, &key, 2, declared, Body::from(vec![0u8; MIB + 1]), T0 + 1).await;
+            assert_eq!(result.map_err(refusal).unwrap_err(), refused(StatusCode::PAYLOAD_TOO_LARGE, "Backup too large"));
+        }
+        // A profile change can arrive between the first read and the commit.
+        let (send, body) = held_body();
+        let restrict = async {
+            reading(&state, "alice", 1).await;
+            sqlx::query("INSERT INTO profile_values(profile_id,key,value) VALUES($1,'p2p_backup','false')")
+                .bind(profile).execute(&state.db).await.unwrap();
+            send.send(b"after".to_vec()).await.unwrap();
+            drop(send);
+        };
+        let (result, ()) = tokio::join!(put_at(&state, &alice, &key, 2, Some(5), body, T0 + 2), restrict);
+        let denied = refused(StatusCode::NOT_FOUND, "Not found");
+        assert_eq!(result.map_err(refusal).unwrap_err(), denied);
+        assert_eq!(latest_of(&state, "alice", &key).await, Ok((Some(1), b"original".to_vec())));
+        sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) VALUES($1,'p2p_backup','true',1)")
+            .bind(alice.uid).execute(&state.db).await.unwrap();
+        put(&state, "alice", &key, 2, b"second", T0+3).await.unwrap();
+        sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) VALUES($1,'p2p','false',1)")
+            .bind(alice.uid).execute(&state.db).await.unwrap();
+        assert_eq!(put(&state, "alice", &key, 3, b"third", T0+4).await, Err(denied));
+        assert_eq!(numbers(&state, "alice", &key, T0+4).await, Ok(vec![2,1]));
+    }).await;
+}
+
+#[tokio::test]
 async fn the_switches() {
     let (state, path) = temp_state("p2p_backup_switches").await;
     add_user(&state, "alice", None).await;

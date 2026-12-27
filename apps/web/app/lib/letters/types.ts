@@ -40,6 +40,8 @@ export interface LetterDraft {
   body: string
   parent?: Mid
   cid?: Cid
+  /** The composer requested the sealed lane. */
+  sealed?: boolean
 }
 
 export interface RecipientChange {
@@ -48,6 +50,15 @@ export interface RecipientChange {
 }
 
 export interface LetterNode {
+  /** The body was removed from this recipient's copy. */
+  removed?: boolean
+  snapshots?: import('./forward').ForwardQuote[]
+  /** Root salt for local peer recognition on a plain signed branch. */
+  mixedSalt?: string
+  mixedGap?: string
+  mixedFiles?: import('./mixed_files').SignedFile[]
+  // null is locked. Opened content and keys exist only in this reader.
+  opened?: import('./seal_chain').Opened | null
   id: Mid
   parent: Mid | null
   author: Addr

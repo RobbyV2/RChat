@@ -64,6 +64,7 @@ use crate::db::{ChannelKind, Db, NO_PERMANENT_HASH, User, lock_server, now, shif
 use crate::limits::Limits;
 use crate::state::AppState;
 use crate::ws::{Hub, WsEvent, voice_rules_changed};
+use rchat_access_policy::decide::JoinCause;
 use rchat_perms::delta::{self, Refusal};
 use rchat_perms::eval::{self, Mode, Ow, Who};
 use rchat_perms::hier::{self, Actor, Rank, Tier};
@@ -166,6 +167,9 @@ pub struct CreatedServer {
 /// Optional request body for joining a server.
 #[derive(Deserialize, ToSchema)]
 pub struct JoinReq {
+    /// A Quick join from a widget. This changes attribution only for public joins.
+    #[serde(default)]
+    widget: bool,
     /// The server password. Ignored for servers without a password and for servers you are
     /// already a member of. Omitted or blank asks the API whether a password is needed: the
     /// answer is `401 Password required` for every name that is not a public server.
@@ -191,6 +195,8 @@ pub enum PasswordMembers {
 /// unchanged.
 #[derive(Deserialize, ToSchema)]
 pub struct ServerPatch {
+    /// Send zero to ask before restoring a password, then its id to confirm it.
+    reuse_id: Option<i64>,
     /// Require two-factor for moderator tools. Enabling needs the editor's own codes.
     mod_totp: Option<bool>,
     /// The server card shown to members, and the blocks to also show on invite links.
@@ -1130,6 +1136,7 @@ fn summary_rows(rows: &[sqlx::any::AnyRow]) -> Result<Vec<ServerSummary>, ApiErr
     for r in rows {
         let timed_out_until = r.try_get::<Option<i64>, _>(7)?.filter(|u| *u > t);
         servers.push(ServerSummary {
+            joined_at: r.try_get(4)?,
             description: r.try_get(12)?,
             preview: super::server_preview::MemberPreview::listed(r)?,
             name: r.try_get(0)?,
@@ -1832,7 +1839,7 @@ pub(crate) async fn list_members(
     } = query;
     let db = &state.read();
     require_guest_ok(db, viewer.as_ref()).await?;
-    lookup::take(&state, class, viewer.as_ref())?;
+    lookup::take_for(&state, class, viewer.as_ref()).await?;
     let proof = Proof::headers(&headers, &state.limits);
     let access = resolve_server(db, &name, viewer.as_ref(), &proof).await?;
     let place = ListPlace::open(access, db, channel_id).await?;
@@ -2035,7 +2042,7 @@ pub(crate) async fn mentions(
     require_guest_ok(db, viewer.as_ref()).await?;
     let MentionQuery { q, channel_id } = query;
     let q = lookup_text(q.as_deref(), 1)?;
-    lookup::take(&state, LookupClass::Typeahead, viewer.as_ref())?;
+    lookup::take_for(&state, LookupClass::Typeahead, viewer.as_ref()).await?;
     let proof = Proof::headers(&headers, &state.limits);
     let access = resolve_server(db, &name, viewer.as_ref(), &proof).await?;
     let place = ListPlace::open(access, db, channel_id).await?;
@@ -2206,7 +2213,7 @@ pub(crate) async fn list_interacted(
 ) -> Result<Paged<UserRef>, ApiError> {
     let db = state.read();
     require_guest_ok(&db, viewer.as_ref()).await?;
-    let token = lookup::reserve(&state, LookupClass::List, viewer.as_ref())?;
+    let token = lookup::reserve(&state, LookupClass::List, viewer.as_ref()).await?;
     let proof = Proof::headers(&headers, &state.limits);
     let resolve = async || {
         let access = resolve_server(&db, &name, viewer.as_ref(), &proof).await?;
@@ -2561,9 +2568,12 @@ async fn found_server(
         }
         false => free_key(&state.db).await?,
     };
-    let permanent = match &password {
-        Some(password) => Some(hash_in(Work::Server, password).await?),
-        None => None,
+    let (permanent, lookup) = match &password {
+        Some(password) => (
+            Some(hash_in(Work::Server, password).await?),
+            Some(crate::api::access::password_lookup(&state.db, &key, password).await?),
+        ),
+        None => (None, None),
     };
     let password_hash = mode_hash(mode, permanent);
     let (creator, member, perms) = match founder {
@@ -2598,15 +2608,20 @@ async fn found_server(
     .bind(None::<i64>)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES($1, $2, 1, $3, $4)",
-    )
-    .bind(&key)
-    .bind(member)
-    .bind(perms)
-    .bind(t)
-    .execute(&mut *tx)
-    .await?;
+    if let Some(lookup) = lookup {
+        crate::db::invites::set_permanent(
+            &mut tx,
+            ServerKey::named(&NAMING, &key),
+            &lookup,
+            None,
+            Some(member),
+            t,
+        )
+        .await?;
+    }
+    if !insert_membership(&mut tx, &key, member, JoinCause::Owner, None, perms, t).await? {
+        return Err(ApiError::internal("new server owner missing"));
+    }
     sqlx::query("INSERT INTO channels(server, name, created_at) VALUES($1, 'general', $2)")
         .bind(&key)
         .bind(t)
@@ -2859,10 +2874,21 @@ pub(crate) async fn search_servers(
     Query(sq): Query<ServerSearchQuery>,
 ) -> Result<Json<Vec<ServerMatch>>, ApiError> {
     let db = &state.read();
-    let switches = super::access::switches::Switches::site(&Settings::cached(db).await);
+    let mut settings = Settings::cached(db).await;
+    if let Some(user) = viewer.as_ref() {
+        settings.server_search = crate::api::access_profiles::for_caller(
+            &state.db,
+            &user.username,
+            rchat_access_policy::Switch::ServerSearch,
+            settings.server_search,
+            &rchat_settings::items::SERVER_SEARCH,
+        )
+        .await?;
+    }
+    let switches = super::access::switches::Switches::site(&settings);
     let on = switches.server_search()?;
     require_guest_ok(db, viewer.as_ref()).await?;
-    lookup::take(&state, LookupClass::Search, viewer.as_ref())?;
+    lookup::take_for(&state, LookupClass::Search, viewer.as_ref()).await?;
     find_servers(&on, &state, viewer.as_ref(), sq).await
 }
 
@@ -2879,8 +2905,26 @@ async fn find_servers(
     }
     let fuzzy = is_fuzzy(&q);
     let picks = crate::api::oauth::narrow::Picks::for_user(viewer);
+    let restricted = if let Some(user) = viewer {
+        crate::api::access_profiles::policy_for(&state.db, &user.username)
+            .await?
+            .listed_keys()
+            .cloned()
+    } else {
+        None
+    };
+    let filter = match &restricted {
+        None => String::new(),
+        Some(keys) if keys.is_empty() => {
+            " AND name IN (SELECT server FROM members WHERE username=$2)".into()
+        }
+        Some(keys) => format!(
+            " AND (name IN (SELECT server FROM members WHERE username=$2) OR name IN ({}))",
+            super::placeholders(3 + picks.names().count(), keys.len())
+        ),
+    };
     let sql = format!(
-        "SELECT name, display_name, password_hash, description, icon_kind, banner_color, icon_image FROM servers WHERE (lower(name) LIKE $1 ESCAPE '\\' OR lower(display_name) LIKE $1 ESCAPE '\\') AND COALESCE(password_hash, '') <> '!purging' AND ((name IN ({}) AND listed <> 0 AND COALESCE(password_hash, '') <> '!none') OR name IN (SELECT server FROM members WHERE username = $2)){} ORDER BY name LIMIT 50",
+        "SELECT name, display_name, password_hash, description, icon_kind, banner_color, icon_image FROM servers WHERE (lower(name) LIKE $1 ESCAPE '\\' OR lower(display_name) LIKE $1 ESCAPE '\\') AND COALESCE(password_hash, '') <> '!purging' AND ((name IN ({}) AND listed <> 0 AND COALESCE(password_hash, '') <> '!none') OR name IN (SELECT server FROM members WHERE username = $2)){}{filter} ORDER BY name LIMIT 50",
         crate::api::access::Reading::now(db).await.servers_sql(),
         picks.and("name", 3)
     );
@@ -2890,6 +2934,9 @@ async fn find_servers(
                 .bind(like_pattern(&q, fuzzy))
                 .bind(viewer.map(|u| &u.username));
             for server in picks.names() {
+                query = query.bind(server);
+            }
+            for server in restricted.iter().flatten() {
                 query = query.bind(server);
             }
             Ok(query.fetch_all(db).await?)
@@ -3327,7 +3374,7 @@ pub(crate) async fn get_invite_code(
 
 /// The invite card of `view`; `joins` when what the viewer showed lets them join, `contents`
 /// with the preview messages when `revision` is none or the preview channel's.
-async fn card_of(
+pub(crate) async fn card_of(
     state: &AppState,
     db: &Db,
     view: InviteView,
@@ -3422,7 +3469,13 @@ pub(crate) async fn account_has_room(
     limits: &Limits,
     username: &str,
 ) -> sqlx::Result<bool> {
-    let most = limits.servers_per_account;
+    let most = crate::api::access_profiles::account_limit(
+        conn,
+        username,
+        rchat_access_policy::Limit::Memberships,
+        limits.servers_per_account,
+    )
+    .await?;
     if most == 0 {
         return Ok(true);
     }
@@ -3441,7 +3494,15 @@ async fn room_for_account(
 ) -> Result<(), ApiError> {
     match account_has_room(conn, limits, username).await? {
         true => Ok(()),
-        false => Err(account_full(limits.servers_per_account)),
+        false => Err(account_full(
+            crate::api::access_profiles::account_limit(
+                conn,
+                username,
+                rchat_access_policy::Limit::Memberships,
+                limits.servers_per_account,
+            )
+            .await?,
+        )),
     }
 }
 
@@ -3482,6 +3543,60 @@ async fn room_in_server(
     }
 }
 
+/// Every single-member insert and its audit event share the caller's transaction.
+/// Only public attribution is stored on the membership. The exact cause belongs in
+/// the audit log, where it is redacted before server managers can read it.
+async fn insert_membership(
+    tx: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    cause: JoinCause,
+    code: Option<&audit::JoinCode>,
+    owner_perms: i64,
+    at: i64,
+) -> sqlx::Result<bool> {
+    let kind = match cause {
+        JoinCause::Password => Some("permanent"),
+        JoinCause::Invite | JoinCause::Code => Some("extra"),
+        _ if cause.managed() => Some("instance"),
+        _ => None,
+    };
+    let inserted = sqlx::query(
+        "INSERT INTO members(server, username, joined_at, joined_via, invited_by, joined_kind, is_admin, perms)
+         SELECT s.name, $2, $3, $4, $5, $6, $7, $8 FROM servers s
+         WHERE s.name = $1 AND COALESCE(s.password_hash, '') <> '!purging'
+           AND NOT EXISTS (SELECT 1 FROM server_bans b WHERE b.server = s.name AND b.username = $2 AND (b.expires_at IS NULL OR b.expires_at > $3))
+         ON CONFLICT(server, username) DO NOTHING",
+    )
+    .bind(server)
+    .bind(username)
+    .bind(at)
+    .bind(code.map(|row| row.id))
+    .bind(code.and_then(|row| row.invited_by.as_deref()))
+    .bind(kind)
+    .bind(i64::from(cause == JoinCause::Owner))
+    .bind(owner_perms)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Ok(false);
+    }
+    audit::member_join(tx, server, username, cause, code).await?;
+    Ok(true)
+}
+
+/// Signup has checked both limits under the account and server locks.
+pub(super) async fn insert_initial_member(
+    tx: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    cause: JoinCause,
+    at: i64,
+) -> sqlx::Result<bool> {
+    insert_membership(tx, server, username, cause, None, 0, at).await
+}
+
 /// A membership `insert_member` created, with its join message when one was posted.
 pub(crate) struct NewMember {
     pub(crate) notice: Option<i64>,
@@ -3496,19 +3611,24 @@ async fn insert_member(
     state: &AppState,
     access: &ServerAccess,
     username: &str,
-    staff: Option<crate::db::Staff<'_>>,
+    staff: Option<(crate::db::Staff<'_>, &[i64])>,
+    widget: bool,
     sent: Option<&crate::api::onboarding::members::JoinOnboarding>,
 ) -> Result<Option<NewMember>, ApiError> {
     let server = access.name();
     let settings = crate::api::Settings::cached(&state.db).await;
+    let sealer = crate::crypt::secrets::Sealer::of(&state.db).await?;
     let mut tx = state.db.begin().await?;
     lock_account(&mut tx, username).await?;
     lock_server(&mut tx, server).await?;
     let pass = match staff {
-        Some(staff) => access.staff_pass(&staff),
+        Some((staff, _)) => {
+            crate::fed::rooms::require_mutable(&mut tx, server).await?;
+            access.staff_pass(&staff)
+        }
         None => {
             access
-                .join_pass(&mut tx, username, state.clock.unix())
+                .join_pass(&mut tx, username, widget, state.clock.unix())
                 .await?
         }
     };
@@ -3525,11 +3645,14 @@ async fn insert_member(
         state.clock.unix(),
     ))
     .await?;
-    if result.as_ref().is_some_and(|m| m.refused.is_none())
-        && staff.is_none()
-        && let Some(viewer) = access.viewer()
-    {
-        crate::api::oauth::servers::joined(&mut tx, viewer, server, state.clock.unix()).await?;
+    if result.as_ref().is_some_and(|m| m.refused.is_none()) && staff.is_none() {
+        Box::pin(crate::fed::rooms::admission::join(
+            state, &mut tx, server, username, &sealer,
+        ))
+        .await?;
+        if let Some(viewer) = access.viewer() {
+            crate::api::oauth::servers::joined(&mut tx, viewer, server, state.clock.unix()).await?;
+        }
     }
     tx.commit().await?;
     Ok(result)
@@ -3565,44 +3688,24 @@ pub(crate) async fn insert_member_locked(
     if banned {
         return Err(ApiError::locked_by(BANNED, "ban", None));
     }
+    if !crate::api::access_profiles::policy_in(tx, username, settings, None)
+        .await?
+        .listed(server)
+    {
+        return Err(crate::api::access::not_found());
+    }
     room_in_server(tx, limits, server).await?;
     room_for_account(tx, limits, username).await?;
-    let inserted = sqlx::query(
-        "INSERT INTO members(server, username, is_admin, joined_at, joined_via, invited_by) SELECT $1, $2, 0, $3, $4, (SELECT p.created_by FROM server_passwords p WHERE p.id = $4 AND p.server = $1 AND p.code_lookup IS NOT NULL AND p.code IS NULL) WHERE NOT EXISTS(SELECT 1 FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)) ON CONFLICT(server, username) DO NOTHING",
-    )
-    .bind(server)
-    .bind(username)
-    .bind(at)
-    .bind(access.password_id())
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if inserted > 0 {
+    let code = crate::api::passwords::joined_with(tx, &pass).await?;
+    if insert_membership(tx, server, username, pass.cause(), code.as_ref(), 0, at).await? {
         shift_member_count(tx, server, 1).await?;
         access.spend_ticket(tx).await?;
-        let mut via = match pass.managed() {
-            true => "managed",
-            false => "open",
+        let via = match (pass.managed(), code.as_ref()) {
+            (true, _) => "managed",
+            (false, Some(code)) => code.kind,
+            (false, None) if pass.cause() == JoinCause::Widget => "widget",
+            (false, None) => "open",
         };
-        if let Some(id) = access.password_id()
-            && let Some((kind, label, maker)) =
-                crate::api::passwords::joined_with(tx, access).await?
-        {
-            via = crate::api::passwords::kind_word(kind);
-            let mut details = Details::new().set("kind", crate::api::passwords::kind_word(kind));
-            if kind == crate::api::passwords::PasswordKind::Link
-                && let Some(maker) = maker
-            {
-                details = details.set("invited_by", maker);
-            }
-            audit::record(
-                tx,
-                Entry::new(server, &access.own_act(username), audit::Action::MemberJoin)
-                    .target(Target::with_id(TargetKind::Password, id, label.as_deref()))
-                    .details(details),
-            )
-            .await?;
-        }
         if let Some(state) = screen
             && let crate::automations::guard::Joined::Ends { banned, jobs } = Box::pin(
                 crate::automations::guard::join(state, tx, server, username, via),
@@ -3645,8 +3748,8 @@ pub(crate) async fn insert_member_locked(
 /// Adds the account `username` to `server` on behalf of the site admin `admin`, whatever the
 /// instance lets people join by themselves, and gives it the roles `roles` of that server.
 /// The server is the one the admin's own access resolves, so a missing one answers the uniform
-/// 404; a role of another server is refused before anything changes. The membership has no
-/// `joined_via` and gets the server's join message. Answers the server's key.
+/// 404; a role of another server is refused before anything changes. Managers see only an
+/// instance placement. The member gets the server's join message. Answers the server's key.
 pub(crate) async fn add_for(
     state: &AppState,
     staff: crate::db::Staff<'_>,
@@ -3660,7 +3763,8 @@ pub(crate) async fn add_for(
     for id in roles {
         require_role(&state.db, &key, *id).await?;
     }
-    let inserted = insert_member(state, &access, username, Some(staff), None).await?;
+    let inserted =
+        insert_member(state, &access, username, Some((staff, roles)), false, None).await?;
     if let Some(NewMember {
         notice,
         gate: _,
@@ -3748,7 +3852,19 @@ pub(crate) async fn join_server(
     let access = resolve_join(&state.db, &name, Some(&user), given, joining).await?;
     let key = access.name().to_string();
     let sent = body.as_ref().and_then(|Json(j)| j.onboarding.as_ref());
-    let inserted = insert_member(&state, &access, &user.username, None, sent).await?;
+    let widget = body.as_ref().is_some_and(|Json(req)| req.widget);
+    let inserted = insert_member(&state, &access, &user.username, None, widget, sent).await?;
+    finish_join(state, user, key, inserted).await
+}
+
+/// Both local and relayed joins use the post-commit access check, member
+/// projection, onboarding and notifications.
+pub(crate) async fn finish_join(
+    state: AppState,
+    user: User,
+    key: String,
+    inserted: Option<NewMember>,
+) -> Result<Json<ServerDetail>, ApiError> {
     if let Some(NewMember {
         refused: Some((banned, jobs)),
         ..
@@ -3828,6 +3944,37 @@ pub(crate) async fn end_membership(
     how: crate::automations::members::Left<'_>,
     at: i64,
 ) -> sqlx::Result<Option<Ended>> {
+    end_membership_in(conn, server, username, how, at, false).await
+}
+
+/// Profile jobs aggregate audit and membership counts by server. They still
+/// need the same role, link, ping, and access cleanup as other removals.
+pub(super) async fn end_profile_membership(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    at: i64,
+) -> sqlx::Result<bool> {
+    Ok(end_membership_in(
+        conn,
+        server,
+        username,
+        crate::automations::members::Left::Managed,
+        at,
+        true,
+    )
+    .await?
+    .is_some())
+}
+
+async fn end_membership_in(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+    how: crate::automations::members::Left<'_>,
+    at: i64,
+    batch: bool,
+) -> sqlx::Result<Option<Ended>> {
     let member: Option<(i64, i64)> =
         sqlx::query_as("SELECT gate, joined_at FROM members WHERE server = $1 AND username = $2")
             .bind(server)
@@ -3866,6 +4013,26 @@ pub(crate) async fn end_membership(
     if removed == 0 {
         return Ok(None);
     }
+    let notice = match how {
+        crate::automations::members::Left::Ban(_) => Some(rchat_fed::pb::NoticeKind::Banned),
+        crate::automations::members::Left::Kick(_) => Some(rchat_fed::pb::NoticeKind::Removed),
+        _ => None,
+    };
+    if let Some(kind) = notice {
+        crate::fed::servers::outbox::changed(conn, server, username, kind, at).await?;
+    }
+    match how {
+        crate::automations::members::Left::Managed if !batch => {
+            audit::member_leave(conn, server, username, JoinCause::Sso).await?;
+        }
+        crate::automations::members::Left::Kick(by)
+        | crate::automations::members::Left::Ban(by)
+            if by == crate::automations::produce::STAFF =>
+        {
+            audit::member_leave(conn, server, username, JoinCause::Admin).await?;
+        }
+        _ => {}
+    }
     end_links_of(conn, server, username, at).await?;
     crate::automations::members::left(conn, server, username, how).await?;
     sqlx::query("UPDATE member_notes SET left_at = $3 WHERE server = $1 AND username = $2")
@@ -3880,8 +4047,10 @@ pub(crate) async fn end_membership(
         .bind(at)
         .execute(&mut *conn)
         .await?;
-    shift_member_count(conn, server, -(removed as i64)).await?;
-    let notice = match announced {
+    if !batch {
+        shift_member_count(conn, server, -(removed as i64)).await?;
+    }
+    let notice = match announced && !batch {
         true => post_system(conn, server, username, SystemKind::Leave, at).await?,
         false => None,
     };
@@ -3908,7 +4077,7 @@ pub(crate) async fn end_links_of(
     .execute(&mut *conn)
     .await?;
     Ok(sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE server_passwords SET revoked_at = $3 WHERE {LINKS}"
+        "UPDATE server_passwords SET revoked_at = $3, link_code = '', link_code_sealed = NULL WHERE {LINKS}"
     )))
     .bind(server)
     .bind(username)
@@ -3947,8 +4116,28 @@ pub(crate) async fn leave_server(
     let user = crate::api::oauth::servers::for_membership(&state, user, &name).await?;
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
     let key = access.name().to_string();
+    if crate::api::access_profiles::account_policy_of(&state, &user)
+        .await?
+        .leave(&key)
+        .is_err()
+    {
+        return Err(ApiError::profile_off(
+            "You can't leave this server.",
+            "server_leave",
+        ));
+    }
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
+    use crate::fed::rooms::admission;
+    let room_change = Box::pin(admission::change(
+        &state,
+        &mut tx,
+        &key,
+        Some(&user.username),
+        &user.username,
+        admission::Change::Leave,
+    ))
+    .await?;
     let ended = end_membership(
         &mut tx,
         &key,
@@ -3957,6 +4146,7 @@ pub(crate) async fn leave_server(
         state.clock.unix(),
     )
     .await?;
+    room_change.finish(&mut tx).await?;
     tx.commit().await?;
     match ended {
         None => Err(ApiError::invalid("Not a member", "username")),
@@ -3997,7 +4187,7 @@ pub(crate) async fn leave_server(
 /// guest grants are revoked unless `keep_guests` is true with `members: keep`. The response
 /// carries `removed` and `kept` counts. Making the server public, or changing its lowercase
 /// name, revokes every extra password (extra password lookups are bound to the name, and invite
-/// links carry it); revoked passwords stay listed until they are purged.
+/// links carry it). Revoked passwords retain their ids and appear in the default list for 30 days.
 ///
 /// Emits `server_renamed` (with `old_name`) to the server when the name or display name changed,
 /// otherwise `server_updated` with the new state (password flag, colors, description and icon), and
@@ -4020,7 +4210,7 @@ pub(crate) async fn leave_server(
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage server settings permission, missing Kick for `members: remove`, a password or `join` change on the protected rchat server, enabling guest text or voice while its site switch is off, or `public_read: true` while the instance has public reading off (`Public reading is turned off on this site`, with reason `off_site` and control `public_reading`), or `seal: false` while the site requires encrypted storage (`Required by this site`, with reason `forced`)", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
-        (status = 409, description = "Settings changed during the edit, the preview is stale, or the new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`", body = ApiErrorBody),
+        (status = 409, description = "An ended password needs confirmation if reuse_id was supplied, settings changed during the edit, the preview is stale, or the new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict or the general bucket, or `Too many attempts. Try again later` (JSON) while the server is busy checking passwords. With `seal`, `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): a switch posts a system message, so it counts against `MESSAGE_RATE_BURST` and `MESSAGE_RATE_PER_MINUTE` like one", body = ApiErrorBody)
     ),
@@ -4034,6 +4224,7 @@ pub(crate) async fn update_server(
 ) -> Result<Json<ServerUpdated>, ApiError> {
     let key = name.to_lowercase();
     let ServerPatch {
+        reuse_id,
         mod_totp,
         preview,
         name,
@@ -4182,13 +4373,14 @@ pub(crate) async fn update_server(
     if list == Some(true) && !mode_after.is_some_and(JoinMode::by_name) {
         return Err(ApiError::invalid(LISTED_BY_NAME, "listed"));
     }
+    let shared = crate::fed::rooms::settings::shared(&state.db, &key).await?;
     let keyed_by_name = name.is_some() || stored.is_some_and(|m| !m.by_name());
     let new_key = match keeps_key(
         builtin,
         stored_after,
         mode_after.unwrap_or(JoinMode::Closed),
     ) {
-        false if keyed_by_name => display.to_lowercase(),
+        false if keyed_by_name && !shared => display.to_lowercase(),
         _ => key.clone(),
     };
     if new_key != key {
@@ -4200,6 +4392,7 @@ pub(crate) async fn update_server(
             (res, _) => res?,
         }
     }
+    let mut new_password = None;
     let password_hash = match change {
         HashChange::Keep => None,
         HashChange::Clear => Some(None),
@@ -4207,25 +4400,17 @@ pub(crate) async fn update_server(
         HashChange::Set(p) => {
             rare::check(&state, Rare::ServerPassword, Some(&user))?;
             crate::api::passwords::check_strength(p)?;
-            if new_key == key && access.is_live_extra_password(&state.db, p).await? {
-                return Err(ApiError::conflict(
-                    StatusCode::BAD_REQUEST,
-                    "That password is already in use for this server",
-                ));
-            }
+            new_password = Some(
+                crate::api::passwords::Identity::prepare(&state.db, access.key(), &new_key, p)
+                    .await?,
+            );
             let hash = hash_in(Work::Server, p).await?;
-            rare::take(&state, Rare::ServerPassword, Some(&user))?;
             Some(Some(hash))
         }
     };
     let closing = join == Some(JoinMode::Closed);
     let public_now = matches!(password_hash, Some(None));
     let had_permanent = before.permanent();
-    let rename_links = if key != new_key && !closing {
-        Some(crate::api::passwords::RenameLinks::prepare(&state.db, access.key(), &new_key).await?)
-    } else {
-        None
-    };
     let old = &before.fields;
     let next = settings::Fields {
         display: display.clone(),
@@ -4242,6 +4427,15 @@ pub(crate) async fn update_server(
         listed: list.unwrap_or(old.listed),
     };
     let mut edit = may_manage_server.edit_settings(&state.db, &new_key).await?;
+    let room_settings = Box::pin(crate::fed::rooms::settings::begin(
+        &state,
+        edit.conn(),
+        &key,
+        &user,
+        shared,
+        purge || seal == Some(true) || preview.is_some(),
+    ))
+    .await?;
     before.apply(&mut edit, &next, stored_after).await?;
     let preview_revision = match preview {
         Some(card) => Some(card.apply(&mut edit).await?),
@@ -4257,6 +4451,30 @@ pub(crate) async fn update_server(
         )
     };
     let actor = edit.actor().clone().staff_if(bypassed);
+    if actor.is_staff() && !removed.is_empty() {
+        audit::record(
+            edit.conn(),
+            Entry::new(&key, &actor, audit::Action::MemberLeave).details(
+                Details::new()
+                    .set("via", "admin")
+                    .set("count", removed.len()),
+            ),
+        )
+        .await?;
+    }
+    let at = state.clock.unix();
+    let permanent_id = if let Some(identity) = new_password {
+        let id = identity
+            .replace_permanent(edit.conn(), access.key(), actor.named(), reuse_id, at)
+            .await?;
+        rare::take(&state, Rare::ServerPassword, Some(&user))?;
+        Some(id)
+    } else {
+        if password_hash.is_some() {
+            crate::db::invites::end_permanent(edit.conn(), access.key(), at).await?;
+        }
+        None
+    };
     if new_key != key || display != old.display || password_hash.is_some() {
         rename_live(&mut edit, &new_key, &display, password_hash.as_ref()).await?;
     }
@@ -4275,13 +4493,11 @@ pub(crate) async fn update_server(
         crate::db::invites::end_all_grants(tx, renamed).await?;
     }
     let passwords_revoked = public_now || closing || new_key != key;
-    if public_now || closing {
-        crate::api::passwords::revoke_for_mode(tx, renamed, !closing, state.clock.unix()).await?;
+    if passwords_revoked {
+        crate::api::passwords::revoke_for_mode(tx, renamed, !closing && new_key == key, at).await?;
     }
-    if let Some(links) = rename_links {
-        links
-            .apply(&state.db, tx, renamed, state.clock.unix())
-            .await?;
+    if new_key != key {
+        crate::db::invites::rekey(tx, renamed, &key).await?;
     }
     let join_mode = match mode_after {
         Some(mode) => mode,
@@ -4327,6 +4543,7 @@ pub(crate) async fn update_server(
                     (false, false) => "none",
                 },
             )
+            .set_some("code", permanent_id)
             .set("members_removed", removed.len())
             .set("guests_revoked", guests_revoked)
             .set("passwords_revoked", passwords_revoked);
@@ -4347,6 +4564,7 @@ pub(crate) async fn update_server(
         }
         None => crate::api::seal::Switched::Same,
     };
+    Box::pin(room_settings.finish(&state, tx)).await?;
     edit.commit().await?;
     if let crate::api::seal::Switched::Changed(notice) = storage {
         crate::api::seal::forget_site(&state.db);
@@ -4569,6 +4787,7 @@ async fn purge_members(
     let actor = right.viewer();
     let (mine, own) = right.masks();
     let tx = right.into_conn();
+    crate::fed::rooms::require_mutable(tx, server).await?;
     let rows = sqlx::query(crate::api::access::stored::MODERATION_TARGETS)
         .bind(server)
         .bind(&actor.username)
@@ -4818,8 +5037,26 @@ pub(crate) async fn add_channel(
     {
         category_perms::check_copy(&state.db, access, category).await?;
     }
+    #[cfg(feature = "server-plugins")]
+    let plugin = crate::server_plugins::channels::creating(
+        state,
+        manage,
+        &channel_name,
+        kind,
+        restrict_view,
+        category_id,
+    )
+    .await?;
     let actor = manage.actor().clone();
     let mut tx = state.db.begin().await?;
+    let room_channel = Box::pin(crate::fed::rooms::channels::begin(
+        state,
+        &mut tx,
+        &key,
+        access.viewer(),
+        None,
+    ))
+    .await?;
     bump(&mut tx, &key, None).await?;
     let taken = sqlx::query("SELECT 1 FROM channels WHERE server = $1 AND name = $2")
         .bind(&key)
@@ -4846,12 +5083,16 @@ pub(crate) async fn add_channel(
             &rchat_settings::items::SERVER_CHANNELS_MAX,
         ));
     }
+    #[cfg(feature = "server-plugins")]
+    let topic = plugin.topic();
+    #[cfg(not(feature = "server-plugins"))]
+    let topic: Option<&str> = None;
     let sql = match category_id {
         Some(_) => format!(
-            "INSERT INTO channels(server, name, kind, subkind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, {NEXT_POSITION} WHERE EXISTS(SELECT 1 FROM channel_categories WHERE id = $7 AND server = $1) RETURNING id"
+            "INSERT INTO channels(server, name, kind, subkind, created_at, restrict_view, category_id, text_only, user_limit, position, topic) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, {NEXT_POSITION}, $10 WHERE EXISTS(SELECT 1 FROM channel_categories WHERE id = $7 AND server = $1) RETURNING id"
         ),
         None => format!(
-            "INSERT INTO channels(server, name, kind, subkind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, {NEXT_POSITION} RETURNING id"
+            "INSERT INTO channels(server, name, kind, subkind, created_at, restrict_view, category_id, text_only, user_limit, position, topic) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, {NEXT_POSITION}, $10 RETURNING id"
         ),
     };
     let Some(row) = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -4872,6 +5113,7 @@ pub(crate) async fn add_channel(
         .bind(category_id)
         .bind(i64::from(text_only))
         .bind(user_limit)
+        .bind(topic)
         .fetch_optional(&mut *tx)
         .await?
     else {
@@ -4908,8 +5150,15 @@ pub(crate) async fn add_channel(
         ),
     )
     .await?;
+    #[cfg(feature = "server-plugins")]
+    plugin.store(&mut tx, manage, id).await?;
     let layout = load_layout(&mut tx, &key).await?;
+    Box::pin(room_channel.finish(state, &mut tx, id, false)).await?;
     tx.commit().await?;
+    #[cfg(feature = "server-plugins")]
+    let topic = plugin.committed(id);
+    #[cfg(not(feature = "server-plugins"))]
+    let topic = None;
     let position = layout
         .as_ref()
         .map(|l| rank(&listed(l), id, |_| true))
@@ -4931,7 +5180,7 @@ pub(crate) async fn add_channel(
         text_only,
         restrict_view,
         restrict_send: false,
-        topic: None,
+        topic,
         category_id,
         position,
         features: Vec::new(),
@@ -5129,6 +5378,17 @@ pub(crate) async fn patch_channel(
     };
     let actor = managed.actor().clone();
     let mut tx = state.db.begin().await?;
+    let room_channel = Box::pin(crate::fed::rooms::channels::begin(
+        state,
+        &mut tx,
+        &server,
+        channel.server().viewer(),
+        Some(id),
+    ))
+    .await?;
+    if restrict_view.is_some() || restrict_send.is_some() || member_posts.is_some() {
+        lock_channel_permissions(&mut tx, &server, id).await?;
+    }
     let old = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit, c.member_posts, c.follows_max, c.announce, c.auto_publish, c.disappear_seconds FROM channels c WHERE c.id = $1",
         private_sql()
@@ -5275,11 +5535,30 @@ pub(crate) async fn patch_channel(
         )
         .await?;
     }
+    Box::pin(room_channel.finish(state, &mut tx, id, false)).await?;
     tx.commit().await?;
     if !ended.is_empty() {
         super::follows::changed_channels(state, Some(id), ended).await?;
     }
     announce_channel(state, server, id, before, &old_name).await
+}
+
+/// Load the public channel fields for a local or replicated change.
+pub(crate) async fn channel_snapshot(
+    state: &AppState,
+    server: &str,
+    id: i64,
+) -> Result<Channel, ApiError> {
+    let row = sqlx::query(
+        "SELECT id, name, CASE WHEN subkind = 'forum' THEN 'forum' ELSE kind END, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await?;
+    let mut channel = channel_row(&row)?;
+    channel.features = crate::api::access::channel_features(&state.db, id).await?;
+    channel.position = rank(&channel_order(&state.db, server).await?, id, |_| true);
+    Ok(channel)
 }
 
 /// Tells the server of a channel's change after it committed: `channel_perms_changed` and the
@@ -5292,15 +5571,7 @@ pub(crate) async fn announce_channel(
     before: Restrict,
     old_name: &str,
 ) -> Result<Channel, ApiError> {
-    let row = sqlx::query(
-        "SELECT id, name, CASE WHEN subkind = 'forum' THEN 'forum' ELSE kind END, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_one(&state.db)
-    .await?;
-    let mut channel = channel_row(&row)?;
-    channel.features = crate::api::access::channel_features(&state.db, id).await?;
-    channel.position = rank(&channel_order(&state.db, &server).await?, id, |_| true);
+    let channel = channel_snapshot(state, &server, id).await?;
     let restrict = Restrict {
         view: channel.restrict_view,
         send: channel.restrict_send,
@@ -5525,6 +5796,14 @@ pub(crate) async fn delete_channel(
         .await?
         .ok_or_else(crate::api::access::not_found)?;
     let mut tx = state.db.begin().await?;
+    let room_channel = Box::pin(crate::fed::rooms::channels::begin(
+        &state,
+        &mut tx,
+        &server,
+        Some(&user),
+        Some(id),
+    ))
+    .await?;
     bump(&mut tx, &server, None).await?;
     audit::record(
         &mut tx,
@@ -5532,12 +5811,20 @@ pub(crate) async fn delete_channel(
             .details(Details::new().channel(&gone).set("kind", kind.as_str())),
     )
     .await?;
+    room_channel.before_delete(&mut tx, id).await?;
+    #[cfg(feature = "server-plugins")]
+    let plugin = crate::server_plugins::channels::deleting(&state, &mut tx, &managed).await?;
     channels::delete(&mut tx, &managed).await?;
     let layout = load_layout(&mut tx, &server).await?;
     if let Some(layout) = &layout {
         write_layout(&mut tx, &server, layout).await?;
     }
+    Box::pin(room_channel.finish(&state, &mut tx, id, true)).await?;
     tx.commit().await?;
+    #[cfg(feature = "server-plugins")]
+    if let Some(event) = plugin {
+        event.committed();
+    }
     state.hub.broadcast(WsEvent::ChannelDeleted {
         server: server.clone(),
         channel_id: id,
@@ -5595,7 +5882,18 @@ pub(crate) async fn kick_member(
     let granted = access.grant::<grants::Kick>(&state.db).await?;
     let kick = granted.moderate(&state.db, &target).await?.acting();
     let mut tx = state.db.begin().await?;
+    use crate::fed::rooms::admission;
+    let room_change = Box::pin(admission::change(
+        &state,
+        &mut tx,
+        kick.server(),
+        kick.actor().named(),
+        kick.target(),
+        admission::Change::Kick,
+    ))
+    .await?;
     let ended = kick_in(&mut tx, &kick, state.clock.unix()).await?;
+    room_change.finish(&mut tx).await?;
     tx.commit().await?;
     match ended {
         None => Err(crate::api::access::missing(
@@ -5710,7 +6008,9 @@ pub(crate) async fn ban_member(
     if target == user.username {
         return Err(ApiError::invalid("You can't ban yourself", "username"));
     }
-    if !crate::api::names::could_be_username(&target) {
+    if !crate::api::names::could_be_username(&target)
+        && !crate::fed::servers::known_member(&state.db, access.name(), &target).await?
+    {
         return Err(ApiError::invalid("Invalid username", "username"));
     }
     let t = state.clock.unix();
@@ -5729,11 +6029,25 @@ pub(crate) async fn ban_member(
         return Err(ApiError::perm("You can't change this ban", "rank"));
     }
     let mut tx = state.db.begin().await?;
+    use crate::fed::rooms::admission;
+    let room_change = Box::pin(admission::change(
+        &state,
+        &mut tx,
+        &key,
+        ban.actor().named(),
+        target,
+        admission::Change::Ban(&options),
+    ))
+    .await?;
     let Banned {
         ended,
         changed,
         before,
     } = ban_in(&mut tx, &ban, &user.username, t, &options, &standing).await?;
+    if ended.is_some() {
+        super::forum::interactions::forget(&state.db, &mut tx, target, Some(&key)).await?;
+    }
+    room_change.finish(&mut tx).await?;
     tx.commit().await?;
     banned_out(&state, &ban, ended).await;
     if let Some(held) = held {
@@ -5910,6 +6224,16 @@ pub(crate) async fn unban_member(
     let actor = lifted.actor().clone();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, lifted.server()).await?;
+    use crate::fed::rooms::admission;
+    let room_change = Box::pin(admission::change(
+        &state,
+        &mut tx,
+        lifted.server(),
+        actor.named(),
+        &target,
+        admission::Change::Unban,
+    ))
+    .await?;
     if !crate::db::members::unban(&mut tx, &lifted).await? {
         return Err(
             match bans::banned(&mut *tx, lifted.server(), lifted.target()).await? {
@@ -5918,11 +6242,20 @@ pub(crate) async fn unban_member(
             },
         );
     }
+    crate::fed::servers::outbox::changed(
+        &mut tx,
+        access.name(),
+        &target,
+        rchat_fed::pb::NoticeKind::Unbanned,
+        state.clock.unix(),
+    )
+    .await?;
     audit::record(
         &mut tx,
         Entry::new(access.name(), &actor, audit::Action::MemberUnban).target(Target::user(&target)),
     )
     .await?;
+    room_change.finish(&mut tx).await?;
     tx.commit().await?;
     Ok(ok())
 }
@@ -6156,6 +6489,7 @@ async fn set_admin(
     }
     let actor = may_manage_admins.actor().clone().staff_if(bypassed);
     let mut tx = state.db.begin().await?;
+    lock_permissions(&mut tx, server).await?;
     let was = access.role_in(&mut *tx, target).await?;
     let changed = sqlx::query(
         "UPDATE members SET is_admin = $1, perms = 0 WHERE server = $2 AND username = $3",
@@ -6323,6 +6657,7 @@ pub(crate) async fn transfer_admin(
     let own = access.member_own_perms(&state.db).await?;
     let actor = may_manage_admins.actor().clone();
     let mut tx = state.db.begin().await?;
+    lock_permissions(&mut tx, &key).await?;
     let stored: i64 = match sqlx::query(
         "UPDATE members SET is_admin = 1 WHERE server = $1 AND username = $2 RETURNING perms",
     )
@@ -6449,6 +6784,7 @@ pub(crate) async fn set_admin_perms(
         .await?;
     }
     let mut tx = state.db.begin().await?;
+    lock_permissions(&mut tx, &key).await?;
     let stored: i64 = match sqlx::query(crate::api::access::stored::ADMIN_BITS)
         .bind(&key)
         .bind(&target)
@@ -6519,6 +6855,31 @@ pub(crate) async fn set_admin_perms(
     Ok(ok())
 }
 
+/// Serialize with sharing before checking for an active, pending or
+/// read-only copy. A request authorized just before an offer must not edit
+/// the permissions that offer already committed to.
+async fn lock_permissions(conn: &mut AnyConnection, server: &str) -> Result<(), ApiError> {
+    lock_server(conn, server).await?;
+    crate::fed::rooms::require_mutable(conn, server).await
+}
+
+/// A concurrent rename must not let an edit by channel id use the old
+/// server key to bypass the shared copy's permission freeze.
+async fn lock_channel_permissions(
+    conn: &mut AnyConnection,
+    server: &str,
+    id: i64,
+) -> Result<(), ApiError> {
+    lock_permissions(conn, server).await?;
+    sqlx::query("SELECT 1 FROM channels WHERE id=$1 AND server=$2")
+        .bind(id)
+        .bind(server)
+        .fetch_optional(conn)
+        .await?
+        .ok_or_else(crate::api::access::not_found)?;
+    Ok(())
+}
+
 async fn bump_roles_version(conn: &mut AnyConnection, server: &str) -> sqlx::Result<()> {
     sqlx::query("UPDATE servers SET roles_version = roles_version + 1 WHERE name = $1")
         .bind(server)
@@ -6535,6 +6896,9 @@ pub(crate) async fn lock_role_version(
     authorized: i64,
     mentionable: Option<bool>,
 ) -> Result<(LockedRole, String, String, bool), ApiError> {
+    // All callers hold the server lock, including automation grants and
+    // the creator's recovery edit of a role's second-factor setting.
+    crate::fed::rooms::require_mutable(conn, server.name()).await?;
     roles::lock_version(conn, server, id, authorized, mentionable)
         .await?
         .ok_or_else(|| {
@@ -6979,7 +7343,10 @@ pub(crate) async fn create_role(
         .clone()
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
-    crate::db::lock_server(&mut tx, &key).await?;
+    let room_edit = Box::pin(crate::fed::rooms::roles::begin(
+        &state, &mut tx, &key, &user,
+    ))
+    .await?;
     access.role_authority_in(&mut tx, Perm::ManageRoles).await?;
     if req.requires_totp {
         moderators::check_codes(&mut tx, &user, "requires_totp").await?;
@@ -7034,6 +7401,7 @@ pub(crate) async fn create_role(
     if req.requires_totp {
         moderators::record_role(&mut tx, &key, &actor, id, &role_name, true).await?;
     }
+    Box::pin(room_edit.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::RolesChanged { server: key });
     Ok(Json(Role {
@@ -7173,9 +7541,13 @@ pub(crate) async fn update_role(
         .clone()
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
-    let (role, was_name, was_color, was_mentionable) =
-        lock_role_version(&mut tx, access.key(), id, current, Some(was_on)).await?;
+    let room_edit = Box::pin(crate::fed::rooms::roles::begin(
+        &state, &mut tx, &key, &user,
+    ))
+    .await?;
+    let (role, was_name, was_color, was_mentionable) = room_edit
+        .lock_version(&mut tx, access.key(), id, current, Some(was_on))
+        .await?;
     let looks =
         sqlx::query("SELECT icon, hoist, color_names, disappear_seconds, requires_totp FROM roles WHERE id = $1")
             .bind(id)
@@ -7281,6 +7653,7 @@ pub(crate) async fn update_role(
         )
         .await?;
     }
+    Box::pin(room_edit.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     let role = role_by_id(&state.db, id).await?;
     match requirement.is_some() || perms.is_some_and(|bits| bits != was_perms) {
@@ -7417,7 +7790,13 @@ pub(crate) async fn delete_role(
         .clone()
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
+    let room_edit = Box::pin(crate::fed::rooms::roles::begin(
+        &state, &mut tx, &key, &user,
+    ))
+    .await?;
+    room_edit
+        .lock_version(&mut tx, access.key(), id, current, None)
+        .await?;
     crate::automations::members::role_deleted(&mut tx, &key, id).await?;
     let gone = sqlx::query("DELETE FROM roles WHERE id = $1 RETURNING name, color, perms")
         .bind(id)
@@ -7450,6 +7829,7 @@ pub(crate) async fn delete_role(
         )
         .await?;
     }
+    Box::pin(room_edit.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::RolesChanged {
         server: key.clone(),
@@ -7547,8 +7927,13 @@ pub(crate) async fn assign_role(
         .clone()
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
-    let (locked, ..) = lock_role_version(&mut tx, access.key(), id, role_perms, None).await?;
+    let room_edit = Box::pin(crate::fed::rooms::roles::begin(
+        &state, &mut tx, &key, &user,
+    ))
+    .await?;
+    let (locked, ..) = room_edit
+        .lock_version(&mut tx, access.key(), id, role_perms, None)
+        .await?;
     let (mine, own) = access.role_authority_in(&mut tx, Perm::AssignRoles).await?;
     let theirs = access
         .member_perms_in(&mut tx, &target)
@@ -7591,6 +7976,7 @@ pub(crate) async fn assign_role(
     let actor = actor.staff_if(access.site_admin() && !gives(member, own));
     let by = (target != user.username).then_some(user.username.as_str());
     let added = assign_in(&mut tx, &locked, &actor, &target, by, None).await?;
+    Box::pin(room_edit.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     if added > 0 {
         announce_member_roles(&state, &key, &target).await;
@@ -7670,9 +8056,15 @@ pub(crate) async fn unassign_role(
         .clone()
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
+    let room_edit = Box::pin(crate::fed::rooms::roles::begin(
+        &state, &mut tx, &key, &user,
+    ))
+    .await?;
     let by = (target != user.username).then_some(user.username.as_str());
-    let removed = unassign_in(&mut tx, &key, &actor, id, &target, by).await?;
+    let removed = room_edit
+        .unassign(&mut tx, &key, &actor, id, &target, by)
+        .await?;
+    Box::pin(room_edit.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     match removed {
         0 => Err(crate::api::access::missing(
@@ -7750,6 +8142,11 @@ pub(crate) async fn grant_role(
     id: i64,
     by: Option<&str>,
 ) -> sqlx::Result<u64> {
+    // SSO grants are best effort. No row added means the reconciler
+    // neither records a managed grant nor announces a role change.
+    if crate::fed::rooms::frozen(tx, server).await? {
+        return Ok(0);
+    }
     let added = sqlx::query(
         "INSERT INTO user_roles(server, username, role_id) VALUES($1, $2, $3) ON CONFLICT(server, username, role_id) DO NOTHING",
     )
@@ -7772,7 +8169,8 @@ pub(crate) async fn revoke_role(
     username: &str,
     id: i64,
     by: Option<&str>,
-) -> sqlx::Result<u64> {
+) -> Result<u64, ApiError> {
+    crate::fed::rooms::require_mutable(tx, server).await?;
     sqlx::query("DELETE FROM sso_grants WHERE server = $1 AND username = $2 AND role_id = $3")
         .bind(server)
         .bind(username)
@@ -7906,6 +8304,20 @@ async fn check_subject(
         return Ok(());
     }
     match subject.split_once(':') {
+        Some(("u", name)) if name.contains('@') => {
+            // A qualified subject is meaningful only while its remote account
+            // is an enrolled member visible to this manager. Never fall back
+            // to a local account lookup for a name supplied by another site.
+            let settings = Settings::cached(&state.db).await;
+            if let Roster::Shown(list) = access.member_list(&state.db, &settings).await?
+                && list.has(&state.db, name).await?
+                && crate::fed::servers::known_member(&state.db, access.name(), name).await?
+                && crate::fed::rooms::hidden::member_visible(&state.db, access.name(), name).await?
+            {
+                return Ok(());
+            }
+            Err(wrong())
+        }
         Some(("u", name)) if crate::api::names::could_be_username(name) => {
             let settings = Settings::cached(&state.db).await;
             if let Roster::Shown(list) = access.member_list(&state.db, &settings).await?
@@ -8374,7 +8786,10 @@ pub(crate) async fn set_channel_perm(
     // Edits of one server's rules take turns, so the rule checked above is the one replaced and
     // the cap counts every rule written before.
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, channel.server().name()).await?;
+    let overwrite = Box::pin(crate::fed::rooms::overwrites::begin(
+        &state, &mut tx, &server, &user, id, &subject,
+    ))
+    .await?;
     if read_rule(&mut tx).await? != was {
         return Err(ApiError::conflict(
             StatusCode::BAD_REQUEST,
@@ -8438,6 +8853,7 @@ pub(crate) async fn set_channel_perm(
         )
         .await?;
     }
+    Box::pin(overwrite.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::ChannelPermsChanged {
         server: server.clone(),
@@ -8501,7 +8917,10 @@ pub(crate) async fn clear_channel_perm(
     let bypassed = guard_rule_edit(&state.db, &channel, &subject, Some(&was), None).await?;
     let actor = actor.staff_if(bypassed);
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &server).await?;
+    let overwrite = Box::pin(crate::fed::rooms::overwrites::begin(
+        &state, &mut tx, &server, &user, id, &subject,
+    ))
+    .await?;
     let current = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM channel_perms cp WHERE cp.channel_id = $1 AND cp.subject = $2",
         perm_columns("cp")
@@ -8537,6 +8956,7 @@ pub(crate) async fn clear_channel_perm(
         )
         .await?;
     }
+    Box::pin(overwrite.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     match removed {
         0 => Err(crate::api::access::missing(
@@ -8712,7 +9132,10 @@ pub(crate) async fn reorder_roles(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
+    let room_edit = Box::pin(crate::fed::rooms::roles::begin(
+        &state, &mut tx, &key, &user,
+    ))
+    .await?;
     let (stored, confirmed) = role_order_state(&mut *tx, &key).await?;
     if stored != version {
         return Err(order_stale());
@@ -8784,6 +9207,7 @@ pub(crate) async fn reorder_roles(
         ),
     )
     .await?;
+    Box::pin(room_edit.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::RolesReordered {
         server: key,
@@ -8839,7 +9263,7 @@ pub(crate) async fn confirm_role_order(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
+    lock_permissions(&mut tx, &key).await?;
     let (stored, confirmed) = role_order_state(&mut *tx, &key).await?;
     if stored != req.version {
         return Err(order_stale());
@@ -9021,7 +9445,7 @@ pub(crate) async fn set_role_display(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
+    lock_permissions(&mut tx, &key).await?;
     let (stored, confirmed) = role_order_state(&mut *tx, &key).await?;
     if stored != version {
         return Err(order_stale());
@@ -9115,7 +9539,7 @@ pub(crate) async fn follow_role_order(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
+    lock_permissions(&mut tx, &key).await?;
     let (stored, confirmed) = role_order_state(&mut *tx, &key).await?;
     if stored != version {
         return Err(order_stale());
@@ -9242,6 +9666,7 @@ pub(crate) async fn set_everyone_perms(
         .staff_if(bypassed);
     if after != before {
         let mut tx = state.db.begin().await?;
+        lock_permissions(&mut tx, &key).await?;
         let swapped = sqlx::query("UPDATE servers SET everyone_perms = $1 WHERE name = $2 AND COALESCE(everyone_perms, -1) = $3")
             .bind(after)
             .bind(&key)
@@ -9971,6 +10396,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path(server.to_string()),
             Json(ServerPatch {
+                reuse_id: None,
                 mod_totp: None,
                 preview: None,
                 seal: Default::default(),
@@ -10700,6 +11126,7 @@ mod tests {
                 Authed(mem_user(who, false)),
                 Path("club".to_string()),
                 Some(Json(JoinReq {
+                    widget: false,
                     password: Some(code),
                     onboarding: None,
                 })),
@@ -10918,6 +11345,7 @@ mod tests {
             Authed(mem_user("carol", false)),
             Path("club".to_string()),
             Some(Json(JoinReq {
+                widget: false,
                 password: Some(first.link.expect("a link").code),
                 onboarding: None,
             })),
@@ -11567,7 +11995,13 @@ mod tests {
             card("gta-modding").await.expect("card").0.server.name,
             "club"
         );
+        let first_id = count(
+            &state.db,
+            "SELECT id FROM server_passwords WHERE code = 'gta-modding'",
+        )
+        .await;
         let _ = set("club", "alice", "coffee-2").await.expect("replace");
+        assert_eq!(count(&state.db, "SELECT COUNT(*) FROM server_passwords WHERE revoked_at IS NOT NULL AND code IS NOT NULL").await, 0);
         assert_eq!(
             status(card("gta-modding").await),
             Some(StatusCode::NOT_FOUND)
@@ -11579,7 +12013,16 @@ mod tests {
         let _ = set("club", "alice", "gta-modding")
             .await
             .expect("own old code");
-        // A regular member link also keeps its code when the server is renamed.
+        assert_eq!(
+            count(
+                &state.db,
+                "SELECT id FROM server_passwords WHERE code = 'gta-modding'"
+            )
+            .await,
+            first_id
+        );
+        assert_eq!(count(&state.db, "SELECT COUNT(*) FROM audit_log WHERE details LIKE '%gta-modding%' OR details LIKE '%coffee-2%'").await, 0);
+        // A name-keyed server ends all links when its key changes.
         let member_link = create_password(
             State(state.clone()),
             Authed(mem_user("alice", false)),
@@ -11592,11 +12035,19 @@ mod tests {
         .password;
         rename(&state, "club", "old-club").await.expect("rename");
         for code in ["gta-modding", &member_link] {
-            assert_eq!(
-                card(code).await.expect("renamed card").0.server.name,
-                "old-club"
-            );
+            assert_eq!(status(card(code).await), Some(StatusCode::NOT_FOUND));
         }
+        let _ = set("old-club", "alice", "gta-modding")
+            .await
+            .expect("restore after re-key");
+        assert_eq!(
+            count(
+                &state.db,
+                "SELECT id FROM server_passwords WHERE code = 'gta-modding'"
+            )
+            .await,
+            first_id
+        );
         let normal = remove_invite_code(
             State(state.clone()),
             Authed(mem_user("alice", false)),
@@ -11691,6 +12142,7 @@ mod tests {
             Authed(mem_user("bob", false)),
             Path("club".into()),
             Some(Json(JoinReq {
+                widget: false,
                 password: Some(code.clone()),
                 onboarding: None,
             })),
@@ -11813,6 +12265,7 @@ mod tests {
                 Authed(mem_user("carol", false)),
                 at(),
                 Some(Json(JoinReq {
+                    widget: false,
                     password: Some(password.to_string()),
                     onboarding: None,
                 })),
@@ -11832,7 +12285,7 @@ mod tests {
         );
         let _ = pause("alice", None).await.expect("until resumed");
         assert!(
-            matches!(insert_member(&state, &stale, "carol", None, None).await, Err(e) if e.reason().is_some_and(|r| r.control.as_deref()==Some("paused")))
+            matches!(insert_member(&state, &stale, "carol", None, false, None).await, Err(e) if e.reason().is_some_and(|r| r.control.as_deref()==Some("paused")))
         );
         assert_eq!(
             status(join(&state, "carol", "club").await),
@@ -11915,7 +12368,7 @@ mod tests {
         let club = resolve_server(db, "club", Some(&mem_user("alice", false)), &Proof::none())
             .await
             .expect("club");
-        match insert_member(&state, &club, "bob", None, None).await {
+        match insert_member(&state, &club, "bob", None, false, None).await {
             Err(ApiError(StatusCode::FORBIDDEN, msg, _)) => {
                 assert_eq!(msg, "You are banned from this server")
             }
@@ -11930,19 +12383,19 @@ mod tests {
             0
         );
         assert!(
-            insert_member(&state, &club, "alice", None, None)
+            insert_member(&state, &club, "alice", None, false, None)
                 .await
                 .expect("already a member")
                 .is_none()
         );
         assert!(
-            insert_member(&state, &club, "carol", None, None)
+            insert_member(&state, &club, "carol", None, false, None)
                 .await
                 .expect("new member")
                 .is_some()
         );
         assert!(
-            insert_member(&state, &club, "carol", None, None)
+            insert_member(&state, &club, "carol", None, false, None)
                 .await
                 .expect("repeat join")
                 .is_none()
@@ -12124,6 +12577,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("club".to_string()),
             Json(ServerPatch {
+                reuse_id: None,
                 mod_totp: None,
                 preview: None,
                 seal: Default::default(),
@@ -12589,6 +13043,7 @@ mod tests {
             Authed(actor),
             Path(server.to_string()),
             Json(ServerPatch {
+                reuse_id: None,
                 mod_totp: None,
                 preview: None,
                 seal: Default::default(),
@@ -12639,6 +13094,7 @@ mod tests {
             Authed(mem_user(who, false)),
             Path(server.to_string()),
             Some(Json(JoinReq {
+                widget: false,
                 password: Some(password.to_string()),
                 onboarding: None,
             })),
@@ -13574,6 +14030,7 @@ mod tests {
         let reason = Reason {
             kind: ReasonKind::Invalid,
             control: None,
+            value: None,
             retry_after: None,
             field: Some(field.to_string()),
             until: None,
@@ -17246,6 +17703,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("club".to_string()),
             Json(ServerPatch {
+                reuse_id: None,
                 mod_totp: None,
                 seal: Default::default(),
                 name: None,
@@ -17326,6 +17784,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("den".to_string()),
             Json(ServerPatch {
+                reuse_id: None,
                 mod_totp: None,
                 preview: None,
                 seal: Default::default(),

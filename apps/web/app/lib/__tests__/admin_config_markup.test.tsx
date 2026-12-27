@@ -76,6 +76,56 @@ test('a pinned row is locked and names its setting in the server config', () => 
   expect(p2p).not.toContain('Use it')
 })
 
+test('file locks show the path, last apply, bindings, errors and available actions', () => {
+  const file = {
+    path: '/etc/rchat/site.toml',
+    applied_at: 1_800_000_000,
+    applied_by: 'copy-7',
+    warnings: ['Missing server key'],
+    errors: ['Unknown profile'],
+    locked: { settings: 1, profiles: 2, codes: 3, accounts: 4 },
+    bindings: [{ username: 'alice', uid: 418, created_at: 1_700_000_000 }],
+  }
+  const document: AdminConfig = {
+    ...config,
+    file,
+    controls: [control('p2p', 'FEATURE_P2P', { source: 'file', config: 'off' })],
+    limits: [
+      {
+        env: 'UPLOAD_MAX_MIB',
+        value: 50,
+        default: 25,
+        range: '1-512',
+        profiles: [{ profile: 'Class', value: 10 }],
+      },
+    ],
+  }
+  const feature = row(page('features', document), 'p2p')
+  expect(feature).toContain('data-source="file"')
+  expect(feature).toContain(file.path)
+  expect(/<button(?=[^>]*role="switch")(?=[^>]*disabled="")/.test(feature)).toBe(true)
+  expect(feature).not.toContain('Use it')
+  const html = page('config', document)
+  for (const text of [
+    file.path,
+    'copy-7',
+    'Missing server key',
+    'Unknown profile',
+    'UID 418',
+    'Locked settings 1',
+    'Class · 10',
+    'Reload config file',
+    'Export TOML',
+    'Include accounts',
+  ])
+    expect(html).toContain(text)
+  expect(smallSectionControls(html)).toEqual([])
+  const missing = page('config', { ...document, file: { ...file, path: null } })
+  expect(missing).not.toContain('Reload config file')
+  expect(missing).toContain('Export TOML')
+  expect(missing).toContain('Locked settings 1')
+})
+
 test('a row whose value is the config value says so', () => {
   const guests = row(page('features'), 'guests_enabled')
   expect(guests).toContain('data-source="same"')

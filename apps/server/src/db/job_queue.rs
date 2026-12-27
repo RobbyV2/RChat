@@ -162,14 +162,32 @@ impl Queue {
     where
         F: Future<Output = Result<bool, ApiError>> + Send + 'static,
     {
+        self.dispatch_where(db, at, pool, |_, _| true, run).await
+    }
+
+    /// Filter before fair scheduling and before any SQL claim. A copy without
+    /// this work must never hold a lease that would block an eligible peer.
+    pub(crate) async fn dispatch_where<F>(
+        &'static self,
+        db: &Db,
+        at: i64,
+        pool: &Pool,
+        eligible: impl Fn(&str, i64) -> bool,
+        run: impl Fn(i64) -> F,
+    ) -> Result<Vec<JoinHandle<bool>>, ApiError>
+    where
+        F: Future<Output = Result<bool, ApiError>> + Send + 'static,
+    {
         if pool.permits.available_permits() == 0 {
             return Ok(Vec::new());
         }
-        let rows = sqlx::query_as(AssertSqlSafe(self.candidates.as_str()))
-            .bind(at)
-            .bind(at.saturating_sub(CLAIM_SECS))
-            .fetch_all(db)
-            .await?;
+        let mut rows: Vec<(i64, i64, String)> =
+            sqlx::query_as(AssertSqlSafe(self.candidates.as_str()))
+                .bind(at)
+                .bind(at.saturating_sub(CLAIM_SECS))
+                .fetch_all(db)
+                .await?;
+        rows.retain(|(hook, _, server)| eligible(server, *hook));
         let start = pool.turn.fetch_add(1, Ordering::Relaxed);
         let mut started = Vec::new();
         for (hook, job) in fair(rows, start) {

@@ -52,10 +52,10 @@ pub(crate) use channel_index::tests::without_channel_index;
 pub(crate) use channel_index::{Tokenizer, has_long_span, term_bucket};
 pub use channel_index::{build_channel_index, has_channel_index};
 pub use indexes::{Built, build_online};
-pub(crate) use migrate::PINNED;
 #[cfg(test)]
 pub(crate) use migrate::ROLE_ORDER_INIT;
 pub use migrate::{ConfigChange, ConfigStart, SCHEMA_VERSION, trigger_version};
+pub(crate) use migrate::{PINNED, apply_controls};
 pub use pool::has_fts;
 #[cfg(test)]
 pub(crate) use pool::session_lookups;
@@ -68,7 +68,7 @@ pub use pool::{
     has_accounts, is_sqlite, open, open_with, opened_limits, reader, ring, sqlite_file,
     stored_schema_version, take_config_start, writer_connections,
 };
-pub(crate) use pool::{begin_write, count_session_lookup, pool_key, writer};
+pub(crate) use pool::{begin_write, config_file, count_session_lookup, pool_key, writer};
 #[cfg(test)]
 pub(crate) use pool::{
     keyed_ring, keyed_ring_with, open_keyed, open_started, test_ring, test_sources,
@@ -343,8 +343,82 @@ pub const BUILTIN_STATE: &str = "builtin_server";
 
 pub const NO_PERMANENT_HASH: &str = "!none";
 
+// All aliases here are compile-time SQL fragments. Test the empty rule
+// table first so ordinary hosted conversations require no room lookup.
+macro_rules! room_member_visible {
+    ($alias:literal) => {
+        concat!(
+            "(NOT EXISTS(SELECT 1 FROM room_hidden WHERE kind='host') OR NOT EXISTS(
+            SELECT 1 FROM room_hidden hx JOIN fed_rooms hr ON hr.room=hx.room
+            WHERE hx.kind='host' AND hr.server=",
+            $alias,
+            ".server AND
+              (EXISTS(SELECT 1 FROM fed_room_identities hi WHERE hi.room=hr.room
+                AND hi.member=",
+            $alias,
+            ".username AND hi.door=hx.target)
+               OR substr(",
+            $alias,
+            ".username,length(",
+            $alias,
+            ".username)-length(hx.target))='@'||hx.target)))"
+        )
+    };
+}
+pub(crate) use room_member_visible;
+
+macro_rules! room_message_visible {
+    ($alias:literal) => {
+        concat!(
+            "(NOT EXISTS(SELECT 1 FROM room_hidden) OR (
+         NOT EXISTS(SELECT 1 FROM fed_room_log hl JOIN room_hidden hx ON hx.room=hl.room
+           WHERE hl.message IN (",
+            $alias,
+            ".id,",
+            $alias,
+            ".thread_root_id,",
+            $alias,
+            ".fwd_source_id,",
+            $alias,
+            ".pin_message_id)
+           AND ((hx.kind='event' AND hx.target=hl.event) OR
+                (hx.kind='host' AND EXISTS(SELECT 1 FROM fed_room_identities hi
+                 WHERE hi.room=hl.room AND hi.ik=hl.author AND hi.door=hx.target))))
+         AND NOT EXISTS(SELECT 1 FROM channels hc JOIN fed_rooms hr ON hr.server=hc.server
+          JOIN room_hidden hx ON hx.room=hr.room AND hx.kind='host'
+          WHERE hc.id=",
+            $alias,
+            ".channel_id AND substr(",
+            $alias,
+            ".author,length(",
+            $alias,
+            ".author)-length(hx.target))='@'||hx.target)))"
+        )
+    };
+}
+pub(crate) use room_message_visible;
+
+/// File takedowns preserve the text of a message. Apply the same mask to
+/// filenames in quotes, inbox entries and other hosted message projections.
+macro_rules! room_file_field {
+    ($column:literal) => {
+        concat!(
+            "CASE WHEN EXISTS(SELECT 1 FROM room_hidden WHERE kind='file')
+         AND EXISTS(SELECT 1 FROM fed_room_files hf JOIN room_hidden hx ON hx.room=hf.room
+          AND hx.kind='file' AND hx.target=hf.sha256
+          WHERE hf.message=m.id OR hf.media=m.media_id) THEN NULL ELSE m.",
+            $column,
+            " END"
+        )
+    };
+}
+pub(crate) use room_file_field;
+
 /// A message visible between sweeps, including on a lagging read replica.
-pub const LIVE_MESSAGE: &str = "(m.expires_at IS NULL OR m.expires_at > (SELECT instant FROM message_clock)) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = m.author AND pu.password_hash = '!purging')";
+pub const LIVE_MESSAGE: &str = concat!(
+    "(m.expires_at IS NULL OR m.expires_at > (SELECT instant FROM message_clock)) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = m.author AND pu.password_hash = '!purging') AND ",
+    room_message_visible!("m")
+);
 
 pub async fn get_user<'e, E>(ex: E, username: &str) -> sqlx::Result<Option<User>>
 where

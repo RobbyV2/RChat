@@ -9,7 +9,7 @@ use rchat_crypto::{
 use rchat_p2p::host::{Local, Vault};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::NamedTempFile;
@@ -22,6 +22,17 @@ const MAX_KEYS: usize = 4096;
 type Secret = Zeroizing<[u8; KEY_LEN]>;
 type Keys = BTreeMap<u32, Secret>;
 
+/// An unlocked, account-bound credential store. Keep it attached to the slot
+/// for the lifetime of the device, including key rotation and retirement.
+pub trait DeviceKeyProtection: Send + Sync {
+    fn seal(&self, plain: &[u8]) -> io::Result<Vec<u8>>;
+    fn open(&self, sealed: &[u8]) -> io::Result<Zeroizing<Vec<u8>>>;
+}
+
+type Protection = Option<Arc<dyn DeviceKeyProtection>>;
+const WRAPPED: &[u8] = b"RCPVAULT1\0";
+const MAX_BYTES: usize = FORMAT.len() + MAX_KEYS * ENTRY + 32 + 4096;
+
 #[derive(Clone)]
 pub struct IdentityStorage {
     pub store: RedbStore,
@@ -31,14 +42,29 @@ pub struct IdentityStorage {
 impl IdentityStorage {
     /// Create a new identity slot. The parent directory must already exist.
     pub async fn create(dir: impl AsRef<Path>) -> Result<Self, Local> {
-        Self::load(dir.as_ref().to_owned(), true).await
+        Self::load(dir.as_ref().to_owned(), true, None).await
     }
 
     pub async fn open(dir: impl AsRef<Path>) -> Result<Self, Local> {
-        Self::load(dir.as_ref().to_owned(), false).await
+        Self::load(dir.as_ref().to_owned(), false, None).await
     }
 
-    async fn load(dir: PathBuf, create: bool) -> Result<Self, Local> {
+    pub async fn create_protected(
+        dir: impl AsRef<Path>,
+        protection: Arc<dyn DeviceKeyProtection>,
+    ) -> Result<Self, Local> {
+        Self::load(dir.as_ref().to_owned(), true, Some(protection)).await
+    }
+
+    /// Refuse plaintext when a protected slot is expected.
+    pub async fn open_protected(
+        dir: impl AsRef<Path>,
+        protection: Arc<dyn DeviceKeyProtection>,
+    ) -> Result<Self, Local> {
+        Self::load(dir.as_ref().to_owned(), false, Some(protection)).await
+    }
+
+    async fn load(dir: PathBuf, create: bool, protection: Protection) -> Result<Self, Local> {
         let dir = blocking(move || {
             if create {
                 let mut builder = fs::DirBuilder::new();
@@ -50,6 +76,13 @@ impl IdentityStorage {
             if !metadata.is_dir() || !private(&metadata) {
                 return Err(Local::new("P2P identity directory must be private"));
             }
+            if !create
+                && !fs::symlink_metadata(dir.join("p2p.redb"))
+                    .map_err(local)?
+                    .is_file()
+            {
+                return Err(Local::new("invalid P2P identity database"));
+            }
             fs::canonicalize(dir).map_err(local)
         })
         .await?;
@@ -59,14 +92,15 @@ impl IdentityStorage {
             let path = dir.join("device.keys");
             let keys = if create {
                 let keys = Keys::from([(1, fresh()?)]);
-                persist(&path, &keys, true)?;
+                persist(&path, &keys, true, &protection)?;
                 sync_parent(&path)?;
                 keys
             } else {
-                read_keys(&path)?
+                read_keys(&path, &protection)?
             };
             Ok(FileVault(Arc::new(Inner {
                 path,
+                protection,
                 keys: Arc::new(RwLock::new(keys)),
                 _lease: lease,
             })))
@@ -104,7 +138,7 @@ fn fresh() -> Result<Secret, Local> {
     Ok(key)
 }
 
-fn persist(path: &Path, keys: &Keys, create: bool) -> Result<(), Local> {
+fn persist(path: &Path, keys: &Keys, create: bool, protection: &Protection) -> Result<(), Local> {
     let mut bytes = Zeroizing::new(Vec::with_capacity(FORMAT.len() + keys.len() * ENTRY + 32));
     bytes.extend(FORMAT);
     for (id, key) in keys {
@@ -116,7 +150,17 @@ fn persist(path: &Path, keys: &Keys, create: bool) -> Result<(), Local> {
     bytes.extend_from_slice(digest.as_ref());
     let mut file =
         NamedTempFile::new_in(path.parent().expect("identity directory")).map_err(local)?;
-    file.write_all(&bytes).map_err(local)?;
+    if let Some(vault) = protection {
+        let sealed = vault.seal(&bytes).map_err(local)?;
+        if sealed.len() + WRAPPED.len() > MAX_BYTES || vault.open(&sealed).map_err(local)? != bytes
+        {
+            return Err(Local::new("cannot protect P2P device keys"));
+        }
+        file.write_all(WRAPPED).map_err(local)?;
+        file.write_all(&sealed).map_err(local)?;
+    } else {
+        file.write_all(&bytes).map_err(local)?;
+    }
     file.as_file().sync_all().map_err(local)?;
     if create {
         file.persist_noclobber(path)
@@ -127,19 +171,26 @@ fn persist(path: &Path, keys: &Keys, create: bool) -> Result<(), Local> {
     Ok(())
 }
 
-fn read_keys(path: &Path) -> Result<Keys, Local> {
+fn read_keys(path: &Path, protection: &Protection) -> Result<Keys, Local> {
     let bad = || Local::new("invalid P2P device keys");
     let metadata = fs::symlink_metadata(path).map_err(local)?;
-    let max = FORMAT.len() + MAX_KEYS * ENTRY + 32;
-    if !metadata.is_file() || !private(&metadata) || metadata.len() > max as u64 {
+    if !metadata.is_file() || !private(&metadata) || metadata.len() > MAX_BYTES as u64 {
         return Err(bad());
     }
     let mut bytes = Zeroizing::new(Vec::with_capacity(metadata.len() as usize));
     File::open(path)
         .map_err(local)?
-        .take((max + 1) as u64)
+        .take((MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(local)?;
+    if bytes.len() > MAX_BYTES {
+        return Err(bad());
+    }
+    if let Some(vault) = protection {
+        bytes = vault
+            .open(bytes.strip_prefix(WRAPPED).ok_or_else(bad)?)
+            .map_err(local)?;
+    }
     let (body, checksum) = bytes.split_last_chunk::<32>().ok_or_else(bad)?;
     if sha256(body) != *checksum {
         return Err(bad());
@@ -164,6 +215,7 @@ fn read_keys(path: &Path) -> Result<Keys, Local> {
 
 struct Inner {
     path: PathBuf,
+    protection: Protection,
     keys: Arc<RwLock<Keys>>,
     _lease: RedbStore,
 }
@@ -209,7 +261,7 @@ impl FileVault {
                 next.insert(id, fresh()?);
                 id
             };
-            persist(&inner.path, &next, false)?;
+            persist(&inner.path, &next, false, &inner.protection)?;
             // Keep memory in sync with the rename even if the caller cancelled the task.
             *held = next;
             sync_parent(&inner.path)?;
@@ -282,6 +334,70 @@ mod tests {
     use rchat_p2p::proto::rng::SystemRng;
     use rchat_p2p::store::{Key, Record, Store, Table, Write, sealed};
     use tempfile::tempdir;
+
+    struct Account(&'static [u8]);
+
+    impl DeviceKeyProtection for Account {
+        fn seal(&self, plain: &[u8]) -> io::Result<Vec<u8>> {
+            use rchat_crypto::record::{Header, Version, seal_random};
+            seal_random(
+                Header {
+                    version: Version::Device,
+                    key_id: 1,
+                },
+                &[7; 32],
+                self.0,
+                plain,
+            )
+            .map_err(|_| io::ErrorKind::InvalidData.into())
+        }
+
+        fn open(&self, sealed: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
+            use rchat_crypto::record::{Version, open};
+            open(Version::Device, &[7; 32], self.0, sealed)
+                .map(Zeroizing::new)
+                .map_err(|_| io::ErrorKind::InvalidData.into())
+        }
+    }
+
+    #[tokio::test]
+    async fn account_protection_survives_rotation_and_cannot_be_downgraded() {
+        let dir = tempdir().unwrap();
+        let slot = dir.path().join("main");
+        let vault = Arc::new(Account(b"account:main"));
+        let data = IdentityStorage::create_protected(&slot, vault.clone())
+            .await
+            .unwrap();
+        assert!(
+            fs::read(slot.join("device.keys"))
+                .unwrap()
+                .starts_with(WRAPPED)
+        );
+        data.vault.rotate().await.unwrap();
+        data.vault.forget(1).await.unwrap();
+        drop(data);
+        let saved = fs::read(slot.join("device.keys")).unwrap();
+        assert!(saved.starts_with(WRAPPED));
+        assert!(IdentityStorage::open(&slot).await.is_err());
+        assert!(
+            IdentityStorage::open_protected(&slot, Arc::new(Account(b"other:main")))
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read(slot.join("device.keys")).unwrap(), saved);
+        let data = IdentityStorage::open_protected(&slot, vault.clone())
+            .await
+            .unwrap();
+        assert_eq!(data.vault.current().await.unwrap(), 2);
+        let other = dir.path().join("legacy");
+        drop(IdentityStorage::create(&other).await.unwrap());
+        assert!(
+            IdentityStorage::open_protected(&other, vault)
+                .await
+                .is_err()
+        );
+        assert!(IdentityStorage::open(&other).await.is_ok());
+    }
 
     #[tokio::test]
     async fn sealed_records_survive_restarts_rotation_and_retirement() {

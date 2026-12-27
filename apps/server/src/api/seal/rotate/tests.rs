@@ -7,7 +7,7 @@ use serde_json::json;
 use zeroize::Zeroizing;
 
 use super::{SETTLE, begin, current, destroy_due, run};
-use crate::api::media::{Charge, save_within};
+use crate::api::media::{Charge, save_fixture};
 use crate::api::messages::{PageQuery, channel_messages, send_channel_message};
 use crate::api::reauth::{AuthedSession, Session};
 use crate::api::test_util::{add_member, each_db_keyed, mem_user, temp_state};
@@ -124,7 +124,7 @@ async fn active(db: &Db, purpose: Purpose) -> u32 {
 
 async fn file(state: &AppState) -> String {
     let data: Vec<u8> = (0..70_000u32).map(|i| (i % 239) as u8).collect();
-    save_within(
+    save_fixture(
         state,
         &crate::api::access::switches::On::fixture(),
         "kept.bin",
@@ -177,6 +177,19 @@ async fn a_rotation_seals_every_record_again_and_the_old_keys_retire_then_go() {
         .await
         .map(|_| ())
         .expect("bio");
+        let bob = crate::db::get_user(db, "bob").await.unwrap().unwrap();
+        let created = crate::api::profile_posts::create(
+            State(state.clone()),
+            Authed(bob.clone()),
+            Json(
+                serde_json::from_value(json!({"body":"Private update", "audience":"private"}))
+                    .unwrap(),
+            ),
+        )
+        .await
+        .expect("post")
+        .0;
+        let post = serde_json::to_value(created).unwrap();
         let hook: i64 = sqlx::query_scalar("INSERT INTO outgoing_webhooks(server, name, url, events, secret, created_at) VALUES('rchat', 'hook', 'https://example.invalid/', '[]', '', 0) RETURNING id")
             .fetch_one(db)
             .await
@@ -249,6 +262,14 @@ async fn a_rotation_seals_every_record_again_and_the_old_keys_retire_then_go() {
         assert_eq!(
             key_ids(
                 db,
+                "SELECT body_sealed FROM profile_posts WHERE body IS NULL"
+            )
+            .await,
+            [new[0]]
+        );
+        assert_eq!(
+            key_ids(
+                db,
                 "SELECT bio_sealed FROM users WHERE bio_sealed IS NOT NULL"
             )
             .await,
@@ -314,6 +335,17 @@ async fn a_rotation_seals_every_record_again_and_the_old_keys_retire_then_go() {
             before,
             "and after the old keys are gone"
         );
+        let reopened = crate::api::profile_posts::get_post(
+            State(state.clone()),
+            MaybeAuthed(Some(bob)),
+            HeaderMap::new(),
+            Path(("bob".into(), post["id"].as_i64().unwrap())),
+            Query(Default::default()),
+        )
+        .await
+        .expect("read private post after key retirement")
+        .0;
+        assert_eq!(serde_json::to_value(reopened).unwrap(), post);
         temp.done(state).await;
     }
 }
@@ -757,6 +789,163 @@ async fn provider_signing_keys_and_subjects_survive_storage_key_rotation() {
                 after.signing(alg).unwrap().kid()
             );
         }
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn a_mesh_key_reference_blocks_destruction_even_after_an_interrupted_pass() {
+    // A rotation in progress stores a numeric step index. Only append steps
+    // so that a saved cursor still selects the same type of record.
+    assert_eq!(super::STEPS.get(24), Some(&super::Step::Mesh));
+    assert_eq!(super::Step::Mesh.purpose(), Purpose::Secrets);
+    for (state, temp) in each_db_keyed("rotate_mesh_references").await {
+        let db = &state.db;
+        let (key_id, key) = crate::db::ring(db)
+            .data_key(db, Purpose::Secrets)
+            .await
+            .unwrap()
+            .unwrap();
+        let before = super::names(db, key_id, Purpose::Secrets).await.unwrap();
+        let record = crate::crypt::seal(
+            key_id,
+            &key,
+            &crate::crypt::row_aad("mesh_instance_key", "mesh", "1", key_id),
+            &[1; 32],
+        );
+        sqlx::query("INSERT INTO mesh_instance_key(id, seed_wrapped) VALUES(1,$1)")
+            .bind(record)
+            .execute(db)
+            .await
+            .unwrap();
+        assert_eq!(
+            super::names(db, key_id, Purpose::Secrets).await.unwrap(),
+            before + 1
+        );
+        no_settle();
+        begin(&state, &[Purpose::Secrets]).await.unwrap();
+        assert!(run(&state).await.unwrap());
+        let current = active(db, Purpose::Secrets).await;
+        assert_ne!(current, key_id);
+        assert_eq!(
+            key_ids(db, "SELECT seed_wrapped FROM mesh_instance_key").await,
+            [current]
+        );
+        assert_eq!(super::names(db, key_id, Purpose::Secrets).await.unwrap(), 0);
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn wiki_revisions_follow_server_and_site_jobs_and_content_rotation() {
+    use crate::api::seal::jobs::{self, Direction, Target};
+
+    async fn job(state: &AppState, target: &Target, direction: Direction) {
+        let job = jobs::begin(state, target, direction, None).await.unwrap();
+        assert!(jobs::run_job(state, job.id).await);
+        let status: String = sqlx::query_scalar("SELECT state FROM seal_jobs WHERE id = $1")
+            .bind(job.id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(status, "done");
+    }
+
+    assert_eq!(super::STEPS.get(25), Some(&super::Step::WikiRevisions));
+    assert_eq!(super::Step::WikiRevisions.purpose(), Purpose::Content);
+    no_settle();
+    for (state, temp) in each_db_keyed("rotate_wiki").await {
+        let db = &state.db;
+        let server = Target::Server("rchat".into());
+        let other = Target::Server("other".into());
+        let cid = place(&state).await;
+        sqlx::query(
+            "INSERT INTO servers(name, display_name, created_at) VALUES('other', 'Other', 1)",
+        )
+        .execute(db)
+        .await
+        .unwrap();
+        let second = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO channels(server, name, subkind, created_at) VALUES('other', 'help', 'forum', 1) RETURNING id",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        for (channel, title, body) in [(cid, Some("Earlier"), "first"), (second, None, "second")] {
+            let message = sqlx::query_scalar::<_, i64>(
+                "INSERT INTO messages(channel_id, author, content, created_at) VALUES($1, 'bob', 'current', 2) RETURNING id",
+            )
+            .bind(channel)
+            .fetch_one(db)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO post_revisions(message_id, title, content, created_at) VALUES($1, $2, $3, 1)")
+                .bind(message)
+                .bind(title)
+                .bind(body)
+                .execute(db)
+                .await
+                .unwrap();
+        }
+        let old = active(db, Purpose::Content).await;
+        let before = super::names(db, old, Purpose::Content).await.unwrap();
+        job(&state, &other, Direction::Seal).await;
+        assert_eq!(jobs::still_sealed(db, &other).await.unwrap(), 0);
+        crate::api::seal::require_site(
+            &state,
+            crate::api::admin::SiteAdmin::of(mem_user("carol", true)).unwrap(),
+            true,
+        )
+        .await
+        .unwrap();
+        job(&state, &server, Direction::Seal).await;
+        assert_eq!(jobs::still_sealed(db, &server).await.unwrap(), 2);
+        assert_eq!(jobs::still_sealed(db, &other).await.unwrap(), 0);
+        job(&state, &Target::All, Direction::Seal).await;
+        assert_eq!(jobs::still_sealed(db, &Target::All).await.unwrap(), 4);
+        assert_eq!(
+            super::names(db, old, Purpose::Content).await.unwrap(),
+            before + 4
+        );
+        assert_eq!(
+            count(
+                db,
+                "SELECT COUNT(*) FROM post_revisions WHERE title IS NULL AND content = ''"
+            )
+            .await,
+            2
+        );
+
+        begin(&state, &[Purpose::Content]).await.unwrap();
+        assert!(run(&state).await.unwrap());
+        let new = active(db, Purpose::Content).await;
+        assert_ne!(new, old);
+        assert_eq!(super::names(db, old, Purpose::Content).await.unwrap(), 0);
+        assert_eq!(
+            key_ids(db, "SELECT sealed FROM post_revision_seals").await,
+            [new]
+        );
+
+        job(&state, &Target::Dm(1), Direction::Unseal).await;
+        assert_eq!(jobs::still_sealed(db, &Target::Dm(1)).await.unwrap(), 0);
+        assert_eq!(jobs::still_sealed(db, &Target::All).await.unwrap(), 4);
+        job(&state, &server, Direction::Unseal).await;
+        assert_eq!(jobs::still_sealed(db, &server).await.unwrap(), 0);
+        assert_eq!(jobs::still_sealed(db, &other).await.unwrap(), 2);
+        job(&state, &Target::All, Direction::Unseal).await;
+        assert_eq!(jobs::still_sealed(db, &Target::All).await.unwrap(), 0);
+        let plain: Vec<(Option<String>, String)> =
+            sqlx::query_as("SELECT title, content FROM post_revisions ORDER BY id")
+                .fetch_all(db)
+                .await
+                .unwrap();
+        assert_eq!(
+            plain,
+            [
+                (Some("Earlier".into()), "first".into()),
+                (None, "second".into())
+            ]
+        );
         temp.done(state).await;
     }
 }

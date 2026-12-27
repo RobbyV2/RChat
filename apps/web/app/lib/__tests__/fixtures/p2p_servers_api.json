@@ -117,6 +117,7 @@
     "reports",
     "reportsRev",
     "roles",
+    "roomEvents",
     "roomLockOf",
     "roomProfileOf",
     "runCommand",
@@ -145,6 +146,7 @@
     "unping",
     "views",
     "voice",
-    "wakePeers"
+    "wakePeers",
+    "workspace"
   ]
 }

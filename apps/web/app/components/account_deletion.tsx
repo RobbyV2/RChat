@@ -9,6 +9,7 @@ import {
   holdsIdentities,
 } from '../lib/account_deletion'
 import { useAccount, useStore } from '../lib/client/react'
+import { LETTER_HOLD_NOTICE } from '../lib/fed/reports'
 import type { LinkedProvider } from '../lib/types'
 import { ReAuthPrompt } from './backup_phrase/reauth_prompt'
 import { Button, CheckRow } from './controls'
@@ -44,12 +45,14 @@ export function DeleteAccount({ links }: { links: LinkedProvider[] }) {
 function DeleteDialog({ links, close }: { links: LinkedProvider[]; close(): void }) {
   const account = useAccount()
   const remove = useStore(s => s.deleteAccount)
+  const federated = useStore(s => s.settings.fed)
   const [held] = useState(() => holdsIdentities(account))
   const [removeP2p, setRemoveP2p] = useState(false)
   return (
     <Dialog title="Delete account?" compact layer="confirm" onClose={close}>
       <Stack gap="lg">
         <p className="text-sm text-on-surface-variant">{DELETION_TEXT}</p>
+        {federated && <p className="text-sm text-on-surface-variant">{LETTER_HOLD_NOTICE}</p>}
         {held && (
           <Stack gap="2xs">
             <CheckRow

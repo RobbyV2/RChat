@@ -31,6 +31,7 @@ import { useShown } from './shown_user'
 import { Masked } from './ui'
 import { UserAvatar } from './user_avatar'
 import { LiveBadge } from './voice_grid'
+import { RoomEventLine } from './room/room_event_card'
 import { VoiceStatusIcons } from './voice_status'
 import { Inset, Row as Inline, Surface } from './layout'
 import { sideSeatLook } from '../lib/controls'
@@ -278,6 +279,9 @@ function Row({
           <VoiceCount count={count} limit={userLimit} />
         </SideRow>
       </Tooltip>
+      {(place?.kind === 'hostedServer' || place?.kind === 'p2pRoom') && (
+        <RoomEventLine place={place} channel={channel.key} />
+      )}
       {seats.map(seat =>
         seat.face.kind === 'account' ? (
           <AccountSeat

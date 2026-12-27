@@ -20,7 +20,18 @@ import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 import type { CSSProperties } from 'react'
 import { logoutForLogin } from '../login/account_login'
 import { useRouter } from 'next/navigation'
-import { Eye, House, LogOut, MessageCircle, Play, Plus, Settings, Shield } from 'lucide-react'
+import {
+  Eye,
+  House,
+  LayoutGrid,
+  LogOut,
+  MessageCircle,
+  Newspaper,
+  Play,
+  Plus,
+  Settings,
+  Shield,
+} from 'lucide-react'
 import {
   previewServer,
   type RailServer,
@@ -34,6 +45,8 @@ import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/reac
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ownInstance } from '../lib/instances'
 import { client } from '../lib/client/client'
+import { feedAvailable, selectedHomePage } from '../lib/feed_navigation'
+import { canOpenLetters, openLetters, useLettersUnread } from '../lib/letters/navigation'
 import { railBlocks } from '../lib/client/rail_blocks'
 import {
   createSwitcherSource,
@@ -59,6 +72,7 @@ import { ServerIcon } from './server_about'
 import { PictureOver } from './avatar_picture'
 import { useAccountAnimation, useAccountPicture, useAvatarView, usePlays } from '../lib/avatar_view'
 import { longPress } from './context_menu'
+import { useDrawerClose } from './drawer'
 import { dragScope } from './drag'
 import { InstallButton } from './pwa_register'
 import { AccountSwitcherTile } from './account_switcher'
@@ -70,9 +84,18 @@ import { Stack, Surface, Inset } from './layout'
 import { Sentinel, useOwnServer } from './ui'
 import { ServerRailSkeleton } from './skeletons'
 import { RailPingBadge, pingLabel } from './ping_badge'
-import { RailFolder, RailMini, RailTile, UnreadDot, dropOnRail, folderLabel } from './rail_tile'
+import {
+  LettersTile,
+  RailFolder,
+  RailMini,
+  RailTile,
+  UnreadDot,
+  dropOnRail,
+  folderLabel,
+} from './rail_tile'
 import { P2pRailTile } from './p2p/p2p_home'
 import { RoomVisitTiles } from './visit/room_tiles'
+import { RemoteRail } from './remote/servers'
 import { P2pJoinTile, P2pServerRail } from './p2p/p2p_server_view'
 
 const NO_DETAILS: Record<string, ServerDetail> = {}
@@ -406,6 +429,7 @@ export function AccountServers({ row }: { row?: SwitcherRow }) {
         )}
       </Stack>
       {me && serversMore && <Sentinel key={me.servers.length} onVisible={loadMoreServers} />}
+      {me && <RemoteRail />}
     </Stack>
   )
 }
@@ -454,6 +478,10 @@ export function ServerRail() {
   const me = useStore(s => s.me)
   const view = useStore(s => s.view)
   const goHome = useStore(s => s.goHome)
+  const closeDrawer = useDrawerClose()
+  const showFeed = useStore(feedAvailable)
+  const showLetters = useStore(canOpenLetters)
+  const lettersUnread = useLettersUnread()
   const fun = useFunCommands()
   const openDialog = useStore(s => s.openDialog)
   const openAdmin = useStore(s => s.openAdmin)
@@ -545,7 +573,11 @@ export function ServerRail() {
   // Set only while the instance has P2P on for this account.
   const p2pOn = useP2p(s => s.account !== null)
   const p2pEnabled = useP2p(s => s.enabled)
-  const atHome = useStore(s => s.home && s.view === null) && !p2pHome
+  const homePage = useStore(selectedHomePage)
+  const current = p2pHome ? null : homePage
+  const atHome = current === 'home'
+  const atFeed = current === 'feed'
+  const atBrowser = current === 'servers'
 
   return (
     <nav
@@ -585,6 +617,7 @@ export function ServerRail() {
               data-home-button
               data-rail="home"
               onClick={() => {
+                closeDrawer()
                 goHome()
                 fun?.logoClick()
               }}
@@ -593,6 +626,44 @@ export function ServerRail() {
             >
               <House size={22} />
             </Tile>
+            {showLetters && (
+              <LettersTile
+                active={current === 'letters'}
+                unread={lettersUnread}
+                onClick={() => {
+                  closeDrawer()
+                  openLetters(loginAccount)
+                }}
+              />
+            )}
+            {showFeed && (
+              <Tile
+                aria-current={atFeed ? 'page' : undefined}
+                data-rail="feed"
+                tone={atFeed ? 'active' : 'idle'}
+                label="Feed"
+                onClick={() => {
+                  closeDrawer()
+                  goHome('feed')
+                }}
+              >
+                <Newspaper size={22} />
+              </Tile>
+            )}
+            {me && (
+              <Tile
+                aria-current={atBrowser ? 'page' : undefined}
+                data-rail="server-browser"
+                tone={atBrowser ? 'active' : 'idle'}
+                label="Browse servers"
+                onClick={() => {
+                  closeDrawer()
+                  goHome('servers')
+                }}
+              >
+                <LayoutGrid size={22} />
+              </Tile>
+            )}
             {me && (
               <DmTile
                 pings={activityRows.reduce((sum, row) => sum + row.pings, 0)}

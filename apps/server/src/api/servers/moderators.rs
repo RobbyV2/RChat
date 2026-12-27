@@ -34,6 +34,7 @@ pub(super) async fn server_rule(
     if before == on {
         return Ok(());
     }
+    crate::fed::rooms::require_mutable(conn, server).await?;
     if on {
         check_codes(conn, user, "mod_totp").await?;
     }

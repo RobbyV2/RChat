@@ -101,6 +101,9 @@ spec:
             matchLabels:
               app.kubernetes.io/instance: {{ $name | quote }}
               rchat.app/process: server
+        {{- if hasKey $v.roles "relay" }}
+        - ipBlock: { cidr: {{ $v.relay.nodeCidr | quote }} }
+        {{- end }}
       ports:
         - { protocol: TCP, port: 6379 }
 {{- end }}

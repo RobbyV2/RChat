@@ -93,6 +93,7 @@ fn loopback(url: &Url) -> bool {
 }
 
 pub struct Instance {
+    pub(crate) domains: crate::infrastructure::domains::Domains,
     pub id: String,
     pub name: String,
     pub public_url: Option<Url>,
@@ -181,6 +182,7 @@ impl Instance {
         }
         let id = setting(db, "instance_id").await?;
         Ok(Arc::new(Instance {
+            domains: Default::default(),
             stun: crate::relay::pick_stun(&crate::relay::bundled_stun(), &id, ice.public_stun),
             ice: ice.clone(),
             relay_secret: match relay_secret {
@@ -220,6 +222,7 @@ impl Instance {
     #[cfg(test)]
     pub fn ephemeral() -> Arc<Instance> {
         Arc::new(Instance {
+            domains: Default::default(),
             id: crate::identity::random_id(),
             name: DEFAULT_NAME.to_string(),
             public_url: None,
@@ -348,9 +351,12 @@ impl Instance {
         (servers, cred.expires_at)
     }
 
-    /// The URL points at this instance: the `PUBLIC_URL` host and port when it is set, otherwise
-    /// a host this instance answers as (loopback or `ALLOWED_HOSTS`), like `origin`.
+    /// The primary or an active alias, otherwise loopback or `ALLOWED_HOSTS`
+    /// when the instance has no pinned public URL.
     pub fn serves(&self, url: &Url) -> bool {
+        if self.domains.serves(url) {
+            return true;
+        }
         match &self.public_url {
             Some(own) => {
                 own.host() == url.host()
@@ -450,6 +456,9 @@ impl Instance {
             (None, None) => format!("{origin}/peerjs"),
         };
         InstanceInfo {
+            site: None,
+            plugins: crate::server_plugins::disclosure(),
+            fed: crate::fed::api::discovery(self),
             auth,
             software: SOFTWARE.to_string(),
             id: self.id.clone(),
@@ -468,6 +477,7 @@ impl Instance {
             peerjs_url,
             instance_url: format!("{origin}/api/instance"),
             jwks_uri: format!("{origin}{JWKS_PATH}"),
+            card_uri: None,
             oauth: None,
             ice: self.ice_info(&origin),
             features,
@@ -519,6 +529,15 @@ pub struct Features {
     pub reports: bool,
     /// Reports take a `form` and `answers` (`GET /api/v1/report_forms`).
     pub report_forms: bool,
+    /// Hosted threads and posts support follows and coalesced inbox notices.
+    #[serde(default)]
+    pub thread_follows: bool,
+    /// This instance supports scheduled room events.
+    #[serde(default)]
+    pub room_events: bool,
+    /// Workspace routes exist. The site setting controls whether apps may be opened.
+    #[serde(default)]
+    pub workspace_apps: bool,
     /// Message forwards support omitting attachments and their metadata.
     #[serde(default)]
     pub forward_attachment_choice: bool,
@@ -805,6 +824,15 @@ pub struct OAuthInfo {
 /// from trusted proxies).
 #[derive(Clone, Serialize, ToSchema)]
 pub struct InstanceInfo {
+    /// The client address of this request and the site's public addresses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site: Option<crate::infrastructure::domains::Site>,
+    /// Operator-installed server plug-ins. No private source paths or settings are included.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<crate::server_plugins::Disclosure>,
+    /// Supported federation majors and features at this instance's public address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fed: Option<crate::fed::api::FedDiscovery>,
     /// Live sign-in policy and public labels for configured providers.
     pub auth: crate::sso::AuthInfo,
     /// Always `rchat`.
@@ -857,6 +885,10 @@ pub struct InstanceInfo {
     /// URL of the instance's JSON Web Key Set.
     #[schema(example = "https://chat.example.com/.well-known/jwks.json")]
     pub jwks_uri: String,
+    /// Signed address card at the pinned primary origin, when publication is enabled.
+    /// Append `?anchor=1` to read the longer-lived anchor used in name records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_uri: Option<String>,
     /// Where clients can discover this site's OpenID provider, when available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oauth: Option<OAuthInfo>,

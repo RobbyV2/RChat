@@ -154,6 +154,13 @@ pub(crate) async fn forget_user(
         };
         let mut changed = false;
         match action.as_str() {
+            "profile.join" | "profile.leave" => {
+                if let Some(Value::Array(accounts)) = fields.get_mut("accounts") {
+                    let before = accounts.len();
+                    accounts.retain(|account| account.as_str() != Some(username));
+                    changed = accounts.len() != before;
+                }
+            }
             "server.create" => {
                 if fields.get("owner").and_then(Value::as_str) == Some(username) {
                     fields.insert("owner".to_string(), Value::Null);

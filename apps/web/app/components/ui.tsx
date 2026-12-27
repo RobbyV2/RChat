@@ -432,10 +432,11 @@ const FLOAT_PLACE: Record<FloatPlace, string> = {
   'rail-top': 'top-2 left-20 max-h-pane w-104 max-w-[calc(100%-6rem)]',
 }
 
-export type AnchoredSize = 'card' | 'list' | 'text' | 'picker'
+export type AnchoredSize = 'card' | 'profile' | 'list' | 'text' | 'picker'
 
 const ANCHORED_SIZE: Record<AnchoredSize, string> = {
   card: 'max-h-screen-inset w-75 max-w-screen-inset',
+  profile: 'max-h-screen-inset w-88 max-w-screen-inset',
   list: 'max-h-popover w-104 max-w-popover',
   text: 'max-h-float w-112 max-w-screen-inset',
   picker: 'h-110 max-h-screen-inset w-110 max-w-screen-inset',
@@ -939,11 +940,11 @@ export function PanelHeader<const L extends string>({
   onClose: () => void
 }) {
   return (
-    <header className="vt-title-bar flex h-14 shrink-0 items-center gap-2 border-b border-outline-variant px-4">
-      <Icon size={18} className="shrink-0 text-on-surface-variant" />
-      <span className="vt-title min-w-0 truncate font-medium">{title}</span>
+    <header className="vt-title-bar flex min-h-14 shrink-0 items-center gap-2 border-b border-outline-variant px-4">
+      <Icon size={18} aria-hidden className="shrink-0 text-on-surface-variant" />
+      <h2 className="vt-title min-w-0 truncate font-medium">{title}</h2>
       {actor}
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         {actions}
         <IconButton icon={X} label={closeTitle} onClick={onClose} />
       </div>

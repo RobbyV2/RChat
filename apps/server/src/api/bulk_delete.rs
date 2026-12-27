@@ -180,6 +180,28 @@ impl Place {
         }
     }
 
+    // Bulk SQL cannot produce a signed redact and seal for each message.
+    // A job may also have started before the server was shared.
+    async fn lock_for_delete(&self, tx: &mut AnyConnection) -> Result<(), ApiError> {
+        if let Some(channel) = self.channel() {
+            let server = channel.server().name();
+            crate::db::lock_server(tx, server).await?;
+            sqlx::query("SELECT 1 FROM channels WHERE id=$1 AND server=$2")
+                .bind(channel.id())
+                .bind(server)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(not_found)?;
+            if crate::fed::rooms::frozen(tx, server).await? {
+                return Err(ApiError::conflict(
+                    StatusCode::CONFLICT,
+                    "Delete messages individually in a shared server.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     async fn floor(&self, db: &Db) -> Result<HistoryFloor, ApiError> {
         match self.channel() {
             Some(c) => c.history_floor(db).await,
@@ -859,6 +881,7 @@ async fn delete_ids(
     }
     let audit_at = audit_place(db, place.channel().map(|c| c.id())).await?;
     let mut tx = crate::db::purge::begin(db, crate::db::purge::Long::BulkDelete).await?;
+    place.lock_for_delete(&mut tx).await?;
     let channel = place.channel().map(|c| c.id());
     let gone = delete_rows(&mut tx, state, &user.username, channel, &picked).await?;
     let gone_ids: HashSet<i64> = gone.iter().map(|(id, _)| *id).collect();
@@ -965,7 +988,12 @@ async fn start_all(
         ));
     }
     let t = state.clock.unix();
-    let inserted = sqlx::query("INSERT INTO bulk_delete_jobs(username, scope, channel_id, except_ids, after_id, upto_id, cursor_id, estimate, claimed_at, created_at, author_filter) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) ON CONFLICT DO NOTHING RETURNING id")
+    let server = place.channel().map(|c| c.server().name());
+    let local = state.hub.placement().job(server, scope);
+    let reason = audit::reason();
+    let mut tx = db.begin().await?;
+    place.lock_for_delete(&mut tx).await?;
+    let inserted = sqlx::query("INSERT INTO bulk_delete_jobs(username, scope, channel_id, except_ids, after_id, upto_id, cursor_id, estimate, claimed_at, created_at, author_filter) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $11, $9, $10) ON CONFLICT DO NOTHING RETURNING id")
         .bind(&user.username)
         .bind(scope)
         .bind(place.channel().map(|c| c.id()))
@@ -976,12 +1004,23 @@ async fn start_all(
         .bind(deletable)
         .bind(t)
         .bind(author.as_deref())
-        .fetch_optional(db)
+        .bind(if local { t } else { t - JOB_LEASE - 1 })
+        .fetch_optional(&mut *tx)
         .await?;
+    if let (Some(row), Some(text)) = (&inserted, &reason) {
+        sqlx::query("INSERT INTO placement_bulk_reasons(job_id, reason) VALUES($1, $2)")
+            .bind(row.try_get::<i64, _>(0)?)
+            .bind(text)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     let job = match inserted {
         Some(r) => {
             let id: i64 = r.try_get(0)?;
-            spawn_job(state, id, audit::reason());
+            if local {
+                spawn_job(state, id, reason);
+            }
             load_job(db, id).await?
         }
         None => running_job(db, &user.username, scope).await?,
@@ -1316,8 +1355,9 @@ async fn step(state: &AppState, id: i64) -> Result<bool, ApiError> {
     }
     let audit_at = audit_place(db, channel_id).await?;
     let mut tx = crate::db::purge::begin(db, crate::db::purge::Long::BulkDelete).await?;
-    // Takes the job row first: a cancel or purge that got there first ends the batch here, and
-    // the tally is read under the lock, so a concurrent runner or purge never loses an update.
+    place.lock_for_delete(&mut tx).await?;
+    // Lock the job row before deleting. A cancel or purge that got there
+    // first ends the batch here. Read the tally under that same lock.
     let Some(locked) = sqlx::query("UPDATE bulk_delete_jobs SET claimed_at = $1 WHERE id = $2 AND status = 'running' RETURNING authors, audit_id")
         .bind(state.clock.unix())
         .bind(id)
@@ -1374,13 +1414,18 @@ async fn step(state: &AppState, id: i64) -> Result<bool, ApiError> {
 /// runs them here. Returns how many it took.
 pub async fn resume_jobs(state: &AppState) -> sqlx::Result<u64> {
     let t = state.clock.unix();
-    let rows = sqlx::query("SELECT id, claimed_at FROM bulk_delete_jobs WHERE status = 'running' AND claimed_at < $1 ORDER BY id LIMIT 50")
+    let rows = sqlx::query("SELECT j.id, j.claimed_at, j.scope, c.server, p.reason FROM bulk_delete_jobs j LEFT JOIN channels c ON c.id=j.channel_id LEFT JOIN placement_bulk_reasons p ON p.job_id=j.id WHERE j.status = 'running' AND j.claimed_at < $1 ORDER BY j.id LIMIT 50")
         .bind(t - JOB_LEASE)
         .fetch_all(&state.db)
         .await?;
     let mut taken = 0;
     for r in &rows {
         let (id, claimed): (i64, i64) = (r.try_get(0)?, r.try_get(1)?);
+        let scope: String = r.try_get(2)?;
+        let server: Option<String> = r.try_get(3)?;
+        if !state.hub.placement().job(server.as_deref(), &scope) {
+            continue;
+        }
         let won = sqlx::query("UPDATE bulk_delete_jobs SET claimed_at = $1 WHERE id = $2 AND status = 'running' AND claimed_at = $3")
             .bind(t)
             .bind(id)
@@ -1389,7 +1434,7 @@ pub async fn resume_jobs(state: &AppState) -> sqlx::Result<u64> {
             .await?
             .rows_affected();
         if won == 1 {
-            spawn_job(state, id, None);
+            spawn_job(state, id, r.try_get(4)?);
             taken += 1;
         }
     }

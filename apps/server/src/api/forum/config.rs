@@ -1,13 +1,13 @@
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use rchat_wire::yes;
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
+use sqlx::{AnyConnection, Row};
 use utoipa::ToSchema;
 
 use crate::api::access::{Proof, ResolvedChannel, resolve_channel};
-use crate::api::{ApiError, Authed};
+use crate::api::{ApiError, Authed, MaybeAuthed};
 use crate::db::{ChannelKind, Db, now};
 use crate::state::AppState;
 
@@ -15,7 +15,7 @@ use super::tags::{ForumTag, tags_for};
 
 const GUIDELINES_MAX: usize = 4000;
 const SLOW_MAX: i64 = 21_600;
-const ARCHIVE_MAX: i64 = 31_536_000;
+const ARCHIVE_MAX: i64 = 2_592_000;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, ToSchema)]
 #[schema(description = "The presentation layout used by a hosted forum.")]
@@ -177,6 +177,7 @@ pub struct ForumConfigPatch {
     /// Replacement voting mode, when supplied.
     pub votes: Option<ForumVotes>,
     /// Replacement default reaction, when supplied.
+    #[serde(default, deserialize_with = "crate::api::auth::present")]
     pub default_reaction: Option<Option<String>>,
     /// Replacement enabled post types, when supplied.
     pub types: Option<Vec<ForumType>>,
@@ -208,13 +209,21 @@ fn validate(c: &ForumConfig) -> Result<(), ApiError> {
             "reply_slowmode",
         ));
     }
-    if !(0..=ARCHIVE_MAX).contains(&c.archive_after)
-        || !(0..=ARCHIVE_MAX).contains(&c.close_solved_after)
+    if !matches!(
+        c.archive_after,
+        0 | 3600 | 86400 | 259200 | 604800 | 2592000
+    ) || (c.close_solved_after != 0 && !(3600..=ARCHIVE_MAX).contains(&c.close_solved_after))
     {
         return Err(ApiError::invalid(
             "Forum timer is out of range",
             "archive_after",
         ));
+    }
+    if c.default_reaction
+        .as_deref()
+        .is_some_and(|e| crate::api::reactions::canonical_emoji(e).is_none())
+    {
+        return Err(ApiError::invalid("Choose one emoji", "default_reaction"));
     }
     if c.types.is_empty() || c.types.len() > 6 {
         return Err(ApiError::invalid(
@@ -222,10 +231,30 @@ fn validate(c: &ForumConfig) -> Result<(), ApiError> {
             "types",
         ));
     }
+    let mut types = std::collections::HashSet::new();
+    for kind in &c.types {
+        if !matches!(
+            kind.kind.as_str(),
+            "discussion" | "question" | "announcement" | "poll" | "media" | "link"
+        ) || !types.insert(&kind.kind)
+            || kind
+                .template
+                .as_deref()
+                .is_some_and(|t| t.chars().count() > 2000)
+        {
+            return Err(ApiError::invalid("Invalid post type or template", "types"));
+        }
+    }
     if !c.types.iter().any(|t| t.kind == c.default_type) {
         return Err(ApiError::invalid(
             "The default type must be enabled",
             "default_type",
+        ));
+    }
+    if matches!(c.posting, ForumPosting::Roles) && c.post_roles.is_empty() {
+        return Err(ApiError::invalid(
+            "Choose at least one posting role",
+            "post_roles",
         ));
     }
     if c.post_roles.len() > 50 {
@@ -239,7 +268,17 @@ pub(crate) async fn forum_channel(
     id: i64,
     user: &crate::db::User,
 ) -> Result<ResolvedChannel, ApiError> {
-    let channel = resolve_channel(db, id, Some(user), &Proof::none()).await?;
+    readable_channel(db, id, Some(user), &Proof::none()).await
+}
+
+pub(super) async fn readable_channel(
+    db: &Db,
+    id: i64,
+    viewer: Option<&crate::db::User>,
+    proof: &Proof<'_>,
+) -> Result<ResolvedChannel, ApiError> {
+    crate::api::require_guest_ok(db, viewer).await?;
+    let channel = resolve_channel(db, id, viewer, proof).await?;
     if channel.kind() != ChannelKind::Forum {
         return Err(crate::api::access::not_found());
     }
@@ -254,19 +293,26 @@ pub(crate) async fn is_moderator(
     channel: &ResolvedChannel,
     user: &crate::db::User,
 ) -> Result<bool, ApiError> {
-    if channel.manage(db).await.is_ok() || channel.moderates_messages(db).await? {
+    if crate::api::allowed(channel.manage(db).await)?.is_some()
+        || channel.moderates_messages(db).await?
+    {
         return Ok(true);
     }
     let server = channel.server().name();
-    let owner: String = sqlx::query_scalar("SELECT creator FROM servers WHERE name = $1")
+    if !channel.server().is_member()
+        || crate::api::allowed(channel.timeout_gate(db).await)?.is_none()
+    {
+        return Ok(false);
+    }
+    let owner: Option<String> = sqlx::query_scalar("SELECT creator FROM servers WHERE name = $1")
         .bind(server)
         .fetch_one(db)
         .await?;
-    if owner == user.username {
+    if owner.as_deref() == Some(user.username.as_str()) {
         return Ok(true);
     }
     let listed_user = sqlx::query_scalar::<_, i64>(
-        "SELECT 1 FROM channel_moderators cm JOIN users u ON u.username = $2 WHERE cm.channel_id = $1 AND cm.subject = 'u:' || $2 AND (cm.account_since IS NULL OR cm.account_since = u.created_at) LIMIT 1",
+        "SELECT 1 FROM channel_moderators cm JOIN users u ON u.username = $2 WHERE cm.channel_id = $1 AND cm.subject = 'u:' || $2 AND cm.account_since = u.created_at LIMIT 1",
     )
     .bind(channel.id())
     .bind(&user.username)
@@ -287,6 +333,30 @@ pub(crate) async fn is_moderator(
     .is_some())
 }
 
+// Use the same role decision for the list's composer and both message send paths.
+pub(super) async fn can_open(
+    db: &Db,
+    channel: &ResolvedChannel,
+    user: &crate::db::User,
+    config: &ForumConfig,
+    moderator: bool,
+) -> Result<bool, ApiError> {
+    if moderator || matches!(config.posting, ForumPosting::Members) {
+        return Ok(true);
+    }
+    if !matches!(config.posting, ForumPosting::Roles) || config.post_roles.is_empty() {
+        return Ok(false);
+    }
+    let roles = sqlx::query_scalar::<_, i64>(
+        "SELECT role_id FROM user_roles WHERE server = $1 AND username = $2",
+    )
+    .bind(channel.server().name())
+    .bind(&user.username)
+    .fetch_all(db)
+    .await?;
+    Ok(roles.iter().any(|id| config.post_roles.contains(id)))
+}
+
 /// Enforce the forum's posting mode for a new opening post.  The ordinary
 /// message endpoint calls this too, so older clients cannot bypass a forum's
 /// moderator or role restriction.
@@ -302,37 +372,18 @@ pub(crate) async fn opening_gate(
     }
     let config = load(db, channel.id()).await?;
     let moderator = is_moderator(db, channel, user).await?;
-    match config.posting {
-        ForumPosting::Members => {}
-        ForumPosting::Moderators => {
-            if !moderator {
-                return Err(ApiError::perm("Only moderators can post here", "moderator"));
-            }
-        }
-        ForumPosting::Roles => {
-            let mut allowed = moderator;
-            for role in &config.post_roles {
-                if sqlx::query_scalar::<_, i64>(
-                    "SELECT 1 FROM user_roles WHERE server = $1 AND username = $2 AND role_id = $3 LIMIT 1",
-                )
-                .bind(channel.server().name())
-                .bind(&user.username)
-                .bind(*role)
-                .fetch_optional(db)
-                .await?
-                .is_some()
-                {
-                    allowed = true;
-                    break;
-                }
-            }
-            if !allowed {
-                return Err(ApiError::perm(
-                    "Only some roles can post here",
-                    "post_roles",
-                ));
-            }
-        }
+    if !can_open(db, channel, user, &config, moderator).await? {
+        return Err(if matches!(config.posting, ForumPosting::Moderators) {
+            ApiError::perm("Only moderators can post here", "moderator")
+        } else {
+            ApiError::perm("Only some roles can post here", "post_roles")
+        });
+    }
+    if post_type == "announcement" && !moderator {
+        return Err(ApiError::perm(
+            "Only moderators can post announcements",
+            "moderator",
+        ));
     }
     if !config.types.iter().any(|t| t.kind == post_type) {
         return Err(ApiError::invalid(
@@ -379,7 +430,7 @@ pub(crate) async fn reply_gate(
         return Ok(());
     }
     let row = sqlx::query(
-        "SELECT closed_at, locked_at FROM forum_posts WHERE message_id = $1 AND channel_id = $2",
+        "SELECT closed_at, locked_at, slowmode_seconds FROM forum_posts WHERE message_id = $1 AND channel_id = $2",
     )
     .bind(root_id)
     .bind(channel.id())
@@ -394,19 +445,41 @@ pub(crate) async fn reply_gate(
         }
         return Err(ApiError::perm("This post is closed", "closed"));
     }
+    let seconds: i64 = row.try_get(2)?;
+    if seconds > 0
+        && !channel
+            .member_rights(db)
+            .await?
+            .holds(crate::api::access::perms::held::BYPASS_SLOWMODE)
+    {
+        let last = sqlx::query_scalar::<_,i64>(
+            "SELECT created_at FROM messages WHERE thread_root_id=$1 AND channel_id=$2 AND author=$3 ORDER BY id DESC LIMIT 1"
+        ).bind(root_id).bind(channel.key()).bind(&user.username).fetch_optional(db).await?;
+        if let Some(wait) = last.map(|at| at + seconds - now()).filter(|n| *n > 0) {
+            return Err(ApiError::slowmode(wait.unsigned_abs()));
+        }
+    }
     Ok(())
 }
 
+pub(super) async fn stored(conn: &mut AnyConnection, id: i64) -> Result<ForumConfig, ApiError> {
+    let raw =
+        sqlx::query_scalar::<_, String>("SELECT config FROM forum_settings WHERE channel_id = $1")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?;
+    match raw {
+        Some(text) => {
+            serde_json::from_str(&text).map_err(|_| ApiError::internal("Invalid forum settings"))
+        }
+        None => Ok(ForumConfig::default()),
+    }
+}
+
 pub(crate) async fn load(db: &Db, id: i64) -> Result<ForumConfig, ApiError> {
-    let stored = sqlx::query("SELECT config FROM forum_settings WHERE channel_id = $1")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
-    let mut config = match stored {
-        Some(row) => serde_json::from_str::<ForumConfig>(&row.try_get::<String, _>(0)?)
-            .map_err(|_| ApiError::internal("Invalid forum settings"))?,
-        None => ForumConfig::default(),
-    };
+    let mut conn = db.acquire().await?;
+    let mut config = stored(&mut conn, id).await?;
+    drop(conn);
     config.tags = tags_for(db, id).await?;
     Ok(config)
 }
@@ -427,14 +500,21 @@ fn without_tags(c: &ForumConfig) -> Result<String, ApiError> {
     tag = "Forums",
     params(("id" = i64, Path, description = "Forum channel id")),
     responses((status = 200, description = "The current forum configuration", body = ForumConfig), (status = 404, description = "Forum not found")),
-    security(("bearer" = []))
+    security((), ("bearer" = []))
 )]
 pub async fn get(
     State(state): State<AppState>,
-    Authed(user): Authed,
+    MaybeAuthed(user): MaybeAuthed,
     Path(id): Path<i64>,
+    headers: HeaderMap,
 ) -> Result<Json<ForumConfig>, ApiError> {
-    forum_channel(&state.db, id, &user).await?;
+    readable_channel(
+        &state.db,
+        id,
+        user.as_ref(),
+        &Proof::headers(&headers, &state.limits),
+    )
+    .await?;
     Ok(Json(load(&state.db, id).await?))
 }
 
@@ -458,7 +538,10 @@ pub async fn patch(
 ) -> Result<Json<ForumConfig>, ApiError> {
     let channel = forum_channel(&state.db, id, &user).await?;
     channel.manage(&state.db).await?;
-    let mut current = load(&state.db, id).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    crate::db::lock_server(&mut tx, channel.server().name()).await?;
+    let mut current = stored(&mut tx, id).await?;
+    let previous_mode = current.votes;
     if current.version != req.version {
         return Err(ApiError::conflict(
             StatusCode::CONFLICT,
@@ -487,14 +570,38 @@ pub async fn patch(
     set!(close_solved_after);
     set!(hide_downloads);
     set!(auto_follow);
+    if matches!(current.votes, ForumVotes::Off)
+        && matches!(current.sort, ForumSort::Hot | ForumSort::Top)
+    {
+        current.sort = ForumSort::Activity;
+    }
     validate(&current)?;
+    if !current.post_roles.is_empty() {
+        let roles = sqlx::query_scalar::<_, i64>("SELECT id FROM roles WHERE server=$1")
+            .bind(channel.server().key())
+            .fetch_all(&mut *tx)
+            .await?;
+        if !current.post_roles.iter().all(|r| roles.contains(r)) {
+            return Err(ApiError::invalid(
+                "Choose roles from this server",
+                "post_roles",
+            ));
+        }
+    }
+    if matches!(previous_mode, ForumVotes::Updown) && !matches!(current.votes, ForumVotes::Updown)
+        || !matches!(previous_mode, ForumVotes::Updown)
+            && matches!(current.votes, ForumVotes::Updown)
+    {
+        super::interactions::mode_changed(&mut tx, id, current.votes).await?;
+    }
     current.version += 1;
     let json = without_tags(&current)?;
     sqlx::query("INSERT INTO forum_settings(channel_id, config, updated_at) VALUES($1, $2, $3) ON CONFLICT(channel_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at")
         .bind(id)
         .bind(json)
         .bind(now())
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(Json(load(&state.db, id).await?))
 }

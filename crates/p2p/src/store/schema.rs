@@ -78,6 +78,19 @@ pub const SCHEMA: &[&[Step]] = &[
     ],
     &[Index(Events, "room_copy", &["room", "copyReceipt", "type"])],
     &[Create(Kept, &["id"]), Index(Kept, "room", &["room"])],
+    &[
+        // Resetting an identity reuses its database, but never its mailbox.
+        Create(LetterObjects, &["owner", "id"]),
+        Create(LetterBox, &["owner", "id"]),
+        Index(LetterBox, "thread", &["owner", "cid"]),
+        Multi(LetterBox, "file", "files"),
+        Create(LetterThreads, &["owner", "cid"]),
+        Index(LetterThreads, "owner", &["owner"]),
+        Create(LetterOutbox, &["owner", "id", "peer"]),
+        Index(LetterOutbox, "peer", &["owner", "peer", "status"]),
+        Index(LetterOutbox, "thread", &["owner", "cid"]),
+        Multi(LetterOutbox, "file", "files"),
+    ],
 ];
 
 fn key_path(path: Path) -> Value {

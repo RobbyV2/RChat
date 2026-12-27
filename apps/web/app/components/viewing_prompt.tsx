@@ -66,6 +66,11 @@ function Warning({
           <p className="break-words font-medium">
             <Masked text={prompt.target.name} />
           </p>
+          {app && prompt.target.author && (
+            <p className="break-words text-sm">
+              By <Masked text={prompt.target.author} /> · Unverified
+            </p>
+          )}
           <CheckRow checked={remember} onChange={setRemember} label="Remember on this device" />
         </Stack>
         <Row gap="sm" justify="end">

@@ -53,6 +53,7 @@ import { peerServer } from '../../lib/actions/p2p_server'
 import { P2pRoom } from '../../lib/place/place'
 import type { DropTarget } from '../../lib/drag'
 import { AboutLine, ServerIcon } from '../server_about'
+import { InviteBlocks } from '../server_browser/blocks'
 import { P2pServerGlyph } from './p2p_server_glyph'
 import { longPress } from '../context_menu'
 import { useP2pVoice } from '../rail_voice_badge'
@@ -682,7 +683,11 @@ function ServerInviteRowsBody() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <Name as="p" of={roomName(i.name)} look="truncate text-sm font-medium" />
-                    <AboutLine text={i.about.text} oneLine />
+                    {i.about.preview === undefined ? (
+                      <AboutLine text={i.about.text} oneLine />
+                    ) : (
+                      <InviteBlocks layout={i.about.preview?.layout} description={i.about.text} />
+                    )}
                     <p className="truncate text-xs text-on-surface-variant">
                       From {c ? <Name of={p2pName(displayName(c))} /> : 'a contact'}. Someone in it
                       must be online to let you in.

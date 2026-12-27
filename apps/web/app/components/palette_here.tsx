@@ -6,6 +6,7 @@ import { useP2pApp } from '../lib/client/p2p_react'
 import { useAccount } from '../lib/client/react'
 import { useCountdown } from '../lib/countdown'
 import type { HereRequest, HereResult } from '../lib/here_request'
+import { sendKey } from '../lib/keys'
 import { placeShareUrl } from '../lib/message_links'
 import { notAName } from '../lib/names'
 import { closePalette, setPaletteView } from '../lib/palette_store'
@@ -14,16 +15,16 @@ import { useLive } from '../lib/place/react'
 import { charCount } from '../lib/rules'
 import { errorText } from '../lib/slices/ctx'
 import { clock } from '../lib/slowmode'
-import { Button, IconButton, SwitchRow, TextField, TextArea } from './controls'
+import { Button, IconButton, Select, SwitchRow, TextField, TextArea } from './controls'
 import { Inset, Row, Stack } from './layout'
 import { InlinePlaceLink, PlaceLinkScope } from './place_links'
 import { CopyButton } from './share_code'
-import { fieldCls } from './ui'
 
 export function PaletteHere({ request }: { request: HereRequest }) {
   const account = useAccount()
   const app = useP2pApp()
   const field = request.field
+  const Icon = request.icon
   const [value, setValue] = useState(field?.initial ?? '')
   const [confirmed, setConfirmed] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -31,6 +32,7 @@ export function PaletteHere({ request }: { request: HereRequest }) {
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const control = useRef<HTMLElement | null>(null)
+  const back = useRef<HTMLButtonElement>(null)
   const id = useId()
   const links = useMemo(
     () => [{ href: placeShareUrl(account.shareOrigin, request.place), target: request.place }],
@@ -63,8 +65,27 @@ export function PaletteHere({ request }: { request: HereRequest }) {
   const over = field?.max !== undefined && count > field.max
   const blocked =
     !!problem || unavailable || left > 0 || over || (!!confirm && confirmed !== confirm)
-  const issue = (unavailable && problem) || error || (value.trim() && problem) || ''
-  useEffect(() => control.current?.focus(), [request, result])
+  const issue = unavailable
+    ? problem || 'This command is no longer available here.'
+    : error || (value.trim() && problem) || ''
+  const description = [
+    field?.hint && id + '-hint',
+    field?.kind === 'message' && id + '-keys',
+    field?.max !== undefined && id + '-count',
+    left > 0 && id + '-slow',
+    issue && id + '-problem',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const validity = {
+    wrong: over || (!!issue && !!problem),
+    'aria-describedby': description || undefined,
+  }
+  useEffect(() => {
+    const target = control.current
+    if (!target || target.matches(':disabled')) back.current?.focus()
+    else target.focus()
+  }, [request, result, unavailable])
   const ownsForm = () => {
     const palette = account.palettePrefs.usePaletteUi.getState()
     return (
@@ -75,7 +96,7 @@ export function PaletteHere({ request }: { request: HereRequest }) {
     )
   }
   const submit = async () => {
-    if (pending.current || result || blocked) return
+    if (pending.current || result || blocked || !ownsForm()) return
     pending.current = true
     setBusy(true)
     setError('')
@@ -101,36 +122,48 @@ export function PaletteHere({ request }: { request: HereRequest }) {
   }
   return (
     <Stack gap="none" place="min-h-0 flex-auto" data-here-form={request.id}>
-      <Inset pad="md" inset="sides" border="bottom">
+      <Inset pad="md" inset="sides" border="bottom" place="shrink-0">
         <Row gap="sm">
           <IconButton
+            ref={back}
             icon={ArrowLeft}
             label="Back"
+            size="lg"
             onClick={() => setPaletteView({ kind: 'list' })}
           />
-          <strong>{request.title}</strong>
+          <Icon size={18} aria-hidden className="shrink-0 text-primary" />
+          <strong id={id + '-title'} className="min-w-0 wrap-anywhere">
+            {request.title}
+          </strong>
         </Row>
       </Inset>
       <Inset
         as="form"
         pad="lg"
         gap="md"
-        place="min-h-0 overflow-y-auto"
+        place="min-h-0 overflow-y-auto overscroll-contain"
+        aria-labelledby={id + '-title'}
+        aria-busy={busy}
         onSubmit={e => {
           e.preventDefault()
           void submit()
         }}
       >
-        {(result || !unavailable) && (
+        {!unavailable && (
           <PlaceLinkScope links={links} fetches>
             <Row gap="sm" wrap role={result ? 'status' : undefined}>
-              {result && <span>{result.message}</span>}
+              {result ? (
+                <span>{result.message}</span>
+              ) : (
+                <span className="text-sm text-on-surface-variant">In</span>
+              )}
               <InlinePlaceLink index={0} fallback="Conversation" />
             </Row>
           </PlaceLinkScope>
         )}
         {result ? (
           <>
+            {unavailable && <p role="status">Command completed.</p>}
             {result.share && !unavailable && (
               <Row gap="sm">
                 <TextField readOnly label="Invite link" labelShown={false} value={result.share} />
@@ -138,11 +171,12 @@ export function PaletteHere({ request }: { request: HereRequest }) {
               </Row>
             )}
             <Row gap="sm">
-              {result.jump && (
+              {result.jump && !unavailable && (
                 <Button
                   variant="tonal"
                   ref={holdControl}
                   onClick={() => {
+                    if (!ownsForm() || request.inspect(value).unavailable) return
                     closePalette()
                     void result.jump?.()
                   }}
@@ -150,7 +184,10 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                   Jump
                 </Button>
               )}
-              <Button ref={result.jump ? undefined : holdControl} onClick={closePalette}>
+              <Button
+                ref={result.jump && !unavailable ? undefined : holdControl}
+                onClick={closePalette}
+              >
                 Done
               </Button>
             </Row>
@@ -163,13 +200,13 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                   {field.label}
                 </label>
                 {field.choices ? (
-                  <select
+                  <Select
                     id={id}
                     ref={holdControl}
-                    className={fieldCls}
+                    named="outside"
                     value={value}
                     disabled={busy}
-                    aria-describedby={field.hint ? id + '-hint' : undefined}
+                    {...validity}
                     onChange={e => change(e.currentTarget.value)}
                   >
                     {field.choices.map(c => (
@@ -177,7 +214,7 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                         {c.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 ) : field.kind === 'message' ? (
                   <TextArea
                     id={id}
@@ -186,13 +223,12 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                     named="outside"
                     value={value}
                     disabled={busy}
-                    aria-describedby={field.max === undefined ? undefined : id + '-count'}
-                    aria-invalid={over || undefined}
+                    {...validity}
                     onChange={e => change(e.currentTarget.value)}
                     onKeyDown={e => {
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      if (sendKey(e) && !e.altKey && !e.ctrlKey && !e.metaKey) {
                         e.preventDefault()
-                        void submit()
+                        if (!e.repeat) void submit()
                       }
                     }}
                   />
@@ -204,8 +240,7 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                     inputMode={field.kind === 'number' ? 'numeric' : undefined}
                     value={value}
                     disabled={busy}
-                    aria-invalid={over || undefined}
-                    aria-describedby={field.max === undefined ? undefined : id + '-count'}
+                    {...validity}
                     onChange={e => change(e.currentTarget.value)}
                   />
                 )}
@@ -214,18 +249,33 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                     {field.hint}
                   </p>
                 )}
-                {field.max !== undefined && (
-                  <span
-                    id={id + '-count'}
-                    className={over ? 'text-xs text-error' : 'text-xs text-on-surface-variant'}
-                  >
-                    {count} / {field.max}
-                  </span>
+                {(field.kind === 'message' || field.max !== undefined) && (
+                  <Row gap="xs" wrap>
+                    {field.kind === 'message' && (
+                      <span id={id + '-keys'} className="text-xs text-on-surface-variant">
+                        Enter to submit, Shift+Enter for a new line
+                      </span>
+                    )}
+                    {field.max !== undefined && (
+                      <span
+                        id={id + '-count'}
+                        className={
+                          over
+                            ? 'ml-auto text-xs text-error'
+                            : 'ml-auto text-xs text-on-surface-variant'
+                        }
+                      >
+                        {count} / {field.max}
+                      </span>
+                    )}
+                  </Row>
                 )}
               </Stack>
             )}
             {left > 0 && !unavailable && (
-              <p className="text-sm text-on-surface-variant">Slow mode: {clock(left)}</p>
+              <p id={id + '-slow'} className="text-sm text-on-surface-variant">
+                Slow mode: {clock(left)}
+              </p>
             )}
             {confirm && !unavailable && (
               <SwitchRow
@@ -238,14 +288,20 @@ export function PaletteHere({ request }: { request: HereRequest }) {
               />
             )}
             {issue && (
-              <p role="alert" className="text-sm text-error">
+              <p id={id + '-problem'} role="alert" className="text-sm wrap-anywhere text-error">
                 {issue}
               </p>
             )}
             <Row gap="sm">
+              {busy && (
+                <span role="status" className="text-sm text-on-surface-variant">
+                  Working…
+                </span>
+              )}
               <Button
                 type="submit"
                 variant="filled"
+                place="ml-auto"
                 ref={field ? undefined : holdControl}
                 disabled={blocked}
                 busy={busy}

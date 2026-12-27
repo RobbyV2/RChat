@@ -17,6 +17,8 @@ import { anything, jsonOr, lit, obj } from '../schema'
 // sealed one is sealed again when it is written, whatever the switches say now.
 
 const EVENTS = 'events'
+const LETTERS = 'letters_objects'
+const protectedStore = (name: unknown) => name === EVENTS || name === LETTERS
 const CHECK = 'check'
 
 // The `meta` key of what is sealed here.
@@ -370,13 +372,13 @@ export class Sealing {
   }
 
   // The stored form of an event record.
-  async seal<T extends Sealable>(rec: T): Promise<T> {
+  async seal<T extends Sealable>(rec: T, table = EVENTS): Promise<T> {
     const cur = this.cur
     if (!cur || !this.needsSeal(rec)) return rec
     const wire = await sealDevice(
       cur.key,
       cur.id,
-      deviceAad(EVENTS, rec.id, rec.room),
+      deviceAad(table, rec.id, rec.room),
       enc.encode(JSON.stringify(rec.wire))
     )
     return { ...rec, wire }
@@ -438,11 +440,11 @@ export class Sealing {
 
   // The event record a stored one holds. One that doesn't open reads as `unopened` and is
   // counted; a key that is gone is `lost()`'s to handle at the next start.
-  async open<T>(rec: T): Promise<T> {
+  async open<T>(rec: T, table = EVENTS): Promise<T> {
     if (!isSealed(rec)) return rec
     const id = recordHeader(rec.wire)?.keyId
     const key = id === undefined ? null : await this.key(id)
-    const plain = key && (await openDevice(key, deviceAad(EVENTS, rec.id, rec.room), rec.wire))
+    const plain = key && (await openDevice(key, deviceAad(table, rec.id, rec.room), rec.wire))
     const wire = plain && parsed(plain)
     if (wire !== undefined && wire !== null) return { ...rec, wire, [SEALED]: true }
     this.unreadable += 1
@@ -509,15 +511,15 @@ const READS = new Set(['get', 'getAll'])
 const WRITES = new Set(['put', 'add'])
 const MOVES = new Set(['continue', 'advance', 'continuePrimaryKey'])
 
-function inTx(s: Sealing, store: Thing) {
+function inTx(s: Sealing, store: Thing, table: string) {
   const opened = async (value: unknown): Promise<unknown> => {
     if (Array.isArray(value)) {
       if (!value.some(isSealed)) return value
       const out: unknown[] = []
-      for (const v of value) out.push(isSealed(v) ? await during(store, s.open(v)) : v)
+      for (const v of value) out.push(isSealed(v) ? await during(store, s.open(v, table)) : v)
       return out
     }
-    return isSealed(value) ? during(store, s.open(value)) : value
+    return isSealed(value) ? during(store, s.open(value, table)) : value
   }
   const write = (target: Thing, prop: string, args: unknown[], key: unknown) => {
     const [rec, ...rest] = args
@@ -527,7 +529,7 @@ function inTx(s: Sealing, store: Thing) {
       markStored(rec, isSealed(next))
       return call(target, prop, [next, ...rest])
     }
-    return during(store, s.seal(next as Sealable)).then(sealed => {
+    return during(store, s.seal(next as Sealable, table)).then(sealed => {
       markStored(rec, isSealed(sealed))
       return call(target, prop, [sealed, ...rest])
     })
@@ -564,16 +566,20 @@ function inTx(s: Sealing, store: Thing) {
 }
 
 function transaction(s: Sealing, tx: Thing): Thing {
-  let events: Thing | null = null
-  const store = () => (events ??= inTx(s, (tx.objectStore as Fn).call(tx, EVENTS) as Thing))
+  const wrappers = new Map<string, Thing>()
+  const store = (name: string) => {
+    if (!wrappers.has(name))
+      wrappers.set(name, inTx(s, (tx.objectStore as Fn).call(tx, name) as Thing, name))
+    return wrappers.get(name)!
+  }
   return new Proxy(tx, {
     get(target, prop) {
       if (prop === 'objectStore')
-        return (name: unknown) =>
-          name === EVENTS ? store() : (target.objectStore as Fn).call(target, name)
+        return (name: string) =>
+          protectedStore(name) ? store(name) : (target.objectStore as Fn).call(target, name)
       if (prop === 'store') {
-        const names = target.objectStoreNames as { length: number; contains(n: string): boolean }
-        return names.length === 1 && names.contains(EVENTS) ? store() : target.store
+        const names = target.objectStoreNames as DOMStringList
+        return names.length === 1 && protectedStore(names[0]) ? store(names[0]) : target.store
       }
       return bound(target, prop)
     },
@@ -584,10 +590,10 @@ const DIRECT_READS = new Set(['get', 'getAll', 'getFromIndex', 'getAllFromIndex'
 
 // `raw` as the app uses it: event records pass through `sealing` on their way in and out.
 export function sealedDb<D extends object>(raw: D, sealing: Sealing): D {
-  const all = async (value: unknown): Promise<unknown> => {
-    if (!Array.isArray(value)) return sealing.open(value)
+  const all = async (value: unknown, table: string): Promise<unknown> => {
+    if (!Array.isArray(value)) return sealing.open(value, table)
     if (!value.some(isSealed)) return value
-    return Promise.all(value.map(v => sealing.open(v)))
+    return Promise.all(value.map(v => sealing.open(v, table)))
   }
   // A member set on the handle replaces it for every caller and stays off the database itself.
   const replaced = new Map<string | symbol, unknown>()
@@ -603,18 +609,22 @@ export function sealedDb<D extends object>(raw: D, sealing: Sealing): D {
         return (...args: unknown[]) => {
           const tx = (target.transaction as Fn).apply(target, args) as Thing
           const names = tx.objectStoreNames as { contains(n: string): boolean }
-          return names.contains(EVENTS) ? transaction(sealing, tx) : tx
+          return names.contains(EVENTS) || names.contains(LETTERS) ? transaction(sealing, tx) : tx
         }
       if (DIRECT_READS.has(prop))
         return (...args: unknown[]) =>
-          args[0] === EVENTS ? call(target, prop, args).then(all) : call(target, prop, args)
+          protectedStore(args[0])
+            ? call(target, prop, args).then(v => all(v, String(args[0])))
+            : call(target, prop, args)
       if (WRITES.has(prop))
         return async (...args: unknown[]) => {
-          if (args[0] !== EVENTS) return call(target, prop, args)
+          if (!protectedStore(args[0])) return call(target, prop, args)
           const [name, rec, ...rest] = args
           if (unchanged(rec)) return keyOf(rec, rest[0])
           const next = whole(rec)
-          const value = sealing.needsSeal(next) ? await sealing.seal(next as Sealable) : next
+          const value = sealing.needsSeal(next)
+            ? await sealing.seal(next as Sealable, String(name))
+            : next
           markStored(rec, isSealed(value))
           return call(target, prop, [name, value, ...rest])
         }

@@ -721,6 +721,9 @@ pub(crate) async fn put_dm_seal(
     let sqlite = is_sqlite(db);
     let mut tx = crate::db::begin_write(db).await?;
     let floors = dm_place(&mut tx, sqlite, id).await?;
+    if on && floors.switch == 0 {
+        super::apps::check_dm_encryption(&mut tx, id).await?;
+    }
     if !on && floors.view().forced {
         return Err(ApiError::forced(FORCED));
     }

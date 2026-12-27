@@ -19,6 +19,7 @@ use crate::api::access::{
     channel_manager_servers, granted_servers, member_channel_rights, resolve_channel, resolve_dm,
     resolve_message, resolve_server,
 };
+use crate::api::access_profiles::content::author as author_settings;
 use crate::api::admin::like_pattern;
 use crate::api::audit;
 use crate::api::budget::slow_down;
@@ -60,6 +61,7 @@ const SNIPPET_MAX: usize = 200;
 /// Message-id paging for message lists. Give at most one of `before`, `after` and `around`;
 /// if several are given, `around` wins over `after`, which wins over `before`.
 #[derive(Clone, Copy, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct PageQuery {
     /// Return the newest messages with an id lower than this one. Omit all three anchors for the
     /// latest messages.
@@ -364,7 +366,7 @@ pub struct ReadReq {
     #[schema(example = "c12")]
     scope: String,
     /// Id of the last message read. A value lower than the stored one leaves it unchanged.
-    /// Threads store no position (send 0 or the last reply id).
+    /// For channel threads send the last reply id, or 0 to clear only pings.
     #[schema(example = 352)]
     last_read: i64,
     /// Highest ping id the client has shown for this scope: only pings up to it are marked
@@ -438,6 +440,7 @@ const E2EE_COL: usize = 44;
 const EXPIRES_COL: usize = 45;
 /// Where `COLS` has the components of an automation's post.
 const COMPONENTS_COL: usize = 46;
+const FORWARD_TITLE_COL: usize = 47;
 
 /// The stored components of an automation's post; none when there are none or they don't read.
 pub(crate) fn components_of(stored: Option<&str>) -> rchat_automation::model::Components {
@@ -476,8 +479,8 @@ fn row_message(
         },
     );
     let media = match (r.try_get::<Option<String>, _>(6)?, filename) {
-        // A delivered copy stores only the name of the file it carries; `follows::attach` fills
-        // in the file.
+        // A delivered copy stores just a filename until follows::attach resolves it.
+        // A shared upload waiting for local approval has an explicit removal marker.
         (None, Some(filename)) => Some(MediaRef {
             id: String::new(),
             filename,
@@ -487,7 +490,7 @@ fn row_message(
             size: None,
             mime: None,
             sha256: None,
-            removed: true,
+            removed: r.try_get::<i64, _>(8)? != 0,
             removed_by_author: false,
             spoiler: false,
             alt,
@@ -585,13 +588,16 @@ fn row_message(
             r.try_get::<Option<i64>, _>(25)?,
             r.try_get::<Option<i64>, _>(26)?,
         ) {
-            (author, Some(created_at), Some(source_id)) => Some(crate::api::forward_ref(
-                author.map(|a| user_from(refs, &a)),
-                created_at,
-                source_id,
-                r.try_get::<Option<String>, _>(27)?.as_deref(),
-                dropped,
-            )),
+            (author, Some(created_at), Some(source_id)) => Some(ForwardRef {
+                post_title: r.try_get(FORWARD_TITLE_COL)?,
+                ..crate::api::forward_ref(
+                    author.map(|a| user_from(refs, &a)),
+                    created_at,
+                    source_id,
+                    r.try_get::<Option<String>, _>(27)?.as_deref(),
+                    dropped,
+                )
+            }),
             (_, _, _) => None,
         },
         pinned_at: r.try_get(29)?,
@@ -914,8 +920,9 @@ async fn attach_quotes(
     if ids.is_empty() {
         return Ok(());
     }
+    let visible_media = crate::db::room_file_field!("media_id");
     let sql = format!(
-        "SELECT m.id, m.channel_id, m.dm_id, m.author, m.content, m.media_id, m.created_at, m.fwd_source_id, m.webhook_id, m.webhook_name, m.webhook_avatar, m.fwd_created_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_origin, m.fwd_dropped, m.body, m.expires_at FROM messages m WHERE m.id IN ({}) AND {LIVE_MESSAGE}",
+        "SELECT m.id, m.channel_id, m.dm_id, m.author, m.content, {visible_media} AS media_id, m.created_at, m.fwd_source_id, m.webhook_id, m.webhook_name, m.webhook_avatar, m.fwd_created_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_origin, m.fwd_dropped, m.body, m.expires_at, m.fwd_post_title FROM messages m WHERE m.id IN ({}) AND {LIVE_MESSAGE}",
         placeholders(1, ids.len())
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
@@ -975,14 +982,17 @@ async fn attach_quotes(
                     r.try_get::<Option<i64>, _>(11)?.filter(|_| !temporary),
                     r.try_get::<Option<i64>, _>(7)?,
                 ) {
-                    (Some(at), Some(source)) => Some(crate::api::forward_ref(
-                        r.try_get::<Option<String>, _>(12)?
-                            .map(|a| user_from(&refs, &a)),
-                        at,
-                        source,
-                        r.try_get::<Option<String>, _>(13)?.as_deref(),
-                        dropped,
-                    )),
+                    (Some(at), Some(source)) => Some(ForwardRef {
+                        post_title: r.try_get(17)?,
+                        ..crate::api::forward_ref(
+                            r.try_get::<Option<String>, _>(12)?
+                                .map(|a| user_from(&refs, &a)),
+                            at,
+                            source,
+                            r.try_get::<Option<String>, _>(13)?.as_deref(),
+                            dropped,
+                        )
+                    }),
                     _ => None,
                 },
             },
@@ -1121,12 +1131,21 @@ pub(crate) async fn attach_placeholders(db: &Db, msgs: &mut [Message]) -> Result
 
 pub(crate) async fn attach_embeds(db: &Db, msgs: &mut [Message]) -> Result<(), ApiError> {
     attach_placeholders(db, msgs).await?;
-    if msgs.is_empty() || !Settings::cached(db).await.asset_previews {
+    if msgs.is_empty() {
         return Ok(());
     }
+    // A page mixes authors. Resolve their current overrides in the same
+    // query as the stored cards, including when previews default to off.
+    let default = Settings::cached(db).await.asset_previews;
     let ph: Vec<String> = (1..=msgs.len()).map(|n| format!("${n}")).collect();
     let sql = format!(
-        "SELECT me.message_id, me.ord, me.url, me.banner_removed, e.site_name, e.title, e.description, e.image_url, e.color, e.media_kind FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.removed = 0 AND m.embeds_hidden = 0 AND me.message_id IN ({}) ORDER BY me.message_id, me.ord",
+        "SELECT me.message_id, me.ord, me.url, me.banner_removed, e.site_name, e.title, e.description, e.image_url, e.color, e.media_kind,
+         CASE WHEN u.profile_id IS NOT NULL AND p.id IS NULL THEN 'false' ELSE COALESCE(a.value,v.value) END
+         FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id
+         LEFT JOIN users u ON u.username=m.author LEFT JOIN profiles p ON p.id=u.profile_id
+         LEFT JOIN user_policy a ON a.uid=u.uid AND a.key='asset_previews'
+         LEFT JOIN profile_values v ON v.profile_id=p.id AND v.key='asset_previews'
+         WHERE me.removed=0 AND m.embeds_hidden=0 AND me.message_id IN ({}) ORDER BY me.message_id, me.ord",
         ph.join(", ")
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
@@ -1136,6 +1155,10 @@ pub(crate) async fn attach_embeds(db: &Db, msgs: &mut [Message]) -> Result<(), A
     let rows = query.fetch_all(db).await?;
     let mut map: HashMap<i64, Vec<Embed>> = HashMap::new();
     for r in &rows {
+        let setting: Option<String> = r.try_get(10)?;
+        if !setting.map_or(default, |raw| serde_json::from_str(&raw).unwrap_or(false)) {
+            continue;
+        }
         let message_id: i64 = r.try_get(0)?;
         let ord: i64 = r.try_get(1)?;
         let banner_removed = r.try_get::<i64, _>(3)? != 0;
@@ -1467,6 +1490,7 @@ async fn p2p_media(
     user: &User,
     spoiler: bool,
 ) -> Result<MediaRef, ApiError> {
+    super::access_profiles::p2p::attachments(tx, &user.username).await?;
     let P2pAttachment {
         filename,
         size,
@@ -1658,7 +1682,7 @@ pub(super) async fn place_writer(
 
 /// The posting entry point determines which channel rule admits a new message.
 pub(in crate::api) enum PostSource<'a> {
-    Member,
+    Member(Option<&'a super::forum::delivery::Write>),
     /// A member's end-to-end encrypted message.
     Sealed(&'a crate::api::e2ee::send::Sealed),
     Frame,
@@ -1671,7 +1695,7 @@ pub(in crate::api) enum PostSource<'a> {
 impl PostSource<'_> {
     fn writer(&self) -> rchat_content::follows::Writer {
         match self {
-            Self::Member | Self::Sealed(_) | Self::Automation(_) => {
+            Self::Member(_) | Self::Sealed(_) | Self::Automation(_) => {
                 rchat_content::follows::Writer::Member
             }
             Self::Frame => rchat_content::follows::Writer::Frame,
@@ -1679,6 +1703,19 @@ impl PostSource<'_> {
             Self::Follow(_) => rchat_content::follows::Writer::Follow,
         }
     }
+}
+
+/// Delivery receipts and their message must commit together.
+#[derive(Clone, Copy)]
+pub(in crate::api) enum Claim<'a> {
+    Scheduled(&'a crate::api::scheduled::Claim),
+    Mesh(&'a crate::infrastructure::mesh::MeshSend),
+}
+
+fn message_length(text: &str, max: i64) -> Result<(), ApiError> {
+    let max = u32::try_from(max).unwrap_or(0);
+    check_len(text, max as usize, "Message")
+        .map_err(|e| ApiError::account_limit(e.status(), e.error(), "message_chars", max))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1695,7 +1732,7 @@ pub(in crate::api) async fn insert_message(
     source: PostSource<'_>,
     cards: Cards,
     plain: bool,
-    claim: Option<&crate::api::scheduled::Claim>,
+    claim: Option<Claim<'_>>,
     switches: &Switches,
 ) -> Result<Message, ApiError> {
     let SendReq {
@@ -1725,7 +1762,7 @@ pub(in crate::api) async fn insert_message(
     let hook = match &source {
         PostSource::Webhook(hook) => Some(*hook),
         PostSource::Follow(send) => Some(&send.persona),
-        PostSource::Member
+        PostSource::Member(_)
         | PostSource::Sealed(_)
         | PostSource::Frame
         | PostSource::Automation(_) => None,
@@ -1737,7 +1774,7 @@ pub(in crate::api) async fn insert_message(
         }
         (_, None) => None,
     };
-    let settings = Settings::cached(db).await;
+    let settings = switches.settings();
     let poll = match poll {
         Some(_) if media_id.is_some() || p2p.is_some() => {
             return Err(ApiError::invalid("Polls cannot have attachments", "poll"));
@@ -1756,7 +1793,14 @@ pub(in crate::api) async fn insert_message(
         Some(spec) => spec.question().to_string(),
         None => text,
     };
-    check_len(&content, state.limits.message_max_chars, "Message")?;
+    let max = super::access_profiles::account_limit(
+        &mut *db.acquire().await?,
+        &user.username,
+        rchat_access_policy::Limit::Message,
+        state.limits.message_max_chars as i64,
+    )
+    .await?;
+    message_length(&content, max)?;
     let spoiler = media_spoiler.unwrap_or(false);
     let attachment = attachments_allowed(switches, media_id, p2p)?;
     let budget = super::follows::AutoBudget::prepare(
@@ -1769,6 +1813,49 @@ pub(in crate::api) async fn insert_message(
     )
     .await?;
     let rich_copy = matches!(&source, PostSource::Follow(send) if send.has_rich_copy());
+    #[cfg(feature = "server-plugins")]
+    let (content, groups, after, observed, plugin) =
+        if matches!(source, PostSource::Member(_) | PostSource::Frame)
+            && let Some(channel) =
+                crate::server_plugins::messages::target(state, user, channel_id).await?
+        {
+            let attached = !matches!(attachment, Attachment::None);
+            if content.trim().is_empty() && !attached && cards.is_empty() && poll.is_none() {
+                return Err(ApiError::invalid("Message is empty", "content"));
+            }
+            let write =
+                crate::server_plugins::messages::begin(state, user, &channel, &content, None)
+                    .await?;
+            let proposed = write.text()?;
+            if proposed == content {
+                (content, groups, after, observed, Some(write))
+            } else {
+                if poll.is_some() {
+                    return Err(ApiError::invalid(
+                        "A plugin cannot rewrite a poll question",
+                        "poll",
+                    ));
+                }
+                message_length(proposed, max)?;
+                let (text, groups) = crate::server_plugins::messages::screen_rewrite(
+                    state,
+                    &channel,
+                    &settings,
+                    switches,
+                    proposed,
+                    guard::Shape {
+                        thread: thread_root_id.is_some(),
+                        reply: quote.is_some(),
+                        attachments: u32::from(attached),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+                (text.content, groups, text.after, text.observed, Some(write))
+            }
+        } else {
+            (content, groups, after, observed, None)
+        };
     let (mut tx, text_only, writer) = begin_message_write(
         db,
         channel_id,
@@ -1787,7 +1874,7 @@ pub(in crate::api) async fn insert_message(
     .await?;
     let sealed = match &source {
         PostSource::Sealed(sealed) => Some(*sealed),
-        PostSource::Member
+        PostSource::Member(_)
         | PostSource::Frame
         | PostSource::Webhook(_)
         | PostSource::Follow(_)
@@ -1831,6 +1918,9 @@ pub(in crate::api) async fn insert_message(
         }
         Attachment::None => None,
     };
+    if let Some(file) = media.as_ref().filter(|file| file.kind == MediaKind::Server) {
+        crate::infrastructure::stores::at_send(&mut tx, channel_id, &file.id).await?;
+    }
     // P2P files are never checked by the instance filter, even when offered in a channel.
     if let (Some(_), Some(media)) = (channel_id, &media)
         && media.kind == MediaKind::Server
@@ -1869,7 +1959,7 @@ pub(in crate::api) async fn insert_message(
         || switches.part::<fs::AssetPreviews>().is_none();
     let copied = match &source {
         PostSource::Follow(send) => send.file(),
-        PostSource::Member
+        PostSource::Member(_)
         | PostSource::Sealed(_)
         | PostSource::Frame
         | PostSource::Webhook(_)
@@ -1944,6 +2034,9 @@ pub(in crate::api) async fn insert_message(
     if let Some(spec) = &poll {
         crate::api::polls::insert(&mut tx, id, spec, t, writer.as_ref()).await?;
     }
+    if let PostSource::Member(Some(forum)) = &source {
+        Box::pin(forum.record(&mut tx, user, id, t, &content, poll.is_some())).await?;
+    }
     if let Some(sealed) = sealed {
         sealed.store(&mut tx, id, t).await?;
     }
@@ -1963,10 +2056,28 @@ pub(in crate::api) async fn insert_message(
     {
         return Err(ApiError::invalid("Posted already", "automation"));
     }
-    crate::api::scheduled::finish_in(&mut tx, claim, id, t).await?;
+    match claim {
+        Some(Claim::Mesh(send)) => send.finish_in(&mut tx, id, t).await?,
+        Some(Claim::Scheduled(c)) => {
+            crate::api::scheduled::finish_in(&mut tx, Some(c), id, t).await?
+        }
+        None => {}
+    }
+    if let Some(channel) = channel_id {
+        Box::pin(crate::fed::rooms::post(
+            state,
+            &mut tx,
+            channel,
+            id,
+            &user.username,
+            matches!(source, PostSource::Member(_)) && cards.is_empty() && claim.is_none(),
+        ))
+        .await?;
+    }
     let auto = auto.filter(|_| expires_at.is_none());
     let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;
     if let Some(channel) = channel_id {
+        crate::fed::servers::activity::queue(&mut tx, channel, id, t).await?;
         let webhook = hook.is_some();
         let text = sealed.is_none().then_some(content.as_str());
         Box::pin(crate::automations::produce::message_sent(
@@ -1984,7 +2095,15 @@ pub(in crate::api) async fn insert_message(
             crate::automations::guard::after_post(&mut tx, after, id).await?;
         }
     }
+    #[cfg(feature = "server-plugins")]
+    if let Some(write) = &plugin {
+        write.current()?;
+    }
     tx.commit().await?;
+    #[cfg(feature = "server-plugins")]
+    if let Some(write) = plugin {
+        write.committed(id).await;
+    }
     let media = media.map(|m| MediaRef { alt, ..m });
     if let Some(file) = later {
         crate::api::media::sealed::seal_later(state, file);
@@ -2049,7 +2168,7 @@ pub(in crate::api) async fn insert_message(
         expires_at,
         components: match &source {
             PostSource::Automation(post) => post.components().clone(),
-            PostSource::Member
+            PostSource::Member(_)
             | PostSource::Sealed(_)
             | PostSource::Frame
             | PostSource::Webhook(_)
@@ -2071,6 +2190,7 @@ fn cannot_forward() -> ApiError {
 /// `dropped` names an attachment that is not forwarded (peer to peer).
 struct Forwarded {
     id: i64,
+    post_title: Option<String>,
     content: String,
     media: Option<MediaRef>,
     author: Option<String>,
@@ -2245,6 +2365,7 @@ async fn forwarded(
         }
         return Ok(Forwarded {
             id,
+            post_title: None,
             content: revealed.text().to_string(),
             media: None,
             author: Some(revealed.author().to_string()),
@@ -2254,8 +2375,11 @@ async fn forwarded(
             snapshot: None,
         });
     }
-    let row = sqlx::query("SELECT m.content, m.kind, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.author, m.created_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_dropped, m.body, m.channel_id, m.dm_id, m.media_alt FROM messages m WHERE m.id = $1")
+    let row = sqlx::query("SELECT m.content, m.kind, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.author, m.created_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_dropped, m.body, m.channel_id, m.dm_id, m.media_alt,
+        COALESCE((SELECT p.title FROM forum_posts p WHERE p.message_id=m.id AND p.channel_id=m.channel_id AND p.op_deleted_at IS NULL), m.fwd_post_title)
+        FROM messages m WHERE m.id = $1 AND COALESCE(m.channel_id,0)=$2 AND m.e2ee=0 AND m.expires_at IS NULL")
         .bind(id)
+        .bind(source.scope().channel_id().unwrap_or_default())
         .fetch_optional(db)
         .await?
         .ok_or_else(cannot_forward)?;
@@ -2324,6 +2448,9 @@ async fn forwarded(
             (stored.then_some(media), None)
         }
         (Some(_), 0, MediaKind::P2p) => (None, Some(filename)),
+        (None, 1, MediaKind::Server) if filename == crate::fed::rooms::FILE_UNAVAILABLE => {
+            (None, Some(filename))
+        }
         (None, _, _) if !filename.is_empty() => {
             match crate::api::follows::copied(db, id, filename.clone(), alt).await? {
                 Some(_) if !uploads => (None, Some(filename)),
@@ -2342,6 +2469,7 @@ async fn forwarded(
     };
     Ok(Forwarded {
         id,
+        post_title: row.try_get(20)?,
         content,
         media,
         author,
@@ -2379,10 +2507,10 @@ async fn insert_forward(
     thread_root_id: Option<i64>,
     user: &User,
     copy: (Forwarded, Text),
-    features: (&Switches, bool),
+    features: (&Switches, bool, Option<&super::forum::delivery::Write>),
 ) -> Result<(Message, bool), ApiError> {
     let (fwd, text) = copy;
-    let (switches, plain) = features;
+    let (switches, plain, forum) = features;
     let gifs = switches.part::<fs::Gifs>();
     let db = &state.db;
     let crate::api::text::TextParts {
@@ -2393,6 +2521,7 @@ async fn insert_forward(
     } = text.into_parts();
     let Forwarded {
         id: source_id,
+        post_title,
         content: _,
         media,
         author,
@@ -2402,7 +2531,12 @@ async fn insert_forward(
         snapshot,
     } = fwd;
     let snapshot = switches.with::<fs::Polls, _>(snapshot)?;
-    let settings = Settings::cached(db).await;
+    let settings = switches.settings();
+    if channel_id.is_some()
+        && let Some(title) = &post_title
+    {
+        settings.check_profanity(ProfanityTarget::Messages, title)?;
+    }
     let budget = super::follows::AutoBudget::prepare(
         state,
         &settings,
@@ -2423,6 +2557,19 @@ async fn insert_forward(
             crate::api::polls::check_snapshot(&settings, data)?;
         }
     }
+    #[cfg(feature = "server-plugins")]
+    let plugin = if let Some(channel) =
+        crate::server_plugins::messages::target(state, user, channel_id).await?
+    {
+        let write =
+            crate::server_plugins::messages::begin(state, user, &channel, &content, None).await?;
+        if write.text()? != content {
+            return Err(cannot_forward());
+        }
+        Some(write)
+    } else {
+        None
+    };
     let (mut tx, text_only, writer) = begin_message_write(
         db,
         channel_id,
@@ -2447,6 +2594,11 @@ async fn insert_forward(
         None => None,
     };
     let carried = attachment.is_some();
+    if let Some(disappearing::Attachment::Original(file) | disappearing::Attachment::Shared(file)) =
+        &attachment
+    {
+        crate::infrastructure::stores::at_send(&mut tx, channel_id, &file.id).await?;
+    }
     let t = state.clock.unix();
     let expires_at = disappearing::accepted(
         &mut tx,
@@ -2473,12 +2625,12 @@ async fn insert_forward(
     let stored = crate::api::seal::columns(writer.as_ref(), &parts);
     let reserved =
         crate::api::seal::reserve(&mut tx, is_sqlite(db), "messages", writer.as_ref()).await?;
-    const INTO: &str = "channel_id, dm_id, thread_root_id, author, content, media_id, media_filename, media_removed, media_spoiler, media_kind, media_hoster, media_expires_at, media_size, media_mime, fwd_author, fwd_created_at, fwd_source_id, fwd_origin, fwd_dropped, created_at, no_previews, media_alt, expires_at";
-    const VALUES: &str = "$1, $2, $3, $4, $5, $6, $7, 0, $8, 'server', NULL, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20";
+    const INTO: &str = "channel_id, dm_id, thread_root_id, author, content, media_id, media_filename, media_removed, media_spoiler, media_kind, media_hoster, media_expires_at, media_size, media_mime, fwd_author, fwd_created_at, fwd_source_id, fwd_origin, fwd_dropped, created_at, no_previews, media_alt, expires_at, fwd_post_title";
+    const VALUES: &str = "$1, $2, $3, $4, $5, $6, $7, 0, $8, 'server', NULL, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21";
     let sql = match reserved {
         Some(_) => format!(
-            "INSERT INTO messages({INTO}, id, body, grams) OVERRIDING SYSTEM VALUE VALUES({VALUES}, $21, $22, {}) RETURNING id",
-            crate::api::seal::grams_value(23)
+            "INSERT INTO messages({INTO}, id, body, grams) OVERRIDING SYSTEM VALUE VALUES({VALUES}, $22, $23, {}) RETURNING id",
+            crate::api::seal::grams_value(24)
         ),
         None => format!("INSERT INTO messages({INTO}) VALUES({VALUES}) RETURNING id"),
     };
@@ -2502,7 +2654,8 @@ async fn insert_forward(
         .bind(t)
         .bind(i64::from(text_only))
         .bind(&stored.alt)
-        .bind(expires_at);
+        .bind(expires_at)
+        .bind(&post_title);
     let insert = match (reserved, &writer) {
         (Some(id), Some(writer)) => insert
             .bind(id)
@@ -2519,11 +2672,15 @@ async fn insert_forward(
     if let Some((on, data)) = &snapshot {
         crate::api::polls::store_snapshot(on, &mut tx, id, data, writer.as_ref()).await?;
     }
+    if let Some(forum) = forum {
+        Box::pin(forum.record(&mut tx, user, id, t, &content, snapshot.is_some())).await?;
+    }
     let later =
         crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
     let auto = auto.filter(|_| expires_at.is_none());
     let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;
     if let Some(channel) = channel_id {
+        crate::fed::servers::activity::queue(&mut tx, channel, id, t).await?;
         Box::pin(crate::automations::produce::message_sent(
             &mut tx,
             state,
@@ -2539,7 +2696,15 @@ async fn insert_forward(
             crate::automations::guard::after_post(&mut tx, after, id).await?;
         }
     }
+    #[cfg(feature = "server-plugins")]
+    if let Some(write) = &plugin {
+        write.current()?;
+    }
     tx.commit().await?;
+    #[cfg(feature = "server-plugins")]
+    if let Some(write) = plugin {
+        write.committed(id).await;
+    }
     if let Some(file) = later {
         crate::api::media::sealed::seal_later(state, file);
     }
@@ -2563,13 +2728,16 @@ async fn insert_forward(
         reactions: Vec::new(),
         reply_to: None,
         edited_at: None,
-        forward: Some(crate::api::forward_ref(
-            author.as_ref().map(|a| user_from(&refs, a)),
-            created_at,
-            source_id,
-            origin.as_ref().map(Origin::stored).as_deref(),
-            dropped,
-        )),
+        forward: Some(ForwardRef {
+            post_title,
+            ..crate::api::forward_ref(
+                author.as_ref().map(|a| user_from(&refs, a)),
+                created_at,
+                source_id,
+                origin.as_ref().map(Origin::stored).as_deref(),
+                dropped,
+            )
+        }),
         pinned_at: None,
         published_at,
         publish_missed,
@@ -2694,8 +2862,9 @@ async fn deliver(
     dest: Dest<'_>,
     settings: &Settings,
     switches: &Switches,
-    claim: Option<&crate::api::scheduled::Claim>,
+    claim: Option<Claim<'_>>,
     carried: Carried<'_>,
+    forum: Option<&super::forum::delivery::Write>,
 ) -> Result<Message, ApiError> {
     let (place, scope) = placed(&dest);
     let (sealed, revealed) = match &carried {
@@ -2784,7 +2953,7 @@ async fn deliver(
                 thread_root_id,
                 user,
                 (fwd, text),
-                (switches, plain),
+                (switches, plain, forum),
             ))
             .await?;
             (message, None, previews)
@@ -2844,7 +3013,7 @@ async fn deliver(
                 match (&dest, sealed) {
                     (_, Some(sealed)) => PostSource::Sealed(sealed),
                     (Dest::Frame(_), None) => PostSource::Frame,
-                    (_, None) => PostSource::Member,
+                    (_, None) => PostSource::Member(forum),
                 },
                 cards,
                 plain,
@@ -2951,7 +3120,7 @@ pub(super) async fn post_frame(
     content: String,
     reply_to: Option<i64>,
 ) -> Result<Message, ApiError> {
-    let settings = Settings::cached(&state.db).await;
+    let settings = author_settings(&state.db, &user.username, false).await?;
     let switches = channel.switches(&settings);
     let send = channel.send_right(&state.db).await?;
     deliver(
@@ -2963,6 +3132,7 @@ pub(super) async fn post_frame(
         &switches,
         None,
         Carried::Plain,
+        None,
     )
     .await
 }
@@ -2991,7 +3161,26 @@ pub(crate) async fn send_to(
         user,
         to,
         req,
-        claim,
+        claim.map(Claim::Scheduled),
+        Carried::Plain,
+        None,
+    ))
+    .await
+}
+
+pub(crate) async fn send_mesh(
+    state: &AppState,
+    user: &User,
+    to: SendTo,
+    req: SendReq,
+    send: &crate::infrastructure::mesh::MeshSend,
+) -> Result<Message, ApiError> {
+    Box::pin(send_carrying(
+        state,
+        user,
+        to,
+        req,
+        Some(Claim::Mesh(send)),
         Carried::Plain,
         None,
     ))
@@ -3006,8 +3195,7 @@ pub(crate) async fn send_forum_post(
     user: &User,
     channel_id: i64,
     req: SendReq,
-    post_type: &str,
-    tags: &[i64],
+    opening: super::forum::delivery::Opening,
 ) -> Result<Message, ApiError> {
     Box::pin(send_carrying(
         state,
@@ -3016,7 +3204,7 @@ pub(crate) async fn send_forum_post(
         req,
         None,
         Carried::Plain,
-        Some((post_type, tags)),
+        Some(opening),
     ))
     .await
 }
@@ -3028,21 +3216,20 @@ async fn send_carrying(
     user: &User,
     to: SendTo,
     req: SendReq,
-    claim: Option<&crate::api::scheduled::Claim>,
+    claim: Option<Claim<'_>>,
     carried: Carried<'_>,
-    forum_post: Option<(&str, &[i64])>,
+    forum_post: Option<super::forum::delivery::Opening>,
 ) -> Result<Message, ApiError> {
     let db = &state.db;
-    let mut channel: Option<ResolvedChannel> = None;
+    let channel: ResolvedChannel;
     let root;
-    let settings = Settings::cached(db).await;
+    let settings = author_settings(db, &user.username, req.media_id.is_some()).await?;
     let switches;
     let dest = match to {
         SendTo::Channel(id) => {
-            channel = Some(resolve_channel(db, id, Some(user), &Proof::none()).await?);
-            let current = channel.as_ref().expect("channel was just resolved");
-            switches = current.switches(&settings);
-            Dest::Channel(current.send_right(db).await?)
+            channel = resolve_channel(db, id, Some(user), &Proof::none()).await?;
+            switches = channel.switches(&settings);
+            Dest::Channel(channel.send_right(db).await?)
         }
         SendTo::Thread(id) => {
             root = resolve_message(db, id, Some(user), &Proof::none()).await?;
@@ -3066,13 +3253,20 @@ async fn send_carrying(
             Dest::Dm(write)
         }
     };
-    if let (SendTo::Channel(channel_id), Some(channel)) = (to, channel.as_ref())
-        && channel.kind() == ChannelKind::Forum
-    {
-        let options = crate::api::forum::config::load(db, channel_id).await?;
-        let (post_type, tags) = forum_post.unwrap_or((&options.default_type, &[]));
-        crate::api::forum::config::opening_gate(db, channel, user, post_type, tags).await?;
-    }
+    let board = match &dest {
+        Dest::Channel(right) => Some((right.channel(), None)),
+        Dest::Thread(right) => Some((right.channel(), Some(right.root()))),
+        _ => None,
+    };
+    let forum = match board {
+        Some((channel, root)) if channel.kind() == ChannelKind::Forum => Some(
+            Box::pin(super::forum::delivery::prepare(
+                db, channel, user, root, forum_post,
+            ))
+            .await?,
+        ),
+        _ => None,
+    };
     if req.e2ee.is_some() {
         return Err(ApiError::invalid(
             "This place doesn't take encrypted messages",
@@ -3094,49 +3288,17 @@ async fn send_carrying(
         }
     }
     let message = Box::pin(deliver(
-        state, user, req, dest, &settings, &switches, claim, carried,
+        state,
+        user,
+        req,
+        dest,
+        &settings,
+        &switches,
+        claim,
+        carried,
+        forum.as_ref(),
     ))
     .await?;
-    if let (Some(root_id), Some(channel_id)) = (message.thread_root_id, message.channel_id) {
-        sqlx::query(
-            "UPDATE forum_posts SET reply_count = reply_count + 1, last_reply_id = $1, last_activity_at = $2, archived_at = CASE WHEN closed_at IS NULL AND locked_at IS NULL THEN NULL ELSE archived_at END WHERE message_id = $3 AND channel_id = $4",
-        )
-        .bind(message.id)
-        .bind(message.created_at)
-        .bind(root_id)
-        .bind(channel_id)
-        .execute(db)
-        .await?;
-    }
-    // A forum post is the ordinary top-level message plus a small indexed summary. Keeping this
-    // write beside the shared message path also makes old clients and rolling upgrades produce
-    // forum rows without a second message model.
-    if let SendTo::Channel(channel_id) = to
-        && message.thread_root_id.is_none()
-        && sqlx::query("SELECT 1 FROM channels WHERE id = $1 AND subkind = 'forum'")
-            .bind(channel_id)
-            .fetch_optional(db)
-            .await?
-            .is_some()
-    {
-        let title = message
-            .content
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("Untitled post")
-            .chars()
-            .take(150)
-            .collect::<String>();
-        sqlx::query("INSERT INTO forum_posts(message_id, channel_id, author, title, created_at, last_activity_at) VALUES($1,$2,$3,$4,$5,$5) ON CONFLICT(message_id) DO NOTHING")
-            .bind(message.id)
-            .bind(channel_id)
-            .bind(&user.username)
-            .bind(title)
-            .bind(message.created_at)
-            .execute(db)
-            .await?;
-    }
     crate::api::grants::record::posted(message.id);
     Ok(message)
 }
@@ -3296,7 +3458,7 @@ pub(super) async fn location_of(
         });
     }
     let row = sqlx::query(
-        "SELECT m.content, m.created_at, m.fwd_created_at, m.fwd_source_id, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_origin, m.fwd_dropped, m.body FROM messages m WHERE m.id = $1",
+        "SELECT m.content, m.created_at, m.fwd_created_at, m.fwd_source_id, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_origin, m.fwd_dropped, m.body, m.fwd_post_title FROM messages m WHERE m.id = $1",
     )
     .bind(id)
     .fetch_optional(db)
@@ -3329,13 +3491,16 @@ pub(super) async fn location_of(
         row.try_get::<Option<i64>, _>(2)?,
         row.try_get::<Option<i64>, _>(3)?,
     ) {
-        (Some(created_at), Some(source_id)) => Some(crate::api::forward_ref(
-            original.map(|a| user_from(&refs, &a)),
-            created_at,
-            source_id,
-            row.try_get::<Option<String>, _>(5)?.as_deref(),
-            dropped,
-        )),
+        (Some(created_at), Some(source_id)) => Some(ForwardRef {
+            post_title: row.try_get(8)?,
+            ..crate::api::forward_ref(
+                original.map(|a| user_from(&refs, &a)),
+                created_at,
+                source_id,
+                row.try_get::<Option<String>, _>(5)?.as_deref(),
+                dropped,
+            )
+        }),
         _ => None,
     };
     label_origins(db, forward.as_mut()).await?;
@@ -3899,7 +4064,7 @@ async fn send_sealed_dm(
         ));
     }
     req.content = crate::e2ee::content::PLACEHOLDER.to_string();
-    let settings = Settings::cached(db).await;
+    let settings = author_settings(db, &user.username, req.media_id.is_some()).await?;
     let switches = write.switches(&settings);
     Box::pin(deliver(
         state,
@@ -3910,6 +4075,7 @@ async fn send_sealed_dm(
         &switches,
         None,
         Carried::Sealed(&sealed),
+        None,
     ))
     .await
 }
@@ -3954,6 +4120,25 @@ pub(crate) async fn delete_message(
         ))
         .await?;
     }
+    if let Some(channel) = scope.channel_id() {
+        Box::pin(crate::fed::rooms::redact(
+            &state,
+            &mut tx,
+            channel,
+            id,
+            &user.username,
+        ))
+        .await?;
+    }
+    #[cfg(feature = "server-plugins")]
+    let plugin = crate::server_plugins::actions::deletion(
+        &state,
+        &mut tx,
+        &user,
+        &right,
+        audit.as_ref().map(|(_, actor, _)| actor),
+    )
+    .await?;
     crate::db::messages::delete(&mut tx, right).await?;
     if let Some((server, actor, channel)) = audit {
         audit::record(
@@ -3970,6 +4155,10 @@ pub(crate) async fn delete_message(
         .await?;
     }
     tx.commit().await?;
+    #[cfg(feature = "server-plugins")]
+    if let Some(deletion) = plugin {
+        deletion.committed();
+    }
     announce_counts(&state, pinged).await;
     let msg = scope;
     let (channel_id, dm_id, thread_root_id, kind, server, dm_users) = (
@@ -4019,6 +4208,14 @@ pub(crate) async fn delete_moderated(
     let pinged = pinged_by(&state.db, id).await?;
     let by = delete.actor().by();
     let mut tx = state.db.begin().await?;
+    // An automated deletion carries no member signature or device seal.
+    crate::db::lock_server(&mut tx, delete.server()).await?;
+    if crate::fed::rooms::frozen(&mut tx, delete.server()).await? {
+        return Err(ApiError::conflict(
+            StatusCode::CONFLICT,
+            "Automated message deletion is unavailable in shared servers.",
+        ));
+    }
     Box::pin(crate::automations::produce::message_deleted(
         &mut tx,
         state,
@@ -4189,6 +4386,43 @@ pub(crate) async fn edit_message(
     Authed(user): Authed,
     Json(req): Json<EditReq>,
 ) -> Result<Json<Message>, ApiError> {
+    let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
+    let message = user.edit_target(&message, false)?.message();
+    edit_plain(state, user, message, req, None).await
+}
+
+/// A forum contribution grants access to the opening text alone. All text
+/// checks and publication still go through the ordinary message editor.
+pub(super) async fn edit_wiki(
+    state: &AppState,
+    write: &super::forum::wiki::Write<'_>,
+    content: String,
+) -> Result<Json<Message>, ApiError> {
+    let req = EditReq {
+        content: Some(content),
+        media_alt: None,
+        embeds: None,
+        embeds_hidden: None,
+        e2ee: None,
+    };
+    edit_plain(
+        state.clone(),
+        write.user.clone(),
+        write.root,
+        req,
+        Some(write),
+    )
+    .await
+}
+
+async fn edit_plain(
+    state: AppState,
+    user: User,
+    message: &ResolvedMessage,
+    req: EditReq,
+    wiki: Option<&super::forum::wiki::Write<'_>>,
+) -> Result<Json<Message>, ApiError> {
+    let id = message.scope().id();
     let EditReq {
         content,
         media_alt,
@@ -4196,8 +4430,6 @@ pub(crate) async fn edit_message(
         embeds_hidden,
         e2ee: _,
     } = req;
-    let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    let message = user.edit_target(&message, false)?.message();
     if let Some(hidden) = embeds_hidden {
         if content.is_some() || media_alt.is_some() || new_cards.is_some() {
             return Err(ApiError::invalid(
@@ -4208,16 +4440,20 @@ pub(crate) async fn edit_message(
         set_preview_visibility(&state, message, hidden).await?;
         return edited_for(&state, &user, message).await;
     }
-    let right = message.edit_right(&state.db).await?;
+    let media_removed = if let Some(write) = wiki {
+        write.media_removed
+    } else {
+        let right = message.edit_right(&state.db).await?;
+        let row = crate::db::messages::edit_facts(&state.db, &right)
+            .await?
+            .ok_or_else(crate::api::access::not_found)?;
+        if row.try_get::<String, _>(0)? != "user" || row.try_get::<Option<i64>, _>(2)?.is_some() {
+            return Err(ApiError::invalid("Cannot edit this message", "id"));
+        }
+        row.try_get(1)?
+    };
     let content =
         content.ok_or_else(|| ApiError::invalid("Message text is required", "content"))?;
-    let row = crate::db::messages::edit_facts(&state.db, &right)
-        .await?
-        .ok_or_else(crate::api::access::not_found)?;
-    let (kind, media_removed): (String, i64) = (row.try_get(0)?, row.try_get(1)?);
-    if kind != "user" || row.try_get::<Option<i64>, _>(2)?.is_some() {
-        return Err(ApiError::invalid("Cannot edit this message", "id"));
-    }
     let stored = {
         let mut conn = state.db.acquire().await?;
         crate::api::seal::stored_parts(crate::db::ring(&state.db), &mut conn, id).await?
@@ -4235,20 +4471,50 @@ pub(crate) async fn edit_message(
         Some(channel) => Some(channel.member_rights(&state.db).await?),
         None => None,
     };
-    let settings = Settings::cached(&state.db).await;
+    let settings = author_settings(&state.db, &user.username, false).await?;
     let switches = message.channel().map_or_else(
         || Switches::site(&settings),
         |channel| channel.switches(&settings),
     );
     let body = switches.with::<fs::Edits, _>((content != old).then_some(content.as_str()))?;
+    let max = super::access_profiles::account_limit(
+        &mut *state.db.acquire().await?,
+        &user.username,
+        rchat_access_policy::Limit::Message,
+        state.limits.message_max_chars as i64,
+    )
+    .await?;
     let attached = message.scope().media_id().is_some() && media_removed == 0;
+    #[cfg(feature = "server-plugins")]
+    let (content, plugin) = if crate::server_plugins::messages::active(&state)
+        && body.is_some()
+        && let Some(channel) = message.channel()
+        && channel.server().is_member()
+        && !channel.staff_view()
+    {
+        message_length(&content, max)?;
+        settings.check_profanity(ProfanityTarget::Messages, &content)?;
+        let write = crate::server_plugins::messages::begin(
+            &state,
+            &user,
+            channel,
+            &content,
+            Some((id, &old)),
+        )
+        .await?;
+        (write.text()?.to_owned(), Some(write))
+    } else {
+        (content, None)
+    };
+    #[cfg(feature = "server-plugins")]
+    let body = switches.with::<fs::Edits, _>((content != old).then_some(content.as_str()))?;
     let passed = match (&body, message.channel()) {
         (Some((_, text)), Some(channel)) => {
-            check_len(text, state.limits.message_max_chars, "Message")?;
+            message_length(text, max)?;
             let sent = guard::Sent {
                 server: channel.server().name(),
                 channel: channel.id(),
-                writer: guard::Writer::Member(message.scope().author()),
+                writer: guard::Writer::Member(&user.username),
                 shape: guard::Shape {
                     thread: message.scope().thread_root_id().is_some(),
                     attachments: u32::from(attached),
@@ -4260,7 +4526,7 @@ pub(crate) async fn edit_message(
             Some(Box::pin(guard::message(&state, sent, screened)).await?)
         }
         (Some((_, text)), None) => {
-            check_len(text, state.limits.message_max_chars, "Message")?;
+            message_length(text, max)?;
             None
         }
         (None, _) => None,
@@ -4274,7 +4540,11 @@ pub(crate) async fn edit_message(
         Some(list) => Cards::member(list, rights.as_ref(), &settings, &switches)?,
         None => old_cards.clone(),
     };
-    if content.trim().is_empty() && !attached && cards.is_empty() {
+    if content.trim().is_empty()
+        && !attached
+        && cards.is_empty()
+        && message.scope().kind() != "poll"
+    {
         return Err(ApiError::invalid("Message is empty", "content"));
     }
 
@@ -4286,13 +4556,14 @@ pub(crate) async fn edit_message(
             ));
         }
         Some(text) => crate::api::alt_text::clean_alt(
-            &Settings::cached(&state.db).await,
+            &settings,
             text.as_deref(),
             message.channel().is_some(),
         )?,
         None => old_alt.clone(),
     };
-    if content != old || alt != old_alt || cards != old_cards {
+    if content != old || alt != old_alt || cards != old_cards || wiki.is_some_and(|w| w.restoring())
+    {
         let relink = embeds::extract_urls(&content) != embeds::extract_urls(&old);
         let rich = !cards.is_empty() && cards != old_cards;
         let follow_edit = if message.channel().is_some() {
@@ -4302,6 +4573,8 @@ pub(crate) async fn edit_message(
         };
         let edit = Edit {
             follow_edit,
+            #[cfg(feature = "server-plugins")]
+            plugin: plugin.map(|hook| (hook, old.as_str())),
             id,
             content: body,
             alt: (alt != old_alt).then_some(alt.as_deref()),
@@ -4321,7 +4594,29 @@ pub(crate) async fn edit_message(
             rich,
         )
         .await?;
-        crate::db::messages::lock(&state.db, &mut write.0, right.message().key()).await?;
+        crate::db::messages::lock(&state.db, &mut write.0, message.key()).await?;
+        if (content != old || wiki.is_some())
+            && message.scope().thread_root_id().is_none()
+            && message
+                .channel()
+                .is_some_and(|c| c.kind() == ChannelKind::Forum)
+        {
+            use super::forum::wiki::{Change, record};
+            let change = Change::Body {
+                old: &old,
+                new: &content,
+                wiki,
+            };
+            Box::pin(record(
+                &state.db,
+                &mut write.0,
+                message,
+                &user,
+                change,
+                edit.at,
+            ))
+            .await?;
+        }
         if content != old
             && let Some(channel) = message.scope().channel_id()
         {
@@ -4330,8 +4625,20 @@ pub(crate) async fn edit_message(
                 &state,
                 channel,
                 id,
-                message.scope().author(),
+                &user.username,
                 &old,
+            ))
+            .await?;
+        }
+        if let Some(channel) = message.scope().channel_id() {
+            Box::pin(crate::fed::rooms::edit(
+                &state,
+                &mut write.0,
+                channel,
+                id,
+                &user.username,
+                &content,
+                edit.cards.is_empty(),
             ))
             .await?;
         }
@@ -4343,7 +4650,7 @@ pub(crate) async fn edit_message(
             msg.server().map(str::to_string),
             msg.dm_users().map(<[String]>::to_vec),
         );
-        if relink && !text_only {
+        if relink && !text_only && switches.part::<fs::AssetPreviews>().is_some() {
             embeds::spawn_unfurl(
                 &state,
                 server.clone(),
@@ -4395,7 +4702,7 @@ async fn set_preview_visibility(
     let server = scope.server().map(str::to_string);
     let users = scope.dm_users().map(<[String]>::to_vec);
     if !hidden && !updated.no_previews && updated.embeds.is_empty() {
-        let settings = Settings::cached(db).await;
+        let settings = author_settings(db, scope.author(), false).await?;
         let switches = message
             .channel()
             .map_or_else(|| Switches::site(&settings), |c| c.switches(&settings));
@@ -4468,6 +4775,8 @@ impl EditText<'_> {
 
 struct Edit<'a> {
     follow_edit: Option<(i64, super::follows::Recipients)>,
+    #[cfg(feature = "server-plugins")]
+    plugin: Option<(crate::server_plugins::messages::Write, &'a str)>,
     id: i64,
     content: Option<(On<'a, fs::Edits>, EditText<'a>)>,
     alt: Option<Option<&'a str>>,
@@ -4488,6 +4797,8 @@ async fn store_edit(
 ) -> Result<bool, ApiError> {
     let Edit {
         follow_edit,
+        #[cfg(feature = "server-plugins")]
+        plugin,
         id,
         content,
         alt,
@@ -4506,6 +4817,15 @@ async fn store_edit(
     };
     if Cards::stored(parts.embeds.as_deref()) != expected_cards {
         return Err(crate::api::rich_embeds::cards_changed());
+    }
+    #[cfg(feature = "server-plugins")]
+    if let Some((_, expected)) = &plugin
+        && parts.content != *expected
+    {
+        return Err(ApiError::conflict(
+            StatusCode::CONFLICT,
+            "The message changed during the edit. Try again.",
+        ));
     }
     let mut parts = parts;
     if let Some((_, body)) = content {
@@ -4531,7 +4851,15 @@ async fn store_edit(
     if let Some((channel, targets)) = follow_edit {
         targets.queue(&mut tx, channel, id, at, true).await?;
     }
+    #[cfg(feature = "server-plugins")]
+    if let Some((hook, _)) = &plugin {
+        hook.current()?;
+    }
     tx.commit().await?;
+    #[cfg(feature = "server-plugins")]
+    if let Some((hook, _)) = plugin {
+        hook.committed(id).await;
+    }
     Ok(no_previews)
 }
 
@@ -6363,7 +6691,7 @@ pub(crate) async fn unreads(
     let db = &state.read();
     let restricted = member_channel_rights(db, &user).await?;
     let channel_sql = format!(
-        "SELECT x.id, x.server, x.latest, (SELECT lm.created_at FROM messages lm WHERE lm.id = x.latest), x.last_read, x.joined_at FROM (SELECT c.id, c.server, (SELECT m.id FROM messages m WHERE m.channel_id = c.id AND m.thread_root_id IS NULL AND m.author <> $1 AND {LIVE_MESSAGE} ORDER BY m.id DESC LIMIT 1) AS latest, COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'c' || c.id), 0) AS last_read, mem.joined_at FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE c.kind = 'text') x"
+        "SELECT x.id, x.server, x.latest, (SELECT lm.created_at FROM messages lm WHERE lm.id = x.latest), x.last_read, x.joined_at FROM (SELECT c.id, c.server, (SELECT m.id FROM messages m WHERE m.channel_id = c.id AND (c.kind = 'text' OR (c.kind = 'voice' AND m.kind = 'stage_start')) AND m.thread_root_id IS NULL AND m.author <> $1 AND {LIVE_MESSAGE} ORDER BY m.id DESC LIMIT 1) AS latest, COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'c' || c.id), 0) AS last_read, mem.joined_at FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE c.kind = 'text' OR (c.kind = 'voice' AND EXISTS(SELECT 1 FROM group_pings g WHERE g.channel_id = c.id))) x"
     );
     let channel_rows = sqlx::query(sqlx::AssertSqlSafe(channel_sql))
         .bind(&user.username)
@@ -6590,12 +6918,12 @@ pub(crate) async fn unread_count(
 /// banned, member of a password-protected server, view permission). For a DM, the caller must be
 /// a participant. Otherwise nothing is stored. Also marks the unseen pings of the caller in the
 /// scope as seen (all kinds, outside threads, ids up to `pings_until` if given). A thread scope
-/// (`t<root id>`) stores no position. It marks pings on the replies of the thread as seen and has
+/// (`t<root id>`) records the last reply read in a channel. It marks thread pings seen and has
 /// the same checks as listing the thread. Requires a bearer token. If the position is stored or
 /// pings were marked seen, emits `read_updated` to the connections of the caller with
 /// `pings_until` (the highest ping id marked seen, 0 for none). Other devices then clear those
 /// badges and keep newer ones. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/read", tag = "Messages", request_body = ReadReq, responses((status = 200, description = "The stored read position, which never moves backwards (for a thread, `last_read` as sent)", body = ReadState), (status = 400, description = "`scope` is not `c`, `d` or `t` followed by digits (`Invalid scope`), or a `t` scope names a thread reply, a call log or a notice (`Threads only start on top-level messages`). Malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the channel, DM or thread root does not exist or you cannot read it (hidden channel, before your join without read history, a server you have no access to or are banned from, a DM you are not in, or a participant's account is being deleted); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/read", tag = "Messages", request_body = ReadReq, responses((status = 200, description = "The stored read position, which never moves backwards (for a DM thread, `last_read` as sent)", body = ReadState), (status = 400, description = "`scope` is not `c`, `d` or `t` followed by digits (`Invalid scope`), or a `t` scope names a thread reply, a call log or a notice (`Threads only start on top-level messages`). Malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the channel, DM or thread root does not exist or you cannot read it (hidden channel, before your join without read history, a server you have no access to or are banned from, a DM you are not in, or a participant's account is being deleted); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn mark_read(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -6742,7 +7070,7 @@ async fn latest_readable(
 
 /// Checks access like the message lists, stores the read position and marks pings seen, then
 /// echoes `read_updated` to the reader's connections when something changed. Returns the stored
-/// position (for a thread, the given `last_read`, or 0).
+/// position (for a DM thread, the given `last_read`, or 0).
 async fn read_scope(
     state: &AppState,
     user: &User,
@@ -6760,11 +7088,51 @@ async fn read_scope(
     let (since, notices) = match target {
         ReadTarget::Thread(id) => {
             let root = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
-            let home = match root.thread_home()? {
-                ThreadHome::Channel(channel) => format!("c{}", channel.id()),
+            let mut position_changed = false;
+            let (home, position) = match root.thread_home()? {
+                ThreadHome::Channel(channel) => {
+                    let latest = match given {
+                        Some(id) => id,
+                        None => {
+                            let floor = channel.history_floor(&state.db).await?;
+                            let readable = HistoryFloor::sql("m.created_at", "m.author", 3);
+                            let sql = format!(
+                                "SELECT COALESCE(MAX(m.id),0) FROM messages m WHERE m.thread_root_id=$1
+                                 AND m.channel_id=$2 AND {readable} AND {LIVE_MESSAGE}"
+                            );
+                            floor
+                                .bind(
+                                    sqlx::query(sqlx::AssertSqlSafe(sql))
+                                        .bind(root.key())
+                                        .bind(channel.key()),
+                                )
+                                .fetch_one(&state.db)
+                                .await?
+                                .try_get(0)?
+                        }
+                    };
+                    let previous = sqlx::query_scalar::<_, i64>(
+                        "SELECT last_read FROM read_state WHERE username = $1 AND scope = $2",
+                    )
+                    .bind(&user.username)
+                    .bind(scope)
+                    .fetch_optional(&state.db)
+                    .await?
+                    .unwrap_or(0);
+                    let stored = if latest > 0 {
+                        let stored =
+                            crate::db::touch::store_read(&state.db, &user.username, scope, latest)
+                                .await?;
+                        position_changed = stored > previous;
+                        Some(stored)
+                    } else {
+                        None
+                    };
+                    (format!("c{}", channel.id()), stored)
+                }
                 ThreadHome::Dm { id: dm, users: _ } => {
                     resolve_dm(&state.db, dm, user).await?;
-                    format!("d{dm}")
+                    (format!("d{dm}"), None)
                 }
             };
             let seen = mark_seen(
@@ -6777,13 +7145,13 @@ async fn read_scope(
                 pings_until,
             )
             .await?;
-            let last_read = given.unwrap_or(0);
-            if let Some(pings_until) = seen {
+            let last_read = position.or(given).unwrap_or(0);
+            if position_changed || seen.is_some() {
                 state.hub.broadcast(WsEvent::ReadUpdated {
                     username: user.username.clone(),
                     scope: scope.to_string(),
                     last_read,
-                    pings_until,
+                    pings_until: seen.unwrap_or(0),
                 });
             }
             return Ok(last_read);
@@ -6939,6 +7307,13 @@ pub(crate) async fn mark_read_batch(
             targets.push((scope, target));
         }
     }
+    // Resolve explicit thread scopes before channel and DM scopes. A channel read also clears
+    // thread pings and emits a thread update. Processing the explicit scope first keeps one
+    // `read_updated` event per changed scope when a batch names both forms.
+    targets.sort_by_key(|(_, target)| match target {
+        ReadTarget::Thread(_) => 0,
+        ReadTarget::Channel(_) | ReadTarget::Dm(_) => 1,
+    });
     if !READ_BATCHES.take(
         &format!("{}\n{}", pool_key(&state.db), user.username),
         1.0,
@@ -7294,6 +7669,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sending_and_editing_apply_the_current_authors_controls() {
+        let (state, path) = temp_state("message_author_controls").await;
+        let db = &state.db;
+        let cid = general_id(db).await;
+        crate::db::NewUser::plain("alice").add(db).await;
+        add_member(db, "rchat", "alice", 0, 0, now()).await;
+        let file = "f1".repeat(16);
+        add_media(db, &file, Some("alice")).await;
+        for (key, value) in [
+            ("message_chars", "12"),
+            ("asset_uploads", "false"),
+            ("asset_previews", "false"),
+        ] {
+            let assigned = sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,$1,$2,1 FROM users WHERE username='alice'")
+                .bind(key).bind(value).execute(db).await.unwrap();
+            assert_eq!(assigned.rows_affected(), 1);
+        }
+        let posted = send_with(&state, cid, "alice", "short".into(), None)
+            .await
+            .unwrap()
+            .0;
+        assert!(posted.no_previews);
+        let too_long = "x".repeat(13);
+        for error in [
+            send_with(&state, cid, "alice", too_long.clone(), None)
+                .await
+                .err()
+                .unwrap(),
+            edit(&state, posted.id, "alice", &too_long)
+                .await
+                .err()
+                .unwrap(),
+        ] {
+            let reason = error.reason().unwrap();
+            assert_eq!(reason.kind, rchat_wire::ReasonKind::Limit);
+            assert_eq!(reason.control.as_deref(), Some("message_chars"));
+            assert_eq!(reason.value, Some(12));
+        }
+        let error = send_with(&state, cid, "alice", String::new(), Some(&file))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            error.reason().unwrap().kind,
+            rchat_wire::ReasonKind::OffAccount
+        );
+        sqlx::query("DELETE FROM user_policy WHERE key='asset_uploads'")
+            .execute(db)
+            .await
+            .unwrap();
+        let Json(accepted) = send_with(&state, cid, "alice", String::new(), Some(&file))
+            .await
+            .unwrap();
+        assert_eq!(accepted.media.unwrap().id, file);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn messages_over_the_configured_length_are_refused() {
         let (state, path) = temp_state("msg_len_configured").await;
         let wide = state.clone();
@@ -7631,6 +8065,7 @@ mod tests {
         let (state, path) = temp_state("p2p_switch").await;
         let db = &state.db;
         let cid = general_id(db).await;
+        add_user(db, "alice", "Alice").await;
         add_member(db, "rchat", "alice", 0, 0, now()).await;
         let hash = "AB".repeat(32);
         set_switch(db, "asset_uploads", false).await;
@@ -7650,6 +8085,20 @@ mod tests {
             .media
             .expect("media");
         assert_eq!(old.sha256, None);
+        for key in ["p2p", "p2p_attachments"] {
+            sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,$1,'false',1 FROM users WHERE username='alice'")
+                .bind(key)
+                .execute(db)
+                .await
+                .unwrap();
+            let answer = send_req(&state, cid, p2p_req(&"2c".repeat(16), 1, None)).await;
+            assert!(matches!(answer, Err(ApiError(StatusCode::FORBIDDEN, _, _))));
+            sqlx::query("DELETE FROM user_policy WHERE key=$1")
+                .bind(key)
+                .execute(db)
+                .await
+                .unwrap();
+        }
         for (id, size, sha) in [
             ("3c".repeat(16), 1i64 << 53, Some(hash.clone())),
             ("3d".repeat(16), -1, Some(hash.clone())),
@@ -14087,7 +14536,11 @@ mod tests {
                 .await
                 .expect("read state")
                 .map(|r| r.try_get(0).expect("last_read"));
-        assert_eq!(position, None, "threads store no read position");
+        assert_eq!(
+            position,
+            Some(reply.id),
+            "thread replies have their own read mark"
+        );
 
         let hidden = add_channel(db, "hidden", "text").await;
         perm(db, hidden, "u:alice", 1).await;
@@ -15532,6 +15985,7 @@ mod tests {
 
     fn named(m: &Message) -> Named {
         let ForwardRef {
+            post_title: _,
             author: _,
             created_at: _,
             source_id: _,
@@ -17128,7 +17582,7 @@ mod tests {
         };
         let started = tokio::time::Instant::now();
         let m = say(&state, (Some(cid), None, None), "boss", "@everyone @crew").await;
-        let sent = started.elapsed();
+        let _sent = started.elapsed();
         assert_eq!(m.group_mentions.len(), 2);
         assert_eq!(
             count("SELECT COUNT(*) FROM group_pings").await,
@@ -17138,7 +17592,7 @@ mod tests {
         assert_eq!(count("SELECT COUNT(*) FROM pings").await, 0, "no fan-out");
         let started = tokio::time::Instant::now();
         let here = say(&state, (Some(cid), None, None), "boss", "@here").await;
-        let here_sent = started.elapsed();
+        let _here_sent = started.elapsed();
         assert_eq!(here.group_mentions.len(), 1);
         assert_eq!(count("SELECT COUNT(*) FROM group_pings").await, 3);
         assert_eq!(
@@ -17149,7 +17603,7 @@ mod tests {
 
         let started = tokio::time::Instant::now();
         let odd = group_items(&state, "u1").await;
-        let read_odd = started.elapsed();
+        let _read_odd = started.elapsed();
         let even = group_items(&state, "u4000").await;
         assert_eq!(odd[&c][1].kinds, vec![GroupKind::Everyone, GroupKind::Role]);
         assert_eq!(odd[&c][0].kinds, vec![GroupKind::Here]);
@@ -17175,9 +17629,6 @@ mod tests {
                 "full scan of {table}:\n{plan}"
             );
         }
-        eprintln!(
-            "group scale: {MEMBERS} members, @everyone+@role send {sent:?}, @here send {here_sent:?}, unreads {read_odd:?}\n{plan}"
-        );
         done(state, path).await;
     }
 }

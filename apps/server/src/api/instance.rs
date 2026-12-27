@@ -112,6 +112,10 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         following: _,
         server_onboarding: _,
         automations: _,
+        room_events: _,
+        workspace_apps: _,
+        app_links: _,
+        apps_remote: _,
         reminders: _,
         fun_effects: _,
         device_move: _,
@@ -138,6 +142,15 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         follow_queue_max: _,
         server_creation: _,
         server_joining: _,
+        fed,
+        fed_allowlist: _,
+        fed_invites: _,
+        fed_profiles: _,
+        fed_reports: _,
+        fed_directory: _,
+        fed_servers_in: _,
+        fed_servers_out: _,
+        fed_servers_hold: _,
         server_search: _,
         dm_creation: _,
         friend_requests: _,
@@ -157,9 +170,34 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         session_addresses: _,
         push,
         push_peer_wakes,
-    } = Settings::cached(&state.read()).await;
+        profile_posts: _,
+        guest_posts: _,
+        public_posts: _,
+        post_media: _,
+        post_rss: _,
+        post_follows: _,
+        post_replies: _,
+        post_boosts: _,
+        post_favorites: _,
+        social_feed: _,
+        social_ranking: _,
+        recommendations: _,
+        activitypub: _,
+        post_video: _,
+        post_audio: _,
+        post_tags: _,
+        post_search: _,
+        post_polls: _,
+        post_notices: _,
+        post_bookmarks: _,
+    } = crate::infrastructure::domains::settings(Settings::cached(&state.read()).await);
+    let site = crate::infrastructure::domains::site();
+    let origin = site.as_ref().map_or_else(
+        || state.instance.origin(peer, headers),
+        |site| site.domain.clone(),
+    );
     let mut info = state.instance.discovery(
-        &state.instance.origin(peer, headers),
+        &origin,
         Features {
             sessions: true,
             web_push: true,
@@ -174,20 +212,36 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
             lookups: true,
             reports: true,
             report_forms: true,
+            thread_follows: true,
+            room_events: true,
+            workspace_apps: true,
             forward_attachment_choice: true,
             bulk,
         },
         state.sso.auth_info(password_login, registration),
         &state.limits,
     );
-    if oauth_provider && let Some(url) = &state.instance.public_url {
+    info.site = site;
+    if let Some(site) = &mut info.site {
+        crate::infrastructure::domains::handoff::discovery(state, site).await;
+    }
+    let alias = crate::infrastructure::domains::alias();
+    crate::infrastructure::domains::providers::discovery(state, &mut info.auth).await;
+    if !fed || alias {
+        info.fed = None;
+    }
+    info.card_uri = crate::infrastructure::cards::discovery(state);
+    if !alias
+        && oauth_provider
+        && let Some(url) = &state.instance.public_url
+    {
         let issuer = url.origin().ascii_serialization();
         info.oauth = Some(crate::instance::OAuthInfo {
             metadata_url: format!("{issuer}/.well-known/openid-configuration"),
             issuer,
         });
     }
-    if let Some(proxy) = &state.sso.config.forward {
+    if !alias && let Some(proxy) = &state.sso.config.forward {
         info.trust.forward_auth = true;
         info.trust.forward_name = Some(proxy.name.clone());
     }
@@ -199,10 +253,9 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
     if !p2p && !p2p_attachments {
         info.peerjs_url = String::new();
     }
-    let policy = crate::api::policy::Policy::cached(&state.read()).await;
-    info.name = policy.brand.instance_name.clone();
-    info.mark_url = policy
-        .brand
+    let brand = crate::infrastructure::domains::brand_for(state).await;
+    info.name = brand.instance_name.clone();
+    info.mark_url = brand
         .asset(crate::api::brand::Asset::Mark192)
         .map(|path| format!("{}{path}", info.public_url));
     info
@@ -212,8 +265,8 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
 ///
 /// Who this instance is: id, name, host, versions, the URLs of its API, WebSocket gateway and
 /// PeerJS server, which optional features are on, and its limits. No authentication.
-/// Cached for 60 seconds (`Cache-Control: public` when `PUBLIC_URL` is set, `private` when
-/// the URLs are derived from the request host). General rate-limit bucket.
+/// One-address sites cache discovery for 60 seconds. With aliases, discovery is
+/// private and varies by host. General rate-limit bucket.
 #[utoipa::path(get, path = "/api/v1/instance", tag = "Instance", responses((status = 200, description = "Who this instance is: id, name, URLs, versions, features and limits", body = InstanceInfo), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(()))]
 pub(crate) async fn instance(
     State(state): State<AppState>,
@@ -412,6 +465,19 @@ pub(crate) async fn p2p_binding(
     let on = switches.part::<P2pFeature>().ok_or_else(|| {
         crate::api::policy::refused(crate::api::features::Feature::P2p.item(), not_found())
     })?;
+    if !super::access_profiles::enabled(
+        &state.db,
+        &user.username,
+        rchat_access_policy::Switch::P2p,
+        true,
+    )
+    .await?
+    {
+        return Err(crate::api::policy::left_out(
+            &rchat_settings::items::FEATURE_P2P,
+            not_found(),
+        ));
+    }
     rare::take(&state, Rare::P2pBinding, Some(&user))?;
     if user.username.contains('@') {
         return Err(ApiError::conflict(
@@ -641,6 +707,14 @@ pub fn well_known_routes() -> Router<AppState> {
     Router::new()
         .route("/.well-known/rchat", get(well_known))
         .route(
+            "/.well-known/rchat-domain/{nonce}",
+            get(crate::infrastructure::domains::verify::domain_challenge),
+        )
+        .route(
+            "/.well-known/rchat-card",
+            get(crate::infrastructure::cards::address_card),
+        )
+        .route(
             "/.well-known/openid-configuration",
             get(openid_configuration),
         )
@@ -762,6 +836,7 @@ mod tests {
         }
         let client = reqwest::Client::new();
         let root = register(&client, &format!("http://{addr}"), "root").await;
+        crate::api::test_util::allow_password(&state, "root").await;
         let res = client
             .patch(format!("http://{addr}/api/admin/settings"))
             .header("content-type", "application/json")
@@ -1321,6 +1396,20 @@ mod tests {
                 .send()
         };
         assert_eq!(bind().await.unwrap().status(), StatusCode::OK);
+        sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,'p2p','false',1 FROM users WHERE username='alice'")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let denied = bind().await.unwrap();
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            json(denied).await["reason"],
+            serde_json::json!({"kind":"off_account", "control":"p2p"})
+        );
+        sqlx::query("DELETE FROM user_policy WHERE key='p2p' AND uid=(SELECT uid FROM users WHERE username='alice')")
+            .execute(&state.db)
+            .await
+            .unwrap();
         let off = switch(r#"{"p2p": false, "e2ee": true, "widgets": true}"#)
             .await
             .unwrap();
@@ -1956,6 +2045,9 @@ mod tests {
             lookups: true,
             reports: true,
             report_forms: true,
+            thread_follows: true,
+            room_events: true,
+            workspace_apps: true,
             forward_attachment_choice: true,
             bulk: true,
         };
@@ -2030,6 +2122,9 @@ mod tests {
             lookups: true,
             reports: true,
             report_forms: true,
+            thread_follows: true,
+            room_events: true,
+            workspace_apps: true,
             forward_attachment_choice: true,
             bulk: true,
         };
@@ -2214,6 +2309,9 @@ mod tests {
                 lookups: true,
                 reports: true,
                 report_forms: true,
+                thread_follows: true,
+                room_events: true,
+                workspace_apps: true,
                 forward_attachment_choice: true,
                 bulk: true,
             },

@@ -945,6 +945,7 @@ export interface Arrival {
 }
 
 export interface DmDeps {
+  continueHistory?: import('./sync').SyncDeps['continueHistory']
   onOwnMessage?: (peer: string) => void
   node: P2pNode
   store: P2pStore
@@ -999,6 +1000,7 @@ export class Dms {
   moreEntitled: ((ik: string, h: string) => Promise<boolean>) | null = null
   moreHolders: ((h: string) => Promise<string[]>) | null = null
   moreExpired: ((ik: string, h: string) => Promise<boolean>) | null = null
+  letterFiles: ReturnType<typeof import('./letters/files').fileGate> | null = null
   private autoChain: Promise<unknown> = Promise.resolve()
   // The browser refused to store more (quota exceeded). Pulls pause for a minute after that.
   storageFull = false
@@ -1022,6 +1024,7 @@ export class Dms {
       onState: room => this.changed(room),
       limits: { ...this.local.sync, ...deps.limits },
       dag: () => this.dag,
+      continueHistory: deps.continueHistory,
       inbox: this.local.inbox,
       onQuota: full => this.quota(full),
       quotaFull: () => this.storageFull && this.clock.now() - this.quotaAt < 60_000,
@@ -1037,11 +1040,13 @@ export class Dms {
       entitled: async (ik, h) =>
         (await this.entitled(ik, h)) ||
         ((await this.moreEntitled?.(ik, h)) ?? false) ||
+        ((await this.letterFiles?.entitled(ik, h)) ?? false) ||
         ((await deps.pictures?.entitled(ik, h)) ?? false),
       members: async h => [
         ...new Set([
           ...(await this.holdersOf(h)),
           ...((await this.moreHolders?.(h)) ?? []),
+          ...((await this.letterFiles?.holders(h)) ?? []),
           ...(deps.pictures?.holders(h) ?? []),
         ]),
       ],

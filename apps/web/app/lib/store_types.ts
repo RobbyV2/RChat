@@ -184,12 +184,19 @@ export type ActiveDialog =
     }
   | { kind: 'peer_code'; request: import('./client/peer_links').PeerLinkRequest }
   | import('./client/instance_links').InstanceLinkDialog
-  | { kind: 'add_instance'; origin?: string; username?: string }
+  | { kind: 'add_instance'; origin?: string; username?: string; signupCode?: () => string }
   | { kind: 'account_switcher'; manage?: boolean }
   | { kind: 'move'; role?: 'new' | 'old' }
-  | { kind: 'add_server'; join?: string; locked?: boolean; tab?: 'create' | 'join' }
+  | {
+      kind: 'add_server'
+      join?: string
+      locked?: boolean
+      tab?: 'create' | 'join'
+      directory?: boolean
+    }
+  | import('./remote/servers').RemoteDialog
   | { kind: 'join_steps'; server: string }
-  | { kind: 'app_preview'; server: string }
+  | { kind: 'app_preview'; server: string; workspace?: boolean; dm?: number; appId?: number }
   | {
       kind: 'server_settings'
       server: string
@@ -205,6 +212,7 @@ export type ActiveDialog =
   | ({ kind: 'timeout' } & ModerationTarget)
   | { kind: 'server_profile'; server: string }
   // `channel`: the channel the invite lands in.
+  | { kind: 'room_events'; place: import('./place/room_events').EventPlace; channel?: string }
   | { kind: 'server_invite'; server: string; channel?: number }
   | { kind: 'profile_reset'; server: string; user: UserRef }
   | ({ kind: 'ban' } & ModerationTarget)
@@ -398,6 +406,8 @@ export interface RChatState extends E2eeActions {
   // arrives.
   sealJobs: Record<string, SealJob>
   // Counts up for a server (`''`: the instance) whenever its reports change.
+  roomEventsRev: Record<string, number>
+  eventInboxRev: number
   reportsRev: Record<string, number>
   // Counts up for a server whenever its automations change.
   automationsRev: Record<string, number>
@@ -455,8 +465,13 @@ export interface RChatState extends E2eeActions {
   view: View | null
   // Home shows: no view is open and the address is the root
   home: boolean
+  // Pages within Home, scoped to this session.
+  serverBrowser?: boolean
+  feedOpen?: boolean
+  lettersOpen?: boolean
   invite: OpenInvite | null
   configLink: string | null
+  profilePostLink: import('./profile_posts/links').ProfileLinkTarget | null
   messages: Record<string, Message[]>
   older: Record<string, OlderState>
   newer: Record<string, OlderState>
@@ -534,6 +549,14 @@ export interface RChatState extends E2eeActions {
   // The open place of the site administration page; null while it is closed. Only the site
   // admin's session ever sets it.
   adminPage: AdminPlace | null
+  // The admin editor reads the instance's public values while the account
+  // uses its own settings. Omitted on older instances and for guests.
+  publicSettings?: SiteSettings
+  policyRevision?: number
+  policyHint?: { scope: 'account' | 'profile' | 'all' }
+  siteAdminsRevision?: number
+  policyPending?: boolean
+  accountRules?: import('./account_policy').AccountRules | null
   settings: SiteSettings
   // The instance has sent its settings in this session; until then `settings` holds defaults.
   settingsLoaded: boolean
@@ -644,7 +667,7 @@ export interface RChatState extends E2eeActions {
   ) => Promise<void>
   openDm: (dmId: number, nav?: Nav, at?: number) => Promise<void>
   openLastDm: () => void
-  goHome: () => void
+  goHome: (destination?: 'servers' | 'feed' | 'letters') => void
   openInvite: (
     server: string,
     password?: string | null,
@@ -655,6 +678,8 @@ export interface RChatState extends E2eeActions {
   syncInvite: () => boolean
   syncConfigLink: () => boolean
   closeConfigLink: () => void
+  syncProfilePost: () => boolean
+  closeProfilePost: () => void
   applyConfig: (
     doc: ConfigDoc,
     keys: SectionKey[],

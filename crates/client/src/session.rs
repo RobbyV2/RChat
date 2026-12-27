@@ -1,6 +1,9 @@
 use crate::{
     Client, Error, Result, Secret,
-    api::{LoginReq, Me, SecondFactorReq},
+    api::{
+        AccountPassword, AuthResp, AvatarKind, ExchangeReq, ExchangeResp, LoginReq, Me, RecoverReq,
+        RegisterReq, SecondFactorReq,
+    },
     storage::Storage,
 };
 use rchat_crypto::{
@@ -37,19 +40,132 @@ impl Client {
         F: FnOnce(Vec<String>) -> Fut,
         Fut: Future<Output = Option<SecondFactor>>,
     {
+        self.authenticated_login(username, Some(password), None, second)
+            .await
+    }
+
+    /// Sign in with the account's seven ordered words, using the same second-factor flow.
+    pub async fn sign_in_words<F, Fut>(
+        &self,
+        username: &str,
+        words: Secret<Vec<String>>,
+        second: F,
+    ) -> Result<SignedIn>
+    where
+        F: FnOnce(Vec<String>) -> Fut,
+        Fut: Future<Output = Option<SecondFactor>>,
+    {
+        if words.expose().len() != 7 {
+            return Err(Error::Credential);
+        }
+        self.authenticated_login(username, None, Some(words), second)
+            .await
+    }
+
+    async fn authenticated_login<F, Fut>(
+        &self,
+        username: &str,
+        password: Option<Secret<String>>,
+        words: Option<Secret<Vec<String>>>,
+        second: F,
+    ) -> Result<SignedIn>
+    where
+        F: FnOnce(Vec<String>) -> Fut,
+        Fut: Future<Output = Option<SecondFactor>>,
+    {
         if self.session().is_some() {
             return Err(Error::Credential);
         }
         let body = LoginReq {
             username: username.into(),
-            password: Some(Some(password.expose().clone())),
+            password: password.map(|s| Some(s.expose().clone())),
             code: None,
             device: None,
             remember: None,
-            words: None,
+            words: words.map(|s| Some(s.expose().clone())),
         };
-        let answer = match self.api().login(&body).send().await {
-            Ok(reply) => reply.value,
+        let result = self.api().login(&body).send().await.map(|r| r.value);
+        self.finish_login(username, result, second).await
+    }
+
+    /// Exchange a verifier-bound browser sign-in for this instance only.
+    pub async fn sign_in_oidc<F, Fut>(
+        &self,
+        username: &str,
+        code: Secret<String>,
+        verifier: Secret<String>,
+        second: F,
+    ) -> Result<SignedIn>
+    where
+        F: FnOnce(Vec<String>) -> Fut,
+        Fut: Future<Output = Option<SecondFactor>>,
+    {
+        if self.session().is_some() {
+            return Err(Error::Credential);
+        }
+        let req = ExchangeReq {
+            code: code.expose().clone(),
+            verifier: verifier.expose().clone(),
+            username: Some(Some(username.to_owned())),
+            confirm_as: None,
+        };
+        let result = match self.api().exchange(&req).send().await {
+            Ok(reply) => match reply.value {
+                ExchangeResp::Session { token, user, .. } => {
+                    return Ok(SignedIn {
+                        client: self.signed(&Secret::new(token))?,
+                        user: *user,
+                    });
+                }
+                ExchangeResp::PickUsername { .. } => return Err(Error::Content),
+                ExchangeResp::Linked { .. } => return Err(Error::Credential),
+            },
+            Err(error) => Err(error),
+        };
+        self.finish_login(username, result, second).await
+    }
+
+    /// Submit a signature over a recovery challenge, never the backup phrase itself.
+    pub async fn recover<F, Fut>(
+        &self,
+        username: &str,
+        nonce: Secret<String>,
+        signature: Secret<String>,
+        password: Secret<String>,
+        second: F,
+    ) -> Result<SignedIn>
+    where
+        F: FnOnce(Vec<String>) -> Fut,
+        Fut: Future<Output = Option<SecondFactor>>,
+    {
+        if self.session().is_some() {
+            return Err(Error::Credential);
+        }
+        let body = RecoverReq {
+            username: username.to_owned(),
+            nonce: nonce.expose().clone(),
+            sig: signature.expose().clone(),
+            new: AccountPassword {
+                password: Some(Some(password.expose().clone())),
+                words: None,
+            },
+        };
+        let result = self.api().recover(&body).send().await.map(|r| r.value);
+        self.finish_login(username, result, second).await
+    }
+
+    async fn finish_login<F, Fut>(
+        &self,
+        username: &str,
+        result: Result<AuthResp>,
+        second: F,
+    ) -> Result<SignedIn>
+    where
+        F: FnOnce(Vec<String>) -> Fut,
+        Fut: Future<Output = Option<SecondFactor>>,
+    {
+        let answer = match result {
+            Ok(answer) => answer,
             Err(Error::Api(e)) if e.api.status == 401 && e.api.body.second_factor.is_some() => {
                 let factor = e.api.body.second_factor.as_ref().expect("checked");
                 let Some(proof) = second(factor.methods.clone()).await else {
@@ -73,6 +189,32 @@ impl Client {
             }
             Err(e) => return Err(e),
         };
+        self.signed_in(answer)
+    }
+
+    /// Create a password account. An optional registration code is submitted only to
+    /// the sign-up endpoint. A caller must explicitly save the returned session.
+    pub async fn register(
+        &self,
+        username: &str,
+        password: Secret<String>,
+        code: Option<Secret<String>>,
+    ) -> Result<SignedIn> {
+        if self.session().is_some() {
+            return Err(Error::Credential);
+        }
+        let body = RegisterReq {
+            username: username.into(),
+            avatar_kind: AvatarKind::Identicon,
+            avatar_color: None,
+            password: Some(Some(password.expose().clone())),
+            words: None,
+            code: code.map(|s| Some(s.expose().clone())),
+        };
+        self.signed_in(self.api().register(&body).send().await?.value)
+    }
+
+    fn signed_in(&self, answer: AuthResp) -> Result<SignedIn> {
         let token = Secret::new(answer.token);
         let client = self.signed(&token)?;
         Ok(SignedIn {
@@ -81,7 +223,7 @@ impl Client {
         })
     }
 
-    /// Persist only a session established by sign_in. Personal tokens are caller-owned.
+    /// Persist only a session established by a sign-in or registration. Personal tokens are caller-owned.
     pub async fn save_session(&self) -> Result<()> {
         if !self.managed() {
             return Err(Error::Credential);
@@ -142,10 +284,14 @@ impl Client {
     ) -> Result<T> {
         let root = self.data_dir().ok_or(Error::Storage)?.to_owned();
         let origin = self.origin().to_owned();
-        tokio::task::spawn_blocking(move || action(&Storage::open(&root, &origin)?, &origin))
-            .await
-            .map_err(|_| Error::Storage)?
-            .map_err(|_| Error::Storage)
+        let vault = self.storage_vault();
+        tokio::task::spawn_blocking(move || {
+            let storage = Storage::open(&root, &origin)?.protect_instance(vault)?;
+            action(&storage, &origin)
+        })
+        .await
+        .map_err(|_| Error::Storage)?
+        .map_err(|_| Error::Storage)
     }
 }
 
@@ -153,19 +299,22 @@ const SESSION: &str = "session";
 const KEY: &str = "session.key";
 
 impl Storage {
+    pub(crate) fn protect_instance(self, vault: crate::storage::Protection) -> io::Result<Self> {
+        let _lock = if vault.is_some() {
+            Some(self.session_lock()?)
+        } else {
+            None
+        };
+        self.protected(vault, &[("client-id", 22), (KEY, 32)])
+    }
+
     fn session_lock(&self) -> io::Result<fs::File> {
-        self.write("session.lock", &[])?;
-        let file = fs::File::options()
-            .read(true)
-            .write(true)
-            .open(self.0.join("session.lock"))?;
-        file.lock()?;
-        Ok(file)
+        self.lock("session.lock")
     }
 
     fn key(&self, create: bool) -> io::Result<Zeroizing<[u8; 32]>> {
         let mut key = Zeroizing::new([0u8; 32]);
-        if let Some(bytes) = self.read(KEY, 32)? {
+        if let Some(bytes) = self.read_secret(KEY, 32)? {
             let bytes = Zeroizing::new(bytes);
             if bytes.len() != key.len() {
                 return Err(io::ErrorKind::InvalidData.into());
@@ -173,7 +322,7 @@ impl Storage {
             key.copy_from_slice(&bytes);
         } else if create && !self.0.join(SESSION).try_exists()? {
             random::fill(&mut *key).map_err(|_| io::Error::other("No entropy"))?;
-            self.write(KEY, &*key)?;
+            self.write_secret(KEY, &*key)?;
         } else {
             return Err(io::ErrorKind::NotFound.into());
         }

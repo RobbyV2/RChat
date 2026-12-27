@@ -18,6 +18,7 @@ import { createSavedSession } from '../lib/client/saved_session'
 import { AccountProvider, useAccount, useStore } from '../lib/client/react'
 import { accountStorage } from '../lib/client/keys'
 import { afterProbe, alreadySignedIn, trustText, type AddStep } from '../lib/add_instance'
+import { ensAddress, requireEnsTarget, type EnsContact } from '../lib/ens_contact'
 import {
   InstanceConnection,
   ownInstance,
@@ -28,12 +29,14 @@ import {
   rememberInstance,
   resolveInstance,
 } from '../lib/instances'
-import { passwordSignup, siteSettings } from '../lib/features'
+import { siteSettings } from '../lib/features'
+import { registrationOffer } from '../lib/registration'
 import { shellInfo } from '../lib/platform'
 import type { InstanceInfo, SiteSettings } from '../lib/types'
 import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Dialog, DialogActions } from './ui'
+import { EnsFirstContact } from './ens_first_contact'
 import { SignInStep } from './sign_in_step'
 export { SignInStep } from './sign_in_step'
 
@@ -88,6 +91,7 @@ export function TrustNotice({
 export function AddInstanceFlow({
   initialOrigin,
   initialUsername,
+  initialCode,
   providerBack,
   linkTarget = false,
   stay = false,
@@ -96,6 +100,7 @@ export function AddInstanceFlow({
 }: {
   initialOrigin?: string
   initialUsername?: string
+  initialCode?: string
   providerBack?: string
   linkTarget?: boolean
   stay?: boolean
@@ -106,6 +111,7 @@ export function AddInstanceFlow({
   const allowed = useAddingAllowed()
   const [step, setStep] = useState<AddStep>('address')
   const [address, setAddress] = useState(initialOrigin ?? '')
+  const ens = ensAddress(address)
   const [target, setTarget] = useState<Target | null>(null)
   const [session, setSession] = useState<AccountSession | null>(null)
   const [duplicate, setDuplicate] = useState<string | null | undefined>()
@@ -151,17 +157,26 @@ export function AddInstanceFlow({
     setDuplicate(undefined)
     setStep('signin')
   }
-  async function probe(raw: string, direct = false) {
+  async function probe(raw: string, direct = false, contact?: EnsContact) {
     if (!raw.trim()) return
     const token = ++generation.current
     setBusy(true)
     setError('')
     try {
+      if (ensAddress(raw)) throw new Error('Check the ENS record and HTTPS address first.')
+      if (contact) {
+        // The review can stay open past the card's expiry. Recheck locally.
+        await contact.check()
+        if (token !== generation.current) return
+      }
       const own = ownInstance()
       if (own && !canAddInstance() && normalizeOrigin(raw) !== own.origin)
         throw new Error(`This site's app only connects to ${new URL(own.origin).host}.`)
       const { origin, info } = await resolveInstance(raw)
       if (token !== generation.current) return
+      if (contact) requireEnsTarget(contact, origin, info, client.book.getState())
+      if (initialCode !== undefined && initialOrigin !== origin)
+        throw new Error('This registration link belongs to a different instance.')
       if (own && !canAddInstance() && origin !== own.origin)
         throw new Error(`This site's app only connects to ${new URL(own.origin).host}.`)
       const result = afterProbe(client.book.getState(), origin, info.id, {
@@ -190,7 +205,7 @@ export function AddInstanceFlow({
     }
   }
   useEffect(() => {
-    if (initialOrigin) void probe(initialOrigin, true)
+    if (initialOrigin && !ensAddress(initialOrigin)) void probe(initialOrigin, true)
   }, [initialOrigin])
   function back() {
     generation.current++
@@ -221,6 +236,8 @@ export function AddInstanceFlow({
     onDone(a)
   }
   const cancel = onCancel ?? back
+  const offer =
+    target && registrationOffer(target.settings, target.info.auth, initialCode !== undefined)
   return (
     <Stack gap="lg" data-add-instance-step={step}>
       {step === 'address' && (
@@ -229,7 +246,7 @@ export function AddInstanceFlow({
           gap="md"
           onSubmit={(e: FormEvent) => {
             e.preventDefault()
-            void probe(address)
+            if (!ens) void probe(address)
           }}
         >
           <Stack as="label" gap="2xs">
@@ -240,14 +257,25 @@ export function AddInstanceFlow({
               disabled={busy || linkTarget}
               value={address}
               onChange={e => setAddress(e.target.value)}
-              placeholder="chat.example.com"
+              placeholder="chat.example.com or chat.eth"
               inputMode="url"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
             />
           </Stack>
-          {!streamer && !linkTarget && (
+          {ens && allowed && !linkTarget && (
+            <EnsFirstContact
+              key={address}
+              address={address}
+              busy={busy}
+              onContinue={c => void probe(c.origin, false, c)}
+            />
+          )}
+          {ens && (!allowed || linkTarget) && (
+            <p role="alert">This app requires a direct instance address here.</p>
+          )}
+          {!ens && !streamer && !linkTarget && (
             <Row gap="sm" align="stretch" wrap>
               {knownInstances()
                 .filter(i => allowed || i.origin === ownInstance()?.origin)
@@ -272,9 +300,11 @@ export function AddInstanceFlow({
                 Cancel
               </Button>
             )}
-            <Button type="submit" variant="filled" size="md" disabled={busy || !address.trim()}>
-              {busy ? 'Checking…' : 'Connect'}
-            </Button>
+            {!ens && (
+              <Button type="submit" variant="filled" size="md" disabled={busy || !address.trim()}>
+                {busy ? 'Checking…' : 'Connect'}
+              </Button>
+            )}
           </Row>
         </Stack>
       )}
@@ -297,8 +327,12 @@ export function AddInstanceFlow({
             </div>
           </Row>
           <p className="text-xs">
-            {passwordSignup(target.settings) ? 'Sign-up open' : 'Sign-up closed'} ·{' '}
-            {target.settings.guests_enabled ? 'Guests allowed' : 'Guests off'} ·{' '}
+            {offer === 'closed'
+              ? 'Sign-up closed'
+              : offer === 'codes'
+                ? 'Sign-up with a code'
+                : 'Sign-up open'}{' '}
+            · {target.settings.guests_enabled ? 'Guests allowed' : 'Guests off'} ·{' '}
             {target.settings.p2p ? 'P2P on' : 'P2P off'}
           </p>
         </Surface>
@@ -353,6 +387,7 @@ export function AddInstanceFlow({
             <SignInStep
               key={session.renderKey}
               adding
+              initialCode={initialCode}
               back={providerBack}
               owner={initialUsername ? { username: initialUsername, host: target.conn.host } : null}
               selectAccount={(name, mode) => {
@@ -384,6 +419,11 @@ export function AddInstanceFlow({
             />
           </AccountProvider>
         ))}
+      {initialCode !== undefined && linkTarget && step === 'signin' && onCancel && (
+        <Button size="md" onClick={onCancel}>
+          Cancel
+        </Button>
+      )}
       {!linkTarget && (step === 'known' || step === 'signin') && (
         <Button size="md" onClick={back}>
           Change instance
@@ -408,9 +448,11 @@ export function AddInstanceFlow({
 export function AddInstanceDialog({
   initialOrigin,
   initialUsername,
+  initialCode,
 }: {
   initialOrigin?: string
   initialUsername?: string
+  initialCode?: string
 }) {
   const actor = useAccount()
   const close = actor.store.getState().closeDialog
@@ -426,6 +468,8 @@ export function AddInstanceDialog({
       <AddInstanceFlow
         initialOrigin={initialOrigin}
         initialUsername={initialUsername}
+        initialCode={initialCode}
+        linkTarget={initialCode !== undefined}
         onCancel={close}
         onDone={a => {
           close()

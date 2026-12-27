@@ -1,9 +1,10 @@
 'use client'
+import { siteDefaults } from '../../lib/policy'
 import { ask, sendTo } from '../../lib/asks'
 import { useAccount, accountBoundStore } from '../../lib/client/react'
 import type { AccountSession } from '../../lib/client/session'
 import { useEffect, useMemo } from 'react'
-import { applyWarning, configPatch, controlOf } from '../../lib/admin_config'
+import { applyWarning, configPatch, controlOf, locked } from '../../lib/admin_config'
 import { missing } from '../../lib/api_errors'
 import { fromStore, type Load } from '../../lib/load'
 import { time } from '../../lib/platform/time'
@@ -27,7 +28,7 @@ const forget = (account: AccountSession) => {
 }
 
 // Asks the instance for the view and keeps the answer, or why there is none.
-const loadConfig = (account: AccountSession) => {
+export const loadConfig = (account: AccountSession) => {
   const turn = (asked.get(account) ?? 0) + 1
   asked.set(account, turn)
   const mark = account.lifetime.sessionMark()
@@ -49,7 +50,7 @@ const loadConfig = (account: AccountSession) => {
 // instance without the view shows no sources. Closing the page drops it.
 export const useConfigSync = (open: boolean) => {
   const ownerSession = useAccount()
-  const settings = useStore(s => s.settings)
+  const settings = useStore(siteDefaults)
   useEffect(() => {
     if (open) loadConfig(ownerSession)
   }, [ownerSession, open, settings])
@@ -90,7 +91,7 @@ export function ConfigTrouble() {
 
 export const useControl = (key: string) => useConfigStore(s => controlOf(s.config, key))
 
-export const usePinned = (key: string) => useControl(key)?.pinned ?? false
+export const usePinned = (key: string) => locked(useControl(key))
 
 // Sets controls to what the server config says, after a confirm when that removes files or
 // `ask` says what is about to change.

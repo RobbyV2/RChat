@@ -1,3 +1,4 @@
+import { policyOf } from '../policy'
 import { grantLabels, type GrantAction } from '../identity/grants'
 import { hasAuthenticator } from '../identity/protections'
 import {
@@ -15,6 +16,7 @@ import {
   MonitorCog,
   MonitorSmartphone,
   Moon,
+  Newspaper,
   Settings,
   ShieldOff,
   SlidersHorizontal,
@@ -37,6 +39,7 @@ import { canEditDisplayName } from '../display_name'
 import type { AccountSession } from '../client/session'
 import type { P2pApp } from '../p2p/app/runtime'
 import { settingsSections, type SettingsSection } from '../settings_sections'
+import { socialAccount } from '../social_preferences'
 import { signInRowActions, ssoActions } from '../sso_actions'
 import { signedIn } from './global'
 import { networkActions } from './network'
@@ -54,21 +57,116 @@ const filterNow = (s: RChatState) =>
 export const shownSections = (s: RChatState, acct: AccountSession, identity?: P2pApp | null) =>
   settingsSections({
     signedIn: signedIn(s),
+    social: socialAccount(s),
     applications: s.settings.oauth_provider !== undefined,
     developer: s.settings.oauth_provider === true,
     desktop: desktopInfo() !== null && inShell(),
     p2p:
       (s.settings.p2p && !!identity?.useP2p.getState().account) ||
+      (signedIn(s) && policyOf(s)?.values.p2p === false) ||
       acct.identities.offlineData().length > 0,
   })
 
+// Keep mailbox and compose terms on the Letters commands so their account
+// and privacy gates apply.
 const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
-  profile: ['account', 'avatar', 'password', 'instance'],
-  general: ['shortcuts', 'keybinds', 'keyboard', 'voice', 'video', 'connection'],
+  social: [
+    'posts',
+    'feeds',
+    'social settings',
+    'feed preferences',
+    'timeline preferences',
+    'timeline settings',
+    'feed order',
+    'chronological',
+    'newest first',
+    'ranking',
+    'personalized ranking',
+    'for you settings',
+    'recommendations',
+    'guest viewing',
+    'guest access',
+    'guest posts',
+    'post privacy',
+    'post visibility',
+    'public posts',
+    'RSS',
+    'ActivityPub',
+    'ActivityPub settings',
+    'manage ActivityPub connections',
+    'fediverse',
+    'Mastodon',
+    'muted accounts',
+    'media settings',
+    'post media',
+    'post notifications',
+  ],
+  profile: ['account', 'account settings', 'personal settings', 'avatar', 'password', 'instance'],
+  privacy: [
+    'preferences',
+    'direct messages',
+    'friend requests',
+    'who can message me',
+    'blocked users',
+    'blocked accounts',
+    'block list',
+    'unblock',
+    'link previews',
+    'photo metadata',
+  ],
+  notifications: [
+    'preferences',
+    'alerts',
+    'mute',
+    'unmute',
+    'mute notifications',
+    'muting',
+    'muted channels',
+    'muted servers',
+    'muted DMs',
+    'notification level',
+  ],
+  general: [
+    'shortcuts',
+    'keybinds',
+    'keyboard',
+    'voice',
+    'video',
+    'connection',
+    'microphone',
+    'camera',
+  ],
   p2p: ['peer-to-peer', 'contacts'],
-  developer: ['oauth', 'applications', 'client id', 'register', 'invitations'],
-  applications: ['oauth', 'grants', 'permissions', 'activity', 'apps'],
-  security: ['sessions', 'devices', 'sign out', 'logged in', 'IP address'],
+  developer: ['oauth', 'applications', 'client id', 'register', 'invitations', 'manage plugins'],
+  applications: [
+    'oauth',
+    'grants',
+    'permissions',
+    'activity',
+    'apps',
+    'connected apps',
+    'manage apps',
+    'app permissions',
+    'revoke access',
+  ],
+  security: [
+    'sessions',
+    'devices',
+    'sign out',
+    'logged in',
+    'IP address',
+    'account security',
+    'active sessions',
+    'signed in devices',
+  ],
+  palette: [
+    'preferences',
+    'quick search',
+    'search index',
+    'clear index',
+    'recent commands',
+    'palette history',
+  ],
   network: ['proxy', 'relay', 'IP address', 'WebRTC'],
   desktop: ['updates', 'start on login', 'tray', 'Streamer mode programs', 'AppImage'],
   information: ['help', 'documentation'],
@@ -104,6 +202,10 @@ const securityActions: Action[] = (
   scope: 'global',
   group: 'settings',
   icon: MonitorSmartphone,
+  keywords:
+    focus === 'forget_devices'
+      ? ['trusted devices', 'remembered devices']
+      : ['2FA', 'MFA', 'TOTP', 'authenticator'],
   available: ({ s }) =>
     signedIn(s) &&
     (focus === 'totp_on'
@@ -152,6 +254,17 @@ const grantActions: Action[] = (Object.keys(grantLabels) as GrantAction[]).map(a
   },
 }))
 export const settingsActions: Action[] = [
+  {
+    id: 'account.limits',
+    title: 'Limits on this account',
+    scope: 'global',
+    group: 'settings',
+    icon: SlidersHorizontal,
+    keywords: ['permissions', 'access', 'restrictions', 'account policy', 'account limits'],
+    available: ({ s }) => signedIn(s) && !!policyOf(s)?.restricted.length,
+    run: ({ acct }) =>
+      acct.store.getState().openDialog({ kind: 'settings', focus: 'account_limits' }),
+  },
   ...grantActions,
   ...tokenActions,
   {
@@ -174,6 +287,7 @@ export const settingsActions: Action[] = [
     id: 'tokens.create',
     secret: true,
     title: 'Create a personal token',
+    keywords: ['API token', 'access token'],
     scope: 'global',
     group: 'settings',
     available: ({ s }) => signedIn(s) && s.settings.personal_tokens === true,
@@ -208,12 +322,16 @@ export const settingsActions: Action[] = [
   },
   {
     id: 'display_name',
+    unavailable: ({ s }) =>
+      policyOf(s)?.values.display_names === false
+        ? 'Display names are off for your account.'
+        : null,
     title: 'Change display name',
     scope: 'global',
     group: 'settings',
     icon: UserPen,
     keywords: ['name', 'nickname', 'profile'],
-    available: ({ s }) => canEditDisplayName(s),
+    available: ({ s }) => canEditDisplayName(s) || policyOf(s)?.values.display_names === false,
     run: ({ acct }) =>
       acct.store.getState().openDialog({ kind: 'settings', focus: 'display_name' }),
   },
@@ -450,6 +568,7 @@ export const settingsActions: Action[] = [
   ...networkActions,
   section('desktop', 'Settings: Desktop app', MonitorCog),
   section('privacy', 'Settings: Privacy', ShieldOff),
+  section('social', 'Posts and feeds settings', Newspaper),
   section('p2p', 'Settings: P2P', Waypoints),
   section('sync', 'Settings: Sync config', Copy),
   section('palette', 'Settings: Command palette', Command),

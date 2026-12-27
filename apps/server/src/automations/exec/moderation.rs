@@ -481,6 +481,7 @@ async fn quarantine(run: &Run<'_>, i: usize, reason: &str) -> Result<Acted, ApiE
     let db = &run.state.db;
     let mut tx = crate::db::begin_write(db).await?;
     crate::db::lock_server(&mut tx, run.server).await?;
+    crate::fed::rooms::require_mutable(&mut tx, run.server).await?;
     let server = safety::Server {
         creator: sqlx::query_scalar("SELECT creator FROM servers WHERE name = $1")
             .bind(run.server)

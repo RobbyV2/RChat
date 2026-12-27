@@ -17,7 +17,17 @@ import {
 } from './notify'
 import { readLocal, writeLocal } from './settings'
 
-type Rules = Record<string, Rule>
+type SyncedRule = Omit<Rule, 'level'> & { level?: Exclude<Rule['level'], 'new_posts'> }
+type Rules = Record<string, SyncedRule>
+
+// New posts is local. The push service accepts the ordinary mention level.
+function synced(rules: Record<string, Rule>): Rules {
+  const out: Rules = Object.create(null)
+  for (const [id, { level, ...rule }] of Object.entries(rules)) {
+    out[id] = level ? { ...rule, level: level === 'new_posts' ? 'mentions' : level } : rule
+  }
+  return out
+}
 export interface HostedRules {
   v: 1
   servers: Rules
@@ -31,9 +41,9 @@ export interface HostedRules {
 export function hostedRules(p: NotifyPrefs): HostedRules {
   return {
     v: 1,
-    servers: p.servers,
-    channels: p.channels,
-    dms: p.dms,
+    servers: synced(p.servers),
+    channels: synced(p.channels),
+    dms: synced(p.dms),
     threads: hostedThreadFollows(p.threads) ?? {},
     kinds: {
       dms: p.kinds?.dms !== false,
@@ -62,6 +72,14 @@ export function applyHosted(p: NotifyPrefs, rule: HostedRules, now: number): Not
     JSON.stringify({
       ...p,
       ...rule,
+      channels: Object.fromEntries(
+        Object.entries(rule.channels).map(([id, value]) => [
+          id,
+          value.level === 'mentions' && p.channels[id]?.level === 'new_posts'
+            ? { ...value, level: 'new_posts' }
+            : value,
+        ])
+      ),
       threads: { ...peers, ...rule.threads },
       quietHours: rule.quiet_hours,
     }),

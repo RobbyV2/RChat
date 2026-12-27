@@ -5,13 +5,96 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::{Exit, clean};
+use crate::{Exit, clean, exit_for};
+
+mod format;
+mod sink;
+pub use format::Format;
+pub use sink::Sink;
 
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 const WITHHELD: &str = r#"{"value":null,"withheld":true}"#;
+
+/// The body of an error may contain a second-factor handle or echo a submitted secret.
+/// Give scripts the typed reason and retry information without printing that body.
+pub fn api_error(error: &rchat_client::Error) -> (Exit, String) {
+    use rchat_client::{Error, ReasonKind};
+    let mut reply = json!({"ok": false, "error": error.to_string()});
+    let exit = match error {
+        Error::Api(refusal) => {
+            let status = refusal.api.status;
+            reply["status"] = status.into();
+            if status != 404 {
+                let mut reason = Value::Null;
+                if let Some(fields) = &refusal.api.body.reason {
+                    reason = json!({"kind": fields.kind});
+                    for (key, value) in [("field", &fields.field), ("control", &fields.control)] {
+                        if let Some(value) = value
+                            && public_identifier(value)
+                        {
+                            reason[key] = json!(value);
+                        }
+                    }
+                    if let Some(delay) = fields.retry_after {
+                        reason["retry_after"] = delay.into();
+                    }
+                    if let Some(until) = fields.until {
+                        reason["until"] = until.into();
+                    }
+                } else if let Some(kind) = &refusal.kind {
+                    match kind {
+                        ReasonKind::Known(kind) => reason = json!({"kind": kind}),
+                        ReasonKind::Other(name) if public_identifier(name) => {
+                            reason = json!({"kind": name})
+                        }
+                        _ => {}
+                    }
+                }
+                if !reason.is_null() {
+                    reply["reason"] = reason;
+                }
+            }
+            let kind = reply["reason"]["kind"].as_str();
+            let message = match kind {
+                Some("off_site") => Some("This site has turned this feature off."),
+                Some("off_account") => Some("This feature is turned off for your account."),
+                Some("off_server") => Some("This server has turned this feature off."),
+                Some("limit") => Some("You have reached a limit."),
+                Some("capacity") => Some("This site is at capacity. Try again later."),
+                Some("invalid") => Some("Check the request values."),
+                Some("rate") => Some("Too many requests. Try again later."),
+                Some("sign_in") => Some("Sign in again."),
+                Some("conflict") => Some("The selection changed. Review it and try again."),
+                Some("unavailable") => Some("The service is unavailable. Try again later."),
+                _ => None,
+            };
+            let exit = exit_for(status, kind);
+            if let Some(text) = message {
+                reply["error"] = text.into();
+            }
+            exit
+        }
+        Error::Origin | Error::Path | Error::Proxy | Error::Encode => Exit::Usage,
+        Error::Transport => Exit::Unreachable,
+        Error::Credential => Exit::SignIn,
+        Error::Encrypted => Exit::Refused,
+        Error::TooLarge => Exit::Limit,
+        _ => Exit::Error,
+    };
+    reply["exit"] = (exit as u8).into();
+    (exit, clean::json(&reply))
+}
+
+fn public_identifier(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
+        && rchat_identity::codes::secret_kind_of(value).is_none()
+}
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub enum Reveal {
@@ -105,6 +188,8 @@ pub fn secret_name(name: &str) -> bool {
             | "jwt"
             | "assertion"
             | "proof"
+            | "verifier"
+            | "pending"
             | "pin"
     ) || matches!(
         lower.as_str(),
@@ -150,7 +235,19 @@ impl Fields {
     fn private(&self, value: &Value) -> bool {
         match value {
             Value::Object(map) => map.iter().any(|(k, v)| {
-                secret_name(k) || self.private.contains(&k.to_ascii_lowercase()) || self.private(v)
+                // A capability flag is public. A string in its place, or a schema mark, isn't.
+                let flag = v.is_boolean()
+                    && matches!(
+                        k.as_str(),
+                        "has_password"
+                            | "backup_phrase"
+                            | "needs_token"
+                            | "database_key"
+                            | "has_phrase"
+                    );
+                (!flag && secret_name(k))
+                    || self.private.contains(&k.to_ascii_lowercase())
+                    || self.private(v)
             }),
             Value::Array(array) => array.iter().any(|v| self.private(v)),
             Value::String(s) => rchat_identity::codes::secret_kind_of(s).is_some(),

@@ -1,13 +1,16 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::api::access::not_found;
-use crate::api::forum::config::{forum_channel, load};
+use crate::api::access::{Proof, not_found, resolve_message};
+use crate::api::forum::config::{forum_channel, is_moderator, load, readable_channel};
+use crate::api::forum::listing::{page, summary};
 use crate::api::messages::{self, SendReq};
-use crate::api::{ApiError, Authed};
+use crate::api::{ApiError, Authed, MaybeAuthed};
+use crate::db::{ChannelKind, LIVE_MESSAGE, User};
 use crate::state::AppState;
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -56,11 +59,110 @@ pub struct PostSummary {
     pub wiki: bool,
     /// Whether the original post was deleted.
     pub op_deleted: bool,
+    /// The optional label for this entry in the FAQ.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub faq_question: Option<String>,
+    /// Reply delay for this thread in seconds.
+    #[schema(required = false)]
+    pub slowmode_seconds: i64,
+    /// Whether the author may undo their own close.
+    #[schema(required = false)]
+    pub closed_by_author: bool,
+    /// The viewer's own vote, absent for guests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub mine: Option<i64>,
+    /// The requesting account's follow level, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub following: Option<String>,
+    /// The viewer has unread replies in this post.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub unread: Option<bool>,
+    /// The post was created after the viewer last read the forum.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub new: Option<bool>,
+}
+
+pub(super) const SUMMARY_COLUMNS: &str = "p.message_id, p.channel_id, p.title, p.post_type, p.author, p.created_at, p.last_activity_at, p.reply_count, p.ups, p.downs, p.score, p.closed_at, p.locked_at, p.archived_at, p.pin_position, p.faq_position, a.id, p.wiki, p.op_deleted_at, p.faq_question, p.slowmode_seconds, p.closed_by";
+
+impl PostSummary {
+    pub(super) fn from_row(
+        row: &sqlx::any::AnyRow,
+        tags: Vec<i64>,
+        config: &super::config::ForumConfig,
+        now: i64,
+    ) -> sqlx::Result<Self> {
+        let activity: i64 = row.try_get(6)?;
+        let answer_id: Option<i64> = row.try_get(16)?;
+        let idle = |delay: i64| delay > 0 && activity < now.saturating_sub(delay);
+        let ups = if matches!(config.votes, super::config::ForumVotes::Off) {
+            0
+        } else {
+            row.try_get::<i64, _>(8)?
+        };
+        let downs = if matches!(config.votes, super::config::ForumVotes::Updown) {
+            row.try_get::<i64, _>(9)?
+        } else {
+            0
+        };
+        Ok(Self {
+            id: row.try_get(0)?,
+            channel_id: row.try_get(1)?,
+            title: row.try_get(2)?,
+            post_type: row.try_get(3)?,
+            author: row.try_get(4)?,
+            created_at: row.try_get(5)?,
+            last_activity_at: activity,
+            reply_count: row.try_get(7)?,
+            ups,
+            downs,
+            score: ups - downs,
+            closed: row.try_get::<Option<i64>, _>(11)?.is_some()
+                || (answer_id.is_some() && idle(config.close_solved_after)),
+            locked: row.try_get::<Option<i64>, _>(12)?.is_some(),
+            archived: row.try_get::<Option<i64>, _>(13)?.is_some() || idle(config.archive_after),
+            pinned: row.try_get(14)?,
+            faq: row.try_get(15)?,
+            solved: answer_id.is_some(),
+            answer_id,
+            tags,
+            wiki: row.try_get::<i64, _>(17)? != 0,
+            op_deleted: row.try_get::<Option<i64>, _>(18)?.is_some(),
+            faq_question: row.try_get(19)?,
+            slowmode_seconds: row.try_get(20)?,
+            closed_by_author: row.try_get::<Option<String>, _>(21)?.as_deref()
+                == Some(row.try_get::<String, _>(4)?.as_str()),
+            mine: None,
+            following: None,
+            unread: None,
+            new: None,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
 #[schema(description = "A page of hosted forum post summaries.")]
 pub struct PostPage {
+    /// The current viewer can moderate this forum. Absent on older instances.
+    #[schema(required = false)]
+    pub moderator: bool,
+    /// The viewer may start a post under both the channel and the forum posting policy.
+    /// Older instances do not report this permission.
+    #[schema(required = false)]
+    pub can_post: bool,
+    /// Whether the caller may change forum configuration.
+    #[schema(required = false)]
+    pub can_manage: bool,
+    /// Whether the caller may vote on another member's message.
+    #[schema(required = false)]
+    pub can_vote: bool,
+    /// Available votes on openings and replies.
+    #[schema(required = false)]
+    pub votes: super::config::ForumVotes,
     /// Pinned posts returned on this page.
     pub pinned: Vec<PostSummary>,
     /// Unpinned posts returned on this page.
@@ -72,15 +174,21 @@ pub struct PostPage {
 #[derive(Clone, Debug, Default, Deserialize, IntoParams, ToSchema)]
 #[schema(description = "Filters and ordering for a forum post page.")]
 pub struct PostQuery {
+    /// Continue the previous page with the same order and filters.
+    pub cursor: Option<String>,
+    /// Request just this opening post in this channel, for the thread panel.
+    pub post_id: Option<i64>,
     /// Sort order such as `new`, `replies`, `top` or `hot`.
     pub sort: Option<String>,
-    /// Status filter such as `active`, `open`, `closed`, `locked` or `archived`.
+    /// Status filter such as `active`, `open`, `closed`, `locked`, `faq` or `archived`.
     pub status: Option<String>,
     #[serde(rename = "type")]
     /// Configured post type to match.
     pub post_type: Option<String>,
     /// Author username to match.
     pub author: Option<String>,
+    /// Show only posts followed by this account.
+    pub following: Option<bool>,
     /// Case-insensitive title search term.
     pub q: Option<String>,
     /// Comma-separated tag ids to match.
@@ -107,6 +215,14 @@ pub struct CreatePost {
     pub tags: Vec<i64>,
     /// Plain-text or Markdown post content.
     pub content: String,
+    /// Attachment previously uploaded by this account.
+    pub media_id: Option<String>,
+    /// Hide the attachment until revealed.
+    pub media_spoiler: Option<bool>,
+    /// Poll definition for poll posts.
+    pub poll: Option<crate::api::polls::PollReq>,
+    /// Moderators may close announcements at creation.
+    pub allow_replies: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, ToSchema)]
@@ -119,8 +235,10 @@ pub struct ForumStatePatch {
     /// Archive or restore the post. Restoring is available to the author and moderators.
     pub archived: Option<bool>,
     /// Pin position, or null to remove the pin. Only moderators may pin.
+    #[serde(default, deserialize_with = "crate::api::auth::present")]
     pub pin_position: Option<Option<i64>>,
     /// FAQ position and optional short question, or null to remove the FAQ entry.
+    #[serde(default, deserialize_with = "crate::api::auth::present")]
     pub faq: Option<Option<FaqPatch>>,
 }
 
@@ -133,160 +251,31 @@ pub struct FaqPatch {
     pub question: Option<String>,
 }
 
-async fn rows(
-    db: &crate::db::Db,
-    channel_id: i64,
-    query: &PostQuery,
-) -> Result<Vec<PostSummary>, ApiError> {
-    let mut args: Vec<String> = Vec::new();
-    let mut filters = vec!["channel_id = $1".to_string()];
-    let mut next = 2;
-    let bind_text = |value: &Option<String>,
-                     filters: &mut Vec<String>,
-                     args: &mut Vec<String>,
-                     next: &mut usize,
-                     column: &str,
-                     op: &str| {
-        if let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-            filters.push(format!("{column} {op} ${next}"));
-            args.push(value.to_string());
-            *next += 1;
-        }
-    };
-    bind_text(
-        &query.post_type,
-        &mut filters,
-        &mut args,
-        &mut next,
-        "post_type",
-        "=",
-    );
-    bind_text(
-        &query.author,
-        &mut filters,
-        &mut args,
-        &mut next,
-        "author",
-        "=",
-    );
-    if let Some(term) = query.q.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-        filters.push(format!("(LOWER(title) LIKE '%' || LOWER(${next}) || '%' OR EXISTS (SELECT 1 FROM messages m WHERE m.id = forum_posts.message_id AND LOWER(m.content) LIKE '%' || LOWER(${next}) || '%'))"));
-        args.push(term.to_string());
-        next += 1;
-    }
-    let tag_ids: Vec<i64> = query
-        .tags
-        .as_deref()
-        .unwrap_or_default()
-        .split(',')
-        .filter_map(|id| id.trim().parse().ok())
-        .take(5)
-        .collect();
-    if !tag_ids.is_empty() {
-        let ids = tag_ids
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
-        if query.match_mode.as_deref() == Some("all") {
-            filters.push(format!(
-                "(SELECT COUNT(DISTINCT tag_id) FROM forum_post_tags WHERE message_id = forum_posts.message_id AND tag_id IN ({ids})) = {}",
-                tag_ids.len()
-            ));
-        } else {
-            filters.push(format!(
-                "EXISTS (SELECT 1 FROM forum_post_tags WHERE message_id = forum_posts.message_id AND tag_id IN ({ids}))"
-            ));
-        }
-    }
-    match query.status.as_deref().unwrap_or("active") {
-        "all" => {}
-        "open" => filters.push("closed_at IS NULL AND locked_at IS NULL".into()),
-        "closed" => filters.push("closed_at IS NOT NULL".into()),
-        "locked" => filters.push("locked_at IS NOT NULL".into()),
-        "solved" => filters.push("answer_id IS NOT NULL".into()),
-        "unsolved" => filters.push("post_type = 'question' AND answer_id IS NULL".into()),
-        "no_replies" => filters.push("reply_count = 0".into()),
-        "archived" => filters.push("archived_at IS NOT NULL".into()),
-        _ => filters.push("(archived_at IS NULL OR pin_position IS NOT NULL)".into()),
-    }
-    let order = match query.sort.as_deref() {
-        Some("new") => "created_at DESC, message_id DESC",
-        Some("replies") => "reply_count DESC, message_id DESC",
-        Some("top") => "score DESC, message_id DESC",
-        Some("hot") => "hot DESC, message_id DESC",
-        _ => "last_activity_at DESC, message_id DESC",
-    };
-    let limit = query.limit.unwrap_or(50).clamp(1, 50);
-    let sql = format!(
-        "SELECT message_id, channel_id, title, post_type, author, created_at, last_activity_at, reply_count, ups, downs, score, closed_at, locked_at, archived_at, pin_position, faq_position, answer_id, wiki, op_deleted_at FROM forum_posts WHERE {} ORDER BY COALESCE(pin_position, 2147483647), {} LIMIT ${next}",
-        filters.join(" AND "),
-        order
-    );
-    let mut request = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(channel_id);
-    for arg in args {
-        request = request.bind(arg);
-    }
-    let rows = request.bind(limit).fetch_all(db).await?;
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        let id: i64 = row.try_get(0)?;
-        let tags = sqlx::query_scalar::<_, i64>(
-            "SELECT tag_id FROM forum_post_tags WHERE message_id = $1 ORDER BY tag_id",
-        )
-        .bind(id)
-        .fetch_all(db)
-        .await?;
-        out.push(PostSummary {
-            id,
-            channel_id: row.try_get(1)?,
-            title: row.try_get(2)?,
-            post_type: row.try_get(3)?,
-            author: row.try_get(4)?,
-            created_at: row.try_get(5)?,
-            last_activity_at: row.try_get(6)?,
-            reply_count: row.try_get(7)?,
-            ups: row.try_get(8)?,
-            downs: row.try_get(9)?,
-            score: row.try_get(10)?,
-            closed: row.try_get::<Option<i64>, _>(11)?.is_some(),
-            locked: row.try_get::<Option<i64>, _>(12)?.is_some(),
-            archived: row.try_get::<Option<i64>, _>(13)?.is_some(),
-            pinned: row.try_get(14)?,
-            faq: row.try_get(15)?,
-            solved: row.try_get::<Option<i64>, _>(16)?.is_some(),
-            answer_id: row.try_get(16)?,
-            tags,
-            wiki: row.try_get::<i64, _>(17)? != 0,
-            op_deleted: row.try_get::<Option<i64>, _>(18)?.is_some(),
-        });
-    }
-    Ok(out)
-}
-
-#[utoipa::path(get, path = "/api/v1/channels/{id}/posts", operation_id = "forum_posts_list", summary = "List forum posts", description = "List the hosted forum posts visible in a forum channel.", tag = "Forums", params(("id" = i64, Path, description = "Forum channel id"), PostQuery), responses((status = 200, description = "A page of forum post summaries", body = PostPage)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/channels/{id}/posts", operation_id = "forum_posts_list", summary = "List forum posts", description = "List the hosted forum posts visible in a forum channel.", tag = "Forums", params(("id" = i64, Path, description = "Forum channel id"), PostQuery), responses((status = 200, description = "A page of forum post summaries", body = PostPage)), security((), ("bearer" = [])))]
 pub async fn list(
     State(state): State<AppState>,
-    Authed(user): Authed,
+    MaybeAuthed(user): MaybeAuthed,
     Path(id): Path<i64>,
+    headers: HeaderMap,
     Query(query): Query<PostQuery>,
 ) -> Result<Json<PostPage>, ApiError> {
-    forum_channel(&state.db, id, &user).await?;
-    let posts = rows(&state.db, id, &query).await?;
-    let pinned = posts
-        .iter()
-        .filter(|post| post.pinned.is_some())
-        .cloned()
-        .collect();
-    let posts = posts
-        .into_iter()
-        .filter(|post| post.pinned.is_none())
-        .collect();
-    Ok(Json(PostPage {
-        pinned,
-        posts,
-        next_cursor: None,
-    }))
+    let channel = readable_channel(
+        &state.db,
+        id,
+        user.as_ref(),
+        &Proof::headers(&headers, &state.limits),
+    )
+    .await?;
+    Ok(Json(
+        page(
+            &state.db,
+            &channel,
+            user.as_ref(),
+            &query,
+            state.clock.unix(),
+        )
+        .await?,
+    ))
 }
 
 #[utoipa::path(post, path = "/api/v1/channels/{id}/posts", operation_id = "forum_posts_create", summary = "Create a forum post", description = "Create a hosted forum post in a forum channel visible to the signed-in user.", tag = "Forums", params(("id" = i64, Path, description = "Forum channel id")), request_body = CreatePost, responses((status = 200, description = "The newly created forum post", body = PostSummary)), security(("bearer" = [])))]
@@ -296,7 +285,7 @@ pub async fn create(
     Path(id): Path<i64>,
     Json(req): Json<CreatePost>,
 ) -> Result<Json<PostSummary>, ApiError> {
-    let _channel = forum_channel(&state.db, id, &user).await?;
+    let channel = forum_channel(&state.db, id, &user).await?;
     let title = req.title.unwrap_or_default().trim().to_string();
     if title.is_empty() || title.chars().count() > 150 {
         return Err(ApiError::invalid(
@@ -314,41 +303,22 @@ pub async fn create(
     ) {
         return Err(ApiError::invalid("Unknown post type", "type"));
     }
-    let content = if title.is_empty() {
-        req.content
-    } else if req.content.is_empty() {
-        title.clone()
-    } else {
-        format!("{title}\n\n{}", req.content)
+    super::edit::title_ok(&state.db, &title).await?;
+    let mut message = SendReq::text(req.content, None);
+    message.media_id = req.media_id;
+    message.media_spoiler = req.media_spoiler;
+    message.poll = req.poll;
+    let opening = super::delivery::Opening {
+        title,
+        kind: post_type,
+        tags: req.tags,
+        closed: req.allow_replies == Some(false),
+        shared_from: None,
     };
-    let message = messages::send_forum_post(
-        &state,
-        &user,
-        id,
-        SendReq::text(content, None),
-        &post_type,
-        &req.tags,
-    )
-    .await?;
-    // `messages::send_to` indexes every top-level forum message so old clients and
-    // webhooks get the same post row.  Update that row with the fields selected by
-    // this endpoint instead of attempting a second insert.
-    sqlx::query("INSERT INTO forum_posts(message_id, channel_id, author, title, post_type, created_at, last_activity_at) VALUES($1,$2,$3,$4,$5,$6,$6) ON CONFLICT(message_id) DO UPDATE SET title = excluded.title, post_type = excluded.post_type")
-        .bind(message.id).bind(id).bind(&user.username).bind(&title).bind(&post_type).bind(message.created_at)
-        .execute(&state.db).await?;
-    for tag in req.tags {
-        sqlx::query("INSERT INTO forum_post_tags(message_id, tag_id) VALUES($1, $2)")
-            .bind(message.id)
-            .bind(tag)
-            .execute(&state.db)
-            .await?;
-    }
-    rows(&state.db, id, &PostQuery::default())
-        .await?
-        .into_iter()
-        .find(|post| post.id == message.id)
-        .map(Json)
-        .ok_or_else(not_found)
+    let message = messages::send_forum_post(&state, &user, id, message, opening).await?;
+    Ok(Json(
+        summary(&state.db, &channel, message.id, state.clock.unix()).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -369,18 +339,31 @@ pub async fn state(
     Path(id): Path<i64>,
     Json(req): Json<ForumStatePatch>,
 ) -> Result<Json<PostSummary>, ApiError> {
+    let root = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
+    let channel = root
+        .channel()
+        .filter(|c| c.kind() == ChannelKind::Forum)
+        .ok_or_else(not_found)?;
+    channel.timeout_gate(&state.db).await?;
+    let channel_id = channel.id();
+    let moderator = is_moderator(&state.db, channel, &user).await?;
+    let owner = root.scope().author() == user.username;
+    if let Some(Some(faq)) = &req.faq
+        && let Some(q) = &faq.question
+        && !q.trim().is_empty()
+    {
+        super::edit::title_ok(&state.db, q.trim()).await?;
+    }
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    crate::db::lock_server(&mut tx, channel.server().name()).await?;
     let row = sqlx::query(
-        "SELECT channel_id, author, closed_at, closed_by, locked_at, archived_at, pin_position, faq_position, faq_question FROM forum_posts WHERE message_id = $1",
+        "SELECT locked_by, archived_by, closed_at, closed_by, locked_at, archived_at, pin_position, faq_position, faq_question FROM forum_posts WHERE message_id = $1 AND channel_id=$2",
     )
     .bind(id)
-    .fetch_optional(&state.db)
+    .bind(channel.key())
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(not_found)?;
-    let channel_id: i64 = row.try_get(0)?;
-    let channel = forum_channel(&state.db, channel_id, &user).await?;
-    let moderator = crate::api::forum::config::is_moderator(&state.db, &channel, &user).await?;
-    let author: String = row.try_get(1)?;
-    let owner = author == user.username;
     if (req.locked.is_some() || req.pin_position.is_some() || req.faq.is_some()) && !moderator {
         return Err(ApiError::perm(
             "Only moderators can change this post state",
@@ -393,7 +376,9 @@ pub async fn state(
             "author",
         ));
     }
-    let now = crate::db::now();
+    let now = state.clock.unix();
+    let mut locked_by: Option<String> = row.try_get(0)?;
+    let mut archived_by: Option<String> = row.try_get(1)?;
     let mut closed_at: Option<i64> = row.try_get(2)?;
     let mut closed_by: Option<String> = row.try_get(3)?;
     let mut locked_at: Option<i64> = row.try_get(4)?;
@@ -401,7 +386,32 @@ pub async fn state(
     let mut pin_position: Option<i64> = row.try_get(6)?;
     let mut faq_position: Option<i64> = row.try_get(7)?;
     let mut faq_question: Option<String> = row.try_get(8)?;
-    if let Some(closed) = req.closed {
+    // Reopening an automatically closed question starts a fresh inactivity
+    // period. Only a moderator can do it, as no author closed that post.
+    if req.closed == Some(false) && closed_at.is_none() {
+        let delay = super::config::stored(&mut tx, channel_id)
+            .await?
+            .close_solved_after;
+        if delay > 0 {
+            let due=sqlx::query("SELECT 1 FROM forum_posts WHERE message_id=$1 AND channel_id=$2 AND answer_id IS NOT NULL AND last_activity_at<$3")
+                .bind(id).bind(channel.key()).bind(now.saturating_sub(delay)).fetch_optional(&mut *tx).await?.is_some();
+            if due {
+                if !moderator {
+                    return Err(ApiError::perm(
+                        "Only moderators can reopen this post",
+                        "moderator",
+                    ));
+                }
+                sqlx::query("UPDATE forum_posts SET last_activity_at=$1 WHERE message_id=$2 AND channel_id=$3").bind(now).bind(id).bind(channel.key()).execute(&mut *tx).await?;
+            }
+        }
+    }
+    if let Some(closed) = req.closed
+        && closed != closed_at.is_some()
+    {
+        if locked_at.is_some() && !moderator {
+            return Err(ApiError::perm("This post is locked", "locked"));
+        }
         if closed {
             closed_at = Some(now);
             closed_by = Some(user.username.clone());
@@ -415,21 +425,23 @@ pub async fn state(
             ));
         }
     }
-    if let Some(locked) = req.locked {
-        if locked {
-            locked_at = Some(now);
-        } else {
-            locked_at = None;
-        }
+    if let Some(locked) = req.locked
+        && locked != locked_at.is_some()
+    {
+        locked_at = locked.then_some(now);
+        locked_by = locked.then(|| user.username.clone());
     }
-    if let Some(archived) = req.archived {
+    if let Some(archived) = req.archived
+        && archived != archived_at.is_some()
+    {
         archived_at = archived.then_some(now);
+        archived_by = archived.then(|| user.username.clone());
     }
     if let Some(pin) = req.pin_position {
         if let Some(position) = pin {
-            if position < 0 {
+            if !(0..5).contains(&position) {
                 return Err(ApiError::invalid(
-                    "Pin position must be non-negative",
+                    "Choose a pin position from 0 to 4",
                     "pin_position",
                 ));
             }
@@ -438,7 +450,7 @@ pub async fn state(
             )
             .bind(channel_id)
             .bind(id)
-            .fetch_one(&state.db)
+            .fetch_one(&mut *tx)
             .await?;
             if count >= 5 {
                 return Err(ApiError::conflict(
@@ -453,7 +465,7 @@ pub async fn state(
     }
     if let Some(faq) = req.faq {
         if let Some(faq) = faq {
-            if faq.position < 0
+            if !(0..50).contains(&faq.position)
                 || faq
                     .question
                     .as_deref()
@@ -464,15 +476,29 @@ pub async fn state(
                     "faq",
                 ));
             }
+            if faq_position.is_none() {
+                let count: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM forum_posts WHERE channel_id=$1 AND faq_position IS NOT NULL",
+                ).bind(channel.key()).fetch_one(&mut *tx).await?;
+                if count >= 50 {
+                    return Err(ApiError::conflict(
+                        axum::http::StatusCode::CONFLICT,
+                        "This FAQ is full",
+                    ));
+                }
+            }
             faq_position = Some(faq.position);
-            faq_question = faq.question;
+            faq_question = faq
+                .question
+                .map(|q| q.trim().to_owned())
+                .filter(|q| !q.is_empty());
         } else {
             faq_position = None;
             faq_question = None;
         }
     }
     sqlx::query(
-        "UPDATE forum_posts SET closed_at=$1, closed_by=$2, locked_at=$3, locked_by=CASE WHEN $3 IS NULL THEN NULL ELSE COALESCE(locked_by,$9) END, archived_at=$4, archived_by=CASE WHEN $4 IS NULL THEN NULL ELSE $9 END, pin_position=$5, faq_position=$6, faq_question=$7 WHERE message_id=$8",
+        "UPDATE forum_posts SET closed_at=$1, closed_by=$2, locked_at=$3, locked_by=$9, archived_at=$4, archived_by=$10, pin_position=$5, faq_position=$6, faq_question=$7 WHERE message_id=$8",
     )
     .bind(closed_at)
     .bind(closed_by)
@@ -482,20 +508,103 @@ pub async fn state(
     .bind(faq_position)
     .bind(faq_question)
     .bind(id)
-    .bind(&user.username)
-    .execute(&state.db)
+    .bind(locked_by)
+    .bind(archived_by)
+    .execute(&mut *tx)
     .await?;
-    rows(
-        &state.db,
-        channel_id,
-        &PostQuery {
-            status: Some("all".into()),
-            ..PostQuery::default()
-        },
-    )
-    .await?
-    .into_iter()
-    .find(|post| post.id == id)
-    .map(Json)
-    .ok_or_else(not_found)
+    tx.commit().await?;
+    Ok(Json(
+        summary(&state.db, channel, id, state.clock.unix()).await?,
+    ))
+}
+
+/// A reply to accept on the selected question.
+#[derive(Deserialize, ToSchema)]
+pub struct AnswerReq {
+    /// Message id of a reply in this question's thread.
+    pub message_id: i64,
+}
+
+#[utoipa::path(put, path = "/api/v1/posts/{id}/answer", operation_id = "forum_answer",
+    summary = "Accept a forum answer", description = "The question author or a moderator can select or replace the accepted reply.",
+    tag = "Forums", params(("id" = i64, Path, description = "Question message id")),
+    request_body = AnswerReq,
+    responses((status = 200, description = "Updated question", body = PostSummary)),
+    security(("bearer" = [])))]
+pub async fn answer(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(id): Path<i64>,
+    Json(req): Json<AnswerReq>,
+) -> Result<Json<PostSummary>, ApiError> {
+    set_answer(&state, &user, id, Some(req.message_id)).await
+}
+
+#[utoipa::path(delete, path = "/api/v1/posts/{id}/answer", operation_id = "forum_clear_answer",
+    summary = "Clear a forum answer", description = "The question author or a moderator can mark a question unanswered.",
+    tag = "Forums", params(("id" = i64, Path, description = "Question message id")),
+    responses((status = 200, description = "Updated question", body = PostSummary)),
+    security(("bearer" = [])))]
+pub async fn clear_answer(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(id): Path<i64>,
+) -> Result<Json<PostSummary>, ApiError> {
+    set_answer(&state, &user, id, None).await
+}
+
+async fn set_answer(
+    state: &AppState,
+    user: &User,
+    id: i64,
+    reply: Option<i64>,
+) -> Result<Json<PostSummary>, ApiError> {
+    let db = &state.db;
+    let root = resolve_message(db, id, Some(user), &Proof::none()).await?;
+    let channel = root
+        .channel()
+        .filter(|c| c.kind() == ChannelKind::Forum)
+        .ok_or_else(not_found)?;
+    channel.timeout_gate(db).await?;
+    if root.scope().author() != user.username && !is_moderator(db, channel, user).await? {
+        return Err(ApiError::perm(
+            "Only the author or a moderator can accept an answer",
+            "author",
+        ));
+    }
+    if summary(db, channel, id, state.clock.unix())
+        .await?
+        .post_type
+        != "question"
+    {
+        return Err(ApiError::invalid("Only questions have answers", "type"));
+    }
+    let wrong_reply = || ApiError::invalid("That reply is not in this post", "message_id");
+    if let Some(reply) = reply {
+        let message = resolve_message(db, reply, Some(user), &Proof::none()).await?;
+        if message.scope().thread_root_id() != Some(id)
+            || message.scope().channel_id() != Some(channel.id())
+        {
+            return Err(wrong_reply());
+        }
+    }
+    let sql = format!(
+        "UPDATE forum_posts SET answer_id=$1, answered_by=$2
+         WHERE message_id=$3 AND channel_id=$4 AND post_type='question'
+         AND ($1 IS NULL OR EXISTS (
+            SELECT 1 FROM messages m WHERE m.id=$1 AND m.thread_root_id=$3 AND m.channel_id=$4 AND {LIVE_MESSAGE}
+         ))"
+    );
+    let changed = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(reply)
+        .bind(reply.map(|_| user.username.as_str()))
+        .bind(id)
+        .bind(channel.key())
+        .execute(db)
+        .await?
+        .rows_affected();
+    if changed == 0 {
+        return Err(wrong_reply());
+    }
+    Ok(Json(summary(db, channel, id, state.clock.unix()).await?))
 }

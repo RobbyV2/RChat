@@ -745,6 +745,8 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[], via
         .release(a.freed, x => !mine || x.room !== room || x.sender === cx.me)
         .catch(() => {})
     }
+  if (added.some(a => a.status === 'new' && (a.rec.type === 'revent' || a.rec.layer === 'a')))
+    await cx.voice.refreshEvent(room)
   if (!news.length) return cx.changed(room)
   // An old copy counts and announces nothing new (what shows of it is its archive).
   if (s.upgraded) return cx.changed(room)

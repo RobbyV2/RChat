@@ -13,6 +13,10 @@ export interface AddressChip {
 const p2p = /^p2p:[A-Za-z0-9_-]{1,64}$/
 const name = /^[a-z0-9_.-]{1,100}$/
 
+// Identity keys and per-letter blinds are case-sensitive base64url.
+export const addressKey = (value: string) =>
+  value.startsWith('p2p:') || value.startsWith('blind:') ? value : value.toLowerCase()
+
 export const letterHost = (home: string) => hostOf(home) ?? normalizeHost(home)
 
 export const normalizeAddress = (raw: string, home: string): Addr => {
@@ -63,7 +67,7 @@ export const hostedAddresses = (text: string, home: string) => {
   const error = chips.some(chip => !chip.valid)
     ? 'Enter a username or name@instance. Separate recipients with commas.'
     : chips.some(chip => chip.p2p)
-      ? 'Use a hosted account for this letter. P2P contacts need a direct message.'
+      ? 'Choose a P2P identity in Letters to write to a peer contact.'
       : null
   return {
     values: [...new Set(chips.map(chip => displayQualified(chip.value, host)))],

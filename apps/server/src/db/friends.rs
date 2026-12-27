@@ -12,10 +12,12 @@ use rchat_settings::features::FriendRequests;
 
 /// The stored privacy choices of `user`.
 pub(crate) async fn privacy(db: &Db, user: &str) -> sqlx::Result<Option<AnyRow>> {
-    sqlx::query("SELECT dms, friend_requests, profile FROM privacy WHERE username = $1")
-        .bind(user)
-        .fetch_optional(db)
-        .await
+    sqlx::query(
+        "SELECT dms, friend_requests, profile, profile_remote FROM privacy WHERE username = $1",
+    )
+    .bind(user)
+    .fetch_optional(db)
+    .await
 }
 
 pub(crate) async fn set_privacy(
@@ -24,14 +26,16 @@ pub(crate) async fn set_privacy(
     dms: &str,
     friend_requests: &str,
     profile: Option<&str>,
+    profile_remote: &str,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO privacy(username, dms, friend_requests, profile) VALUES($1, $2, $3, $4) ON CONFLICT(username) DO UPDATE SET dms = excluded.dms, friend_requests = excluded.friend_requests, profile = excluded.profile",
+        "INSERT INTO privacy(username, dms, friend_requests, profile, profile_remote) VALUES($1, $2, $3, $4, $5) ON CONFLICT(username) DO UPDATE SET dms = excluded.dms, friend_requests = excluded.friend_requests, profile = excluded.profile, profile_remote = excluded.profile_remote",
     )
     .bind(user)
     .bind(dms)
     .bind(friend_requests)
     .bind(profile)
+    .bind(profile_remote)
     .execute(db)
     .await?;
     Ok(())

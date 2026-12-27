@@ -49,10 +49,16 @@ pub enum Rare {
     DeviceMove,
     /// A new authenticator set-up or a new set of recovery codes.
     TwoFactor,
+    /// A signed-out lookup of an instance by a network name.
+    NameLookup,
+    /// Check of a configured address from a trusted domain.
+    DomainCheck,
+    /// Looking up a permitted sign-in pair before asking the user.
+    HandoffPair,
 }
 
 impl Rare {
-    pub const ALL: [Rare; 17] = [
+    pub const ALL: [Rare; 20] = [
         Rare::DisplayName,
         Rare::SignUp,
         Rare::Password,
@@ -70,6 +76,9 @@ impl Rare {
         Rare::Assertion,
         Rare::DeviceMove,
         Rare::TwoFactor,
+        Rare::NameLookup,
+        Rare::DomainCheck,
+        Rare::HandoffPair,
     ];
 
     /// Its name in the counts.
@@ -92,6 +101,9 @@ impl Rare {
             Rare::Assertion => "assertion",
             Rare::DeviceMove => "device_move",
             Rare::TwoFactor => "two_factor",
+            Rare::NameLookup => "name_lookup",
+            Rare::DomainCheck => "domain_check",
+            Rare::HandoffPair => "handoff_pair",
         }
     }
 
@@ -144,6 +156,9 @@ impl Rare {
             Rare::P2pBinding => &[("post", "/api/v1/identity/p2p_binding")],
             Rare::Assertion => &[("post", "/api/v1/identity/assertion")],
             Rare::DeviceMove => &[("post", "/api/v1/move/grants")],
+            Rare::NameLookup => &[("get", "/api/v1/names/{name}")],
+            Rare::DomainCheck => &[("get", "/.well-known/rchat-domain/{nonce}")],
+            Rare::HandoffPair => &[("get", "/api/v1/auth/handoff/pair")],
             Rare::TwoFactor => &[
                 ("post", "/api/v1/me/two_factor/totp"),
                 ("post", "/api/v1/me/two_factor/recovery_codes"),

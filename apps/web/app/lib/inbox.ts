@@ -16,6 +16,7 @@ export interface InboxView {
 // Adapter IDs and event keys also identify live arrivals. Deriving them here keeps
 // account setup independent of source registration and of the active client.
 export const INSTANCE_INBOX = 'instance'
+export const FOLLOWS_INBOX = 'follows'
 export const P2P_INBOX = 'p2p'
 export const peerInboxId = (local: string) => `${P2P_INBOX}:${encodeURIComponent(local)}`
 export const peerEntryKey = (adapter: string, id: string) => `${adapter}:${id}`
@@ -41,6 +42,7 @@ export interface InboxEntry {
   id: number
   created_at: number
   unread: boolean
+  newReplies?: number
   kind: InboxKind
   actor: UserRef
   emoji: string | null
@@ -271,10 +273,18 @@ export const KIND_FILTERS: { value: InboxFilter | null; label: string }[] = [
   { value: 'replies', label: 'Replies' },
   { value: 'reactions', label: 'Reactions' },
   { value: 'friends', label: 'Friends' },
+  { value: 'following', label: 'Following' },
+  { value: 'events', label: 'Events' },
 ]
 
-// The server pages one second's items by source (friend, group, ping), then id, newest first.
-const SOURCE_RANK: Record<InboxItem['source'], number> = { ping: 0, group: 1, friend: 2 }
+// The server pages one second's items by source (follow, event, friend, group, ping), then id, newest first.
+const SOURCE_RANK: Record<InboxItem['source'], number> = {
+  ping: 0,
+  group: 1,
+  friend: 2,
+  event: 3,
+  follow: 4,
+}
 const RANK_STEP = 2 ** 50
 
 export const hostedEntryKey = (adapter: string, source: InboxItem['source'], id: number) =>
@@ -291,6 +301,7 @@ export const entryOf = (adapter: string, item: InboxItem): InboxEntry => ({
   created_at: item.created_at,
   ...(item.expires_at != null ? { expiresAtMs: item.expires_at * 1000 } : {}),
   unread: item.unread,
+  ...(item.new_replies != null ? { newReplies: item.new_replies } : {}),
   kind: item.kind,
   actor: item.actor,
   emoji: item.emoji,

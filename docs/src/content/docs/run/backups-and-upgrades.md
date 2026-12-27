@@ -19,6 +19,8 @@ P2P chats and files are not on the instance: each person's devices hold them (se
 
 ## Upgrades
 
+When upgrading to a version with [workspace apps](/docs/run/workspace-apps/), review who can install apps. Roles and administrators holding **Manage channels** gain **Manage apps** once. You can revoke it independently after the upgrade.
+
 Check [proof of work compatibility](/docs/run/proof-of-work/#upgrading-an-instance) before the first start. Older installed apps and scripts need an update or a change to the instance settings.
 
 A new release upgrades the schema on startup, adding tables, columns and indexes without dropping or renaming existing ones. Indexes on large tables (`messages`, `reactions`, `members` and others) build in the background after startup, and Site administration → Config shows their progress.

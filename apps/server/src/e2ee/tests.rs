@@ -53,7 +53,8 @@ async fn delivery_keys_are_made_once_across_copies_and_published() {
         let sealer = crate::crypt::secrets::Sealer::of(&state.db)
             .await
             .expect("sealer");
-        for which in OnUse::ALL {
+        assert!(rows(&state.db, OnUse::WakuKem).await.is_empty());
+        for which in [OnUse::E2eeDsKey, OnUse::E2eeCommitSecret] {
             let stored = match sealer.seals() {
                 true => sealed_name(which.key()),
                 false => which.key().to_owned(),

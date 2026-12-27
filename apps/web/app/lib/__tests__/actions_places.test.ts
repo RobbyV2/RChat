@@ -315,7 +315,7 @@ test('each server row item runs its store action', async () => {
   answerOp(api, ops.get_standing_invite, a =>
     (async name => {
       expect(name).toBe('s')
-      return { code: 'garden', path: '/i/garden/', custom: true }
+      return { id: 7, code: 'garden', path: '/i/garden/', custom: true }
     })(a.path.name)
   )
   const out = await effects(items(serverAt('s', 'f1', 3))).finally(() => {

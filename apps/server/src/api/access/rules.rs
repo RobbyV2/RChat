@@ -420,14 +420,20 @@ pub(super) async fn channel_access(
 /// gate applies now.
 type Seat = (bool, i64, i64, Joined, bool, bool);
 
-/// The live members of `server` among `usernames`.
+/// The live members of `server` among `usernames`. A remote member has a
+/// profile at the holder and no local login or local second-factor evidence.
 async fn seats(
     db: &Db,
     server: &str,
     usernames: &[String],
 ) -> sqlx::Result<std::collections::HashMap<String, Seat>> {
     let sql = format!(
-        "SELECT m.username, m.is_admin, m.perms, m.joined_at, m.gate, s.mod_totp, u.totp_at FROM members m JOIN servers s ON s.name = m.server JOIN users u ON u.username = m.username WHERE m.server = $1 AND u.password_hash <> '!purging' AND m.username IN ({})",
+        "SELECT m.username, m.is_admin, m.perms, m.joined_at, m.gate, s.mod_totp, u.totp_at
+         FROM members m JOIN servers s ON s.name=m.server
+         LEFT JOIN users u ON u.username=m.username
+         LEFT JOIN fed_people f ON u.username IS NULL AND f.name=m.username AND f.gone_at IS NULL
+         WHERE m.server=$1 AND (u.password_hash <> '!purging' OR f.name IS NOT NULL)
+           AND m.username IN ({})",
         crate::api::placeholders(2, usernames.len())
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
@@ -598,6 +604,17 @@ pub(super) async fn channel_access_of(
         }),
         None => None,
     };
+    // Socket checks of a relayed seat must apply that member's channel
+    // overrides. Missing local credentials alone do not imply a guest.
+    if as_member
+        && user.is_none()
+        && let Some(name) = username
+        && let Some(mask) = member_masks(db, server, channel_id, &[name.to_owned()])
+            .await?
+            .get(name)
+    {
+        return Ok((ChannelAccess::of(*mask), true));
+    }
     let access = channel_access(db, server, channel_id, user.as_ref()).await?;
     Ok((access, user.is_some()))
 }

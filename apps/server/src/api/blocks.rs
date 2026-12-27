@@ -93,6 +93,7 @@ pub(crate) async fn not_blocking(
 /// settings says so, and comes first, so the other side's block and its DM setting give one
 /// answer whatever you chose.
 pub(crate) async fn check_dm(db: &Db, sender: &str, other: &str) -> Result<(), ApiError> {
+    super::access_profiles::allows_dm(db, sender, other).await?;
     match dm_refusal(db, sender, other).await? {
         Some(refusal) => Err(refusal.error()),
         None => Ok(()),

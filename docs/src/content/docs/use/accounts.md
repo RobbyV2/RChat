@@ -9,7 +9,9 @@ An account lives on one instance, with a username and password and no email addr
 
 ## Signing up
 
-Open the instance and choose Create account. A username has 1 to 100 characters, matches in any case, and can't pass for another account's name in look-alike characters. Sign-up is open, closed, or only through single sign-on, as the instance chooses.
+Open the instance and choose **Create account**. A username has 1 to 100 characters, matches in any case, and can't pass for another account's name in look-alike characters. The instance can open registration, require a code, offer only single sign-on or close registration.
+
+If you received a private sign-up link, open it on the intended instance. If you received just the code, enter it when prompted or choose **Have a registration code?**. Review the account label and any servers you will join before choosing a password. Ask the people who run the site for a new code if yours has expired or run out of uses.
 
 The password is any non-empty text. A word password is the other choice: every username has a fixed set of 20 public words, and the password is your pick of 7 words in order.
 

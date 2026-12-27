@@ -79,7 +79,7 @@ fn takes(kind: TargetKind) -> Takes {
             username: true,
             ..nothing
         },
-        TargetKind::Account => Takes {
+        TargetKind::Account | TargetKind::P2pBadge => Takes {
             username: true,
             ..nothing
         },
@@ -91,7 +91,7 @@ fn takes(kind: TargetKind) -> Takes {
             application: true,
             ..nothing
         },
-        TargetKind::None => nothing,
+        TargetKind::None | TargetKind::Letter => nothing,
     }
 }
 
@@ -103,7 +103,7 @@ fn names_something(kind: TargetKind) -> bool {
         username,
         application,
     } = takes(kind);
-    id || server || username || application
+    id || server || username || application || kind == TargetKind::Letter
 }
 
 /// The target of a report of `kind` about `side`: the fields the kind takes, from the side. It
@@ -121,6 +121,10 @@ fn report_target(kind: TargetKind, side: &Side) -> Value {
         server: server.then(|| side.server.to_string()),
         username: username.then(|| side.user.to_string()),
         application: application.then(|| "app_hush".to_string()),
+        cid: (kind == TargetKind::Letter).then(|| side.message.to_string()),
+        message: (kind == TargetKind::Letter).then(|| side.message.to_string()),
+        binding: (kind == TargetKind::P2pBadge).then(|| "unknown".to_string()),
+        p2p_events: Vec::new(),
     };
     let Target {
         kind,
@@ -128,8 +132,13 @@ fn report_target(kind: TargetKind, side: &Side) -> Value {
         server,
         username,
         application,
+        cid,
+        message,
+        binding,
+        p2p_events,
     } = target;
-    json!({ "kind": kind, "id": id, "server": server, "username": username, "application": application })
+    json!({ "kind": kind, "id": id, "server": server, "username": username, "application": application,
+        "cid": cid, "message": message, "binding": binding, "p2p_events": p2p_events })
 }
 
 /// The values of the enum `schema` is, or wraps.
@@ -986,10 +995,10 @@ async fn lookups_answer_unrelated_and_missing_subjects_alike() {
             fill,
             Fill::Report {
                 to: ReportKind::Server,
-                kind: TargetKind::Application
+                kind: TargetKind::Application | TargetKind::Letter | TargetKind::P2pBadge
             }
         ) {
-            // The recipient is invalid for every application, before any lookup.
+            // These targets are always instance-only, before any lookup.
             assert_eq!(answer.status, 400, "{fill:?}: {answer:?}");
             assert!(answer.body.contains(crate::api::reports::INSTANCE_ONLY));
         } else {
@@ -1238,6 +1247,8 @@ async fn reports_name_their_targets_alike_at_the_default_limits() {
             TargetKind::Member => vec![in_own("vic"), in_own(zed.user), in_own(missing.user)],
             TargetKind::Account => vec![zed, missing],
             TargetKind::Message
+            | TargetKind::Letter
+            | TargetKind::P2pBadge
             | TargetKind::Server
             | TargetKind::Application
             | TargetKind::None => continue,
@@ -1269,6 +1280,9 @@ async fn reports_name_their_targets_alike_at_the_default_limits() {
             ("server", server),
             ("username", username),
             ("application", application),
+            ("cid", kind == TargetKind::Letter),
+            ("message", kind == TargetKind::Letter),
+            ("binding", kind == TargetKind::P2pBadge),
         ] {
             if !taken {
                 continue;
@@ -1307,8 +1321,16 @@ async fn reports_name_their_targets_alike_at_the_default_limits() {
         let sent = match (to, kind) {
             (
                 ReportKind::Server,
-                TargetKind::Account | TargetKind::Server | TargetKind::Application,
+                TargetKind::Account
+                | TargetKind::Server
+                | TargetKind::Application
+                | TargetKind::Letter
+                | TargetKind::P2pBadge,
             ) => answer.status == 400 && answer.body.contains(crate::api::reports::INSTANCE_ONLY),
+            // Joining a local server gives no access to mail or a remote badge.
+            (ReportKind::Instance, TargetKind::Letter | TargetKind::P2pBadge) => {
+                answer.status == 404
+            }
             (_, _) => answer.status == 200,
         };
         assert!(sent, "{to:?} {kind:?}: {answer:?}");

@@ -3,6 +3,7 @@
 //   bun scripts/release.ts meta                 release channel, version and tags (key=value lines)
 //   bun scripts/release.ts tauri-config <out>   per-build Tauri config overrides (JSON file)
 //   bun scripts/release.ts client <out> <dist>  archive the client-only static export
+//   bun scripts/release.ts cli <target> <binary> <dist>  package the command-line client
 //   bun scripts/release.ts updater <dist>       Tauri updater manifest dist/latest.json
 //   bun scripts/release.ts packaging <dist> <out>  winget, scoop, Homebrew and AUR files
 //   bun scripts/release.ts altstore <dist>      AltStore and SideStore source dist/altstore.json
@@ -12,11 +13,17 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
@@ -29,6 +36,81 @@ export { updateTargets }
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
+
+const CLI_TARGETS = {
+  'linux-x86_64': 'CLI_LINUX_X64',
+  'linux-aarch64': 'CLI_LINUX_ARM64',
+  'macos-universal': 'CLI_MAC',
+  'windows-x86_64': 'CLI_WINDOWS',
+} as const
+
+function cliArchive(version: string, target: string) {
+  if (!SEMVER.test(version) || !Object.hasOwn(CLI_TARGETS, target))
+    throw new Error('Invalid CLI version or target')
+  const ext = target.startsWith('windows-') ? 'zip' : 'tar.gz'
+  return `rchat-cli_${version}_${target.replace('-', '_')}.${ext}`
+}
+
+const completions = {
+  bash: 'rchat-cli.bash',
+  zsh: '_rchat-cli',
+  fish: 'rchat-cli.fish',
+  powershell: 'rchat-cli.ps1',
+  elvish: 'rchat-cli.elv',
+}
+
+// Ask the packaged executable for its exact command tree, including serve and
+// the API operations that shipped with this version.
+function cliDocs(binary: string, stage: string) {
+  const dir = join(stage, 'completions')
+  mkdirSync(dir)
+  for (const [shell, name] of Object.entries(completions)) {
+    const result = spawnSync(binary, ['completion', shell], { maxBuffer: 32 * 1024 * 1024 })
+    if (result.error || result.status !== 0 || !result.stdout.length)
+      throw result.error ?? new Error(`Could not generate ${shell} completions`)
+    writeFileSync(join(dir, name), result.stdout)
+  }
+  const man = join(stage, 'man')
+  const result = spawnSync(binary, ['man', '--out', man], { stdio: 'inherit' })
+  if (result.error || result.status !== 0 || !existsSync(join(man, 'rchat-cli.1')))
+    throw result.error ?? new Error('Could not generate the CLI manual')
+  for (const name of readdirSync(man)) {
+    const path = join(man, name)
+    const info = lstatSync(path)
+    if (!/^rchat-cli(?:-[a-z0-9-]+)?\.1$/.test(name) || !info.isFile() || !info.size)
+      throw new Error(`Unexpected CLI manual file: ${name}`)
+    // The CLI creates its output privately. Installed pages must be readable by all users.
+    chmodSync(path, 0o644)
+  }
+}
+
+// A new staging directory also prevents 7-Zip updating a previous archive in place.
+function packageCli(version: string, target: string, source: string, dist: string) {
+  const file = cliArchive(version, target)
+  const zipped = file.endsWith('.zip')
+  const binary = zipped ? 'rchat-cli.exe' : 'rchat-cli'
+  const info = lstatSync(source)
+  if (basename(source) !== binary || !info.isFile() || !info.size)
+    throw new Error(`Missing CLI binary: ${binary}`)
+  mkdirSync(dist, { recursive: true })
+  const stage = mkdtempSync(join(dist, '.cli-'))
+  try {
+    copyFileSync(source, join(stage, binary))
+    chmodSync(join(stage, binary), 0o755)
+    copyFileSync(join(root, 'LICENSE'), join(stage, 'LICENSE'))
+    copyFileSync(join(root, 'packaging/cli/README.txt'), join(stage, 'README.txt'))
+    cliDocs(resolve(stage, binary), stage)
+    const entries = [binary, 'LICENSE', 'README.txt', 'man', 'completions']
+    const archiver = zipped ? '7z' : 'tar'
+    const args = zipped ? ['a', file, ...entries] : ['-czf', file, ...entries]
+    const result = spawnSync(archiver, args, { cwd: stage, stdio: 'inherit' })
+    if (result.error || result.status !== 0)
+      throw result.error ?? new Error(`Could not archive ${binary}`)
+    renameSync(join(stage, file), join(dist, file))
+  } finally {
+    rmSync(stage, { recursive: true, force: true })
+  }
+}
 
 export type Meta = {
   channel: 'stable' | 'weekly'
@@ -184,6 +266,25 @@ export const TEMPLATES: { path: string; channel: Meta['channel']; needs: string[
   { path: 'homebrew/rchat.rb', channel: 'stable', needs: ['DMG'] },
   { path: 'aur/rchat-bin/PKGBUILD', channel: 'stable', needs: ['DEB'] },
   { path: 'aur/rchat-weekly-bin/PKGBUILD', channel: 'weekly', needs: ['DEB'] },
+  { path: 'winget/RobbyV2.RChat.CLI.yaml', channel: 'stable', needs: ['CLI_WINDOWS'] },
+  { path: 'winget/RobbyV2.RChat.CLI.installer.yaml', channel: 'stable', needs: ['CLI_WINDOWS'] },
+  { path: 'winget/RobbyV2.RChat.CLI.locale.en-US.yaml', channel: 'stable', needs: ['CLI_WINDOWS'] },
+  { path: 'scoop/rchat-cli.json', channel: 'stable', needs: ['CLI_WINDOWS'] },
+  {
+    path: 'homebrew/rchat-cli.rb',
+    channel: 'stable',
+    needs: ['CLI_MAC', 'CLI_LINUX_X64', 'CLI_LINUX_ARM64'],
+  },
+  {
+    path: 'aur/rchat-cli-bin/PKGBUILD',
+    channel: 'stable',
+    needs: ['CLI_LINUX_X64', 'CLI_LINUX_ARM64'],
+  },
+  {
+    path: 'aur/rchat-cli-weekly-bin/PKGBUILD',
+    channel: 'weekly',
+    needs: ['CLI_LINUX_X64', 'CLI_LINUX_ARM64'],
+  },
 ]
 
 export const templatesFor = (channel: string, prerelease: boolean) =>
@@ -193,7 +294,7 @@ const ASSETS: Record<string, (name: string) => boolean> = {
   NSIS: name => name.endsWith('-setup.exe'),
   MSI: name => name.endsWith('.msi'),
   DMG: name => name.endsWith('.dmg'),
-  DEB: name => name.endsWith('.deb'),
+  DEB: name => name.startsWith('rchat_') && name.endsWith('_amd64.deb'),
 }
 
 // The published Scoop manifest is self-contained. Both operations use one registry
@@ -220,12 +321,19 @@ export const packagingValues = (
       .digest('hex'),
     LICENSE_URL: `https://raw.githubusercontent.com/${repo}/${tag}/LICENSE`,
   }
-  for (const [key, match] of Object.entries(ASSETS)) {
-    const name = names.find(match)
-    if (!name) continue
+  const asset = (key: string, name: string) => {
     values[`${key}_FILE`] = name
     values[`${key}_URL`] = `https://github.com/${repo}/releases/download/${tag}/${name}`
     values[`${key}_SHA256`] = hash(name)
+  }
+  for (const [key, match] of Object.entries(ASSETS)) {
+    const name = names.find(match)
+    if (!name) continue
+    asset(key, name)
+  }
+  for (const [target, key] of Object.entries(CLI_TARGETS)) {
+    const name = cliArchive(version, target)
+    if (names.includes(name)) asset(key, name)
   }
   return values
 }
@@ -383,7 +491,9 @@ const main = (args: string[]) => {
     const [out, dist] = rest
     const version = env('VERSION')
     if (!SEMVER.test(version)) throw new Error(`Bad version: ${version}`)
-    const source = resolve(out)
+    // The checkout may link apps/web/out to its disposable build directory.
+    // Archive the export itself, never a symlink to that machine's build tree.
+    const source = realpathSync(out)
     if (basename(source) !== 'out' || !statSync(join(source, 'index.html')).isFile())
       throw new Error('Missing exported index.html')
     mkdirSync(dist, { recursive: true })
@@ -391,6 +501,9 @@ const main = (args: string[]) => {
     const tar = spawnSync('tar', ['-czf', file, '-C', dirname(source), 'out'], { stdio: 'inherit' })
     if (tar.error || tar.status !== 0)
       throw tar.error ?? new Error('Could not archive static export')
+  } else if (command === 'cli') {
+    const [target, source, dist] = rest
+    packageCli(env('VERSION'), target, source, dist)
   } else if (command === 'updater') {
     const dist = rest[0]
     if (existsSync(join(dist, 'latest.json')))
@@ -467,7 +580,7 @@ const main = (args: string[]) => {
     console.log(`altstore.json: ${file}, version ${version} (${buildVersion})`)
   } else {
     throw new Error(
-      'usage: release.ts meta | tauri-config <out> | client <out> <dist> | updater <dist> | packaging <dist> <out> | altstore <dist>'
+      'usage: release.ts meta | tauri-config <out> | client <out> <dist> | cli <target> <binary> <dist> | updater <dist> | packaging <dist> <out> | altstore <dist>'
     )
   }
 }

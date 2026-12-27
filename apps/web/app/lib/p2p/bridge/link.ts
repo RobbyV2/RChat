@@ -50,6 +50,7 @@ const FROM_SERVER = tagged('op', {
     ch: opt(str({ max: 128 })),
     before: opt(str({ max: 256 })),
     frame: opt(str({ max: 64 })),
+    post: opt(str({ min: 1, max: 128 })),
     body: opt(str({ max: 16_384 })),
     reply: opt(str({ max: 128 })),
     g: opt(str({ max: 16 })),
@@ -142,6 +143,7 @@ export interface LinkAsk {
   ch?: string
   before?: string
   frame?: string
+  post?: string
   // A guest's text (`post`): the text, the message it answers and the guest's id.
   body?: string
   reply?: string
@@ -327,11 +329,11 @@ export class BridgeLink {
       case 'leave':
         return this.deps.onLeave(msg.room)
       case 'ask': {
-        const { n, what, room, ch, before, frame, body, reply, g, hushed } = msg
+        const { n, what, room, ch, before, frame, post, body, reply, g, hushed } = msg
         const asked = this.serving && this.deps.onAsk ? this.deps.onAsk : null
         return void (
           asked
-            ? asked({ what, room, ch, before, frame, body, reply, g, hushed })
+            ? asked({ what, room, ch, before, frame, post, body, reply, g, hushed })
             : Promise.resolve(null)
         )
           .catch(() => null)

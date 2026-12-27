@@ -34,7 +34,7 @@ export function PaneHeader({
       inset="sides"
       gap="md"
       border="bottom"
-      look="vt-title-bar @container h-14"
+      look="vt-title-bar @container min-h-14"
       place="shrink-0"
     >
       <IconButton
@@ -73,7 +73,7 @@ export function PaneActions({
   after?: ReactNode
 }) {
   return (
-    <Row gap="2xs" place="ml-auto shrink-0">
+    <Row role="group" aria-label="Conversation actions" gap="2xs" place="ml-auto shrink-0">
       {calls}
       <NewYearTimer />
       <StatusClock timeCls="@max-lg:hidden" />

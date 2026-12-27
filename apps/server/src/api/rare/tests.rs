@@ -95,6 +95,7 @@ fn answer<T>(res: Result<T, ApiError>) -> Answer {
                 Reason {
                     kind: ReasonKind::Rate,
                     control: None,
+                    value: None,
                     retry_after: Some(wait),
                     field: None,
                     until: None,
@@ -281,11 +282,14 @@ enum Route {
     Assertion,
     DeviceMove,
     TotpStart,
+    NameLookup,
+    DomainCheck,
+    HandoffPair,
     NewCodes,
 }
 
 impl Route {
-    const ALL: [Route; 33] = [
+    const ALL: [Route; 36] = [
         Route::DisplayName,
         Route::ServerName,
         Route::SignUp,
@@ -318,6 +322,9 @@ impl Route {
         Route::Assertion,
         Route::DeviceMove,
         Route::TotpStart,
+        Route::NameLookup,
+        Route::DomainCheck,
+        Route::HandoffPair,
         Route::NewCodes,
     ];
 
@@ -379,6 +386,13 @@ impl Route {
             Route::P2pBinding => (Rare::P2pBinding, "post", "/api/v1/identity/p2p_binding"),
             Route::DeviceMove => (Rare::DeviceMove, "post", "/api/v1/move/grants"),
             Route::TotpStart => (Rare::TwoFactor, "post", "/api/v1/me/two_factor/totp"),
+            Route::NameLookup => (Rare::NameLookup, "get", "/api/v1/names/{name}"),
+            Route::DomainCheck => (
+                Rare::DomainCheck,
+                "get",
+                "/.well-known/rchat-domain/{nonce}",
+            ),
+            Route::HandoffPair => (Rare::HandoffPair, "get", "/api/v1/auth/handoff/pair"),
             Route::NewCodes => (
                 Rare::TwoFactor,
                 "post",
@@ -646,6 +660,40 @@ impl Route {
                     .await,
                 )
             }
+            Route::DomainCheck => answer(
+                as_client(
+                    address,
+                    crate::infrastructure::domains::verify::domain_challenge(
+                        state(),
+                        Path("a".repeat(32)),
+                    ),
+                )
+                .await,
+            ),
+            Route::HandoffPair => answer(
+                as_client(
+                    address,
+                    crate::infrastructure::domains::handoff::handoff_pair(
+                        state(),
+                        Ok(Query(crate::infrastructure::domains::handoff::PairQuery {
+                            to: String::new(),
+                        })),
+                        HeaderMap::new(),
+                    ),
+                )
+                .await,
+            ),
+            Route::NameLookup => answer(
+                as_client(
+                    address,
+                    crate::infrastructure::cards::resolve(
+                        state(),
+                        crate::api::MaybeAuthed(None),
+                        Path(format!("invalid/{n}")),
+                    ),
+                )
+                .await,
+            ),
             Route::NewCodes => {
                 let session = w.session(&who, n).await;
                 let uid = session.0.user.uid;

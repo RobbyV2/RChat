@@ -2,22 +2,805 @@
 // @generated from file rchat/fed/v1/apps.proto (package rchat.fed.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file rchat/fed/v1/apps.proto.
  */
 export const file_rchat_fed_v1_apps: GenFile = /*@__PURE__*/
-  fileDesc("ChdyY2hhdC9mZWQvdjEvYXBwcy5wcm90bxIMcmNoYXQuZmVkLnYxMg0KC0FwcHNTZXJ2aWNlYgZwcm90bzM");
+  fileDesc("ChdyY2hhdC9mZWQvdjEvYXBwcy5wcm90bxIMcmNoYXQuZmVkLnYxIjgKFkFwcHNTZXJ2aWNlT3BlblJlcXVlc3QSDQoFbm9uY2UYASABKAwSDwoHcGF5bG9hZBgCIAEoDCJBChdBcHBzU2VydmljZU9wZW5SZXNwb25zZRIVCg1hdXRob3JpemF0aW9uGAEgASgJEg8KB3BheWxvYWQYAiABKAwiOAoWQXBwc1NlcnZpY2VQYWdlUmVxdWVzdBINCgVub25jZRgBIAEoDBIPCgdwYXlsb2FkGAIgASgMIkEKF0FwcHNTZXJ2aWNlUGFnZVJlc3BvbnNlEhUKDWF1dGhvcml6YXRpb24YASABKAkSDwoHcGF5bG9hZBgCIAEoDCI5ChdBcHBzU2VydmljZVdyaXRlUmVxdWVzdBINCgVub25jZRgBIAEoDBIPCgdwYXlsb2FkGAIgASgMIkIKGEFwcHNTZXJ2aWNlV3JpdGVSZXNwb25zZRIVCg1hdXRob3JpemF0aW9uGAEgASgJEg8KB3BheWxvYWQYAiABKAwiNwoVQXBwc1NlcnZpY2VSdW5SZXF1ZXN0Eg0KBW5vbmNlGAEgASgMEg8KB3BheWxvYWQYAiABKAwiQAoWQXBwc1NlcnZpY2VSdW5SZXNwb25zZRIVCg1hdXRob3JpemF0aW9uGAEgASgJEg8KB3BheWxvYWQYAiABKAwiOgoYQXBwc1NlcnZpY2VTaWduYWxSZXF1ZXN0Eg0KBW5vbmNlGAEgASgMEg8KB3BheWxvYWQYAiABKAwiQwoZQXBwc1NlcnZpY2VTaWduYWxSZXNwb25zZRIVCg1hdXRob3JpemF0aW9uGAEgASgJEg8KB3BheWxvYWQYAiABKAwiPAoaQXBwc1NlcnZpY2VEb2NTdGF0ZVJlcXVlc3QSDQoFbm9uY2UYASABKAwSDwoHcGF5bG9hZBgCIAEoDCJFChtBcHBzU2VydmljZURvY1N0YXRlUmVzcG9uc2USFQoNYXV0aG9yaXphdGlvbhgBIAEoCRIPCgdwYXlsb2FkGAIgASgMIjsKGUFwcHNTZXJ2aWNlRG9jRWRpdFJlcXVlc3QSDQoFbm9uY2UYASABKAwSDwoHcGF5bG9hZBgCIAEoDCJEChpBcHBzU2VydmljZURvY0VkaXRSZXNwb25zZRIVCg1hdXRob3JpemF0aW9uGAEgASgJEg8KB3BheWxvYWQYAiABKAwiPQobQXBwc1NlcnZpY2VTdWJzY3JpYmVSZXF1ZXN0Eg0KBW5vbmNlGAEgASgMEg8KB3BheWxvYWQYAiABKAwiRgocQXBwc1NlcnZpY2VTdWJzY3JpYmVSZXNwb25zZRIVCg1hdXRob3JpemF0aW9uGAEgASgJEg8KB3BheWxvYWQYAiABKAwiOAoWQXBwc1NlcnZpY2VQdXNoUmVxdWVzdBINCgVub25jZRgBIAEoDBIPCgdwYXlsb2FkGAIgASgMIkEKF0FwcHNTZXJ2aWNlUHVzaFJlc3BvbnNlEhUKDWF1dGhvcml6YXRpb24YASABKAkSDwoHcGF5bG9hZBgCIAEoDCI7ChlBcHBzU2VydmljZVJldm9rZWRSZXF1ZXN0Eg0KBW5vbmNlGAEgASgMEg8KB3BheWxvYWQYAiABKAwiRAoaQXBwc1NlcnZpY2VSZXZva2VkUmVzcG9uc2USFQoNYXV0aG9yaXphdGlvbhgBIAEoCRIPCgdwYXlsb2FkGAIgASgMIi0KGExpbmtzU2VydmljZU9mZmVyUmVxdWVzdBIRCglzdGF0ZW1lbnQYASABKAwiLQoZTGlua3NTZXJ2aWNlT2ZmZXJSZXNwb25zZRIQCghyZWNlaXZlZBgBIAEoCCIwChtMaW5rc1NlcnZpY2VEZXNjcmliZVJlcXVlc3QSEQoJc3RhdGVtZW50GAEgASgMIjAKHExpbmtzU2VydmljZURlc2NyaWJlUmVzcG9uc2USEAoIcmVjZWl2ZWQYASABKAgiLgoZTGlua3NTZXJ2aWNlQWNjZXB0UmVxdWVzdBIRCglzdGF0ZW1lbnQYASABKAwiLgoaTGlua3NTZXJ2aWNlQWNjZXB0UmVzcG9uc2USEAoIcmVjZWl2ZWQYASABKAgiLQoYTGlua3NTZXJ2aWNlUGF1c2VSZXF1ZXN0EhEKCXN0YXRlbWVudBgBIAEoDCItChlMaW5rc1NlcnZpY2VQYXVzZVJlc3BvbnNlEhAKCHJlY2VpdmVkGAEgASgIIisKFkxpbmtzU2VydmljZUVuZFJlcXVlc3QSEQoJc3RhdGVtZW50GAEgASgMIisKF0xpbmtzU2VydmljZUVuZFJlc3BvbnNlEhAKCHJlY2VpdmVkGAEgASgIIiwKF0xpbmtzU2VydmljZVNlbmRSZXF1ZXN0EhEKCXN0YXRlbWVudBgBIAEoDCIsChhMaW5rc1NlcnZpY2VTZW5kUmVzcG9uc2USEAoIcmVjZWl2ZWQYASABKAgykgcKC0FwcHNTZXJ2aWNlElMKBE9wZW4SJC5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VPcGVuUmVxdWVzdBolLnJjaGF0LmZlZC52MS5BcHBzU2VydmljZU9wZW5SZXNwb25zZRJTCgRQYWdlEiQucmNoYXQuZmVkLnYxLkFwcHNTZXJ2aWNlUGFnZVJlcXVlc3QaJS5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VQYWdlUmVzcG9uc2USVgoFV3JpdGUSJS5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VXcml0ZVJlcXVlc3QaJi5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VXcml0ZVJlc3BvbnNlElAKA1J1bhIjLnJjaGF0LmZlZC52MS5BcHBzU2VydmljZVJ1blJlcXVlc3QaJC5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VSdW5SZXNwb25zZRJZCgZTaWduYWwSJi5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VTaWduYWxSZXF1ZXN0GicucmNoYXQuZmVkLnYxLkFwcHNTZXJ2aWNlU2lnbmFsUmVzcG9uc2USXwoIRG9jU3RhdGUSKC5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VEb2NTdGF0ZVJlcXVlc3QaKS5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VEb2NTdGF0ZVJlc3BvbnNlElwKB0RvY0VkaXQSJy5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VEb2NFZGl0UmVxdWVzdBooLnJjaGF0LmZlZC52MS5BcHBzU2VydmljZURvY0VkaXRSZXNwb25zZRJiCglTdWJzY3JpYmUSKS5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VTdWJzY3JpYmVSZXF1ZXN0GioucmNoYXQuZmVkLnYxLkFwcHNTZXJ2aWNlU3Vic2NyaWJlUmVzcG9uc2USUwoEUHVzaBIkLnJjaGF0LmZlZC52MS5BcHBzU2VydmljZVB1c2hSZXF1ZXN0GiUucmNoYXQuZmVkLnYxLkFwcHNTZXJ2aWNlUHVzaFJlc3BvbnNlElwKB1Jldm9rZWQSJy5yY2hhdC5mZWQudjEuQXBwc1NlcnZpY2VSZXZva2VkUmVxdWVzdBooLnJjaGF0LmZlZC52MS5BcHBzU2VydmljZVJldm9rZWRSZXNwb25zZTKtBAoMTGlua3NTZXJ2aWNlElgKBU9mZmVyEiYucmNoYXQuZmVkLnYxLkxpbmtzU2VydmljZU9mZmVyUmVxdWVzdBonLnJjaGF0LmZlZC52MS5MaW5rc1NlcnZpY2VPZmZlclJlc3BvbnNlEmEKCERlc2NyaWJlEikucmNoYXQuZmVkLnYxLkxpbmtzU2VydmljZURlc2NyaWJlUmVxdWVzdBoqLnJjaGF0LmZlZC52MS5MaW5rc1NlcnZpY2VEZXNjcmliZVJlc3BvbnNlElsKBkFjY2VwdBInLnJjaGF0LmZlZC52MS5MaW5rc1NlcnZpY2VBY2NlcHRSZXF1ZXN0GigucmNoYXQuZmVkLnYxLkxpbmtzU2VydmljZUFjY2VwdFJlc3BvbnNlElgKBVBhdXNlEiYucmNoYXQuZmVkLnYxLkxpbmtzU2VydmljZVBhdXNlUmVxdWVzdBonLnJjaGF0LmZlZC52MS5MaW5rc1NlcnZpY2VQYXVzZVJlc3BvbnNlElUKBFNlbmQSJS5yY2hhdC5mZWQudjEuTGlua3NTZXJ2aWNlU2VuZFJlcXVlc3QaJi5yY2hhdC5mZWQudjEuTGlua3NTZXJ2aWNlU2VuZFJlc3BvbnNlElIKA0VuZBIkLnJjaGF0LmZlZC52MS5MaW5rc1NlcnZpY2VFbmRSZXF1ZXN0GiUucmNoYXQuZmVkLnYxLkxpbmtzU2VydmljZUVuZFJlc3BvbnNlYgZwcm90bzM");
 
 /**
- * Feature `apps`: reserved. Members on other instances will reach a server's app through their
- * own instance. The slot has no methods yet; they are added by the release that ships it.
+ * @generated from message rchat.fed.v1.AppsServiceOpenRequest
+ */
+export type AppsServiceOpenRequest = Message<"rchat.fed.v1.AppsServiceOpenRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceOpenRequest.
+ * Use `create(AppsServiceOpenRequestSchema)` to create a new message.
+ */
+export const AppsServiceOpenRequestSchema: GenMessage<AppsServiceOpenRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 0);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceOpenResponse
+ */
+export type AppsServiceOpenResponse = Message<"rchat.fed.v1.AppsServiceOpenResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceOpenResponse.
+ * Use `create(AppsServiceOpenResponseSchema)` to create a new message.
+ */
+export const AppsServiceOpenResponseSchema: GenMessage<AppsServiceOpenResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 1);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServicePageRequest
+ */
+export type AppsServicePageRequest = Message<"rchat.fed.v1.AppsServicePageRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServicePageRequest.
+ * Use `create(AppsServicePageRequestSchema)` to create a new message.
+ */
+export const AppsServicePageRequestSchema: GenMessage<AppsServicePageRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 2);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServicePageResponse
+ */
+export type AppsServicePageResponse = Message<"rchat.fed.v1.AppsServicePageResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServicePageResponse.
+ * Use `create(AppsServicePageResponseSchema)` to create a new message.
+ */
+export const AppsServicePageResponseSchema: GenMessage<AppsServicePageResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 3);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceWriteRequest
+ */
+export type AppsServiceWriteRequest = Message<"rchat.fed.v1.AppsServiceWriteRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceWriteRequest.
+ * Use `create(AppsServiceWriteRequestSchema)` to create a new message.
+ */
+export const AppsServiceWriteRequestSchema: GenMessage<AppsServiceWriteRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 4);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceWriteResponse
+ */
+export type AppsServiceWriteResponse = Message<"rchat.fed.v1.AppsServiceWriteResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceWriteResponse.
+ * Use `create(AppsServiceWriteResponseSchema)` to create a new message.
+ */
+export const AppsServiceWriteResponseSchema: GenMessage<AppsServiceWriteResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 5);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceRunRequest
+ */
+export type AppsServiceRunRequest = Message<"rchat.fed.v1.AppsServiceRunRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceRunRequest.
+ * Use `create(AppsServiceRunRequestSchema)` to create a new message.
+ */
+export const AppsServiceRunRequestSchema: GenMessage<AppsServiceRunRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 6);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceRunResponse
+ */
+export type AppsServiceRunResponse = Message<"rchat.fed.v1.AppsServiceRunResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceRunResponse.
+ * Use `create(AppsServiceRunResponseSchema)` to create a new message.
+ */
+export const AppsServiceRunResponseSchema: GenMessage<AppsServiceRunResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 7);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceSignalRequest
+ */
+export type AppsServiceSignalRequest = Message<"rchat.fed.v1.AppsServiceSignalRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceSignalRequest.
+ * Use `create(AppsServiceSignalRequestSchema)` to create a new message.
+ */
+export const AppsServiceSignalRequestSchema: GenMessage<AppsServiceSignalRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 8);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceSignalResponse
+ */
+export type AppsServiceSignalResponse = Message<"rchat.fed.v1.AppsServiceSignalResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceSignalResponse.
+ * Use `create(AppsServiceSignalResponseSchema)` to create a new message.
+ */
+export const AppsServiceSignalResponseSchema: GenMessage<AppsServiceSignalResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 9);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceDocStateRequest
+ */
+export type AppsServiceDocStateRequest = Message<"rchat.fed.v1.AppsServiceDocStateRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceDocStateRequest.
+ * Use `create(AppsServiceDocStateRequestSchema)` to create a new message.
+ */
+export const AppsServiceDocStateRequestSchema: GenMessage<AppsServiceDocStateRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 10);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceDocStateResponse
+ */
+export type AppsServiceDocStateResponse = Message<"rchat.fed.v1.AppsServiceDocStateResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceDocStateResponse.
+ * Use `create(AppsServiceDocStateResponseSchema)` to create a new message.
+ */
+export const AppsServiceDocStateResponseSchema: GenMessage<AppsServiceDocStateResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 11);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceDocEditRequest
+ */
+export type AppsServiceDocEditRequest = Message<"rchat.fed.v1.AppsServiceDocEditRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceDocEditRequest.
+ * Use `create(AppsServiceDocEditRequestSchema)` to create a new message.
+ */
+export const AppsServiceDocEditRequestSchema: GenMessage<AppsServiceDocEditRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 12);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceDocEditResponse
+ */
+export type AppsServiceDocEditResponse = Message<"rchat.fed.v1.AppsServiceDocEditResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceDocEditResponse.
+ * Use `create(AppsServiceDocEditResponseSchema)` to create a new message.
+ */
+export const AppsServiceDocEditResponseSchema: GenMessage<AppsServiceDocEditResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 13);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceSubscribeRequest
+ */
+export type AppsServiceSubscribeRequest = Message<"rchat.fed.v1.AppsServiceSubscribeRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceSubscribeRequest.
+ * Use `create(AppsServiceSubscribeRequestSchema)` to create a new message.
+ */
+export const AppsServiceSubscribeRequestSchema: GenMessage<AppsServiceSubscribeRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 14);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceSubscribeResponse
+ */
+export type AppsServiceSubscribeResponse = Message<"rchat.fed.v1.AppsServiceSubscribeResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceSubscribeResponse.
+ * Use `create(AppsServiceSubscribeResponseSchema)` to create a new message.
+ */
+export const AppsServiceSubscribeResponseSchema: GenMessage<AppsServiceSubscribeResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 15);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServicePushRequest
+ */
+export type AppsServicePushRequest = Message<"rchat.fed.v1.AppsServicePushRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServicePushRequest.
+ * Use `create(AppsServicePushRequestSchema)` to create a new message.
+ */
+export const AppsServicePushRequestSchema: GenMessage<AppsServicePushRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 16);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServicePushResponse
+ */
+export type AppsServicePushResponse = Message<"rchat.fed.v1.AppsServicePushResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServicePushResponse.
+ * Use `create(AppsServicePushResponseSchema)` to create a new message.
+ */
+export const AppsServicePushResponseSchema: GenMessage<AppsServicePushResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 17);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceRevokedRequest
+ */
+export type AppsServiceRevokedRequest = Message<"rchat.fed.v1.AppsServiceRevokedRequest"> & {
+  /**
+   * @generated from field: bytes nonce = 1;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceRevokedRequest.
+ * Use `create(AppsServiceRevokedRequestSchema)` to create a new message.
+ */
+export const AppsServiceRevokedRequestSchema: GenMessage<AppsServiceRevokedRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 18);
+
+/**
+ * @generated from message rchat.fed.v1.AppsServiceRevokedResponse
+ */
+export type AppsServiceRevokedResponse = Message<"rchat.fed.v1.AppsServiceRevokedResponse"> & {
+  /**
+   * @generated from field: string authorization = 1;
+   */
+  authorization: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.AppsServiceRevokedResponse.
+ * Use `create(AppsServiceRevokedResponseSchema)` to create a new message.
+ */
+export const AppsServiceRevokedResponseSchema: GenMessage<AppsServiceRevokedResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 19);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceOfferRequest
+ */
+export type LinksServiceOfferRequest = Message<"rchat.fed.v1.LinksServiceOfferRequest"> & {
+  /**
+   * @generated from field: bytes statement = 1;
+   */
+  statement: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceOfferRequest.
+ * Use `create(LinksServiceOfferRequestSchema)` to create a new message.
+ */
+export const LinksServiceOfferRequestSchema: GenMessage<LinksServiceOfferRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 20);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceOfferResponse
+ */
+export type LinksServiceOfferResponse = Message<"rchat.fed.v1.LinksServiceOfferResponse"> & {
+  /**
+   * @generated from field: bool received = 1;
+   */
+  received: boolean;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceOfferResponse.
+ * Use `create(LinksServiceOfferResponseSchema)` to create a new message.
+ */
+export const LinksServiceOfferResponseSchema: GenMessage<LinksServiceOfferResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 21);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceDescribeRequest
+ */
+export type LinksServiceDescribeRequest = Message<"rchat.fed.v1.LinksServiceDescribeRequest"> & {
+  /**
+   * @generated from field: bytes statement = 1;
+   */
+  statement: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceDescribeRequest.
+ * Use `create(LinksServiceDescribeRequestSchema)` to create a new message.
+ */
+export const LinksServiceDescribeRequestSchema: GenMessage<LinksServiceDescribeRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 22);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceDescribeResponse
+ */
+export type LinksServiceDescribeResponse = Message<"rchat.fed.v1.LinksServiceDescribeResponse"> & {
+  /**
+   * @generated from field: bool received = 1;
+   */
+  received: boolean;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceDescribeResponse.
+ * Use `create(LinksServiceDescribeResponseSchema)` to create a new message.
+ */
+export const LinksServiceDescribeResponseSchema: GenMessage<LinksServiceDescribeResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 23);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceAcceptRequest
+ */
+export type LinksServiceAcceptRequest = Message<"rchat.fed.v1.LinksServiceAcceptRequest"> & {
+  /**
+   * @generated from field: bytes statement = 1;
+   */
+  statement: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceAcceptRequest.
+ * Use `create(LinksServiceAcceptRequestSchema)` to create a new message.
+ */
+export const LinksServiceAcceptRequestSchema: GenMessage<LinksServiceAcceptRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 24);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceAcceptResponse
+ */
+export type LinksServiceAcceptResponse = Message<"rchat.fed.v1.LinksServiceAcceptResponse"> & {
+  /**
+   * @generated from field: bool received = 1;
+   */
+  received: boolean;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceAcceptResponse.
+ * Use `create(LinksServiceAcceptResponseSchema)` to create a new message.
+ */
+export const LinksServiceAcceptResponseSchema: GenMessage<LinksServiceAcceptResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 25);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServicePauseRequest
+ */
+export type LinksServicePauseRequest = Message<"rchat.fed.v1.LinksServicePauseRequest"> & {
+  /**
+   * @generated from field: bytes statement = 1;
+   */
+  statement: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServicePauseRequest.
+ * Use `create(LinksServicePauseRequestSchema)` to create a new message.
+ */
+export const LinksServicePauseRequestSchema: GenMessage<LinksServicePauseRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 26);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServicePauseResponse
+ */
+export type LinksServicePauseResponse = Message<"rchat.fed.v1.LinksServicePauseResponse"> & {
+  /**
+   * @generated from field: bool received = 1;
+   */
+  received: boolean;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServicePauseResponse.
+ * Use `create(LinksServicePauseResponseSchema)` to create a new message.
+ */
+export const LinksServicePauseResponseSchema: GenMessage<LinksServicePauseResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 27);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceEndRequest
+ */
+export type LinksServiceEndRequest = Message<"rchat.fed.v1.LinksServiceEndRequest"> & {
+  /**
+   * @generated from field: bytes statement = 1;
+   */
+  statement: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceEndRequest.
+ * Use `create(LinksServiceEndRequestSchema)` to create a new message.
+ */
+export const LinksServiceEndRequestSchema: GenMessage<LinksServiceEndRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 28);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceEndResponse
+ */
+export type LinksServiceEndResponse = Message<"rchat.fed.v1.LinksServiceEndResponse"> & {
+  /**
+   * @generated from field: bool received = 1;
+   */
+  received: boolean;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceEndResponse.
+ * Use `create(LinksServiceEndResponseSchema)` to create a new message.
+ */
+export const LinksServiceEndResponseSchema: GenMessage<LinksServiceEndResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 29);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceSendRequest
+ */
+export type LinksServiceSendRequest = Message<"rchat.fed.v1.LinksServiceSendRequest"> & {
+  /**
+   * @generated from field: bytes statement = 1;
+   */
+  statement: Uint8Array;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceSendRequest.
+ * Use `create(LinksServiceSendRequestSchema)` to create a new message.
+ */
+export const LinksServiceSendRequestSchema: GenMessage<LinksServiceSendRequest> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 30);
+
+/**
+ * @generated from message rchat.fed.v1.LinksServiceSendResponse
+ */
+export type LinksServiceSendResponse = Message<"rchat.fed.v1.LinksServiceSendResponse"> & {
+  /**
+   * @generated from field: bool received = 1;
+   */
+  received: boolean;
+};
+
+/**
+ * Describes the message rchat.fed.v1.LinksServiceSendResponse.
+ * Use `create(LinksServiceSendResponseSchema)` to create a new message.
+ */
+export const LinksServiceSendResponseSchema: GenMessage<LinksServiceSendResponse> = /*@__PURE__*/
+  messageDesc(file_rchat_fed_v1_apps, 31);
+
+/**
+ * Feature apps. An approved member uses a short-lived, account-bound lease.
+ * Only signed callbacks and replies may change a lease or deliver records.
  *
  * @generated from service rchat.fed.v1.AppsService
  */
 export const AppsService: GenService<{
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.Open
+   */
+  open: {
+    methodKind: "unary";
+    input: typeof AppsServiceOpenRequestSchema;
+    output: typeof AppsServiceOpenResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.Page
+   */
+  page: {
+    methodKind: "unary";
+    input: typeof AppsServicePageRequestSchema;
+    output: typeof AppsServicePageResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.Write
+   */
+  write: {
+    methodKind: "unary";
+    input: typeof AppsServiceWriteRequestSchema;
+    output: typeof AppsServiceWriteResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.Run
+   */
+  run: {
+    methodKind: "unary";
+    input: typeof AppsServiceRunRequestSchema;
+    output: typeof AppsServiceRunResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.Signal
+   */
+  signal: {
+    methodKind: "unary";
+    input: typeof AppsServiceSignalRequestSchema;
+    output: typeof AppsServiceSignalResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.DocState
+   */
+  docState: {
+    methodKind: "unary";
+    input: typeof AppsServiceDocStateRequestSchema;
+    output: typeof AppsServiceDocStateResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.DocEdit
+   */
+  docEdit: {
+    methodKind: "unary";
+    input: typeof AppsServiceDocEditRequestSchema;
+    output: typeof AppsServiceDocEditResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.Subscribe
+   */
+  subscribe: {
+    methodKind: "unary";
+    input: typeof AppsServiceSubscribeRequestSchema;
+    output: typeof AppsServiceSubscribeResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.Push
+   */
+  push: {
+    methodKind: "unary";
+    input: typeof AppsServicePushRequestSchema;
+    output: typeof AppsServicePushResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.AppsService.Revoked
+   */
+  revoked: {
+    methodKind: "unary";
+    input: typeof AppsServiceRevokedRequestSchema;
+    output: typeof AppsServiceRevokedResponseSchema;
+  },
 }> = /*@__PURE__*/
   serviceDesc(file_rchat_fed_v1_apps, 0);
+
+/**
+ * Feature apps.links. Both owners confirm a link through signed statements.
+ * An acknowledgement is a receipt only. It never confers access to records.
+ *
+ * @generated from service rchat.fed.v1.LinksService
+ */
+export const LinksService: GenService<{
+  /**
+   * @generated from rpc rchat.fed.v1.LinksService.Offer
+   */
+  offer: {
+    methodKind: "unary";
+    input: typeof LinksServiceOfferRequestSchema;
+    output: typeof LinksServiceOfferResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.LinksService.Describe
+   */
+  describe: {
+    methodKind: "unary";
+    input: typeof LinksServiceDescribeRequestSchema;
+    output: typeof LinksServiceDescribeResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.LinksService.Accept
+   */
+  accept: {
+    methodKind: "unary";
+    input: typeof LinksServiceAcceptRequestSchema;
+    output: typeof LinksServiceAcceptResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.LinksService.Pause
+   */
+  pause: {
+    methodKind: "unary";
+    input: typeof LinksServicePauseRequestSchema;
+    output: typeof LinksServicePauseResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.LinksService.Send
+   */
+  send: {
+    methodKind: "unary";
+    input: typeof LinksServiceSendRequestSchema;
+    output: typeof LinksServiceSendResponseSchema;
+  },
+  /**
+   * @generated from rpc rchat.fed.v1.LinksService.End
+   */
+  end: {
+    methodKind: "unary";
+    input: typeof LinksServiceEndRequestSchema;
+    output: typeof LinksServiceEndResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_rchat_fed_v1_apps, 1);
 

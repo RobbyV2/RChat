@@ -1,3 +1,4 @@
+import { addressKey } from './address'
 import { replyDraft, sharedPath, type ReplyDraft } from './compose'
 import { conversationView } from './view'
 import type { Addr, Cid, LetterDraft, LetterMessage, StoredMailbox, Via } from './types'
@@ -10,7 +11,7 @@ export interface SendResult {
   shared: string[]
 }
 
-const norm = (addr: Addr) => addr.trim().toLowerCase()
+const norm = (addr: Addr) => addressKey(addr.trim())
 const unique = (values: readonly Addr[]) => [...new Set(values.map(norm))].filter(Boolean)
 
 export class LetterMailbox {
@@ -59,10 +60,6 @@ export class LetterMailbox {
       existing.folder = 'inbox'
   }
 
-  private path(actor: Addr, parent: string) {
-    return sharedPath(this.data, norm(actor), parent)
-  }
-
   send(author: Addr, draft: LetterDraft): SendResult {
     const actor = norm(author)
     const to = unique(draft.to).filter(x => x !== actor)
@@ -71,8 +68,8 @@ export class LetterMailbox {
     const recipients = [...to, ...cc, ...bcc]
     if (!recipients.length) throw new Error('A letter needs at least one recipient.')
     const parent = draft.parent ? this.data.messages.get(draft.parent) : undefined
-    if (draft.parent && !this.data.holdings.get(actor)?.has(draft.parent))
-      throw new Error('You do not have that message.')
+    const path = draft.parent ? sharedPath(this.data, actor, draft.parent) : []
+    if (draft.parent && !path.length) throw new Error('You do not have that message.')
     const cid = parent?.cid ?? draft.cid ?? this.id('c')
     const message: LetterMessage = {
       id: this.id('m'),
@@ -87,7 +84,6 @@ export class LetterMailbox {
     }
     this.data.messages.set(message.id, message)
     if (bcc.length) this.data.bcc.set(message.id, bcc)
-    const path = parent ? this.path(actor, parent.id) : []
     this.hold(actor, message, 'author', null)
     for (const recipient of recipients) {
       const via: Via = to.includes(recipient) ? 'to' : cc.includes(recipient) ? 'cc' : 'bcc'
@@ -107,7 +103,7 @@ export class LetterMailbox {
     const actor = norm(author)
     const message = this.data.messages.get(parent)
     const holding = this.data.holdings.get(actor)?.get(parent)
-    if (!message || !holding) throw new Error('You do not have that message.')
+    if (!message || !holding || holding.hidden) throw new Error('You do not have that message.')
     const context = replyDraft(
       {
         actor,
@@ -147,7 +143,7 @@ export class LetterMailbox {
   replyDraft(actor: Addr, parent: string, mode: 'reply' | 'all' = 'all'): ReplyDraft {
     const message = this.data.messages.get(parent)
     const holding = this.data.holdings.get(norm(actor))?.get(parent)
-    if (!message || !holding) throw new Error('You do not have that message.')
+    if (!message || !holding || holding.hidden) throw new Error('You do not have that message.')
     return replyDraft(
       {
         actor: norm(actor),

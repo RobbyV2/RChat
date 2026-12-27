@@ -54,6 +54,8 @@ pub fn declared(event: &WsEvent) -> Declared {
         MessageUpdated { .. }
         | MessagePublished { .. }
         | MessageUnpublished { .. }
+        | RoomEvent { .. }
+        | Inbox { .. }
         | ScheduledRemoved { .. }
         | PollVoted { .. } => CHANNEL,
         ScheduledUpdated { scheduled, .. } => {
@@ -135,6 +137,9 @@ pub fn declared(event: &WsEvent) -> Declared {
         // No credentials, account security, admin-only feeds, peer credentials,
         // bridge traffic or requests for a human device on application sockets.
         ApplicationChanged { .. }
+        | PolicyChanged { .. }
+        | SiteAdminChanged { .. }
+        | MembersChanged { .. }
         | GrantsChanged { .. }
         | SessionsChanged { .. }
         | ProtectionsChanged { .. }
@@ -159,6 +164,7 @@ pub fn declared(event: &WsEvent) -> Declared {
         | P2pHookQueued { .. }
         | P2pHosted { .. }
         | P2pPeer { .. }
+        | Remote { .. }
         | RoomVoice { .. }
         | RoomContent { .. }
         | RoomRtc { .. }

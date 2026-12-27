@@ -34,7 +34,15 @@ pub enum PhotoDetails {
 /// through a treatment.
 pub(crate) struct Stored {
     data: Vec<u8>,
+    /// Only the device-sealed treatment may write an envelope placement.
+    end_to_end: bool,
     _held: Option<Held>,
+}
+
+impl Stored {
+    pub(crate) fn end_to_end(&self) -> bool {
+        self.end_to_end
+    }
 }
 
 impl std::ops::Deref for Stored {
@@ -94,7 +102,11 @@ impl Details {
     async fn kept(self, data: Vec<u8>, held: Option<Held>) -> Result<Stored, ApiError> {
         let head = &data[..data.len().min(rchat_media_strip::HEAD)];
         if self != Details::Remove || rchat_media_strip::Kind::of(head).is_none() {
-            return Ok(Stored { data, _held: held });
+            return Ok(Stored {
+                data,
+                end_to_end: self == Details::Sealed,
+                _held: held,
+            });
         }
         let turn = Arc::clone(&CLEANING)
             .acquire_owned()
@@ -107,7 +119,11 @@ impl Details {
                 Ok(None) => data,
                 Err(_) => return Err(ApiError::invalid(UNREADABLE_PHOTO, "file")),
             };
-            Ok(Stored { data, _held: held })
+            Ok(Stored {
+                data,
+                end_to_end: false,
+                _held: held,
+            })
         })
         .await
         .map_err(ApiError::internal)?

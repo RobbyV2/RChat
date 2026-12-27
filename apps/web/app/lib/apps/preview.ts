@@ -426,11 +426,13 @@ function createPreview(owner: AccountSession) {
       cancelPreviewViewing(app.target)
       app.release()
       usePreview.setState(empty)
-      leaveAppVisit()
+      leaveAppVisit(app.target)
     }
     if (
       prev.activeDialog?.kind === 'app_preview' &&
+      !prev.activeDialog.workspace &&
       (s.activeDialog?.kind !== 'app_preview' ||
+        s.activeDialog.workspace ||
         s.activeDialog.server !== prev.activeDialog.server ||
         s.me?.username !== prev.me?.username ||
         !previewPlace(s, prev.activeDialog.server))

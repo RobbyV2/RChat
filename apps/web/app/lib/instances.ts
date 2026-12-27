@@ -7,6 +7,7 @@ import { hostOf, normalizeHost, privateHost } from './qualified'
 export { privateHost }
 import { WsClient, wsUrlFrom, type WsEndpoints } from './ws'
 import { shellInfo } from './platform/desktop'
+import { cliWeb, hostedPage } from './platform/web_storage'
 import type { InstanceInfo } from './types'
 import { TO_REQUEST } from './secret'
 
@@ -202,7 +203,8 @@ export function endpointsFrom(origin: string, info: InstanceInfo | null): Endpoi
   }
 }
 
-export const clientOnly = () => process.env.NEXT_PUBLIC_CLIENT_ONLY === 'true'
+export const clientOnly = () =>
+  !hostedPage() && (cliWeb() || process.env.NEXT_PUBLIC_CLIENT_ONLY === 'true')
 
 const bakedApi = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '') || undefined
 const bakedWs = process.env.NEXT_PUBLIC_WS_URL?.replace(/\/+$/, '') || undefined
@@ -232,7 +234,7 @@ export function homeEndpoints(
 export const pageEndpoints = (): Endpoints =>
   homeEndpoints(
     () => (typeof window !== 'undefined' ? window.location : undefined),
-    clientOnly() ? {} : { api: bakedApi, ws: bakedWs },
+    clientOnly() || hostedPage() ? {} : { api: bakedApi, ws: bakedWs },
     getBasePath,
     { host: process.env.HOST, port: process.env.SERVER_PORT }
   )
@@ -387,6 +389,7 @@ export class InstanceConnection {
 
   private pinned = {
     open: () => this.api.socket(versionedUrl(this.ends.url(), this.api.prefix)),
+    groups: () => ({ origin: this.ends.origin, open: (url: string) => this.api.socket(url) }),
     reachable: () => this.api.reachable(this.health()),
     timings: () => limitsOf(this.info),
     trust: () => this.trust.socketToken(),
@@ -552,7 +555,7 @@ export function setMediaCookie(
   connection: InstanceConnection,
   credential: { credential: string; expires_at: number } | null
 ) {
-  if (!connection.isHome || !connection.isDefault) return
+  if (cliWeb() || !connection.isHome || !connection.isDefault) return
   const page = typeof window === 'undefined' ? null : window
   const attrs = `path=/; SameSite=Strict${page?.location?.protocol === 'https:' ? '; Secure' : ''}`
   const handle = credential ? handleOf(credential.credential) : null
@@ -577,7 +580,7 @@ export function setMediaCookie(
 
 // Asks the home instance for this session's media credential and keeps it in the page cookie.
 export async function issueMediaCookie(connection: InstanceConnection) {
-  if (!connection.isHome || !connection.isDefault) return
+  if (cliWeb() || !connection.isHome || !connection.isDefault) return
   try {
     setMediaCookie(connection, await connection.api.mediaCookie())
   } catch {
@@ -609,7 +612,7 @@ export const knownInstances = () =>
   Object.entries(readKnown()).map(([origin, info]) => ({ origin, info }))
 
 // The site links for other people point at: this page on the web, the home instance in the
-// desktop and mobile apps (whose own pages live on an app-only origin nobody else can open).
+// desktop, mobile and private CLI apps, whose own pages are local to the device.
 export function shareOrigin(
   page: Pick<Location, 'protocol' | 'origin'> | null = typeof window === 'undefined'
     ? null
@@ -621,6 +624,7 @@ export function shareOrigin(
     connection.isHome &&
     page &&
     !app &&
+    !cliWeb() &&
     (page.protocol === 'http:' || page.protocol === 'https:')
   )
     return page.origin

@@ -1,12 +1,14 @@
 import { badgedIcon } from '../favicon_badge'
 import { inShell, mobileOs, shellInfo } from './desktop'
 import { permissionOf, type Notifier, type Permission } from './notifications'
+import { cliWeb } from './web_storage'
 
 const api = () => (typeof Notification === 'undefined' ? null : Notification)
 
 export const pushSupported = () =>
   (inShell() && mobileOs() !== null) ||
   (typeof window !== 'undefined' &&
+    !cliWeb() &&
     window.isSecureContext &&
     !shellInfo() &&
     'Notification' in window &&

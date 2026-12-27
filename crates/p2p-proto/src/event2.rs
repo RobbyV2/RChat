@@ -18,9 +18,11 @@ use crate::keys::{
 };
 
 /// The known content kinds, all posted in a channel; other kinds are opaque.
-pub const CHANNEL_CONTENT: [&str; 7] = ["msg", "edit", "redact", "react", "pin", "call", "move"];
+pub const CHANNEL_CONTENT: [&str; 8] = [
+    "msg", "edit", "redact", "react", "pin", "call", "move", "app",
+];
 /// The kinds a timed-out member can't post: everything in a channel but deleting.
-pub const TIMEOUT_CONTENT: [&str; 5] = ["msg", "edit", "react", "pin", "call"];
+pub const TIMEOUT_CONTENT: [&str; 6] = ["msg", "edit", "react", "pin", "call", "app"];
 /// What a device signs again from a new key when a rotation drops its old one.
 pub const RESIGN_CONTENT: [&str; 10] = [
     "msg",

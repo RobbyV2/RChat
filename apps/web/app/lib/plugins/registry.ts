@@ -1,5 +1,11 @@
-import { inspectServices, type Inspection, type ServicePackage } from './package'
+import {
+  inspectServices,
+  pluginPackageLimits,
+  type Inspection,
+  type ServicePackage,
+} from './package'
 import { createPluginStore, type InstalledPlugin, type PluginStore } from './store'
+import type { BlobStore } from '../platform/blobs'
 import type { DeviceStore } from '../platform/device_store'
 import { time } from '../platform/time'
 
@@ -8,6 +14,8 @@ export interface PluginRegistryOptions {
   readonly key?: string
   readonly inspection: Inspection
   readonly now?: () => number
+  readonly archives?: Pick<BlobStore, 'get' | 'put'>
+  readonly current?: () => boolean
 }
 
 export interface InstalledPackage {
@@ -15,18 +23,42 @@ export interface InstalledPackage {
   readonly record: InstalledPlugin
 }
 
-const KEY = 'rchat.plugins.v1'
+export const PLUGIN_STORE_KEY = 'rchat.plugins.v1'
 
 const storeOf = (options: Pick<PluginRegistryOptions, 'device' | 'key'>): PluginStore =>
-  createPluginStore(options.device, options.key ?? KEY)
+  createPluginStore(options.device, options.key ?? PLUGIN_STORE_KEY)
+
+// The archive alone never authorizes running a worker. The caller checks the
+// current installation and re-inspects the bytes against its exact digest.
+const archiveKey = ({ id, hash }: Pick<InstalledPlugin, 'id' | 'hash'>, key = PLUGIN_STORE_KEY) =>
+  JSON.stringify(['plugin', key, id, hash])
+
+export async function pluginArchive(
+  record: InstalledPlugin,
+  options: Pick<PluginRegistryOptions, 'archives' | 'key'>
+) {
+  const file = await options.archives?.get(archiveKey(record, options.key))
+  if (!file || file.size > pluginPackageLimits.packed) return null
+  return new Uint8Array(await file.arrayBuffer())
+}
 
 export async function installPluginPackage(
   input: Uint8Array,
   options: PluginRegistryOptions
 ): Promise<InstalledPackage> {
-  const plugin = await inspectServices(input, options.inspection)
+  if (input.length > pluginPackageLimits.packed) throw new Error('Choose a smaller plugin package.')
+  const bytes = new Uint8Array(input)
+  const plugin = await inspectServices(bytes, options.inspection)
+  if (options.current && !options.current()) throw new Error('This installation has ended.')
+  if (options.archives) {
+    await options.archives.put(archiveKey(plugin, options.key), new Blob([bytes]), options.current)
+    if (options.current && !options.current()) throw new Error('This installation has ended.')
+  }
   const store = storeOf(options)
   const previous = store.get(plugin.id)
+  // Restoring a missing local archive must not rewrite the existing
+  // installation's source, timestamp, pin or permission choices.
+  if (options.archives && previous?.hash === plugin.hash) return { plugin, record: previous }
   const allowed = new Set([...plugin.required, ...plugin.optional])
   const grants = previous
     ? [

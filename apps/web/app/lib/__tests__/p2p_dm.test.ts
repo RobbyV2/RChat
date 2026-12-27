@@ -36,6 +36,13 @@ import { openDB } from 'idb'
 import { dbVersion, P2pStore as Store, upgrades } from '../p2p/db'
 import { SYNC } from '../p2p/sync'
 import { sound } from './helpers/proven'
+import type { P2pApp } from '../p2p/app/runtime'
+import {
+  continuePeerHistory,
+  historyScopes,
+  peerHistoryStatus,
+  updatePeerHistory,
+} from '../offline/peer_history'
 
 // Real-time tests (sessions, IndexedDB): budgets for a loaded machine.
 setDefaultTimeout(60_000)
@@ -338,7 +345,7 @@ describe('storage', () => {
     await v1.put('meta', 1, 'schema')
     v1.close()
     const store = await Store.create(name)
-    expect(dbVersion()).toBe(12)
+    expect(dbVersion()).toBe(13)
     expect(store.db.version).toBe(dbVersion())
     expect(await store.db.getAll('kept')).toEqual([])
     expect([...store.db.objectStoreNames].sort()).toEqual([
@@ -352,6 +359,10 @@ describe('storage', () => {
       'events',
       'idents',
       'kept',
+      'letters_box',
+      'letters_objects',
+      'letters_outbox',
+      'letters_threads',
       'meta',
       'outbox',
       'reports',
@@ -1051,6 +1062,83 @@ describe('sync limits', () => {
     expect((await roomOf(b, room)).missing).toEqual([])
     expect(sessB.strikes).toBe(0)
     expect(sessB.state).toBe('ready')
+  })
+
+  test('an explicit personal copy crosses history windows until released', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const limits = { horizon: 6, wantLimit: 4 }
+    const app = {} as P2pApp
+    const a = await makePeer(hub, 'Alice', clock, { dms: { limits } })
+    const b = await makePeer(hub, 'Bob', clock, {
+      dms: { limits, continueHistory: room => continuePeerHistory(app, room) },
+    })
+    await friends(a, b)
+    const room = dmRoomId(a.node.ik, b.node.ik)
+    const state = {
+      me: b.node.ik,
+      account: 'bob',
+      name: 'Bob',
+      enabled: true,
+      reader: false,
+      contacts: b.node.contactList(),
+      servers: {},
+      rooms: { [room]: { id: room, peer: a.node.ik, gap: false } },
+    }
+    const session = new AbortController()
+    const acct = {
+      instance: { id: 'test' },
+      me: { username: 'bob' },
+      settings: { p2p: true },
+      e2ee: {},
+      streamer: false,
+    }
+    Object.assign(app, {
+      store: b.store,
+      dms: b.dms,
+      limits: LOCAL,
+      localId: 'personal',
+      gen: 1,
+      isCurrent: () => !session.signal.aborted,
+      useP2p: { getState: () => state },
+      owner: {
+        time: clock,
+        conn: { origin: 'https://site.example', scoped: (k: string) => k },
+        store: { getState: () => acct },
+        identities: { get: () => app },
+        lifetime: { sessionMark: () => session.signal },
+      },
+    } as unknown as P2pApp)
+    expect(historyScopes(app.useP2p.getState()).map(s => s.id)).toEqual(['dms', 'dm:' + room])
+    await updatePeerHistory(app, 'dm:' + room, 'keep')
+    await b.node.setPaused(true)
+    await waitFor(() => !a.dms.online(room), 'away')
+    for (let i = 0; i < 24; i += 1) await a.dms.send(await a.dms.room(room), { body: 'event ' + i })
+    await b.node.setPaused(false)
+    b.node.schedule(true)
+    await waitFor(() => linked(a, b), 'back')
+    await eventually(
+      async () => (await roomOf(b, room)).keptCount === 24,
+      'older messages kept',
+      10_000
+    )
+    expect((await peerHistoryStatus(app)).count).toBe(24)
+    expect((await bodies(b, a))[0]).toBe('event 0')
+    state.reader = true
+    await expect(updatePeerHistory(app, 'dm:' + room, 'release')).rejects.toThrow()
+    state.reader = false
+    acct.streamer = true
+    await expect(peerHistoryStatus(app)).rejects.toThrow()
+    acct.streamer = false
+    await updatePeerHistory(app, 'dms', 'keep')
+    await updatePeerHistory(app, 'dm:' + room, 'release')
+    expect((await peerHistoryStatus(app)).count).toBe(24)
+    expect(await continuePeerHistory(app, await roomOf(b, room))).toBe(true)
+    await updatePeerHistory(app, 'dms', 'release')
+    expect((await peerHistoryStatus(app)).count).toBe(0)
+    expect(await continuePeerHistory(app, await roomOf(b, room))).toBe(false)
+    session.abort()
+    await expect(updatePeerHistory(app, 'dms', 'keep')).rejects.toThrow()
   })
 
   test('backfill stops at the horizon until "Load older"', async () => {

@@ -194,7 +194,8 @@ function createClient() {
       if (changed) shownVersion++
       foreground = account
       if (nav !== 'notice' && nav !== 'none' && typeof window !== 'undefined') {
-        const path = viewPath(account.store.getState().view, routeOwnerFor(account))
+        const current = account.store.getState()
+        const path = viewPath(current.view, routeOwnerFor(account), current)
         if (changed || wasPending || window.location.pathname !== path) {
           const state = accountHistoryState(account, null)
           if (nav === 'push') window.history.pushState(state, '', path)

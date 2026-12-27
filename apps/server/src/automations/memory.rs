@@ -109,6 +109,9 @@ pub async fn restore(
     let Some(row) = row else {
         return Ok(Vec::new());
     };
+    if crate::fed::rooms::frozen(conn, server).await? {
+        return Ok(Vec::new());
+    }
     sqlx::query("DELETE FROM role_memory WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)

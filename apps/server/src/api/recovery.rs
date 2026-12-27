@@ -167,7 +167,12 @@ pub(crate) async fn recover_at(
         (true, Some(user)) => user,
         (_, _) => return Err(wrong_phrase()),
     };
-    if !crate::sso::accounts::may_set_password(state, &user).await {
+    crate::infrastructure::domains::before_factor(db, &user.username, false).await?;
+    // The two-recovery test pauses here after proof, before the policy read
+    // can acquire the only connection to its SQLite database.
+    #[cfg(test)]
+    tokio::task::yield_now().await;
+    if !crate::sso::accounts::may_set_password(state, &user).await? {
         return Err(ApiError::off_account(
             StatusCode::BAD_REQUEST,
             "Sign in with your provider instead",
@@ -767,7 +772,7 @@ mod tests {
                     .await
                     .unwrap()
                     .unwrap();
-                if i == 0 {
+                if !enabled {
                     assert_eq!(
                         refusal(res),
                         (
@@ -775,11 +780,15 @@ mod tests {
                             "Sign in with your provider instead".to_owned()
                         )
                     );
-                    assert_eq!(user.password_hash, crate::db::NO_PASSWORD_HASH);
-                    assert_eq!(
-                        tokens_of(&state, "alice").await,
-                        vec![secret_key("original")]
-                    );
+                    if i == 0 {
+                        assert_eq!(user.password_hash, crate::db::NO_PASSWORD_HASH);
+                        assert_eq!(
+                            tokens_of(&state, "alice").await,
+                            vec![secret_key("original")]
+                        );
+                    } else {
+                        assert!(verify_password("replacement", &user.password_hash).await);
+                    }
                 } else {
                     let _ = res.unwrap();
                     assert!(verify_password("replacement", &user.password_hash).await);

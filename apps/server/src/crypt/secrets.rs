@@ -30,6 +30,7 @@ pub const PUSH_VAPID: &str = "push_vapid_key";
 pub const PUSH_DEVICES: &str = "push_devices_key";
 const E2EE_DS_KEY: &str = "e2ee_ds_key";
 const E2EE_COMMIT_SECRET: &str = "e2ee_commit_secret";
+const WAKU_KEM: &str = "waku_kem";
 
 /// A `settings` secret made the first time it is needed, never at a start. Stored sealed under
 /// `<key>.sealed` like the `SETTINGS` secrets, and never made again: one that cannot be opened
@@ -40,16 +41,19 @@ pub enum OnUse {
     E2eeDsKey,
     /// The 32 random bytes the encryption delivery service binds commits with.
     E2eeCommitSecret,
+    /// Seed for this instance's sealed-delivery key, independent of its signing keys.
+    WakuKem,
 }
 
 impl OnUse {
-    pub const ALL: [OnUse; 2] = [OnUse::E2eeDsKey, OnUse::E2eeCommitSecret];
+    pub const ALL: [OnUse; 3] = [OnUse::E2eeDsKey, OnUse::E2eeCommitSecret, OnUse::WakuKem];
 
     /// Its key in the `settings` table.
     pub fn key(self) -> &'static str {
         match self {
             OnUse::E2eeDsKey => E2EE_DS_KEY,
             OnUse::E2eeCommitSecret => E2EE_COMMIT_SECRET,
+            OnUse::WakuKem => WAKU_KEM,
         }
     }
 }
@@ -118,7 +122,7 @@ fn fresh(key: &str) -> anyhow::Result<String> {
     Ok(match key {
         PUSH_VAPID => crate::api::push::new_vapid_key()?,
         SIGNING_KEY => crate::identity::new_seed(),
-        E2EE_DS_KEY | E2EE_COMMIT_SECRET => {
+        E2EE_DS_KEY | E2EE_COMMIT_SECRET | WAKU_KEM => {
             let mut bytes = Zeroizing::new([0u8; 32]);
             rand::rng().fill_bytes(bytes.as_mut_slice());
             URL_SAFE_NO_PAD.encode(bytes.as_slice())
@@ -571,6 +575,15 @@ pub async fn made_once(db: &Db, which: OnUse) -> anyhow::Result<Zeroizing<String
 /// A stored `settings` secret: its sealed row opened, else its plain row, else `None`.
 async fn stored_secret(db: &Db, key: &str) -> anyhow::Result<Option<Zeroizing<String>>> {
     let mut conn = db.acquire().await?;
+    stored_secret_on(&mut conn, &crate::db::ring(db), key).await
+}
+
+/// Read a settled secret inside the opening transaction, before the pool is published.
+pub(crate) async fn stored_secret_on(
+    conn: &mut AnyConnection,
+    ring: &Ring,
+    key: &str,
+) -> anyhow::Result<Option<Zeroizing<String>>> {
     let rows = sqlx::query("SELECT key, value FROM settings WHERE key = $1 OR key = $2")
         .bind(key)
         .bind(sealed_name(key))
@@ -585,7 +598,7 @@ async fn stored_secret(db: &Db, key: &str) -> anyhow::Result<Option<Zeroizing<St
         }
     }
     match (sealed, plain) {
-        (Some(record), _) => open_setting(&crate::db::ring(db), &mut conn, key, &record)
+        (Some(record), _) => open_setting(ring, conn, key, &record)
             .await
             .map(Some)
             .map_err(|e| {

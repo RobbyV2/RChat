@@ -90,6 +90,8 @@ pub struct DbOptions {
     /// `INSTANCE_SIGNING_KEY` is set, so the start does not need the stored one.
     pub signing_key_set: bool,
     pub controls: Option<ControlSeeds>,
+    pub(crate) config_file: crate::api::config_file::Source,
+    pub(crate) sso: crate::sso::config::SsoConfig,
     pub light_commits: LightCommits,
     /// This process only serves the web app (`RCHAT_ROLES=web`), so one connection is enough.
     pub web_only: bool,
@@ -109,6 +111,12 @@ impl std::fmt::Debug for DbOptions {
 /// What the `open_with` of `db` did to the stored controls. Answers it once.
 pub fn take_config_start(db: &Db) -> ConfigStart {
     Opened::get(db).map(|s| s.take_start()).unwrap_or_default()
+}
+
+pub(crate) fn config_file(db: &Db) -> Arc<crate::api::config_file::Runtime> {
+    Opened::get(db)
+        .map(|s| s.config_file.clone())
+        .unwrap_or_default()
 }
 
 pub fn opened_limits(db: &Db) -> Limits {
@@ -382,6 +390,8 @@ pub async fn open_with(database_url: Option<&str>, opts: &DbOptions) -> anyhow::
         ring,
         signing_key_set,
         controls,
+        config_file: _,
+        sso: _,
         light_commits,
         web_only,
     } = opts;
@@ -458,7 +468,7 @@ pub async fn open_with(database_url: Option<&str>, opts: &DbOptions) -> anyhow::
     let started = match init_schema(
         &mut tx,
         is_sqlite,
-        controls.as_ref(),
+        controls.as_ref().map(|seeds| (seeds, opts)),
         ring.as_deref(),
         supplied,
     )
@@ -473,6 +483,7 @@ pub async fn open_with(database_url: Option<&str>, opts: &DbOptions) -> anyhow::
         }
     };
     tx.commit().await?;
+    started.access.log();
     for ConfigChange {
         key,
         from,

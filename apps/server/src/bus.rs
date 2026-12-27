@@ -17,8 +17,11 @@ use crate::api::embeds::{UnfurlJob, unfurl};
 use crate::config::Roles;
 use crate::crypt::frames::{Frames, Stream};
 use crate::hub::{Envelope, Hub, READ_FLUSH, stream_pos};
+use crate::infrastructure::placement::{self, streams};
 use crate::state::AppState;
-use crate::ws::{LogGate, to_bus_json};
+use crate::ws::LogGate;
+#[cfg(test)]
+use crate::ws::to_bus_json;
 
 const SKIP_LOG_EVERY: Duration = Duration::from_secs(10);
 
@@ -130,14 +133,6 @@ async fn lock(conn: &mut ConnectionManager, key: &str, holder: u32, ttl: Duratio
     matches!(res, Ok(Some(_)))
 }
 
-fn entries(reply: Option<StreamReadReply>) -> Vec<StreamId> {
-    reply
-        .into_iter()
-        .flat_map(|r| r.keys)
-        .flat_map(|k| k.ids)
-        .collect()
-}
-
 fn is_live(id: &str, boundary: Option<&str>) -> bool {
     boundary.is_none_or(|b| stream_pos(id) > stream_pos(b))
 }
@@ -197,14 +192,21 @@ fn idle_consumers(consumers: &[StreamInfoConsumer], me: &str) -> Vec<String> {
 fn xadd_batch(log: &Log, batch: &[Envelope]) -> redis::Pipeline {
     let mut pipe = redis::pipe();
     for env in batch {
-        match to_bus_json(env) {
+        match streams::encode(env) {
             Ok(payload) => {
+                let (stream, maxlen) = match &env.op {
+                    crate::hub::Op::GroupBroadcast { group, maxlen, .. } => (
+                        std::borrow::Cow::Owned(format!("{}:g:{group}", log.stream)),
+                        *maxlen,
+                    ),
+                    _ => (std::borrow::Cow::Borrowed(log.stream.as_str()), log.maxlen),
+                };
                 let add = pipe
                     .cmd("XADD")
-                    .arg(&log.stream)
+                    .arg(stream.as_ref())
                     .arg("MAXLEN")
                     .arg("~")
-                    .arg(log.maxlen)
+                    .arg(maxlen)
                     .arg("*");
                 match log.frames.seal(Stream::Hub, "", payload.as_bytes()) {
                     Some(sealed) => add.arg(SEALED).arg(sealed),
@@ -289,6 +291,37 @@ pub(crate) async fn connect_client(
     roles: Roles,
     frames: Arc<Frames>,
 ) -> anyhow::Result<(Hub, Bus)> {
+    connect_with(client, prefix, hub_maxlen, roles, frames, None).await
+}
+
+pub(crate) async fn connect_placed(
+    client: Client,
+    prefix: &str,
+    hub_maxlen: u64,
+    roles: Roles,
+    frames: Arc<Frames>,
+    db: &crate::db::Db,
+    config: &placement::Config,
+) -> anyhow::Result<(Hub, Bus)> {
+    connect_with(
+        client,
+        prefix,
+        hub_maxlen,
+        roles,
+        frames,
+        Some((db, config)),
+    )
+    .await
+}
+
+async fn connect_with(
+    client: Client,
+    prefix: &str,
+    hub_maxlen: u64,
+    roles: Roles,
+    frames: Arc<Frames>,
+    placement: Option<(&crate::db::Db, &placement::Config)>,
+) -> anyhow::Result<(Hub, Bus)> {
     crate::install_tls_provider();
     let mut conn = client
         .get_connection_manager_with_config(manager_config(Duration::from_secs(10)))
@@ -302,6 +335,9 @@ pub(crate) async fn connect_client(
         frames: frames.clone(),
     };
     let (hub, out) = Hub::replicated();
+    if let Some((db, config)) = placement {
+        placement::prepare(&hub, db, config, roles, Some((&conn, prefix))).await?;
+    }
     hub.coalesce_reads();
     hub.announce_copy(crate::crypt::ring::SEALS, frames.opens(), frames.keks());
     let tasks = Arc::new(Mutex::new(vec![
@@ -478,25 +514,10 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
     hub.set_diverged(false);
     let mut caught = reached(&last, boundary.as_deref());
     hub.set_caught_up(caught);
+    let mut drain = false;
     loop {
-        let read: RedisResult<(Option<StreamReadReply>, StreamRangeReply)> = redis::pipe()
-            .cmd("XREAD")
-            .arg("COUNT")
-            .arg(512)
-            .arg("BLOCK")
-            .arg(BLOCK_MS)
-            .arg("STREAMS")
-            .arg(&log.stream)
-            .arg(&last)
-            .cmd("XRANGE")
-            .arg(&log.stream)
-            .arg(&last)
-            .arg(&last)
-            .arg("COUNT")
-            .arg(1)
-            .query_async(&mut conn)
-            .await;
-        let (reply, anchor) = match read {
+        let read = streams::read(&mut conn, &hub, &log.stream, &last, BLOCK_MS, drain).await;
+        let reply = match read {
             Ok(read) => read,
             Err(e) => {
                 hub.set_following(false);
@@ -506,7 +527,7 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
             }
         };
         hub.set_following(true);
-        if !continuous(&last, !anchor.ids.is_empty()) {
+        if !continuous(&last, reply.anchor) {
             warn!("realtime stream no longer holds {last}; re-bootstrapping");
             hub.set_diverged(true);
             (last, boundary) = bootstrap(&mut conn, &log, &last, &hub).await;
@@ -516,9 +537,9 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
             hub.resync(true);
             continue;
         }
-        let batch = entries(reply);
-        let count = batch.len();
-        for entry in batch {
+        drain = reply.drain;
+        let count = reply.main.len();
+        for entry in reply.main {
             let live = is_live(&entry.id, boundary.as_deref());
             match entry_text(&log.frames, Stream::Hub, &entry, "op")
                 .await
@@ -529,6 +550,23 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
             }
             last = entry.id;
         }
+        for (key, newest) in reply.gaps {
+            hub.placement().streams.gap(&key, newest);
+            hub.group_gap(&key);
+        }
+        for (key, entries) in reply.groups {
+            for entry in entries {
+                let streams = &hub.placement().streams;
+                if let Err(e) = entry_text(&log.frames, Stream::Hub, &entry, "op")
+                    .await
+                    .and_then(|raw| streams.deliver_at(&hub, &key, &entry.id, &raw))
+                {
+                    skip(&format!("skipping group stream entry {}: {e}", entry.id));
+                    hub.group_gap(&key);
+                }
+                streams.advance(&key, entry.id);
+            }
+        }
         if count > 0 {
             hub.note_batch(&last);
         }
@@ -536,6 +574,10 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
             caught = true;
             hub.set_caught_up(true);
             info!("Realtime bus caught up at {last}");
+        }
+        let delay = hub.placement().coalesce();
+        if !drain && !delay.is_zero() {
+            tokio::time::sleep(delay).await;
         }
     }
 }
@@ -701,6 +743,10 @@ async fn snapshots(bus: Bus, key: String, hub: Hub) {
 }
 
 impl Bus {
+    pub(crate) fn placement_connection(&self) -> (&ConnectionManager, &str) {
+        (&self.conn, &self.prefix)
+    }
+
     fn key(&self, name: &str) -> String {
         format!("{}:{name}", self.prefix)
     }
@@ -720,10 +766,14 @@ impl Bus {
     }
 
     pub async fn enqueue_unfurl(&self, job: &UnfurlJob) -> anyhow::Result<()> {
+        self.enqueue_placed("embeds", job).await
+    }
+
+    pub(crate) async fn enqueue_placed(&self, queue: &str, job: &UnfurlJob) -> anyhow::Result<()> {
         let payload = serde_json::to_string(job)?;
         let mut conn = self.conn.clone();
         let mut add = redis::cmd("XADD");
-        add.arg(self.key("embeds"))
+        add.arg(self.key(queue))
             .arg("MAXLEN")
             .arg("~")
             .arg(JOBS_MAXLEN)
@@ -748,6 +798,22 @@ impl Bus {
     }
 
     pub fn spawn_workers(&self, state: &AppState) {
+        if self.roles.api {
+            self.hold(state.app_signals.follow(
+                self.client.clone(),
+                &self.prefix,
+                self.frames.clone(),
+                state.clock.clone(),
+            ));
+        }
+        if state.sfu.is_some()
+            || ((self.roles.api || self.roles.gateway) && state.limits.sfu_enabled)
+        {
+            self.hold(crate::sfu::signal::placement::follow(
+                state.clone(),
+                self.client.clone(),
+            ));
+        }
         if !self.roles.embeds {
             return;
         }
@@ -757,7 +823,7 @@ impl Bus {
                     state.clone(),
                     self.frames.clone(),
                     conn,
-                    self.key("embeds"),
+                    self.prefix.clone(),
                     format!("{:08x}", self.instance),
                 ));
                 self.hold(worker.abort_handle());
@@ -862,40 +928,58 @@ async fn embeds_worker(
     state: AppState,
     frames: Arc<Frames>,
     mut conn: ConnectionManager,
-    stream: String,
+    prefix: Arc<str>,
     consumer: String,
 ) {
-    let mut grouped = false;
+    let mut grouped = std::collections::HashSet::new();
     let mut claimed_at: Option<Instant> = None;
-    loop {
-        if !grouped {
+    'worker: loop {
+        let queues: Vec<_> = state
+            .hub
+            .placement()
+            .embed_queues()
+            .into_iter()
+            .map(|name| format!("{prefix}:{name}"))
+            .collect();
+        if queues.is_empty() {
+            tokio::time::sleep(TICK).await;
+            continue;
+        }
+        grouped.retain(|key| queues.contains(key));
+        for stream in &queues {
+            if grouped.contains(stream) {
+                continue;
+            }
             let made: RedisResult<()> = redis::cmd("XGROUP")
                 .arg("CREATE")
-                .arg(&stream)
+                .arg(stream)
                 .arg(EMBEDS_GROUP)
                 .arg("0")
                 .arg("MKSTREAM")
                 .query_async(&mut conn)
                 .await;
             match made {
-                Ok(()) => grouped = true,
-                Err(e) if e.code() == Some("BUSYGROUP") => grouped = true,
+                Ok(()) => {}
+                Err(e) if e.code() == Some("BUSYGROUP") => {}
                 Err(e) => {
                     warn!("embeds queue group not ready: {e}");
                     tokio::time::sleep(Duration::from_secs(2)).await;
-                    continue;
+                    continue 'worker;
                 }
             }
+            grouped.insert(stream.clone());
         }
-        let mut batch: Vec<StreamId> = Vec::new();
+        let mut batch: Vec<(String, StreamId)> = Vec::new();
         if claimed_at.is_none_or(|t| t.elapsed() >= CLAIM_EVERY) {
             claimed_at = Some(Instant::now());
-            match reclaim(&mut conn, &stream, &consumer).await {
-                Ok(claimed) => batch = claimed,
-                Err(e) => warn!("embeds queue reclaim failed: {e}"),
-            }
-            if let Err(e) = prune_consumers(&mut conn, &stream, &consumer).await {
-                warn!("embeds consumer cleanup failed: {e}");
+            for stream in &queues {
+                match reclaim(&mut conn, stream, &consumer).await {
+                    Ok(claimed) => batch.extend(claimed.into_iter().map(|e| (stream.clone(), e))),
+                    Err(e) => warn!("embeds queue reclaim failed: {e}"),
+                }
+                if let Err(e) = prune_consumers(&mut conn, stream, &consumer).await {
+                    warn!("embeds consumer cleanup failed: {e}");
+                }
             }
         }
         if batch.is_empty() {
@@ -908,15 +992,19 @@ async fn embeds_worker(
                 .arg("BLOCK")
                 .arg(BLOCK_MS)
                 .arg("STREAMS")
-                .arg(&stream)
-                .arg(">")
+                .arg(&queues)
+                .arg(vec![">"; queues.len()])
                 .query_async(&mut conn)
                 .await;
             match read {
-                Ok(reply) => batch = entries(reply),
+                Ok(reply) => {
+                    for key in reply.into_iter().flat_map(|r| r.keys) {
+                        batch.extend(key.ids.into_iter().map(|e| (key.key.clone(), e)));
+                    }
+                }
                 Err(e) => {
                     if e.code() == Some("NOGROUP") {
-                        grouped = false;
+                        grouped.clear();
                     }
                     warn!("embeds queue read failed: {e}");
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -924,43 +1012,48 @@ async fn embeds_worker(
                 }
             }
         }
-        let mut jobs = JoinSet::new();
-        for entry in batch {
-            let (state, frames) = (state.clone(), frames.clone());
-            jobs.spawn(async move {
-                match entry_text(&frames, Stream::Jobs, &entry, "job").await {
-                    Ok(raw) => match serde_json::from_str::<UnfurlJob>(&raw) {
-                        Ok(job) => unfurl(&state, job).await,
-                        Err(e) => warn!("dropping malformed embed job {}: {e}", entry.id),
-                    },
-                    Err(e) if entry.contains_key(SEALED) => {
-                        warn!(
-                            "embed job {} does not open here, left for a retry: {e}",
-                            entry.id
-                        );
-                        return None;
+        // COUNT applies to each stream. Keep the original worker-wide bound
+        // when a read returns jobs from several groups at once.
+        let mut batch = batch.into_iter();
+        while batch.len() > 0 {
+            let mut jobs = JoinSet::new();
+            for (stream, entry) in batch.by_ref().take(8) {
+                let (state, frames) = (state.clone(), frames.clone());
+                jobs.spawn(async move {
+                    match entry_text(&frames, Stream::Jobs, &entry, "job").await {
+                        Ok(raw) => match serde_json::from_str::<UnfurlJob>(&raw) {
+                            Ok(job) => unfurl(&state, job).await,
+                            Err(e) => warn!("dropping malformed embed job {}: {e}", entry.id),
+                        },
+                        Err(e) if entry.contains_key(SEALED) => {
+                            warn!(
+                                "embed job {} does not open here, left for a retry: {e}",
+                                entry.id
+                            );
+                            return None;
+                        }
+                        Err(e) => warn!("dropping embed job {}: {e}", entry.id),
                     }
-                    Err(e) => warn!("dropping embed job {}: {e}", entry.id),
-                }
-                Some(entry.id)
-            });
-        }
-        while let Some(done) = jobs.join_next().await {
-            if let Ok(Some(id)) = done {
-                let acked: RedisResult<()> = redis::pipe()
-                    .cmd("XACK")
-                    .arg(&stream)
-                    .arg(EMBEDS_GROUP)
-                    .arg(&id)
-                    .ignore()
-                    .cmd("XDEL")
-                    .arg(&stream)
-                    .arg(&id)
-                    .ignore()
-                    .query_async(&mut conn)
-                    .await;
-                if let Err(e) = acked {
-                    warn!("embed job {id} not acknowledged: {e}");
+                    Some((stream, entry.id))
+                });
+            }
+            while let Some(done) = jobs.join_next().await {
+                if let Ok(Some((stream, id))) = done {
+                    let acked: RedisResult<()> = redis::pipe()
+                        .cmd("XACK")
+                        .arg(&stream)
+                        .arg(EMBEDS_GROUP)
+                        .arg(&id)
+                        .ignore()
+                        .cmd("XDEL")
+                        .arg(&stream)
+                        .arg(&id)
+                        .ignore()
+                        .query_async(&mut conn)
+                        .await;
+                    if let Err(e) = acked {
+                        warn!("embed job {id} not acknowledged: {e}");
+                    }
                 }
             }
         }
@@ -1116,6 +1209,7 @@ mod tests {
                 bus,
                 keks: vec!["k1".to_string()],
                 identity: 1,
+                placement: 0,
             };
             env(hub.instance().wrapping_add(1), seq, op)
         };

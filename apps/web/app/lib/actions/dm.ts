@@ -289,6 +289,22 @@ const conversationActions: Action[] = [
 
 export const dmActions: Action[] = [
   {
+    id: 'apps.dm',
+    title: 'DM apps',
+    ...onDm,
+    order: 120,
+    keywords: ['workspace', 'forms', 'sheets', 'documents'],
+    available: ({ s, dm }) =>
+      !!dm &&
+      !dm.closed &&
+      !!s.me &&
+      !s.guest &&
+      (s.settings.workspace_apps === true || s.instance?.features?.workspace_apps === true),
+    run: ({ s, dm }) => {
+      if (dm) s.openDialog({ kind: 'app_preview', server: '', workspace: true, dm: dm.id })
+    },
+  },
+  {
     id: 'dm_open',
     title: 'Open',
     icon: ExternalLink,

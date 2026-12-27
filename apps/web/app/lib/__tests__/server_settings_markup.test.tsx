@@ -59,6 +59,19 @@ const entries = (html: string) =>
   [...html.matchAll(/data-settings-section="([a-z]+)"/g)].map(m => m[1])
 
 describe('hosted server settings', () => {
+  test('Preview opens the member and invite editor only with Manage server', () => {
+    open('owner', 'garden', 'preview')
+    useStore.setState({ ...initial })
+    const page = renderToStaticMarkup(<ServerSettings />)
+    expect(page).toContain('data-settings-section="preview" aria-current="page"')
+    expect(page).toContain('aria-label="Preview as"')
+    expect(page).toContain('Also show on invites')
+    expect(page).toContain('Featured channel')
+    expect(open(Perm.ManageRoles, 'garden', 'preview')).not.toContain(
+      'data-settings-section="preview"'
+    )
+  })
+
   test('sit in the large settings dialog with a search field', () => {
     const html = open('owner')
     expect(html).toContain('role="dialog" aria-modal="true" aria-label="Server Settings"')
@@ -78,9 +91,19 @@ describe('hosted server settings', () => {
         profiles,
         onboarding,
         automations,
+        federation: initial.settings.fed_servers_in !== undefined,
       })
     )
     expect(entries(open('owner'))).toContain('delete')
+  })
+
+  test('remote membership controls follow the instance version and the viewer’s permission', () => {
+    initial.settings = { ...initial.settings, fed_servers_in: 'listed' }
+    expect(entries(open(Perm.ManageServer))).toContain('federation')
+    expect(entries(open(Perm.BanMembers))).toContain('federation')
+    expect(entries(open(Perm.ManageInvites))).not.toContain('federation')
+    initial.settings = { ...initial.settings, fed_servers_in: undefined }
+    expect(entries(open('owner'))).not.toContain('federation')
   })
 
   test('Safety needs the editor’s own codes and remains reachable for a masked creator', () => {

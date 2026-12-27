@@ -322,6 +322,7 @@ mod tests {
         Reason {
             kind: ReasonKind::Rate,
             control: None,
+            value: None,
             retry_after: Some(wait),
             field: None,
             until: None,
@@ -813,6 +814,7 @@ mod tests {
             Reason {
                 kind: ReasonKind::Capacity,
                 control: Some(CONCURRENT.to_string()),
+                value: None,
                 retry_after: Some(2),
                 field: None,
                 until: None,

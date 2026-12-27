@@ -1,10 +1,9 @@
-use super::{ApiError, Settings, UserRef, admin, auth, names, policy::Policy};
-use crate::api::SettingsExt as _;
+use super::{ApiError, UserRef, admin, auth, instance_audit, names};
 use crate::{
     db::{self, AvatarKind, NO_PASSWORD_HASH, User},
     limits::http,
     server::client_ip::ClientIp,
-    sso::{accounts, audit, config::ScimDelete, scim::*},
+    sso::{accounts, config::ScimDelete, scim::*},
     state::AppState,
     ws::WsEvent,
 };
@@ -31,8 +30,14 @@ type Body = std::result::Result<Json<Value>, JsonRejection>;
 const USER: &str = "urn:ietf:params:scim:schemas:core:2.0:User";
 const GROUP: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
 const FROM: &str = " FROM scim_users s JOIN users u ON u.username=s.username WHERE s.deleted_at IS NULL AND u.password_hash <> '!purging'";
+// A page profile's lower-case name can also be another profile's exact
+// file key. Use the same unshadowed spelling as the sign-on rule picker so
+// returning a GET response in a PUT cannot select that other profile.
 const FIELDS: &str =
-    "s.id,s.external_id,s.created_at,s.updated_at,u.username,u.display_name,u.suspended_at";
+    "s.id,s.external_id,s.created_at,s.updated_at,u.username,u.display_name,u.suspended_at,
+    (SELECT COALESCE(p.config_key,CASE WHEN EXISTS(
+       SELECT 1 FROM profiles other WHERE other.config_key=p.name
+     ) THEN upper(p.name) ELSE p.name END) FROM profiles p WHERE p.id=s.profile_id) AS profile";
 impl From<sqlx::Error> for ScimError {
     fn from(e: sqlx::Error) -> Self {
         if e.as_database_error()
@@ -48,6 +53,9 @@ impl From<ApiError> for ScimError {
     fn from(e: ApiError) -> Self {
         match e.status() {
             StatusCode::BAD_REQUEST if e.error() == "Username is taken" => Self::conflict(),
+            StatusCode::BAD_REQUEST if e.error() == "Set in the config file" => {
+                Self::bad("mutability", "Set in the config file")
+            }
             StatusCode::BAD_REQUEST => Self::invalid(),
             StatusCode::NOT_FOUND => Self::missing(),
             StatusCode::SERVICE_UNAVAILABLE => Self::new(e.status(), super::SERVER_BUSY),
@@ -165,10 +173,14 @@ async fn types() -> Response {
     let resources = [("User", USER), ("Group", GROUP)]
         .into_iter()
         .map(|(name, schema)| {
-            json!({
+            let mut resource = json!({
                 "schemas": ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"],
                 "id": name, "name": name, "endpoint": format!("/{name}s"), "schema": schema,
-            })
+            });
+            if schema == USER {
+                resource["schemaExtensions"] = json!([{"schema":PROFILE_SCHEMA,"required":false}]);
+            }
+            resource
         })
         .collect();
     ok(page(resources, 2, 1))
@@ -213,8 +225,9 @@ async fn schemas() -> Response {
                     ("meta", "complex"),
                 ],
             ),
+            schema("RChat", PROFILE_SCHEMA, &[("profile", "string")]),
         ],
-        2,
+        3,
         1,
     ))
 }
@@ -231,7 +244,7 @@ fn date(v: i64) -> Result<String> {
 }
 fn resource(row: AnyRow) -> Result<Value> {
     let id: String = row.try_get("id")?;
-    Ok(json!({
+    let mut out = json!({
         "schemas": [USER], "id": id,
         "externalId": row.try_get::<Option<String>,_>("external_id")?,
         "userName": row.try_get::<String,_>("username")?,
@@ -241,7 +254,12 @@ fn resource(row: AnyRow) -> Result<Value> {
             "resourceType": "User", "created": date(row.try_get("created_at")?)?,
             "lastModified": date(row.try_get("updated_at")?)?, "location": format!("/scim/v2/Users/{id}"),
         },
-    }))
+    });
+    if let Some(profile) = row.try_get::<Option<String>, _>("profile")? {
+        out["schemas"] = json!([USER, PROFILE_SCHEMA]);
+        out[PROFILE_SCHEMA] = json!({"profile":profile});
+    }
+    Ok(out)
 }
 async fn get_in(conn: &mut sqlx::AnyConnection, id: &str) -> Result<Value> {
     let sql = format!("SELECT {FIELDS}{FROM} AND s.id=$1");
@@ -351,14 +369,19 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
         Some(Some(raw)) => accounts::display_from_claim(&state.db, raw).await?,
         _ => None,
     };
-    let settings = Settings::cached(&state.db).await;
-    let defaults = &Policy::cached(&state.db).await.default_servers;
     let mut tx = crate::db::begin_write(&state.db).await?;
-    if create {
-        auth::lock_account_creation(&mut tx, defaults).await?
+    crate::sso::groups::lock_assignments(&mut tx).await?;
+    let profile = match &p.profile {
+        Some(Some(k)) => Some(Some(crate::sso::groups::named_profile(&mut tx, k).await?)),
+        Some(None) => Some(None),
+        None => None,
+    };
+    let defaults = if create {
+        accounts::lock_managed_creation(&mut tx).await?
     } else {
-        db::lock_new_usernames(&mut tx).await?
-    }
+        db::lock_new_usernames(&mut tx).await?;
+        Vec::new()
+    };
     let t = state.clock.unix();
     let mut joined = None;
     let id = match target {
@@ -387,6 +410,8 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
                 row.try_get("id")?
             } else {
                 let name = name.as_deref().ok_or_else(ScimError::invalid)?;
+                let settings = super::site_admins::settings_on(&mut tx).await?;
+                let first_is_admin = accounts::first_is_admin(&mut tx, &state, &settings).await?;
                 let username = auth::check_new_username(&mut tx, &settings, name).await?;
                 let display = shown.as_deref().unwrap_or(name);
                 let display = if names::refusal(&mut tx, &username, display).await?.is_none() {
@@ -398,7 +423,7 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
                     auth::add_account(
                         &mut tx,
                         &state.limits,
-                        defaults,
+                        &[],
                         auth::NewAccount {
                             username: &username,
                             display_name: display,
@@ -406,7 +431,7 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
                             password_kind: "text",
                             avatar_kind: AvatarKind::Identicon,
                             avatar_color: None,
-                            first_is_admin: true,
+                            first_is_admin,
                         },
                         t,
                     )
@@ -451,6 +476,11 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
     let old_key: String = row.try_get("user_name_key")?;
     let old_external: Option<String> = row.try_get("external_id")?;
     let deleted: Option<i64> = row.try_get("deleted_at")?;
+    if deleted.is_some() {
+        // Older tombstones may still have directory memberships. A new
+        // provisioning cycle must receive its own group pushes.
+        forget_memberships(&mut tx, &user.username, t).await?;
+    }
     let key = if replace && p.user_name.as_deref() == Some(&user.username) {
         &old_key
     } else {
@@ -465,20 +495,61 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
         sqlx::query("UPDATE scim_users SET updated_at=$1,deleted_at=NULL,user_name_key=$2,external_id=$3,external_key=$4 WHERE id=$5")
             .bind(t).bind(key).bind(external).bind(external.as_deref().map(|e| accounts::oidc_key(e).as_str().to_owned())).bind(&id).execute(&mut *tx).await?;
     }
+    if let Some(profile) = profile {
+        sqlx::query("UPDATE scim_users SET profile_id=$1,updated_at=$2 WHERE id=$3 AND (profile_id IS DISTINCT FROM $1)")
+            .bind(profile).bind(t).bind(&id).execute(&mut *tx).await?;
+    }
+    let active = p.active.unwrap_or(user.suspended_at.is_none());
+    let events = if active {
+        crate::sso::groups::reconcile_profile(
+            &mut tx,
+            &state,
+            &user.username,
+            crate::sso::groups::Origin::Provision {
+                activating: joined.is_some() || changed,
+            },
+        )
+        .await?
+    } else {
+        vec![]
+    };
+    if active && joined.is_some() {
+        joined =
+            Some(auth::join_managed(&mut tx, &state.limits, &defaults, &user.username, t).await?);
+    } else if active && changed && events.is_empty() {
+        // An account staged as inactive has never had its initial joins. A
+        // changed profile already queued an apply in this transaction.
+        super::access_profiles::enqueue(&mut tx, None, Some(user.uid), true, "scim", t).await?;
+    }
     let value = get_in(&mut tx, &id).await?;
-    tx.commit().await?;
     if changed {
-        let action = if p.active == Some(false) {
-            user.suspended_at = Some(t);
-            state.hub.broadcast(WsEvent::TokensRevoked {
-                username: user.username.clone(),
-            });
-            "scim.user_suspend"
-        } else {
-            crate::sso::groups::spawn_reconcile(&state, vec![user.username.clone()]);
+        let action = if active {
             "scim.user_unsuspend"
+        } else {
+            "scim.user_suspend"
         };
-        audit::note(&state.db, "scim", action, Some(&user.username), json!({})).await;
+        audit_user(&mut tx, &user, action, !active, t).await?;
+    }
+    let action = if create {
+        "scim.user_create"
+    } else {
+        "scim.user_update"
+    };
+    audit_user(&mut tx, &user, action, false, t).await?;
+    tx.commit().await?;
+    for event in events {
+        state.hub.broadcast(event);
+    }
+    // A retried user update also repairs missed grant work. A new resource
+    // cannot have directory memberships until it has an id.
+    if active && joined.is_none() {
+        crate::sso::groups::spawn_reconcile(&state, vec![user.username.clone()]);
+    }
+    if changed && !active {
+        user.suspended_at = Some(t);
+        state.hub.broadcast(WsEvent::TokensRevoked {
+            username: user.username.clone(),
+        });
     }
     if let Some(joined) = joined {
         auth::announce_account(&state, &user, joined).await
@@ -488,18 +559,6 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
             scope: super::access::user_scope(&state.db, &user.username).await,
         });
     }
-    audit::note(
-        &state.db,
-        "scim",
-        if create {
-            "scim.user_create"
-        } else {
-            "scim.user_update"
-        },
-        Some(&user.username),
-        json!({}),
-    )
-    .await;
     if create {
         let mut res = response(StatusCode::CREATED, value);
         res.headers_mut().insert(
@@ -513,58 +572,98 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
         Ok(ok(value))
     }
 }
+
+async fn audit_user(
+    conn: &mut sqlx::AnyConnection,
+    user: &User,
+    action: &str,
+    suspended: bool,
+    now: i64,
+) -> sqlx::Result<()> {
+    let mut detail = json!({"via":"scim","uid":user.uid});
+    if suspended && user.staff().is_some() {
+        detail["warning"] = json!(
+            "The directory suspended a site administrator. Check that another administrator can sign in."
+        );
+    }
+    instance_audit::record_system(conn, action, Some(&user.username), detail, now).await
+}
+
+async fn forget_memberships(
+    conn: &mut sqlx::AnyConnection,
+    username: &str,
+    now: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE scim_groups SET updated_at=$1 WHERE id IN (
+        SELECT group_id FROM scim_group_members WHERE username=$2)",
+    )
+    .bind(now)
+    .bind(username)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("DELETE FROM scim_group_members WHERE username=$1")
+        .bind(username)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Deprovision a user.
 ///
 /// Applies the configured deprovisioning policy.
 #[utoipa::path(delete,path="/scim/v2/Users/{id}",params(("id" = String, Path, description="Provisioning identifier")),tag="scim",security(("scim"=[])),responses((status=401,description="A provisioning token is required"),(status=204,description="Deprovision a user.")))]
 async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Result<Response> {
     let mut tx = crate::db::begin_write(&state.db).await?;
+    crate::sso::groups::lock_assignments(&mut tx).await?;
     db::lock_new_usernames(&mut tx).await?;
     let user = lock_user(&mut tx, &id).await?;
     get_in(&mut tx, &id).await?;
-    match state
+    let mode = state
         .sso
         .config
         .scim
         .as_ref()
         .ok_or_else(ScimError::missing)?
-        .delete
-    {
+        .delete;
+    let now = state.clock.unix();
+    forget_memberships(&mut tx, &user.username, now).await?;
+    audit_user(
+        &mut tx,
+        &user,
+        "scim.user_delete",
+        matches!(mode, ScimDelete::Deactivate),
+        now,
+    )
+    .await?;
+    match mode {
         ScimDelete::Delete => {
-            let hidden = admin::hide_user_in(
-                &mut tx,
-                &user.username,
-                admin::PurgeKind::User,
-                state.clock.unix(),
-            )
-            .await?;
+            let hidden =
+                admin::hide_user_in(&mut tx, &user.username, admin::PurgeKind::User, now).await?;
+            if user.staff().is_some() {
+                super::site_admins::check_minimum(&mut tx, &state).await?;
+            }
             tx.commit().await?;
             hidden.finish(&state).await;
         }
         ScimDelete::Deactivate => {
-            let changed =
-                accounts::set_active_in(&mut tx, &user.username, false, state.clock.unix()).await?;
-            sqlx::query("UPDATE scim_users SET deleted_at=$2, updated_at=$2 WHERE id=$1")
-                .bind(id)
-                .bind(state.clock.unix())
-                .execute(&mut *tx)
-                .await?;
+            let changed = accounts::set_active_in(&mut tx, &user.username, false, now).await?;
+            sqlx::query(
+                "UPDATE scim_users SET deleted_at=$2, updated_at=$2, profile_id=NULL WHERE id=$1",
+            )
+            .bind(id)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
             tx.commit().await?;
             if changed {
                 state.hub.broadcast(WsEvent::TokensRevoked {
                     username: user.username.clone(),
                 });
             }
+            crate::sso::groups::spawn_reconcile(&state, vec![user.username.clone()]);
         }
     }
-    audit::note(
-        &state.db,
-        "scim",
-        "scim.user_delete",
-        Some(&user.username),
-        json!({}),
-    )
-    .await;
     Ok((StatusCode::NO_CONTENT, [(header::CONTENT_TYPE, MEDIA)]).into_response())
 }
 
@@ -722,14 +821,13 @@ async fn record_group_aliases(
     provider: Option<&str>,
     mut affected: Option<&mut std::collections::BTreeSet<String>>,
 ) -> sqlx::Result<()> {
-    let Some(provider) = provider else {
+    // Changing SCIM_PROVIDER cannot silently take over an established
+    // provider's claims when the directory later edits or deletes a group.
+    let Some(provider) = sqlx::query_scalar::<_, Option<String>>(
+        "UPDATE scim_groups SET alias_source=COALESCE(alias_source,$1) WHERE id=$2 RETURNING alias_source",
+    ).bind(provider).bind(id).fetch_one(&mut *conn).await? else {
         return Ok(());
     };
-    sqlx::query("UPDATE scim_groups SET alias_source=$1 WHERE id=$2")
-        .bind(provider)
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
     let aliases: Vec<String> = sqlx::query_scalar(
         "SELECT display_name FROM scim_groups WHERE id=$1
          UNION SELECT external_id FROM scim_groups WHERE id=$1 AND external_id IS NOT NULL",
@@ -742,7 +840,7 @@ async fn record_group_aliases(
         sqlx::query(
             "INSERT INTO scim_owned_aliases(source,grp,alias_key) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
         )
-        .bind(provider)
+        .bind(&provider)
         .bind(&alias)
         .bind(key.as_str())
         .execute(&mut *conn)
@@ -754,7 +852,7 @@ async fn record_group_aliases(
             sqlx::query_scalar::<_, String>(
                 "SELECT username FROM sso_user_groups WHERE source=$1 AND grp=$2 AND (alias_key IS NULL OR alias_key=$3)",
             )
-            .bind(provider)
+            .bind(&provider)
             .bind(alias)
             .bind(key.as_str())
             .fetch_all(&mut *conn)
@@ -775,6 +873,11 @@ pub(crate) async fn initialize_group_ownership(state: &AppState) -> anyhow::Resu
         .and_then(|s| s.provider.as_deref());
     if let Some(provider) = provider {
         let mut tx = crate::db::begin_write(&state.db).await?;
+        crate::sso::groups::lock_assignments(&mut tx)
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!("Could not lock SCIM assignments at startup: {error}")
+            })?;
         db::lock_new_usernames(&mut tx).await?;
         loop {
             let groups: Vec<String> = sqlx::query_scalar(
@@ -835,6 +938,9 @@ async fn group_write(
     changes: Vec<GroupChange>,
 ) -> Result<Response> {
     let mut tx = crate::db::begin_write(&state.db).await?;
+    // Match the login lock order. Changing a directory alias can suppress
+    // a cached claim even for accounts outside the group being edited.
+    crate::sso::groups::lock_assignments(&mut tx).await?;
     db::lock_new_usernames(&mut tx).await?;
     let t = state.clock.unix();
     if matches!(mode, GroupWrite::Create) {
@@ -957,10 +1063,14 @@ async fn group_write(
         }
     };
     let after = member_names(&mut tx, &id).await?;
+    instance_audit::record_system(
+        &mut tx, action, None,
+        json!({"via":"scim","group":id,"added":after.difference(&before).count(),"removed":before.difference(&after).count()}),
+        t,
+    ).await?;
     tx.commit().await?;
     affected.extend(after.iter().cloned());
     crate::sso::groups::spawn_reconcile(&state, affected.into_iter().collect());
-    audit::note(&state.db,"scim",action,None,json!({"group":id,"added":after.difference(&before).count(),"removed":before.difference(&after).count()})).await;
     Ok(answer)
 }
 

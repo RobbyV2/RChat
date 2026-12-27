@@ -182,6 +182,48 @@ describe('what a refusal shows, and where', () => {
     )
   })
 
+  test('access refusals explain only the caller’s own rule and preserve timed waits', () => {
+    expect(of('off_account', { control: 'dm_creation' }, 404).line).toBe(
+      'New conversations are off for your account.'
+    )
+    expect(of('off_site', { control: 'server_joining' }, 404).line).toBe(
+      'Joining servers is off here.'
+    )
+    expect(of('off_account', { control: 'server_leave' }).line).toBe("You can't leave this server.")
+    expect(of('capacity', { control: 'server_members_max' }).line).toBe('This server is full.')
+    expect(of('limit', { control: 'registration_codes', retry_after: 240 }, 429)).toMatchObject({
+      retry: true,
+      wait: 240,
+      line: 'Too many tries from this network. Try again in about 4 minutes.',
+    })
+  })
+
+  test('a remote outage is retryable and a remote admission refusal stays on the control', () => {
+    const base = refusalOf(new ApiError('That instance cannot be reached.', 503))
+    for (const kind of ['unreachable', 'halted'] as const)
+      expect(refusalView({ ...base, kind })).toMatchObject({
+        where: 'connection',
+        retry: true,
+        line: base.message,
+      })
+    expect(refusalView({ ...base, kind: 'busy', retryAfter: 12 })).toMatchObject({
+      where: 'notice',
+      retry: true,
+      line: 'That instance is busy. Try again in 12 seconds.',
+    })
+    for (const kind of [
+      'servers_in_off',
+      'remote_server_cap',
+      'account_not_allowed',
+      'host_refused',
+      'banned',
+      'encrypted',
+    ] as const)
+      expect(refusalView({ ...base, kind, message: 'You cannot join this server.' })).toMatchObject(
+        { where: 'control', retry: false, line: 'You cannot join this server.' }
+      )
+  })
+
   test('a limit, a lock and a conflict keep the server words', () => {
     for (const kind of ['limit', 'locked', 'conflict'] as const)
       expect(of(kind)).toMatchObject({ where: 'notice', line: 'The server line', retry: false })

@@ -16,6 +16,7 @@ import { guestIdOf, guestLeg } from '../voice_guests'
 import { p2pSfu } from '../../sfu/p2p'
 import { shareSource } from '../../screen_share'
 import { limitsOf } from '../../instance_limits'
+import type { PeerStageAction } from '../stage_live'
 
 export const CALL_ELSEWHERE = 'Call in another tab.'
 
@@ -145,6 +146,32 @@ export function createCallsPart(
 
   // Voice channels of P2P servers: joining leaves any other call or voice channel first.
   const p2pVoice = {
+    async stageAction(
+      room: string,
+      ch: string,
+      owner: string,
+      sid: string | null,
+      action: PeerStageAction
+    ) {
+      const sv = state.servers
+      const st = useP2p.getState()
+      if (
+        !scope.current() ||
+        !sv?.voice.stages ||
+        st.reader ||
+        st.elsewhere ||
+        st.me !== owner ||
+        sv.me !== owner ||
+        !callRtc.active() ||
+        !parts.viewing.peerVisible(st, room, ch)
+      )
+        return
+      try {
+        await sv.voice.stages.act({ room, ch }, owner, sid, action)
+      } catch (e) {
+        if (state.servers === sv && scope.current() && sv.me === owner) callFailed(e)
+      }
+    },
     active: () => !!state.servers?.voice.current() && callRtc.active(),
     // A timeout in the room of the voice channel we are in mutes us and stops our video.
     timedOut: () => timedOutEnds(state.servers?.voice.current()?.room) !== null,

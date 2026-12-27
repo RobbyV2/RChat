@@ -1,5 +1,6 @@
 'use client'
 
+import { callBlock } from '../lib/policy'
 import type { Target } from '../lib/actions/types'
 import type { P2pApp } from '../lib/p2p/app/runtime'
 import { IconButton } from './controls'
@@ -205,8 +206,10 @@ function SplitCall({ dm, video }: { dm: DmSummary; video: boolean }) {
 // Call and Video, each with a chevron to pick how it connects.
 export function CallButtons({ dm }: { dm: DmSummary }) {
   const video = useStore(s => hostedSwitches(s, null).part('video') !== null)
+  const blocked = useStore(callBlock)
   return (
     <Row gap="2xs">
+      {blocked && <span className="text-xs text-on-surface-variant">{blocked}</span>}
       <SplitCall dm={dm} video={false} />
       {video && <SplitCall dm={dm} video />}
     </Row>

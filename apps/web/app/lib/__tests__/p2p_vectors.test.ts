@@ -8,6 +8,7 @@ import { fromB64u } from '../p2p/canonical'
 import { dbVersion, P2pStore, type EventRecord } from '../p2p/db'
 import { inflateRaw } from '../p2p/inflate'
 import { LOCAL } from '../p2p/limits'
+import { heldPath } from '../p2p/letters/store'
 import {
   filesHead,
   importFiles,
@@ -120,6 +121,7 @@ interface Records {
   layout: unknown
   members: Record<string, { ik: string; name: string; stores: Record<string, Stored[]> }>
   made: {
+    letter: string
     dm_messages: { sealed: string }
     sealed_messages: { first: string }
     server_messages: { first: string }
@@ -164,14 +166,17 @@ describe('the stored records of assets/p2p/records.json', () => {
     const records = json<Records>('records')
     expect(records.db_version).toBe(dbVersion())
     const store = await P2pStore.create(`vectors-layout-${Math.random()}`)
-    expect(records.layout).toEqual(JSON.parse(JSON.stringify(layoutOf(store))))
+    const layout = layoutOf(store)
+    expect(records.layout).toEqual(JSON.parse(JSON.stringify(layout)))
     store.close()
     // Between them the members hold records of every store but the dropped events.
     const members = Object.values(records.members)
-    for (const name of Object.keys(members[0].stores))
+    for (const member of members)
+      expect(Object.keys(member.stores).sort()).toEqual(Object.keys(layout).sort())
+    for (const name of Object.keys(layout))
       expect([name, members.some(m => m.stores[name].length > 0)]).toEqual([
         name,
-        name !== 'dropped' && name !== 'kept',
+        name !== 'dropped',
       ])
   })
 
@@ -206,6 +211,18 @@ describe('the stored records of assets/p2p/records.json', () => {
       expect(await body(records.made.dm_messages.sealed)).toBe('a sealed secret')
       expect(await body(records.made.sealed_messages.first)).toBe('sealed secretword')
       expect(await body(records.made.server_messages.first)).toBe('welcome plainword')
+      if (who === 'alice') {
+        const cid = records.made.letter
+        const [letter] = await heldPath(store.db, m.ik, cid)
+        expect(letter.core.body).toBe('Bring the seed packets.')
+        expect((await store.db.get('letters_threads', [m.ik, cid]))?.pinned).toBe(true)
+        const peer = records.members.bob.ik
+        expect(await store.db.get('letters_outbox', [m.ik, cid, peer])).toMatchObject({
+          status: 'waiting',
+          via: 'to',
+        })
+        expect((await store.db.get('kept', 'kept-garden'))?.identity.ik).toBe(m.ik)
+      }
       store.close()
     }
   }, 120_000)
@@ -218,7 +235,7 @@ describe('the stored records of assets/p2p/records.json', () => {
       files: string
       files_key: { id: string; salt: string }
       lines: string[]
-      opened: { id: string; summary: unknown; stores: Record<string, number> }
+      opened: { id: string; schema: number; summary: unknown; stores: Record<string, number> }
       refused: Record<string, string>
     }>('move')
     const lim = { ...LOCAL, transfer: { ...LOCAL.transfer, kdfMinM: 1024, kdfMinT: 1, kdfMinP: 1 } }
@@ -243,6 +260,15 @@ describe('the stored records of assets/p2p/records.json', () => {
       target.close()
     }
     expect(dump.id).toBe(move.opened.id)
+    expect(dump.schema).toBe(move.opened.schema)
+    expect(dump.schema).toBe(dbVersion())
+    expect(move.opened.stores).toMatchObject({
+      kept: 1,
+      letters_box: 1,
+      letters_objects: 1,
+      letters_outbox: 1,
+      letters_threads: 1,
+    })
     expect(JSON.parse(JSON.stringify(summarize(dump)))).toEqual(move.opened.summary)
     expect(Object.fromEntries([...dump.stores].map(([n, rows]) => [n, rows.length]))).toEqual(
       move.opened.stores

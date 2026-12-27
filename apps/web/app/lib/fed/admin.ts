@@ -1,3 +1,4 @@
+import type { FedHost, FedHostKey } from '../api/gen'
 import type { FedService } from './status'
 
 export type LinkState =
@@ -24,6 +25,8 @@ export type HostRow = {
   calls_out: number
   ours_old: boolean
   services: FedService[]
+  allowed: boolean
+  keys: HostKey[]
 }
 
 export type Filter =
@@ -43,6 +46,7 @@ export const FILTERS: { id: Filter; label: string }[] = [
 export const SERVICE_FILTERS: { id: FedService | null; label: string }[] = [
   { id: null, label: 'All' },
   { id: 'letters', label: 'Letters' },
+  { id: 'servers', label: 'Servers' },
   { id: 'invites', label: 'Invites' },
   { id: 'profiles', label: 'Profiles' },
   { id: 'reports', label: 'Reports' },
@@ -90,7 +94,7 @@ const WARN = 'bg-tertiary-container text-on-tertiary-container'
 const QUIET = 'bg-surface-container-high text-on-surface-variant'
 const FINE = 'bg-secondary-container text-on-secondary-container'
 
-const CHIPS: Record<LinkState, { label: string; tone: string }> = {
+const CHIPS = {
   unknown: { label: 'Unknown', tone: QUIET },
   ok: { label: 'OK', tone: FINE },
   degraded: { label: 'Degraded', tone: WARN },
@@ -102,9 +106,41 @@ const CHIPS: Record<LinkState, { label: string; tone: string }> = {
   unsupported: { label: 'Unsupported', tone: QUIET },
   identity: { label: 'Identity', tone: ERROR },
   blocked: { label: 'Blocked', tone: ERROR },
-}
+} as const satisfies Record<LinkState, { label: string; tone: string }>
 
 export const stateChip = (state: LinkState) => CHIPS[state]
+
+// The API leaves these names open for newer peers. Keep their notices, but don't
+// interpret a new state as OK or an unfamiliar feature as a service we know.
+const knownState = (state: string): state is LinkState => Object.hasOwn(CHIPS, state)
+const knownKey = (key: FedHostKey): key is HostKey =>
+  Object.hasOwn(KEY_LABELS, key.state) &&
+  (key.was === null || key.was === 'retired' || key.was === 'seal_only')
+
+export const hostRow = (value: FedHost): HostRow => ({
+  ...value,
+  state: knownState(value.state) ? value.state : 'unknown',
+  keys: value.keys.filter(knownKey),
+  services: value.services.filter((service): service is FedService =>
+    SERVICE_FILTERS.some(option => option.id === service)
+  ),
+})
+
+export const hostResults = (
+  rows: HostRow[],
+  q: string,
+  service: FedService | null,
+  filter: Filter
+) => {
+  const needle = q.trim().toLowerCase()
+  const found = rows.filter(
+    row => matches(row, 'all', service) && row.host.toLowerCase().includes(needle)
+  )
+  return {
+    counts: filterCounts(found),
+    shown: sortRows(found.filter(row => matches(row, filter))),
+  }
+}
 
 const UTC_TIME = /(\d{2})\/(\d{2}) (\d{2}):(\d{2}) UTC/g
 const YEAR = 366 * 86_400
@@ -162,6 +198,18 @@ const KEY_LABELS: Record<KeyState, string> = {
 }
 
 export const keyLabel = ({ state }: Pick<HostKey, 'state'>) => KEY_LABELS[state]
+
+export type KeyAction = 'trust' | 'distrust'
+
+export function keyAction(key: HostKey): KeyAction | null {
+  if (key.state === 'pending') return 'trust'
+  return key.state === 'current' && key.call_key ? 'distrust' : null
+}
+
+export const keyConfirmation = (action: KeyAction, host: string, kid: string) => ({
+  purpose: action === 'trust' ? ('fed_trust' as const) : ('fed_distrust' as const),
+  context: `${host}\n${kid}`,
+})
 
 export const shortKid = (kid: string) =>
   kid.length > 10 ? `${kid.slice(0, 4)}...${kid.slice(-3)}` : kid

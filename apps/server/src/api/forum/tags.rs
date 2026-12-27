@@ -49,8 +49,10 @@ pub struct PatchTag {
     /// Replacement tag display name.
     pub name: Option<String>,
     /// Replacement emoji, or null to clear it.
+    #[serde(default, deserialize_with = "crate::api::auth::present")]
     pub emoji: Option<Option<String>>,
     /// Replacement CSS color, or null to clear it.
+    #[serde(default, deserialize_with = "crate::api::auth::present")]
     pub color: Option<Option<String>>,
     /// Replacement moderation requirement.
     pub moderated: Option<bool>,
@@ -79,13 +81,34 @@ pub(crate) async fn tags_for(db: &Db, channel_id: i64) -> Result<Vec<ForumTag>, 
 
 fn clean_name(name: String) -> Result<String, ApiError> {
     let name = name.trim().to_string();
-    if name.is_empty() || name.chars().count() > 24 {
+    if name.is_empty() || name.chars().count() > 24 || name.chars().any(char::is_control) {
         return Err(ApiError::invalid(
             "Tag names must be 1 to 24 characters",
             "name",
         ));
     }
     Ok(name)
+}
+
+async fn validate(
+    db: &Db,
+    name: &str,
+    emoji: Option<&str>,
+    color: Option<&str>,
+) -> Result<(), ApiError> {
+    if emoji.is_some_and(|s| crate::api::reactions::canonical_emoji(s).is_none()) {
+        return Err(ApiError::invalid("Choose one emoji", "emoji"));
+    }
+    if color.is_some_and(|s| {
+        !s.strip_prefix('#')
+            .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) {
+        return Err(ApiError::invalid(
+            "Choose a color in #rrggbb format",
+            "color",
+        ));
+    }
+    crate::api::check_profanity(db, crate::api::ProfanityTarget::ChannelNames, name).await
 }
 
 #[utoipa::path(
@@ -108,9 +131,13 @@ pub async fn create(
 ) -> Result<Json<ForumTag>, ApiError> {
     let channel = forum_channel(&state.db, id, &user).await?;
     channel.manage(&state.db).await?;
+    let name = clean_name(req.name)?;
+    validate(&state.db, &name, req.emoji.as_deref(), req.color.as_deref()).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    crate::db::lock_server(&mut tx, channel.server().name()).await?;
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM forum_tags WHERE channel_id = $1")
         .bind(id)
-        .fetch_one(&state.db)
+        .fetch_one(&mut *tx)
         .await?;
     if count >= FORUM_TAGS_MAX {
         return Err(ApiError::limit(
@@ -119,7 +146,6 @@ pub async fn create(
             &rchat_settings::items::SERVER_CHANNELS_MAX,
         ));
     }
-    let name = clean_name(req.name)?;
     let position = count;
     let row = sqlx::query("INSERT INTO forum_tags(channel_id, name, emoji, color, moderated, position, created_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id")
         .bind(id)
@@ -129,8 +155,9 @@ pub async fn create(
         .bind(i64::from(req.moderated))
         .bind(position)
         .bind(now())
-        .fetch_one(&state.db)
+        .fetch_one(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(Json(ForumTag {
         id: row.try_get(0)?,
         name,
@@ -170,6 +197,7 @@ pub async fn patch(
         .unwrap_or(old.try_get(0)?);
     let emoji = req.emoji.unwrap_or(old.try_get(1)?);
     let color = req.color.unwrap_or(old.try_get(2)?);
+    validate(&state.db, &name, emoji.as_deref(), color.as_deref()).await?;
     let moderated = req.moderated.unwrap_or(old.try_get::<i64, _>(3)? != 0);
     let position = req.position.unwrap_or(old.try_get(4)?).max(0);
     sqlx::query("UPDATE forum_tags SET name=$1, emoji=$2, color=$3, moderated=$4, position=$5 WHERE id=$6 AND channel_id=$7")

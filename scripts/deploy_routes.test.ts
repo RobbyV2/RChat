@@ -96,6 +96,30 @@ describe('deploy routing of both API prefixes', () => {
     }
     for (const prefix of ['/api', '/api/v1']) {
       expect(route(pick(nginx, `${prefix}/ws/g/townhall`)).upstream).toBe('gateway')
+      for (const path of ['/move/relay', '/sfu/ws']) {
+        const location = pick(nginx, prefix + path)
+        expect(route(location).upstream).toBe('api')
+        expect(location?.body).toContain('proxy_read_timeout 1h')
+      }
+      for (const suffix of ['where', 'device-pins', 'ipfs', 'ipfs/123/open', 'ipfs/123/filecoin'])
+        expect(route(pick(nginx, `${prefix}/media/abc/${suffix}`)).upstream).toBe('media')
+      for (const path of [
+        '/storage/offer',
+        '/mesh/devices',
+        '/mesh/settings',
+        '/mesh/uplink',
+        '/net/waku/nodes',
+        '/net/waku/mesh',
+        '/admin/domains/1/check',
+        '/admin/placement/groups',
+      ])
+        expect(route(pick(nginx, prefix + path)).upstream).toBe('api')
+      for (const path of ['/auth/handoff/pair', '/auth/handoff', '/auth/handoff/exchange'])
+        expect(route(pick(nginx, prefix + path))).toEqual({ upstream: 'api', limit: 'strict' })
+      expect(route(pick(nginx, `${prefix}/remote/chat.example/media`))).toEqual({
+        upstream: 'api',
+        limit: 'strict',
+      })
       expect(route(pick(nginx, `${prefix}/ws/ghost`)).upstream).toBe('api')
       expect(route(pick(nginx, `${prefix}/media_stats`)).upstream).toBe('api')
       expect(route(pick(nginx, `${prefix}/widgets/abcdef/guest-access`)).limit).toBe('strict')
@@ -197,9 +221,10 @@ describe('one public address', () => {
     )
 
   // The paths a server answers itself outside /api.
-  const wellKnown = [
-    ...read('apps/server/src/api/instance.rs').matchAll(/\.route\("(\/\.well-known\/[^"]+)"/g),
+  const discovery = [
+    ...read('apps/server/src/api/instance.rs').matchAll(/\.route\(\s*"(\/\.well-known\/[^"]+)"/g),
   ].map(m => m[1])
+  const wellKnown = discovery.map(path => path.split('/{')[0])
   // What each kind of request is, and the role that answers it.
   const kinds: [string, string][] = [
     ['/api/me', 'api'],
@@ -211,6 +236,12 @@ describe('one public address', () => {
     ['/api/v1/relay/ticket', 'api'],
     ['/api/media/abc', 'media'],
     ['/api/instance', 'api'],
+    ['/.well-known/rchat-domain/nonce', 'api'],
+    ['/.well-known/webfinger', 'api'],
+    ['/ap/users/alex/inbox', 'api'],
+    ['/apps/', 'web'],
+    ['/brand/icon', 'api'],
+    ['/fed/rchat.fed.v1.InstanceService/Hello', 'api'],
     ['/oauth/authorize', 'api'],
     ['/oauth/token', 'api'],
     ['/oauth/jwks', 'api'],
@@ -223,14 +254,23 @@ describe('one public address', () => {
     ...wellKnown.map((path): [string, string] => [path, 'api']),
     ['/', 'web'],
     ['/login/', 'web'],
+    ['/handoff/', 'web'],
+    ['/handoff/return/', 'web'],
   ]
 
   test('the API role handles every discovery document', () => {
     expect(wellKnown).toEqual(
-      expect.arrayContaining(['/.well-known/jwks.json', '/.well-known/rchat'])
+      expect.arrayContaining([
+        '/.well-known/jwks.json',
+        '/.well-known/rchat',
+        '/.well-known/rchat-card',
+        '/.well-known/rchat-domain',
+      ])
     )
-    for (const path of wellKnown)
-      expect(table).toContainEqual({ path, match: 'Exact', role: 'api' })
+    for (const route of discovery) {
+      const [path, parameter] = route.split('/{')
+      expect(table).toContainEqual({ path, match: parameter ? 'Prefix' : 'Exact', role: 'api' })
+    }
   })
 
   test('the single-container example publishes one port', () => {
@@ -292,6 +332,7 @@ describe('one public address', () => {
       expect(zoneOf(`${prefix}/auth/login`)).toBe('strict')
       expect(zoneOf(`${prefix}/me/password`)).toBe('strict')
       expect(zoneOf(`${prefix}/media`)).toBe('strict')
+      expect(zoneOf(`${prefix}/remote/chat.example/media`)).toBe('strict')
       expect(zoneOf(`${prefix}/servers/club/guest_access`)).toBe('strict')
       expect(zoneOf(`${prefix}/widgets/abc/guest-access`)).toBe('strict')
       expect(zoneOf(`${prefix}/servers/club/join`)).toBe('joins')

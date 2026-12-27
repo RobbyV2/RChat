@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import type { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import AdminRoot from '../../components/admin/admin_page'
+import { useConfigStore } from '../../components/admin/config_state'
 import { AdminHost } from '../../components/admin/admin_host'
 import { AccountRows } from '../../components/admin/users'
 import { ServerRail } from '../../components/server_rail'
@@ -16,7 +17,7 @@ import { actionById } from '../actions/registry'
 import { rowAnchor } from '../settings_page'
 import { useStore } from '../store'
 import type { AdminPlace } from '../store_types'
-import type { AdminOverview } from '../types'
+import type { AdminConfig, AdminOverview, InstanceInfo } from '../types'
 import { ADMIN_SECTIONS } from '../view'
 import { me, user } from './fixtures'
 import { pagesOf } from './helpers/loads'
@@ -55,9 +56,13 @@ test('the page lists every section and shows the open one', () => {
     'Overview',
     'Features',
     'Users',
+    'Registration codes',
+    'Access profiles',
+    'Site admins',
     'Security',
     'Proof of work',
     'Servers',
+    'Other instances',
     'Applications',
     'Audit log',
     'Reports',
@@ -77,7 +82,17 @@ test('every section renders', () => {
 })
 
 test('each administration control has one anchor in its own section', () => {
-  const html = page(place('features'))
+  const config = useConfigStore.getInitialState()
+  const before = config.config
+  let html: string
+  try {
+    expect(page(place('features'))).not.toContain('id="row-sso_group_profiles"')
+    config.config = { controls: [], limits: [], sso_rules_enabled: true } as unknown as AdminConfig
+    html = page(place('features'))
+    expect(html).toContain('Show in Access profiles')
+  } finally {
+    config.config = before
+  }
   const security = page(place('security'))
   const applications = page(place('applications'))
   expect(applications).toContain('Search by application name or client ID')
@@ -110,6 +125,41 @@ test('an off switch says what off means', () => {
   expect(
     page(place('features'), true, { settings: { ...settings, guests_enabled: true } })
   ).not.toContain('Off: Guests')
+})
+
+test('the instance protocol needs a public HTTPS address and keeps its settings while off', () => {
+  const instance = { public_url: 'https://chat.test:8443' } as InstanceInfo
+  const advertised = {
+    ...instance,
+    fed: { endpoint: instance.public_url + '/fed/', majors: [1], features: ['reports'] },
+  }
+  const settings = {
+    ...initial.settings,
+    fed: true,
+    fed_reports: true,
+    fed_servers_hold: 'listed' as const,
+  }
+  const buttons = (html: string, key: string) => {
+    const row = html.split(`id="${rowAnchor(key)}"`)[1].split('id="row-')[0]
+    return row.match(/<button\b[^>]*role="(?:radio|switch)"[^>]*>/g) ?? []
+  }
+  const missing = page(place('features'), true, { instance, settings })
+  expect(missing).toContain('Other instances need a public HTTPS address (PUBLIC_URL).')
+  expect(buttons(missing, 'fed')[0]).toContain(' disabled=')
+  const off = page(place('features'), true, {
+    instance: advertised,
+    settings: { ...settings, fed: false },
+  })
+  expect(buttons(off, 'fed')[0]).not.toContain(' disabled=')
+  expect(buttons(off, 'fed_reports')[0]).toContain(' disabled=')
+  expect(buttons(off, 'fed_reports')[0]).toContain('aria-checked="true"')
+  expect(buttons(off, 'fed_servers_hold').filter(b => b.includes(' disabled='))).toHaveLength(3)
+  const on = page(place('features'), true, { instance: advertised, settings })
+  expect(on).not.toContain('Other instances need a public HTTPS address (PUBLIC_URL).')
+  expect(buttons(on, 'fed_reports')[0]).not.toContain(' disabled=')
+  const modes = buttons(on, 'fed_servers_hold')
+  expect(modes[1]).toContain('aria-checked="true"')
+  expect(modes.some(b => b.includes(' disabled='))).toBe(false)
 })
 
 test('who can see profiles ends with what always shows', () => {
@@ -160,9 +210,21 @@ test('the overview shows sign-up and the counts', () => {
 
 test('names on the page are marked for streamer mode', () => {
   const users = renderToStaticMarkup(
-    <AccountRows pages={pagesOf([user('bob', { display_name: 'Bobby' })])} />
+    <AccountRows
+      pages={pagesOf([
+        {
+          ...user('bob', { display_name: 'Bobby' }),
+          uid: 16,
+          profile_id: 2,
+          profile_name: 'Study group',
+          two_factor: 'off',
+        },
+      ])}
+    />
   )
   expect(/class="streamer[^"]*"[^>]*>Bobby/.test(users)).toBe(true)
+  expect(users).toContain('#16')
+  expect(/class="streamer[^"]*"[^>]*>Study group/.test(users)).toBe(true)
   const one = page(place('users', 'bob'), true, {})
   expect(/<h1 class="[^"]*streamer[^"]*">bob<\/h1>/.test(one)).toBe(true)
 })
@@ -180,6 +242,14 @@ test('someone who is not the site admin gets nothing, and the page module is not
 
 test('only the site admin has the palette command that opens the page', () => {
   const siteActions = [
+    'admin.fed',
+    'admin.codes',
+    'admin.code_create',
+    'admin.profiles',
+    'admin.profile_create',
+    'admin.user_check',
+    'admin.site_admins',
+    'admin.site_admin_add',
     'admin.applications',
     'admin.security',
     'admin.pow',

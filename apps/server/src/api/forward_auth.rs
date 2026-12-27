@@ -10,7 +10,6 @@ use serde::Deserialize;
 
 use super::{
     ApiError,
-    features::Registration,
     oidc::{ExchangeReq, ExchangeResp},
     trust::SigninPaid,
 };
@@ -54,7 +53,13 @@ pub(crate) async fn start(
         return missing();
     };
     let Some((identity, amr)) = config
-        .identity(&state.sso, peer, req.headers(), state.clock.unix())
+        .identity(
+            &state.sso,
+            &crate::sso::groups::profile_groups(&state.db).await?,
+            peer,
+            req.headers(),
+            state.clock.unix(),
+        )
         .await
     else {
         return missing();
@@ -73,7 +78,10 @@ pub(crate) async fn start(
             .await?;
     if linked.is_none() {
         if !config.auto_create
-            || super::Settings::cached(&state.db).await.registration == Registration::Closed
+            || !super::Settings::cached(&state.db)
+                .await
+                .registration
+                .provider_signup()
         {
             return missing();
         }

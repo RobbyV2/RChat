@@ -4,6 +4,14 @@
 //! host-scoped job for each remote origin. Clients never connect to a remote
 //! instance for a Letter and the API never accepts a device address.
 
+pub(crate) mod drafts;
+pub(crate) mod forward;
+pub(crate) mod keys;
+pub(crate) mod mixed;
+pub(crate) mod mixed_auth;
+pub(crate) mod rules;
+pub(crate) mod sealed;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
@@ -63,7 +71,7 @@ pub struct ReplyReq {
 /// Filters for the recipient's own Letter list.
 #[derive(Clone, Debug, Deserialize, IntoParams)]
 pub struct ListQuery {
-    /// One of inbox, requests, sent, archive, trash. Defaults to inbox.
+    /// One of inbox, requests, sent, snoozed, archive, trash. Defaults to inbox.
     pub folder: Option<String>,
     /// Number of rows to return, from 1 to 100. Defaults to 50.
     pub limit: Option<i64>,
@@ -114,7 +122,16 @@ fn input_error(error: &sqlx::Error) -> Option<ApiError> {
             "body_long" => ApiError::invalid("The letter can be at most 20000 characters.", "body"),
             "too_many_files" => ApiError::invalid("At most 10 files.", "files"),
             "invalid recipient address" => ApiError::invalid("That isn't an address.", "to"),
+            "letters_off" => ApiError::profile_off("Letters are off for your account.", "letters"),
+            "letters_blocked" => ApiError::conflict(
+                axum::http::StatusCode::FORBIDDEN,
+                crate::api::blocks::NOT_ACCEPTING,
+            ),
             "unknown local recipient" => ApiError::invalid("No account named here.", "to"),
+            "new_recipient_account" => ApiError::invalid(
+                "A recipient now has a different account. Start a new letter to reach them.",
+                "to",
+            ),
             "pending_request" => {
                 ApiError::invalid("Accept or ignore this request first.", "folder")
             }
@@ -168,6 +185,7 @@ pub(crate) async fn list(
         query.folder.as_deref(),
         query.limit.unwrap_or(50).clamp(1, 100),
         query.offset.unwrap_or(0),
+        state.clock.unix(),
     )
     .await
     .map_err(db_error)?;
@@ -192,7 +210,7 @@ pub(crate) async fn counts(
     State(state): State<AppState>,
     Authed(user): Authed,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (unread, requests) = letters::counts(&state.read(), &user.username)
+    let (unread, requests) = letters::counts(&state.read(), &user.username, state.clock.unix())
         .await
         .map_err(db_error)?;
     Ok(Json(
@@ -261,7 +279,9 @@ pub(crate) async fn get(
     Path(cid): Path<String>,
 ) -> Result<Json<letters::LetterThread>, ApiError> {
     let access = resolve_letter(&state.read(), &user.username, &cid).await?;
-    Ok(Json(access.thread(&state.read()).await?))
+    Ok(Json(
+        access.thread(&state.read(), state.clock.unix()).await?,
+    ))
 }
 
 /// Reply to a message held by the signed-in recipient.
@@ -316,6 +336,72 @@ pub(crate) async fn reply(
     Ok(Json(created))
 }
 
+/// Change one reminder for the signed-in recipient. Send null to cancel that reminder.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LetterTimerReq {
+    /// Unix seconds. Move the Letter out of Inbox until this time or an incoming reply.
+    #[serde(default, deserialize_with = "crate::api::auth::present")]
+    #[schema(value_type = Option<i64>)]
+    snooze_until: Option<Option<i64>>,
+    /// Unix seconds. Flag the Letter in Inbox at this time unless a reply arrives first.
+    #[serde(default, deserialize_with = "crate::api::auth::present")]
+    #[schema(value_type = Option<i64>)]
+    follow_up_at: Option<Option<i64>>,
+}
+
+impl LetterTimerReq {
+    fn timer(self, now: i64) -> Result<letters::Timer, ApiError> {
+        let (field, at, timer) = match (self.snooze_until, self.follow_up_at) {
+            (Some(at), None) => ("snooze_until", at, letters::Timer::Snooze(at)),
+            (None, Some(at)) => ("follow_up_at", at, letters::Timer::FollowUp(at)),
+            _ => {
+                return Err(ApiError::invalid(
+                    "Choose either Snooze or Follow up.",
+                    "snooze_until",
+                ));
+            }
+        };
+        if at.is_some_and(|value| value <= now || value > now.saturating_add(365 * 86_400)) {
+            return Err(ApiError::invalid(
+                "Pick a future time within a year.",
+                field,
+            ));
+        }
+        Ok(timer)
+    }
+}
+
+/// Snooze a Letter or set a follow-up if no one replies.
+///
+/// Choose exactly one deadline in the next year. It replaces any other reminder on this
+/// recipient's copy. Null cancels only the named reminder. Requests, Trash and left Letters
+/// cannot be scheduled.
+#[utoipa::path(
+    patch, path = "/api/v1/letters/{cid}", operation_id = "letters_timer", tag = "Letters",
+    params(("cid" = String, Path, description = "Content id of a Letter in the caller's own box.")),
+    request_body = LetterTimerReq,
+    responses(
+        (status = 200, description = "The reminder was updated.", body = ActionResult),
+        (status = 400, description = "Choose one deadline in the next year or null to cancel.", body = ApiErrorBody),
+        (status = 404, description = "This copy is unavailable for a reminder.", body = ApiErrorBody)
+    ),
+    security(("bearer" = []))
+)]
+pub(crate) async fn set_timer(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(cid): Path<String>,
+    Json(req): Json<LetterTimerReq>,
+) -> Result<Json<ActionResult>, ApiError> {
+    let timer = req.timer(state.clock.unix())?;
+    action(
+        letters::set_timer(&state.db, &user.username, &cid, timer)
+            .await
+            .map_err(db_error)?,
+    )
+}
+
 /// Mark a recipient's own copy as read.
 #[utoipa::path(
     post,
@@ -334,7 +420,7 @@ pub(crate) async fn mark_read(
     Path(cid): Path<String>,
 ) -> Result<Json<ActionResult>, ApiError> {
     action(
-        letters::mark_read(&state.db, &user.username, &cid)
+        letters::mark_read(&state.db, &user.username, &cid, state.clock.unix())
             .await
             .map_err(db_error)?,
     )
@@ -536,6 +622,30 @@ pub(crate) async fn deliver_remote(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_reminder_names_one_deadline_or_an_explicit_cancel() {
+        use super::{LetterTimerReq, letters::Timer};
+        use serde_json::json;
+        let parse = |value| {
+            serde_json::from_value::<LetterTimerReq>(value)
+                .unwrap()
+                .timer(10)
+        };
+        assert!(matches!(
+            parse(json!({"snooze_until": 11})),
+            Ok(Timer::Snooze(Some(11)))
+        ));
+        assert!(matches!(
+            parse(json!({"follow_up_at": null})),
+            Ok(Timer::FollowUp(None))
+        ));
+        assert!(parse(json!({})).is_err());
+        assert!(parse(json!({"snooze_until": 10})).is_err());
+        assert!(parse(json!({"follow_up_at": 11 + 365 * 86_400})).is_err());
+        assert!(parse(json!({"snooze_until": null, "follow_up_at": 20})).is_err());
+        assert!(serde_json::from_value::<LetterTimerReq>(json!({"folder":"trash"})).is_err());
+    }
+
     #[test]
     fn remote_bundle_adapter_does_not_accept_an_ip_field() {
         let input = serde_json::json!({

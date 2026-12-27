@@ -11,6 +11,7 @@ import {
   readsHistory,
   sendsHere,
   roomPath,
+  roomMessageFragment,
   ROOM_FOLLOWS_MAX,
   withArrival,
   withOlder,
@@ -61,6 +62,17 @@ describe('published rooms a profile follows', () => {
     expect(parseRoomPath('/room/p1/c1/?x=1#y')).toEqual({ id: 'p1', ch: 'c1' })
     for (const other of ['/', '/s/club/', '/room/', '/room/a/b/c/', '/rooms/a/', '/room/%E0%A4%A/'])
       expect(parseRoomPath(other)).toBeNull()
+  })
+
+  test('message fragments stay on the requested, admitted channel only', () => {
+    const url = '/room/pub/main/#message-abc_1%2F2'
+    const shown = { id: 'pub', ch: 'main' }
+    expect(roomMessageFragment(url, 'main', shown)).toBe('#message-abc_1%2F2')
+    expect(roomMessageFragment(url, 'main', { ...shown, ch: 'fallback' })).toBe('')
+    expect(roomMessageFragment(url, 'main', { ...shown, id: 'other' })).toBe('')
+    expect(roomMessageFragment(url, null, shown)).toBe('')
+    for (const hash of ['#random', '#message-%', '#message-%00'])
+      expect(roomMessageFragment('/room/pub/main/' + hash, 'main', shown)).toBe('')
   })
 
   test('arrivals and earlier pages merge without doubles', () => {

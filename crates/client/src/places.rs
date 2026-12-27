@@ -564,6 +564,12 @@ impl Message {
             _ => None,
         }
     }
+    /// True only for a P2P post without a message or server disappearance timer.
+    #[cfg(feature = "p2p")]
+    pub fn peer_permanent(&self) -> bool {
+        matches!(&self.source, Source::Peer(post) if post.expires.is_none())
+    }
+
     /// A value to pass to history or replies as the exclusive upper bound.
     pub fn before(&self) -> i64 {
         match &self.source {

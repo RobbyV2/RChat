@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LetterComposer, LetterList, LetterView, rowFromSummary } from '../../components/letters'
+import { forwardText } from '../letters/compose'
 import { AccountProvider } from '../client/react'
 import { draftKey, saveDraft } from '../letters/drafts'
 import { LetterMailbox } from '../letters/mailbox'
@@ -10,6 +11,36 @@ const home = 'https://a.test'
 const noChange = () => {}
 
 describe('Letters inbox', () => {
+  test('snoozed and due rows explain when to return and when to follow up', () => {
+    const account = testAccount('bob', home)
+    const now = Math.floor(account.time.now() / 1000)
+    const row = {
+      cid: 'one',
+      subject: 'Trip',
+      count: 1,
+      snippet: '',
+      last_at: now,
+      snooze_until: null,
+      follow_up_at: null,
+      unread: true,
+      folder: 'inbox',
+    }
+    const html = renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <LetterList
+          rows={[
+            rowFromSummary({ ...row, snooze_until: now + 800 }),
+            rowFromSummary({ ...row, cid: 'two', follow_up_at: now - 60 }),
+            rowFromSummary({ ...row, cid: 'three', follow_up_at: now + 100 }),
+          ]}
+          onOpen={noChange}
+        />
+      </AccountProvider>
+    )
+    expect(html).toContain('Snoozed until')
+    expect(html).toContain('Follow up now')
+    expect(html).toContain('Follow up ·')
+  })
   test('rows show the latest author, unread and flag states, message count, preview and time', () => {
     const row = rowFromSummary({
       cid: 'one',
@@ -18,6 +49,8 @@ describe('Letters inbox', () => {
       count: 3,
       snippet: 'Meet outside',
       last_at: 1797200000,
+      snooze_until: null,
+      follow_up_at: null,
       pinned: true,
       muted: true,
       folder: 'inbox',
@@ -60,6 +93,24 @@ describe('Letters inbox', () => {
     expect(html).toContain('Reply')
     expect(html).not.toContain('Reply all')
     expect(html).not.toContain('eve@a.test')
+    expect(html).toContain('Forward as text')
+    for (const user of ['alex@b.test', 'dana@a.test']) {
+      const node = mailbox.view(user, letter.cid)!.nodes[0]
+      expect(forwardText(node)).toEqual({
+        to: [],
+        cc: [],
+        bcc: [],
+        subject: 'Fwd: Trip',
+        body: 'Meet tomorrow?',
+      })
+      for (const state of [
+        { request: true },
+        { removed: true },
+        { hidden: true },
+        { opened: null },
+      ])
+        expect(forwardText({ ...node, ...state })).toBeNull()
+    }
   })
 
   test('the new letter composer shows the sender and reveals copies for an existing draft', () => {
@@ -105,5 +156,25 @@ describe('Letters inbox', () => {
     expect(restored).toContain('Tomorrow at noon')
     expect(restored).toContain('Draft saved in this tab')
     expect(restored).not.toContain('Cc / Bcc')
+
+    // A fresh forward must never pick up unrelated addresses from a saved draft.
+    const copy = renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <LetterComposer
+          account="alice"
+          home={home}
+          draftId="new"
+          storage={drafts}
+          initial={{ subject: 'Fwd: Trip', body: 'Meet tomorrow?' }}
+          forwardAsText
+          onSend={async () => {}}
+        />
+      </AccountProvider>
+    )
+    expect(copy).toContain('Fwd: Trip')
+    expect(copy).toContain('Meet tomorrow?')
+    expect(copy).toContain('Choose new recipients')
+    expect(copy).not.toContain('dana')
+    expect(copy).not.toContain('Tomorrow at noon')
   })
 })

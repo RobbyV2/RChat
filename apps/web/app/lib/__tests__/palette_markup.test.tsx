@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { ApiConsole } from '../../components/api_console'
 import { PaletteHost } from '../../components/palette'
 import { PaletteSettingsSection } from '../../components/palette_settings'
+import { useApiDoc } from '../api_console'
+import type { PaletteItem } from '../palette'
 import { closePalette, usePaletteUi } from '../palette_store'
+import { useIndexStatus } from '../palette_sync'
 import { parseOpenApi, type Operation } from '../openapi'
 import { resetSessionCaches, useStore } from '../store'
 import { me } from './fixtures'
@@ -94,10 +97,124 @@ describe('api console markup', () => {
 })
 
 describe('palette markup', () => {
+  const doc = useApiDoc.getInitialState()
+  const savedDoc = { ...doc }
+  const index = useIndexStatus.getInitialState()
+  const savedIndex = { ...index }
+
   afterEach(() => {
+    Object.assign(doc, savedDoc)
+    Object.assign(index, savedIndex)
     closePalette()
     setPalette({ open: false, text: '', view: { kind: 'list' } })
-    setState({ guest: false, me: null })
+    setState({ guest: false, me: null, streamer: saved.streamer })
+  })
+
+  const list = (text: string) => {
+    setPalette({ open: true, text, view: { kind: 'list' } })
+    return renderToStaticMarkup(<PaletteHost />)
+  }
+
+  function expectSelection(html: string) {
+    const input = html.match(/<input[^>]*role="combobox"[^>]*>/)?.[0] ?? ''
+    const target = input.match(/aria-activedescendant="([^"]+)"/)?.[1]
+    const listId = input.match(/aria-controls="([^"]+)"/)?.[1]
+    expect(target).toBeTruthy()
+    expect(listId).toBeTruthy()
+    const box = html.match(/<div[^>]*role="listbox"[^>]*>/)?.[0] ?? ''
+    expect(box).toContain(`id="${listId}"`)
+    const selected = html.match(/<div[^>]*aria-selected="true"[^>]*>/g) ?? []
+    expect(selected).toHaveLength(1)
+    expect(selected[0]).toContain(`id="${target}"`)
+    expect(selected[0]).toContain('role="option"')
+    expect(selected[0]).toContain('bg-primary-container')
+    for (const option of html.matchAll(/<div[^>]*role="option"[^>]*>(.*?)<\/div>/gs)) {
+      expect(option[1]).not.toMatch(/<(button|a|input|select|textarea)\b|role="button"/)
+    }
+  }
+
+  test('the active help result is visible, noninteractive and named by the combobox', () => {
+    setState({ me: me('reader'), guest: false })
+    const html = list('?')
+    expectSelection(html)
+    expect(html).toContain('aria-modal="true"')
+    expect(html).toContain('aria-label="Close command palette"')
+    expect(html).toContain('data-palette-editor')
+    expect(html).toContain('aria-label="Search or run a command"')
+    expect(html).toContain('Use up and down arrows')
+    expect(html).toContain('data-palette-item="help_commands"')
+    const toolbar = html.match(/<div[^>]*role="toolbar"[^>]*>(.*?)<\/div>/s)?.[1] ?? ''
+    expect(toolbar.match(/tabindex="0"/gi)).toHaveLength(1)
+    expect(toolbar).toContain('aria-pressed="true"')
+    expect(html).toContain('<option value="?" selected="">? Help</option>')
+  })
+
+  test('scope names the actor without exposing the name in streamer mode', () => {
+    setState({ me: me('private_reader'), guest: false, streamer: false })
+    expect(list('?')).toContain('private_reader')
+    setState({ streamer: true })
+    const hidden = list('?')
+    expect(hidden).toContain('Current account')
+    expect(hidden).not.toContain('private_reader')
+  })
+
+  test('no-match recovery and indexing updates are outside an empty result list', () => {
+    const empty = list('#zzzzzzzzzzzzzzz')
+    expect(empty).not.toContain('aria-activedescendant=')
+    expect(empty).toContain('No results in Channels.')
+    expect(empty).toContain('Remove filter')
+    expect(empty).toContain('Search help')
+    expect(empty).toMatch(/role="listbox"[^>]*><\/div>/)
+    Object.assign(index, { state: 'backfilling', mode: 'full' })
+    const pending = list('zzzzzzzzzzzzzzz')
+    expect(pending).toContain('No matches yet.')
+    expect(pending).toContain('Indexing messages.')
+    expect(pending).not.toContain('No results found.')
+  })
+
+  test('API loading and retry never report empty results while waiting', () => {
+    setState({ me: me('reader'), guest: false })
+    Object.assign(doc, { loading: true, error: null })
+    const loading = list('/zzzzzzzzzzzzzzz')
+    expect(loading).toContain('aria-busy="true"')
+    expect(loading).toContain('Loading the API')
+    expect(loading).not.toContain('No results')
+    Object.assign(doc, { loading: false, error: 'Unable to load the API.' })
+    const failed = list('/zzzzzzzzzzzzzzz')
+    expect(failed).toContain('role="alert"')
+    expect(failed).toContain('Try again')
+    expect(failed).not.toContain('No results')
+  })
+
+  test('action arguments expose a valid selection only for a matching choice', () => {
+    const arg = {
+      placeholder: 'Choose a destination',
+      choices: [
+        { label: 'Garden', value: 'garden', subtitle: 'Plant care' },
+        { label: 'Office', value: 'office', subtitle: 'Work' },
+      ],
+    }
+    const item: PaletteItem = {
+      title: 'Move',
+      group: 'commands',
+      id: 'move',
+      arg,
+      steps: [arg, { placeholder: 'Enter a name' }],
+      initial: ['plant'],
+      run: () => {},
+    }
+    setPalette({ open: true, view: { kind: 'arg', item } })
+    const html = renderToStaticMarkup(<PaletteHost />)
+    expectSelection(html)
+    expect(html).toContain('aria-label="Back"')
+    expect(html).toContain('1 of 2')
+    expect(html).toContain('Garden')
+    expect(html).toContain('Plant care')
+    expect(html).not.toContain('Office')
+    setPalette({ view: { kind: 'arg', item: { ...item, initial: ['missing'] } } })
+    const empty = renderToStaticMarkup(<PaletteHost />)
+    expect(empty).toContain('No matching choices.')
+    expect(empty).not.toContain('aria-activedescendant=')
   })
 
   test('members get the API chip; guests get no chip and no console, even when asked', () => {
@@ -111,6 +228,8 @@ describe('palette markup', () => {
     expect(html.includes('data-tooltip="API (/)"')).toBe(false)
     expect(html.includes('data-api-console')).toBe(false)
     expect(html.includes('Loading the API')).toBe(false)
+    expect(html).not.toContain('<option value="/">')
+    expect(html).toContain('Guest')
   })
 })
 

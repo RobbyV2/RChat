@@ -467,10 +467,12 @@ function VoterList({
   read,
   option,
   peer,
+  remote,
 }: {
   read: PollOps['voters']
   option: number | null
   peer: boolean
+  remote?: boolean
 }) {
   const [list, setList] = useState<PollVoter[]>([])
   const [next, setNext] = useState<string | null>(null)
@@ -498,9 +500,16 @@ function VoterList({
     <>
       <FieldError message={error} />
       <Stack as="ul" gap="none" data-poll-voters>
-        {list.map(v => (
-          <VoterRow key={v.user.username} v={v} peer={peer} />
-        ))}
+        {list.map(v =>
+          remote ? (
+            <Row key={v.user.username} as="li" gap="md">
+              <bdi className="min-w-0 flex-1 wrap-anywhere text-sm">{v.user.username}</bdi>
+              <MessageTime ts={v.voted_at} className="shrink-0 text-xs text-on-surface-variant" />
+            </Row>
+          ) : (
+            <VoterRow key={v.user.username} v={v} peer={peer} />
+          )
+        )}
       </Stack>
       {!error && !more && list.length === 0 && (
         <p className="text-center text-sm text-on-surface-variant">No votes yet</p>
@@ -558,6 +567,7 @@ function PollVoters({ m, source, onClose }: { m: Message; source: PollOps; onClo
             read={source.voters}
             option={option}
             peer={source.peer}
+            remote={source.remote}
           />
         </Stack>
       </Dialog>
@@ -571,16 +581,19 @@ export function PollCard({
   m,
   canVote = false,
   event,
+  source,
 }: {
   m: Message
   canVote?: boolean
   event?: string
+  source?: PollOps
 }) {
   const chat = useChat()
-  const ops = useMemo(() => chat.poll(m, event), [chat, m, event])
+  const ops = useMemo(() => source ?? chat.poll(m, event), [chat, m, event, source])
   const now = useNow(m.poll && !m.poll.closed && !m.poll.snapshot ? m.poll.closes_at : null)
   const poll = ops.at(now)
-  const me = useLive(chat.self)
+  const self = useLive(chat.self)
+  const me = source ? source.me : self
   const manage = useLive(ops.manage)
   const canReopen = useLive(ops.reopen)
   const openDialog = useStore(s => s.openDialog)

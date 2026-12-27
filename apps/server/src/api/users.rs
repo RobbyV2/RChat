@@ -216,6 +216,9 @@ async fn member_facts(
 ) -> Result<Option<MemberFacts>, ApiError> {
     let db = &state.read();
     let lite = access.lite();
+    if !crate::fed::rooms::hidden::member_visible(&state.db, &lite.name, username).await? {
+        return Ok(None);
+    }
     let row = crate::db::members::facts(db, &lite.name, username).await?;
     match row {
         Some(r) => {
@@ -349,7 +352,7 @@ pub(crate) async fn card(
 ) -> Result<Card, ApiError> {
     require_guest_ok(&state.db, viewer.as_ref()).await?;
     let held = lookup::unmissed(&state, viewer.as_ref())?;
-    lookup::take(&state, LookupClass::Profile, viewer.as_ref())?;
+    lookup::take_for(&state, LookupClass::Profile, viewer.as_ref()).await?;
     let ProfileQuery { server } = q;
     let card = card_of(
         &state,
@@ -381,7 +384,7 @@ pub(crate) async fn profile(
 ) -> Result<Json<Profile>, ApiError> {
     require_guest_ok(&state.db, viewer.as_ref()).await?;
     let held = lookup::unmissed(&state, viewer.as_ref())?;
-    lookup::take(&state, LookupClass::Profile, viewer.as_ref())?;
+    lookup::take_for(&state, LookupClass::Profile, viewer.as_ref()).await?;
     let ProfileQuery { server } = q;
     let card = card_of(
         &state,
@@ -476,7 +479,7 @@ pub(crate) async fn search(
             "server",
         ));
     }
-    lookup::take(&state, LookupClass::Search, viewer.as_ref())?;
+    lookup::take_for(&state, LookupClass::Search, viewer.as_ref()).await?;
     let proof = Proof::headers(&headers, &state.limits);
     let caller = Caller {
         user: viewer.as_ref(),
@@ -596,6 +599,7 @@ mod tests {
         let reason = Reason {
             kind: ReasonKind::Invalid,
             control: None,
+            value: None,
             retry_after: None,
             field: Some(field.to_string()),
             until: None,
@@ -896,6 +900,7 @@ mod tests {
             Some(crate::api::error::Reason {
                 kind: crate::api::ReasonKind::OffSite,
                 control: Some("guests_enabled".to_string()),
+                value: None,
                 retry_after: None,
                 field: None,
                 until: None,
@@ -1602,6 +1607,7 @@ mod tests {
             Some(crate::api::error::Reason {
                 kind: crate::api::ReasonKind::OffSite,
                 control: Some("guests_enabled".to_string()),
+                value: None,
                 retry_after: None,
                 field: None,
                 until: None,

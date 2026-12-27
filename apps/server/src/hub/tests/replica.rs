@@ -1898,6 +1898,7 @@ fn a_stage_mute_gates_speakers_and_ending_restores_open_audio() {
             user: "alice".into(),
             channel_id: 5,
             action: VoiceStageAction::Start {
+                event_id: None,
                 topic: "Town hall".into(),
             },
         },

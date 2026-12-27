@@ -54,7 +54,17 @@ test('the users section offers to create an account and to filter by temporary p
   expect(html).toContain('aria-label="Show accounts"')
   for (const label of ['All', 'Temporary password', 'Expired']) expect(html).toContain(`>${label}<`)
   const rows = renderToStaticMarkup(
-    <AccountRows pages={pagesOf([user('root'), user('dana', { display_name: 'Dana R.' })])} />
+    <AccountRows
+      pages={pagesOf([
+        { ...user('root'), uid: 1, profile_id: null, profile_name: 'Default' },
+        {
+          ...user('dana', { display_name: 'Dana R.' }),
+          uid: 2,
+          profile_id: 2,
+          profile_name: 'Class members',
+        },
+      ])}
+    />
   )
   expect(rows.match(/data-long-press/g)).toHaveLength(2)
   expect(rows).toContain('Dana R.')
@@ -228,6 +238,7 @@ test('only the site admin gets the account tools on a row of the accounts, never
   })
   expect(labels()).toEqual([
     'Open account',
+    'Access profile and exceptions',
     'New temporary password',
     'Sign out everywhere',
     'Add to server',
@@ -235,7 +246,11 @@ test('only the site admin gets the account tools on a row of the accounts, never
     'Ban site-wide',
     'Delete account',
   ])
-  expect(labels(onRow(user('root')))).toEqual(['Open account', 'Add to server'])
+  expect(labels(onRow(user('root')))).toEqual([
+    'Open account',
+    'Access profile and exceptions',
+    'Add to server',
+  ])
   for (const id of ids) {
     const a = actionById(id)
     expect([a?.scope, a?.targets]).toEqual(['admin', ['member']])

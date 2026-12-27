@@ -2,7 +2,7 @@
 import type { AuthInfo, BulkLimits, E2eeLimits, Features, ScreenShareLimits } from './api/gen'
 
 // Older sites omit optional capabilities. They default to allowing P2P attachments.
-export type InstanceFeatures = Pick<
+export type InstanceFeatures = { workspace_apps?: boolean } & Pick<
   Features,
   'guests' | 'uploads' | 'previews' | 'identity_assertions'
 > &
@@ -15,6 +15,7 @@ export type InstanceFeatures = Pick<
       | 'forward_attachment_choice'
       | 'web_push'
       | 'peer_wakes'
+      | 'thread_follows'
     >
   >
 
@@ -61,6 +62,17 @@ export interface IceServerEntry {
 }
 
 export interface InstanceInfo {
+  // Public identities only. Build paths, switches and health belong to the admin API.
+  plugins?: {
+    id: string
+    name: string
+    version: string
+    tier: string
+    kind: string
+    hash: string
+  }[]
+  // Present when this site advertises the instance protocol.
+  fed?: { endpoint: string; majors: number[]; features: string[] }
   auth?: AuthInfo
   software: 'rchat'
   id: string

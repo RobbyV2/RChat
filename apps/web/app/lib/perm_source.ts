@@ -70,6 +70,7 @@ const HOSTED_TEXT: Record<string, { label?: string; hint?: string }> = {
   ManageWebhooks: { hint: 'Create and change webhooks that post into channels' },
   ManageReports: { hint: 'See and act on reports in this server' },
   ManageAutomations: { hint: 'Set up onboarding and automations' },
+  ManageApps: { hint: 'Install, change and remove shared workspace apps' },
   CreateInvites: { hint: 'Make invite links of their own' },
   ManageProfiles: { hint: "Clear and lock other members' server profiles" },
   ChangeProfile: { hint: 'Set their own name, avatar, banner and description for this server' },

@@ -1,0 +1,14 @@
+# Strategic merge patch for the generated routes. Set the certificate and
+# DNS name to match the site. The websecure entrypoint must listen on 443.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rchat
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [chat.example.com]
+      secretName: rchat-tls

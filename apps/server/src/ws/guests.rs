@@ -67,7 +67,14 @@ pub(super) async fn guest_voice(
                     capacity,
                     Audio::sound(muted, deafened),
                 )
-                .await?;
+                .await
+                .map_err(|error| {
+                    if state.hub.stage_live(channel_id) {
+                        Refused::account("Sign in to listen")
+                    } else {
+                        Refused::from(error)
+                    }
+                })?;
             for end in ends {
                 finalize_call_log(state, end, false).await;
             }
@@ -174,6 +181,7 @@ pub(super) async fn guest_voice(
         | ClientMsg::P2pWho { hosters: _ }
         | ClientMsg::Typing { scope: _ }
         | ClientMsg::TypingStop { scope: _ }
+        | ClientMsg::Remote { .. }
         | ClientMsg::RoomFollow { publications: _ }
         | ClientMsg::RoomVoiceJoin {
             publication: _,
@@ -229,6 +237,9 @@ async fn admit(
     .await?;
     if channel.kind() != ChannelKind::Voice {
         return Err(Refused::invalid("Not a voice channel", "channel_id"));
+    }
+    if state.hub.stage_live(channel_id) {
+        return Err(Refused::account("Sign in to listen"));
     }
     let settings = crate::api::Settings::cached(&state.db).await;
     let seated = settings

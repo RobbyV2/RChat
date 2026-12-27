@@ -2,7 +2,12 @@
 import { Button } from '../controls'
 import { Row, Surface } from '../layout'
 import { useEffect, useRef, useState } from 'react'
-import { CLIENT_SSO, decideClientConsent, type ConsentResult } from '../../lib/client_sso'
+import {
+  CLIENT_SSO,
+  decideClientConsent,
+  loopbackReturn,
+  type ConsentResult,
+} from '../../lib/client_sso'
 import { errorText, parseReturn } from '../../lib/sso'
 
 export function ClientConsent({ fragment }: { fragment: string }) {
@@ -44,12 +49,19 @@ export function ClientConsent({ fragment }: { fragment: string }) {
           /* Invalid return. */
         }
       }
-    } else if (opener && window.top === window.self && /^[a-f0-9]{64}$/.test(receipt)) {
+    } else if (window.top === window.self && /^[a-f0-9]{64}$/.test(receipt)) {
       void decideClientConsent(receipt, 'describe')
         .then(d => {
           if (!alive) return
           origin = d.origin
           challenge = d.challenge
+          if (d.loopback_state !== undefined) {
+            loopbackReturn(d, false)
+            setDetails(d)
+            setReady(true)
+            return
+          }
+          if (!opener) throw Error(errorText('expired'))
           setDetails(d)
           opener.postMessage({ type: CLIENT_SSO, ready: true, challenge }, origin)
         })
@@ -70,6 +82,11 @@ export function ClientConsent({ fragment }: { fragment: string }) {
       const d = await decideClientConsent(receipt, allow ? 'allow' : 'cancel')
       if (!mounted.current || d.origin !== details.origin || d.challenge !== details.challenge)
         return
+      if (d.loopback_state !== details.loopback_state) throw Error(errorText('expired'))
+      if (d.loopback_state !== undefined) {
+        window.location.replace(loopbackReturn(d, allow))
+        return
+      }
       window.opener?.postMessage(
         {
           type: CLIENT_SSO,
@@ -92,8 +109,16 @@ export function ClientConsent({ fragment }: { fragment: string }) {
         ) : details ? (
           <>
             <h1 className="text-xl font-medium">
-              Sign in to {location.host} for the app at {details.origin}?
+              {details.loopback_state
+                ? `Sign in to ${location.host} from the RChat command line?`
+                : `Sign in to ${location.host} for the app at ${details.origin}?`}
             </h1>
+            {details.loopback_state && (
+              <p>
+                Only allow this if you started a sign-in in your terminal. The browser will return
+                to {details.origin}.
+              </p>
+            )}
             <p>This app will be able to read and send messages as your account.</p>
             <Row gap="md" justify="end">
               <Button size="md" disabled={busy} onClick={() => void decide(false)}>

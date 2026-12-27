@@ -22,7 +22,8 @@ pub(super) async fn prepare(
     server: &str,
     req: NewWebhook,
 ) -> Result<Prepared, ApiError> {
-    switched_on(&site_switches(&state.db).await)?;
+    let settings = Manage::Incoming.require(&state.db, &user.username).await?;
+    switched_on(&Switches::site(&settings))?;
     let access = manager(state, &user, server).await?;
     let db = &state.db;
     if !access.is_member() || access.member_perms(db, &user.username).await? & MANAGE_BITS == 0 {
@@ -30,7 +31,7 @@ pub(super) async fn prepare(
     }
     rare::take(state, Rare::Webhook, Some(&user))?;
     let channel = manager_channel(db, &access, &user, req.channel_id).await?;
-    let name = check_name(db, access.name(), &req.name).await?;
+    let name = check_name(db, &settings, access.name(), &req.name).await?;
     let kind = req.avatar_kind.unwrap_or(AvatarKind::Identicon);
     let color = check_avatar(kind, req.avatar_color.as_deref())?;
     let token = new_token();

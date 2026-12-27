@@ -31,6 +31,8 @@ const row = (host: string, state: LinkState, over: Partial<HostRow> = {}): HostR
   calls_in: 0,
   calls_out: 0,
   ours_old: false,
+  allowed: false,
+  keys: [],
   services: ['letters', 'invites', 'profiles', 'reports', 'directory'],
   ...over,
 })
@@ -64,6 +66,7 @@ describe('the list filters', () => {
     expect(SERVICE_FILTERS.map(f => f.label)).toEqual([
       'All',
       'Letters',
+      'Servers',
       'Invites',
       'Profiles',
       'Reports',

@@ -25,7 +25,15 @@ import {
 } from 'lucide-react'
 import { totalInboxCount } from '../lib/client/account_counts'
 import { useAccount, useStoreApi, useLiveSessions } from '../lib/client/react'
-import { INSTANCE_INBOX, DEFAULT_VIEW, refreshOnCount, type InboxView } from '../lib/inbox'
+import {
+  INSTANCE_INBOX,
+  FOLLOWS_INBOX,
+  KIND_FILTERS,
+  DEFAULT_VIEW,
+  refreshOnCount,
+  type InboxView,
+} from '../lib/inbox'
+import { supportsFollows } from '../lib/follows'
 import { classify, clearFilter, foldersOf, select, senderKey, type Box } from '../lib/inbox/mailbox'
 import { defaults, ORDERS } from '../lib/inbox/prefs'
 import { inboxLoads, type InboxLoads } from '../lib/inbox_list'
@@ -47,14 +55,17 @@ import { Rules } from './inbox/rules'
 import { SelectionBar, useSelection } from './inbox/selection'
 import { LocalText, SaveError } from './inbox/shared'
 import { useMedia } from './context_menu'
-import { Button, IconButton, Tab } from './controls'
+import { Button, Chip, IconButton, Tab } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Loaded, useLoad } from './loaded'
 import { NameInput } from './name'
 import { FailureNotice } from './notices'
 import { InboxNotices } from './only_you'
+import { policyOf } from '../lib/account_policy'
 import { LettersPanel } from './letters/letters_panel'
+import { LetterSources } from './letters/letter_sources'
 import { lettersService } from '../lib/letters/remote'
+import { sealedMail } from '../lib/letters/sealed_mail'
 import { sendTo } from '../lib/asks'
 import { PingBadge, pingLabel } from './ping_badge'
 import { RemindersList } from './reminders'
@@ -98,7 +109,11 @@ function useInbox(view: InboxView, enabled = true): InboxLoads {
     () =>
       inboxLoads(
         time,
-        adapters,
+        view.kind === 'following' || view.kind === 'events'
+          ? adapters.filter(
+              a => a.id === (view.kind === 'following' ? FOLLOWS_INBOX : INSTANCE_INBOX)
+            )
+          : adapters,
         view,
         () => lifetime.sessionMark() === session && inbox.inboxAdapters() === adapters
       ),
@@ -191,10 +206,19 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const unread = tab === 'Unread'
   const reminders = tab === 'Reminders'
   const lettersTab = tab === 'Letters'
-  const inbox = useInbox(unread ? DEFAULT_VIEW : ALL_VIEW, !reminders && !lettersTab)
+  const lettersOff = useStore(s => policyOf(s)?.values.letters === false)
+  const followsAvailable = useStore(supportsFollows)
+  const { follows } = account.inbox
+  const followCount = useSyncExternalStore(follows.subscribe, follows.unread, follows.unread)
+  const kind = filter.kind === 'following' || filter.kind === 'events' ? filter.kind : null
+  const view = useMemo(() => {
+    const base = unread ? DEFAULT_VIEW : ALL_VIEW
+    return kind ? { ...base, kind } : base
+  }, [kind, unread])
+  const inbox = useInbox(view, !reminders && !lettersTab)
   const lettersRemote = useMemo(
-    () => lettersService(request => sendTo(account, request)),
-    [account]
+    () => lettersService(request => sendTo(account, request), sealedMail(account, username)),
+    [account, username]
   )
   const list = useLoad(inbox.list)
   const marking = useLive(inbox.marking)
@@ -217,8 +241,11 @@ function Panel({ onClose, afterJump }: PanelProps) {
     wasSelecting.current = selecting
   }, [selecting])
   const filtered = hasFilters(filter) || !!filter.search.trim()
+  const markable = shown.filter(l => kind === 'following' || l.entry.adapter !== FOLLOWS_INBOX)
+  const localFilter = kind ? { ...filter, kind: null } : filter
   const complete =
-    !filtered &&
+    !hasFilters(localFilter) &&
+    !filter.search.trim() &&
     (selected === 'all' ||
       (selected === 'inbox' &&
         !prefs.antispam &&
@@ -328,19 +355,42 @@ function Panel({ onClose, afterJump }: PanelProps) {
                 label={allRead ? 'Mark all as read' : 'Mark shown as read'}
                 disabled={
                   marking ||
-                  !shown.some(
+                  !markable.some(
                     l =>
                       l.entry.unread &&
                       inbox.adapterOf(l.entry.adapter)?.canPreview?.(l.entry) !== false
                   )
                 }
                 onClick={() =>
-                  allRead ? inbox.readAll() : inbox.readShown(shown.map(l => l.entry))
+                  allRead ? inbox.readAll() : inbox.readShown(markable.map(l => l.entry))
                 }
               />
             </Row>
           )}
         </Row>
+        {!reminders && !lettersTab && !selection.active && (
+          <Row
+            role="group"
+            aria-label="Notification kinds"
+            gap="2xs"
+            place="min-w-0 overflow-x-auto"
+          >
+            {KIND_FILTERS.filter(item => item.value !== 'following' || followsAvailable).map(
+              item => (
+                <Chip
+                  key={item.value ?? 'all'}
+                  place="shrink-0"
+                  plain
+                  on={filter.kind === item.value}
+                  onClick={() => setFilter({ ...filter, kind: item.value })}
+                >
+                  {item.value === null ? 'All kinds' : item.label}
+                  {item.value === 'following' && <PingBadge count={followCount} />}
+                </Chip>
+              )
+            )}
+          </Row>
+        )}
       </Surface>
       {lettersTab ? (
         <Stack
@@ -350,16 +400,26 @@ function Panel({ onClose, afterJump }: PanelProps) {
           aria-labelledby={tabId(tab)}
           place="min-h-0 min-w-0 flex-1"
         >
-          <LettersPanel
-            service={lettersRemote}
-            account={username}
-            home={account.conn.origin}
-            storage={account.handoff}
-          />
+          <LetterSources>
+            {lettersOff ? (
+              <Surface pad="md" tone="plain">
+                <p role="status" className="text-sm">
+                  Letters are turned off for your account.
+                </p>
+              </Surface>
+            ) : (
+              <LettersPanel
+                service={lettersRemote}
+                account={username}
+                home={account.conn.origin}
+                storage={account.handoff}
+              />
+            )}
+          </LetterSources>
         </Stack>
       ) : (
         <>
-          <InboxNotices onOpen={jump} />
+          {!kind && <InboxNotices onOpen={jump} />}
           {markFailed && !reminders && (
             <Surface tone="plain" radius="none" pad="md" inset="bar">
               <span role="alert" className="text-sm text-error">

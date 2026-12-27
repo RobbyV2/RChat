@@ -13,14 +13,12 @@ use crate::api::placeholders;
 use crate::db::{Db, NO_EXTRA_HASH, NO_PERMANENT_HASH};
 
 /// The columns of a listed extra password.
-pub(crate) const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, uses, revoked_at, CASE WHEN code IS NOT NULL THEN 'standing' WHEN code_lookup IS NOT NULL THEN 'link' ELSE 'password' END, channel_id, link_code, link_code_sealed, guests_only";
+pub(crate) const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, uses, revoked_at, CASE WHEN standing = 1 OR code IS NOT NULL THEN 'standing' WHEN code_lookup IS NOT NULL THEN 'link' ELSE 'password' END, channel_id, link_code, link_code_sealed, guests_only";
 
 /// The columns the gate reads of an extra password.
 pub(crate) const EXTRA_COLUMNS: &str = "id, expires_at, max_uses, uses, revoked_at, created_by, CASE WHEN code_lookup IS NOT NULL AND code IS NULL THEN 1 ELSE 0 END, guests_only";
 
-const LIVE: &str = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)";
-
-const STORED_CODES: &str = "SELECT id, code, link_code, link_code_sealed FROM server_passwords WHERE server=$1 AND revoked_at IS NULL AND (code IS NOT NULL OR link_code <> '' OR link_code_sealed IS NOT NULL)";
+const LIVE: &str = "kind = 'extra' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)";
 
 /// An extra password of the server whose key found or stored it. Only this module makes one.
 pub(crate) struct Held(i64);
@@ -61,41 +59,261 @@ pub(crate) async fn live_count(db: &Db, server: ServerKey<'_>, t: i64) -> sqlx::
         .try_get(0)
 }
 
-/// Up to `limit` extra passwords older than `before`, newest first: every one, or the links
-/// `maker` made when named.
+/// The normal list is a bounded window. Managers can page through the full ended history
+/// separately. In either case the cursor is exclusive and owner-only listings stay scoped.
+pub(crate) struct Page<'a> {
+    pub before: i64,
+    pub maker: &'a str,
+    pub limit: i64,
+    pub window: i64,
+    pub ended: bool,
+    pub at: i64,
+}
+
 pub(crate) async fn page(
     db: &Db,
     server: ServerKey<'_>,
-    before: i64,
-    maker: &str,
-    limit: i64,
+    page: Page<'_>,
 ) -> sqlx::Result<Vec<AnyRow>> {
-    let sql = format!(
-        "SELECT {COLUMNS} FROM server_passwords WHERE server = $1 AND id < $2 AND ($3 = '' OR (created_by = $3 AND code_lookup IS NOT NULL)) ORDER BY id DESC LIMIT $4"
-    );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
+    let filter = "server = $1 AND kind = 'extra' AND ($3 = '' OR (created_by = $3 AND code_lookup IS NOT NULL))";
+    let rows = if page.ended {
+        format!("SELECT {COLUMNS} FROM server_passwords WHERE {filter} AND id < $2 AND
+            (revoked_at IS NOT NULL OR expires_at <= $4 OR uses >= max_uses) ORDER BY id DESC LIMIT $5")
+    } else {
+        format!(
+            "SELECT {COLUMNS} FROM server_passwords WHERE server = $1 AND id < $2 AND id IN
+            (SELECT id FROM server_passwords WHERE {filter}
+              AND (revoked_at IS NULL OR revoked_at >= $4)
+              AND (expires_at IS NULL OR expires_at >= $4)
+              AND (used_up_at IS NULL OR used_up_at >= $4)
+             ORDER BY CASE WHEN revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6)
+                  AND (max_uses IS NULL OR uses < max_uses) THEN 0 ELSE 1 END, id DESC LIMIT $7)
+            ORDER BY id DESC LIMIT $5"
+        )
+    };
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(rows))
         .bind(server)
-        .bind(before)
-        .bind(maker)
-        .bind(limit)
-        .fetch_all(db)
+        .bind(page.before)
+        .bind(page.maker)
+        .bind(if page.ended {
+            page.at
+        } else {
+            page.at - super::SERVER_PASSWORD_KEEP
+        })
+        .bind(page.limit);
+    if !page.ended {
+        query = query.bind(page.at).bind(page.window);
+    }
+    query.fetch_all(db).await
+}
+
+/// The standing password id and the id, use count and retirement time of previous ones.
+pub(crate) async fn permanent_id(db: &Db, server: ServerKey<'_>) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar("SELECT id FROM server_passwords WHERE server = $1 AND kind = 'permanent' AND revoked_at IS NULL")
+        .bind(server).fetch_optional(db).await
+}
+
+pub(crate) async fn earlier(
+    db: &Db,
+    server: ServerKey<'_>,
+    before: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<(i64, i64, i64)>> {
+    // A retired migration placeholder was never a separate password.
+    sqlx::query_as("SELECT id, uses, revoked_at FROM server_passwords WHERE server = $1 AND kind = 'permanent' AND revoked_at IS NOT NULL AND lookup NOT LIKE 'removed:%' AND id < $2 ORDER BY id DESC LIMIT $3")
+        .bind(server).bind(before).bind(limit).fetch_all(db).await
+}
+
+/// One server keeps its original lookup salt for history after a re-key. Only the
+/// management paths need it. The gate still verifies against the current key.
+pub(crate) async fn scope_on<'e>(
+    ex: impl sqlx::Executor<'e, Database = sqlx::Any>,
+    server: ServerKey<'_>,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT password_scope FROM servers WHERE name = $1")
+        .bind(server)
+        .fetch_one(ex)
         .await
 }
 
-/// Whether the server ever held a password with this lookup key.
-pub(crate) async fn lookup_taken(
+/// Only the active, unlearned migration row needs a second lookup after a rename.
+/// An old password replaced before anyone used it must not trigger more work on every join.
+pub(crate) async fn unlearned_scope(
     db: &Db,
     server: ServerKey<'_>,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT s.password_scope FROM servers s JOIN server_passwords p ON p.server=s.name
+        WHERE s.name=$1 AND s.password_scope IS NOT NULL AND s.password_scope <> s.name
+          AND p.kind='permanent' AND p.revoked_at IS NULL AND p.lookup='legacy:' AND p.identity_lookup IS NULL")
+        .bind(server).fetch_optional(db).await
+}
+
+/// The one password from before schema 159 may have been replaced before its first join.
+/// Its old verifier is only needed until a manager next supplies that same text.
+pub(crate) async fn unknown_legacy(
+    db: &Db,
+    server: ServerKey<'_>,
+) -> sqlx::Result<Option<(i64, String)>> {
+    sqlx::query_as("SELECT p.id, CASE WHEN p.revoked_at IS NULL THEN s.password_hash ELSE p.hash END
+        FROM server_passwords p JOIN servers s ON s.name = p.server
+        WHERE p.server = $1 AND p.kind = 'permanent' AND p.lookup LIKE 'legacy:%'
+            AND p.identity_lookup IS NULL AND (p.revoked_at IS NOT NULL OR s.password_hash IS NOT NULL)")
+        .bind(server).fetch_optional(db).await
+}
+
+pub(crate) struct Prior {
+    pub id: i64,
+    pub permanent: bool,
+    pub live: bool,
+    pub spent: bool,
+    pub uses: i64,
+}
+
+pub(crate) async fn previous(
+    conn: &mut sqlx::AnyConnection,
+    server: ServerKey<'_>,
     lookup: &str,
-) -> sqlx::Result<bool> {
-    Ok(
-        sqlx::query("SELECT 1 FROM server_passwords WHERE server = $1 AND lookup = $2")
-            .bind(server)
-            .bind(lookup)
-            .fetch_optional(db)
-            .await?
-            .is_some(),
+    original: Option<&str>,
+    legacy: Option<i64>,
+    at: i64,
+) -> sqlx::Result<Option<Prior>> {
+    let row = sqlx::query("SELECT id, kind, uses, max_uses, revoked_at, expires_at, used_up_at
+        FROM server_passwords WHERE server = $1 AND (lookup = $2 OR lookup = $3 OR identity_lookup = $3 OR id = $4)
+        ORDER BY CASE WHEN id = $4 THEN 1 ELSE 0 END LIMIT 1")
+        .bind(server).bind(lookup).bind(original.unwrap_or(lookup)).bind(legacy)
+        .fetch_optional(conn).await?;
+    row.map(|r| {
+        let uses = r.try_get(2)?;
+        let spent = r
+            .try_get::<Option<i64>, _>(3)?
+            .is_some_and(|max| uses >= max)
+            || r.try_get::<Option<i64>, _>(6)?.is_some();
+        Ok(Prior {
+            id: r.try_get(0)?,
+            permanent: r.try_get::<String, _>(1)? == "permanent",
+            live: !spent
+                && r.try_get::<Option<i64>, _>(4)?.is_none()
+                && r.try_get::<Option<i64>, _>(5)?
+                    .is_none_or(|expires| expires > at),
+            spent,
+            uses,
+        })
+    })
+    .transpose()
+}
+
+/// A revived password cannot re-open grants it issued before its expiry or revocation.
+pub(crate) async fn prepare_revival(
+    conn: &mut sqlx::AnyConnection,
+    server: ServerKey<'_>,
+    id: i64,
+    lookup: &str,
+    original: Option<&str>,
+) -> sqlx::Result<()> {
+    end_grants(conn, &Held(id)).await?;
+    sqlx::query(
+        "UPDATE server_passwords SET lookup = $3, identity_lookup = $4, hash = $5
+        WHERE server = $1 AND id = $2",
     )
+    .bind(server)
+    .bind(id)
+    .bind(lookup)
+    .bind(original)
+    .bind(NO_EXTRA_HASH)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn end_permanent(
+    conn: &mut sqlx::AnyConnection,
+    server: ServerKey<'_>,
+    at: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE server_passwords SET revoked_at = $2,
+        hash = CASE WHEN lookup = 'legacy:' AND identity_lookup IS NULL
+            THEN COALESCE((SELECT password_hash FROM servers WHERE name = $1), hash) ELSE hash END,
+        lookup = CASE WHEN lookup = 'legacy:' THEN 'legacy:' || CAST(id AS TEXT) ELSE lookup END
+        WHERE server = $1 AND kind = 'permanent' AND revoked_at IS NULL",
+    )
+    .bind(server)
+    .bind(at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn set_permanent(
+    conn: &mut sqlx::AnyConnection,
+    server: ServerKey<'_>,
+    lookup: &str,
+    original: Option<&str>,
+    creator: Option<&str>,
+    at: i64,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar("INSERT INTO server_passwords(server, kind, hash, lookup, identity_lookup, created_by, created_at)
+        VALUES($1, 'permanent', $2, $3, $4, $5, $6)
+        ON CONFLICT(server, lookup) DO UPDATE SET kind = 'permanent', hash = excluded.hash,
+            identity_lookup = excluded.identity_lookup, label = NULL, expires_at = NULL, max_uses = NULL,
+            revoked_at = NULL, used_up_at = NULL, code = NULL, code_lookup = NULL, standing = 0,
+            link_code = '', link_code_sealed = NULL, channel_id = NULL, guests_only = 0
+        RETURNING id")
+        .bind(server).bind(NO_EXTRA_HASH).bind(lookup).bind(original).bind(creator).bind(at)
+        .fetch_one(conn).await
+}
+
+/// Binding to the hash that was verified prevents a settings edit between the gate and
+/// the membership lock from attributing the join to a different password.
+pub(crate) async fn join_permanent(
+    conn: &mut sqlx::AnyConnection,
+    server: ServerKey<'_>,
+    verified: &str,
+    lookup: &str,
+    original: Option<&str>,
+) -> sqlx::Result<Option<i64>> {
+    let Some(current) = sqlx::query("SELECT s.creator, s.created_at, p.id, p.lookup, p.identity_lookup
+        FROM servers s LEFT JOIN server_passwords p ON p.server=s.name AND p.kind='permanent' AND p.revoked_at IS NULL
+        WHERE s.name=$1 AND s.password_hash=$2")
+        .bind(server).bind(verified).fetch_optional(&mut *conn).await? else {
+            return Ok(None);
+        };
+    let active: Option<i64> = current.try_get(2)?;
+    let key: Option<String> = current.try_get(3)?;
+    let unlearned =
+        key.as_deref() == Some("legacy:") && current.try_get::<Option<String>, _>(4)?.is_none();
+    if active.is_none() || unlearned {
+        // A pre-upgrade server could already use an expired extra as its permanent
+        // password. The older numbered row wins over the still-unlearned placeholder.
+        let at = super::now();
+        let prior = previous(conn, server, lookup, original, None, at).await?;
+        if let Some(prior) = &prior {
+            if let Some(id) = active {
+                sqlx::query("UPDATE server_passwords SET revoked_at=$1, lookup='removed:' || CAST(id AS TEXT)
+                    WHERE id=$2 AND server=$3 AND lookup='legacy:'")
+                    .bind(at).bind(id).bind(server).execute(&mut *conn).await?;
+            }
+            prepare_revival(conn, server, prior.id, lookup, original).await?;
+        }
+        if active.is_none() || prior.is_some() {
+            let creator: Option<String> = current.try_get(0)?;
+            set_permanent(
+                conn,
+                server,
+                lookup,
+                original,
+                creator.as_deref(),
+                current.try_get(1)?,
+            )
+            .await?;
+        }
+    }
+    sqlx::query_scalar("UPDATE server_passwords SET uses = uses + 1, lookup = $3,
+          identity_lookup = COALESCE(identity_lookup, $4)
+        WHERE server = $1 AND kind = 'permanent' AND revoked_at IS NULL AND lookup IN ('legacy:', $3)
+          AND EXISTS (SELECT 1 FROM servers WHERE name = $1 AND password_hash = $2)
+        RETURNING id")
+        .bind(server).bind(verified).bind(lookup).bind(original).fetch_optional(conn).await
 }
 
 /// A new temporary password or invite link, and the caps it is stored within.
@@ -108,7 +326,7 @@ pub(crate) struct NewExtra<'a> {
     pub(crate) max_uses: Option<i64>,
     /// The live extra passwords the server may hold for this maker.
     pub(crate) room: i64,
-    pub(crate) stored_max: i64,
+    pub(crate) original: Option<&'a str>,
     pub(crate) found_by: Option<&'a str>,
     /// Made with Create invites alone: the maker's own cap and a closed server refuse it.
     pub(crate) own_only: bool,
@@ -124,7 +342,15 @@ pub(crate) async fn add(
     new: &NewExtra<'_>,
 ) -> sqlx::Result<Option<(Held, AnyRow)>> {
     let sql = format!(
-        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, code_lookup, channel_id, guests_only) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $11, $14, $15 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $10 AND ($12 = 0 OR ((SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $5 AND code_lookup IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $13 AND NOT EXISTS(SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'))) RETURNING {COLUMNS}"
+        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, identity_lookup, code_lookup, channel_id, guests_only)
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $14, $15
+        WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND kind = 'extra' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9
+          AND (CAST($12 AS BIGINT) = 0 OR ((SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $5 AND code_lookup IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $13 AND NOT EXISTS(SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed')))
+        ON CONFLICT(server, lookup) DO UPDATE SET kind = 'extra', label = excluded.label, created_by = excluded.created_by,
+            expires_at = excluded.expires_at, max_uses = excluded.max_uses, code_lookup = excluded.code_lookup,
+            channel_id = excluded.channel_id, guests_only = excluded.guests_only, standing = 0, code = NULL,
+            link_code = '', link_code_sealed = NULL, revoked_at = NULL, used_up_at = NULL
+        RETURNING {COLUMNS}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(server)
@@ -136,7 +362,7 @@ pub(crate) async fn add(
         .bind(new.expires_at)
         .bind(new.max_uses)
         .bind(new.room)
-        .bind(new.stored_max)
+        .bind(new.original)
         .bind(new.found_by)
         .bind(i64::from(new.own_only))
         .bind(new.own_max)
@@ -213,8 +439,8 @@ pub(crate) async fn landing(
 pub(crate) async fn standing(
     conn: &mut sqlx::AnyConnection,
     server: ServerKey<'_>,
-) -> sqlx::Result<Option<(String, Option<String>)>> {
-    sqlx::query_as("SELECT code,label FROM server_passwords WHERE server=$1 AND code IS NOT NULL AND revoked_at IS NULL ORDER BY id DESC LIMIT 1")
+) -> sqlx::Result<Option<(i64, String, Option<String>)>> {
+    sqlx::query_as("SELECT id,code,label FROM server_passwords WHERE server=$1 AND code IS NOT NULL AND revoked_at IS NULL ORDER BY id DESC LIMIT 1")
         .bind(server).fetch_optional(conn).await
 }
 
@@ -225,13 +451,15 @@ pub(crate) async fn collides(
     server: ServerKey<'_>,
     found_by: &str,
     lookup: &str,
+    original: Option<&str>,
 ) -> sqlx::Result<bool> {
     Ok(sqlx::query(
-        "SELECT 1 FROM server_passwords WHERE code_lookup=$1 OR (server=$2 AND lookup=$3)",
+        "SELECT 1 FROM server_passwords WHERE code_lookup=$1 OR (server=$2 AND (lookup=$3 OR lookup=$4 OR identity_lookup=$4))",
     )
     .bind(found_by)
     .bind(server)
     .bind(lookup)
+    .bind(original.unwrap_or(lookup))
     .fetch_optional(&mut *conn)
     .await?
     .is_some())
@@ -245,7 +473,7 @@ pub(crate) struct NewStanding<'a> {
     pub(crate) code: &'a str,
     pub(crate) found_by: &'a str,
     pub(crate) live_max: i64,
-    pub(crate) stored_max: i64,
+    pub(crate) original: Option<&'a str>,
     pub(crate) label: Option<&'a str>,
 }
 
@@ -256,7 +484,13 @@ pub(crate) async fn add_standing(
     server: ServerKey<'_>,
     new: &NewStanding<'_>,
 ) -> sqlx::Result<Option<i64>> {
-    sqlx::query("INSERT INTO server_passwords(server, hash, lookup, created_by, created_at, code, code_lookup, label) SELECT $1, $2, $3, $4, $5, $6, $7, $10 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $5) AND (max_uses IS NULL OR uses < max_uses)) < $8 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $9 ON CONFLICT DO NOTHING RETURNING id")
+    sqlx::query("INSERT INTO server_passwords(server, hash, lookup, created_by, created_at, code, code_lookup, label, standing, identity_lookup)
+        SELECT $1, $2, $3, $4, $5, $6, $7, $10, 1, $9
+        WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND kind = 'extra' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $5) AND (max_uses IS NULL OR uses < max_uses)) < $8
+        ON CONFLICT(server, lookup) DO UPDATE SET kind = 'extra', label = excluded.label, created_by = excluded.created_by,
+            expires_at = NULL, max_uses = NULL, code_lookup = excluded.code_lookup, code = excluded.code,
+            channel_id = NULL, guests_only = 0, standing = 1, link_code = '', link_code_sealed = NULL,
+            revoked_at = NULL, used_up_at = NULL RETURNING id")
         .bind(server)
         .bind(NO_EXTRA_HASH)
         .bind(new.lookup)
@@ -265,7 +499,7 @@ pub(crate) async fn add_standing(
         .bind(new.code)
         .bind(new.found_by)
         .bind(new.live_max)
-        .bind(new.stored_max)
+        .bind(new.original)
         .bind(new.label)
         .fetch_optional(&mut *conn)
         .await?
@@ -289,7 +523,7 @@ pub(crate) async fn standing_links(
 
 /// Revokes a working invite link of the server itself.
 pub(crate) async fn end(conn: &mut sqlx::AnyConnection, link: &Held, t: i64) -> sqlx::Result<()> {
-    sqlx::query("UPDATE server_passwords SET revoked_at = $1 WHERE id = $2")
+    sqlx::query("UPDATE server_passwords SET revoked_at = $1, code = NULL, link_code = '', link_code_sealed = NULL WHERE id = $2")
         .bind(t)
         .bind(link.0)
         .execute(&mut *conn)
@@ -331,13 +565,15 @@ pub(crate) async fn maker(
     server: ServerKey<'_>,
     id: i64,
 ) -> sqlx::Result<Option<Option<String>>> {
-    sqlx::query("SELECT created_by FROM server_passwords WHERE id = $1 AND server = $2")
-        .bind(id)
-        .bind(server)
-        .fetch_optional(db)
-        .await?
-        .map(|r| r.try_get::<Option<String>, _>(0))
-        .transpose()
+    sqlx::query(
+        "SELECT created_by FROM server_passwords WHERE id = $1 AND server = $2 AND kind = 'extra'",
+    )
+    .bind(id)
+    .bind(server)
+    .fetch_optional(db)
+    .await?
+    .map(|r| r.try_get::<Option<String>, _>(0))
+    .transpose()
 }
 
 /// The extra password `id` of the server and its label.
@@ -345,14 +581,18 @@ pub(crate) async fn find(
     conn: &mut sqlx::AnyConnection,
     server: ServerKey<'_>,
     id: i64,
+    maker: Option<&str>,
 ) -> sqlx::Result<Option<(Held, Option<String>)>> {
-    sqlx::query("SELECT label FROM server_passwords WHERE id = $1 AND server = $2")
-        .bind(id)
-        .bind(server)
-        .fetch_optional(&mut *conn)
-        .await?
-        .map(|r| Ok((Held(id), r.try_get(0)?)))
-        .transpose()
+    sqlx::query(
+        "SELECT label FROM server_passwords WHERE id = $1 AND server = $2 AND kind = 'extra' AND COALESCE(created_by,'') = $3",
+    )
+    .bind(id)
+    .bind(server)
+    .bind(maker.unwrap_or(""))
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| Ok((Held(id), r.try_get(0)?)))
+    .transpose()
 }
 
 /// Revokes the password unless it already is. The number of rows changed.
@@ -362,7 +602,7 @@ pub(crate) async fn revoke(
     t: i64,
 ) -> sqlx::Result<u64> {
     Ok(sqlx::query(
-        "UPDATE server_passwords SET revoked_at = $1 WHERE id = $2 AND revoked_at IS NULL",
+        "UPDATE server_passwords SET revoked_at = $1, code = NULL, link_code = '', link_code_sealed = NULL WHERE id = $2 AND revoked_at IS NULL",
     )
     .bind(t)
     .bind(password.0)
@@ -395,18 +635,24 @@ pub(crate) async fn invited_by(
     Ok(out)
 }
 
-/// The id and label of the extra password each of `names` joined the server with, when it is
-/// still listed.
+/// The member list outlives the normal password listing window and the audit retention
+/// period. Preserve the original type when a password is reissued in a different role.
 pub(crate) async fn joined_via(
     db: &Db,
     server: ServerKey<'_>,
     names: &[String],
-) -> sqlx::Result<HashMap<String, (i64, Option<String>)>> {
+) -> sqlx::Result<HashMap<String, crate::api::JoinedVia>> {
     if names.is_empty() {
         return Ok(HashMap::new());
     }
     let sql = format!(
-        "SELECT m.username, p.id, p.label FROM members m JOIN server_passwords p ON p.id = m.joined_via AND p.server = m.server WHERE m.server = $1 AND m.username IN ({})",
+        "SELECT m.username, COALESCE(m.joined_via, 0), p.label,
+            CASE WHEN m.joined_kind = 'instance' THEN 'instance'
+                 WHEN p.id IS NULL OR p.lookup LIKE 'removed:%' THEN 'removed'
+                 WHEN m.joined_kind = 'permanent' THEN 'permanent'
+                 ELSE 'extra' END
+         FROM members m LEFT JOIN server_passwords p ON p.id = m.joined_via AND p.server = m.server
+         WHERE m.server = $1 AND (m.joined_via IS NOT NULL OR m.joined_kind = 'instance') AND m.username IN ({})",
         placeholders(2, names.len())
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
@@ -415,7 +661,16 @@ pub(crate) async fn joined_via(
     }
     let mut out = HashMap::new();
     for r in &query.fetch_all(db).await? {
-        out.insert(r.try_get(0)?, (r.try_get(1)?, r.try_get(2)?));
+        let kind: String = r.try_get(3)?;
+        let label = if kind == "extra" { r.try_get(2)? } else { None };
+        out.insert(
+            r.try_get(0)?,
+            crate::api::JoinedVia {
+                id: r.try_get(1)?,
+                kind,
+                label,
+            },
+        );
     }
     Ok(out)
 }
@@ -429,7 +684,7 @@ pub(crate) async fn revoke_for_mode(
     custom: &str,
     at: i64,
 ) -> sqlx::Result<()> {
-    sqlx::query("UPDATE server_passwords SET revoked_at=$1 WHERE server=$2 AND revoked_at IS NULL AND ($3=0 OR code IS NULL OR COALESCE(label,'') <> $4)")
+    sqlx::query("UPDATE server_passwords SET revoked_at=$1, code=NULL, link_code='', link_code_sealed=NULL WHERE server=$2 AND kind='extra' AND revoked_at IS NULL AND ($3=0 OR code IS NULL OR COALESCE(label,'') <> $4)")
         .bind(at).bind(server).bind(i64::from(keep_custom)).bind(custom).execute(&mut *conn).await?;
     clear_revoked_grants(conn, server).await
 }
@@ -444,58 +699,21 @@ pub(crate) async fn clear_revoked_grants(
     Ok(())
 }
 
-/// The working passwords of the server that keep a code: id, the server link's code, a
-/// member link's plain code and its sealed one.
-pub(crate) async fn stored_codes(
+/// The foreign key already moved the rows. Keep the original scope for matching retired
+/// texts and defer the permanent password's new salted lookup until a successful join.
+pub(crate) async fn rekey(
     conn: &mut sqlx::AnyConnection,
     server: ServerKey<'_>,
-) -> sqlx::Result<Vec<AnyRow>> {
-    sqlx::query(STORED_CODES)
-        .bind(server)
-        .fetch_all(&mut *conn)
-        .await
-}
-
-/// Revokes the working passwords of the server that keep no code.
-pub(crate) async fn revoke_codeless(
-    conn: &mut sqlx::AnyConnection,
-    server: ServerKey<'_>,
-    at: i64,
+    old: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query("UPDATE server_passwords SET revoked_at=$1 WHERE server=$2 AND revoked_at IS NULL AND code IS NULL AND link_code='' AND link_code_sealed IS NULL")
-        .bind(at).bind(server).execute(&mut *conn).await?;
-    Ok(())
-}
-
-/// Gives the password `id` of the server the lookup key `lookup`, retiring a revoked one that
-/// holds it.
-pub(crate) async fn set_lookup(
-    conn: &mut sqlx::AnyConnection,
-    server: ServerKey<'_>,
-    id: i64,
-    lookup: &str,
-) -> sqlx::Result<()> {
-    sqlx::query("UPDATE server_passwords SET lookup='retired:' || CAST(id AS TEXT) WHERE server=$1 AND lookup=$2 AND id<>$3 AND revoked_at IS NOT NULL")
-        .bind(server).bind(lookup).bind(id).execute(&mut *conn).await?;
-    sqlx::query("UPDATE server_passwords SET lookup=$1 WHERE server=$2 AND id=$3")
-        .bind(lookup)
+    sqlx::query("UPDATE servers SET password_scope = COALESCE(password_scope, $2) WHERE name = $1")
         .bind(server)
-        .bind(id)
+        .bind(old)
         .execute(&mut *conn)
         .await?;
-    Ok(())
-}
-
-/// Frees both unique keys of the server's stopped links that hold the code lookup key
-/// `found_by`, keeping their rows.
-pub(crate) async fn release(
-    conn: &mut sqlx::AnyConnection,
-    server: ServerKey<'_>,
-    found_by: &str,
-    t: i64,
-) -> sqlx::Result<()> {
-    sqlx::query("UPDATE server_passwords SET code_lookup='released:' || CAST(id AS TEXT), lookup='released:' || CAST(id AS TEXT) WHERE server=$1 AND code_lookup=$2 AND (revoked_at IS NOT NULL OR expires_at <= $3 OR uses >= max_uses)")
-        .bind(server).bind(found_by).bind(t).execute(&mut *conn).await?;
+    sqlx::query("UPDATE server_passwords SET identity_lookup = COALESCE(identity_lookup, NULLIF(lookup, 'legacy:')), lookup = 'legacy:'
+        WHERE server = $1 AND kind = 'permanent' AND revoked_at IS NULL")
+        .bind(server).execute(conn).await?;
     Ok(())
 }
 
@@ -561,7 +779,7 @@ where
     E: sqlx::Executor<'e, Database = sqlx::Any>,
 {
     Ok(sqlx::query(
-        "SELECT 1 FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses) LIMIT 1",
+        "SELECT 1 FROM server_passwords WHERE server = $1 AND kind = 'extra' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses) LIMIT 1",
     )
     .bind(server)
     .bind(at)
@@ -590,7 +808,7 @@ pub(crate) async fn guest_link_known(
 /// server.
 pub(crate) async fn by_code(db: &Db, _: &Lookup, found_by: &str) -> sqlx::Result<Option<AnyRow>> {
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT server, {EXTRA_COLUMNS} FROM server_passwords WHERE code_lookup = $1"
+        "SELECT server, {EXTRA_COLUMNS} FROM server_passwords WHERE code_lookup = $1 AND kind = 'extra'"
     )))
     .bind(found_by)
     .fetch_optional(db)
@@ -604,7 +822,7 @@ pub(crate) async fn by_lookup(
     lookup: &str,
 ) -> sqlx::Result<Option<AnyRow>> {
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {EXTRA_COLUMNS} FROM server_passwords WHERE server = $1 AND lookup = $2"
+        "SELECT {EXTRA_COLUMNS} FROM server_passwords WHERE server = $1 AND lookup = $2 AND kind = 'extra'"
     )))
     .bind(server)
     .bind(lookup)
@@ -623,7 +841,12 @@ pub(crate) async fn spend(
         return Ok(0);
     };
     Ok(sqlx::query(
-        "UPDATE server_passwords SET uses = uses + 1, used_up_at = CASE WHEN max_uses IS NOT NULL AND uses + 1 >= max_uses THEN $2 ELSE used_up_at END WHERE id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)",
+        "UPDATE server_passwords SET uses = uses + 1,
+            used_up_at = CASE WHEN uses + 1 >= max_uses THEN $2 ELSE used_up_at END,
+            code = CASE WHEN uses + 1 >= max_uses THEN NULL ELSE code END,
+            link_code = CASE WHEN uses + 1 >= max_uses THEN '' ELSE link_code END,
+            link_code_sealed = CASE WHEN uses + 1 >= max_uses THEN NULL ELSE link_code_sealed END
+            WHERE id = $1 AND kind = 'extra' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)",
     )
     .bind(id)
     .bind(at)

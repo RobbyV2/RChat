@@ -1,4 +1,5 @@
 import { allowsAlert } from '../notify'
+import { openHostedEventRoom } from '../room_event_navigation'
 import type { AccountSession } from '../client/session'
 // Reads and pings: the read marks and their queue, ping badges, group pings and the unread list.
 
@@ -256,13 +257,14 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       mentionsUser(m.content, me.username) ||
       repliesToMe(m, me.username) ||
       (m.reply_to?.partial === true && m.reply_to.mention)
-    if (toMe) return true
+    if (toMe && m.kind !== 'stage_start') return true
     const scope = `c${m.channel_id}`
     set(st => ({
       groupPings: addGroupPing(st.groupPings, scope, server, { message_id: m.id, kinds }),
     }))
     const shown = groupKindsShown(s.notifyPrefs, server, kinds)
-    if (!shown.length) return false
+    // A stage announcement has no ordinary chat message to fall back to.
+    if (!shown.length) return m.kind === 'stage_start'
     acct.mailbox.hosted('group', m.id)
     const target = scopeOfKey(scope, server)
     const alert = pingAlert(
@@ -295,7 +297,10 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       message: true,
       name: nameWithUsername(m.author),
       generic: 'New notification',
-      go: () => get().openChannel(server, channelId, 'push', m.id),
+      go: () =>
+        m.kind === 'stage_start'
+          ? openHostedEventRoom(acct, server, channelId, false)
+          : get().openChannel(server, channelId, 'push', m.id),
     })
     return true
   }
@@ -392,7 +397,11 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     releaseUnread: scope => holds.release(scope),
 
     seeThread: rootId => {
-      if (acct.mode === 'shown') seePings(`t${rootId}`)
+      if (acct.mode !== 'shown') return
+      const key = `t${rootId}`
+      const latest = get().messages[key]?.at(-1)
+      if (latest?.channel_id && latest.id > 0) get().markRead(key, latest.id)
+      else seePings(key)
     },
 
     markScopesRead: async scopes => {
@@ -472,7 +481,8 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     read_updated: ev => {
       if (get().me?.username !== ev.username) return
       noteSeen(ev.scope, ev.pings_until ?? 0)
-      if (ev.scope[0] !== 't') readQueue.seen(ev.scope, ev.last_read)
+      readQueue.seen(ev.scope, ev.last_read)
+      if (ev.scope[0] === 't' && ev.last_read > 0) acct.inbox.follows.refresh()
       set(s => applyReadUpdated(s, ev))
     },
     ping: ev => {

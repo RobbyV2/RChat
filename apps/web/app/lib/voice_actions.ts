@@ -4,6 +4,7 @@ import { client } from './client/client'
 import { isUnsupported } from './place/feature'
 import { featureAt } from './place/feature'
 import { call, type Call } from './place/call'
+import { remoteCallAction } from './remote/voice'
 import type { PressAction } from './voice_input'
 import type { VoiceAct } from './voice_keys'
 
@@ -27,6 +28,8 @@ export const runCallAction = (
 export const callAct = (): VoiceAct => {
   const claim = client.calls.current()
   if (!claim) return null
+  const remote = remoteCallAction(claim)
+  if (remote) return remote
   const here = featureAt(call, claim.place)
   if (isUnsupported(here)) return null
   return action => runCallAction(here, action)

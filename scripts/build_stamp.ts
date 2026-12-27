@@ -111,7 +111,7 @@ export const BUILDS: Record<string, Omit<StampArgs, 'name'>> = {
       'scripts',
     ],
     files: ['.env', '.env.local'],
-    env: ['NEXT_PUBLIC_*', 'PUBLIC_URL'],
+    env: ['NEXT_PUBLIC_*', 'PUBLIC_URL', 'DOCS_BUILD'],
     tools: [],
     outputs: ['apps/web/out', 'apps/web/public/wasm'],
     command:

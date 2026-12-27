@@ -1,4 +1,7 @@
 'use client'
+import { useStore as useAccountStore } from 'zustand'
+import { friendBlock } from '../lib/policy'
+import { LETTER_HOLD_NOTICE } from '../lib/fed/reports'
 import { FxLayer, useFxHost } from './fx/fx_layer'
 import { friendAdded } from './fx/fun_moments'
 import { ProfileBanner } from './profile_banner'
@@ -55,6 +58,7 @@ import {
   FRIENDS_SCOPE,
   FRIEND_TABS,
   HIDDEN_PREVIEW,
+  REMOTE_PROFILE_POLICIES,
   REQUEST_POLICIES,
   relationLabel,
   sendLabel,
@@ -386,6 +390,7 @@ export function AddFriendBox({
     entries.find(e => e.account === picked)?.account ??
     (!entries.length && picked === shown ? shown : null)
   const allowed = useAddingAllowed()
+  const blocked = useAccountStore((account ?? shown).store, friendBlock)
   const [hint, setHint] = useState('')
   const [unknown, setUnknown] = useState('')
   const [text, setText] = useState('')
@@ -398,7 +403,7 @@ export function AddFriendBox({
       gap="sm"
       onSubmit={e => {
         e.preventDefault()
-        if (!text.trim() || !account) return
+        if (blocked || !text.trim() || !account) return
         const choices = entries.map(e => ({
           account: e.account,
           host: e.account.conn.host,
@@ -465,7 +470,7 @@ export function AddFriendBox({
         </p>
       )}
       <p className="text-sm text-on-surface-variant">
-        Add friends by username. Separate several names with spaces.
+        {blocked ?? 'Add friends by username. Separate several names with spaces.'}
       </p>
       <Row gap="sm" align="stretch">
         <TextField
@@ -477,13 +482,19 @@ export function AddFriendBox({
             setUnknown('')
           }}
           placeholder="Username"
+          disabled={!!blocked}
           label="Usernames to add"
           labelShown={false}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
         />
-        <Button type="submit" variant="filled" size="md" disabled={!text.trim() || !account}>
+        <Button
+          type="submit"
+          variant="filled"
+          size="md"
+          disabled={!!blocked || !text.trim() || !account}
+        >
           Next
         </Button>
       </Row>
@@ -862,9 +873,11 @@ function AddFriendsForm({
   const [results, setResults] = useState<Record<string, SendResult> | null>(null)
   const [busy, setBusy] = useState(false)
   const targets = names.filter(n => sendable(previews[n]))
+  const off = useStore(friendBlock)
+  const blocked = targets.some(n => previews[n]?.relation !== 'incoming') ? off : null
   const single = names.length === 1
   const send = async () => {
-    if (!targets.length || busy) return
+    if (blocked || !targets.length || busy) return
     setBusy(true)
     const at = lifetime.sessionMark()
     const out = await sendFriendRequests(targets)
@@ -888,6 +901,11 @@ function AddFriendsForm({
             ))}
           </Stack>
         </div>
+        {blocked && (
+          <p role="status" className="text-sm text-on-surface-variant">
+            {blocked}
+          </p>
+        )}
         {!targets.length && !results && (
           <FieldError message="There is no one to send a request to." />
         )}
@@ -901,7 +919,7 @@ function AddFriendsForm({
             variant="filled"
             size="md"
             onClick={() => void send()}
-            disabled={!targets.length || busy}
+            disabled={!!blocked || !targets.length || busy}
           >
             {confirm}
           </Button>
@@ -943,6 +961,8 @@ function FriendAction({
 }) {
   const { store } = useAccount()
   const s = store.getState()
+  const off = useStore(friendBlock)
+  const blocked = relation === 'none' ? off : null
   const [label, icon, run, danger]: [string, LucideIcon, () => void, boolean] =
     relation === 'friend'
       ? ['Remove friend', UserMinus, () => s.askRemoveFriend(user), true]
@@ -953,6 +973,8 @@ function FriendAction({
           : ['Add friend', UserPlus, () => s.askAddFriends([user.username]), false]
   return (
     <ListRow
+      disabled={!!blocked}
+      description={blocked ?? undefined}
       onClick={() => {
         if (relation === 'friend' || relation === 'none') onDone()
         run()
@@ -991,6 +1013,8 @@ function ProfileChoiceRow() {
 // profile.
 export function PrivacyChoices() {
   const privacy = useStore(s => s.privacy)
+  const federated = useStore(s => s.settings.fed)
+  const remoteProfiles = useStore(s => s.settings.fed && s.settings.fed_profiles)
   const loadPrivacy = useStore(s => s.loadPrivacy)
   const setPrivacy = useStore(s => s.setPrivacy)
   useEffect(() => {
@@ -1012,6 +1036,16 @@ export function PrivacyChoices() {
         onChange={friend_requests => void setPrivacy({ friend_requests })}
       />
       <ProfileChoiceRow />
+      {remoteProfiles && (
+        <Choice
+          label="Profile on other instances"
+          value={privacy?.profile_remote}
+          options={REMOTE_PROFILE_POLICIES}
+          onChange={profile_remote => void setPrivacy({ profile_remote })}
+          note="The first option shares your name and picture with instances you’ve sent letters to or accepted letters from. Other people on those instances may also see them."
+        />
+      )}
+      {federated && <p className="text-sm text-on-surface-variant">{LETTER_HOLD_NOTICE}</p>}
     </Stack>
   )
 }

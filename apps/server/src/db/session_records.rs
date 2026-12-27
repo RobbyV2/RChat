@@ -390,7 +390,7 @@ pub(crate) async fn issue(
     username: &str,
     t: i64,
     method: SignIn<'_>,
-) -> sqlx::Result<()> {
+) -> Result<(), crate::api::ApiError> {
     issue_with(conn, bearer, &random_id(), username, t, method).await
 }
 
@@ -402,7 +402,7 @@ pub(crate) async fn issue_with(
     username: &str,
     t: i64,
     method: SignIn<'_>,
-) -> sqlx::Result<()> {
+) -> Result<(), crate::api::ApiError> {
     let amr = method.amr();
     // Record the trust decision at exchange time. Changing the provider's policy cannot
     // promote an older session, or make a locally verified code look provider-issued.
@@ -441,6 +441,7 @@ pub(crate) async fn issue_with(
         },
         SignIn::Sso { provider, sid, .. } => ("sso", Some(provider), sid),
     };
+    crate::infrastructure::domains::check_signin(conn, username, method == "password").await?;
     let mode = policy_for_write(conn).await?;
     let address = RequestClient::address(mode);
     let (exact, network) = address.map(|ip| ip.store(mode)).unwrap_or_default();
@@ -455,6 +456,7 @@ pub(crate) async fn issue_with(
     .await?;
     sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, sso_provider, sso_sid, session_id, client_label, sign_in_method, first_address, first_network, last_address, last_network, address_at, amr, auth_time, sso_two_factor) VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8,$9,$10,$9,$10,$11,$12,$3,$13)")
         .bind(secret_key(bearer)).bind(username).bind(t).bind(provider).bind(sid).bind(id).bind(label).bind(method)
-        .bind(exact).bind(network).bind(address.map(|_| t)).bind(amr).bind(trusted).execute(conn).await?;
+        .bind(exact).bind(network).bind(address.map(|_| t)).bind(amr).bind(trusted).execute(&mut *conn).await?;
+    crate::infrastructure::domains::record_session(conn, bearer).await?;
     Ok(())
 }

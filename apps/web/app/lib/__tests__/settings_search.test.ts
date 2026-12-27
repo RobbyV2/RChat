@@ -73,6 +73,34 @@ test('case and accents do not matter', () => {
   expect(ids('CAFÉ')).toEqual(['registration'])
 })
 
+test('a hyphenated phrase stays together across spelling variants', () => {
+  for (const query of ['peer to peer', 'peer_to_peer', 'peer‑to‑peer', 'peer-to-peer'])
+    expect(ids(query)).toEqual(['p2p'])
+  expect(ids('new-up')).toEqual([])
+  expect(ids('— _ -')).toEqual([])
+})
+
+test('complete labels and words lead aliases, then fragments and descriptions', () => {
+  const page = {
+    id: 'profile',
+    label: 'Profile',
+    group: 'Your account',
+    rows: [
+      { id: 'hint', label: 'Help', line: 'How to compose' },
+      { id: 'fragment', label: 'Composer' },
+      { id: 'alias', label: 'Letters', keywords: ['compose'] },
+      { id: 'word', label: 'Compose message' },
+      { id: 'exact', label: 'Compose' },
+    ].map(row => ({ section: 'profile', ...row })),
+  }
+  const { count, hits } = settingsResults([page], 'compose', 4)
+  expect(count).toBe(5)
+  expect(hits.map(hit => hit.row.id)).toEqual(['exact', 'word', 'alias', 'fragment'])
+  expect(searchRows([page], 'your account letters').map(hit => hit.trail)).toEqual([
+    ['Profile', 'Letters'],
+  ])
+})
+
 test('label hits come before group, keyword, line and env hits', () => {
   expect(ids('servers')).toEqual(['server_joining', 'server_creation', 'default_servers'])
   expect(ids('serverless')).toEqual(['p2p'])

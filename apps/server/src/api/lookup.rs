@@ -92,10 +92,18 @@ pub fn class_of(method: &Method, path: &str) -> Option<LookupClass> {
         ["servers", _, "members"] => {
             Some(MemberListQuery::parse(query).map_or(LookupClass::List, |query| query.class()))
         }
-        ["servers", _, "interacted"] => Some(LookupClass::List),
+        ["servers", _, "interacted"]
+        | ["me", "following"]
+        | ["profile-posts", _, "context"]
+        | ["profile-posts", "notices"]
+        | ["profile-posts", "remote", "following"]
+        | ["me", "posts", "saved", _] => Some(LookupClass::List),
+        ["profile-posts", "remote", _, _] => Some(LookupClass::Profile),
         ["servers", _, "mentions"] => Some(LookupClass::Typeahead),
         ["server_search"] | ["users", "search"] => Some(LookupClass::Search),
-        ["users", _, "card" | "profile"] => Some(LookupClass::Profile),
+        ["users", _, "card" | "profile" | "posts" | "posts.rss"]
+        | ["users", _, "posts", _]
+        | ["users", _, "posts", _, "media"] => Some(LookupClass::Profile),
         _ => None,
     }
 }
@@ -243,20 +251,55 @@ pub fn outside_ban(state: &AppState, user: &User) -> Result<Held, ApiError> {
     unmissed(state, Some(user)).map_err(|e| e.retext(TOO_MANY_BANS))
 }
 
-/// Takes one lookup of `class` from the caller's budget, before the handler runs any query.
+/// A class with only a site budget, such as moderator member searches.
 pub fn take(state: &AppState, class: LookupClass, caller: Option<&User>) -> Result<(), ApiError> {
-    reserve(state, class, caller).map(Held::spend)
+    reserve_with(state, class, caller, class.policy(&state.limits)).map(Held::spend)
+}
+
+/// Apply the account's limit before calculating the application share.
+pub(crate) async fn take_for(
+    state: &AppState,
+    class: LookupClass,
+    caller: Option<&User>,
+) -> Result<(), ApiError> {
+    reserve(state, class, caller).await.map(Held::spend)
 }
 
 /// Holds a lookup while the request waits for admission.
-pub(super) fn reserve(
+pub(super) async fn reserve(
     state: &AppState,
     class: LookupClass,
     caller: Option<&User>,
 ) -> Result<Held, ApiError> {
+    use rchat_access_policy::Limit;
+    let limit = match class {
+        LookupClass::Search => Some(Limit::LookupSearch),
+        LookupClass::Profile => Some(Limit::LookupProfile),
+        LookupClass::List => Some(Limit::LookupList),
+        LookupClass::Typeahead => Some(Limit::LookupTypeahead),
+        LookupClass::MemberSearch => None,
+    };
+    let mut n = class.per_minute(&state.limits);
+    if let (Some(user), Some(limit)) = (caller, limit) {
+        n = super::access_profiles::account_limit(
+            &mut *state.db.acquire().await?,
+            &user.username,
+            limit,
+            i64::from(n),
+        )
+        .await? as u32;
+    }
+    reserve_with(state, class, caller, Policy::per_minute(class.burst(n), n))
+}
+
+fn reserve_with(
+    state: &AppState,
+    class: LookupClass,
+    caller: Option<&User>,
+    policy: Policy,
+) -> Result<Held, ApiError> {
     let key = format!("{}\n{}", who(state, caller), class.env());
-    Held::reserve(&TOKENS, key, caller, class.policy(&state.limits))
-        .map_err(|wait| limited(class.env(), TOO_MANY, wait))
+    Held::reserve(&TOKENS, key, caller, policy).map_err(|wait| limited(class.env(), TOO_MANY, wait))
 }
 
 /// Keeps the miss `held` for the answer of a lookup by name when it is a 404, and gives it
@@ -388,6 +431,13 @@ mod tests {
             ("/users/bob/card", Some(LookupClass::Profile)),
             ("/users/bob/card?server=club", Some(LookupClass::Profile)),
             ("/users/bob/profile", Some(LookupClass::Profile)),
+            ("/users/bob/posts?before=8", Some(LookupClass::Profile)),
+            ("/users/bob/posts/8", Some(LookupClass::Profile)),
+            ("/users/bob/posts.rss", Some(LookupClass::Profile)),
+            (
+                "/users/bob/posts/8/media?revision=x",
+                Some(LookupClass::Profile),
+            ),
             ("/users/bob/friendship", None),
             ("/servers/club", None),
             (
@@ -845,6 +895,7 @@ mod tests {
         let Reason {
             kind,
             control,
+            value: _,
             retry_after,
             field,
             until: _,
@@ -1100,6 +1151,7 @@ mod tests {
         let Reason {
             kind,
             control,
+            value: _,
             retry_after,
             field: named,
             until: _,

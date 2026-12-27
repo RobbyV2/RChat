@@ -119,12 +119,34 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
             }
         }),
     );
+    held.spawn(
+        Schedule::new(300, 290_000).run(state.clone(), "apps-prune", async |job| {
+            if let Err(e) = api::apps::records::storage::sweep(job.state()).await {
+                warn!("app pruning failed: {}", e.error());
+            }
+        }),
+    );
+    held.spawn(QUICK.run(state.clone(), "app-link-dispatch", async |job| {
+        if let Err(e) = api::apps::links::dispatch(job.state()).await {
+            warn!("app link delivery failed: {}", e.error());
+        }
+    }));
+    held.spawn(QUICK.run(state.clone(), "app-revoke", async |job| {
+        if let Err(e) = api::apps::remote::drain(job.state()).await {
+            warn!("could not deliver remote app revocations: {}", e.error());
+        }
+    }));
     held.spawn(MINUTE.run(state.clone(), "media-sweep", async |job| {
         let state = job.state();
         if let Err(e) = db::expire_messages(&state.db, state.clock.unix()).await {
             warn!("message expiry failed: {e}");
         }
         api::media::sweep_expired(state).await;
+    }));
+    held.spawn(QUICK.run(state.clone(), "profile-apply", async |job| {
+        if let Err(e) = api::access_profiles::run_due(job.state()).await {
+            warn!("profile application failed: {}", e.error());
+        }
     }));
     held.spawn(MINUTE.run(state.clone(), "onboarding-sweep", async |job| {
         match api::onboarding::members::admit_due(job.state()).await {
@@ -162,6 +184,54 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
             warn!("could not look for passwords reset at the command line: {e}");
         }
     }));
+    held.spawn(
+        MINUTE.run(state.clone(), "remote-server-sweep", async |job| {
+            if let Err(e) = crate::fed::servers::outbox::sweep(job.state()).await {
+                warn!("remote server sweep failed: {e}");
+            }
+        }),
+    );
+    held.spawn(
+        LETTERS.run(state.clone(), "remote-server-outbox", async |job| {
+            for _ in 0..32 {
+                match crate::fed::servers::outbox::deliver(job.state(), None).await {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(e) => {
+                        warn!("remote server outbox failed: {e}");
+                        break;
+                    }
+                }
+            }
+        }),
+    );
+    held.spawn(QUICK.run(state.clone(), "activitypub-send", async |job| {
+        if let Err(e) = crate::activitypub::drain(job.state()).await {
+            warn!("ActivityPub delivery failed: {}", e.error());
+        }
+    }));
+    held.spawn(
+        Schedule::new(600, 60_000).run(state.clone(), "activitypub-sweep", async |job| {
+            if let Err(e) = crate::activitypub::sweep(job.state()).await {
+                warn!("ActivityPub cleanup failed: {e}");
+            }
+        }),
+    );
+    held.spawn(QUICK.run(state.clone(), "shared-rooms", async |job| {
+        if let Err(e) = crate::fed::rooms::sync(job.state()).await {
+            warn!("shared room sync failed: {}", e.error());
+        }
+    }));
+    held.spawn(QUICK.run(state.clone(), "shared-room-files", async |job| {
+        if let Err(e) = crate::fed::rooms::sync_files(job.state()).await {
+            warn!("shared room file sync failed: {}", e.error());
+        }
+    }));
+    held.spawn(LETTERS.run(state.clone(), "report-outbox", async |job| {
+        if let Err(e) = crate::fed::reports::deliver_due(job.state()).await {
+            warn!("report delivery failed: {e}");
+        }
+    }));
     held.spawn(LETTERS.run(state.clone(), "letters-outbox", async |job| {
         let state = job.state();
         match crate::fed::deliver_due(state).await {
@@ -175,6 +245,26 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
             let state = job.state();
             if let Err(e) = api::applications::proposals::sweep(state).await {
                 warn!("application sweep failed: {}", e.error());
+            }
+            if let Err(e) =
+                crate::infrastructure::domains::handoff::sweep(&state.db, state.clock.unix()).await
+            {
+                warn!("sign-in handoff cleanup failed: {e}");
+            }
+            if let Err(e) = crate::infrastructure::stores::destinations::sweep(state).await {
+                warn!("device pin cleanup failed: {e}");
+            }
+            if let Err(e) = crate::infrastructure::stores::public::sweep(state).await {
+                warn!("IPFS pin cleanup failed: {}", e.error());
+            }
+            if let Err(e) = crate::infrastructure::mesh::expire(state).await {
+                warn!("mesh maintenance failed: {}", e.error());
+            }
+            if let Err(e) = crate::fed::reports::sweep(&state.db, state.clock.unix()).await {
+                warn!("report expiry failed: {e}");
+            }
+            if let Err(e) = api::apps::placement::sweep(state).await {
+                warn!("app retention sweep failed: {}", e.error());
             }
             match db::sweep_stale(&state.db, &state.limits).await {
                 Ok(swept) if swept != db::Swept::default() => info!("swept stale rows: {swept:?}"),
@@ -207,11 +297,35 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
             Err(e) => warn!("resuming interrupted deletions failed: {e}"),
         }
     }));
+    held.spawn(QUICK.run(state.clone(), "room-events", async |job| {
+        if let Err(e) = api::rooms::events::run_due(job).await {
+            warn!("processing scheduled room events failed: {e}");
+        }
+    }));
+    held.spawn(QUICK.run(state.clone(), "scheduled-letters", async |job| {
+        if let Err(e) = db::letters::drafts::run_due(job.state()).await {
+            warn!("scheduled Letters sweep failed: {e}");
+        }
+    }));
     held.spawn(QUICK.run(state.clone(), "scheduled-send", async |job| {
         if let Err(e) = api::scheduled::run_due(job).await {
             warn!("sending scheduled messages failed: {e}");
         }
     }));
+    // Each pool must be able to claim its own groups' jobs even when another
+    // process holds the site-wide voice lease. SQL still fences every claim.
+    let bulk = state.clone();
+    held.spawn(async move {
+        let mut ticks = timer(QUICK.period);
+        loop {
+            ticks.tick().await;
+            match api::bulk_delete::resume_jobs(&bulk).await {
+                Ok(0) => {}
+                Ok(n) => info!("started {n} pending bulk deletions"),
+                Err(e) => warn!("resuming bulk deletions failed: {e}"),
+            }
+        }
+    });
     let mut passwords = state.clock.unix();
     let mut timeouts = passwords;
     held.spawn(QUICK.run(state.clone(), "voice-sweep", async move |job| {
@@ -219,11 +333,6 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
         ws::sweep_and_log(job).await;
         if let Err(e) = api::polls::close_due(job).await {
             warn!("closing due polls failed: {e}");
-        }
-        match api::bulk_delete::resume_jobs(state).await {
-            Ok(0) => {}
-            Ok(n) => info!("resumed {n} interrupted bulk deletions"),
-            Err(e) => warn!("resuming bulk deletions failed: {e}"),
         }
         let until = state.clock.unix();
         if until > passwords {

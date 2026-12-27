@@ -78,6 +78,20 @@ impl ProfilePolicy {
     }
 }
 
+crate::text_enum! {
+    /// Which other instances can see your name and picture.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+    #[serde(rename_all = "lowercase")]
+    pub enum RemoteProfilePolicy {
+        /// Instances you wrote to or accepted a letter from.
+        #[default]
+        Known = "known",
+        Everyone = "everyone",
+        Nobody = "nobody",
+    }
+}
+
 /// Your privacy settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -89,6 +103,9 @@ pub struct Privacy {
     /// Who can see your profile and find you by name.
     #[serde(default)]
     pub profile: ProfilePolicy,
+    /// Who can see your name and picture on other instances.
+    #[serde(default)]
+    pub profile_remote: RemoteProfilePolicy,
 }
 
 /// One of your friends.
@@ -170,16 +187,12 @@ pub struct Member {
     pub perms: i64,
     /// Ids of the server roles assigned to the member.
     pub role_ids: Vec<i64>,
-    /// The extra password the member joined with. Only in `GET /api/v1/servers/{name}/members`
-    /// and `GET /api/v1/servers/{name}/members/search` for callers with the Manage invites
-    /// permission, and only for members who joined with an extra password that is still
-    /// listed; absent otherwise. It disappears once the password
-    /// row is purged, 30 days after the password was revoked, expired or used up.
+    /// How the member joined. Only in member lists and searches for callers with
+    /// Manage invites. Instance placements never reveal the source of the membership.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joined_via: Option<JoinedVia>,
     /// Who made the invite link the member joined with (their username). Only for callers with
-    /// the Manage invites permission, in the same lists as `joined_via`; it stays after the
-    /// link is purged.
+    /// the Manage invites permission, in the same lists as `joined_via`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invited_by: Option<String>,
     /// The member's running timeout. Only in `GET /api/v1/servers/{name}/members` and `GET
@@ -193,11 +206,18 @@ pub struct Member {
     pub profile: Option<MemberLook>,
 }
 
-/// The extra server password a member joined with.
+fn extra_kind() -> String {
+    "extra".to_string()
+}
+
+/// How the member joined, without the password or the source of an instance placement.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct JoinedVia {
-    /// Id of the password.
+    /// `permanent`, `extra`, `removed` (a password missing before upgrade), or `instance`.
+    #[serde(default = "extra_kind")]
+    pub kind: String,
+    /// Stable password id. Zero for an instance placement.
     pub id: i64,
     /// Its label; `null` when it has none.
     pub label: Option<String>,

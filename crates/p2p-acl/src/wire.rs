@@ -65,6 +65,47 @@ pub fn acl_event_of(v: &Value) -> AclEv {
 /// gives them (or as stored).
 pub fn content_event_of(v: &Value) -> ContentEv {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(js::id);
+    let mut content = v.get("c").and_then(Value::as_object).cloned();
+    // The browser stores its compact projection beside c. Peer wires never
+    // supply this field: content_ev_of constructs the outer object.
+    if let (Some(c), Some(forum)) = (&mut content, v.get("forum")) {
+        match forum.get("kind").and_then(Value::as_str) {
+            Some("root") => {
+                for (name, key) in [("title", "title"), ("type", "ptype"), ("tags", "tags")] {
+                    if let Some(value) = forum.get(name).filter(|v| !v.is_null()) {
+                        c.insert(key.into(), value.clone());
+                    }
+                }
+                if forum["closed"] == true {
+                    c.insert("allow_replies".into(), json!(false));
+                }
+                for name in ["text", "link", "attachment", "media"] {
+                    if let Some(value) = forum["has"][name].as_bool() {
+                        c.insert(format!("forum_{name}"), json!(value));
+                    }
+                }
+            }
+            Some("fpost") => {
+                let mut fields = Content::new();
+                for change in forum["changes"].as_array().into_iter().flatten().take(12) {
+                    if let Some(key) = change["field"].as_str() {
+                        fields.insert(key.to_owned(), change["value"].clone());
+                    }
+                }
+                c.insert("f".into(), Value::Object(fields));
+            }
+            Some("edit" | "wedit") => {
+                c.insert("forum_text".into(), json!(true));
+            }
+            Some("vote") => {
+                c.insert("val".into(), forum["value"].clone());
+            }
+            _ => {}
+        }
+        if let Some(v) = forum.get("v") {
+            c.insert("v".into(), v.clone());
+        }
+    }
     ContentEv {
         id: s("id").unwrap_or_else(js::blank),
         t: s("t").unwrap_or_else(js::blank),
@@ -81,7 +122,7 @@ pub fn content_event_of(v: &Value) -> ContentEv {
             .get("followEdit")
             .and_then(|c| EditClaim::deserialize(c).ok()),
         ts: int(&v["ts"]),
-        c: v.get("c").and_then(Value::as_object).cloned(),
+        c: content,
         ikh: s("ikh"),
         parts: v.get("parts").and_then(Value::as_array).map(|l| {
             l.iter()
@@ -98,7 +139,19 @@ pub fn acl_ev(id: &str, w: &Value) -> AclEv {
 
 /// A validated v2 content event, with its id.
 pub fn content_ev(id: &str, w: &Value) -> ContentEv {
-    content_event_of(&content_ev_of(id, w))
+    let mut event = content_event_of(&content_ev_of(id, w));
+    // Presence flags are computed locally. Never accept them from a peer.
+    if let Some(c) = &mut event.c {
+        for flag in [
+            "forum_text",
+            "forum_link",
+            "forum_media",
+            "forum_attachment",
+        ] {
+            c.remove(flag);
+        }
+    }
+    event
 }
 
 /// A wire whose schema, sizes, id and signatures check, as server `srv`'s (none: a genesis on
@@ -409,13 +462,80 @@ pub fn trim_content(mut m: ContentEv) -> ContentEv {
             t.insert(key.into(), v.clone());
         }
     }
+    if matches!(k, "msg" | "edit" | "wedit") && c.contains_key("ch") {
+        if let Some(v) = c.get("v") {
+            t.insert("v".into(), v.as_i64().map_or(Value::Null, Value::from));
+        }
+        if let Some(body) = c.get("body").and_then(Value::as_str) {
+            let text = !body.trim().is_empty() && body.chars().count() <= 8000;
+            t.insert("forum_text".into(), json!(text));
+            if k == "msg" && text {
+                let lower = body.to_ascii_lowercase();
+                if ["https://", "http://"].into_iter().any(|scheme| {
+                    lower.match_indices(scheme).any(|(i, _)| {
+                        lower[i + scheme.len()..]
+                            .chars()
+                            .next()
+                            .is_some_and(|ch| !ch.is_whitespace() && ch != '<' && ch != '>')
+                    })
+                }) {
+                    t.insert("forum_link".into(), json!(true));
+                }
+            }
+        } else if let Some(text) = c.get("forum_text").and_then(Value::as_bool) {
+            t.insert("forum_text".into(), json!(text));
+            if c.get("forum_link") == Some(&Value::Bool(true)) {
+                t.insert("forum_link".into(), json!(true));
+            }
+        }
+        if k == "msg" {
+            let files = c.get("att").and_then(Value::as_array);
+            if files.is_some_and(|a| !a.is_empty())
+                || c.get("fwd").is_some_and(|f| !f.is_null())
+                || c.get("forum_attachment") == Some(&Value::Bool(true))
+            {
+                t.insert("forum_attachment".into(), json!(true));
+            }
+            if files.into_iter().flatten().any(|file| {
+                file["mime"].as_str().is_some_and(|mime| {
+                    mime.get(..6).is_some_and(|prefix| {
+                        prefix.eq_ignore_ascii_case("image/")
+                            || prefix.eq_ignore_ascii_case("video/")
+                    })
+                })
+            }) || c.get("forum_media") == Some(&Value::Bool(true))
+            {
+                t.insert("forum_media".into(), json!(true));
+            }
+        }
+    }
     if k == "msg" {
         // Forum opening metadata is part of the bounded visibility projection. The full body
         // remains in the server's event store, while these fields let the host render a post.
-        for key in ["title", "ptype", "tags", "allow_replies"] {
-            if let Some(v) = c.get(key) {
-                t.insert(key.into(), v.clone());
-            }
+        if let Some(title) = c
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| s.chars().count() <= 150)
+        {
+            t.insert("title".into(), json!(title));
+        }
+        if let Some(kind) = c
+            .get("ptype")
+            .and_then(Value::as_str)
+            .filter(|s| s.len() <= 16)
+        {
+            t.insert("ptype".into(), json!(kind));
+        }
+        if let Some(tags) = c.get("tags").and_then(Value::as_array).filter(|tags| {
+            tags.len() <= 5
+                && tags
+                    .iter()
+                    .all(|v| v.as_str().is_some_and(|s| s.len() == 11))
+        }) {
+            t.insert("tags".into(), Value::Array(tags.clone()));
+        }
+        if let Some(value) = c.get("allow_replies").and_then(Value::as_bool) {
+            t.insert("allow_replies".into(), json!(value));
         }
         if let Some(Value::Object(post)) = post_mark(&Value::Object(c.clone())) {
             t.extend(post);
@@ -435,19 +555,40 @@ pub fn trim_content(mut m: ContentEv) -> ContentEv {
             t.insert("roles".into(), Value::Array(roles));
         }
     }
-    if k == "vote" {
-        for key in ["val", "v"] {
-            if let Some(v) = c.get(key) {
-                t.insert(key.into(), v.clone());
-            }
-        }
+    if matches!(k, "vote" | "fpost")
+        && let Some(v) = c.get("v")
+    {
+        t.insert("v".into(), v.as_i64().map_or(Value::Null, Value::from));
     }
-    if k == "fpost" {
-        for key in ["f", "v"] {
-            if let Some(v) = c.get(key) {
-                t.insert(key.into(), v.clone());
+    if k == "vote"
+        && let Some(value) = c.get("val").and_then(Value::as_i64)
+    {
+        t.insert("val".into(), json!(value));
+    }
+    if k == "fpost"
+        && let Some(fields) = c.get("f").and_then(Value::as_object)
+    {
+        let mut keep = Content::new();
+        for (field, value) in fields {
+            let keep_value = match field.as_str() {
+                "title" => value.as_str().is_some_and(|s| s.chars().count() <= 150),
+                "tags" => value.as_array().is_some_and(|tags| {
+                    tags.len() <= 5
+                        && tags
+                            .iter()
+                            .all(|t| t.as_str().is_some_and(|s| s.len() == 11))
+                }),
+                "ptype" => value.as_str().is_some_and(|s| s.len() <= 16),
+                "answer" => value.is_null() || is_event_id(value),
+                "closed" | "archived" | "locked" | "wiki" => value.is_boolean(),
+                "pin" | "faq" | "slow" => value.is_null() || value.is_i64(),
+                _ => false,
+            };
+            if keep_value {
+                keep.insert(field.clone(), value.clone());
             }
         }
+        t.insert("f".into(), Value::Object(keep));
     }
     if k == "edit" && c.contains_key("emb") {
         t.insert("emb".into(), json!(true));
@@ -524,6 +665,48 @@ mod tests {
             let from_peer = trim_content(content_ev("held", &raw));
             assert!(from_peer.copy.is_none() && from_peer.follow_edit.is_none());
         }
+    }
+
+    #[test]
+    fn forum_projection_preserves_counters_and_type_checks_without_bodies() {
+        let raw = json!({"ev":{"t":"msg"},"c":{"ch":"help","thread":"post","v":7,
+            "body":"private HTTPS://example.com","att":[{"mime":"image/png","name":"private"}]}});
+        let message = trim_content(content_ev("reply", &raw));
+        let compact = content_json(&message);
+        assert!(!compact.to_string().contains("private"));
+        for key in [
+            "forum_text",
+            "forum_link",
+            "forum_media",
+            "forum_attachment",
+        ] {
+            assert_eq!(compact["c"][key], true);
+        }
+        assert_eq!(compact["c"]["v"], 7);
+        assert_eq!(
+            content_json(&trim_content(content_event_of(&compact))),
+            compact
+        );
+        let forged = json!({"ev":{"t":"msg"},"c":{"ch":"help","body":"hello","forum_link":true,"forum_media":true},"forum":{"kind":"root","has":{"media":true}}});
+        let m = trim_content(content_ev("msg", &forged));
+        assert!(m.field("forum_link").is_none() && m.field("forum_media").is_none());
+        let legacy = json!({"t":"msg","c":{"ch":"help","title":"A","ptype":"question"}});
+        let old = trim_content(content_event_of(&legacy));
+        assert_eq!(old.text("title"), Some("A"));
+        assert!(old.field("forum_text").is_none());
+    }
+
+    #[test]
+    fn browser_forum_records_restore_without_extra_fields() {
+        let post = json!({"t":"fpost","c":{"ch":"help","target":"opening"},"forum":{"kind":"fpost","v":2,"changes":[{"field":"pin","value":3},{"field":"unexpected","value":"private"}]}});
+        let compact = trim_content(content_event_of(&post));
+        assert_eq!(compact.field("v"), Some(&json!(2)));
+        assert_eq!(compact.field("f"), Some(&json!({"pin":3})));
+        let body = json!({"t":"wedit","c":{"ch":"help","v":3,"body":"private"}});
+        let edit = trim_content(content_event_of(&body));
+        assert_eq!(edit.field("v"), Some(&json!(3)));
+        assert_eq!(edit.field("forum_text"), Some(&json!(true)));
+        assert!(edit.field("body").is_none());
     }
 
     #[test]

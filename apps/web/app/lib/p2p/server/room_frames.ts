@@ -70,7 +70,7 @@ export async function saveFrame(
       ch: change.ch,
       mode: change.mode,
       on: change.on,
-      composer: change.composer,
+      composer: kind !== 'forum' && change.composer,
       origins: [...new Set(origins as string[])].sort(),
       rev: (now?.rev ?? 0) + (change.renew ? 1 : 0),
     }))

@@ -70,6 +70,7 @@ describe('wasm builds', () => {
       'wasm',
       'picture-wasm',
       'media-strip-wasm',
+      'network-wasm',
       'automation-wasm',
       'crypto-wasm',
       'e2ee-wasm',
@@ -167,6 +168,7 @@ printf damaged > "$2"`
       'wasm',
       'picture-wasm',
       'media-strip-wasm',
+      'network-wasm',
       'automation-wasm',
       'crypto-wasm',
       'e2ee-wasm',
@@ -192,6 +194,7 @@ printf damaged > "$2"`
       'rchat_picture_wasm',
       'rchat_automation_wasm',
       'rchat_media_strip_wasm',
+      'rchat_network_wasm',
     ])
       expect(script).toContain(`${name}:`)
     const profiles = read('Cargo.toml')

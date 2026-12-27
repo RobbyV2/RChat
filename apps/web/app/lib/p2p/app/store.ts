@@ -72,6 +72,7 @@ export type ServerTab =
   | 'automations'
   | 'onboarding'
   | 'overview'
+  | 'preview'
   | 'roles'
   | 'channels'
   | 'invites'

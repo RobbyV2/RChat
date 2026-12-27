@@ -8,6 +8,7 @@ use crate::{
     api::{ApiError, auth::new_token, reauth::Session},
     crypt::secrets::{Sealer, open_or, open_or_on},
     db::{Db, secret_key},
+    infrastructure::domains::providers::{self, Binding, pending_key},
     state::AppState,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -34,6 +35,7 @@ pub enum Return {
     Web,
     App,
     Client { origin: String },
+    Loopback { port: u16, state: String },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -49,6 +51,8 @@ pub struct NewFlow {
 
 #[derive(Serialize, Deserialize)]
 struct Pending {
+    #[serde(flatten)]
+    binding: Binding,
     flow: NewFlow,
     verifier: String,
     nonce: String,
@@ -59,6 +63,8 @@ struct Pending {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct AppCode {
+    #[serde(flatten)]
+    binding: Binding,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forward_to: Option<String>,
     #[serde(default)]
@@ -120,6 +126,23 @@ impl LoginMethod<'_> {
 }
 
 impl AppCode {
+    /// Recheck the live provider selection on the connection that will issue
+    /// the session, including after a deferred local second proof.
+    pub(crate) async fn check_domain(
+        &self,
+        state: &AppState,
+        conn: &mut sqlx::AnyConnection,
+    ) -> Result<(), ApiError> {
+        if self.forward_to.is_some() {
+            return if !crate::infrastructure::domains::alias() && self.binding.matches() {
+                Ok(())
+            } else {
+                Err(expired())
+            };
+        }
+        providers::check_bound_on(conn, state, &self.identity.provider, &self.binding).await
+    }
+
     pub(crate) fn method<'a>(&self, sso: &'a super::Sso) -> Option<LoginMethod<'a>> {
         match &self.forward_to {
             Some(_) => sso
@@ -181,6 +204,15 @@ pub fn end_session_url(
         return None;
     }
     let mut endpoint = meta.end_session_endpoint.clone()?;
+    if crate::infrastructure::domains::alias()
+        && (endpoint.scheme() != "https"
+            || endpoint.query_pairs().any(|(key, _)| {
+                key.eq_ignore_ascii_case("post_logout_redirect_uri")
+                    || key.eq_ignore_ascii_case("client_id")
+            }))
+    {
+        return None;
+    }
     endpoint
         .query_pairs_mut()
         .append_pair("client_id", &provider.config.client_id)
@@ -194,6 +226,20 @@ pub fn end_session_url(
 pub fn return_url(ret: Return, public_url: &Url, query: &str) -> String {
     match ret {
         Return::Web => format!("{}/sso?{query}", public_url.as_str().trim_end_matches('/')),
+        Return::Loopback { port, state } => {
+            if query.starts_with("consent=") {
+                // Keep the one-use consent receipt on the issuing instance.
+                return_url(
+                    Return::Client {
+                        origin: format!("http://127.0.0.1:{port}"),
+                    },
+                    public_url,
+                    query,
+                )
+            } else {
+                format!("http://127.0.0.1:{port}/sso?{query}&state={state}")
+            }
+        }
         Return::Client { origin } => {
             let mut url = public_url.clone();
             url.set_path(&format!("{}/sso", url.path().trim_end_matches('/')));
@@ -266,13 +312,15 @@ async fn store<T: Serialize>(
     expiry: i64,
 ) -> Result<(), ApiError> {
     let data = serde_json::to_string(data).map_err(ApiError::internal)?;
-    let (sealer, id) = (Sealer::of(db).await?, secret_key(value));
+    let (sealer, id) = (Sealer::of(db).await?, pending_key(value));
     put(db, &sealer, (&id, kind, provider), data, expiry).await?;
     Ok(())
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Ticket {
+    #[serde(flatten)]
+    binding: Binding,
     pub kind: FlowKind,
     pub user: String,
     pub session_key: String,
@@ -308,10 +356,15 @@ pub(crate) async fn issue_ticket(
     kind: FlowKind,
 ) -> Result<String, ApiError> {
     let value = random();
+    let session_key = secret_key(&session.token);
+    if !providers::session_matches(&mut *state.db.acquire().await?, &session_key).await? {
+        return Err(expired());
+    }
     let ticket = Ticket {
+        binding: Binding::current().ok_or_else(expired)?,
         kind,
         user: session.user.username.clone(),
-        session_key: secret_key(&session.token),
+        session_key,
     };
     store(
         &state.db,
@@ -331,16 +384,15 @@ pub async fn take_ticket(
     provider: &str,
     at: i64,
 ) -> Result<Option<Ticket>, ApiError> {
-    let id = secret_key(value);
+    let id = pending_key(value);
     let row: Option<(String, Option<Vec<u8>>)> = sqlx::query_as("DELETE FROM sso_pending WHERE id=$1 AND kind='ticket' AND provider=$2 AND expires_at>$3 RETURNING data, data_sealed")
         .bind(&id).bind(provider).bind(at).fetch_optional(db).await?;
     let Some((data, sealed)) = row else {
         return Ok(None);
     };
     let data = pending(db, &id, data, sealed).await?;
-    serde_json::from_str(&data)
-        .map(Some)
-        .map_err(ApiError::internal)
+    let ticket: Ticket = serde_json::from_str(&data).map_err(ApiError::internal)?;
+    Ok(ticket.binding.matches().then_some(ticket))
 }
 
 fn fresh(auth_time: Option<i64>, at: i64) -> bool {
@@ -382,6 +434,13 @@ pub async fn verify_fresh(
     {
         return Err(denied());
     }
+    let mut conn = state.db.acquire().await?;
+    app.check_domain(state, &mut conn)
+        .await
+        .map_err(|_| denied())?;
+    if !providers::session_matches(&mut conn, &secret_key(&session.token)).await? {
+        return Err(denied());
+    }
     Ok(())
 }
 
@@ -391,26 +450,34 @@ pub async fn begin(
     flow: NewFlow,
 ) -> Result<Url, CallbackError> {
     let cfg = &provider.config;
+    if !providers::allowed_return(&flow.ret) {
+        return Err(CallbackError::Expired);
+    }
+    providers::require(state, &cfg.id, false)
+        .await
+        .map_err(|_| CallbackError::Expired)?;
+    let redirect_uri = providers::callback(state, cfg).ok_or(CallbackError::Unavailable)?;
+    let binding = Binding::current().ok_or(CallbackError::Expired)?;
     let meta = provider
         .metadata(state.sso.http())
         .await
         .map_err(|_| CallbackError::Unavailable)?;
-    let public = state
-        .instance
-        .public_url
-        .as_ref()
-        .ok_or(CallbackError::Unavailable)?;
-    let api = state.instance.api_url.as_ref().map_or_else(
-        || format!("{}/api", public.as_str().trim_end_matches('/')),
-        |u| u.as_str().trim_end_matches('/').to_owned(),
-    );
+    if !providers::authorization_endpoint(&meta.authorization_endpoint) {
+        return Err(CallbackError::Failed);
+    }
+    if crate::infrastructure::domains::alias() {
+        providers::require(state, &cfg.id, false)
+            .await
+            .map_err(|_| CallbackError::Expired)?;
+    }
     let pending = Pending {
+        binding,
         flow,
         verifier: random(),
         nonce: random(),
         issuer: cfg.issuer.clone(),
         client_id: cfg.client_id.clone(),
-        redirect_uri: format!("{api}/auth/oidc/{}/callback", cfg.id),
+        redirect_uri,
     };
     let value = random();
     let mut url = meta.authorization_endpoint.clone();
@@ -459,7 +526,7 @@ pub async fn finish_response(
     state_param: &str,
     response: Result<&str, CallbackError>,
 ) -> Result<(Return, String), (Return, CallbackError)> {
-    let id = secret_key(state_param);
+    let id = pending_key(state_param);
     let row: Option<(String, Option<Vec<u8>>)> = sqlx::query_as(
         "DELETE FROM sso_pending WHERE id=$1 AND kind='flow' AND provider=$2 AND expires_at>$3 RETURNING data, data_sealed",
     )
@@ -479,6 +546,17 @@ pub async fn finish_response(
     })?;
     let p: Pending =
         serde_json::from_str(&data).map_err(|_| (Return::Web, CallbackError::Failed))?;
+    // Never use a stored return target or redeem a provider code before
+    // checking the address and the exact redirect URI on this copy.
+    if !p.binding.matches()
+        || !providers::allowed_return(&p.flow.ret)
+        || providers::callback(state, &provider.config).as_deref() != Some(p.redirect_uri.as_str())
+        || providers::require(state, &provider.config.id, false)
+            .await
+            .is_err()
+    {
+        return Err((Return::Web, CallbackError::Expired));
+    }
     let ret = p.flow.ret.clone();
     if p.issuer != provider.config.issuer || p.client_id != provider.config.client_id {
         return Err((ret, CallbackError::Failed));
@@ -578,15 +656,29 @@ async fn complete(
             .map_err(|_| CallbackError::Unavailable)?,
         _ => None,
     };
+    let profile_groups = super::groups::profile_groups(&state.db)
+        .await
+        .map_err(|_| CallbackError::Unavailable)?;
     let identity = Identity {
         provider: cfg.id.clone(),
         issuer: p.issuer,
         username_claim: username.and_then(accounts::clean_username),
         display,
         subject: accounts::oidc_key(&claims.sub),
+        groups_missing: !matches!(
+            group_claim,
+            Some(serde_json::Value::String(_) | serde_json::Value::Array(_))
+        ) || claims
+            .claims
+            .get("_claim_names")
+            .and_then(|names| names.get(&cfg.groups_claim))
+            .is_some()
+            || claims.claims.get("hasgroups").and_then(|v| v.as_bool()) == Some(true),
         groups: groups
             .into_iter()
-            .filter(|group| state.sso.config.group_map.0.contains_key(*group))
+            .filter(|group| {
+                state.sso.config.group_map.0.contains_key(*group) || profile_groups.contains(*group)
+            })
             .map(str::to_owned)
             .collect(),
         sid: claims.sid.as_deref().map(accounts::oidc_key),
@@ -603,7 +695,11 @@ async fn complete(
         return Err(CallbackError::Failed);
     }
     let amr = registered_amr(claims.claims.get("amr"));
+    providers::require(state, &cfg.id, false)
+        .await
+        .map_err(|_| CallbackError::Expired)?;
     let app = AppCode {
+        binding: p.binding,
         forward_to: None,
         amr,
         confirm: p.flow.confirm,
@@ -618,14 +714,23 @@ async fn complete(
         expires_at: state.clock.unix() + CODE_TTL,
     };
     let value = new_token();
-    if let Return::Client { origin } = p.flow.ret {
+    let destination = match p.flow.ret {
+        Return::Client { origin } => Some((origin, None)),
+        Return::Loopback { port, state } => Some((format!("http://127.0.0.1:{port}"), Some(state))),
+        Return::Web | Return::App => None,
+    };
+    if let Some((origin, loopback_state)) = destination {
         let expires_at = app.expires_at;
         store(
             &state.db,
             &value,
             "client_consent",
             &cfg.id,
-            &Consent { origin, app },
+            &Consent {
+                origin,
+                app,
+                loopback_state,
+            },
             expires_at,
         )
         .await
@@ -677,7 +782,7 @@ pub(super) async fn issue_confirmation(
     put(
         conn,
         sealer,
-        (&secret_key(&code), "code", &app.identity.provider),
+        (&pending_key(&code), "code", &app.identity.provider),
         serde_json::to_string(&proof).map_err(ApiError::internal)?,
         expires_at,
     )
@@ -711,6 +816,7 @@ pub(crate) async fn forward_code(
 ) -> Result<String, ApiError> {
     let code = random();
     let app = AppCode {
+        binding: Binding::current().ok_or_else(expired)?,
         confirm: false,
         kind: FlowKind::Login,
         client_id: identity.issuer.clone(),
@@ -738,7 +844,7 @@ pub(crate) async fn take_login(
     at: i64,
     forward: bool,
 ) -> Result<AppCode, ApiError> {
-    let id = secret_key(code);
+    let id = pending_key(code);
     let (data, expires_at, sealed): (String, i64, Option<Vec<u8>>) = sqlx::query_as(
         "DELETE FROM sso_pending WHERE id=$1 AND kind=$3 AND expires_at>$2 RETURNING data, expires_at, data_sealed",
     )
@@ -750,10 +856,16 @@ pub(crate) async fn take_login(
     .ok_or_else(expired)?;
     let data = pending(db, &id, data, sealed).await?;
     let mut app: AppCode = serde_json::from_str(&data).map_err(ApiError::internal)?;
+    if !app.binding.matches() {
+        return Err(expired());
+    }
     app.expires_at = expires_at;
     Ok(app)
 }
 pub async fn put_back(db: &Db, code: &str, c: &AppCode, expires_at: i64) -> Result<(), ApiError> {
+    if !c.binding.matches() {
+        return Err(expired());
+    }
     store(
         db,
         code,
@@ -772,6 +884,8 @@ pub async fn put_back(db: &Db, code: &str, c: &AppCode, expires_at: i64) -> Resu
 #[derive(Serialize, Deserialize)]
 struct Consent {
     origin: String,
+    #[serde(default)]
+    loopback_state: Option<String>,
     app: AppCode,
 }
 /// What to do with an outstanding client login.
@@ -787,6 +901,9 @@ pub enum ConsentAction {
 pub struct ConsentResult {
     /// Web origin that asked for the login.
     pub origin: String,
+    /// Client nonce for the fixed CLI loopback callback. Absent for web clients.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loopback_state: Option<String>,
     /// S256 challenge the client started the sign-in with.
     pub challenge: String,
     /// Single-use sign-in code, present only after allow.
@@ -794,7 +911,7 @@ pub struct ConsentResult {
     pub code: Option<String>,
 }
 pub async fn client_consent(
-    db: &Db,
+    state: &AppState,
     receipt: &str,
     action: ConsentAction,
     at: i64,
@@ -802,7 +919,8 @@ pub async fn client_consent(
     if receipt.len() != 64 || !receipt.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(expired());
     }
-    let (sealer, id) = (Sealer::of(db).await?, secret_key(receipt));
+    let db = &state.db;
+    let (sealer, id) = (Sealer::of(db).await?, pending_key(receipt));
     let ring = crate::db::ring(db);
     let mut tx = db.begin().await?;
     let sql = match action {
@@ -823,13 +941,14 @@ pub async fn client_consent(
         .await?
         .to_string();
     let consent: Consent = serde_json::from_str(&raw).map_err(ApiError::internal)?;
+    consent.app.check_domain(state, &mut tx).await?;
     let code = if matches!(action, ConsentAction::Allow) {
         let code = new_token();
         let data = serde_json::to_string(&consent.app).map_err(ApiError::internal)?;
         put(
             &mut *tx,
             &sealer,
-            (&secret_key(&code), "code", &consent.app.identity.provider),
+            (&pending_key(&code), "code", &consent.app.identity.provider),
             data,
             expires,
         )
@@ -841,6 +960,7 @@ pub async fn client_consent(
     tx.commit().await?;
     Ok(ConsentResult {
         origin: consent.origin,
+        loopback_state: consent.loopback_state,
         challenge: consent.app.challenge,
         code,
     })

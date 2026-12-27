@@ -51,12 +51,27 @@ pub struct RelaySet {
 pub enum VoiceStageAction {
     RaiseHand,
     LowerHand,
-    Invite { username: String },
-    MoveUp { username: String },
-    MoveDown { username: String },
-    Mute { username: String, muted: bool },
-    Spotlight { users: Vec<String> },
-    Start { topic: String },
+    Invite {
+        username: String,
+    },
+    MoveUp {
+        username: String,
+    },
+    MoveDown {
+        username: String,
+    },
+    Mute {
+        username: String,
+        muted: bool,
+    },
+    Spotlight {
+        users: Vec<String>,
+    },
+    Start {
+        topic: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        event_id: Option<i64>,
+    },
     End,
 }
 
@@ -80,6 +95,13 @@ pub enum ClientMsg {
     /// A new general trust token for the socket, after `trust_low` or before the old one ends.
     Trust {
         trust: String,
+    },
+    /// Forward a channel subscription, heartbeat, typing or call frame to its holder.
+    Remote {
+        host: String,
+        channel_id: i64,
+        #[cfg_attr(feature = "schema", schema(value_type = Object))]
+        msg: serde_json::Value,
     },
     Viewing {
         server: Option<String>,

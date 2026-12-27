@@ -1,3 +1,4 @@
+import { policyOf } from '../policy'
 import { ask, sendTo } from '../asks'
 import type { AccountSession } from '../client/session'
 import type { Page } from '../load'
@@ -19,6 +20,7 @@ export interface FrameChannel {
   key: string
   name: string
   voice: boolean
+  forum?: boolean
 }
 
 export interface FrameConfig {
@@ -104,16 +106,18 @@ const hosted = (account: AccountSession, server: string): PlaceFrames => {
         const s = initial ? store.getInitialState() : store.getState()
         return [
           s.settings.widgets !== false && s.instance?.widgets === true,
+          policyOf(s)?.values.widget_create === false,
           s.servers[server]?.channels,
         ] as const
       },
-      ([on, channels]): FrameFacts => ({
+      ([on, restricted, channels]): FrameFacts => ({
         off: on ? null : SITE_OFF,
-        locked: null,
+        locked: restricted ? 'Creating and editing widgets is off for your account.' : null,
         channels: (channels ?? []).map(c => ({
           key: String(c.id),
           name: c.name,
           voice: c.kind === 'voice',
+          forum: c.kind === 'forum',
         })),
         modes: HOSTED_MODES,
         note: null,
@@ -209,6 +213,7 @@ const peer = (app: P2pApp, room: string): PlaceFrames => {
           key: c.id,
           name: c.name,
           voice: c.kind === 'voice',
+          forum: c.kind === 'forum',
         })),
         modes: FRAME_MODES,
         note: ROOM_NOTE,

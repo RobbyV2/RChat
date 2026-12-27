@@ -1,15 +1,21 @@
 //! A persistent P2P device runs on the native host's local task set.
 //! Value types and bounded queues cross the runtime boundary. No session
 //! state, device key or pending local task is shared with a caller.
+mod call;
+pub use call::{PeerCall, PeerCallEvent};
 mod device;
+mod download;
+mod receipts;
 mod room;
 mod runtime;
+mod slots;
+use slots::Slot;
 #[cfg(test)]
 mod tests;
 
 use crate::{
     Author, Channel, Client, Error, Event, Member, Message, Place, PlaceKind, Response, Result,
-    Secret, storage::Storage,
+    Secret,
 };
 use rchat_p2p_native::{
     core::{
@@ -20,7 +26,7 @@ use rchat_p2p_native::{
     run_identity,
 };
 use serde_json::{Value, json};
-use std::{net::IpAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{net::IpAddr, sync::Arc, time::Duration};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 /// The caller explicitly selects the interface whose address peers may learn.
@@ -29,6 +35,10 @@ pub struct PeerOptions {
     pub slot: String,
     pub interface: IpAddr,
     pub allowed_relays: Vec<String>,
+    /// Use only the signed-in instance's UDP TURN service, with no direct fallback.
+    pub relay_only: bool,
+    /// Disable file offers, including serving files from earlier sessions.
+    pub attachments: bool,
 }
 
 impl PeerOptions {
@@ -37,6 +47,8 @@ impl PeerOptions {
             slot: slot.into(),
             interface,
             allowed_relays: vec![],
+            relay_only: false,
+            attachments: true,
         }
     }
 }
@@ -87,6 +99,7 @@ pub(crate) struct PeerPost {
     pub text: String,
     pub raw: Value,
     pub sequence: i64,
+    pub expires: Option<i64>,
     pub local: bool,
 }
 
@@ -99,10 +112,25 @@ type Reply<T> = oneshot::Sender<Result<T>>;
 type Upload = (String, Vec<u8>);
 
 enum Request {
+    Call {
+        room: String,
+        answer_only: bool,
+        answer: Reply<PeerCall>,
+    },
     Contact(Value, Reply<Info>),
     Connect(String, Reply<()>),
     Join(Value, Reply<Info>),
     Place(String, Reply<Info>),
+    Rooms(Reply<Vec<Info>>),
+    Stored(String, String, Reply<watch::Receiver<bool>>),
+    Pending(Reply<Vec<(String, String)>>),
+    Download {
+        room: String,
+        id: String,
+        index: usize,
+        via: String,
+        answer: Reply<(String, Secret<Vec<u8>>)>,
+    },
     Members(String, Option<String>, Reply<Response<Vec<Member>>>),
     History(
         String,
@@ -117,6 +145,7 @@ enum Request {
         kind: &'static str,
         body: Value,
         file: Option<Upload>,
+        via: Option<String>,
         answer: Reply<Option<PeerPost>>,
     },
     Export(Secret<String>, Reply<Value>),
@@ -161,31 +190,27 @@ impl Identity {
     }
 
     async fn start(client: &Client, options: PeerOptions, mode: Start) -> Result<Self> {
-        if options.slot.is_empty()
-            || options.slot.len() > 64
-            || !options
-                .slot
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            return Err(Error::Path);
-        }
         let mut config = Config::direct(client.peer_origin()?, options.interface);
         config.allowed_relays = options.allowed_relays;
-        if client.session().is_none() || client.is_ended() {
-            return Err(Error::Credential);
+        if options.relay_only {
+            if !config.allowed_relays.is_empty() {
+                return Err(Error::Content);
+            }
+            let ice = client.api().ice().send().await?.value;
+            config.servers = relays(ice, client.server_time_ms() / 1000)?;
+            config.relay_only = true;
         }
-        let username = client.account().await?.username.clone();
-        let parent = client.data_dir().ok_or(Error::Storage)?.to_owned();
-        let origin = client.origin().to_owned();
-        let path = tokio::task::spawn_blocking(move || -> std::io::Result<PathBuf> {
-            let host = Storage::open(&parent, &origin)?;
-            let account = Storage::open(&host.0, &username)?;
-            Ok(account.0.join(format!("peer-{}", options.slot)))
-        })
-        .await
-        .map_err(|_| Error::Storage)?
-        .map_err(|_| Error::Storage)?;
+        let slot = Slot::for_client(client, &options.slot).await?;
+        Self::launch(client, config, slot, mode, options.attachments).await
+    }
+
+    async fn launch(
+        client: &Client,
+        config: Config,
+        slot: Slot,
+        mode: Start,
+        attachments: bool,
+    ) -> Result<Self> {
         let (requests, rx) = mpsc::channel(32);
         let (notices, _) = broadcast::channel(128);
         let (ready, started) = oneshot::channel();
@@ -193,7 +218,9 @@ impl Identity {
         let owner = client.clone();
         let events = notices.clone();
         tokio::spawn(async move {
-            let task = run_identity(move || runtime::run(config, path, mode, rx, ready, events));
+            let task = run_identity(move || {
+                runtime::run(config, slot, mode, rx, ready, events, attachments)
+            });
             tokio::select! {
                 _ = owner.ended() => (),
                 _ = task => (),
@@ -252,6 +279,33 @@ impl Identity {
         )
     }
 
+    /// Active direct conversations and joined P2P servers on this identity.
+    pub async fn rooms(&self) -> Result<Vec<Place>> {
+        Ok(self
+            .ask(Request::Rooms)
+            .await?
+            .into_iter()
+            .map(|info| self.place(info))
+            .collect())
+    }
+
+    /// Wait for any recipient of a recent message to acknowledge storing its
+    /// event. This does not confirm that a file was downloaded or a message read.
+    pub async fn wait_stored(&self, room: &str, event_id: &str) -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            let mut stored = self
+                .ask(|tx| Request::Stored(room.into(), event_id.into(), tx))
+                .await?;
+            stored
+                .wait_for(|ready| *ready)
+                .await
+                .map_err(|_| Error::Transport)?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| Error::Transport)?
+    }
+
     /// Pin the signed device certificates in a contact card and allow
     /// incoming sessions from that identity. Use connect to dial it.
     pub async fn add_contact(&self, code: &str) -> Result<Place> {
@@ -267,6 +321,54 @@ impl Identity {
     /// Dial a saved DM. The remote must also have accepted this contact.
     pub async fn connect(&self, room: &str) -> Result<()> {
         self.ask(|tx| Request::Connect(room.into(), tx)).await
+    }
+
+    /// Commit a signed post and its retry destination together. The destination
+    /// is a mutual contact's DM ID even when sending to a shared server.
+    pub async fn enqueue(
+        &self,
+        room: &str,
+        channel: &str,
+        via: &str,
+        text: &str,
+        file: Option<(String, Vec<u8>)>,
+    ) -> Result<String> {
+        self.ask(|answer| Request::Send {
+            room: room.into(),
+            channel: channel.into(),
+            kind: "msg",
+            body: json!({"body":text}),
+            file,
+            via: Some(via.into()),
+            answer,
+        })
+        .await?
+        .map(|p| p.id)
+        .ok_or(Error::Peer)
+    }
+
+    /// (Room, event) pairs still waiting for storage acknowledgments.
+    pub async fn pending(&self) -> Result<Vec<(String, String)>> {
+        self.ask(Request::Pending).await
+    }
+
+    /// Fetch one attachment from a connected contact. The index is zero based.
+    /// The name is untrusted. Only verified, complete data is returned.
+    pub async fn download(
+        &self,
+        room: &str,
+        id: &str,
+        index: usize,
+        via: &str,
+    ) -> Result<(String, Secret<Vec<u8>>)> {
+        self.ask(|answer| Request::Download {
+            room: room.into(),
+            id: id.into(),
+            index,
+            via: via.into(),
+            answer,
+        })
+        .await
     }
 
     /// Redeem a server invitation, verify its ACL and wait for admission.
@@ -339,6 +441,7 @@ impl Identity {
                 kind,
                 body,
                 file,
+                via: None,
                 answer,
             })
             .await?;
@@ -387,6 +490,36 @@ impl Identity {
             .await
             .map(|_| ())
     }
+}
+
+fn relays(ice: crate::api::IceServers, now: i64) -> Result<Vec<rchat_route::rtc::Server>> {
+    use rchat_route::rtc::{Credentials, Server};
+    if ice.expires_at <= now {
+        return Err(Error::Transport);
+    }
+    let mut servers = Vec::new();
+    for entry in ice.ice_servers {
+        let (Some(user), Some(pass)) = (entry.username.flatten(), entry.credential.flatten())
+        else {
+            continue;
+        };
+        for url in entry.urls {
+            if url.starts_with("turn:")
+                && !url.contains("?transport=tcp")
+                && let Some(credentials) = Credentials::new(user.clone(), pass.clone())
+                && let Some(server) = Server::parse(&url, Some(credentials))
+            {
+                servers.push(server);
+                if servers.len() > 32 {
+                    return Err(Error::Content);
+                }
+            }
+        }
+    }
+    if servers.is_empty() {
+        return Err(Error::Transport);
+    }
+    Ok(servers)
 }
 
 impl PeerEvents {

@@ -394,6 +394,63 @@ describe('frames through the bridge', () => {
     await pump(clock, async () => !(await read()), 'the unlisted room stops offering quick join')
   }, 120_000)
 
+  test('a forum frame shows a resolved post and its replies only through that frame', async () => {
+    const { clock, relay, owner, room, asked, bridge } = await world()
+    const ch = await owner.servers.addChannel(room, 'Questions', { kind: 'forum' })
+    await owner.servers.emitter.setVisitors(room, { read: true, chat: true })
+    const id = await owner.servers.frames.saveFrame(room, null, {
+      ch,
+      mode: 'public_read',
+      on: true,
+      composer: true,
+      origins: [SITE],
+    })
+    const post = await owner.servers.messages.send(room, {
+      ch,
+      body: 'First message',
+      forum: { title: 'The first title', ptype: 'discussion', tags: [] },
+    })
+    const latest = await owner.servers.messages.send(room, {
+      ch,
+      body: 'Second message',
+      forum: { title: 'The second title', ptype: 'discussion', tags: [] },
+    })
+    await clock.advance(1000)
+    await owner.servers.messages.send(room, { ch, body: 'I have an answer', thread: post })
+    await pump(
+      clock,
+      async () => {
+        const page = await bridge.visits.frameForum(room, id, ch)
+        return page?.posts.some(row => row.reply_count === 1) ?? false
+      },
+      'forum, opening messages and reply reach the bridge',
+      1000
+    )
+    const info = await asked<VisitFrame>('frame', id)
+    expect(info?.kind).toBe('forum')
+    expect(info?.send).toBe(false)
+    expect(info?.composer).toBe(false)
+    expect(await asked('frame_page', id)).toBeNull()
+    const get = async (channel: string, selected?: string) => {
+      let got: unknown
+      void relay.ask('frame_forum', room, { frame: id, ch: channel, post: selected }).then(data => {
+        got = data
+      })
+      await pump(clock, () => got !== undefined, 'forum frame answered', 50)
+      return got as Awaited<ReturnType<typeof bridge.visits.frameForum>>
+    }
+    const list = await get(ch)
+    expect(list?.posts.map(p => p.id)).toEqual([post, latest])
+    expect(list?.messages).toEqual([])
+    const detail = await get(ch, post)
+    expect(detail?.posts.map(p => p.title)).toEqual(['The first title'])
+    expect(detail?.messages.map(m => m.content)).toEqual(['First message', 'I have an answer'])
+    expect(await get(general(owner, room), post)).toBeNull()
+    await owner.servers.frames.saveFrame(room, id, { remove: true })
+    await pump(clock, () => !bridge.visits.frame(room, id), 'forum frame revoked')
+    expect(await get(ch, post)).toBeNull()
+  }, 60_000)
+
   test('the bridge reports the frames, answers for them and gives managers their links', async () => {
     const { clock, relay, member, bridge, owner, room, asked, reported } = await world()
     const ch = general(owner, room)

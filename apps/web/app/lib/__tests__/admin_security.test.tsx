@@ -113,6 +113,9 @@ test('the account list and details show setup state, dates and device counts', (
       pages={pagesOf([
         {
           ...account.user,
+          uid: 2,
+          profile_id: null,
+          profile_name: 'Default',
           temporary: true,
           phrase: false,
           two_factor: 'provider',

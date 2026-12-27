@@ -440,8 +440,8 @@ pub struct SettingsPatch {
     display_names: Option<bool>,
     /// The tour for new accounts.
     onboarding: Option<bool>,
-    /// Password sign-in. Off: no new passwords (see `registration`); existing passwords still sign
-    /// in.
+    /// Default for password sign-in and password creation. Access profiles and
+    /// individual account settings may override this value.
     password_login: Option<bool>,
     /// Calls through the instance's media server when it runs (`sfu` in `GET /api/v1/instance`).
     /// Off by default.
@@ -487,6 +487,14 @@ pub struct SettingsPatch {
     server_onboarding: Option<bool>,
     /// Automations of servers.
     automations: Option<bool>,
+    /// Schedule stages and request reminders in rooms.
+    room_events: Option<bool>,
+    /// Hosted apps and shared records in servers.
+    workspace_apps: Option<bool>,
+    /// Owner-approved links between apps on this site.
+    app_links: Option<bool>,
+    /// Allow approved remote accounts to use server apps through their own instance.
+    apps_remote: Option<bool>,
     /// Reminders this site holds for people.
     reminders: Option<bool>,
     /// Fun effects in the app: seasonal rain, confetti and easter eggs.
@@ -515,6 +523,48 @@ pub struct SettingsPatch {
     screen_share: Option<bool>,
     /// Find messages by their text, author, channel or date.
     message_search: Option<bool>,
+    /// Allow hosted profile posts, subject to account permissions and visibility rules.
+    profile_posts: Option<bool>,
+    /// Allow guests to read eligible public posts when the author permits guest viewing.
+    /// Guests cannot publish or interact with posts.
+    guest_posts: Option<bool>,
+    /// Allow authors to choose a public audience for profile posts.
+    public_posts: Option<bool>,
+    /// Allow media attachments on profile posts.
+    post_media: Option<bool>,
+    /// Offer RSS feeds of public posts that guests may read.
+    post_rss: Option<bool>,
+    /// Allow accounts to follow authors of profile posts.
+    post_follows: Option<bool>,
+    /// Allow replies to profile posts.
+    post_replies: Option<bool>,
+    /// Allow accounts to boost posts within the original audience.
+    post_boosts: Option<bool>,
+    /// Allow accounts to mark profile posts as favorites.
+    post_favorites: Option<bool>,
+    /// Offer timelines of profile posts the viewer may read.
+    social_feed: Option<bool>,
+    /// Allow viewers to choose personalized ordering for their timelines.
+    social_ranking: Option<bool>,
+    /// Allow recommendations from authors who opt in to discovery.
+    recommendations: Option<bool>,
+    /// Allow ActivityPub on this site. Off by default. Accounts must opt in, and
+    /// authors must explicitly choose each eligible public post to share.
+    activitypub: Option<bool>,
+    /// Allow video on profile posts when `post_media` is on.
+    post_video: Option<bool>,
+    /// Allow audio on profile posts when `post_media` is on.
+    post_audio: Option<bool>,
+    /// Allow tags and topics on profile posts.
+    post_tags: Option<bool>,
+    /// Allow searching visible profile posts. Topic discovery also requires `post_tags`.
+    post_search: Option<bool>,
+    /// Allow polls in profile posts.
+    post_polls: Option<bool>,
+    /// Allow notifications about profile posts and interactions.
+    post_notices: Option<bool>,
+    /// Allow private bookmarks of profile posts.
+    post_bookmarks: Option<bool>,
     /// Who may create an account with a password: `open`, `sso` (only through single sign-on) or
     /// `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and `password_login`
     /// is on.
@@ -549,6 +599,24 @@ pub struct SettingsPatch {
     /// `nobody` a request without a password is not asked for one: it gets the 404 of a wrong
     /// password.
     server_joining: Option<ServerJoining>,
+    /// Exchange calls with other instances. When off, queued items wait.
+    fed: Option<bool>,
+    /// Only exchange calls with instances allowed for the service.
+    fed_allowlist: Option<bool>,
+    /// Request and serve invite previews across instances.
+    fed_invites: Option<bool>,
+    /// Request and serve profiles across instances, subject to each person's privacy settings.
+    fed_profiles: Option<bool>,
+    /// Accept reports from other instances. Sending reports is independent.
+    fed_reports: Option<bool>,
+    /// Search for and list public servers across instances.
+    fed_directory: Option<bool>,
+    /// Which instances may send members to participating servers.
+    fed_servers_in: Option<rchat_wire::FedServerMode>,
+    /// Which instances our accounts may join servers on.
+    fed_servers_out: Option<rchat_wire::FedServerMode>,
+    /// Which instances may share server copies with this instance.
+    fed_servers_hold: Option<rchat_wire::FedServerMode>,
     /// Server search. Off: `GET /api/v1/server_search` answers 404.
     server_search: Option<bool>,
     /// Who may start a direct conversation: `everyone`, `friends` (only with a friend) or `nobody`.
@@ -669,7 +737,8 @@ impl SiteAdmin {
 /// they can be searched, who may start direct conversations, whether friend requests are
 /// on, whether servers can be readable by people who aren't members, the servers a guest
 /// starts in (`guest_servers`), whether the built-in server is kept, who may see profiles and
-/// what accounts may choose for their own.
+/// what accounts may choose for their own. The profile post, timeline and ActivityPub
+/// switches describe site permissions. Account preferences and post visibility still apply.
 /// A switched-off feature's endpoints answer 404, except that
 /// uploads, P2P attachments and outgoing webhooks answer 403, guests get 401 while guest
 /// access is off, and `client_other_instances` gates no endpoint. No authentication. Values
@@ -677,16 +746,18 @@ impl SiteAdmin {
 /// `settings_changed` WebSocket event. General rate-limit bucket.
 #[utoipa::path(get, path = "/api/v1/settings", tag = "Instance", responses((status = 200, description = "Site-wide switches: profanity filter (master switch `profanity_filter` plus per-target `profanity_targets` and `profanity_strict_file_names`), link previews, uploads, P2P attachments, guest access, outgoing webhooks, reports, widgets, encryption, backup phrases, P2P backups, display names, onboarding, password sign-in, the media server, P2P, other instances in this instance's web app, `registration`, `server_creation`, `server_joining`, `server_search`, `dm_creation`, `friend_requests`, `public_reading`, `guest_servers`, `builtin_server`, `profile_visibility` and `profile_choices`", body = PublicSettings), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(()))]
 pub(crate) async fn get_settings(State(state): State<AppState>) -> Json<PublicSettings> {
-    Json(PublicSettings::cached(&state.db).await)
+    let site = PublicSettings::cached(&state.db).await;
+    Json(crate::infrastructure::domains::public_settings(&state, site).await)
 }
 
 /// Change the instance settings
 ///
 /// Changes the switches and choices given and leaves the others as they are. Each change is
 /// noted in the instance audit log and reaches every connection as `settings_changed`. A
-/// setting the server configuration pins is refused. Turning `e2ee` on makes the encryption
-/// delivery keys when they are missing (`e2ee_ds_key` of `GET /api/v1/instance`). General
-/// rate-limit bucket.
+/// setting pinned by the server or managed in the config file is refused. Enabling
+/// recommendations or ActivityPub leaves each account's consent unchanged.
+/// Turning `e2ee` on makes the encryption delivery keys when they are missing
+/// (`e2ee_ds_key` of `GET /api/v1/instance`). General rate-limit bucket.
 #[utoipa::path(patch, path = "/api/v1/admin/settings", tag = "Admin", operation_id = "admin_patch_settings", request_body = SettingsPatch, responses((status = 200, description = "The settings after the change", body = PublicSettings), (status = 400, description = "A value a setting does not take, a name the profanity filter refuses, a setting the server configuration pins, `e2ee_compliance` turned on while no compliance service runs (`The compliance service is not running`, reason `service`), or malformed JSON (plain-text framework error)", body = crate::api::ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody), (status = 404, description = "`Not found`: the caller is not a site administrator", body = crate::api::ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn patch_settings(
     State(state): State<AppState>,
@@ -770,6 +841,10 @@ async fn apply_settings(
         following,
         server_onboarding,
         automations,
+        room_events,
+        workspace_apps,
+        app_links,
+        apps_remote,
         reminders,
         fun_effects,
         device_move,
@@ -784,6 +859,26 @@ async fn apply_settings(
         video,
         screen_share,
         message_search,
+        profile_posts,
+        guest_posts,
+        public_posts,
+        post_media,
+        post_rss,
+        post_follows,
+        post_replies,
+        post_boosts,
+        post_favorites,
+        social_feed,
+        social_ranking,
+        recommendations,
+        activitypub,
+        post_video,
+        post_audio,
+        post_tags,
+        post_search,
+        post_polls,
+        post_notices,
+        post_bookmarks,
         registration,
         upload_expiry_max_days,
         follows_per_channel,
@@ -799,6 +894,15 @@ async fn apply_settings(
         application_registrants,
         server_creators,
         server_joining,
+        fed,
+        fed_allowlist,
+        fed_invites,
+        fed_profiles,
+        fed_reports,
+        fed_directory,
+        fed_servers_in,
+        fed_servers_out,
+        fed_servers_hold,
         server_search,
         dm_creation,
         friend_requests,
@@ -995,7 +1099,7 @@ async fn apply_settings(
             [$((stringify!($field), $field)),+]
         };
     }
-    let features = named![
+    let features: [(&str, Option<bool>); Feature::ALL.len()] = named![
         server_reports,
         instance_reports,
         widgets,
@@ -1023,6 +1127,12 @@ async fn apply_settings(
         sfu,
         p2p,
         client_other_instances,
+        fed,
+        fed_allowlist,
+        fed_invites,
+        fed_profiles,
+        fed_reports,
+        fed_directory,
         server_profiles,
         docs,
         bulk,
@@ -1040,6 +1150,10 @@ async fn apply_settings(
         following,
         server_onboarding,
         automations,
+        workspace_apps,
+        app_links,
+        apps_remote,
+        room_events,
         reminders,
         fun_effects,
         device_move,
@@ -1055,14 +1169,30 @@ async fn apply_settings(
         screen_share,
         message_search,
         push,
+        profile_posts,
+        guest_posts,
+        public_posts,
+        post_media,
+        post_rss,
+        post_follows,
+        post_replies,
+        post_boosts,
+        post_favorites,
+        social_feed,
+        social_ranking,
+        recommendations,
+        activitypub,
+        post_video,
+        post_audio,
+        post_tags,
+        post_search,
+        post_polls,
+        post_notices,
+        post_bookmarks,
     ];
-    debug_assert!(
-        features.len() == Feature::ALL.len()
-            && Feature::ALL
-                .iter()
-                .zip(&features)
-                .all(|(f, (key, _))| f.key() == *key)
-    );
+    for (feature, (key, _)) in Feature::ALL.iter().zip(&features) {
+        debug_assert_eq!(feature.key(), *key);
+    }
     let switches = [
         ("profanity_filter", profanity_filter),
         (STRICT_FILE_NAMES, profanity_strict_file_names),
@@ -1149,6 +1279,9 @@ async fn apply_settings(
         .chain(creators.map(|list| (SERVER_CREATORS, list)))
         .chain(defaults.map(|list| (DEFAULT_SERVERS, list)))
         .chain(server_joining.map(|j| (ServerJoining::KEY, j.as_str().to_string())))
+        .chain(fed_servers_in.map(|v| ("fed_servers_in", v.as_str().to_string())))
+        .chain(fed_servers_out.map(|v| ("fed_servers_out", v.as_str().to_string())))
+        .chain(fed_servers_hold.map(|v| ("fed_servers_hold", v.as_str().to_string())))
         .chain(dm_creation.map(|d| (DmCreation::KEY, d.as_str().to_string())))
         .chain(visibility.map(|level| (Level::KEY, level)))
         .chain(choices.map(|choices| (ProfileChoices::KEY, choices)))
@@ -1285,11 +1418,8 @@ impl<'a> SettingsEdit<'a> {
             .iter()
             .filter(|c| pairs.iter().any(|(key, _)| c.keys().contains(key)))
             .collect();
-        if let Some(control) = touched.iter().find(|c| records.pins(c)) {
-            return Err(ApiError::invalid(
-                format!("Set in the server config: {}", control.env),
-                control.key,
-            ));
+        for control in &touched {
+            records.editable(control)?;
         }
         Ok(Self { pairs, touched })
     }
@@ -1304,6 +1434,24 @@ impl<'a> SettingsEdit<'a> {
     ) -> Result<bool, ApiError> {
         let mut after = before.clone();
         let Self { pairs, touched } = self;
+        // A reload can acquire the lock between parsing a request and its write.
+        let records = ConfigRecords::load_on(conn).await?;
+        for control in &touched {
+            records.editable(control)?;
+        }
+        let changes_sign_in = pairs.iter().any(|(key, _)| {
+            matches!(
+                *key,
+                "password_login"
+                    | "password_change"
+                    | "two_factor"
+                    | "backup_phrase"
+                    | "protection_totp"
+                    | "protection_backup_phrase"
+            )
+        });
+        let had_admin =
+            changes_sign_in && super::site_admins::guard_requirement_change(conn, sso).await?;
         for (key, value) in pairs {
             sqlx::query(
                 "INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -1327,6 +1475,12 @@ impl<'a> SettingsEdit<'a> {
                 sso,
             )
             .await?;
+        }
+        if had_admin && !super::site_admins::guard_requirement_change(conn, sso).await? {
+            return Err(ApiError::invalid(
+                rchat_identity::protections::NO_ADMIN_LEFT,
+                "password_login",
+            ));
         }
         if before
             .get("application_admin_scope")
@@ -1428,6 +1582,9 @@ pub struct ControlRow {
     pub same: bool,
     /// Whether the server configuration pins it, so it can not be changed here.
     pub pinned: bool,
+    /// The governing source: file, pinned, env, page or default.
+    #[serde(default)]
+    pub source: &'static str,
 }
 
 /// One limit in the config view. Limits change only in the server config, at a start.
@@ -1442,12 +1599,18 @@ pub struct LimitRow {
     pub default: Option<i64>,
     /// The range it takes, as `low-high`; empty when any value is taken.
     pub range: String,
+    /// Lower values configured for individual access profiles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<super::config_file::ConfigProfileLimit>,
 }
 
 /// Controls, limits and the state of the database.
 #[derive(Serialize, utoipa::ToSchema)]
 #[schema(as = AdminConfig)]
 pub struct ConfigView {
+    /// Whether a provider or SCIM provisioning can assign access profiles.
+    #[serde(default)]
+    pub sso_rules_enabled: bool,
     /// Origins of public browser relay services used by this site's current devices, the first
     /// 200 by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1461,6 +1624,9 @@ pub struct ConfigView {
     pub controls: Vec<ControlRow>,
     /// Every limit.
     pub limits: Vec<LimitRow>,
+    /// The access file on this copy and current database locks.
+    #[serde(default)]
+    pub file: super::config_file::ConfigFileView,
 }
 
 /// Memberships affected by turning off the instance's server onboarding switch.
@@ -1524,10 +1690,12 @@ pub(crate) async fn get_config(
                 config: config.map(|env| c.shown(env)),
                 same: config.is_some_and(|env| c.same(value, env)),
                 pinned: records.pins(c),
+                source: records.source(c, value),
             }
         })
         .collect();
     let defaults = crate::limits::Limits::default().rows();
+    let mut profile_limits = super::config_file::profile_limits(&state.db).await?;
     let limits = state
         .limits
         .rows()
@@ -1535,6 +1703,7 @@ pub(crate) async fn get_config(
         .zip(defaults)
         .map(|((setting, value), (_, default))| LimitRow {
             env: setting.env,
+            profiles: profile_limits.remove(setting.env).unwrap_or_default(),
             value,
             default,
             range: setting
@@ -1547,6 +1716,8 @@ pub(crate) async fn get_config(
     let push_services_used=sqlx::query_scalar("SELECT DISTINCT s.service FROM push_subscriptions s JOIN tokens t ON t.token=s.session_key WHERE s.transport='web' AND (s.expires_at IS NULL OR s.expires_at>$1) AND t.created_at>=$2 AND (t.created_at>=$3 OR t.last_used_at>=$3) ORDER BY s.service LIMIT 200")
         .bind(now).bind(born).bind(used).fetch_all(&state.db).await?;
     Ok(Json(ConfigView {
+        sso_rules_enabled: super::sso_rules::enabled(&state),
+        file: super::config_file::view(&state).await?,
         push_services_used,
         mobile_push_applications: Some(state.push.mobile.applications(true)),
         controls,
@@ -1590,13 +1761,9 @@ pub(crate) async fn put_report_forms(
 ) -> Result<Json<ReportForms>, ApiError> {
     let user = SiteAdmin::of(user)?.into_user();
     let control = Control::find(forms::KEY).ok_or_else(not_found)?;
-    if ConfigRecords::load(&state.db).await?.pins(control) {
-        return Err(reports::refused(&format!(
-            "Set in the server config: {}",
-            control.env
-        )));
-    }
     let mut tx = state.db.begin().await?;
+    super::two_factor::requirements::hold_site_admins(&mut tx).await?;
+    ConfigRecords::load_on(&mut tx).await?.editable(control)?;
     let stored: Option<String> = sqlx::query("SELECT value FROM settings WHERE key = $1")
         .bind(forms::KEY)
         .fetch_optional(&mut *tx)
@@ -2129,6 +2296,7 @@ pub(crate) async fn remove_server_in(
     if hidden == 0 {
         return Ok(None);
     }
+    crate::fed::servers::outbox::server_deleted(tx, name, at).await?;
     for table in [
         "guest_grants",
         "members",
@@ -2264,8 +2432,10 @@ pub(crate) async fn hide_user_in(
     kind: PurgeKind,
     at: i64,
 ) -> Result<HiddenUser, ApiError> {
+    // A directory delete or a moderation action can reach this path too.
+    // Check the lock on the row that the update would actually hide.
     let hidden = sqlx::query(
-        "UPDATE users SET password_hash = $1 WHERE username = $2 AND password_hash <> $1",
+        "UPDATE users SET password_hash = $1 WHERE username = $2 AND password_hash <> $1 AND policy_locked=0 AND site_admin_locked=0",
     )
     .bind(PURGING_HASH)
     .bind(key)
@@ -2273,6 +2443,9 @@ pub(crate) async fn hide_user_in(
     .await?
     .rows_affected();
     if hidden == 0 {
+        if super::config_file::account_locked(tx, key).await? {
+            return Err(ApiError::invalid("Set in the config file", "username"));
+        }
         let pending = user_row(&mut **tx, key)
             .await?
             .is_some_and(|u| u.password_hash == PURGING_HASH);
@@ -2328,6 +2501,7 @@ pub(crate) async fn ban_in(
     key: &str,
     at: i64,
 ) -> Result<HiddenUser, ApiError> {
+    super::site_admins::ordinary_target(tx, key).await?;
     hide_user_in(tx, key, PurgeKind::Ban, at).await
 }
 
@@ -2340,7 +2514,8 @@ async fn hide_user(
     kind: PurgeKind,
 ) -> Result<(), ApiError> {
     let admin = admin.user().username.as_str();
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    super::site_admins::ordinary_target(&mut tx, key).await?;
     let hidden = hide_user_in(&mut tx, key, kind, state.clock.unix()).await?;
     if hidden.starts_purge() {
         staff_audit::p2p_purge_in(&mut tx, admin, key, hidden.p2p_held(), state.clock.unix())
@@ -2604,6 +2779,7 @@ pub async fn resume_purges(state: &AppState) -> sqlx::Result<u64> {
 /// not delete itself by then, which calls it off.
 async fn begin_own(state: &AppState, key: &str) -> Result<bool, ApiError> {
     let mut tx = state.db.begin().await?;
+    super::two_factor::requirements::hold_site_admins(&mut tx).await?;
     sqlx::query("UPDATE users SET password_hash = password_hash WHERE username = $1")
         .bind(key)
         .execute(&mut *tx)
@@ -2613,7 +2789,13 @@ async fn begin_own(state: &AppState, key: &str) -> Result<bool, ApiError> {
     }
     let kept = match user_row(&mut *tx, key).await? {
         Some(user) if user.password_hash != PURGING_HASH => {
-            account_deletion::refused(&mut tx, &state.sso.config, &user).await?
+            account_deletion::refused(
+                &mut tx,
+                &state.sso.config,
+                &user,
+                state.limits.site_admins_min,
+            )
+            .await?
         }
         Some(_) | None => true,
     };
@@ -2692,12 +2874,14 @@ async fn forget_links(
 ) -> sqlx::Result<()> {
     drop_sso_rows(tx, key).await?;
     scrub_automation_targets(tx, key).await?;
+    crate::api::apps::placement::queue_erasure(tx, key).await?;
+    crate::fed::servers::outbox::account_deleted(tx, key, at).await?;
     // The account's live links end before their maker is forgotten.
     sqlx::query("DELETE FROM guest_grants WHERE password_id IN (SELECT id FROM server_passwords WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL)")
         .bind(key)
         .execute(&mut **tx)
         .await?;
-    sqlx::query("UPDATE server_passwords SET revoked_at = $2 WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL")
+    sqlx::query("UPDATE server_passwords SET revoked_at = $2, link_code = '', link_code_sealed = NULL WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL")
         .bind(key)
         .bind(at)
         .execute(&mut **tx)
@@ -2737,7 +2921,35 @@ async fn forget_links(
         "DELETE FROM here_pings WHERE username = $1",
         "DELETE FROM bulk_delete_jobs WHERE username = $1",
         "DELETE FROM scheduled_messages WHERE username = $1",
+        // A reused name must not inherit a mailbox or be added back to the old
+        // account's correspondence by a reply. This marker does not reserve the name.
+        "INSERT INTO letter_name_holds(username,until) VALUES($1,0) ON CONFLICT(username) DO NOTHING",
+        // Leave shared objects and remote delivery receipts with their holders.
+        // A recipient name in letter_delivered may belong to a different instance.
+        "DELETE FROM letter_bcc WHERE id IN (SELECT id FROM letter_box WHERE username = $1 AND reasons = 'author')",
+        "DELETE FROM letter_box WHERE username = $1",
+        "DELETE FROM letter_ann_box WHERE username = $1",
+        "DELETE FROM letter_gaps WHERE username = $1",
+        "DELETE FROM letter_pulls WHERE username = $1",
+        "DELETE FROM letter_threads WHERE username = $1",
+        "DELETE FROM letter_left WHERE username = $1",
+        "DELETE FROM letter_pending WHERE username = $1",
+        "DELETE FROM letter_thread_labels WHERE username = $1",
+        "DELETE FROM letter_labels WHERE username = $1",
+        "DELETE FROM letter_drafts WHERE username = $1",
+        "DELETE FROM letter_rules WHERE username = $1",
+        "DELETE FROM letter_outbox WHERE username = $1",
+        "DELETE FROM letter_known WHERE username = $1 OR address = $1",
+        "DELETE FROM letter_blocks WHERE username = $1",
+        "DELETE FROM letter_notes WHERE username = $1",
+        "DELETE FROM letter_usage WHERE username = $1",
         "DELETE FROM notices WHERE username = $1",
+        "UPDATE app_records SET author = '' WHERE author = $1",
+        "UPDATE app_doc_versions SET author = '' WHERE author = $1",
+        "UPDATE room_events SET interested = interested - 1 WHERE id IN (SELECT event_id FROM room_event_interest WHERE username = $1) AND interested > 0",
+        "DELETE FROM room_event_interest WHERE username = $1",
+        "DELETE FROM room_event_pings WHERE username = $1",
+        "UPDATE room_events SET created_by = NULL WHERE created_by = $1",
         "DELETE FROM reminders WHERE username = $1",
         "DELETE FROM move_grants WHERE username = $1",
         "DELETE FROM role_memory WHERE username = $1",
@@ -2776,7 +2988,10 @@ async fn drop_user_rows(
     super::oauth::backchannel::remove_account(tx, key, at).await?;
     forget_links(tx, key, at).await?;
     super::applications::members::account_state(tx, key, false, at).await?;
+    super::forum::interactions::forget(db, tx, key, None).await?;
+    crate::activitypub::forget(tx, key).await?;
     for sql in [
+        "DELETE FROM thread_follows WHERE username = $1",
         "DELETE FROM messages WHERE author = $1",
         "UPDATE messages SET fwd_author = NULL WHERE fwd_author = $1",
         "DELETE FROM dms WHERE user_a = $1",
@@ -2795,6 +3010,7 @@ async fn drop_user_rows(
         "UPDATE forum_posts SET answered_by = NULL WHERE answered_by = $1",
         "UPDATE post_revisions SET editor = NULL WHERE editor = $1",
         "UPDATE post_revisions SET hidden_by = NULL WHERE hidden_by = $1",
+        "UPDATE post_wiki_heads SET editor = NULL WHERE editor = $1",
         "UPDATE server_bans SET banned_by = NULL WHERE banned_by = $1",
         "UPDATE member_timeouts SET set_by = NULL WHERE set_by = $1",
         "UPDATE media SET uploader = NULL WHERE uploader = $1",
@@ -2811,6 +3027,14 @@ async fn drop_user_rows(
         "DELETE FROM privacy WHERE username = $1",
         "DELETE FROM temp_passwords WHERE username = $1",
         "UPDATE temp_passwords SET issued_by = NULL WHERE issued_by = $1",
+        "DELETE FROM registration_uses WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "DELETE FROM profile_jobs WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "UPDATE profile_jobs SET actor = NULL WHERE actor = $1",
+        "DELETE FROM user_policy WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "UPDATE user_policy SET set_by = NULL WHERE set_by = $1",
+        "UPDATE profiles SET created_by = NULL WHERE created_by = $1",
+        "UPDATE registration_codes SET created_by = NULL WHERE created_by = $1",
+        "UPDATE users SET site_admin_by = NULL WHERE site_admin_by = $1",
         "DELETE FROM account_factors WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM recovery_codes WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM auth_pending WHERE uid = (SELECT uid FROM users WHERE username = $1)",
@@ -2929,11 +3153,29 @@ pub(crate) async fn remove_phrase(
     if key.contains('\0') {
         return Ok(Json(PhraseRemoved { removed: false }));
     }
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    super::two_factor::requirements::hold_site_admins(&mut tx).await?;
+    let admin = sqlx::query(
+        "SELECT 1 FROM users WHERE username=$1 AND is_site_admin<>0 AND password_hash<>'!purging'",
+    )
+    .bind(&key)
+    .fetch_optional(&mut *tx)
+    .await?
+    .is_some();
+    let had_admin =
+        admin && super::site_admins::guard_requirement_change(&mut tx, &state.sso.config).await?;
     let removed =
         crate::api::recovery::clear_phrase(&mut tx, &key, crate::api::recovery::Clearing::Live)
             .await?;
     if removed {
+        if had_admin
+            && !super::site_admins::guard_requirement_change(&mut tx, &state.sso.config).await?
+        {
+            return Err(ApiError::invalid(
+                rchat_identity::protections::NO_ADMIN_LEFT,
+                "username",
+            ));
+        }
         crate::automations::members::rights_of_account(&mut tx, &key).await?;
         crate::api::instance_audit::record_in(
             &mut tx,
@@ -3057,6 +3299,9 @@ pub(crate) async fn delete_message(
 }
 
 #[cfg(test)]
+mod social_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -3103,6 +3348,90 @@ mod tests {
             let line = Purged(kind, "alice").to_string();
             assert!(!line.contains("alice"), "{line}");
             assert!(line.contains("user#"), "{line}");
+        }
+    }
+
+    #[tokio::test]
+    async fn purge_drops_private_letters() {
+        use crate::db::letters::{self, SendInput, drafts};
+        for (state, db) in crate::api::test_util::each_db("purge_letters").await {
+            for name in ["root", "bob", "carol"] {
+                let _ = reg(&state, name).await.unwrap();
+            }
+            let input = SendInput {
+                to: vec!["carol".into()],
+                cc: vec![],
+                bcc: vec!["root".into()],
+                subject: "Original".into(),
+                body: "Only for the original recipients".into(),
+                files: vec![],
+            };
+            let first = letters::create(&state.db, "bob", &input, None, 1)
+                .await
+                .unwrap();
+            let draft = drafts::Draft {
+                id: "scheduled".into(),
+                input,
+                parent: Some(first.id.clone()),
+                send_at: Some(120),
+                updated_at: 2,
+            };
+            drafts::save(&state.db, "bob", &draft, None, 10)
+                .await
+                .unwrap();
+            let owner = get_user(&state.db, "root").await.unwrap().unwrap();
+            let _ = delete_user(State(state.clone()), Authed(owner), Path("bob".into()))
+                .await
+                .unwrap();
+            settle(&state.db).await;
+            let _ = reg(&state, "bob").await.unwrap();
+            assert!(
+                letters::thread(&state.db, "bob", &first.cid, 3)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(drafts::list(&state.db, "bob").await.unwrap().is_empty());
+            assert_eq!(
+                count(
+                    &state.db,
+                    "SELECT COUNT(*) FROM letter_box WHERE username='bob'"
+                )
+                .await,
+                0
+            );
+            assert_eq!(count(&state.db, "SELECT COUNT(*) FROM letter_bcc").await, 0);
+            let copy = letters::thread(&state.db, "carol", &first.cid, 3)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                copy.messages[0].body.as_deref(),
+                Some("Only for the original recipients")
+            );
+            assert!(copy.messages[0].bcc.is_empty());
+            let reply = SendInput {
+                to: vec!["bob".into()],
+                cc: vec![],
+                bcc: vec![],
+                subject: "Reply".into(),
+                body: "Do not send the private history".into(),
+                files: vec![],
+            };
+            assert!(matches!(
+                letters::create(&state.db, "carol", &reply, Some(&first.id), 4).await,
+                Err(sqlx::Error::Protocol(reason)) if reason == "new_recipient_account"
+            ));
+            assert!(
+                letters::thread(&state.db, "bob", &first.cid, 5)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            letters::create(&state.db, "carol", &reply, None, 6)
+                .await
+                .unwrap();
+            db.done(state).await;
         }
     }
 
@@ -3219,6 +3548,7 @@ mod tests {
             let crate::api::Reason {
                 kind,
                 control,
+                value: _,
                 retry_after,
                 field,
                 until: _,
@@ -4426,12 +4756,16 @@ mod tests {
             assert_eq!(wire[f.key()], json!(f.default_on()), "{f:?}");
         }
         assert_eq!(wire["registration"], json!("open"));
+        assert_eq!(wire["fed_servers_in"], "any");
+        assert_eq!(wire["fed_servers_out"], "any");
+        assert_eq!(wire["fed_servers_hold"], "off");
 
         let mut flipped = serde_json::Map::new();
         for f in Feature::ALL {
             flipped.insert(f.key().to_string(), json!(!f.default_on()));
         }
         flipped.insert("registration".to_string(), json!("sso"));
+        flipped.insert("fed_servers_hold".to_string(), json!("listed"));
         let flipped = serde_json::Value::Object(flipped);
         sqlx::query("INSERT INTO settings(key, value) VALUES('e2ee_compliance_key', 'pk')")
             .execute(&state.db)
@@ -4465,11 +4799,17 @@ mod tests {
                 assert_eq!(s.on(f), !f.default_on(), "{what} {f:?}");
             }
             assert_eq!(s.registration, Registration::Sso, "{what}");
+            assert_eq!(
+                s.fed_servers_hold,
+                rchat_wire::FedServerMode::Listed,
+                "{what}"
+            );
         }
         for f in Feature::ALL {
             assert_eq!(event["settings"][f.key()], json!(!f.default_on()), "{f:?}");
         }
         assert_eq!(event["settings"]["registration"], json!("sso"));
+        assert_eq!(event["settings"]["fed_servers_hold"], "listed");
 
         let one = patch_settings(
             State(state.clone()),
@@ -4483,6 +4823,9 @@ mod tests {
         assert!(!one.server_reports && one.e2ee, "the others stay");
         assert!(
             serde_json::from_value::<SettingsPatch>(json!({"registration": "invite"})).is_err()
+        );
+        assert!(
+            serde_json::from_value::<SettingsPatch>(json!({"fed_servers_hold": true})).is_err()
         );
         done(state, path).await;
     }
@@ -4610,6 +4953,7 @@ mod tests {
     async fn deleting_a_server_or_an_account_cleans_the_reports() {
         let (state, path) = temp_state("reports_cleanup").await;
         let db = &state.db;
+        let _ = reg(&state, "root").await.expect("site administrator");
         let _ = reg(&state, "bob").await.expect("bob");
         let _ = reg(&state, "carol").await.expect("carol");
         sqlx::query("INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'bob', 1)")
@@ -4930,7 +5274,7 @@ mod tests {
             .clone();
         assert_eq!(
             row,
-            json!({"key": "upload_expiry_max_days", "env": "UPLOAD_EXPIRY_MAX_DAYS", "value": "7", "config": null, "same": false, "pinned": false})
+            json!({"key": "upload_expiry_max_days", "env": "UPLOAD_EXPIRY_MAX_DAYS", "value": "7", "config": null, "same": false, "source": "page", "pinned": false})
         );
         Settings::forget(&state.db);
         done(state, path).await;
@@ -4996,19 +5340,19 @@ mod tests {
         };
         assert_eq!(
             control("p2p"),
-            json!({"key": "p2p", "env": "FEATURE_P2P", "value": "off", "config": "off", "same": true, "pinned": true})
+            json!({"key": "p2p", "env": "FEATURE_P2P", "value": "off", "config": "off", "same": true, "source": "pinned", "pinned": true})
         );
         assert_eq!(
             control("registration"),
-            json!({"key": "registration", "env": "AUTH_REGISTRATION", "value": "sso", "config": "closed", "same": false, "pinned": false})
+            json!({"key": "registration", "env": "AUTH_REGISTRATION", "value": "sso", "config": "closed", "same": false, "source": "page", "pinned": false})
         );
         assert_eq!(
             control("sfu"),
-            json!({"key": "sfu", "env": "FEATURE_SFU", "value": "off", "config": null, "same": false, "pinned": false})
+            json!({"key": "sfu", "env": "FEATURE_SFU", "value": "off", "config": null, "same": false, "source": "default", "pinned": false})
         );
         assert_eq!(
             control("profanity_targets"),
-            json!({"key": "profanity_targets", "env": "PROFANITY_TARGETS", "value": "messages,links", "config": "messages,links", "same": true, "pinned": false})
+            json!({"key": "profanity_targets", "env": "PROFANITY_TARGETS", "value": "messages,links", "config": "messages,links", "same": true, "source": "env", "pinned": false})
         );
 
         let limits = view["limits"].as_array().expect("limits");
@@ -5131,7 +5475,7 @@ mod tests {
         }
         assert_eq!(
             forms(&state).await,
-            json!({"key": "report_forms", "env": "REPORT_FORMS_FILE", "value": "rev 2, 5 categories", "config": "rev 1, 5 categories", "same": true, "pinned": false}),
+            json!({"key": "report_forms", "env": "REPORT_FORMS_FILE", "value": "rev 2, 5 categories", "config": "rev 1, 5 categories", "same": true, "source": "env", "pinned": false}),
             "the same forms at another revision"
         );
         stored.forms[1].label = "Bug".to_string();

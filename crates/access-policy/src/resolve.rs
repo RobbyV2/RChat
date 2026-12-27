@@ -81,12 +81,16 @@ where
     read(v)
 }
 
-fn valid_key(key: &str) -> bool {
-    let initial = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
-    !key.is_empty()
-        && key.len() <= 100
-        && initial(key.as_bytes()[0])
-        && key.bytes().all(|c| initial(c) || matches!(c, b'_' | b'-'))
+pub fn valid_key(key: &str) -> bool {
+    // Name-joined servers use their lowercased display names as keys. They
+    // can contain spaces, periods, and non-ASCII characters. The server's
+    // 100-character limit counts Unicode scalar values, not UTF-8 bytes.
+    !matches!(key, "" | "." | "..")
+        && key.trim() == key
+        && key.chars().nth(100).is_none()
+        && !key
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
 }
 
 fn servers(value: &Value, max: usize) -> Option<Servers> {
@@ -209,13 +213,20 @@ impl Layers<'_> {
 
     fn list(&mut self, name: &'static str, auto: bool) -> Servers {
         let mut source = Source::Default;
+        let limit = self
+            .site
+            .limits
+            .get("PROFILE_SERVERS_MAX")
+            .and_then(Value::as_u64)
+            .filter(|n| (1..=5_000).contains(n))
+            .unwrap_or(200) as usize;
         let (first, max) = if auto {
             if self.site.defaults.contains_key(name) {
                 self.warnings.insert(Warning::Ignored(name));
             }
             (self.site.settings.get(items::DEFAULT_SERVERS.key()), 10)
         } else {
-            (self.site.defaults.get(name), 200)
+            (self.site.defaults.get(name), limit)
         };
         let mut result = match first {
             Some(raw) => {
@@ -227,7 +238,7 @@ impl Layers<'_> {
         if let Some(raw) = self.profile.and_then(|p| p.get(name)) {
             source = Source::Profile;
             result =
-                servers(raw, 200).unwrap_or_else(|| self.invalid(source, name, Servers::new()));
+                servers(raw, limit).unwrap_or_else(|| self.invalid(source, name, Servers::new()));
         }
         if let Some(raw) = self.exceptions.and_then(|e| e.get(name)) {
             match servers(raw, 50) {
@@ -484,6 +495,32 @@ impl Site {
 }
 
 impl Effective {
+    /// The resolved server list. Only trusted code applying a profile may
+    /// use this directly. Public responses use the filtered page instead.
+    pub fn auto_join(&self) -> &Servers {
+        &self.auto
+    }
+
+    pub fn listed_keys(&self) -> Option<&Servers> {
+        (self.scope == Scope::Listed).then_some(&self.listed)
+    }
+
+    pub fn creation(&self) -> Creation {
+        self.creation
+    }
+
+    pub fn joining(&self) -> Joining {
+        self.joining
+    }
+
+    pub fn direct(&self) -> Direct {
+        self.direct
+    }
+
+    pub fn remote(&self) -> Remote {
+        self.remote
+    }
+
     pub fn enabled(&self, switch: Switch) -> bool {
         self.switches[&switch]
     }

@@ -111,14 +111,24 @@ async fn headers_are_read_only_on_the_authenticated_connection() {
         h.insert(group, names.parse().unwrap());
         h.insert("remote-email", "private@example.test".parse().unwrap());
         h.insert("x-forwarded-for", "203.0.113.51".parse().unwrap());
-        assert!(proxy.identity(&sso, peer, &h, 0).await.is_none());
+        assert!(
+            proxy
+                .identity(&sso, &Default::default(), peer, &h, 0)
+                .await
+                .is_none()
+        );
         h.insert("x-rchat-proxy-secret", "wrong".parse().unwrap());
-        assert!(proxy.identity(&sso, peer, &h, 0).await.is_none());
+        assert!(
+            proxy
+                .identity(&sso, &Default::default(), peer, &h, 0)
+                .await
+                .is_none()
+        );
         h.insert("x-rchat-proxy-secret", SECRET.parse().unwrap());
         if preset == "oauth2-proxy" {
             assert_eq!(
                 proxy
-                    .identity(&sso, peer, &h, 0)
+                    .identity(&sso, &Default::default(), peer, &h, 0)
                     .await
                     .unwrap()
                     .0
@@ -130,23 +140,47 @@ async fn headers_are_read_only_on_the_authenticated_connection() {
         h.insert(user, "maple".parse().unwrap());
         assert!(
             proxy
-                .identity(&sso, "192.0.2.1".parse().unwrap(), &h, 0)
+                .identity(
+                    &sso,
+                    &Default::default(),
+                    "192.0.2.1".parse().unwrap(),
+                    &h,
+                    0
+                )
                 .await
                 .is_none()
         );
-        let (mut id, amr) = proxy.identity(&sso, peer, &h, 0).await.unwrap();
+        let (mut id, amr) = proxy
+            .identity(&sso, &Default::default(), peer, &h, 0)
+            .await
+            .unwrap();
         assert_eq!(id.issuer, "forward:proxy");
         assert_eq!(id.username_claim.as_deref(), Some("maple"));
         id.groups.sort();
         assert_eq!(id.groups, ["staff", "team"]);
         assert!(amr.is_empty());
         h.insert(user, "   ".parse().unwrap());
-        assert!(proxy.identity(&sso, peer, &h, 0).await.is_none());
+        assert!(
+            proxy
+                .identity(&sso, &Default::default(), peer, &h, 0)
+                .await
+                .is_none()
+        );
         h.insert(user, "maple".parse().unwrap());
         h.append(subject, "other".parse().unwrap());
-        assert!(proxy.identity(&sso, peer, &h, 0).await.is_none());
+        assert!(
+            proxy
+                .identity(&sso, &Default::default(), peer, &h, 0)
+                .await
+                .is_none()
+        );
         h.insert(subject, "".parse().unwrap());
-        assert!(proxy.identity(&sso, peer, &h, 0).await.is_none());
+        assert!(
+            proxy
+                .identity(&sso, &Default::default(), peer, &h, 0)
+                .await
+                .is_none()
+        );
     }
 }
 
@@ -173,7 +207,10 @@ async fn pomerium_assertions_carry_only_signed_claims_and_refresh_rotated_keys_o
         h.insert("remote-user", "unrelated".parse().unwrap());
         let assertion = "x-pomerium-jwt-assertion";
         h.insert(assertion, idp.sign(claims.clone()).parse().unwrap());
-        let (id, amr) = proxy.identity(&sso, peer, &h, now).await.unwrap();
+        let (id, amr) = proxy
+            .identity(&sso, &Default::default(), peer, &h, now)
+            .await
+            .unwrap();
         assert_eq!(id.username_claim.as_deref(), Some("leaf"));
         assert_eq!(id.groups, ["team"]);
         assert_eq!(amr, ["mfa"]);
@@ -187,14 +224,22 @@ async fn pomerium_assertions_carry_only_signed_claims_and_refresh_rotated_keys_o
             let mut bad = claims.clone();
             bad[claim] = value;
             h.insert(assertion, idp.sign(bad).parse().unwrap());
-            assert!(proxy.identity(&sso, peer, &h, now).await.is_none());
+            assert!(
+                proxy
+                    .identity(&sso, &Default::default(), peer, &h, now)
+                    .await
+                    .is_none()
+            );
         }
         assert_eq!(idp.jwks_fetches(), 1);
         for expected in [true, false] {
             idp.rotate_key();
             h.insert(assertion, idp.sign(claims.clone()).parse().unwrap());
             assert_eq!(
-                proxy.identity(&sso, peer, &h, now).await.is_some(),
+                proxy
+                    .identity(&sso, &Default::default(), peer, &h, now)
+                    .await
+                    .is_some(),
                 expected
             );
             assert_eq!(idp.jwks_fetches(), 2);
@@ -252,6 +297,45 @@ const AUTO: &[(&str, &str)] = &[
     ("FORWARD_AUTH_FIRST_SUBJECT", "first"),
     ("FORWARD_AUTH_LOGOUT_URL", "https://login.example/logout"),
 ];
+
+#[tokio::test]
+async fn registration_codes_allow_linked_sign_in_without_creating_proxy_accounts() {
+    for (state, db) in each_db("forward_registration").await {
+        let app = site(&state, AUTO);
+        let query = format!("challenge={}", challenge_of(VERIFIER));
+        let pending = code(&app, "first", "/").await;
+        crate::api::test_util::site_sets(&state, json!({"registration":"codes"})).await;
+        assert_eq!(page(&app, "first", &query).await.status(), 404);
+        assert_eq!(
+            call(&app, "POST", EXCHANGE, "", exchange(&pending)).await.0,
+            403
+        );
+        assert!(
+            crate::db::get_user(&state.db, "leaf")
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        crate::api::test_util::site_sets(&state, json!({"registration":"sso"})).await;
+        let initial = code(&app, "first", "/").await;
+        let _ = ok_body(&app, "POST", EXCHANGE, "", exchange(&initial)).await;
+        assert!(
+            !crate::db::get_user(&state.db, "leaf")
+                .await
+                .unwrap()
+                .unwrap()
+                .is_site_admin
+        );
+        crate::api::test_util::site_sets(&state, json!({"registration":"codes"})).await;
+        let linked = code(&app, "first", "/").await;
+        let session = ok_body(&app, "POST", EXCHANGE, "", exchange(&linked)).await;
+        assert_eq!(session["user"]["username"], "leaf");
+        assert_eq!(page(&app, "other", &query).await.status(), 404);
+        drop(app);
+        db.done(state).await;
+    }
+}
 
 #[tokio::test]
 async fn first_account_requires_a_designated_subject_and_a_single_use_verifier() {

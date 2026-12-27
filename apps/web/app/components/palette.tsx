@@ -6,6 +6,7 @@ import { Covered } from './covered'
 import { Name, useNameLabels } from './name'
 import { accountLabel, notAName } from '../lib/names'
 import { client } from '../lib/client/client'
+import { useP2p } from '../lib/client/p2p_react'
 import { AccountProvider, useAccount } from '../lib/client/react'
 
 import {
@@ -16,10 +17,12 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type MouseEvent,
 } from 'react'
-import { ArrowLeft, Command, CornerDownLeft, Search } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Command, CornerDownLeft, Search, SearchX, X } from 'lucide-react'
 import { fuzzyParts } from '../lib/fuzzy'
 import type { HereFocus } from '../lib/here_request'
+import { composing } from '../lib/keys'
 import { useHome } from '../lib/home_store'
 import { loadSignInChoices } from '../lib/sso_actions'
 import { registerAppActions } from '../lib/actions'
@@ -38,7 +41,7 @@ import {
   type PaletteItem,
 } from '../lib/palette'
 import { accountPaletteSections, createPaletteChanges } from '../lib/client/palette_accounts'
-import { noApi, type ResultCtx } from '../lib/palette_results'
+import { noApi, type ResultCtx, type Section } from '../lib/palette_results'
 import {
   closePalette,
   closePalettePoll,
@@ -60,9 +63,9 @@ import { ApiConsoleFor } from './api_console'
 import { useMedia } from './context_menu'
 import { CreatePollDialog } from './poll_dialog'
 import dynamic from 'next/dynamic'
-import { Button, Chip, IconButton } from './controls'
+import { Button, Chip, IconButton, Select } from './controls'
 import { Inset, Row, Surface } from './layout'
-import { Masked, MaskedText, Sheet } from './ui'
+import { MaskControl, Masked, MaskedText, Sheet } from './ui'
 import { layerAbove } from '../lib/layer_focus'
 import { resultIndex } from '../lib/choice_keys'
 import { useToggleKeys } from './choice_keys'
@@ -155,6 +158,63 @@ export function PaletteButton({ rail = false }: { rail?: boolean }) {
   )
 }
 
+// A result can open another signed-in account or peer identity. For those rows use only
+// the label admitted and filtered by accountPaletteSections. Commands use the actor.
+function PaletteScope({
+  id,
+  owner,
+  onClose,
+}: {
+  id: string
+  owner?: Section['owner']
+  onClose: () => void
+}) {
+  const account = useAccount()
+  const username = useStore(s => s.me?.username)
+  const guest = useStore(s => s.guest)
+  const streamer = useStore(s => s.streamer)
+  const peer = useP2p(s => s.enabled && s.name)
+  const identity = peer && account.identities.coversView() ? peer : null
+  const switching = owner && (owner.account !== account || owner.local !== null)
+  const name = guest ? 'Guest' : username
+  const label =
+    owner?.label ??
+    [identity && identity + ' · P2P', name, account.conn.host].filter(Boolean).join(' · ')
+  const key = usePaletteKey()
+  return (
+    <Inset pad="md" inset="sides" place="shrink-0">
+      <Row gap="sm">
+        <Command size={16} aria-hidden className="shrink-0 text-primary" />
+        <Row id={id} gap="xs" text="sm" place="flex-1">
+          <span className="shrink-0 text-on-surface-variant">
+            {switching ? 'Open as' : 'Using'}
+          </span>
+          {streamer || !label ? (
+            <span className="truncate">
+              {owner?.local || identity ? 'P2P identity' : guest ? 'Guest' : 'Current account'}
+            </span>
+          ) : (
+            <MaskControl>
+              <Name
+                of={accountLabel(label)}
+                fit="line"
+                place="min-w-0"
+                look="truncate font-medium"
+              />
+            </MaskControl>
+          )}
+        </Row>
+        {key && (
+          <kbd className="hidden shrink-0 font-mono text-xs text-on-surface-variant md:block">
+            {key}
+          </kbd>
+        )}
+        <IconButton icon={X} size="lg" label="Close command palette" onClick={onClose} />
+      </Row>
+    </Inset>
+  )
+}
+
 function Title({ item, hits }: { item: PaletteItem; hits: number[] }) {
   const mask = useMask(item.own)
   const masked = item.name === true && mask(item.title) !== item.title
@@ -163,14 +223,14 @@ function Title({ item, hits }: { item: PaletteItem; hits: number[] }) {
     <Covered
       what="title"
       on={!!item.name}
-      look={item.danger ? 'truncate text-sm text-error' : 'truncate text-sm text-on-surface'}
+      look={item.danger ? 'truncate text-sm text-error' : 'truncate text-sm'}
     >
       {item.originalTitle ? (
         <MaskedText key={item.originalTitle} text={item.originalTitle} shown={item.title} />
       ) : parts ? (
         parts.map((p, i) =>
           p.hit ? (
-            <mark key={i} className="bg-transparent font-semibold text-primary">
+            <mark key={i} className="bg-transparent font-semibold text-inherit">
               {p.text}
             </mark>
           ) : (
@@ -187,7 +247,15 @@ function Title({ item, hits }: { item: PaletteItem; hits: number[] }) {
 }
 
 const optionLook = (active: boolean) =>
-  `app-target min-h-11 ${active ? 'bg-secondary-container text-on-secondary-container' : ''}` as const
+  active
+    ? 'app-target min-h-11 forced-colors:outline-2 forced-colors:-outline-offset-2'
+    : 'app-target min-h-11 hover:bg-surface-container-highest'
+
+// Options use virtual focus. Even a click that keeps the palette open must leave the
+// editor ready for typing. Touch scrolling and clicking a masked word still work.
+const keepEditor = (event: MouseEvent) => {
+  if (event.button === 0) event.preventDefault()
+}
 
 function ResultRow({
   id,
@@ -211,19 +279,22 @@ function ResultRow({
       role="option"
       aria-selected={active}
       data-palette-item={item.id}
+      aria-disabled={item.disabled || undefined}
+      onMouseDown={keepEditor}
       onClick={onPick}
       onMouseMove={onHover}
       row
       pad="md"
       inset="chip"
-      gap="md"
-      tone="plain"
+      gap="sm"
+      tone={active ? 'primary' : 'plain'}
       radius="lg"
       look={optionLook(active)}
     >
       <Icon
-        size={16}
-        className={`shrink-0 ${item.danger ? 'text-error' : 'text-on-surface-variant'}`}
+        size={18}
+        aria-hidden
+        className={`shrink-0 ${item.danger ? 'text-error' : active ? '' : 'text-on-surface-variant'}`}
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <Title item={item} hits={hits} />
@@ -231,7 +302,13 @@ function ResultRow({
           <Covered
             what="title"
             on={!!item.subtitleName}
-            look="truncate text-xs text-on-surface-variant"
+            look={
+              item.disabled
+                ? 'wrap-anywhere text-xs'
+                : active
+                  ? 'truncate text-xs'
+                  : 'truncate text-xs text-on-surface-variant'
+            }
           >
             {item.originalSubtitle ? (
               <MaskedText
@@ -253,12 +330,17 @@ function ResultRow({
           pad="xs"
           inset="chip"
           look="rounded-md edge-outline-variant font-mono text-2xs text-on-surface-variant"
-          place="shrink-0"
+          place="hidden shrink-0 md:flex"
         >
           {/^Mod|^Shift|^Escape/.test(item.hint) ? shortcutLabel(item.hint) : item.hint}
         </Inset>
       )}
-      {item.arg && <span className="shrink-0 text-xs text-on-surface-variant">…</span>}
+      {!item.disabled &&
+        (item.arg || item.group === 'here' ? (
+          <ChevronRight size={16} className="shrink-0" aria-hidden />
+        ) : (
+          active && <CornerDownLeft size={16} className="shrink-0" aria-hidden />
+        ))}
     </Surface>
   )
 }
@@ -275,7 +357,7 @@ function usePaletteInput(
 ) {
   const ref = useRef<HTMLInputElement>(null)
   const listId = useId()
-  const optionId = count ? `${listId}-${current}` : undefined
+  const optionId = count && current >= 0 && current < count ? `${listId}-${current}` : undefined
   useEffect(() => ref.current?.focus(), [])
   useEffect(() => {
     if (optionId)
@@ -287,18 +369,17 @@ function usePaletteInput(
   }, [optionId, text])
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.defaultPrevented || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.shiftKey)
-      return
+    if (e.defaultPrevented || composing(e) || e.metaKey || e.ctrlKey || e.shiftKey) return
     if (e.altKey) {
       if (e.key === 'Enter' && reveal && optionId) {
         e.preventDefault()
-        reveal(document.getElementById(optionId))
+        if (!e.repeat) reveal(document.getElementById(optionId))
       }
       return
     }
     if (e.key === 'Enter') {
       e.preventDefault()
-      run()
+      if (!e.repeat) run()
       return
     }
     const next = resultIndex(e.key, current, count ?? 0)
@@ -337,7 +418,7 @@ const running = new WeakSet<PaletteView>()
 async function runItem(item: PaletteItem, values: string[] = []) {
   const palette = client.palette.store
   const start = palette.getState()
-  if (start.feedback?.cancel || running.has(start.view)) return
+  if (item.disabled || start.feedback?.cancel || running.has(start.view)) return
   running.add(start.view)
   palette.setState({ feedback: null })
   if (!item.action && !item.keepOpen) closePalette()
@@ -353,7 +434,15 @@ async function runItem(item: PaletteItem, values: string[] = []) {
   else if (!item.keepOpen) closePalette()
 }
 
-function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
+function ArgView({
+  item,
+  scopeId,
+  onBack,
+}: {
+  item: PaletteItem
+  scopeId: string
+  onBack: () => void
+}) {
   const acct = useAccount()
   const steps = item.steps?.length ? item.steps : [item.arg!]
   const [index, setIndex] = useState(0)
@@ -365,7 +454,12 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
   const errorId = useId()
   const choices = arg.choices ?? null
   const query = text.trim().toLowerCase()
-  const shown = choices?.filter(c => !query || c.label.toLowerCase().includes(query)) ?? []
+  const shown =
+    choices?.filter(
+      c =>
+        !query || c.label.toLowerCase().includes(query) || c.subtitle?.toLowerCase().includes(query)
+    ) ?? []
+  const current = active < shown.length ? active : 0
 
   const advance = (next: number, values: string[]) => {
     setIndex(next)
@@ -396,13 +490,14 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
 
   const submit = () => {
     if (choices) {
-      const c = shown[active]
+      const c = shown[current]
       if (c) finish(c.value)
       return
     }
     const problem = arg.check?.(text) ?? null
     if (problem) {
       setError(problem)
+      field.ref.current?.focus()
       return
     }
     finish(text.trim())
@@ -411,7 +506,7 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
   const { field, listId } = usePaletteInput(
     text,
     choices ? shown.length : null,
-    active,
+    current,
     setActive,
     submit
   )
@@ -421,30 +516,37 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
       <Surface pad="md" inset="bar" tone="plain" radius="none" border="bottom" place="shrink-0">
         <Row gap="sm">
           <IconButton icon={ArrowLeft} label="Back" size="lg" onClick={back} />
-          <span className="min-w-0 truncate font-medium">
-            <Title item={item} hits={[]} />
+          <span className="min-w-0 flex-1 truncate font-medium">
+            <MaskControl>
+              <Title item={item} hits={[]} />
+            </MaskControl>
           </span>
           {steps.length > 1 && (
-            <span role="status" className="text-sm text-on-surface-variant">
+            <span role="status" className="shrink-0 text-sm text-on-surface-variant">
               {index + 1} of {steps.length}
             </span>
           )}
         </Row>
       </Surface>
-      <Surface pad="lg" inset="bar" gap="md" tone="plain" radius="none">
+      <Surface pad="md" inset="bar" gap="xs" tone="plain" radius="none" place="shrink-0">
+        <label htmlFor={listId + '-input'} className="text-sm font-medium wrap-anywhere">
+          {arg.placeholder}
+        </label>
         <Row gap="sm">
+          {choices && <Search size={16} aria-hidden className="shrink-0 text-on-surface-variant" />}
           <input
             {...field}
+            id={listId + '-input'}
+            data-palette-input
             onChange={e => {
               setText(e.target.value)
               setError(null)
               setActive(0)
             }}
-            placeholder={arg.placeholder}
-            aria-label={arg.placeholder}
+            placeholder={choices ? 'Filter choices' : arg.placeholder}
             aria-invalid={error !== null}
-            aria-describedby={error ? errorId : undefined}
-            className="app-target min-h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:text-sm"
+            aria-describedby={error ? scopeId + ' ' + errorId : scopeId}
+            className="app-target min-h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant"
           />
           {!choices && (
             <IconButton
@@ -461,44 +563,41 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
           </p>
         )}
       </Surface>
-      {choices && !shown.length && (
-        <Inset pad="lg">
-          <p role="status" className="text-center text-sm text-on-surface-variant">
-            {query ? 'No matching choices.' : 'No choices available.'}
-          </p>
-        </Inset>
-      )}
       {choices && (
-        <Surface
-          id={listId}
-          role="listbox"
-          aria-label={arg.placeholder}
-          pad="sm"
-          tone="plain"
-          radius="none"
-          place="min-h-0 flex-auto overflow-y-auto overscroll-contain"
-        >
-          {shown.map((c, i) => (
-            <Surface
-              key={c.value}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              place="shrink-0"
-              onClick={() => finish(c.value)}
-              onMouseMove={() => i !== active && setActive(i)}
-              pad="md"
-              inset="sides"
-              row
-              tone="plain"
-              radius="lg"
-              text="sm"
-              look={optionLook(i === active)}
-            >
-              {c.label}
-            </Surface>
-          ))}
-        </Surface>
+        <Inset pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
+          {!shown.length && (
+            <p role="status" className="text-center text-sm text-on-surface-variant">
+              {query ? 'No matching choices.' : 'No choices available.'}
+            </p>
+          )}
+          <div id={listId} role="listbox" aria-label={arg.placeholder}>
+            {shown.map((c, i) => (
+              <Surface
+                key={c.value}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === current}
+                onMouseDown={keepEditor}
+                onClick={() => finish(c.value)}
+                onMouseMove={() => i !== current && setActive(i)}
+                pad="md"
+                inset="chip"
+                gap="sm"
+                row
+                tone={i === current ? 'primary' : 'plain'}
+                radius="lg"
+                text="sm"
+                look={optionLook(i === current)}
+              >
+                <span className="min-w-0 flex-1 wrap-anywhere">
+                  {c.label}
+                  {c.subtitle && <span className="block text-xs">{c.subtitle}</span>}
+                </span>
+                {i === current && <CornerDownLeft size={16} className="shrink-0" aria-hidden />}
+              </Surface>
+            ))}
+          </div>
+        </Inset>
       )}
     </div>
   )
@@ -556,6 +655,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
 
   const text = usePaletteUi(s => s.text)
   const indexMode = useIndexStatus(s => s.mode)
+  const indexState = useIndexStatus(s => s.state)
   const apiLoading = useApiDoc(s => s.loading)
   const apiError = useApiDoc(s => s.error)
   const sections = useResults(text, focused)
@@ -564,9 +664,11 @@ function ListView({ focused }: { focused: HereFocus | null }) {
       sections.flatMap(section =>
         section.items.map(({ item }) => ({
           item,
+          owner: section.owner,
           key: JSON.stringify([
             section.owner?.account.renderKey,
             section.owner?.local,
+            section.group,
             section.label,
             item.id,
           ]),
@@ -585,27 +687,30 @@ function ListView({ focused }: { focused: HereFocus | null }) {
     mode
   )
   const apiMode = mode === 'api' && !noConsole
+  const filter = prefixes.find(p => p.mode === mode)
 
   useEffect(() => {
     if (apiMode) void acct.apiDoc.loadApiDoc()
   }, [acct, apiMode])
 
-  const current = Math.max(
-    0,
-    selection?.text === text ? options.findIndex(o => o.key === selection.key) : 0
-  )
+  const selected = selection?.text === text ? options.findIndex(o => o.key === selection.key) : -1
+  const current =
+    selected >= 0
+      ? selected
+      : Math.max(
+          0,
+          options.findIndex(o => !o.item.disabled)
+        )
+  const active = options[current]
   const setActive = (i: number) => select({ text, key: options[i].key })
 
-  const ownerOf = (item: PaletteItem) =>
-    sections.find(s => s.items.some(row => row.item === item))?.owner?.account ?? acct
-
-  const pick = (item: PaletteItem | undefined) => {
-    if (!item || item.available?.() === false) return
+  const pick = (item: PaletteItem | undefined, owner?: Section['owner']) => {
+    if (!item || item.disabled || item.available?.() === false) return
     if (item.arg) {
       setPaletteView({ kind: 'arg', item })
       return
     }
-    if (counted(item.id)) ownerOf(item).palettePrefs.noteUsed(item.id)
+    if (counted(item.id)) (owner?.account ?? acct).palettePrefs.noteUsed(item.id)
     void runItem(item)
   }
 
@@ -616,44 +721,62 @@ function ListView({ focused }: { focused: HereFocus | null }) {
     setActive,
     () => {
       if (fun?.enter(paletteCtx(acct.store.getState(), acct), text)) closePalette()
-      else pick(options[current]?.item)
+      else pick(active?.item, active?.owner)
     },
     row => {
-      const item = options[current]?.item
-      if (item && item.available?.() !== false) revealMasked(row, ownerOf(item))
+      if (active && active.item.available?.() !== false)
+        revealMasked(row, active.owner?.account ?? acct)
     }
   )
 
-  const setMode = (prefix: string) => {
-    setPaletteText(prefix + q)
+  const search = (next: string) => {
+    setPaletteText(next)
     field.ref.current?.focus()
   }
 
+  const messages = mode === 'all' && q.length > 1
+  const indexing = messages && (indexState === 'loading' || indexState === 'backfilling')
+  const loading = apiMode && apiLoading
+  const failed = apiMode && apiError
+  const scopeId = listId + '-scope'
   let n = 0
   return (
-    <div className="flex min-h-0 flex-auto flex-col">
-      <Inset pad="lg" inset="sides" border="bottom" place="shrink-0">
-        <Row gap="md">
-          <Search size={18} aria-hidden className="shrink-0 text-on-surface-variant" />
+    <div className="@container flex min-h-0 flex-auto flex-col">
+      <PaletteScope id={scopeId} owner={active?.owner} onClose={closePalette} />
+      <Inset pad="md" inset="sides" place="shrink-0">
+        <Surface
+          as="label"
+          data-palette-editor
+          pad="md"
+          inset="sides"
+          gap="md"
+          tone="low"
+          radius="lg"
+          row
+        >
+          <Search size={18} aria-hidden className="shrink-0 text-primary" />
           <input
             {...field}
             onChange={e => setPaletteText(e.target.value)}
             aria-label="Search or run a command"
-            placeholder="Search, or type > for commands"
+            aria-describedby={scopeId + ' ' + listId + '-help'}
+            placeholder="Search or type > for commands"
             data-palette-input
-            className="app-target h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant"
+            className="app-target min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant"
           />
-        </Row>
+          <span className="sr-only" id={listId + '-help'}>
+            Use up and down arrows to move, Enter to choose and Escape to close. Type ? for help.
+          </span>
+        </Surface>
       </Inset>
-      <Inset
-        {...filters.group}
-        aria-label="Narrow the search"
-        pad="md"
-        inset="bar"
-        border="bottom"
-        place="shrink-0 overflow-x-auto overscroll-contain"
-      >
-        <Row gap="xs" wrap>
+      <Inset pad="md" inset="bar" border="bottom" place="shrink-0">
+        <Row
+          {...filters.group}
+          aria-label="Narrow the search"
+          gap="xs"
+          wrap
+          place="hidden @md:flex"
+        >
           {prefixes.map((p, index) => {
             const on = mode === p.mode
             return (
@@ -662,7 +785,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
                 {...filters.item(index)}
                 on={on}
                 title={notAName(`${p.label} (${p.prefix})`)}
-                onClick={() => setMode(on ? '' : p.prefix)}
+                onClick={() => search((on ? '' : p.prefix) + q)}
                 place="shrink-0"
               >
                 <span className="font-mono font-semibold">{p.prefix}</span> {p.label}
@@ -670,79 +793,128 @@ function ListView({ focused }: { focused: HereFocus | null }) {
             )
           })}
         </Row>
+        {/* Keep the full set of permitted scopes within reach at large text sizes and
+            above a mobile keyboard. Native selection also works with a screen reader. */}
+        <Row gap="sm" place="@md:hidden">
+          <Select
+            label="Narrow the search"
+            labelShown={false}
+            value={filter?.prefix ?? ''}
+            onChange={event => search(event.currentTarget.value + q)}
+          >
+            <option value="">All results</option>
+            {prefixes.map(p => (
+              <option key={p.prefix} value={p.prefix}>
+                {p.prefix} {p.label}
+              </option>
+            ))}
+          </Select>
+          <span className="shrink-0 @max-xs:hidden">
+            <Chip on={mode === 'help'} onClick={() => search(mode === 'help' ? q : '?')}>
+              <span className="font-mono font-semibold">?</span> Help
+            </Chip>
+          </span>
+        </Row>
       </Inset>
       <Inset pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
-        <div id={listId} role="listbox" aria-label="Results" aria-busy={apiMode && apiLoading}>
-          {sections.map((sec, ix) => (
-            <div
-              key={JSON.stringify([
-                sec.owner?.account.renderKey,
-                sec.owner?.local,
-                sec.group,
-                sec.label,
-              ])}
-              role="group"
-              aria-label={
-                sec.owner ? say(accountLabel(sec.owner.label)) + ' · ' + sec.label : sec.label
-              }
-              data-palette-owner={sec.owner?.account.renderKey}
-              data-palette-identity={sec.owner?.local}
-            >
-              <Surface pad="md" inset="bar" gap="sm" tone="plain" radius="none">
-                {sec.owner &&
-                  (sections[ix - 1]?.owner?.account !== sec.owner.account ||
-                    sections[ix - 1]?.owner?.local !== sec.owner.local) && (
-                    <Name as="h3" of={accountLabel(sec.owner.label)} look="text-sm font-semibold" />
-                  )}
-                <p className="text-2xs font-medium tracking-wide text-on-surface-variant uppercase">
-                  {sec.label}
-                </p>
-              </Surface>
-              {sec.items.map(({ item, hits }) => {
-                const i = n++
-                return (
-                  <ResultRow
-                    key={`${sec.group}:${sec.label}:${item.id}`}
-                    id={`${listId}-${i}`}
-                    item={item}
-                    hits={hits}
-                    active={i === current}
-                    onPick={() => pick(item)}
-                    onHover={() => i !== current && setActive(i)}
-                  />
-                )
-              })}
-            </div>
-          ))}
-        </div>
-        {apiMode && apiLoading && (
+        <span role="status" className="sr-only">
+          {!!options.length &&
+            `${filter?.label ?? 'Search'}: ${options.length} ${options.length === 1 ? 'result' : 'results'}`}
+        </span>
+        <MaskControl>
+          <div id={listId} role="listbox" aria-label="Results" aria-busy={loading}>
+            {sections.map((sec, ix) => (
+              <div
+                key={JSON.stringify([
+                  sec.owner?.account.renderKey,
+                  sec.owner?.local,
+                  sec.group,
+                  sec.label,
+                ])}
+                role="group"
+                aria-label={
+                  sec.owner ? say(accountLabel(sec.owner.label)) + ' · ' + sec.label : sec.label
+                }
+                data-palette-owner={sec.owner?.account.renderKey}
+                data-palette-identity={sec.owner?.local}
+              >
+                <Surface pad="md" inset="bar" gap="sm" tone="plain" radius="none">
+                  {sec.owner &&
+                    (sections[ix - 1]?.owner?.account !== sec.owner.account ||
+                      sections[ix - 1]?.owner?.local !== sec.owner.local) && (
+                      <Name
+                        as="h3"
+                        of={accountLabel(sec.owner.label)}
+                        look="wrap-anywhere text-sm font-semibold"
+                      />
+                    )}
+                  <p className="text-xs font-medium text-on-surface-variant">{sec.label}</p>
+                </Surface>
+                {sec.items.map(({ item, hits }) => {
+                  const i = n++
+                  return (
+                    <ResultRow
+                      key={`${sec.group}:${sec.label}:${item.id}`}
+                      id={`${listId}-${i}`}
+                      item={item}
+                      hits={hits}
+                      active={i === current}
+                      onPick={() => pick(item, sec.owner)}
+                      onHover={() => i !== current && setActive(i)}
+                    />
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+        </MaskControl>
+        {loading && (
           <Surface pad="lg" tone="plain" radius="none">
             <p role="status" className="text-sm text-on-surface-variant">
               Loading the API…
             </p>
           </Surface>
         )}
-        {apiMode && apiError && (
+        {failed && (
           <Surface pad="lg" tone="plain" radius="none">
-            <Row gap="sm">
-              <span role="alert" className="text-sm text-on-surface-variant">
-                {apiError}
+            <Row gap="sm" wrap>
+              <span role="alert" className="text-sm wrap-anywhere text-error">
+                {failed}
               </span>
               <Button onClick={() => void acct.apiDoc.loadApiDoc(true)}>Try again</Button>
             </Row>
           </Surface>
         )}
-        {!options.length && !(apiMode && (apiLoading || apiError)) && (
-          <Surface pad="xl" tone="plain" radius="none">
-            <p role="status" className="text-center text-sm text-on-surface-variant">
-              {q ? 'Nothing matches.' : 'Nothing here yet.'}
+        {!options.length && !loading && !failed && (
+          <Surface pad="lg" gap="sm" tone="plain" radius="none" align="center">
+            <SearchX size={24} aria-hidden className="shrink-0 text-on-surface-variant" />
+            <p role="status" className="text-center text-sm font-medium">
+              {indexing
+                ? 'No matches yet.'
+                : filter
+                  ? `No results in ${filter.label}.`
+                  : q
+                    ? 'No results found.'
+                    : 'Nothing here yet.'}
             </p>
+            <Row gap="sm" wrap justify="center">
+              {text && (
+                <Button variant="tonal" onClick={() => search(mode === 'all' ? '' : q)}>
+                  {mode === 'all' ? 'Clear search' : 'Remove filter'}
+                </Button>
+              )}
+              <Button onClick={() => search('?')}>Search help</Button>
+            </Row>
           </Surface>
         )}
-        {mode === 'all' && q.length > 1 && indexMode === 'off' && (
+        {messages && (indexMode === 'off' || indexing || indexState === 'error') && (
           <Surface pad="md" inset="bar" tone="plain" radius="none">
-            <p className="text-xs text-on-surface-variant">
-              Turn on the index under Settings, Command palette, to search messages here.
+            <p role="status" className="text-xs text-on-surface-variant">
+              {indexMode === 'off'
+                ? 'To search messages, turn on indexing in Settings under Command palette.'
+                : indexing
+                  ? 'Indexing messages. More results may appear.'
+                  : 'Message indexing stopped. Some results may be missing.'}
             </p>
           </Surface>
         )}
@@ -753,15 +925,25 @@ function ListView({ focused }: { focused: HereFocus | null }) {
         tone="plain"
         radius="none"
         border="top"
-        place="hidden shrink-0 md:flex"
+        place="hidden shrink-0 @lg:flex"
       >
-        <p className="text-2xs text-on-surface-variant">
+        <p className="text-xs text-on-surface-variant">
           <Row as="span" gap="lg" wrap>
-            <span>↑↓ Move</span>
-            <span>Enter Run</span>
-            <span>Esc Close</span>
-            {hasMasked(options[current]?.item, mask) && <span>Alt+Enter Show masked text</span>}
-            <span className="ml-auto">? Help</span>
+            <span>
+              <kbd>↑↓</kbd> Move
+            </span>
+            {active && !active.item.disabled && (
+              <span>
+                <kbd>Enter</kbd> Choose
+              </span>
+            )}
+            <span>
+              <kbd>Esc</kbd> Close
+            </span>
+            {hasMasked(active?.item, mask) && <span>Alt+Enter Show masked text</span>}
+            <span className="ml-auto">
+              <kbd>?</kbd> Help
+            </span>
           </Row>
         </p>
       </Surface>
@@ -808,6 +990,11 @@ function Palette() {
   useEffect(() => loadSignInChoices(acct), [acct])
   const sheet = useMedia(SHEET)
   const box = useRef<HTMLDivElement>(null)
+  const scopeId = useId()
+  const close = () => {
+    if (view.kind === 'arg') view.item.cancel?.([])
+    closePalette()
+  }
 
   // An Escape can back out of a palette view without dismissing the palette.
   useEffect(() => {
@@ -820,9 +1007,15 @@ function Palette() {
         layerAbove(box.current)
       )
         return
+      // Some IMEs leave isComposing false on the key that ends composition.
+      // Let the native editor handle it without passing it to the sheet's dismiss handler.
+      if (e.keyCode === 229) {
+        e.stopPropagation()
+        return
+      }
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (takeEscape()) return
+      if (e.repeat || takeEscape()) return
       if (usePaletteUi.getState().view.kind !== 'list') setPaletteView({ kind: 'list' })
       else closePalette()
     }
@@ -843,7 +1036,7 @@ function Palette() {
     ) : view.kind === 'links' ? (
       <PaletteLinks draft={view.draft} />
     ) : view.kind === 'arg' ? (
-      <ArgView item={view.item} onBack={() => setPaletteView({ kind: 'list' })} />
+      <ArgView item={view.item} scopeId={scopeId} onBack={() => setPaletteView({ kind: 'list' })} />
     ) : (
       <ListView focused={focused} />
     )
@@ -854,15 +1047,14 @@ function Palette() {
       layer="palette"
       motion="palette"
       height="tall"
-      surface="low"
+      surface="high"
+      grip={false}
       aria-label="Command palette"
-      onClose={() => {
-        if (view.kind === 'arg') view.item.cancel?.([])
-        closePalette()
-      }}
+      onClose={close}
       ref={box}
       data-palette=""
     >
+      {view.kind !== 'list' && <PaletteScope id={scopeId} onClose={close} />}
       {feedback && (
         <Inset pad="md">
           <ActionFeedback

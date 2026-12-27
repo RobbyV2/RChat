@@ -1,7 +1,7 @@
 use rchat_access_policy::admins::grants_admin;
 use rchat_access_policy::decide::{Action, Join, JoinCause, List, Refusal, Relationship};
 use rchat_access_policy::resolve::{Exceptions, Servers};
-use rchat_access_policy::{Effective, Profile, Rows, Site};
+use rchat_access_policy::{Effective, Profile, Rows, Site, Switch};
 use rchat_identity::protections::Account;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -25,6 +25,31 @@ fn decode<T: DeserializeOwned>(v: &Value) -> T {
 fn vectors() -> Value {
     serde_json::from_str(include_str!("vectors.json")).unwrap()
 }
+
+// The shared access vectors predate hosted social controls. Keep their
+// original inputs and assert the additional settings and defaults here.
+const SOCIAL_CAPS: &[(Switch, &str, bool)] = &[
+    (Switch::ProfilePosts, "profile_posts", true),
+    (Switch::GuestPosts, "guest_posts", true),
+    (Switch::PublicPosts, "public_posts", true),
+    (Switch::PostMedia, "post_media", true),
+    (Switch::PostRss, "post_rss", true),
+    (Switch::PostFollows, "post_follows", true),
+    (Switch::PostReplies, "post_replies", true),
+    (Switch::PostBoosts, "post_boosts", true),
+    (Switch::PostFavorites, "post_favorites", true),
+    (Switch::SocialFeed, "social_feed", true),
+    (Switch::SocialRanking, "social_ranking", true),
+    (Switch::Recommendations, "recommendations", true),
+    (Switch::Activitypub, "activitypub", false),
+    (Switch::PostVideo, "post_video", true),
+    (Switch::PostAudio, "post_audio", true),
+    (Switch::PostTags, "post_tags", true),
+    (Switch::PostSearch, "post_search", true),
+    (Switch::PostPolls, "post_polls", true),
+    (Switch::PostNotices, "post_notices", true),
+    (Switch::PostBookmarks, "post_bookmarks", true),
+];
 
 fn site(v: &Value) -> Site {
     let mut limits: Rows = decode(&v["instance"]["limits"]);
@@ -77,17 +102,20 @@ fn every_resolved_option_source_and_cap() {
             );
         }
         let mut expected: Rows = decode(&v["baseline"]);
+        let mut capped: std::collections::BTreeSet<String> = decode(&case["capped"]);
+        for &(_, key, default) in SOCIAL_CAPS {
+            expected.insert(key.into(), default.into());
+            if !default {
+                capped.insert(key.into());
+            }
+        }
         expected.extend(decode::<Rows>(&case["changed"]));
         assert_eq!(actual, expected, "{}", case["name"]);
         for key in expected.keys() {
             let origin = p.origin(key).unwrap();
             let source = case["sources"][key].as_str().unwrap_or("default");
             assert_eq!(json!(origin.source), source, "{key}");
-            assert_eq!(
-                origin.capped,
-                case["capped"].as_array().unwrap().contains(&json!(key)),
-                "{key}"
-            );
+            assert_eq!(origin.capped, capped.contains(key), "{key}");
         }
         assert_eq!(json!(p.warnings().len()), case["warnings"]);
     }
@@ -166,7 +194,7 @@ fn only_host_access_bootstraps_a_closed_instance() {
 
 #[test]
 fn malformed_rows_do_not_grant_access_shorten_sessions_or_remove_memberships() {
-    use rchat_access_policy::{Limit, Switch};
+    use rchat_access_policy::Limit;
     let site = Site {
         limits: decode(&json!({"SESSION_IDLE_SECS": 999, "UPLOAD_BUDGET_MIB": 50})),
         ..Site::default()
@@ -204,7 +232,7 @@ fn malformed_rows_do_not_grant_access_shorten_sessions_or_remove_memberships() {
 
 #[test]
 fn hidden_servers_are_not_even_counted_and_the_site_cap_always_wins() {
-    use rchat_access_policy::{Switch, decide::Reason};
+    use rchat_access_policy::decide::Reason;
     let site = Site {
         settings: decode(&json!({"calls":false})),
         ..Site::default()
@@ -220,6 +248,69 @@ fn hidden_servers_are_not_even_counted_and_the_site_cap_always_wins() {
         Some(Reason::OffSite { control: "calls" })
     );
     assert!(p.between(&p, Action::WriteDm).is_ok());
+}
+
+#[test]
+fn social_controls_are_site_caps_and_cannot_set_personal_consent() {
+    use rchat_access_policy::catalog::{Class, validate};
+    use rchat_access_policy::decide::Reason;
+
+    let who = account(7);
+    let baseline = Site::default().resolve(&who, Profile::Default, None);
+    for &(flag, key, default) in SOCIAL_CAPS {
+        let spec = flag.spec();
+        assert_eq!(spec.key, key);
+        assert_eq!(spec.control, key);
+        assert_eq!(spec.class, Class::Cap, "{key}");
+        assert_eq!(baseline.enabled(flag), default, "{key}");
+        assert_eq!(validate(key, &json!(true)), Some(Class::Cap));
+        assert_eq!(validate(key, &json!("true")), None);
+        let allow = Rows::from([(key.into(), json!(true))]);
+        let deny = Rows::from([(key.into(), json!(false))]);
+        let mut site = Site {
+            settings: deny.clone(),
+            defaults: allow.clone(),
+            ..Site::default()
+        };
+        let disabled = site.resolve(
+            &who,
+            Profile::Named(&allow),
+            Some(Exceptions {
+                uid: who.uid,
+                values: &allow,
+            }),
+        );
+        assert!(!disabled.enabled(flag), "{key}");
+        assert_eq!(
+            disabled.require(flag).unwrap_err().reason(),
+            Some(Reason::OffSite { control: key })
+        );
+        site.settings = allow.clone();
+        let restricted = site.resolve(&who, Profile::Named(&deny), None);
+        assert_eq!(
+            restricted.require(flag).unwrap_err().reason(),
+            Some(Reason::OffAccount { control: key })
+        );
+        let personal = site.resolve(
+            &who,
+            Profile::Named(&allow),
+            Some(Exceptions {
+                uid: who.uid,
+                values: &deny,
+            }),
+        );
+        assert!(!personal.enabled(flag), "{key}");
+        assert!(site.resolve(&who, Profile::Default, None).enabled(flag));
+        assert!(!site.resolve(&who, Profile::Missing, None).enabled(flag));
+    }
+    for key in [
+        "activitypub_publish",
+        "activitypub_receive",
+        "recommend_posts",
+        "chronological",
+    ] {
+        assert_eq!(validate(key, &json!(true)), None, "{key}");
+    }
 }
 
 #[test]
@@ -327,5 +418,125 @@ fn signon_keeps_an_existing_account_on_group_overflow() {
     assert_eq!(
         rules.reconcile(Some(Source::Site), Claim::Missing, true, Some(Ok(1))),
         Decision::Pinned
+    );
+}
+
+#[test]
+fn the_catalog_validates_the_values_it_presents() {
+    use rchat_access_policy::catalog::{Class, FLOORS, WORDS, validate};
+    let effective = Site::default().resolve(&account(1), Profile::Default, None);
+    for (key, value) in effective.values() {
+        assert!(validate(&key, &value).is_some(), "{key} = {value}");
+        assert_eq!(validate(&key, &Value::Null), None);
+    }
+    for key in FLOORS {
+        assert_eq!(validate(key, &json!(true)), Some(Class::Floor));
+    }
+    for word in WORDS {
+        for value in word.choices {
+            assert_eq!(validate(word.key, &json!(value)), Some(word.class));
+        }
+        assert_eq!(validate(word.key, &json!("unknown")), None);
+    }
+    assert_eq!(validate("session_idle_secs", &json!(1)), None);
+    assert_eq!(validate("upload_mib", &json!(-1)), None);
+    assert_eq!(validate("password_login", &json!("true")), None);
+    assert_eq!(validate("is_site_admin", &json!(true)), None);
+}
+
+#[test]
+fn single_limit_paths_match_the_policy_and_zero_cannot_lift_a_report_cap() {
+    use rchat_access_policy::Limit;
+    for id in Limit::ALL {
+        let spec = id.spec();
+        for raw in [
+            "null",
+            "true",
+            "-1",
+            "0",
+            "1",
+            "299",
+            "300",
+            "1000",
+            "3000000000",
+        ] {
+            let rows = Rows::from([(spec.key.into(), serde_json::from_str(raw).unwrap())]);
+            let full = Site::default().resolve(&account(1), Profile::Named(&rows), None);
+            assert_eq!(
+                full.limit(*id),
+                spec.for_account(Some(raw), spec.default),
+                "{} = {raw}",
+                spec.key
+            );
+        }
+    }
+    for id in [Limit::ReportTargets, Limit::ReportWeek, Limit::Feedback] {
+        assert_eq!(id.spec().for_account(Some("0"), 10), 10);
+        assert_eq!(id.spec().for_account(Some("3"), 0), 3);
+        assert_eq!(id.spec().for_account(Some("not a number"), 10), 1);
+    }
+}
+
+#[test]
+fn name_joined_server_keys_survive_profile_and_exception_resolution() {
+    let long = "é".repeat(100);
+    let rows = decode(&json!({
+        "servers_scope":"listed",
+        "servers_listed":["class 7b", "a.b", long],
+        "servers_auto_join":["class 7b"]
+    }));
+    let extra = decode(&json!({"servers_listed":["東京"]}));
+    let policy = Site::default().resolve(
+        &account(1),
+        Profile::Named(&rows),
+        Some(Exceptions {
+            uid: 1,
+            values: &extra,
+        }),
+    );
+    assert!(policy.warnings().is_empty());
+    for key in ["class 7b", "a.b", &long, "東京"] {
+        assert!(policy.listed(key));
+    }
+    assert!(policy.auto_join().contains("class 7b"));
+    for bad in [
+        "",
+        ".",
+        "..",
+        " room",
+        "some/path",
+        "line\nbreak",
+        &"é".repeat(101),
+    ] {
+        assert!(!rchat_access_policy::resolve::valid_key(bad));
+    }
+}
+
+#[test]
+fn lowering_the_list_write_limit_does_not_grant_unlisted_server_access() {
+    let servers = (0..201).map(|i| format!("class-{i}")).collect::<Vec<_>>();
+    let rows = decode(
+        &json!({"servers_scope":"listed","servers_listed":servers,"servers_auto_join":servers}),
+    );
+    let accepted = Site {
+        limits: decode(&json!({"PROFILE_SERVERS_MAX":5000})),
+        ..Site::default()
+    }
+    .resolve(&account(1), Profile::Named(&rows), None);
+    assert!(accepted.listed("class-200"));
+    assert!(!accepted.listed("unrelated"));
+    assert_eq!(accepted.auto_join().len(), 201);
+    let reduced = Site::default().resolve(&account(1), Profile::Named(&rows), None);
+    assert!(!reduced.listed("unrelated"));
+    assert!(!reduced.warnings().is_empty());
+    assert!(
+        reduced
+            .changes(
+                &Servers::from(["class-200".into()]),
+                &Servers::new(),
+                &Servers::new(),
+                false
+            )
+            .held
     );
 }

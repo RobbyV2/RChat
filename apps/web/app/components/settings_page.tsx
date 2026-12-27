@@ -4,6 +4,8 @@ import { UnsavedBar, UnsavedProvider, unsavedEdits } from './unsaved'
 import { Covered } from './covered'
 import {
   Fragment,
+  createContext,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -26,13 +28,12 @@ import {
   shownSection,
 } from '../lib/settings_page'
 import { settingsResults, type SearchHit, type SearchRow } from '../lib/settings_search'
-import { useMedia } from '../lib/use_media'
 import { layerAbove } from '../lib/layer_focus'
 import { visibleControl as shows } from '../lib/focusable'
 import type { EscapeLayer } from '../lib/escape_layers'
 import { playsOn } from '../lib/motion/play'
 import { useSlotPlays } from '../lib/motion/use_motion'
-import { IconButton, ListRow } from './controls'
+import { Button, IconButton, ListRow, Select } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
 import { Dialog } from './ui'
 import { SettingsSectionVisible } from './settings_section_visible'
@@ -43,6 +44,7 @@ export interface PageSection {
   id: string
   label: string
   icon: LucideIcon
+  badge?: ReactNode
   // The heading the section sits under in the nav.
   group?: string
   // What search finds in this section.
@@ -52,10 +54,55 @@ export interface PageSection {
   render: () => ReactNode
 }
 
+// Shortcuts in a section use the same filtered destinations and unsaved-change
+// check as the navigation list. Never fall back to another section on a miss.
+const Navigation = createContext<{
+  sections: PageSection[]
+  jump: (section: string, row?: string) => void
+  guard: (leave: () => void) => void
+} | null>(null)
+
+export function useSettingsLink(section: string, row?: string) {
+  const page = useContext(Navigation)
+  const target = page?.sections.find(s => s.id === section)
+  if (!page || !target || (row && !target.rows?.some(r => r.id === row))) return null
+  return () => page.jump(section, row)
+}
+
+export function useSettingsGuard() {
+  return useContext(Navigation)?.guard ?? ((leave: () => void) => leave())
+}
+
 // The dialog that holds `el`.
 const modalOf = (el: HTMLElement | null) => el?.closest<HTMLElement>('[aria-modal="true"]') ?? null
 
-const WIDE = '(min-width: 768px)'
+// Reserve 16rem for navigation and at least 28rem for the form. A viewport
+// media query misses both the dialog insets and changes to RChat's text zoom.
+export const settingsPanesFit = (width: number, rem: number) => rem > 0 && width >= 44 * rem
+
+function useSettingsWidth(root: RefObject<HTMLDivElement | null>) {
+  const scale = useRef<HTMLSpanElement>(null)
+  const [wide, setWide] = useState(true)
+  useLayoutEffect(() => {
+    const panel = root.current
+    const unit = scale.current
+    if (!panel || !unit) return
+    const measure = () => {
+      const width = panel.getBoundingClientRect().width
+      if (width) setWide(settingsPanesFit(width, unit.getBoundingClientRect().width))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(panel)
+    observer.observe(unit)
+    return () => observer.disconnect()
+  }, [root])
+  return { scale, wide }
+}
 
 // A row of a section: search results and deep links scroll to it and flash it.
 export function PageRow({
@@ -126,7 +173,7 @@ export function PageGroups({
 
 // Only the visible screen owns the field and the active option. Keep focus in the
 // field while moving through matches, including after clearing with the pointer.
-function SettingsSearch({
+export function SettingsSearch({
   sections,
   query,
   setQuery,
@@ -140,6 +187,7 @@ function SettingsSearch({
   field: RefObject<HTMLInputElement | null>
 }) {
   const listId = useId()
+  const hintId = useId()
   const [option, setOption] = useState<Pick<SearchRow, 'section' | 'id'> | null>(null)
   const { hits, count } = useMemo(() => settingsResults(sections, query), [sections, query])
   const active = Math.max(
@@ -149,10 +197,15 @@ function SettingsSearch({
     )
   )
   const open = query.trim() !== ''
+  const listed = open && hits.length > 0
   const chosen = useRef<HTMLButtonElement>(null)
   const update = (q: string) => {
     setOption(null)
     setQuery(q)
+  }
+  const clear = () => {
+    update('')
+    field.current?.focus({ preventScroll: true })
   }
   useLayoutEffect(() => {
     chosen.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
@@ -175,8 +228,9 @@ function SettingsSearch({
             type="search"
             role="combobox"
             aria-autocomplete="list"
-            aria-controls={open ? listId : undefined}
-            aria-expanded={open}
+            aria-controls={listed ? listId : undefined}
+            aria-expanded={listed}
+            aria-describedby={hintId}
             aria-activedescendant={hits[active] ? `${listId}-${active}` : undefined}
             aria-keyshortcuts="/"
             autoComplete="off"
@@ -212,16 +266,7 @@ function SettingsSearch({
             className="app-target h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:h-9 md:text-sm [&::-webkit-search-cancel-button]:hidden"
           />
           {query !== '' ? (
-            <IconButton
-              icon={X}
-              label="Clear search"
-              size="sm"
-              data-icon-only
-              onClick={() => {
-                update('')
-                field.current?.focus({ preventScroll: true })
-              }}
-            />
+            <IconButton icon={X} label="Clear search" size="sm" data-icon-only onClick={clear} />
           ) : (
             <kbd aria-hidden className="hidden text-xs text-on-surface-variant md:block">
               /
@@ -229,6 +274,9 @@ function SettingsSearch({
           )}
         </Surface>
       </Inset>
+      <span id={hintId} className="sr-only">
+        Use the arrow keys to browse results and Enter to open a setting. Escape clears the search.
+      </span>
       <div role="status" aria-atomic="true" className="shrink-0">
         {open && (
           <Inset pad="lg" inset="bar">
@@ -244,7 +292,17 @@ function SettingsSearch({
           </Inset>
         )}
       </div>
-      {open && (
+      {open && !listed && (
+        <Inset pad="lg" gap="md" safe place="min-h-0 flex-1 overflow-y-auto">
+          <p className="text-sm text-on-surface-variant">
+            Try a shorter search or browse the sections available here.
+          </p>
+          <Button variant="tonal" onClick={clear} place="self-start">
+            Try another search
+          </Button>
+        </Inset>
+      )}
+      {listed && (
         <Inset
           id={listId}
           role="listbox"
@@ -252,7 +310,7 @@ function SettingsSearch({
           gap="2xs"
           pad="sm"
           safe
-          place="min-h-0 flex-1 overflow-y-auto"
+          place="min-h-0 flex-1 overflow-y-auto overscroll-contain"
         >
           {hits.map((hit, index) => (
             <ListRow
@@ -331,7 +389,7 @@ export function SettingsPage({
   const [edits] = useState(unsavedEdits)
   const close = () => edits.guard(onClose)
   const field = useRef<HTMLInputElement>(null)
-  const focusJump = useRef<string | null>(null)
+  const focusJump = useRef(false)
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [folded, setFolded] = useState<string | null>(null)
@@ -341,7 +399,7 @@ export function SettingsPage({
   const active = openSection(sections, asked)
   const shown = shownSection(sections, active)
   const section = sections.find(s => s.id === shown) ?? null
-  const wide = useMedia(WIDE, true)
+  const { scale, wide } = useSettingsWidth(root)
   const [visited, setVisited] = useState<readonly string[]>([])
   const kept = keptSections(visited, shown)
   if (kept !== visited) setVisited(kept)
@@ -354,20 +412,19 @@ export function SettingsPage({
   const screen = active === null ? 'list' : 'section'
   const inNav = wide || screen === 'list'
   const resultsOpen = search && query.trim() !== ''
-  const fieldOpen = search && (wide || searching || query !== '')
+  const fieldOpen = search && (inNav || searching || query !== '')
 
   // Search and the section outline take the same guarded path. Keep search open if
   // leaving is blocked, so the destination isn't lost while the user saves.
-  const go = (id: string, at?: string, source: 'nav' | 'search' = 'nav') =>
+  const go = (id: string, at?: string, focus = false) =>
     edits.guard(() => {
       setQuery('')
       setSearching(false)
-      focusJump.current = source === 'search' ? (at ?? null) : null
-      if (at !== undefined) {
-        setJumps(n => n + 1)
-        onSection(id, at)
-      } else onSection(id)
+      focusJump.current = focus
+      if (focus || at !== undefined) setJumps(n => n + 1)
+      onSection(id, at)
     })
+  const jump = (id: string, at?: string) => go(id, at, true)
 
   const escape = () => {
     if (pageEscape(query) === 'clear') {
@@ -393,7 +450,7 @@ export function SettingsPage({
       back.current,
     ].find(shows)
     ;(start ?? modal).focus({ preventScroll: true })
-  }, [screen, heading, wide])
+  }, [screen, heading, shown, wide])
 
   useEffect(() => {
     if (!search) return
@@ -412,23 +469,29 @@ export function SettingsPage({
   }, [search])
 
   useLayoutEffect(() => {
-    if (!wide && fieldOpen && !searching) setSearching(true)
-    if (searching || (fieldOpen && !wide)) field.current?.focus({ preventScroll: true })
-  }, [searching, fieldOpen, screen, wide])
+    // A visible search on the phone's section list must not summon the keyboard.
+    if (searching && !inNav) field.current?.focus({ preventScroll: true })
+  }, [searching, inNav])
 
   useLayoutEffect(() => {
     if (!row && content.current) content.current.scrollTop = 0
   }, [shown, row])
 
   useEffect(() => {
-    if (!row || !shown || !currentEntry(shown, { shown, active, wide })) return
+    if ((!row && !focusJump.current) || !shown || !currentEntry(shown, { shown, active, wide }))
+      return
     // A nested settings dialog can have the same row ids. Search only this section.
     const pane = content.current
     const body = pane?.querySelector<HTMLElement>('[data-section-body]:not([hidden])')
     if (!pane || !body || !shows(body)) return
+    const focus = focusJump.current
+    focusJump.current = false
+    if (!row) {
+      body.focus({ preventScroll: true })
+      pane.scrollTop = 0
+      return
+    }
     const selector = `#${CSS.escape(rowAnchor(row))}`
-    const focus = focusJump.current === row
-    if (focus) focusJump.current = null
     let waiting: MutationObserver | undefined
     const stopWaiting = () => waiting?.disconnect()
     let clear: (() => void) | undefined
@@ -479,7 +542,7 @@ export function SettingsPage({
       sections={sections}
       query={query}
       setQuery={setQuery}
-      onPick={({ row }) => go(row.section, row.id, 'search')}
+      onPick={({ row }) => jump(row.section, row.id)}
       field={field}
     />
   )
@@ -501,7 +564,7 @@ export function SettingsPage({
   )
   const named = heading !== undefined && !!headingName
 
-  return (
+  const page = (
     <Dialog
       title={title}
       onClose={close}
@@ -516,10 +579,12 @@ export function SettingsPage({
         data-settings-page
         data-screen={screen}
         data-route-motion={moves || undefined}
-        className="flex min-h-0 flex-1 flex-col md:flex-row"
+        data-settings-layout={wide ? 'split' : 'single'}
+        className={`relative flex min-h-0 min-w-0 flex-1 ${wide ? 'flex-row' : 'flex-col'}`}
       >
+        <span ref={scale} aria-hidden className="pointer-events-none invisible absolute h-0 w-4" />
         <div
-          className={`${active === null ? 'flex' : 'hidden'} min-h-0 flex-1 flex-col md:flex md:w-64 md:flex-none md:border-r md:border-outline-variant md:bg-surface-container-low`}
+          className={`min-h-0 min-w-0 flex-col ${wide ? 'flex w-64 flex-none border-r border-outline-variant bg-surface-container-low' : active === null ? 'flex flex-1' : 'hidden'}`}
         >
           <Surface
             pad="sm"
@@ -527,36 +592,35 @@ export function SettingsPage({
             tone="plain"
             radius="none"
             border="bottom"
-            place="shrink-0 md:hidden"
+            place={wide ? 'hidden' : 'shrink-0'}
           >
             <Row gap="2xs">
               {closeButton}
               <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
               {actor}
-              {searchButton}
             </Row>
           </Surface>
           {header === undefined && (
-            <Inset pad="lg" inset="bar" place="hidden shrink-0 md:flex">
+            <Inset pad="lg" inset="bar" place={wide ? 'shrink-0' : 'hidden'}>
               <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
                 {title}
               </p>
             </Inset>
           )}
           {inNav && searchField}
-          {header !== undefined && (
-            <Inset pad="lg" inset="bar" hidden={inNav && resultsOpen} place="shrink-0">
-              {header}
-            </Inset>
-          )}
           <div
             hidden={inNav && resultsOpen}
             data-settings-scroll="nav"
             className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
           >
+            {header !== undefined && (
+              <Inset pad="lg" inset="bar">
+                {header}
+              </Inset>
+            )}
             <Inset pad="md" inset="bar" safe>
               <Stack gap="md">
-                {summary && <div className="md:hidden">{summary}</div>}
+                {!wide && summary}
                 <Stack
                   as="nav"
                   gap="lg"
@@ -594,8 +658,8 @@ export function SettingsPage({
                           </p>
                         </Surface>
                       )}
-                      {run.entries.map(({ id, label, icon: Icon, rows, outline }) => {
-                        const parts = outline && shown === id ? (rows ?? []) : []
+                      {run.entries.map(({ id, label, icon: Icon, badge, rows, outline }) => {
+                        const parts = wide && outline && shown === id ? (rows ?? []) : []
                         const open = parts.length > 1 && folded !== id
                         const entry = (
                           <ListRow
@@ -603,7 +667,9 @@ export function SettingsPage({
                             tone="muted"
                             icon={Icon}
                             label={label}
-                            chevron="narrow"
+                            trailing={badge}
+                            wrap
+                            chevron={!wide}
                             current={currentEntry(id, { shown, active, wide }) && 'page'}
                             onClick={() => go(id)}
                             place="flex-1"
@@ -623,14 +689,13 @@ export function SettingsPage({
                                   data-icon-only
                                   aria-expanded={open}
                                   onClick={() => setFolded(open ? id : null)}
-                                  place="hidden md:inline-flex"
                                 />
                               </Row>
                             ) : (
                               entry
                             )}
                             {open && (
-                              <Inset pad="lg" inset="sides" place="hidden md:flex">
+                              <Inset pad="lg" inset="sides">
                                 <div className="border-l border-outline-variant">
                                   <Surface pad="2xs" gap="3xs" tone="plain">
                                     {parts.map(part => (
@@ -641,7 +706,7 @@ export function SettingsPage({
                                         current={part.id === row}
                                         wrap
                                         label={part.label}
-                                        onClick={() => go(id, part.id)}
+                                        onClick={() => jump(id, part.id)}
                                       />
                                     ))}
                                   </Surface>
@@ -659,7 +724,7 @@ export function SettingsPage({
           </div>
         </div>
         <div
-          className={`${active === null ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-1 flex-col md:flex`}
+          className={`${wide || active !== null ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col`}
         >
           <Surface
             pad="sm"
@@ -667,7 +732,7 @@ export function SettingsPage({
             tone="plain"
             radius="none"
             border="bottom"
-            place="shrink-0 md:hidden"
+            place={wide ? 'hidden' : 'shrink-0'}
           >
             <Row gap="2xs">
               {(onBack || !single) && (
@@ -696,7 +761,7 @@ export function SettingsPage({
             gap="md"
             border="bottom"
             look="h-16"
-            place="hidden shrink-0 md:flex"
+            place={wide ? 'shrink-0' : 'hidden'}
           >
             <Covered
               as="h1"
@@ -717,6 +782,25 @@ export function SettingsPage({
           >
             <Inset pad="lg" safe>
               <Stack gap="lg" place="mx-auto w-full max-w-3xl">
+                {!wide && active && section?.outline && section.rows && section.rows.length > 1 && (
+                  <Select
+                    label="Jump to a setting"
+                    labelShown={false}
+                    value=""
+                    onChange={e => {
+                      if (e.target.value) jump(section.id, e.target.value)
+                    }}
+                  >
+                    <option value="" disabled>
+                      Jump to a setting
+                    </option>
+                    {section.rows.map(part => (
+                      <option key={part.id} value={part.id}>
+                        {part.label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
                 <div ref={playsOn('route', shown ?? '')}>
                   {lead}
                   <UnsavedProvider value={edits}>
@@ -748,4 +832,5 @@ export function SettingsPage({
       </div>
     </Dialog>
   )
+  return <Navigation value={{ sections, jump, guard: edits.guard }}>{page}</Navigation>
 }

@@ -92,6 +92,21 @@ impl Connection<'_> {
                     None
                 }
             }
+            "frame_forum" => {
+                if let (Some(id), Some(ch)) = (ask["frame"].as_str(), ask["ch"].as_str()) {
+                    r.forum(
+                        eval,
+                        id,
+                        ch,
+                        ask["post"].as_str(),
+                        ask["before"].as_str(),
+                        at,
+                    )
+                    .await?
+                } else {
+                    None
+                }
+            }
             "post" => match self.node.posts.reserve(view, ask, at) {
                 Post::Denied => None,
                 Post::Refused(info) => Some(info),

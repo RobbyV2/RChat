@@ -22,6 +22,8 @@ import type { AdminConfig, ConfigControl } from '../../lib/types'
 import { PageGroups, PageRow } from '../settings_page'
 import { Chips } from '../ui'
 import { useApplyConfig, useConfigLoad } from './config_state'
+import { ConfigFile } from './config_file'
+import { ServerPlugins } from './server_plugins'
 import { Loaded } from '../loaded'
 import { Button, Pill } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
@@ -31,6 +33,8 @@ const NAMES = new Set([
   'server_creators',
   'application_registrants',
   'default_servers',
+  'sso_group_profiles',
+  'sso_unmatched',
   'vanity_codes_blocked',
 ])
 
@@ -39,7 +43,7 @@ export const controlLabel = (c: ConfigControl) => adminRow(c.key)?.label ?? c.ke
 export const CAP_NOTE =
   'A lower value in the server config removes files older than it at the next start.'
 
-function Control({ control }: { control: ConfigControl }) {
+function Control({ control, signOn }: { control: ConfigControl; signOn?: boolean }) {
   const openAdmin = useStore(s => s.openAdmin)
   const apply = useApplyConfig()
   const row = adminRow(control.key)
@@ -47,7 +51,13 @@ function Control({ control }: { control: ConfigControl }) {
   const source = sourceOf(control)
   const names = NAMES.has(control.key)
   const where =
-    row?.kind === 'link' ? 'servers' : row && securityControl(row) ? 'security' : 'features'
+    row?.kind === 'link'
+      ? row.to === 'profiles'
+        ? 'profiles'
+        : 'servers'
+      : row && securityControl(row)
+        ? 'security'
+        : 'features'
   return (
     <PageRow id={`config-${control.key}`} className="bg-surface-container">
       <Surface tone="plain" pad="md">
@@ -56,6 +66,7 @@ function Control({ control }: { control: ConfigControl }) {
             <Stack gap="2xs">
               <Row gap="sm" wrap>
                 <span className="min-w-0 text-sm break-words">{controlLabel(control)}</span>
+                {source === 'file' && <Pill tone="outline">Config file · Locked</Pill>}
                 {source === 'pinned' && <Pill tone="outline">Pinned</Pill>}
                 {source === 'differs' && <Pill tone="outline">Differs</Pill>}
               </Row>
@@ -63,6 +74,12 @@ function Control({ control }: { control: ConfigControl }) {
                 {control.env}
               </code>
               <Grid as="dl" cols="pair" gap="md" lineGap="3xs" text="xs">
+                {control.source && (
+                  <>
+                    <dt className="text-on-surface-variant">Source</dt>
+                    <dd>{sourceLabel[control.source] ?? control.source}</dd>
+                  </>
+                )}
                 <dt className="text-on-surface-variant">Value</dt>
                 <Covered as="dd" what="value" on={names} look="break-words">
                   {shownValue(control.value, options)}
@@ -86,13 +103,15 @@ function Control({ control }: { control: ConfigControl }) {
             {source === 'differs' && patchFor(control.key, control.config ?? '') !== null && (
               <Button onClick={() => apply([control])}>Use server config</Button>
             )}
-            {row && (
+            {row && (where !== 'profiles' || signOn) && (
               <Button onClick={() => openAdmin(where, null, control.key)}>
-                {where === 'servers'
-                  ? 'Show in Servers'
-                  : where === 'security'
-                    ? 'Show in Security'
-                    : 'Show in Features'}
+                {where === 'profiles'
+                  ? 'Show in Access profiles'
+                  : where === 'servers'
+                    ? 'Show in Servers'
+                    : where === 'security'
+                      ? 'Show in Security'
+                      : 'Show in Features'}
               </Button>
             )}
           </Row>
@@ -100,6 +119,14 @@ function Control({ control }: { control: ConfigControl }) {
       </Surface>
     </PageRow>
   )
+}
+
+const sourceLabel: Record<string, string> = {
+  file: 'Config file',
+  pinned: 'Server config (pinned)',
+  env: 'Server config',
+  page: 'Admin page',
+  default: 'Default',
 }
 
 // Every control with its name in the server config, its value there and whether it is pinned,
@@ -118,12 +145,14 @@ export function ConfigSection() {
 
 function ConfigBody({ config }: { config: AdminConfig }) {
   const push = useStore(s => s.instance?.features?.web_push)
+  const plugins = useStore(s => !!s.instance?.plugins?.length)
   const apply = useApplyConfig()
   const [filter, setFilter] = useState<ConfigFilter>('all')
   const all = differing(config)
   const shown = filterControls(config.controls, filter)
   return (
     <Stack gap="lg">
+      {plugins && <ServerPlugins />}
       <Stack gap="md">
         <p className="text-sm text-on-surface-variant">
           Every setting has a name in the server config. A pinned one follows the config and
@@ -149,6 +178,10 @@ function ConfigBody({ config }: { config: AdminConfig }) {
       </Stack>
       <PageGroups
         groups={[
+          config.file && {
+            label: 'Config file',
+            body: <ConfigFile file={config.file} />,
+          },
           push &&
             filter === 'all' && {
               label: 'Browser push services',
@@ -197,7 +230,7 @@ function ConfigBody({ config }: { config: AdminConfig }) {
               <>
                 {shown.length === 0 && <p className="text-sm text-on-surface-variant">None.</p>}
                 {shown.map(c => (
-                  <Control key={c.key} control={c} />
+                  <Control key={c.key} control={c} signOn={config.sso_rules_enabled} />
                 ))}
               </>
             ),
@@ -227,6 +260,11 @@ function ConfigBody({ config }: { config: AdminConfig }) {
                             .filter(Boolean)
                             .join(', ') || 'Default'}
                         </span>
+                        {l.profiles?.map(p => (
+                          <Covered as="p" what="value" key={p.profile} look="text-xs break-words">
+                            {p.profile} · {p.value}
+                          </Covered>
+                        ))}
                       </Surface>
                     </PageRow>
                   ))}

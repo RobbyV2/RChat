@@ -9,7 +9,7 @@ import { time } from './platform/time'
 import { defineSetting } from './settings'
 import { anything, bool, jsonOr, lit, obj, orElse } from './schema'
 
-export type Level = 'all' | 'mentions' | 'nothing'
+export type Level = 'all' | 'mentions' | 'nothing' | 'new_posts'
 export type MuteUntil = number | 'forever'
 
 export interface Rule {
@@ -115,7 +115,7 @@ export const EMPTY_NOTIFY: NotifyPrefs = {
   desktop: false,
 }
 
-const LEVEL_CODE: Record<Level, number> = { all: 1, mentions: 2, nothing: 3 }
+const LEVEL_CODE: Record<Level, number> = { all: 1, mentions: 2, nothing: 3, new_posts: 1 }
 const WIRE_LEVELS: readonly Level[] = ['nothing', 'all', 'mentions', 'nothing']
 const muteCode = (until?: MuteUntil) => (until === 'forever' ? -1 : (until ?? 0))
 
@@ -125,7 +125,13 @@ export const LEVELS: { level: Level; label: string }[] = [
   { level: 'nothing', label: 'Nothing' },
 ]
 
-export const levelLabel = (level: Level) => LEVELS.find(l => l.level === level)?.label ?? level
+export const FORUM_LEVELS = [
+  LEVELS[0],
+  { level: 'new_posts' as const, label: 'New posts' },
+  ...LEVELS.slice(1),
+]
+export const levelLabel = (level: Level) =>
+  FORUM_LEVELS.find(l => l.level === level)?.label ?? level
 
 const MINUTE = 60_000
 
@@ -153,11 +159,11 @@ const keepMute = (until: MuteUntil, now: number) => until === 'forever' || until
 const muteActive = (until: MuteUntil, now: number) =>
   loaded() ? sharedRules().notify_mute_active(muteCode(until), now) : keepMute(until, now)
 
-const ruleOfJson = (x: unknown, now: number): Rule | null => {
+const ruleOfJson = (x: unknown, now: number, channel: boolean): Rule | null => {
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return null
   const { level, muteUntil, suppressEveryone, suppressRoles } = x as Record<string, unknown>
   const rule: Rule = {}
-  if (isLevel(level)) rule.level = level
+  if (isLevel(level) || (channel && level === 'new_posts')) rule.level = level
   if (isUntil(muteUntil) && muteActive(muteUntil, now)) rule.muteUntil = muteUntil
   if (suppressEveryone === true) rule.suppressEveryone = true
   if (suppressRoles === true) rule.suppressRoles = true
@@ -169,11 +175,11 @@ const hasContent = (rule: Rule) =>
 
 const MAX_RULES = 5000
 
-const rulesOf = (x: unknown, now: number, key: (k: string) => boolean) => {
+const rulesOf = (x: unknown, now: number, key: (k: string) => boolean, channel = false) => {
   const out = table()
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return out
   for (const [k, v] of Object.entries(x).slice(0, MAX_RULES)) {
-    const rule = key(k) ? ruleOfJson(v, now) : null
+    const rule = key(k) ? ruleOfJson(v, now, channel) : null
     if (rule) out[k] = rule
   }
   return out
@@ -252,7 +258,7 @@ export const parseNotify = (raw: string | null, now = time().now()): NotifyPrefs
   return {
     v: 1,
     servers: rulesOf(read.servers, now, isServerName),
-    channels: rulesOf(read.channels, now, isIdKey),
+    channels: rulesOf(read.channels, now, isIdKey, true),
     dms: rulesOf(read.dms, now, isIdKey),
     p2p: rulesOf(read.p2p, now, isRoomKey),
     desktop: read.desktop,
@@ -369,14 +375,17 @@ export const inheritedLevel = (p: NotifyPrefs, scope: NotifyScope): Level =>
   loaded() ? WIRE_LEVELS[ruleCode(scope, undefined, serverRule(p, scope), 0) & 3] : 'nothing'
 
 export const levelOf = (p: NotifyPrefs, scope: NotifyScope): Level =>
-  WIRE_LEVELS[resolvedCode(p, scope, 0) & 3]
+  loaded() && scope.kind === 'channel' && ownRule(p, scope)?.level === 'new_posts'
+    ? 'new_posts'
+    : WIRE_LEVELS[resolvedCode(p, scope, 0) & 3]
 
 export const mutedOf = (p: NotifyPrefs, scope: NotifyScope, now: number): boolean =>
   (resolvedCode(p, scope, now) & 4) !== 0
 
 export const resolve = (p: NotifyPrefs, scope: NotifyScope, now: number): Resolved => {
   const code = resolvedCode(p, scope, now)
-  return { level: WIRE_LEVELS[code & 3], muted: (code & 4) !== 0 }
+  const posts = loaded() && scope.kind === 'channel' && ownRule(p, scope)?.level === 'new_posts'
+  return { level: posts ? 'new_posts' : WIRE_LEVELS[code & 3], muted: (code & 4) !== 0 }
 }
 
 // When the scope's own mute ends, or null when it has none (a muted server is not included).
@@ -411,6 +420,7 @@ const putRule = (p: NotifyPrefs, scope: NotifyScope, rule: Rule): NotifyPrefs =>
 // `null` clears the scope's own level. Servers and DMs drop a level equal to their default, so
 // only real overrides are stored.
 export const setLevel = (p: NotifyPrefs, scope: NotifyScope, level: Level | null): NotifyPrefs => {
+  if (level === 'new_posts' && scope.kind !== 'channel') return p
   const cur = ownRule(p, scope) ?? {}
   const plain =
     level === null ||
@@ -662,6 +672,7 @@ export const unreadShown = (p: NotifyPrefs, scope: string, server: string | null
 // not while you are reading that scope at the bottom.
 export const messageAlert = (rule: Resolved, watched: boolean, followsThread?: boolean) =>
   loaded() &&
+  (rule.level !== 'new_posts' || followsThread === undefined) &&
   sharedRules().notify_alert(LEVEL_CODE[rule.level], rule.muted, false, watched, followsThread)
 
 // Whether a ping toasts. Muted scopes and "Nothing" never do; the badge rule is `pingShown`.

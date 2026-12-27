@@ -112,11 +112,48 @@ pub struct SeatAudio {
     pub screen: bool,
 }
 
+/// An upcoming or live stage. Times are Unix seconds. The viewer fields are
+/// personalized on HTTP reads and always false on a shared room broadcast.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct RoomEvent {
+    /// Stable event id used for edits, cancellation and reminder choices.
+    pub id: i64,
+    /// Name of the server hosting the event.
+    pub server: String,
+    /// Id of the voice room where the stage takes place.
+    pub channel_id: i64,
+    /// Event title, also used as the default topic when the stage starts.
+    pub title: String,
+    /// Details from the organizer. Empty if the organizer provided none.
+    pub description: String,
+    /// Planned start in Unix seconds. Subscribers receive a reminder at this time.
+    pub starts_at: i64,
+    /// Planned end in Unix seconds, or null when no end was announced.
+    pub ends_at: Option<i64>,
+    /// The current state, one of `scheduled`, `live`, `ended` or `cancelled`.
+    pub status: String,
+    /// Number of members who requested reminders for this event.
+    pub interested: i64,
+    /// Username of the organizer, or null if their account was deleted.
+    pub created_by: Option<String>,
+    /// When the moderator scheduled the event, in Unix seconds.
+    pub created_at: i64,
+    /// When the stage actually started, in Unix seconds, or null before it starts.
+    pub started_at: Option<i64>,
+    /// Whether the requesting member chose Notify me. Always false on shared broadcasts.
+    pub mine: bool,
+    /// Whether the caller can manage this room on a server or room list. False on Home and shared broadcasts.
+    pub can_manage: bool,
+}
+
 /// The stage portion of a hosted voice room. This is separate from `VoiceState` so clients that
 /// only understand ordinary voice rooms can ignore it while still receiving the room roster.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct VoiceStageState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<i64>,
     pub mode: String,
     pub live: bool,
     pub topic: Option<String>,
@@ -139,10 +176,30 @@ pub struct At {
     pub dm_users: Option<Vec<String>>,
 }
 
+/// How widely to stagger a new read of the signed-in account's policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyScope {
+    Account,
+    Profile,
+    All,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {
+    /// A holder event scoped to a remote subscription. Channel zero requests a host-wide refresh.
+    Remote {
+        host: String,
+        channel_id: i64,
+        #[cfg_attr(feature = "schema", schema(value_type = Object))]
+        ev: serde_json::Value,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[cfg_attr(feature = "schema", schema(ignore))]
+        target: String,
+    },
     Message {
         #[serde(flatten)]
         at: At,
@@ -333,6 +390,16 @@ pub enum WsEvent {
         server: String,
         username: String,
     },
+    /// A batch changed the roster. Refresh its first page if this server is open.
+    MembersChanged {
+        server: String,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[cfg_attr(feature = "schema", schema(ignore))]
+        joined: Bounded<String, 200>,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[cfg_attr(feature = "schema", schema(ignore))]
+        left: Bounded<String, 200>,
+    },
     MemberKicked {
         server: String,
         username: String,
@@ -512,6 +579,22 @@ pub enum WsEvent {
         camera: bool,
         #[serde(default)]
         screen: bool,
+    },
+    /// A scheduled stage changed. A null event removes it from upcoming lists.
+    RoomEvent {
+        server: String,
+        channel_id: i64,
+        id: i64,
+        event: Option<Box<RoomEvent>>,
+    },
+    /// Private notification for a member who requested an event reminder.
+    Inbox {
+        username: String,
+        server: String,
+        channel_id: i64,
+        id: i64,
+        title: String,
+        what: String,
     },
     /// The stage mode and moderation state of a voice room changed.
     VoiceStage {
@@ -842,6 +925,28 @@ pub enum WsEvent {
     },
     SettingsChanged {
         settings: PublicSettings,
+    },
+    /// Refetch this account's effective policy. Routing data stays on the bus.
+    PolicyChanged {
+        scope: PolicyScope,
+        #[serde(default, skip_serializing_if = "absent_or_client")]
+        #[cfg_attr(feature = "schema", schema(ignore))]
+        username: Option<String>,
+        #[serde(default, skip_serializing_if = "absent_or_client")]
+        #[cfg_attr(feature = "schema", schema(ignore))]
+        uid: Option<i64>,
+        #[serde(default, skip_serializing_if = "absent_or_client")]
+        #[cfg_attr(feature = "schema", schema(ignore))]
+        profile_id: Option<i64>,
+    },
+    /// The account's new administration flag. Only other administrators get the name.
+    SiteAdminChanged {
+        admin: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        username: Option<String>,
+        #[serde(default, skip_serializing_if = "absent_or_client")]
+        #[cfg_attr(feature = "schema", schema(ignore))]
+        uid: Option<i64>,
     },
     /// The instance's brand changed: its names, texts, links, suggested instances or images.
     BrandChanged {

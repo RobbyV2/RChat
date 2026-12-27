@@ -11,7 +11,15 @@ use crate::api::access::{
 use crate::api::polls::BallotKey;
 use crate::db::{Db, LIVE_MESSAGE};
 
-pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id AND (r.expires_at IS NULL OR r.expires_at > (SELECT instant FROM message_clock))), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body, m.embeds_hidden, m.e2ee, m.expires_at, (SELECT ap.components FROM automation_posts ap WHERE ap.message_id = m.id)";
+pub(crate) const COLS: &str = concat!(
+    "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, ",
+    crate::db::room_file_field!("media_id"),
+    " AS media_id, ",
+    crate::db::room_file_field!("media_filename"),
+    " AS media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id AND ",
+    crate::db::room_message_visible!("r"),
+    " AND (r.expires_at IS NULL OR r.expires_at > (SELECT instant FROM message_clock))), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body, m.embeds_hidden, m.e2ee, m.expires_at, (SELECT ap.components FROM automation_posts ap WHERE ap.message_id = m.id), m.fwd_post_title"
+);
 /// A run of messages in one place, read in id order.
 #[derive(Clone, Copy)]
 pub(crate) enum Run<'a> {

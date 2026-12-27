@@ -101,7 +101,7 @@ where
     } = user;
     let (key, alt) = crate::api::names::username_keys(username, display_name);
     sqlx::query(
-        "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, avatar_color, is_site_admin, created_at, username_key, username_key_alt) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, avatar_color, is_site_admin, created_at, username_key, username_key_alt, site_admin_at, site_admin_source) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(username)
     .bind(display_name)
@@ -113,6 +113,8 @@ where
     .bind(created_at)
     .bind(key)
     .bind(alt)
+    .bind(is_site_admin.then_some(created_at))
+    .bind(is_site_admin.then_some("first"))
     .execute(ex)
     .await?;
     Ok(())
@@ -385,14 +387,14 @@ pub(crate) async fn change_password(
 /// Ends the session of `username` with the stored token `token`: the SSO provider it came
 /// through (empty for none), or `None` when there was no such session.
 pub(crate) async fn end_session(
-    db: &Db,
+    conn: &mut AnyConnection,
     token: &str,
     username: &str,
 ) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar::<_, String>("DELETE FROM tokens WHERE token = $1 AND username = $2 RETURNING COALESCE(sso_provider, '')")
         .bind(token)
         .bind(username)
-        .fetch_optional(db).await
+        .fetch_optional(conn).await
 }
 
 pub(crate) async fn set_avatar_look(
@@ -720,22 +722,6 @@ pub(crate) async fn clear_recovery_key(
         .await?
         .rows_affected()
         == 1)
-}
-
-/// The other site administrators that stay: not `username`, not being deleted (`purging` is
-/// that state's password hash), not suspended and not waiting to delete themselves.
-pub(crate) async fn other_admins(
-    conn: &mut AnyConnection,
-    username: &str,
-    purging: &str,
-) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
-        "SELECT COUNT(*) FROM users WHERE is_site_admin = 1 AND username <> $1 AND password_hash <> $2 AND suspended_at IS NULL AND username NOT IN (SELECT key FROM pending_purges WHERE kind = 'user' AND self_requested = 1)",
-    )
-    .bind(username)
-    .bind(purging)
-    .fetch_one(&mut *conn)
-    .await
 }
 
 /// How many directory entries manage `username`.

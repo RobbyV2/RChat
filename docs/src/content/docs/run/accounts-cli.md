@@ -17,13 +17,22 @@ server user clear-protections <name>
 
 From source, run `cargo run --bin server -- user create <name>`. In Docker, run `docker exec <container> /app/server user create <name>`. See the [account commands](/docs/reference/commands/user/) for all options and the [command line reference](/docs/reference/command-line/) for global flags.
 
-`user create` makes the account with a temporary password and prints the password once. The new account joins the instance's default servers. The first account of an instance becomes the site admin, even while sign-up is closed (`AUTH_REGISTRATION=closed` or `sso`). An instance without open sign-up gets an admin this way.
+`user create` makes the account with a temporary password and prints the password once. The new account joins the instance's default servers. On an empty instance this command creates the first site admin in every sign-up mode. Run it before allowing anyone else to register or provision accounts.
 
 `user reset-password` sets a new temporary password on an account and signs out all sessions. A running server closes the account's open connections within about a minute.
 
 ## Sign-up
 
-Use `server signup open`, `server signup closed` or `server signup sso` to change who can create accounts. The command respects `SETTINGS_PINNED` and records changes in the instance audit log. You can still create accounts with `server user create` when sign-up is closed.
+Choose the sign-up mode with `server signup`. The command respects `SETTINGS_PINNED` and records changes in the instance audit log.
+
+| Command                | Effect                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `server signup open`   | Anyone may sign up. A registration code is optional.                                                      |
+| `server signup codes`  | Signing up requires a live registration code. Linked accounts can keep signing in through their provider. |
+| `server signup sso`    | Providers configured to create accounts can register people on first sign-in.                             |
+| `server signup closed` | Only operators and configured provisioning services can create accounts.                                  |
+
+Password sign-up requires a profile that allows password sign-in. A [registration code](/docs/run/access-profiles/#issue-a-registration-code) can assign that profile even if the default profile disables passwords.
 
 ## Managing accounts
 

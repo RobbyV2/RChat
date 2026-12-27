@@ -10,7 +10,7 @@ import { Button } from './controls'
 import { Row, Stack } from './layout'
 import { TopDialog } from './ui'
 
-function Preview({ camera }: { camera: CameraPreview }) {
+export function Preview({ camera }: { camera: CameraPreview }) {
   const prompt = useStore(camera.prompt)
   const mirror = useDisplay(s => s.display.mirrorOwnCamera)
   const title = useId()

@@ -9,9 +9,12 @@ import type { AdminConfig, ConfigControl, ConfigLimit, SiteSettingsPatch } from 
 // Where a control's value comes from: the config pins it, the config says the same, the config
 // says something else, or the config does not set it. The server compares documents by content,
 // so forms at another revision are the same; without its answer the shown values are compared.
-export type Source = 'pinned' | 'same' | 'differs' | 'none'
+export type Source = 'file' | 'pinned' | 'same' | 'differs' | 'none'
+
+export const locked = (c: ConfigControl | null) => !!c && (c.pinned || c.source === 'file')
 
 export const sourceOf = (c: ConfigControl): Source => {
+  if (c.source === 'file') return 'file'
   if (c.pinned) return 'pinned'
   if (c.config === null) return 'none'
   return (c.same ?? c.config === c.value) ? 'same' : 'differs'
@@ -50,6 +53,11 @@ const targets = (shown: string): SiteSettingsPatch => {
 // The change that sets a control to `shown`, a value as the config view shows it. Null when the
 // page cannot set this control.
 export const patchFor = (key: string, shown: string): SiteSettingsPatch | null => {
+  // Infrastructure controls are edited through the private infrastructure endpoint.
+  if (key === 'storage_placement' || key === 'mesh' || key.startsWith('mesh_')) return null
+  if (key === 'filecoin' || key.startsWith('filecoin_')) return null
+  // Sign-on controls are changed together through the access profiles editor.
+  if (key === 'sso_group_profiles' || key === 'sso_unmatched') return null
   if (kindOf(key) === 'forms') return null
   if (key === 'profanity_targets') return targets(shown)
   const json = BRAND_JSON[kindOf(key) ?? '']
@@ -59,9 +67,9 @@ export const patchFor = (key: string, shown: string): SiteSettingsPatch | null =
     ? list(shown)
     : kindOf(key) === 'number'
       ? Number(shown)
-      : shown === 'on'
+      : kindOf(key) === 'switch' && shown === 'on'
         ? true
-        : shown === 'off'
+        : kindOf(key) === 'switch' && shown === 'off'
           ? false
           : shown
   if (typeof value === 'number' && !Number.isInteger(value)) return null
@@ -80,7 +88,7 @@ export const configPatch = (controls: ConfigControl[]): SiteSettingsPatch =>
   Object.assign(
     {},
     ...controls.flatMap(c => {
-      const patch = c.config === null ? null : patchFor(c.key, c.config)
+      const patch = locked(c) || c.config === null ? null : patchFor(c.key, c.config)
       return patch ? [patch] : []
     })
   ) as SiteSettingsPatch
@@ -99,12 +107,13 @@ export const summaryLine = (config: AdminConfig | null) => {
   return `${pinned} pinned, ${differs} ${differs === 1 ? 'differs' : 'differ'}`
 }
 
-export type ConfigFilter = 'all' | 'differs' | 'pinned'
+export type ConfigFilter = 'all' | 'differs' | 'pinned' | 'file'
 
 export const CONFIG_FILTERS: { value: ConfigFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'differs', label: 'Differs from config' },
   { value: 'pinned', label: 'Pinned' },
+  { value: 'file', label: 'Config file' },
 ]
 
 export const filterControls = (controls: ConfigControl[], filter: ConfigFilter) =>
@@ -136,16 +145,22 @@ export const lowersCap = (from: string, to: string) => {
 export const CAP_WARNING =
   'A lower limit shortens how long servers keep files. Files older than it are removed.'
 
+const ACTIVITYPUB_WARNING =
+  'Enabling ActivityPub lets this site exchange posts with other sites. People opt in separately to publishing and receiving. Authors must also approve each public post for sharing. Other sites may keep copies.'
+
 // The warning to show before the page changes the control `key` from `from` to `to`, as the
 // config view shows values; null without one.
-export const saveWarning = (key: string, from: string, to: string) =>
-  key === 'upload_expiry_max_days' && lowersCap(from, to) ? CAP_WARNING : null
+export const saveWarning = (key: string, from: string, to: string) => {
+  if (key === 'activitypub' && from !== 'on' && to === 'on') return ACTIVITYPUB_WARNING
+  return key === 'upload_expiry_max_days' && lowersCap(from, to) ? CAP_WARNING : null
+}
 
-// The warning to show before these controls take the config's values; null without one.
+// A single config change may both enable ActivityPub and shorten file retention.
 export const applyWarning = (controls: ConfigControl[]) =>
-  controls.some(c => c.config !== null && saveWarning(c.key, c.value, c.config) !== null)
-    ? CAP_WARNING
-    : null
+  controls
+    .map(c => (locked(c) || c.config === null ? null : saveWarning(c.key, c.value, c.config)))
+    .filter(Boolean)
+    .join(' ') || null
 
 // A limit's value: limits without a number are unset.
 export const limitValue = (l: ConfigLimit) => (l.value === null ? 'Not set' : String(l.value))

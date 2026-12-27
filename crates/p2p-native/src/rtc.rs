@@ -100,9 +100,56 @@ pub struct DataPipe {
     closed: bool,
 }
 
+/// The same validated ICE paths used by data connections, with no SCTP
+/// channel. The media driver owns SDP negotiation and the str0m event loop.
+pub struct MediaTransport {
+    paths: Paths,
+    local: SocketAddr,
+    pub rtc: Rtc,
+}
+
+impl MediaTransport {
+    pub async fn send(&self, packet: &Transmit) -> Result<(), Local> {
+        self.paths.send(packet).await
+    }
+
+    pub async fn receive(
+        &self,
+        buf: &mut [u8; 4096],
+    ) -> Result<(usize, SocketAddr, SocketAddr), Local> {
+        self.paths.recv(buf).await
+    }
+
+    pub fn direct_ipv4(&self) -> bool {
+        self.paths.direct.is_some() && self.local.is_ipv4()
+    }
+
+    /// Resolve only bounded .local host candidates, never arbitrary DNS names.
+    pub async fn hosts(remote: &str) -> Vec<String> {
+        mdns::resolved(remote).await
+    }
+}
+
 impl DataPipe {
+    pub(crate) fn into_media(self) -> MediaTransport {
+        MediaTransport {
+            rtc: self.rtc,
+            local: self.local,
+            paths: self.paths,
+        }
+    }
+
     /// The caller selects the local interface. Wildcard addresses cannot be advertised.
     pub async fn bind(ip: IpAddr, channel: Channel, limits: &limits::Local) -> Result<Self, Local> {
+        Self::direct(ip, channel, limits, false).await
+    }
+
+    pub(crate) async fn direct(
+        ip: IpAddr,
+        channel: Channel,
+        limits: &limits::Local,
+        audio: bool,
+    ) -> Result<Self, Local> {
         let socket = UdpSocket::bind(SocketAddr::new(ip, 0))
             .await
             .map_err(local)?;
@@ -117,6 +164,7 @@ impl DataPipe {
             candidate,
             channel,
             limits,
+            audio,
         )
     }
 
@@ -127,6 +175,16 @@ impl DataPipe {
         server: &TurnServer,
         channel: Channel,
         limits: &limits::Local,
+    ) -> Result<Self, Local> {
+        Self::relayed(ip, server, channel, limits, false).await
+    }
+
+    pub(crate) async fn relayed(
+        ip: IpAddr,
+        server: &TurnServer,
+        channel: Channel,
+        limits: &limits::Local,
+        audio: bool,
     ) -> Result<Self, Local> {
         let wait = Duration::from_millis(limits.whole("transport.dialMs"));
         let relay = Allocation::open(ip, server, wait).await?;
@@ -141,6 +199,7 @@ impl DataPipe {
             candidate,
             channel,
             limits,
+            audio,
         )
     }
 
@@ -150,12 +209,14 @@ impl DataPipe {
         candidate: Candidate,
         channel: Channel,
         limits: &limits::Local,
+        audio: bool,
     ) -> Result<Self, Local> {
         let low = limits.whole("transport.lowMark") as usize;
         let now = Instant::now();
         let mut rtc = Rtc::builder()
             .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
             .clear_codecs()
+            .enable_opus(audio, false)
             .set_sctp_max_buffered_amount((low * 2).max(4 * MAX_FRAME))
             .set_sctp_max_message_size(MAX_FRAME as u32)
             .build(now.into_std());

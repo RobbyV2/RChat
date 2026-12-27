@@ -8,6 +8,15 @@ export interface AuditPart {
 
 // Known actions read as a sentence; `target` says they act on an account.
 const ACTIONS: Record<string, { verb: string; target: boolean }> = {
+  'fed.add': { verb: 'added the instance', target: false },
+  'fed.allow': { verb: 'added to the allow list', target: false },
+  'fed.unallow': { verb: 'removed from the allow list', target: false },
+  'fed.trust': { verb: 'trusted a new key for', target: false },
+  'fed.distrust': { verb: 'retired a key for', target: false },
+  'fed.block': { verb: 'blocked the instance', target: false },
+  'fed.block_in': { verb: 'blocked calls from', target: false },
+  'fed.unblock': { verb: 'unblocked the instance', target: false },
+  'fed.retry': { verb: 'requested a retry for', target: false },
   'user.remove_phrase': { verb: 'removed the backup phrase of', target: true },
   'user.create': { verb: 'created the account of', target: true },
   'user.temp_password': { verb: 'gave a new temporary password to', target: true },
@@ -256,6 +265,7 @@ export const AUDIT_KINDS = [
   { value: 'settings', label: 'Settings' },
   { value: 'accounts', label: 'Accounts' },
   { value: 'servers', label: 'Servers' },
+  { value: 'fed', label: 'Other instances' },
   { value: 'sign_in', label: 'Sign-in' },
   { value: 'staff', label: 'Staff access' },
 ] as const
@@ -271,6 +281,7 @@ const KIND_PREFIXES: [string, Exclude<AuditKind, 'all'>][] = [
   ['application.', 'sign_in'],
   ['user.', 'accounts'],
   ['server.', 'servers'],
+  ['fed.', 'fed'],
   ['sso.', 'sign_in'],
   ['auth.', 'sign_in'],
   ['staff.', 'staff'],

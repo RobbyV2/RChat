@@ -591,6 +591,13 @@ pub enum Delivery<'a> {
 
 pub struct Inbox {
     holder: Origin,
+    cursor: Cursor,
+}
+
+/// Sequence and duplicate checks shared by adapters which verify signed pushes
+/// using their own request middleware. Keep one cursor per authenticated stream.
+#[derive(Default)]
+pub struct Cursor {
     stream: Option<StreamId>,
     epoch: u64,
     acked: u64,
@@ -600,9 +607,7 @@ impl Inbox {
     pub fn new(holder: Origin) -> Self {
         Self {
             holder,
-            stream: None,
-            epoch: 0,
-            acked: 0,
+            cursor: Cursor::default(),
         }
     }
 
@@ -617,6 +622,18 @@ impl Inbox {
         }
         let request: PushRequest =
             pb::decode_ranged(wire, max::BATCH).map_err(|_| Error::Malformed)?;
+        self.cursor
+            .accept(request, |delivery| enqueue(&holder, delivery))
+    }
+}
+
+impl Cursor {
+    /// Caller supplies a range-checked request from a verified holder.
+    pub fn accept(
+        &mut self,
+        request: PushRequest,
+        enqueue: impl FnOnce(Delivery<'_>) -> bool,
+    ) -> Result<PushResponse, Error> {
         let stream: StreamId = request.stream.try_into().map_err(|_| Error::Malformed)?;
         let gap = || {
             Ok(PushResponse {
@@ -638,7 +655,7 @@ impl Inbox {
                 return Err(Error::Malformed);
             }
             if request.epoch > self.epoch {
-                if !enqueue(&holder, Delivery::Resync) {
+                if !enqueue(Delivery::Resync) {
                     return Err(Error::Unavailable);
                 }
                 self.stream = Some(stream);
@@ -669,7 +686,7 @@ impl Inbox {
             if self.acked.checked_add(1) != Some(first.seq) {
                 return gap();
             }
-            if !enqueue(&holder, Delivery::Items(&items[start..])) {
+            if !enqueue(Delivery::Items(&items[start..])) {
                 return Err(Error::Unavailable);
             }
             self.acked = last;

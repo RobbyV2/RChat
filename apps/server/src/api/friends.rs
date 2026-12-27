@@ -74,7 +74,9 @@ static PAIR_PACE: LazyLock<Keyed> = LazyLock::new(|| {
     )
 });
 
-pub use rchat_wire::{DmPolicy, Friend, FriendRequest, Privacy, ProfilePolicy, RequestPolicy};
+pub use rchat_wire::{
+    DmPolicy, Friend, FriendRequest, Privacy, ProfilePolicy, RemoteProfilePolicy, RequestPolicy,
+};
 
 /// Privacy settings to change; missing fields stay as they are.
 #[derive(Deserialize, ToSchema)]
@@ -87,6 +89,8 @@ pub struct PrivacyPatch {
     /// `everyone`.
     #[schema(value_type = Option<ProfilePolicy>)]
     profile: Option<String>,
+    /// Which other instances may see your name and picture.
+    profile_remote: Option<RemoteProfilePolicy>,
 }
 
 /// How you and another user are connected.
@@ -203,6 +207,8 @@ pub(crate) async fn privacy_of(db: &Db, user: &str) -> Result<Privacy, ApiError>
             friend_requests: RequestPolicy::from_text(&r.try_get::<String, _>(1)?)
                 .unwrap_or_default(),
             profile: ProfilePolicy::parse(r.try_get::<Option<String>, _>(2)?.as_deref()),
+            profile_remote: RemoteProfilePolicy::from_text(&r.try_get::<String, _>(3)?)
+                .unwrap_or(RemoteProfilePolicy::Nobody),
         },
         None => Privacy::default(),
     })
@@ -582,7 +588,27 @@ pub(crate) async fn send_request(
     let target = target_name(&username);
     // Use one snapshot for the switch and the membership gate. Refreshing the
     // cache inside the transaction could wait for another pooled connection.
-    let settings = Settings::cached(&state.db).await;
+    let mut settings = Settings::cached(&state.db).await;
+    let site = settings.friend_requests;
+    settings.friend_requests = super::access_profiles::enabled(
+        &state.db,
+        &user.username,
+        rchat_access_policy::Switch::FriendRequests,
+        site,
+    )
+    .await?;
+    if settings.friend_requests
+        && !super::access_profiles::enabled(
+            &state.db,
+            &target,
+            rchat_access_policy::Switch::FriendRequests,
+            site,
+        )
+        .await?
+        && !requested(&state.db, &target, &user.username).await?
+    {
+        return Err(refused());
+    }
     let switches = Switches::site(&settings);
     let on = switches.part::<FriendRequests>();
     if on.is_none() && !requested(&state.db, &target, &user.username).await? {
@@ -1033,6 +1059,7 @@ pub(crate) async fn patch_privacy(
         dms,
         friend_requests,
         profile,
+        profile_remote,
     } = patch;
     let profile = match profile {
         Some(choice) => Some(
@@ -1046,6 +1073,7 @@ pub(crate) async fn patch_privacy(
         dms: dms.unwrap_or(cur.dms),
         friend_requests: friend_requests.unwrap_or(cur.friend_requests),
         profile: profile.unwrap_or(cur.profile),
+        profile_remote: profile_remote.unwrap_or(cur.profile_remote),
     };
     if next == cur {
         return Ok(Json(cur));
@@ -1056,6 +1084,7 @@ pub(crate) async fn patch_privacy(
         next.dms.as_str(),
         next.friend_requests.as_str(),
         next.profile.stored(),
+        next.profile_remote.as_str(),
     )
     .await?;
     state.hub.broadcast(WsEvent::PrivacyChanged {
@@ -1240,6 +1269,7 @@ mod tests {
                 dms: DmPolicy::Everyone,
                 friend_requests: RequestPolicy::Everyone,
                 profile: ProfilePolicy::Friends,
+                profile_remote: RemoteProfilePolicy::Known,
             }
         );
         assert_eq!(stored().await, Some(Some("friends".to_string())));
@@ -1247,7 +1277,7 @@ mod tests {
         assert_eq!(drain(&mut rx), ["privacy bob everyone everyone"]);
         assert_eq!(
             serde_json::to_value(set).expect("json"),
-            json!({"dms": "everyone", "friend_requests": "everyone", "profile": "friends"})
+            json!({"dms": "everyone", "friend_requests": "everyone", "profile": "friends", "profile_remote": "known"})
         );
         let kept = set_privacy(&state, "bob", json!({ "dms": "friends" })).await;
         assert_eq!(
@@ -1314,6 +1344,11 @@ mod tests {
             serde_json::from_value(json!({"dms": "friends", "friend_requests": "nobody"}))
                 .expect("a copy from before the choice");
         assert_eq!(older.profile, ProfilePolicy::Default);
+        assert_eq!(older.profile_remote, RemoteProfilePolicy::Known);
+        set_privacy(&state, "bob", json!({"profile_remote": "nobody"})).await;
+        let changed = set_privacy(&state, "bob", json!({"profile": "everyone"})).await;
+        assert_eq!(changed.profile_remote, RemoteProfilePolicy::Nobody);
+        assert_eq!(read().await, changed);
         done(state, path).await;
     }
 
@@ -1569,6 +1604,7 @@ mod tests {
                 dms: DmPolicy::Everyone,
                 friend_requests: RequestPolicy::Nobody,
                 profile: ProfilePolicy::Default,
+                profile_remote: RemoteProfilePolicy::Known,
             }
         );
         assert_eq!(drain(&mut rx), ["privacy bob everyone nobody"]);

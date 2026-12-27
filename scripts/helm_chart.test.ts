@@ -92,7 +92,31 @@ test('the Kubernetes role manifests allow the default drain and cleanup windows'
   checkProbes(Bun.YAML.parse(roles) as Doc[], 20)
 })
 
+test('the chart rejects all registered secret values in public environment overrides', () => {
+  const settings = readFileSync(resolve(import.meta.dir, '../crates/settings/src/items.rs'), 'utf8')
+  const names = [...settings.matchAll(/^\s*(\w+): Secret = secret\(\)/gm)].map(m => m[1])
+  expect(names).toContain('MESH_MQTT_BROKERS')
+  const helpers = readFileSync(resolve(chart, 'templates/_helpers.tpl'), 'utf8')
+  const pattern = helpers.match(/define "rchat\.nonsecret"[\s\S]*?regexMatch "([^"]+)" \$name/)
+  if (!pattern) throw new Error('Missing env validation')
+  const sensitive = new RegExp(pattern[1])
+  expect(names.filter(name => !sensitive.test(name))).toEqual([])
+  expect(sensitive.test('MESH_MQTT_BROKERS_FILE')).toBe(false)
+})
+
 describe.skipIf(!helm)('Kubernetes chart', () => {
+  test('private configuration is accepted only through Secrets, including for pools', () => {
+    for (const key of ['RCHAT_CONFIG_TOML', 'MESH_MQTT_BROKERS', 'WAKU_NODES']) {
+      const env = { [key]: 'private' }
+      expect(render({ env }).stderr).toContain(`Keep ${key} in a Secret`)
+      const pool = { tags: { region: 'local' }, roles: { jobs: {} }, env }
+      expect(render({ ...split, pools: { local: pool } }).stderr).toContain(
+        `Keep ${key} in a Secret`
+      )
+      expect(render({ secrets: env }).status).toBe(0)
+    }
+  })
+
   test('the migration job runs before rollout with external stores and credentials', () => {
     const job = manifests(split).one('Job', 'migrate-1')
     expect(job.metadata.annotations?.['helm.sh/hook']).toBe('pre-install,pre-upgrade')

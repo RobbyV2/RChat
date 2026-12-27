@@ -413,13 +413,14 @@ pub(super) async fn frame_room(
     let participate = user.is_none()
         && send
         && match (frame.mode, kind) {
-            (Mode::PublicChat, ChannelKind::Text | ChannelKind::Forum) => composer && guest_text,
+            (Mode::PublicChat, ChannelKind::Text) => composer && guest_text,
             (Mode::Voice, ChannelKind::Voice) => guest_voice,
             (_, _) => false,
         };
     let onboarding = onboarding
         .filter(|_| {
-            frame.mode == Mode::PublicChat
+            kind == ChannelKind::Text
+                && frame.mode == Mode::PublicChat
                 && composer
                 && On::<WidgetChat>::at_site(&settings).is_some()
         })

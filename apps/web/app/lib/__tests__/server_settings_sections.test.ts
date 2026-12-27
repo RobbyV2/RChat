@@ -11,7 +11,14 @@ import { ALL_PERMS, Perm } from '../types'
 
 const ALL = Object.keys(SERVER_SECTION_LABELS) as ServerSettingsSection[]
 const sections = (perms: bigint, builtin = false, profiles = true) =>
-  serverSettingsSections({ perms, builtin, profiles, applications: true })
+  serverSettingsSections({
+    perms,
+    builtin,
+    profiles,
+    applications: true,
+    workspaceApps: true,
+    federation: true,
+  })
 
 describe('serverSettingsSections', () => {
   test('the owner sees every section, Invites first', () => {
@@ -30,6 +37,19 @@ describe('serverSettingsSections', () => {
 
   test('Server profiles shows only while the site has them on', () => {
     expect(sections(ALL_PERMS, false, false)).not.toContain('profiles')
+  })
+
+  test('older instances have no remote membership settings', () => {
+    const viewer = { perms: ALL_PERMS, builtin: false, profiles: true, federation: false }
+    expect(serverSettingsSections(viewer)).not.toContain('federation')
+  })
+
+  test('workspace apps need their own permission and are absent on older sites', () => {
+    const viewer = { perms: Perm.ManageApps, builtin: false, profiles: true }
+    expect(serverSettingsSections(viewer)).not.toContain('workspace_apps')
+    expect(serverSettingsSections({ ...viewer, workspaceApps: true })).toContain('workspace_apps')
+    expect(sections(Perm.ManageServer)).not.toContain('workspace_apps')
+    expect(sections(Perm.ManageChannels)).not.toContain('workspace_apps')
   })
 
   test('Automations shows only while the site has them on', () => {
@@ -64,12 +84,14 @@ describe('serverSettingsSections', () => {
         [
           'invites',
           'overview',
+          'preview',
           'widgets',
           'messages',
           'uploads',
           'features',
           'profiles',
           'access',
+          'federation',
           'safety',
         ],
       ],
@@ -80,7 +102,7 @@ describe('serverSettingsSections', () => {
       [Perm.AssignRoles, ['invites', 'members']],
       [Perm.Kick, ['invites', 'onboarding', 'members']],
       [Perm.ManageAutomations, ['invites', 'onboarding', 'automations', 'tickets']],
-      [Perm.BanMembers, ['invites', 'members', 'bans']],
+      [Perm.BanMembers, ['invites', 'federation', 'members', 'bans']],
       [Perm.TimeoutMembers, ['invites', 'members']],
       [Perm.ViewAuditLog, ['invites', 'audit']],
       [Perm.DeleteServer, ['invites', 'applications', 'delete']],

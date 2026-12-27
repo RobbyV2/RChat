@@ -130,6 +130,7 @@ pub(crate) async fn evaluate(
     user: &User,
     t: i64,
 ) -> sqlx::Result<Evaluation> {
+    let settings = &crate::api::access_profiles::protections(conn, settings, user).await?;
     let rows = grace_rows(conn, user.uid).await?;
     let mut evaluation = assess(settings, user, t, &rows);
     let mut raced = false;
@@ -185,6 +186,7 @@ pub(crate) async fn assess_account(
     user: &User,
     t: i64,
 ) -> Result<(Evaluation, bool), ApiError> {
+    let settings = &crate::api::access_profiles::protections(conn, settings, user).await?;
     let grace = grace_rows(conn, user.uid).await?;
     let managed = user.totp_at.is_none()
         && user.password_hash == crate::db::NO_PASSWORD_HASH
@@ -264,6 +266,16 @@ impl SessionCache {
 
     pub(crate) fn observe(&self, event: &WsEvent) {
         let name = match event {
+            WsEvent::PolicyChanged {
+                scope: rchat_wire::event::PolicyScope::Account,
+                username: Some(username),
+                ..
+            }
+            | WsEvent::SiteAdminChanged {
+                username: Some(username),
+                ..
+            } => username,
+            WsEvent::PolicyChanged { .. } => return self.clear(),
             WsEvent::SettingsChanged { .. } => return self.clear(),
             WsEvent::UserUpdated { user, .. } => &user.username,
             WsEvent::ProtectionsChanged { username, .. }
@@ -283,7 +295,10 @@ impl SessionCache {
         stored: &str,
     ) -> sqlx::Result<Evaluation> {
         let db = &state.db;
-        let settings = Settings::cached(db).await;
+        let site = Settings::cached(db).await;
+        let settings =
+            crate::api::access_profiles::protections(&mut *db.acquire().await?, &site, user)
+                .await?;
         let t = state.clock.unix();
         let initial = assess(&settings, user, t, &BTreeMap::new());
         if initial.insert.is_empty() {
@@ -360,7 +375,9 @@ pub(crate) async fn check_session(
 }
 
 pub(crate) async fn access(db: &crate::db::Db, user: &User, t: i64) -> sqlx::Result<Evaluation> {
-    let settings = Settings::cached(db).await;
+    let site = Settings::cached(db).await;
+    let settings =
+        crate::api::access_profiles::protections(&mut *db.acquire().await?, &site, user).await?;
     let initial = assess(&settings, user, t, &BTreeMap::new());
     if initial.insert.is_empty() {
         return Ok(initial);
@@ -566,25 +583,59 @@ pub(crate) async fn admin_facts(
     password_login: bool,
     sso: &SsoConfig,
 ) -> Result<Vec<AdminFacts>, ApiError> {
-    let rows = sqlx::query("SELECT u.*, t.issued_at AS temp_issued_at, t.expires_at AS temp_expires_at, (SELECT COUNT(*) FROM sso_links l WHERE l.username = u.username) AS sso_links FROM users u LEFT JOIN temp_passwords t ON t.username = u.username WHERE u.is_site_admin <> 0 AND u.password_hash <> '!purging'")
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows = sqlx::query(
+        "SELECT u.*, t.issued_at AS temp_issued_at, t.expires_at AS temp_expires_at,
+            p.key AS pending_deletion
+         FROM users u
+         LEFT JOIN temp_passwords t ON t.username = u.username
+         LEFT JOIN pending_purges p ON p.kind='user' AND p.self_requested=1 AND p.key=u.username
+         WHERE u.is_site_admin <> 0 AND u.password_hash <> '!purging'",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    // A link to a provider removed from this instance cannot keep it manageable.
+    let mut linked = HashMap::new();
+    let links: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT l.username,l.provider,l.issuer FROM sso_links l JOIN users u ON u.username=l.username
+         WHERE u.is_site_admin<>0 AND u.password_hash<>'!purging'",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for (username, provider, issuer) in links {
+        if let Some(policy) = sso.policy(&provider, &issuer) {
+            *linked.entry(username).or_insert(false) |=
+                policy.two_factor == rchat_identity::signin::SsoMode::Provider;
+        }
+    }
+    let mut settings = crate::api::site_admins::settings_on(conn).await?;
+    settings.password_login = password_login;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let user = User::from_row(&row)?;
-        let linked = row.try_get::<i64, _>("sso_links")? > 0;
-        let password = crate::sso::accounts::has_password(&user) && password_login;
         let mut account = account_of(&user);
-        if linked
-            && account.passwordless
-            && crate::sso::accounts::managed_factor(conn, sso, &user.username)
-                .await?
-                .is_some()
-        {
+        let provider = linked.get(&user.username);
+        if account.passwordless && provider == Some(&true) {
             account.sso = Some(rchat_identity::signin::SsoMode::Provider);
         }
+        let effective =
+            crate::api::access_profiles::admin_policy(conn, &user.username, &account, &settings)
+                .await?;
+        let password =
+            crate::sso::accounts::has_password(&user) && effective.password_login().is_ok();
         out.push(AdminFacts {
-            can_sign_in: user.suspended_at.is_none() && user.temp.is_none() && (password || linked),
+            can_sign_in: user.suspended_at.is_none()
+                && user.temp.is_none()
+                && row
+                    .try_get::<Option<String>, _>("pending_deletion")?
+                    .is_none()
+                && (password || provider.is_some())
+                && effective
+                    .required_protections()
+                    .iter()
+                    .all(|key| protections::met_by_account(*key, &account)),
             account,
         });
     }

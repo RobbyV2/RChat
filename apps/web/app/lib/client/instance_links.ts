@@ -1,5 +1,8 @@
+import { codeFromLink } from '../registration'
+import { signedInTo } from '../asks'
 import { deepLinkTarget } from '../deep_links'
 import { parsePlaceLink } from '../message_links'
+import { parseProfileLink } from '../profile_posts/links'
 import { openPeerPlace } from '../p2p/place_link'
 import { localOrigins, ownInstance, readLocal, writeLocal } from '../instances'
 import { parseInvite, parseInviteAt, safeNext } from '../invite'
@@ -25,6 +28,7 @@ export interface InstanceLinkDialog {
   users: string[]
   selected?: string
   username?: string
+  publicView?: { author: string; id?: string }
   accept: (account: string | AccountSession, remember?: boolean) => void
 }
 
@@ -55,7 +59,9 @@ export function messageInstanceTarget(owner: AccountSession, href: string): Inst
   const route = parseAccountPath(path)
   if (
     !route ||
-    (!parseInvite(route.path, url.origin) &&
+    ((!!route.owner || codeFromLink(route.path) === null) &&
+      !parseInvite(route.path, url.origin) &&
+      !parseProfileLink(route.path) &&
       !parsePlaceLink(new URL(route.path, url.origin).href, [url.origin]))
   )
     return null
@@ -209,6 +215,14 @@ export async function routeInstanceLink(
   let { origin } = target
   if (!allowsAccountOrigin(origin) || !allowsAccountOrigin(source.conn.origin))
     return source.store.getState().setError(hostedLockMessage())
+  const signupCode = codeFromLink(route.path)
+  if (signupCode !== null && !route.owner) {
+    source.store.cancelNavigation()
+    source.store
+      .getState()
+      .openDialog({ kind: 'add_instance', origin, signupCode: () => signupCode })
+    return
+  }
   const explicit = route.owner?.username
   if (route.owner && route.owner.host !== hostOf(origin)) {
     if (origin !== ownInstance()?.origin) return
@@ -264,9 +278,13 @@ export async function routeInstanceLink(
     if (remember && me) writeLocal(preference(origin), me.username)
     await act(owner, destination)
   }
+  const profile = selectedAs ? null : parseProfileLink(route.path)
+  const hosted = profile && profile.kind !== 'peer' ? profile : null
   if (explicit !== undefined) {
     if (explicit !== null && users.includes(explicit)) return accept(explicit)
     if (explicit === null) {
+      const guest = hosted && switcherSession({ origin, username: null })
+      if (guest?.store.getState().guest) return accept(guest)
       const keys = accountStorage(savedConnection(origin))
       if (readLocal(keys.key('rchat_guest')) === '1') return accept(sessionFor(null))
       return source.store.getState().setError('This guest account is unavailable.')
@@ -275,7 +293,29 @@ export async function routeInstanceLink(
     if (!selectedAs.store.getState().me && !selectedAs.store.getState().guest)
       return source.store.getState().setError('Sign in again to open this link.')
     return accept(selectedAs)
+  } else if (hosted && source.conn.origin === origin && source.store.getState().guest) {
+    return accept(source)
   } else if (choice.kind === 'open') return accept(choice.owner)
+
+  // A shared link with no signed-in reader can still use this instance's
+  // guest grants. Only a genuinely unowned link gets a credential-free view.
+  const publicView = hosted && !route.owner && choice.kind === 'add' ? hosted : undefined
+  if (publicView) {
+    const state = source.store.getState()
+    if (
+      source.conn.origin === origin &&
+      (state.signedOut ||
+        state.authExpired ||
+        state.token ||
+        signedInTo(source) ||
+        typeof source.credentialTarget === 'string')
+    )
+      return state.setError('Sign in again to open this link.')
+    const guest = switcherSession({ origin, username: null })
+    if (guest?.store.getState().guest) return accept(guest)
+    const keys = accountStorage(savedConnection(origin))
+    if (readLocal(keys.key('rchat_guest')) === '1') return accept(sessionFor(null))
+  }
 
   const marks = new Map(
     users.map(username => {
@@ -289,6 +329,7 @@ export async function routeInstanceLink(
         kind: 'instance_link',
         target: destination,
         users: explicit === undefined ? users : [],
+        publicView,
         username: explicit ?? undefined,
         selected: explicit === undefined && choice.kind === 'choose' ? choice.owner : undefined,
         accept: (account, remember) => {

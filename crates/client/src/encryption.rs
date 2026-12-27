@@ -4,13 +4,17 @@ mod application;
 pub use application::Application;
 mod approval;
 pub use approval::{ApplicationReview, ChatChoice};
+mod attachment;
+pub use attachment::{DmAttachment, OpenedDm};
+use attachment::{FileKey, MessageBody};
+pub mod backup;
 mod files;
 mod host;
 mod network;
 mod worker;
 
 use crate::{Client, Error, Result, Secret, api, wire};
-use std::{thread, time::Duration};
+use std::{sync::Arc, thread, time::Duration};
 use tokio::sync::{mpsc, oneshot};
 
 /// Share only with an approved device of the same account.
@@ -25,6 +29,7 @@ enum Start {
         username: String,
         label: Option<String>,
         proof: Option<api::ReAuthBody>,
+        pending_id: Option<String>,
     },
     Application(Application),
 }
@@ -41,6 +46,7 @@ enum GroupAction {
 }
 
 enum Request {
+    Backup(backup::Job),
     Group(i64, GroupAction, oneshot::Sender<Result<bool>>),
     Check(oneshot::Sender<Result<bool>>),
     Review(String, oneshot::Sender<Result<ApplicationReview>>),
@@ -50,12 +56,18 @@ enum Request {
         oneshot::Sender<Result<()>>,
     ),
     Approve(Secret<String>, oneshot::Sender<Result<()>>),
-    Seal(i64, String, oneshot::Sender<Result<Option<api::E2eeSend>>>),
+    PrepareDm(i64, oneshot::Sender<Result<Option<()>>>),
+    Seal(
+        i64,
+        String,
+        Option<Arc<FileKey>>,
+        oneshot::Sender<Result<Option<api::E2eeSend>>>,
+    ),
     Open(
         i64,
         String,
         Box<wire::MessageE2ee>,
-        oneshot::Sender<Result<String>>,
+        oneshot::Sender<Result<MessageBody>>,
     ),
     Close,
 }
@@ -100,6 +112,7 @@ impl Client {
             username,
             label,
             proof: confirmation,
+            pending_id: None,
         })
         .await
     }
@@ -198,8 +211,21 @@ impl Device {
 
     /// Send to an existing DM by id without opening a new conversation.
     pub async fn send_dm(&self, dm: i64, text: &str) -> Result<wire::Message> {
-        let sealed = self.seal(dm, text).await?;
+        self.client.validate(text).await?;
+        self.post_dm(dm, text, None).await
+    }
+
+    async fn post_dm(
+        &self,
+        dm: i64,
+        text: &str,
+        file: Option<Arc<FileKey>>,
+    ) -> Result<wire::Message> {
+        let sealed = self
+            .wait_for_dm(|reply| Request::Seal(dm, text.to_owned(), file.clone(), reply))
+            .await?;
         let body = api::SendReq {
+            media_id: file.as_ref().map(|f| Some(f.media_id.clone())),
             e2ee: Some(Some(sealed)),
             ..crate::Channel::body(String::new(), None)
         };
@@ -212,6 +238,14 @@ impl Device {
             .value;
         if message.dm_id != Some(dm) || message.channel_id.is_some() || message.e2ee.is_none() {
             return Err(Error::Encrypted);
+        }
+        if let Some(file) = file {
+            file.check_sent(
+                &message,
+                &body,
+                self.id(),
+                self.client.server_time_ms() / 1000,
+            )?;
         }
         Ok(message)
     }
@@ -234,14 +268,13 @@ impl Device {
             .await
     }
 
-    async fn seal(&self, dm: i64, text: &str) -> Result<api::E2eeSend> {
-        self.client.validate(text).await?;
+    async fn wait_for_dm<T>(
+        &self,
+        request: impl Fn(oneshot::Sender<Result<Option<T>>>) -> Request,
+    ) -> Result<T> {
         tokio::time::timeout(Duration::from_secs(60), async {
             loop {
-                if let Some(body) = self
-                    .request(|reply| Request::Seal(dm, text.to_owned(), reply))
-                    .await?
-                {
+                if let Some(body) = self.request(&request).await? {
                     return Ok(body);
                 }
                 tokio::time::sleep(Duration::from_millis(300)).await;
@@ -252,6 +285,10 @@ impl Device {
     }
 
     pub(crate) async fn open(&self, client: &Client, raw: &wire::Message) -> Result<String> {
+        Ok(self.open_body(client, raw).await?.text)
+    }
+
+    async fn open_body(&self, client: &Client, raw: &wire::Message) -> Result<MessageBody> {
         self.check(client)?;
         let dm = raw.dm_id.ok_or(Error::Encrypted)?;
         let envelope = Box::new(raw.e2ee.clone().ok_or(Error::Encrypted)?);

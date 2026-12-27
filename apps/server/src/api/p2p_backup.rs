@@ -65,6 +65,12 @@ pub struct BackupVersion {
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PutParams {
+    /// Require this store for the backup. An unavailable store rejects the upload.
+    #[param(value_type = Option<String>)]
+    store: Option<rchat_placement::Store>,
+    /// Saved backup preference to try before the site's default.
+    #[param(value_type = Option<String>)]
+    saved: Option<rchat_placement::Store>,
     /// The latest version's number plus 1, or 1 for the first upload of this `ik`.
     #[param(example = 1)]
     version: i64,
@@ -607,14 +613,19 @@ pub(crate) async fn put_backup(
     State(state): State<AppState>,
     Authed(user): Authed,
     Path(ik): Path<String>,
-    Query(PutParams { version }): Query<PutParams>,
+    Query(PutParams {
+        version,
+        store,
+        saved,
+    }): Query<PutParams>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<BackupEntry>, PutError> {
     let held = rare::hold(&state, Rare::P2pBackup, Some(&user))?;
     let declared = declared_length(&headers);
-    let answer = put_at(
+    let answer = put_chosen(
         &state,
+        crate::infrastructure::stores::Choice { store, saved },
         &user,
         &ik,
         version,
@@ -630,6 +641,7 @@ pub(crate) async fn put_backup(
     answer
 }
 
+#[cfg(test)]
 pub(crate) async fn put_at(
     state: &AppState,
     user: &User,
@@ -639,13 +651,48 @@ pub(crate) async fn put_at(
     body: Body,
     t: i64,
 ) -> Result<Json<BackupEntry>, PutError> {
-    let max = capable(state)?;
+    put_chosen(
+        state,
+        Default::default(),
+        user,
+        ik,
+        version,
+        declared,
+        body,
+        t,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn put_chosen(
+    state: &AppState,
+    choice: crate::infrastructure::stores::Choice,
+    user: &User,
+    ik: &str,
+    version: i64,
+    declared: Option<u64>,
+    body: Body,
+    t: i64,
+) -> Result<Json<BackupEntry>, PutError> {
+    capable(state)?;
     let username = user.username.as_str();
-    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let settings = Settings::cached(&state.db).await;
+    let switches = Switches::site(&settings);
     let (Some(backups), Some(p2p)) = (switches.part::<P2pBackup>(), switches.part::<P2pFeature>())
     else {
         return Err(not_found().into());
     };
+    let max = super::access_profiles::p2p::backup_bytes(
+        &mut *state.db.acquire().await?,
+        username,
+        &settings,
+        &state.limits,
+    )
+    .await?;
+    if max == 0 {
+        return Err(too_large().into());
+    }
     check_ik(ik)?;
     let read = state.read();
     let early = latest(&mut *read.acquire().await?, username, ik).await?;
@@ -666,11 +713,32 @@ pub(crate) async fn put_at(
         size: data.data.len() as i64,
         at: t,
     };
+    // The account can change profile while a slow body is being read.
+    let current = Settings::cached(&state.db).await;
     let mut tx = state.db.begin().await?;
     lock(&mut tx, username).await?;
     if !live(&mut tx, user).await? {
         return Err(not_found().into());
     }
+    if !current.p2p || !current.p2p_backup {
+        return Err(not_found().into());
+    }
+    let current_max =
+        super::access_profiles::p2p::backup_bytes(&mut tx, username, &current, &state.limits)
+            .await?;
+    if current_max == 0 || new.size as u64 > current_max {
+        return Err(too_large().into());
+    }
+    // Backups are already encrypted by the device and retain their own
+    // profile size limit. A later refusal cannot evict an older version.
+    let placement = crate::infrastructure::stores::Policy::load(&mut tx, None, current_max)
+        .await?
+        .placement(
+            rchat_placement::Class::Backup,
+            rchat_placement::Level::EndToEnd,
+            data.data.len(),
+            choice,
+        )?;
     let latest = latest(&mut tx, username, ik).await?;
     if version != latest + 1 {
         return Err(PutError::Stale(latest));
@@ -698,7 +766,7 @@ pub(crate) async fn put_at(
         username,
         ik,
         &new,
-        &data.data,
+        (&placement, &data.data),
         record.as_deref(),
     )
     .await?;
@@ -809,9 +877,16 @@ async fn store_backup(
     username: &str,
     ik: &str,
     new: &Stored,
-    data: &[u8],
+    (placement, data): (&rchat_placement::Placement, &[u8]),
     record: Option<&[u8]>,
-) -> sqlx::Result<()> {
+) -> Result<(), ApiError> {
+    crate::infrastructure::stores::require_instance(placement, data.len())?;
+    if placement.class() != rchat_placement::Class::Backup
+        || placement.exposure()
+            != rchat_placement::Exposure::Ciphertext(rchat_placement::KeyHome::Envelope)
+    {
+        return Err(ApiError::internal("The backup requires device ciphertext"));
+    }
     sqlx::query("INSERT INTO p2p_backups(username, ik, version, size, updated_at, data, data_sealed) VALUES($1, $2, $3, $4, $5, $6, $7)")
         .bind(username)
         .bind(ik)

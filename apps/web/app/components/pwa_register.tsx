@@ -4,6 +4,7 @@ import { Button, IconButton } from './controls'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Download } from 'lucide-react'
 import { shellInfo } from '../lib/platform'
+import { cliWeb } from '../lib/platform/web_storage'
 import { trackUpdates } from '../lib/pwa_update'
 
 interface InstallPromptEvent extends Event {
@@ -69,7 +70,7 @@ export function IosInstallHint() {
 
 export default function PwaRegister() {
   useEffect(() => {
-    if (shellInfo()) return
+    if (shellInfo() || cliWeb()) return
     const onPrompt = (e: Event) => {
       e.preventDefault()
       if (!isStandalone()) setDeferred(e as InstallPromptEvent)

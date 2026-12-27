@@ -84,6 +84,16 @@ pub(crate) async fn update_server_features(
     let plan = planned(req, |f| f.server)?;
     let mut edit = grant.editing(db).await?;
     let server = edit.server().to_owned();
+    let shared = crate::fed::rooms::frozen(edit.conn(), &server).await?;
+    let room_settings = Box::pin(crate::fed::rooms::settings::begin(
+        &state,
+        edit.conn(),
+        &server,
+        &user,
+        shared,
+        false,
+    ))
+    .await?;
     let row = sqlx::query(
         "SELECT profiles_mode, guest_chat_opt_in, guest_voice_opt_in, hide_members FROM servers WHERE name = $1"
     ).bind(&server).fetch_one(edit.conn()).await?;
@@ -152,6 +162,7 @@ pub(crate) async fn update_server_features(
     if changed {
         edit.record(audit::Action::ServerFeatures, details).await?;
     }
+    Box::pin(room_settings.finish(&state, edit.conn())).await?;
     edit.commit().await?;
     if following_changed {
         super::follows::switches_changed(&state, Some(&server), None).await?;
@@ -217,6 +228,7 @@ pub(crate) async fn update_channel_features(
     let plan = planned(req, |f| f.channel)?;
     let mut edit = grant.editing(db).await?;
     edit.channel(&channel).await?;
+    crate::fed::rooms::require_mutable(edit.conn(), server).await?;
     let before = super::access::channel_features(edit.conn(), id).await?;
     let mut changed = false;
     let mut following_changed = false;

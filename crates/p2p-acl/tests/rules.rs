@@ -105,6 +105,35 @@ fn content_room(rules: i64, rows: &[(&str, Value)]) -> FullFacts {
     )
 }
 
+#[test]
+fn schedules_stage_requires_a_room_grant_or_server_moderation() {
+    let f = room(
+        RULES_NEXT,
+        &[
+            ("clean", MANAGE_MESSAGES, 1.0),
+            ("manage", CHANNELS, 2.0),
+            ("kick", KICK, 3.0),
+        ],
+        &[
+            ("reader", &[]),
+            ("cleaner", &["clean"]),
+            ("manager", &["manage"]),
+            ("moderator", &["kick"]),
+        ],
+        base5(),
+        &[
+            ("c", json!({"kind":"voice"})),
+            ("other", json!({"kind":"voice"})),
+        ],
+        &[("c", "u:reader", json!({"allow":MANAGE_MESSAGES}))],
+    );
+    for who in ["o", "manager", "moderator", "reader"] {
+        assert!(schedules_stage(&f, who, "c"), "{who}");
+    }
+    assert!(!schedules_stage(&f, "reader", "other"));
+    assert!(!schedules_stage(&f, "cleaner", "c"));
+}
+
 fn att() -> Value {
     json!([{ "h": "A".repeat(43), "size": 1, "blocks": 1, "name": "a.txt", "mime": "text/plain" }])
 }

@@ -1,3 +1,4 @@
+import { dmOpenBlock, friendBlock, reportBlock } from '../policy'
 import { displayName } from '../p2p/contacts'
 import { client } from '../client/client'
 // A person's menu: a member row, someone who interacted, a friend or request row, a sidebar DM's
@@ -271,7 +272,8 @@ const hostedMember = (ctx: ActionCtx): MemberAt | null => {
     notes: !seat.self && !seat.left && can(Perm.Kick),
     kick: over && can(Perm.Kick),
     ban: over && can(Perm.BanMembers),
-    report: !seat.self && !s.guest && s.settings.server_reports,
+    report:
+      !seat.self && !s.guest && (s.settings.server_reports || !!reportBlock(s, 'server_reports')),
     waiting:
       s.settings.server_onboarding !== false && over && can(Perm.Kick) ? WAITING_HOSTED : null,
     invites:
@@ -449,6 +451,8 @@ const onModerated = { scope: 'member', targets: ['member', 'message', 'p2p_membe
 export const memberActions: Action[] = [
   {
     id: 'member_dm',
+    unavailable: ({ s, target, member }) =>
+      target.kind === 'p2p_member' ? null : dmOpenBlock(s, member?.username),
     title: 'Direct Message',
     icon: MessageCircle,
     ...onModerated,
@@ -474,6 +478,8 @@ export const memberActions: Action[] = [
   },
   {
     id: 'friend_message',
+    unavailable: ({ s, target, member }) =>
+      target.kind === 'p2p_contact' ? null : dmOpenBlock(s, member?.username),
     title: 'Message',
     icon: MessageCircle,
     scope: 'member',
@@ -590,6 +596,8 @@ export const memberActions: Action[] = [
   },
   {
     id: 'member_report',
+    unavailable: ({ s, target }) =>
+      target.kind === 'p2p_member' ? null : reportBlock(s, 'server_reports'),
     title: 'Report Member',
     icon: Flag,
     ...onModerated,
@@ -707,6 +715,7 @@ export const memberActions: Action[] = [
   },
   {
     id: 'member_friend_add',
+    unavailable: ({ s }) => friendBlock(s),
     title: 'Add friend',
     icon: UserPlus,
     ...onMember,

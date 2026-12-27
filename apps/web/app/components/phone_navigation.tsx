@@ -1,10 +1,22 @@
 'use client'
 
 import { useSyncExternalStore, type MouseEvent } from 'react'
-import { Bell, House, Phone, Settings, Smartphone, UserRound, UsersRound } from 'lucide-react'
+import {
+  Bell,
+  House,
+  Mail,
+  Newspaper,
+  Phone,
+  Settings,
+  Smartphone,
+  UserRound,
+  UsersRound,
+} from 'lucide-react'
 import { accountHistoryState } from '../lib/client/account_paths'
 import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
+import { feedAvailable, selectedHomePage } from '../lib/feed_navigation'
+import { canOpenLetters, openLetters, useLettersUnread } from '../lib/letters/navigation'
 import { accountLabel } from '../lib/names'
 import { time } from '../lib/platform/time'
 import { useStore } from '../lib/store'
@@ -20,10 +32,14 @@ import { SettingSwitch } from './settings_fields'
 
 const pages = [
   ['home', 'Home', House],
+  ['letters', 'Letters', Mail],
+  ['feed', 'Feed', Newspaper],
   ['inbox', 'Inbox', Bell],
   ['you', 'You', UserRound],
 ] as const
-type PhonePage = (typeof pages)[number][0]
+type PhoneTab = (typeof pages)[number][0]
+type PhonePage = Exclude<PhoneTab, 'letters' | 'feed'>
+const panelOf = (tab: PhoneTab): PhonePage => (tab === 'letters' || tab === 'feed' ? 'home' : tab)
 const home = (): PhonePage => 'home'
 const changes = new EventTarget()
 const subscribe = (notify: () => void) => {
@@ -39,7 +55,7 @@ const subscribe = (notify: () => void) => {
 // scroll position and draft, including in a P2P room with no public address.
 export function usePhonePage(local: string | null) {
   const account = useAccount()
-  const read = () => {
+  const read = (): PhonePage => {
     if (!client.ownsHistoryEntry(account)) return 'home'
     const state = window.history.state
     const owner = accountHistoryState(account, null)
@@ -51,7 +67,7 @@ export function usePhonePage(local: string | null) {
       : 'home'
   }
   const page = useSyncExternalStore(subscribe, read, home)
-  const show = (next: PhonePage) => {
+  const showPanel = (next: PhonePage) => {
     if (!client.ownsHistoryEntry(account) || read() === next) return
     const state = accountHistoryState(account, window.history.state)
     if (!state || typeof state !== 'object') return
@@ -59,9 +75,25 @@ export function usePhonePage(local: string | null) {
     changes.dispatchEvent(new Event('change'))
   }
   const returnFromInbox = () => {
-    if (read() === 'inbox') show('home')
+    if (read() === 'inbox') showPanel('home')
   }
-  return { page, show, returnFromInbox }
+  // Letters and Feed are full destinations in the Home panel. Inbox and You
+  // cover that panel without replacing its address or the selected peer.
+  const selected = useStore(selectedHomePage)
+  const homeTab: PhoneTab =
+    local === null && (selected === 'letters' || selected === 'feed') ? selected : 'home'
+  const tab = page === 'home' ? homeTab : page
+  const show = (next: PhoneTab) => {
+    if (next === tab || !client.ownsHistoryEntry(account)) return
+    const s = account.store.getState()
+    if ((next === 'letters' && !canOpenLetters(s)) || (next === 'feed' && !feedAvailable(s))) return
+    if (next === 'letters') openLetters(account)
+    else if (next === 'feed') s.goHome('feed')
+    else if (next === 'home' && homeTab !== 'home') s.goHome()
+    // A route change may already have left the Inbox or You entry.
+    showPanel(panelOf(next))
+  }
+  return { page, tab, homeTab, show, returnFromInbox }
 }
 
 // A blur can restore the navigation and move the entire chat between pressing a control and
@@ -98,11 +130,14 @@ export function PhoneNavigation({
   show,
   id,
 }: {
-  page: PhonePage
-  show: (page: PhonePage) => void
+  page: PhoneTab
+  show: (page: PhoneTab) => void
   id: string
 }) {
   const count = useInboxCount()
+  const showFeed = useStore(feedAvailable)
+  const showLetters = useStore(canOpenLetters)
+  const unread = useLettersUnread()
   const call = useSyncExternalStore(
     client.calls.subscribe,
     client.calls.current,
@@ -118,37 +153,46 @@ export function PhoneNavigation({
       border="top"
       pad="xs"
       safe="bottom"
-      row
-      gap="xs"
       place="order-last shrink-0 keyboard:hidden"
     >
-      <Row role="tablist" aria-label="Phone pages" gap="xs" place="min-w-0 flex-1">
-        {pages.map(([key, label, Icon]) => (
-          <Tab
-            key={key}
-            id={`${id}-${key}`}
-            aria-controls={`${id}-panel-${key}`}
-            selected={page === key}
-            place="min-w-0 flex-1"
-            onClick={() => show(key)}
-          >
-            <Stack as="span" gap="2xs" align="center">
-              <span className="relative">
-                <Icon size={18} aria-hidden />
-                {key === 'inbox' && (
-                  <PingBadge count={count} className="absolute -right-4 -top-1" />
-                )}
-              </span>
-              {label}
-            </Stack>
-          </Tab>
-        ))}
+      <Row gap="xs" justify="center" wrap>
+        <Row role="tablist" aria-label="Phone pages" gap="2xs" wrap place="grow basis-72">
+          {pages.map(([key, label, Icon]) => {
+            if ((key === 'letters' && !showLetters) || (key === 'feed' && !showFeed)) return null
+            return (
+              <Tab
+                key={key}
+                id={`${id}-${key}`}
+                aria-controls={`${id}-panel-${panelOf(key)}`}
+                selected={page === key}
+                place="min-w-0 flex-auto"
+                onClick={() => show(key)}
+              >
+                <Stack as="span" gap="2xs" align="center" text="xs">
+                  <span className="relative" aria-hidden={key === 'letters' || undefined}>
+                    <Icon size={18} aria-hidden />
+                    {(key === 'inbox' || key === 'letters') && (
+                      <PingBadge
+                        count={key === 'letters' ? unread : count}
+                        className="absolute -right-4 -top-1"
+                      />
+                    )}
+                  </span>
+                  <span className="max-w-full truncate">{label}</span>
+                  {key === 'letters' && unread > 0 && (
+                    <span className="sr-only">, {unread} unread</span>
+                  )}
+                </Stack>
+              </Tab>
+            )
+          })}
+        </Row>
+        {call && (
+          <Button icon={Phone} aria-haspopup="dialog" onClick={() => client.calls.expand(call)}>
+            Call
+          </Button>
+        )}
       </Row>
-      {call && (
-        <Button icon={Phone} aria-haspopup="dialog" onClick={() => client.calls.expand(call)}>
-          Call
-        </Button>
-      )}
     </Surface>
   )
 }

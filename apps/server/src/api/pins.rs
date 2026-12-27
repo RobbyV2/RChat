@@ -121,7 +121,15 @@ pub(crate) async fn pin_as(
     let scope = resolved.scope();
     let full = full_text(&right)?;
     let at = state.clock.unix_ms();
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    let edit = Box::pin(crate::fed::rooms::interactions::begin(
+        state,
+        &mut tx,
+        scope.server(),
+        id,
+        by,
+    ))
+    .await?;
     let pinned = store::pin(
         &state.db,
         &mut tx,
@@ -147,7 +155,17 @@ pub(crate) async fn pin_as(
         }
     }
     let t = state.clock.unix();
-    let notice = store::pin_notice(&mut tx, &right, by, t, t - PIN_NOTICE_SECS).await?;
+    let notice = if let Some(edit) = edit {
+        Box::pin(edit.finish(
+            state,
+            &mut tx,
+            crate::fed::rooms::interactions::Change::Pin(true),
+        ))
+        .await?;
+        None
+    } else {
+        store::pin_notice(&mut tx, &right, by, t, t - PIN_NOTICE_SECS).await?
+    };
     if let Some((server, actor, channel)) = &audit {
         audit::record(
             &mut tx,
@@ -223,8 +241,24 @@ pub(crate) async fn unpin_message(
     user.principal.at_message("unpin_message", &resolved)?;
     let right = resolved.unpin_right(&state.db).await?;
     let audit = moderated(&state.db, id, right.message(), &user, false).await?;
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    let edit = Box::pin(crate::fed::rooms::interactions::begin(
+        &state,
+        &mut tx,
+        resolved.scope().server(),
+        id,
+        &user.username,
+    ))
+    .await?;
     let unpinned = store::unpin(&mut tx, &right).await?;
+    if unpinned && let Some(edit) = edit {
+        Box::pin(edit.finish(
+            &state,
+            &mut tx,
+            crate::fed::rooms::interactions::Change::Pin(false),
+        ))
+        .await?;
+    }
     if unpinned && let Some((server, actor, channel)) = &audit {
         audit::record(
             &mut tx,

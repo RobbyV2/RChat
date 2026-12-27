@@ -4,10 +4,10 @@ import { AboutIcon } from './about_icon'
 import { CardButton, IconButton } from './controls'
 import { Name } from './name'
 import type { CSSProperties } from 'react'
-import { Settings, UserPlus } from 'lucide-react'
+import { ChevronDown, Settings, UserPlus } from 'lucide-react'
 import { GEAR_CHIP_CSS, headerColors } from '../lib/server_colors'
 import { longPress } from './context_menu'
-import { Inset, Row } from './layout'
+import { Inset, Row, Stack } from './layout'
 import { StoredLock } from './storage_settings'
 import { P2pBadge } from './p2p/p2p_badge'
 import { ServerBirthday } from './fx/fun_moments'
@@ -47,86 +47,129 @@ export function ServerHeader({
   const gear = chip
     ? `${gearCls} bg-gear-chip text-on-surface shadow-elevation-1 hover:bg-surface-container-highest focus-visible:outline-hdr-gear`
     : `${gearCls} text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-primary`
+  // The server can choose a name color. The lock, P2P mark and menu affordance
+  // still need the automatically contrasted ink, independent of that choice.
+  const ink = colors?.gear
+    ? ({
+        '--color-on-surface-variant': colors.gear,
+        '--color-tertiary': colors.gear,
+        '--color-primary': colors.gear,
+        '--color-on-surface': colors.gear,
+      } as CSSProperties)
+    : undefined
+  const menu = !preview && onMenu
   const named = (
-    <span className="flex min-w-0 flex-col items-start">
-      <Row as="span" gap="xs" place="w-full">
+    <Stack as="span" gap="3xs" place="w-full">
+      <Row as="span" gap="2xs" place="w-full">
         {head.glyph && !head.logo && (
           <span
             aria-hidden
-            className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+            className="relative flex aspect-square w-8 max-w-1/4 shrink-0 items-center justify-center overflow-hidden rounded-lg"
           >
             <AboutIcon glyph={head.glyph} />
           </span>
         )}
-        {head.logo ? (
-          <img src="/rchat_logo.png" alt="RChat" className="h-8 w-auto" />
-        ) : (
-          <Name
-            data-server-name
-            of={head.name}
-            color={colors?.fg || undefined}
-            look="truncate font-medium"
+        <Row as="span" gap="2xs" wrap place="flex-1">
+          {head.logo ? (
+            <img src="/rchat_logo.png" alt="RChat" className="h-8 w-auto min-w-0 object-contain" />
+          ) : (
+            <Name
+              data-server-name
+              of={head.name}
+              fit={!preview}
+              color={colors?.fg || undefined}
+              place="min-w-0 grow basis-12"
+              look="truncate font-semibold"
+            />
+          )}
+          {head.stored && !preview && <StoredLock />}
+          {head.createdAt !== null && !preview && <ServerBirthday createdAt={head.createdAt} />}
+        </Row>
+        {menu && (
+          <ChevronDown
+            size={14}
+            aria-hidden
+            className="shrink-0 text-on-surface-variant group-hover:text-primary group-focus-visible:text-primary"
           />
         )}
-        {head.peer && <P2pBadge />}
-        {head.stored && !preview && <StoredLock />}
-        {head.createdAt !== null && !preview && <ServerBirthday createdAt={head.createdAt} />}
       </Row>
-      {head.line !== null && (
-        <span data-server-line className="truncate text-xs text-on-surface-variant">
-          {head.line}
-        </span>
+      {(head.peer || head.line !== null) && (
+        <Row as="span" gap="xs" text="xs" ink="muted" wrap>
+          {head.peer && <P2pBadge />}
+          {head.line !== null && (
+            <span data-server-line className="min-w-0 truncate tabular-nums">
+              {head.line}
+            </span>
+          )}
+        </Row>
       )}
-    </span>
+    </Stack>
   )
   return (
-    <header style={style} className="h-14 shrink-0 border-b border-outline-variant">
-      <Inset row pad="md" inset="sides" gap="sm" justify="between" place="h-full">
-        {onMenu && !preview ? (
-          <CardButton
-            {...longPress(onMenu)}
-            onClick={e => {
-              const r = e.currentTarget.getBoundingClientRect()
-              onMenu(r.left + 12, r.bottom)
-            }}
-            place="min-w-0 flex-1"
-            pad="sm"
-          >
-            {named}
-          </CardButton>
-        ) : (
-          <Inset pad="sm" place="min-w-0 flex-1">
-            {named}
-          </Inset>
-        )}
-        {preview
-          ? head.canSet && (
-              <span aria-hidden style={chip} className={gear}>
-                <Settings size={18} />
-              </span>
-            )
-          : (onInvite || onSettings) && (
-              <span style={chip} className="flex shrink-0">
-                <Row as="span" gap="3xs">
-                  {onInvite && (
-                    <IconButton
-                      icon={UserPlus}
-                      label="Invite people"
-                      tone={chip ? 'banner' : 'plain'}
-                      onClick={onInvite}
-                    />
-                  )}
-                  {onSettings && (
-                    <IconButton
-                      icon={Settings}
-                      label="Server settings"
-                      tone={chip ? 'banner' : 'plain'}
-                      onClick={onSettings}
-                    />
-                  )}
-                </Row>
-              </span>
+    <header style={style} className="shrink-0 border-b border-outline-variant">
+      <Inset pad="sm" inset="line" justify="center" look="min-h-14">
+        <Row gap="xs" wrap>
+          <h2 style={ink} className="min-w-0 grow basis-28">
+            {menu ? (
+              <CardButton
+                {...longPress(menu)}
+                aria-haspopup="menu"
+                title={head.peer ? 'Room menu' : 'Server menu'}
+                onClick={e => {
+                  const r = e.currentTarget.getBoundingClientRect()
+                  menu(r.left + 12, r.bottom)
+                }}
+                onKeyDown={e => {
+                  if (
+                    e.key !== 'ArrowDown' ||
+                    e.defaultPrevented ||
+                    e.altKey ||
+                    e.ctrlKey ||
+                    e.metaKey ||
+                    e.shiftKey
+                  )
+                    return
+                  e.preventDefault()
+                  e.currentTarget.click()
+                }}
+                place="group w-full"
+                pad="sm"
+              >
+                {named}
+              </CardButton>
+            ) : (
+              <Inset pad="sm">{named}</Inset>
             )}
+          </h2>
+          {preview
+            ? head.canSet && (
+                <span aria-hidden style={chip} className={`ml-auto ${gear}`}>
+                  <Settings size={18} />
+                </span>
+              )
+            : (onInvite || onSettings) && (
+                <span style={chip} className="ml-auto flex shrink-0">
+                  <Row as="span" gap="3xs">
+                    {onInvite && (
+                      <IconButton
+                        icon={UserPlus}
+                        label="Invite people"
+                        tone={chip ? 'banner' : 'plain'}
+                        onClick={onInvite}
+                      />
+                    )}
+                    {onSettings && (
+                      <IconButton
+                        icon={Settings}
+                        label="Server settings"
+                        tone={chip ? 'banner' : 'plain'}
+                        onClick={onSettings}
+                      />
+                    )}
+                  </Row>
+                </span>
+              )}
+        </Row>
       </Inset>
     </header>
   )

@@ -408,6 +408,7 @@ fn copy(origin: u32, seq: u64, identity: i64) -> Envelope {
             bus: true,
             keks: Vec::new(),
             identity,
+            placement: 0,
         },
     }
 }

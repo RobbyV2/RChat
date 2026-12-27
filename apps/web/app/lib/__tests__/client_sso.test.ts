@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test'
-import { clientLogin, CLIENT_SSO } from '../client_sso'
+import { clientLogin, CLIENT_SSO, loopbackReturn } from '../client_sso'
 import { testAccount } from './test_account'
 import { challengeOf } from '../sso'
 test('only the originating popup and instance complete this account’s challenge', async () => {
@@ -53,4 +53,29 @@ test('only the originating popup and instance complete this account’s challeng
     if (place) Object.defineProperty(globalThis, 'location', place)
     else Reflect.deleteProperty(globalThis, 'location')
   }
+})
+
+test('CLI approval sends only the state and decision to a fixed loopback callback', () => {
+  const details = {
+    origin: 'http://127.0.0.1:1024',
+    loopback_state: 'n'.repeat(43),
+    challenge: 'p'.repeat(43),
+    code: 'b'.repeat(64),
+  }
+  expect(loopbackReturn(details, true)).toBe(
+    details.origin + '/sso?code=' + details.code + '&state=' + details.loopback_state
+  )
+  expect(loopbackReturn(details, false)).toBe(
+    details.origin + '/sso?error=denied&state=' + details.loopback_state
+  )
+  for (const origin of [
+    'http://127.0.0.1:1023',
+    'http://127.0.0.1:65536',
+    'http://127.0.0.1:2345/elsewhere',
+    'http://127.0.0.1:2345@example.org',
+    'https://example.org:1234',
+  ])
+    expect(() => loopbackReturn({ ...details, origin }, true)).toThrow()
+  expect(() => loopbackReturn({ ...details, loopback_state: undefined }, true)).toThrow()
+  expect(() => loopbackReturn({ ...details, code: undefined }, true)).toThrow()
 })

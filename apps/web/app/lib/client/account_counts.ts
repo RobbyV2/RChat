@@ -20,6 +20,8 @@ import { ops } from '../api/gen'
 
 interface Counts {
   incoming: number
+  followCount?: number
+  followLatest?: number
   instance: number
   peers: Readonly<Record<string, number>>
   unread: number
@@ -33,6 +35,8 @@ const total = (counts: Counts) =>
 const equal = (a: Counts | null, b: Counts) =>
   a?.instance === b.instance &&
   a.incoming === b.incoming &&
+  a.followCount === b.followCount &&
+  a.followLatest === b.followLatest &&
   a.unread === b.unread &&
   Object.keys(a.peers).length === Object.keys(b.peers).length &&
   Object.entries(a.peers).every(([id, n]) => b.peers[id] === n)
@@ -49,8 +53,19 @@ function countsKey(account: AccountSession, owner: string) {
 const COUNT = int().refine(n => n >= 0, 'a count')
 // A stored record; an older one has `badge` in place of `instance`, and no peers.
 const STORED_COUNTS: Schema<Counts> = union(
-  obj({ unread: COUNT, instance: COUNT, peers: record(COUNT), incoming: opt(anything) }).map(c => ({
+  obj({
+    unread: COUNT,
+    instance: COUNT,
+    peers: record(COUNT),
+    incoming: opt(anything),
+    followCount: opt(COUNT),
+    followLatest: opt(COUNT),
+  }).map(c => ({
     incoming: count(c.incoming) ? c.incoming : 0,
+    ...(c.followCount !== undefined && {
+      followCount: c.followCount,
+      followLatest: c.followLatest ?? 0,
+    }),
     instance: c.instance,
     unread: c.unread,
     peers: c.peers,
@@ -130,6 +145,10 @@ export function createAccountCounts(account: AccountSession) {
     previousPeers = peers
     const local = {
       incoming: state.friendCounts.incoming,
+      ...(state.instance?.features?.thread_follows && {
+        followCount: account.inbox.follows.unread(),
+        followLatest: account.inbox.follows.latest() ?? 0,
+      }),
       instance,
       peers,
       unread: unreadCount(state),
@@ -223,7 +242,7 @@ export function createAccountCounts(account: AccountSession) {
     const unreads = record('unread_counts')
     const summary = record('friend_summary')
     try {
-      const [{ items, more }, friends] = await Promise.all([
+      const [{ items, more }, friends, followed] = await Promise.all([
         api.call(ops.unreads, {}),
         api.call(ops.summary, {}).then(
           found => {
@@ -235,6 +254,10 @@ export function createAccountCounts(account: AccountSession) {
             return null
           }
         ),
+        initial.instance?.features?.thread_follows ||
+        readCounts(snapshotKey)?.followCount !== undefined
+          ? api.call(ops.forum_follows_unread, {}).catch(() => null)
+          : null,
       ])
       if (!loaded()) await loadPermissionRules()
       unreads.came()
@@ -275,12 +298,15 @@ export function createAccountCounts(account: AccountSession) {
           notifyPrefs,
         })
         const latest = account.store.getState()
+        const followCount = followed?.count ?? before?.followCount
+        const followLatest = followed ? (followed.latest_at ?? 0) : (before?.followLatest ?? 0)
         const counts = {
+          ...(followCount !== undefined && { followCount, followLatest }),
           incoming:
             latest.friendCounts !== initial.friendCounts
               ? latest.friendCounts.incoming
               : (before?.incoming ?? latest.friendCounts.incoming),
-          instance: allPings(latest),
+          instance: allPings(latest) + (followCount ?? 0),
           peers: saved?.peers ?? {},
           unread: unreadCount(latest),
         }
@@ -292,7 +318,9 @@ export function createAccountCounts(account: AccountSession) {
           valid() &&
           before &&
           equal(readCounts(snapshotKey), counts) &&
-          (counts.unread > before.unread || counts.instance > before.instance)
+          (counts.unread > before.unread ||
+            counts.instance > before.instance ||
+            (followLatest > (before.followLatest ?? 0) && (followCount ?? 0) > 0))
         ) {
           latest.alertFrom({
             key: 'parked-inbox',
@@ -349,6 +377,10 @@ export function createAccountCounts(account: AccountSession) {
           persist({
             incoming: saved?.incoming ?? account.store.getState().friendCounts.incoming,
             instance: saved?.instance ?? allPings(account.store.getState()),
+            ...(saved?.followCount !== undefined && {
+              followCount: saved.followCount,
+              followLatest: saved.followLatest,
+            }),
             unread: saved?.unread ?? unreadCount(account.store.getState()),
             peers,
           })

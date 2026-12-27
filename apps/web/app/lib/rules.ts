@@ -41,6 +41,11 @@ export const PERM_ITEMS: { label: string; bit: bigint; hint?: string }[] = [
   { label: 'Create invites', bit: Perm.CreateInvites, hint: 'Make invite links of their own' },
   { label: 'Delete server', bit: Perm.DeleteServer },
   { label: 'Manage server settings', bit: Perm.ManageServer },
+  {
+    label: 'Manage apps',
+    bit: Perm.ManageApps,
+    hint: 'Install, change and remove shared workspace apps',
+  },
   { label: 'Manage invites', bit: Perm.ManageInvites },
   { label: 'Manage roles', bit: Perm.ManageRoles },
   { label: 'Assign roles', bit: Perm.AssignRoles },

@@ -34,6 +34,8 @@ pub enum SessionMethod {
     DeviceMove,
     /// Approved from another signed-in device using a typed code.
     Device,
+    /// Explicit sign-in from another verified domain on this site.
+    Handoff,
     Unknown,
 }
 
@@ -295,6 +297,7 @@ pub(crate) async fn account_sessions(
             (Some("backup_phrase"), _) => SessionMethod::BackupPhrase,
             (Some("device_move"), _) => SessionMethod::DeviceMove,
             (Some("device"), _) => SessionMethod::Device,
+            (Some("handoff"), _) => SessionMethod::Handoff,
             (Some("sso"), _) | (None, Some(_)) => SessionMethod::Sso,
             _ => SessionMethod::Unknown,
         };

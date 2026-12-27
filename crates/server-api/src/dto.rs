@@ -125,6 +125,151 @@ impl std::fmt::Debug for AccountRef {
     }
 }
 
+/// An authorized channel creation. Only its initial topic can be changed.
+/// The host applies the same checks as a topic edit before saving it.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct ChannelDraft {
+    identity: std::sync::Arc<()>,
+    server: String,
+    name: String,
+    kind: &'static str,
+    topic: Option<String>,
+}
+
+impl ChannelDraft {
+    #[doc(hidden)]
+    pub fn issue(_seal: &'static Seal, server: &str, name: &str, kind: &'static str) -> Self {
+        Self {
+            identity: std::sync::Arc::new(()),
+            server: server.to_owned(),
+            name: name.to_owned(),
+            kind,
+            topic: None,
+        }
+    }
+
+    pub(crate) fn same_creation(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.identity, &other.identity)
+    }
+
+    pub fn server(&self) -> &str {
+        &self.server
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    pub fn topic(&self) -> Option<&str> {
+        self.topic.as_deref()
+    }
+
+    /// An empty topic clears the previous proposal.
+    pub fn set_topic(&mut self, topic: impl Into<String>) {
+        let topic = topic.into();
+        self.topic = (!topic.is_empty()).then_some(topic);
+    }
+}
+
+/// The committed channel and its validated initial topic.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ChannelCreated {
+    place: PlaceRef,
+    kind: &'static str,
+    topic: Option<String>,
+}
+
+impl ChannelCreated {
+    #[doc(hidden)]
+    pub fn issue(seal: &'static Seal, draft: ChannelDraft, id: i64, topic: Option<String>) -> Self {
+        Self {
+            place: PlaceRef::issue(seal, &draft.server, Some((id, &draft.name))),
+            kind: draft.kind,
+            topic,
+        }
+    }
+
+    pub fn place(&self) -> &PlaceRef {
+        &self.place
+    }
+
+    pub fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    pub fn topic(&self) -> Option<&str> {
+        self.topic.as_deref()
+    }
+}
+
+/// Only the two cache keys survive a channel deletion.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ChannelDeleted {
+    server: String,
+    id: i64,
+}
+
+impl ChannelDeleted {
+    #[doc(hidden)]
+    pub fn issue(_seal: &'static Seal, server: &str, id: i64) -> Self {
+        Self {
+            server: server.to_owned(),
+            id,
+        }
+    }
+
+    pub fn server(&self) -> &str {
+        &self.server
+    }
+
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+}
+
+/// An account-scoped change invalidates the key on its domain without
+/// disclosing which account changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SettingScope {
+    Site,
+    Domain(DomainId),
+    Account(DomainId),
+}
+
+/// A plugin's own control changed. No old value, new value or actor is sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SettingChanged {
+    key: String,
+    scope: SettingScope,
+}
+
+impl SettingChanged {
+    #[doc(hidden)]
+    pub fn issue(_seal: &'static Seal, key: &str, scope: SettingScope) -> Self {
+        Self {
+            key: key.to_owned(),
+            scope,
+        }
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn scope(&self) -> SettingScope {
+        self.scope
+    }
+}
+
 /// A server, or a channel in one.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -268,6 +413,86 @@ impl MessageDraft {
     }
 }
 
+/// An authorized edit. Before handlers can change only the new text. The
+/// event contains the same edit after the core store has committed it.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct MessageEdit {
+    id: i64,
+    old: Option<String>,
+    draft: MessageDraft,
+}
+
+impl MessageEdit {
+    #[doc(hidden)]
+    pub fn issue(_seal: &'static Seal, id: i64, old: Option<String>, draft: MessageDraft) -> Self {
+        Self {
+            id,
+            old: if draft.encrypted() { None } else { old },
+            draft,
+        }
+    }
+
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    pub fn place(&self) -> &PlaceRef {
+        self.draft.place()
+    }
+
+    pub fn author(&self) -> &AccountRef {
+        self.draft.author()
+    }
+
+    pub fn old_text(&self) -> Option<&str> {
+        self.old.as_deref()
+    }
+
+    pub fn text(&self) -> Option<&str> {
+        self.draft.text()
+    }
+
+    pub fn encrypted(&self) -> bool {
+        self.draft.encrypted()
+    }
+
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        self.draft.set_text(text);
+    }
+
+    pub(crate) fn same_edit(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.draft.identity, &other.draft.identity)
+            && self.id == other.id
+            && self.old == other.old
+    }
+
+    #[doc(hidden)]
+    pub fn __draft(&self, _seal: &'static Seal) -> &MessageDraft {
+        &self.draft
+    }
+}
+
+/// The member and canonical emoji of a reaction.add call. Only the host
+/// constructs this metadata. No message body or attachment is needed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Reaction {
+    identity: std::sync::Arc<()>,
+    actor: AccountRef,
+    emoji: String,
+}
+
+impl Reaction {
+    pub fn actor(&self) -> &AccountRef {
+        &self.actor
+    }
+
+    pub fn emoji(&self) -> &str {
+        &self.emoji
+    }
+}
+
 /// A stored message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -277,6 +502,7 @@ pub struct MessageDto {
     author: AccountRef,
     text: Option<String>,
     ext: Vec<(String, String)>,
+    reaction: Option<Reaction>,
 }
 
 impl MessageDto {
@@ -295,6 +521,39 @@ impl MessageDto {
             author,
             text,
             ext,
+            reaction: None,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn issue_reaction(
+        seal: &'static Seal,
+        id: i64,
+        place: PlaceRef,
+        author: AccountRef,
+        actor: AccountRef,
+        emoji: String,
+    ) -> Self {
+        Self {
+            reaction: Some(Reaction {
+                identity: std::sync::Arc::new(()),
+                actor,
+                emoji,
+            }),
+            ..Self::issue(seal, id, place, author, None, Vec::new())
+        }
+    }
+
+    /// Present only at reaction.add. The message's own author is unchanged.
+    pub fn reaction(&self) -> Option<&Reaction> {
+        self.reaction.as_ref()
+    }
+
+    pub(crate) fn same_reaction(&self, other: &Self) -> bool {
+        match (&self.reaction, &other.reaction) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(&a.identity, &b.identity),
+            (None, None) => self == other,
+            _ => false,
         }
     }
 
@@ -379,13 +638,14 @@ pub enum Perm {
     ManageProfiles = 65536,
     PinMessages = 1 << 29,
     BypassSlowmode = 1 << 30,
+    ManageApps = 1 << 32,
     BanMembers = 1 << 33,
     CreateInvites = 1 << 34,
 }
 
 /// Server management bits as assigned by the shared role registry. A role
 /// may hold other rights too, including rights everyone starts with.
-pub const ALL_PERMS: i64 = 10_200_678_399;
+pub const ALL_PERMS: i64 = 14_495_645_695;
 
 impl Perm {
     pub fn bit(self) -> i64 {

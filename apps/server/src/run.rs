@@ -112,6 +112,12 @@ pub struct Running {
 }
 
 impl Running {
+    /// Re-read this copy's access file on SIGHUP.
+    #[cfg(unix)]
+    pub async fn reload_config(&self) {
+        crate::api::config_file::hangup(&self.state).await;
+    }
+
     /// Realtime connections open on this server.
     pub fn connections(&self) -> usize {
         self.state.hub.connections()
@@ -142,6 +148,7 @@ impl Running {
             stop,
             mut serving,
         } = self;
+        let plugin_stop = crate::server_plugins::stopping(&state, grace);
         // The standalone server drains on a signal. An embedded server with an explicit
         // shutdown budget closes sockets immediately, inside that budget.
         let window = if grace.is_some() {
@@ -176,8 +183,10 @@ impl Running {
                 tracing::warn!("Open requests were cut off after {grace:?}");
             }
         }
+        plugin_stop.await;
         crate::ws::depart(&state).await;
         held.release().await;
+        state.app_pools.close().await;
         info!("Server shutdown complete");
     }
 }
@@ -249,16 +258,19 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     }
     held.grant_ttl = config.limits.guest_grant_ttl();
     let instance = crate::instance::Instance::load(&db, &config.instance()).await?;
+    crate::fed::check_own_keys(&db, &instance).await?;
     crate::log::set_key(&instance.p2p_secret);
     info!("Instance: {} ({})", instance.name, instance.id);
     let (hub, bus) = match &config.bus {
         Some(client) if !opts.web_only => {
-            let (hub, bus) = crate::bus::connect_client(
+            let (hub, bus) = crate::bus::connect_placed(
                 client.expose().clone(),
                 &config.redis_prefix,
                 config.limits.redis_hub_maxlen,
                 roles,
                 Arc::new(crate::crypt::frames::Frames::new(ring.clone(), db.clone())),
+                &db,
+                &config.placement,
             )
             .await?;
             info!("Realtime bus: redis (prefix {})", config.redis_prefix);
@@ -321,8 +333,8 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         let sfu = Arc::new(crate::sfu::Sfu::start(&settings).await?);
         info!("Media server: udp {}, reached on {}", sfu.local, sfu.public);
         if config.bus.is_some() {
-            tracing::warn!(
-                "Media server: REDIS_URL is set, so this may be one of several processes; each call must reach the process that runs it, so run the sfu role in exactly one"
+            info!(
+                "Distributed SFU signaling requires sealed bus frames and a distinct public UDP address for each media server"
             );
         }
         held.sfu = Some(sfu);
@@ -330,7 +342,26 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     let mut state = AppState::new(db, hub, config.s3().await?, bus, instance)
         .with_sfu(held.sfu.clone())
         .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?));
+    state.named_stores = Arc::new(config.named_s3(&state.db).await?);
     state.relay.clone_from(&held.relay);
+    state.hidden = config.hidden.clone();
+    state.waku = config.waku.clone();
+    state.filecoin = config.filecoin.clone();
+    state.ipfs =
+        crate::infrastructure::stores::public::Kubo::configured(config.ipfs_kubo_api.as_deref())?;
+    state.mesh_downlink = config.mesh.downlink;
+    state.cards = config.cards.clone();
+    state.copy_config = Arc::new(crate::infrastructure::CopyConfig::from(&config.placement));
+    state.domains =
+        crate::infrastructure::domains::Domains::load(&state, config.site_domains.as_deref())
+            .await?;
+    crate::infrastructure::placement::initialize(&state, &config.placement, roles).await?;
+    state.app_pools =
+        crate::api::apps::placement::Pools::open(&state.db, &config.placement.engines).await?;
+    state.server_plugins = crate::server_plugins::start(&state).await?;
+    if let Some(plugins) = &state.server_plugins {
+        held.spawn(plugins.clone().supervise(state.db.clone()));
+    }
     crate::api::two_factor::requirements::warn_if_no_admin(&state).await?;
     if (roles.api || roles.jobs)
         && (state.instance.pinned()
@@ -419,7 +450,9 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
             state.limits.database_replica_max_lag_ms,
         ));
     }
-    crate::api::webhooks::configure(config.outbound()?);
+    let mut outbound = config.outbound()?;
+    state.domains.protect(&mut outbound);
+    crate::api::webhooks::configure(outbound);
     crate::api::oauth::backchannel::configure(config.allow_loopback_logout);
     crate::api::media::configure(config.upload_limits());
     crate::api::auth::configure(&config.limits);
@@ -506,7 +539,21 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     let app = crate::api::metrics::serve(app, config, state.clone());
     let listener = tokio::net::TcpListener::bind(&config.addr()).await?;
     let addr = listener.local_addr()?;
+    held.spawn(crate::infrastructure::placement::run(state.clone()));
     if roles.jobs {
+        if config.mesh_brokers.enabled() {
+            held.spawn(crate::infrastructure::mesh::broker::run(
+                state.clone(),
+                config.mesh_brokers.clone(),
+            ));
+        }
+        if config.mesh.enabled() {
+            held.spawn(crate::infrastructure::mesh::worker::run(
+                state.clone(),
+                config.mesh,
+            ));
+        }
+        held.spawn(crate::infrastructure::cards::maintain(state.clone()));
         jobs::spawn(&state, held);
         if let Some(schedule) = backups {
             held.spawn(schedule.run(state.instance.id.to_string()));
@@ -577,6 +624,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
                 .await
         }),
     };
+    crate::server_plugins::started(&state);
     Ok((addr, state, stop, serving))
 }
 

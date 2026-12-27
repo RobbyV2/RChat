@@ -116,7 +116,7 @@ pub fn classify(method: &Method, path: &str) -> Class {
         (true, _, _, ["sfu", "ws"] | ["move", "relay"] | ["p2p", "pipe"] | ["relay", "stream"]) => {
             Class::Exempt(Why::Socket)
         }
-        (true, _, _, ["ws"]) => Class::Realtime,
+        (true, _, _, ["ws"] | ["ws", "g", _]) => Class::Realtime,
         (_, true, _, ["relay", "ticket"]) => Class::RelayTicket,
         (true, _, _, ["bulk", "media", _]) => Class::Bulk(BulkRoute::MediaRange),
         (true, _, _, ["bulk", _, "messages"]) => Class::Bulk(BulkRoute::Messages),
@@ -130,7 +130,9 @@ pub fn classify(method: &Method, path: &str) -> Class {
             _,
             ["auth", "login" | "recovery" | "move" | "second_factor"]
             | ["auth", "recovery", "challenge"]
-            | ["auth", "oidc" | "forward", "exchange"]
+            | ["auth", "registration", "check"]
+            | ["auth", "handoff"]
+            | ["auth", "oidc" | "forward" | "handoff", "exchange"]
             | ["auth", "oidc", "exchange", "confirmation"]
             | ["servers", _, "guest_access"]
             | ["widgets", _, "guest-access"],
@@ -150,11 +152,16 @@ pub fn classify(method: &Method, path: &str) -> Class {
             _,
             _,
             ["media", _]
+            | ["users", _, "posts", _, "media"]
+            | ["remote", _, "media", _]
             | ["messages", _, "embeds", _, "image"]
             | ["link_previews", "image"]
             | ["gifs", "file"],
         ) => Class::Media,
-        (_, true, _, ["media"])
+        // The request body carries filters only. This route never writes.
+        (_, true, _, ["apps", _, "query"]) => Class::Read,
+        (_, true, _, ["apps", _, "sheets", _, "import"])
+        | (_, true, _, ["media"] | ["remote", _, "media"])
         | (
             _,
             _,
@@ -170,6 +177,7 @@ pub fn classify(method: &Method, path: &str) -> Class {
             true,
             _,
             ["applications" | "servers" | "dms" | "config_shares" | "reports"]
+            | ["servers" | "dms", _, "apps"]
             | ["me", "tokens"]
             | ["friends", "requests"]
             | ["messages", "bulk_delete"]

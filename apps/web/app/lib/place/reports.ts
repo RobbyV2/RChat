@@ -30,8 +30,8 @@ import { ops } from '../api/gen'
 
 // Reports in a server, a room or a DM: who may send one and who handles them, how many wait,
 // sending one, and the list a moderator works through. Hosted reports live on the instance; a P2P
-// room's go to its moderators' devices and never reach the instance. A hosted DM's go to the
-// instance, an encrypted message's with the signed proof of what its author sent.
+// room's go to its moderators' devices. An optional separate badge report can reach the issuer.
+// A hosted DM's report goes to the instance, with signed proof for encrypted messages.
 
 // Where a report is sent from.
 export type ReportPlace = ModerationPlace | HostedDm
@@ -81,6 +81,7 @@ export type Sent = { ok: true; line: string } | { ok: false; error: string }
 export interface Reports {
   state: Live<ReportsState>
   forms: () => Promise<ReportForms>
+  badge?: (about: ReportAbout) => Promise<{ host: string; target: Target } | null>
   // What the dialog tells the reporter before sending a report about `about`, if anything.
   notice: (about: ReportAbout) => string | null
   send: (about: ReportAbout, reason: string, note: string, context: boolean) => Promise<Sent>
@@ -340,6 +341,7 @@ const peer = (app: P2pApp, room: string): Reports => {
       },
     },
     forms: async () => p2pForms(),
+    badge: about => p2pServer.reportBadge(room, aboutOf(about)),
     notice: () => null,
     send: async (about, reason, note) => {
       const took = await p2pServer.report(room, aboutOf(about), reason, note)

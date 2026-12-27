@@ -253,6 +253,274 @@ fn places() -> BTreeMap<i64, String> {
 }
 
 #[tokio::test(start_paused = true)]
+async fn lifecycle_is_ordered_per_copy_and_controls_are_private_to_the_owner() {
+    use rchat_server_api::points::{instance, settings};
+    static SEEN: std::sync::Mutex<Vec<(&str, &str)>> = std::sync::Mutex::new(Vec::new());
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.event::<instance::Started1, _, _>(|ctx, _| async move {
+            SEEN.lock().unwrap().push((ctx.plugin(), "start"));
+        });
+        r.event::<settings::Changed1, _, _>(|ctx, change| async move {
+            assert_eq!(change.key(), "mode");
+            assert_eq!(change.scope(), SettingScope::Account(ctx.domain().unwrap()));
+            SEEN.lock().unwrap().push((ctx.plugin(), "changed"));
+        });
+        r.event::<instance::Stopping1, _, _>(|ctx, _| async move {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            SEEN.lock().unwrap().push((ctx.plugin(), "stop"));
+        });
+    });
+    for _ in 0..2 {
+        let live = Arc::new(
+            Live::start_with(
+                &[("notes", &PLUGIN), ("other", &PLUGIN)],
+                Arc::new(Isolated),
+                Run::Here,
+            )
+            .unwrap(),
+        );
+        let scope = SettingScope::Account(caller(7).domain());
+        live.setting_changed("notes", "mode", scope);
+        live.started();
+        live.started();
+        live.setting_changed("notes", "mode", scope);
+        let done = live.stopping(None);
+        live.setting_changed("notes", "mode", scope);
+        done.await;
+        live.stopping(None).await;
+        let mut seen = SEEN.lock().unwrap();
+        seen.sort_by_key(|(id, _)| *id);
+        assert_eq!(
+            *seen,
+            [
+                ("notes", "start"),
+                ("notes", "changed"),
+                ("notes", "stop"),
+                ("other", "start"),
+                ("other", "stop"),
+            ]
+        );
+        seen.clear();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_handlers_share_the_shutdown_deadline_and_respect_the_switch() {
+    use rchat_server_api::points::instance::Stopping1;
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.event::<Stopping1, _, _>(|_, _| async {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            std::future::pending::<()>().await;
+        });
+    });
+    for (grace, allowed) in [
+        (None, Duration::from_secs(5)),
+        (Some(Duration::from_millis(50)), Duration::from_millis(50)),
+    ] {
+        let live = start(&PLUGIN);
+        live.started();
+        let began = tokio::time::Instant::now();
+        live.stopping(grace).await;
+        // Tokio rounds timer deadlines to its millisecond tick.
+        assert!((allowed..=allowed + Duration::from_millis(1)).contains(&began.elapsed()));
+    }
+    let off = start(&PLUGIN);
+    off.set_on("notes", false);
+    off.started();
+    off.stopping(None).await;
+    assert_eq!(CALLS.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_current_member_creation_can_propose_a_topic_or_emit_an_event() {
+    use rchat_server_api::Point;
+    use rchat_server_api::points::channel::Create1;
+    static SEEN: AtomicUsize = AtomicUsize::new(0);
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.before::<Create1, _, _>(|_, mut draft| async move {
+            draft.set_topic("welcome");
+            Step::Go(draft)
+        });
+        r.event::<Create1, _, _>(|_, created| async move {
+            assert_eq!(created.place().channel(), Some(8));
+            assert_eq!(created.topic(), Some("welcome"));
+            SEEN.fetch_add(1, Ordering::SeqCst);
+        });
+    });
+    let live = start(&PLUGIN);
+    let gate = Views::new(live.clone()).server("garden".into());
+    for audience in [Audience::Staff, Audience::Reader(caller(1))] {
+        let view = gate
+            .begin()
+            .narrow(Some((audience, places())))
+            .await
+            .unwrap();
+        assert!(view.create_channel("chat", "text").await.is_err());
+    }
+    let view = gate
+        .begin()
+        .narrow(Some((member(1), places())))
+        .await
+        .unwrap();
+    let first = view.create_channel("chat", "text").await.unwrap();
+    let second = view.create_channel("chat", "text").await.unwrap();
+    assert_eq!(first.current().unwrap().topic(), Some("welcome"));
+    assert!(!Create1::permits_input(
+        first.current().unwrap(),
+        second.current().unwrap(),
+        "notes"
+    ));
+    drop(first);
+    second.committed(8, Some("welcome".into()));
+    let stale = view.create_channel("next", "voice").await.unwrap();
+    live.bump();
+    assert!(stale.current().is_err());
+    stale.committed(9, None);
+    tokio::task::yield_now().await;
+    assert_eq!(SEEN.load(Ordering::SeqCst), 1);
+    assert_eq!(live.strikes("notes"), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reaction_handlers_run_under_the_gate_and_only_committed_adds_are_observed() {
+    use rchat_server_api::points::reaction::Add1;
+    static AFTER: AtomicUsize = AtomicUsize::new(0);
+    static EVENTS: AtomicUsize = AtomicUsize::new(0);
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.narrow::<gate::Send1, _, _>(|ctx, ask| async move {
+            assert_eq!(ctx.domain(), Some(ask.viewer.domain()));
+            ask.subjects
+                .iter()
+                .map(|s| {
+                    assert_eq!(s.action(), gate::SendAction::React);
+                    if s.place().channel() == Some(4) {
+                        Narrowing::Deny
+                    } else {
+                        Narrowing::Allow
+                    }
+                })
+                .collect()
+        });
+        r.before::<Add1, _, _>(|ctx, proposal| async move {
+            assert_eq!(ctx.domain().unwrap().id(), 2);
+            assert_eq!(proposal.text(), None);
+            assert_eq!(proposal.author().username(), "sam");
+            let metadata = proposal.reaction().unwrap();
+            assert_eq!(metadata.actor().username(), "kim");
+            match metadata.emoji() {
+                "refuse" => Step::Refuse(Refusal::rule("Not here.")),
+                "panic" => panic!("failed check"),
+                _ => Step::Go(proposal),
+            }
+        })
+        .on_fail(OnFail::Refuse);
+        r.after::<Add1, _, _>(|ctx, value| async move {
+            assert_eq!(ctx.domain().unwrap().id(), 2);
+            AFTER.fetch_add(1, Ordering::Relaxed);
+            value
+        });
+        r.event::<Add1, _, _>(|ctx, value| async move {
+            assert_eq!(ctx.domain().unwrap().id(), 2);
+            assert_eq!(value.reaction().unwrap().emoji(), "allowed");
+            EVENTS.fetch_add(1, Ordering::Relaxed);
+        });
+    });
+    let live = start(&PLUGIN);
+    assert!(live.handles::<Add1>());
+    let gate = Views::new(live.clone()).server("space".to_owned());
+    let view = gate
+        .begin()
+        .narrow(Some((member(2), places())))
+        .await
+        .unwrap();
+    let author = AccountRef::issue(host_seal(), 42, "sam", "Sam");
+    let denied = view
+        .reaction(4, 9, author.clone(), "allowed")
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(denied.status, 403);
+    let refused = view
+        .reaction(1, 9, author.clone(), "refuse")
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(refused.status, 400);
+    let failed = view
+        .reaction(1, 9, author.clone(), "panic")
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(failed.status, 503);
+    assert_eq!(live.strikes("notes"), 1);
+    drop(
+        view.reaction(1, 9, author.clone(), "duplicate")
+            .await
+            .unwrap(),
+    );
+    assert_eq!(AFTER.load(Ordering::Relaxed), 0);
+    let write = view
+        .reaction(1, 9, author.clone(), "allowed")
+        .await
+        .unwrap();
+    write.current().unwrap();
+    write.committed().await;
+    tokio::task::yield_now().await;
+    assert_eq!(AFTER.load(Ordering::Relaxed), 1);
+    assert_eq!(EVENTS.load(Ordering::Relaxed), 1);
+    let stale = view
+        .reaction(1, 9, author.clone(), "changed")
+        .await
+        .unwrap();
+    live.set_on("notes", false);
+    assert!(stale.current().is_err());
+    assert!(!live.handles::<Add1>());
+    let staff = gate
+        .begin()
+        .narrow(Some((Audience::Staff, places())))
+        .await
+        .unwrap();
+    assert_eq!(
+        staff
+            .reaction(1, 9, author, "allowed")
+            .await
+            .err()
+            .unwrap()
+            .status,
+        404
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_saved_reaction_cannot_replace_a_later_call_on_the_same_message() {
+    use rchat_server_api::points::reaction::Add1;
+    static PLUGIN: Hooks = Hooks(|r| {
+        let last = Arc::new(std::sync::Mutex::new(None::<MessageDto>));
+        r.before::<Add1, _, _>(move |_, proposal| {
+            let last = last.clone();
+            async move {
+                let mut saved = last.lock().unwrap();
+                Step::Go(saved.replace(proposal.clone()).unwrap_or(proposal))
+            }
+        })
+        .on_fail(OnFail::Refuse);
+    });
+    let live = start(&PLUGIN);
+    let gate = Views::new(live.clone()).server("space".into());
+    let view = gate
+        .begin()
+        .narrow(Some((member(1), places())))
+        .await
+        .unwrap();
+    let author = AccountRef::issue(host_seal(), 42, "sam", "Sam");
+    drop(view.reaction(1, 9, author.clone(), "same").await.unwrap());
+    let refused = view.reaction(1, 9, author, "same").await.err().unwrap();
+    assert_eq!(refused.status, 503);
+    assert_eq!(live.strikes("notes"), 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_narrowing_is_scoped_to_the_viewer_and_domain_and_never_sees_staff() {
     static SEEN: AtomicUsize = AtomicUsize::new(0);
     static PLUGIN: Hooks = Hooks(|r| {

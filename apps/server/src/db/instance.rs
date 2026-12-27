@@ -18,11 +18,14 @@ pub(crate) async fn controls(db: &Db) -> sqlx::Result<Vec<AnyRow>> {
 }
 
 /// The record of each control the server configuration set at a start.
-pub(crate) async fn config_records(db: &Db) -> sqlx::Result<HashMap<String, String>> {
+pub(crate) async fn config_records(
+    conn: &mut sqlx::AnyConnection,
+) -> sqlx::Result<HashMap<String, String>> {
     let mut rows = HashMap::new();
-    for row in sqlx::query("SELECT key, value FROM settings WHERE key LIKE 'env:%'")
-        .fetch_all(db)
-        .await?
+    for row in
+        sqlx::query("SELECT key, value FROM settings WHERE key LIKE 'env:%' OR source='file'")
+            .fetch_all(conn)
+            .await?
     {
         rows.insert(row.try_get::<String, _>(0)?, row.try_get::<String, _>(1)?);
     }
@@ -110,7 +113,7 @@ pub(crate) async fn audit_naming(
     registrants: &str,
 ) -> sqlx::Result<Vec<AnyRow>> {
     sqlx::query(
-        "SELECT id, action, detail FROM instance_audit WHERE action = 'server.create' OR (target IN ($1, $2) AND action IN ('settings.change', 'settings.config'))",
+        "SELECT id, action, detail FROM instance_audit WHERE action IN ('server.create', 'profile.join', 'profile.leave') OR (target IN ($1, $2) AND action IN ('settings.change', 'settings.config'))",
     )
     .bind(creators)
     .bind(registrants)
@@ -147,7 +150,10 @@ pub(crate) async fn audit_forget(
         .execute(&mut *conn)
         .await?;
     sqlx::query(
-        "UPDATE instance_audit SET target = NULL WHERE target = $1 AND (action LIKE 'user.%' OR action IN ('server.add_member', 'staff.p2p_data'))",
+        "UPDATE instance_audit SET target = NULL WHERE target = $1 AND (action LIKE 'user.%'
+            OR action IN ('server.add_member', 'staff.p2p_data', 'registration.code_use',
+                'site_admin.grant', 'site_admin.revoke', 'profile.assign', 'profile.exception',
+                'policy.exception', 'sso.groups_missing'))",
     )
     .bind(username)
     .execute(&mut *conn)

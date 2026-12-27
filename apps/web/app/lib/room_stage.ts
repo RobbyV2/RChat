@@ -636,6 +636,7 @@ export type RecKind =
   | 'invite'
   | 'down'
   | 'spot'
+  | 'lower'
   | 'end'
   | 'mute'
   | 'unmute'
@@ -685,8 +686,17 @@ export interface P2pCtx {
 
 export type Validity = 'valid' | 'invalid' | 'pending'
 
-const NEEDS_TARGET: RecKind[] = ['up', 'invite', 'down', 'mute', 'unmute', 'keepout', 'allow']
-const AGAINST: RecKind[] = ['down', 'mute', 'keepout']
+const NEEDS_TARGET: RecKind[] = [
+  'up',
+  'invite',
+  'down',
+  'lower',
+  'mute',
+  'unmute',
+  'keepout',
+  'allow',
+]
+const AGAINST: RecKind[] = ['up', 'invite', 'down', 'mute', 'unmute', 'keepout', 'allow']
 
 // R2-M1: the device and membership come first, so a record from a non-member never waits.
 export const validRecord = (r: StageRecord, ctx: P2pCtx): Validity => {
@@ -730,6 +740,8 @@ const recLater = (a: StageRecord, b: StageRecord) =>
 
 export const entryOf = (r: StageRecord): string | null => {
   switch (r.kind) {
+    case 'lower':
+      return `hand:${r.to}`
     case 'up':
     case 'invite':
     case 'down':

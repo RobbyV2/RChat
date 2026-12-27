@@ -409,13 +409,14 @@ async fn with_state(
 ) -> anyhow::Result<String> {
     with_db(config, Keys::Load, async |db| {
         let instance = crate::instance::Instance::load(db, &config.instance()).await?;
-        let state = AppState::new(
+        let mut state = AppState::new(
             db.clone(),
             crate::ws::Hub::new(),
             config.s3().await?,
             None,
             instance,
         );
+        state.named_stores = std::sync::Arc::new(config.named_s3(db).await?);
         action(state).await
     })
     .await

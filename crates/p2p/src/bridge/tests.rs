@@ -81,6 +81,24 @@ fn public_channels_private_frames_and_live_only_history_are_independent() {
 }
 
 #[test]
+fn forum_frames_are_read_only_and_private_links_stay_channel_scoped() {
+    let me = KeyPair::from_seed([3; 32]).id();
+    let view = fixture(&me, true, true);
+    let frame = view.frame("forum").unwrap();
+    assert_eq!(frame["kind"], "forum");
+    assert_eq!(frame["composer"], false);
+    assert_eq!(frame["send"], false);
+    assert!(view.channel("questions").is_none());
+    assert_eq!(view.page("questions", Some("faq")), None);
+    assert_eq!(view.forum("forum", "questions"), Some((me.as_str(), false)));
+    assert_eq!(view.forum("faq", "questions"), Some((me.as_str(), true)));
+    assert_eq!(view.forum("faq", "chat"), None);
+    assert_eq!(view.forum("public", "chat"), None);
+    assert!(fixture(&me, true, false).frame("forum").is_none());
+    assert!(fixture(&me, false, true).frame("faq").is_none());
+}
+
+#[test]
 fn moderation_limits_only_the_target_guest_and_expires_at_the_signed_time() {
     let me = KeyPair::from_seed([2; 32]).id();
     let mut v = fixture(&me, true, true);

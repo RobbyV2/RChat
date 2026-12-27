@@ -30,7 +30,7 @@ mod widget_socket;
 
 pub(crate) use access::LogGate;
 pub(crate) use calls::{end_dm_call, end_switched_off};
-pub use conn::{__path_handler, handler};
+pub use conn::{__path_group_handler, __path_handler, group_handler, handler};
 pub use doc::EventDoc;
 pub use event::{
     At, CallPeer, CallRelays, EditStub, SeatAudio, Updated, UserScope, VoiceStageState, WsEvent,
@@ -249,3 +249,32 @@ async fn authed_sub_ok(db: &Db, server: &str, user: &str, site_admin: bool) -> s
 pub(crate) use repost::current;
 #[cfg(test)]
 mod tests;
+
+/// Channel traffic a remote viewer may hear about. The signed stream checks
+/// current membership and channel access separately before forwarding a hint.
+pub(crate) fn remote_wants(ev: &WsEvent, user: &str, server: &str, channel: i64) -> bool {
+    matches!(
+        ev,
+        WsEvent::Message { .. }
+            | WsEvent::MessageUpdated { .. }
+            | WsEvent::MessageDeleted { .. }
+            | WsEvent::MessagesDeleted { .. }
+            | WsEvent::MediaRemoved { .. }
+            | WsEvent::EmbedsResolved { .. }
+            | WsEvent::EmbedsRemoved { .. }
+            | WsEvent::ReactionAdded { .. }
+            | WsEvent::ReactionRemoved { .. }
+            | WsEvent::PollUpdated { .. }
+            | WsEvent::MessagePinned { .. }
+            | WsEvent::MessageUnpinned { .. }
+            | WsEvent::Typing { .. }
+            | WsEvent::ChannelUpdated { .. }
+    ) && audience::of(ev).channel() == Some((server, channel))
+        && filter::wants(
+            ev,
+            Some(user),
+            false,
+            &std::collections::HashSet::from([server.to_owned()]),
+            &Default::default(),
+        )
+}

@@ -1,4 +1,5 @@
 'use client'
+import { policyOf, siteDefaults } from '../../lib/policy'
 import { Name, NameInput } from '../name'
 import { instanceName, p2pKey, p2pName, accountLabel, roomName } from '../../lib/names'
 import { useAccount } from '../../lib/client/react'
@@ -473,6 +474,8 @@ export function P2pOffSection() {
   const { label } = useInstanceLabel()
   const username = useStore(s => s.me?.username ?? null)
   const off = useStore(s => !s.settings.p2p)
+  const restricted = useStore(s => policyOf(s)?.values.p2p === false)
+  const siteOff = useStore(s => !siteDefaults(s).p2p)
 
   const guest = useStore(s => s.guest)
   const session = account.lifetime.sessionMark()
@@ -484,7 +487,7 @@ export function P2pOffSection() {
       peer => peer.local === id
     )?.name ?? id
   const result = done?.session === session && done.username === username ? done : null
-  if (!result && !data.length) return null
+  if (!result && !data.length && !restricted) return null
   const remove = (slot: (typeof data)[number]) =>
     confirmIdentityRemoval(account, account, slot.id, ok => setDone({ session, username, ok }))
   return (
@@ -492,8 +495,14 @@ export function P2pOffSection() {
       <p className={sectionCls}>Peer-to-peer</p>
       <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none" align="start">
         <p className="text-xs text-on-surface-variant">
-          P2P is off on <Name of={instanceName(label)} />. Your P2P data stays on this device until
-          you remove it.
+          {siteOff ? (
+            <>
+              P2P is off on <Name of={instanceName(label)} />.
+            </>
+          ) : (
+            'P2P is off for your account.'
+          )}
+          {data.length > 0 && ' Your P2P data stays on this device until you remove it.'}
         </p>
         {result &&
           (result.ok ? (

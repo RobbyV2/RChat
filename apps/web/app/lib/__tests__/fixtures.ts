@@ -1,6 +1,12 @@
 import { activeClock, flush } from './helpers/test_clock'
 import { jest } from 'bun:test'
-import type { FriendSummary, LogoutResp, NoticePage, ScheduledPage } from '../api/gen'
+import type {
+  FriendSummary,
+  LogoutResp,
+  NoticePage,
+  PresenceChoices,
+  ScheduledPage,
+} from '../api/gen'
 import type {
   Brand,
   Channel,
@@ -333,6 +339,8 @@ export function accountBackground(input: string | URL | Request) {
       return { items: [], next: null, waiting: 0, failed: 0 } satisfies ScheduledPage
     case '/me/notices':
       return { notices: [], next: null } satisfies NoticePage
+    case '/me/presence':
+      return { choices: [] } satisfies PresenceChoices
     case '/blocks/usernames':
     case '/messages/bulk_delete/jobs':
       return []

@@ -55,6 +55,18 @@ const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value
 const checksum = async (bytes: Uint8Array<ArrayBuffer>) =>
   toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
 
+// Keep the same text-only fields in both directions, including when a source
+// still has attachment metadata, quoted text or an author's avatar.
+function backupRow(row: Message, scope: Scope, ids: Set<number>) {
+  if (!idOk(row.id) || ids.has(row.id) || scopeOf(row) !== scope)
+    throw new Error('Invalid backup message destination or ID')
+  partOf(row)
+  const saved = textCopy(row)
+  if (!saved) throw new Error('Backup contains unsupported private data')
+  ids.add(row.id)
+  return saved
+}
+
 export async function writeBackup(
   write: (chunk: Uint8Array) => Promise<void> | void,
   source: BackupSource
@@ -62,6 +74,8 @@ export async function writeBackup(
   if (!source.origin || !source.instance || !source.username)
     throw new Error('Invalid backup owner')
   checkBackupSize(source.scopes.length, 0)
+  if (!source.scopes.some(scope => scope.rows.length))
+    throw new Error('There is no saved text to back up.')
   const zip = new ZipWriter(write, { now: source.exportedAt })
   const manifest: BackupManifest = {
     v: VERSION,
@@ -86,8 +100,9 @@ export async function writeBackup(
     seen.add(scope.scope)
     rows += scope.rows.length
     checkBackupSize(source.scopes.length, rows)
+    const ids = new Set<number>()
     const data = new TextEncoder().encode(
-      scope.rows.map(row => JSON.stringify(row) + '\n').join('')
+      scope.rows.map(row => JSON.stringify(backupRow(row, scope.scope, ids)) + '\n').join('')
     )
     bytes += data.length
     if (bytes > MAX_BYTES) throw new Error('Backup is too large')
@@ -128,14 +143,8 @@ function parseRows(bytes: Uint8Array, spec: BackupScope) {
     if (rows.length >= spec.count) throw new Error('Backup message count is incorrect')
     const parsed = parseJson(line, decode.Message)
     if (!parsed.ok) throw new Error('Invalid backup message')
-    const row = parsed.value
-    if (!idOk(row.id) || ids.has(row.id) || scopeOf(row) !== spec.scope)
-      throw new Error('Invalid backup message destination or ID')
-    partOf(row)
-    const saved = textCopy(row)
-    if (!saved || row.media) throw new Error('Backup contains unsupported private data')
-    ids.add(row.id)
-    rows.push(saved)
+    if (parsed.value.media) throw new Error('Backup contains unsupported private data')
+    rows.push(backupRow(parsed.value, spec.scope, ids))
   }
   if (rows.length !== spec.count) throw new Error('Backup message count is incorrect')
   return rows
@@ -158,6 +167,8 @@ export async function readBackup(file: Blob): Promise<BackupSource> {
   const manifest = parsed.value
   if (new Set(manifest.scopes.map(s => s.scope)).size !== manifest.scopes.length)
     throw new Error('Duplicate backup conversation')
+  if (entries.length !== manifest.scopes.length + 1)
+    throw new Error('Backup files do not match the manifest')
   checkBackupSize(
     manifest.scopes.length,
     manifest.scopes.reduce((sum, spec) => sum + spec.count, 0)

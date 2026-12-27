@@ -254,7 +254,7 @@ features! {
         label: "Password sign-in",
         subject: Subject::One("Password sign-in"),
         line: "Lets people sign in and sign up with a password.",
-        off_line: Some("No new passwords. Existing ones still work."),
+        off_line: Some("Password sign-in is off unless a profile or account setting allows it."),
         keywords: &["login", "log in"],
         before: true,
         ..site(&st::AUTH_PASSWORD_LOGIN, "Accounts")
@@ -894,6 +894,42 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_AUTOMATIONS, "Servers")
     };
+    WorkspaceApps WORKSPACE_APPS = FeatureSwitch {
+        label: "Workspace apps",
+        subject: Subject::Many("Workspace apps"),
+        line: "Server managers can install shared apps. Members can use the apps and edit records.",
+        off_line: Some("Apps and their records are kept. Nobody can open or change them."),
+        keywords: &["forms", "boards", "sheets", "documents"],
+        p2p: P2p::OwnApp,
+        ..site(&st::FEATURE_WORKSPACE_APPS, "Servers")
+    };
+    AppLinks APP_LINKS = FeatureSwitch {
+        label: "App links",
+        subject: Subject::Many("App links"),
+        line: "Owners may approve links that copy selected fields between installed apps here or on allowed instances.",
+        off_line: Some("Links are kept. New transfers stop."),
+        keywords: &["workspace", "sharing", "collections"],
+        p2p: P2p::OwnApp,
+        ..site(&st::FEATURE_APP_LINKS, "Servers")
+    };
+    AppsRemote APPS_REMOTE = FeatureSwitch {
+        label: "Remote app members",
+        subject: Subject::Many("Remote app members"),
+        line: "Server owners can grant named accounts on allowed instances access to a specific app.",
+        off_line: Some("Remote app access and renewals are disabled."),
+        keywords: &["workspace", "federation", "members"],
+        p2p: P2p::OwnApp,
+        ..site(&st::FEATURE_APPS_REMOTE, "Servers")
+    };
+    RoomEvents ROOM_EVENTS = FeatureSwitch {
+        label: "Room events",
+        subject: Subject::Many("Room events"),
+        line: "Moderators can schedule stages and members can ask for a reminder.",
+        off_line: Some("Scheduled events are hidden. People keep their reminder choices."),
+        keywords: &["stages", "schedule", "notify me"],
+        p2p: P2p::OwnApp,
+        ..site(&st::FEATURE_ROOM_EVENTS, "Servers")
+    };
     Reminders REMINDERS = FeatureSwitch {
         label: "Reminders",
         subject: Subject::Many("Reminders"),
@@ -982,6 +1018,232 @@ features! {
         p2p: P2p::OwnApp,
         before: true,
         ..site(&st::FEATURE_FRIEND_REQUESTS, "Servers")
+    };
+    Fed FED = FeatureSwitch {
+        label: "Instance protocol",
+        subject: Subject::One("The instance protocol"),
+        line: "Lets this site send and receive calls from other instances, including letters.",
+        off_line: Some("Calls stop in both directions. Queued items wait."),
+        keywords: &["federation", "remote"],
+        ..site(&st::FEATURE_FED, "Other instances")
+    };
+    FedAllowlist FED_ALLOWLIST = FeatureSwitch {
+        label: "Allow list only",
+        subject: Subject::One("The allow list"),
+        line: "Limits each service to the instances you allow for it.",
+        off_line: Some("Blocked instances stay blocked."),
+        parent: Some(&FED),
+        keywords: &["federation", "remote"],
+        ..site(&st::FEATURE_FED_ALLOWLIST, "Other instances")
+    };
+    FedInvites FED_INVITES = FeatureSwitch {
+        label: "Invite previews for other instances",
+        subject: Subject::Many("Invite previews for other instances"),
+        line: "Lets this site request and provide invite previews.",
+        off_line: Some("People can still load previews directly from the other instance."),
+        parent: Some(&FED),
+        keywords: &["federation", "remote"],
+        ..site(&st::FEATURE_FED_INVITES, "Other instances")
+    };
+    FedProfiles FED_PROFILES = FeatureSwitch {
+        label: "Profiles for other instances",
+        subject: Subject::Many("Profiles for other instances"),
+        line: "Lets this site request and share profiles according to each person's privacy settings.",
+        parent: Some(&FED),
+        keywords: &["federation", "remote"],
+        ..site(&st::FEATURE_FED_PROFILES, "Other instances")
+    };
+    FedReports FED_REPORTS = FeatureSwitch {
+        label: "Reports from other instances",
+        subject: Subject::Many("Reports from other instances"),
+        line: "Accepts reports about accounts here from other instances.",
+        off_line: Some("People here can still forward reports to other instances."),
+        parent: Some(&FED),
+        keywords: &["federation", "remote"],
+        ..site(&st::FEATURE_FED_REPORTS, "Other instances")
+    };
+    FedDirectory FED_DIRECTORY = FeatureSwitch {
+        label: "Server search for other instances",
+        subject: Subject::One("Server search for other instances"),
+        line: "Lets people search for public servers on other instances and makes public servers here searchable there.",
+        parent: Some(&FED),
+        keywords: &["federation", "remote"],
+        ..site(&st::FEATURE_FED_DIRECTORY, "Other instances")
+    };
+    ProfilePosts PROFILE_POSTS = FeatureSwitch {
+        label: "Profile posts",
+        subject: Subject::Many("Profile posts"),
+        line: "Lets people write and read posts on profiles hosted here. Profile visibility and each post's audience still apply.",
+        off_line: Some("Authors can still remove posts or withdraw permission to share them."),
+        keywords: &["social", "publishing"],
+        before: true,
+        ..site(&st::FEATURE_PROFILE_POSTS, "Accounts")
+    };
+    GuestPosts GUEST_POSTS = FeatureSwitch {
+        label: "Guest viewing of public posts",
+        subject: Subject::One("Guest viewing of public posts"),
+        line: "Guests can read public posts when the author allows guest viewing and the profile is visible to them. Guests cannot post or interact.",
+        off_line: Some("Reading profile posts requires an account."),
+        keywords: &["anonymous", "signed out", "profile"],
+        parent: Some(&GUESTS),
+        before: true,
+        ..site(&st::FEATURE_GUEST_POSTS, "Accounts")
+    };
+    PublicPosts PUBLIC_POSTS = FeatureSwitch {
+        label: "Public profile posts",
+        subject: Subject::Many("Public profile posts"),
+        line: "Lets authors choose a public audience for individual posts. Each profile's visibility still applies.",
+        off_line: Some("Authors can still take posts out of public view."),
+        keywords: &["visibility", "audience"],
+        parent: Some(&PROFILE_POSTS),
+        before: true,
+        ..site(&st::FEATURE_PUBLIC_POSTS, "Accounts")
+    };
+    PostMedia POST_MEDIA = FeatureSwitch {
+        label: "Media in profile posts",
+        subject: Subject::One("Media in profile posts"),
+        line: "Allows images, video and audio in posts. Readers need access to the post to open its media.",
+        off_line: Some("Images, video and audio in profile posts are unavailable."),
+        keywords: &["photos", "attachments", "video", "audio"],
+        before: true,
+        ..site(&st::FEATURE_POST_MEDIA, "Messages and files")
+    };
+    PostRss POST_RSS = FeatureSwitch {
+        label: "RSS feeds for profile posts",
+        subject: Subject::Many("RSS feeds for profile posts"),
+        line: "Lets authors offer an RSS feed of public posts that guests can read.",
+        off_line: Some("Feed readers can keep copies they have already downloaded."),
+        keywords: &["syndication", "public"],
+        parent: Some(&PROFILE_POSTS),
+        before: true,
+        ..site(&st::FEATURE_POST_RSS, "Accounts")
+    };
+    PostFollows POST_FOLLOWS = FeatureSwitch {
+        label: "Following profiles",
+        subject: Subject::One("Following profiles"),
+        line: "Lets people follow profiles for new posts they can already read.",
+        off_line: Some("People can still unfollow profiles."),
+        keywords: &["following", "subscriptions"],
+        parent: Some(&PROFILE_POSTS),
+        before: true,
+        ..site(&st::FEATURE_POST_FOLLOWS, "Accounts")
+    };
+    PostReplies POST_REPLIES = FeatureSwitch {
+        label: "Replies to profile posts",
+        subject: Subject::Many("Replies to profile posts"),
+        line: "Lets people reply to profile posts they can read.",
+        keywords: &["comments", "conversation"],
+        parent: Some(&PROFILE_POSTS),
+        ..site(&st::FEATURE_POST_REPLIES, "Accounts")
+    };
+    PostBoosts POST_BOOSTS = FeatureSwitch {
+        label: "Boosts of profile posts",
+        subject: Subject::Many("Boosts of profile posts"),
+        line: "Lets people reshare a post with readers who can see the original.",
+        off_line: Some("People can still undo their boosts."),
+        keywords: &["share", "repost"],
+        parent: Some(&PROFILE_POSTS),
+        ..site(&st::FEATURE_POST_BOOSTS, "Accounts")
+    };
+    PostFavorites POST_FAVORITES = FeatureSwitch {
+        label: "Favorites on profile posts",
+        subject: Subject::Many("Favorites on profile posts"),
+        line: "Lets people mark a profile post as a favorite.",
+        off_line: Some("People can still remove favorites."),
+        keywords: &["likes", "favourites", "stars"],
+        parent: Some(&PROFILE_POSTS),
+        ..site(&st::FEATURE_POST_FAVORITES, "Accounts")
+    };
+    SocialFeed SOCIAL_FEED = FeatureSwitch {
+        label: "Profile post feeds",
+        subject: Subject::Many("Profile post feeds"),
+        line: "Shows posts from multiple profiles in one timeline. Readers see only posts they can open.",
+        off_line: Some("People can still read posts on individual profiles when allowed."),
+        keywords: &["home", "following", "timeline", "social"],
+        before: true,
+        ..site(&st::FEATURE_SOCIAL_FEED, "Accounts")
+    };
+    SocialRanking SOCIAL_RANKING = FeatureSwitch {
+        label: "Personalized feed order",
+        subject: Subject::One("Personalized feed order"),
+        line: "Lets readers choose a personalized order for posts in their feeds.",
+        off_line: Some("Feeds show the newest posts first."),
+        keywords: &["ranking", "chronological", "timeline"],
+        parent: Some(&SOCIAL_FEED),
+        ..site(&st::FEATURE_SOCIAL_RANKING, "Accounts")
+    };
+    Recommendations RECOMMENDATIONS = FeatureSwitch {
+        label: "Post recommendations",
+        subject: Subject::Many("Post recommendations"),
+        line: "Lets readers receive suggested public posts. Authors must opt in and choose each post for recommendations.",
+        keywords: &["suggestions", "discovery", "for you"],
+        parent: Some(&SOCIAL_FEED),
+        ..site(&st::FEATURE_RECOMMENDATIONS, "Accounts")
+    };
+    Activitypub ACTIVITYPUB = FeatureSwitch {
+        label: "ActivityPub",
+        subject: Subject::One("ActivityPub"),
+        line: "Lets people opt in separately to receiving remote posts and sharing public posts with other sites. Authors must also choose each post to share.",
+        off_line: Some("Other sites may keep copies of posts they already received."),
+        keywords: &["federation", "fediverse", "Mastodon", "remote posts"],
+        ..site(&st::FEATURE_ACTIVITYPUB, "Other instances")
+    };
+    PostVideo POST_VIDEO = FeatureSwitch {
+        label: "Video in profile posts",
+        subject: Subject::One("Video in profile posts"),
+        line: "Lets people attach and play videos in profile posts, including available captions.",
+        keywords: &["clips", "captions"],
+        parent: Some(&POST_MEDIA),
+        ..site(&st::FEATURE_POST_VIDEO, "Messages and files")
+    };
+    PostAudio POST_AUDIO = FeatureSwitch {
+        label: "Audio in profile posts",
+        subject: Subject::One("Audio in profile posts"),
+        line: "Lets people attach and play audio in profile posts.",
+        keywords: &["sound", "recordings"],
+        parent: Some(&POST_MEDIA),
+        ..site(&st::FEATURE_POST_AUDIO, "Messages and files")
+    };
+    PostTags POST_TAGS = FeatureSwitch {
+        label: "Hashtags in profile posts",
+        subject: Subject::Many("Hashtags in profile posts"),
+        line: "Lets people use hashtags to group profile posts by topic.",
+        keywords: &["topics", "tags"],
+        parent: Some(&PROFILE_POSTS),
+        ..site(&st::FEATURE_POST_TAGS, "Accounts")
+    };
+    PostSearch POST_SEARCH = FeatureSwitch {
+        label: "Profile post search",
+        subject: Subject::One("Profile post search"),
+        line: "Lets people search posts they can read. Finding topics also requires hashtags.",
+        keywords: &["find", "topics", "discovery"],
+        parent: Some(&PROFILE_POSTS),
+        ..site(&st::FEATURE_POST_SEARCH, "Accounts")
+    };
+    PostPolls POST_POLLS = FeatureSwitch {
+        label: "Polls in profile posts",
+        subject: Subject::Many("Polls in profile posts"),
+        line: "Lets people add polls to profile posts and vote in polls they can access.",
+        keywords: &["voting"],
+        parent: Some(&PROFILE_POSTS),
+        ..site(&st::FEATURE_POST_POLLS, "Accounts")
+    };
+    PostNotices POST_NOTICES = FeatureSwitch {
+        label: "Profile post notifications",
+        subject: Subject::Many("Profile post notifications"),
+        line: "Lets people receive notifications about activity on profile posts.",
+        keywords: &["alerts", "mentions", "notices"],
+        parent: Some(&PROFILE_POSTS),
+        ..site(&st::FEATURE_POST_NOTICES, "Accounts")
+    };
+    PostBookmarks POST_BOOKMARKS = FeatureSwitch {
+        label: "Private post bookmarks",
+        subject: Subject::Many("Private post bookmarks"),
+        line: "Lets people bookmark posts privately. Opening a bookmark still requires access to the post.",
+        off_line: Some("People can still remove bookmarks."),
+        keywords: &["saved", "read later"],
+        parent: Some(&PROFILE_POSTS),
+        ..site(&st::FEATURE_POST_BOOKMARKS, "Accounts")
     };
 }
 

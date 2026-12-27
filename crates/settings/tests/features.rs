@@ -102,6 +102,12 @@ const NOT_FEATURES: &[&str] = &[
     "push_allow_previews",
     "push_mobile",
     "push_peer_wakes",
+    // Only the site operator can schedule tiers for IPFS files.
+    "filecoin",
+    // Transport admission for paired devices is private. Per-server access
+    // is read from the mesh policy instead of the feature-row hierarchy.
+    "mesh",
+    "mesh_uplink",
 ];
 
 #[test]
@@ -221,13 +227,191 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("following", "FEATURE_FOLLOWING", true),
             ("server_onboarding", "FEATURE_SERVER_ONBOARDING", true),
             ("automations", "FEATURE_AUTOMATIONS", true),
+            ("workspace_apps", "FEATURE_WORKSPACE_APPS", true),
+            ("app_links", "FEATURE_APP_LINKS", false),
+            ("apps_remote", "FEATURE_APPS_REMOTE", false),
+            ("room_events", "FEATURE_ROOM_EVENTS", true),
             ("reminders", "FEATURE_REMINDERS", true),
             ("fun_effects", "FEATURE_FUN_EFFECTS", true),
             ("device_move", "FEATURE_DEVICE_MOVE", true),
             ("pow", "FEATURE_POW", true),
             ("pow_pages", "FEATURE_POW_PAGES", false),
+            ("fed", "FEATURE_FED", true),
+            ("fed_allowlist", "FEATURE_FED_ALLOWLIST", false),
+            ("fed_invites", "FEATURE_FED_INVITES", true),
+            ("fed_profiles", "FEATURE_FED_PROFILES", true),
+            ("fed_reports", "FEATURE_FED_REPORTS", true),
+            ("fed_directory", "FEATURE_FED_DIRECTORY", true),
+            ("profile_posts", "FEATURE_PROFILE_POSTS", true),
+            ("guest_posts", "FEATURE_GUEST_POSTS", true),
+            ("public_posts", "FEATURE_PUBLIC_POSTS", true),
+            ("post_media", "FEATURE_POST_MEDIA", true),
+            ("post_rss", "FEATURE_POST_RSS", true),
+            ("post_follows", "FEATURE_POST_FOLLOWS", true),
+            ("post_replies", "FEATURE_POST_REPLIES", true),
+            ("post_boosts", "FEATURE_POST_BOOSTS", true),
+            ("post_favorites", "FEATURE_POST_FAVORITES", true),
+            ("social_feed", "FEATURE_SOCIAL_FEED", true),
+            ("social_ranking", "FEATURE_SOCIAL_RANKING", true),
+            ("recommendations", "FEATURE_RECOMMENDATIONS", true),
+            ("activitypub", "FEATURE_ACTIVITYPUB", false),
+            ("post_video", "FEATURE_POST_VIDEO", true),
+            ("post_audio", "FEATURE_POST_AUDIO", true),
+            ("post_tags", "FEATURE_POST_TAGS", true),
+            ("post_search", "FEATURE_POST_SEARCH", true),
+            ("post_polls", "FEATURE_POST_POLLS", true),
+            ("post_notices", "FEATURE_POST_NOTICES", true),
+            ("post_bookmarks", "FEATURE_POST_BOOKMARKS", true),
         ]
     );
+}
+
+#[test]
+fn hosted_social_features_need_site_approval_and_keep_their_own_choices() {
+    use rchat_settings::admin::{Place, ROWS, View};
+    use rchat_settings::features::{self as f, Switch};
+
+    let allow = vec![Choice::On; ALL.len()];
+    let posts = Some(&f::PROFILE_POSTS);
+    let feed = Some(&f::SOCIAL_FEED);
+    let media = Some(&f::POST_MEDIA);
+    for (feature, parent) in [
+        (f::ProfilePosts::ITEM, None),
+        (f::GuestPosts::ITEM, Some(&f::GUESTS)),
+        (f::PublicPosts::ITEM, posts),
+        (f::PostMedia::ITEM, None),
+        (f::PostRss::ITEM, posts),
+        (f::PostFollows::ITEM, posts),
+        (f::PostReplies::ITEM, posts),
+        (f::PostBoosts::ITEM, posts),
+        (f::PostFavorites::ITEM, posts),
+        (f::SocialFeed::ITEM, None),
+        (f::SocialRanking::ITEM, feed),
+        (f::Recommendations::ITEM, feed),
+        (f::Activitypub::ITEM, None),
+        (f::PostVideo::ITEM, media),
+        (f::PostAudio::ITEM, media),
+        (f::PostTags::ITEM, posts),
+        (f::PostSearch::ITEM, posts),
+        (f::PostPolls::ITEM, posts),
+        (f::PostNotices::ITEM, posts),
+        (f::PostBookmarks::ITEM, posts),
+    ] {
+        let key = feature.key;
+        let setting = &feature.site.expect("site control").setting;
+        assert_eq!(setting.scope, Scope::Live, "{key}");
+        assert!(setting.public, "{key}");
+        assert_eq!(feature.parent, parent, "{key}");
+        assert!(
+            !feature.server.exists() && !feature.channel.exists(),
+            "{key}"
+        );
+        assert_eq!(feature.dms, Dms::No, "{key}");
+        assert_eq!(feature.p2p, P2p::No, "{key}");
+        assert!(!feature.p2p_site, "{key}");
+        // Older instances already offered profile posts, images, RSS and a
+        // following timeline. Never assume they support the new interactions.
+        assert_eq!(
+            feature.before,
+            matches!(
+                key,
+                "profile_posts"
+                    | "guest_posts"
+                    | "public_posts"
+                    | "post_media"
+                    | "post_rss"
+                    | "post_follows"
+                    | "social_feed"
+            ),
+            "{key}"
+        );
+        let row = ROWS
+            .iter()
+            .find(|row| row.setting == setting)
+            .expect("admin row");
+        assert!(matches!(row.view, View::Switch { .. }), "{key}");
+        assert!(
+            matches!(row.place, Place::Features { group, under }
+            if group == feature.site_group && under == parent.map(|p| p.key)),
+            "{key}"
+        );
+
+        // Even explicit approvals below the site cannot lift a site restriction.
+        let decide = |site: &[Choice]| {
+            state(
+                feature,
+                &Levels {
+                    site,
+                    server: Some(&allow),
+                    channel: Some(&allow),
+                    text_only: false,
+                },
+            )
+        };
+        assert_eq!(decide(&[]).is_on(), key != "activitypub", "{key}");
+        let mut site = allow.clone();
+        site[feature.ordinal()] = Choice::Off;
+        assert_eq!(
+            decide(&site),
+            State::Off {
+                at: OffAt::Site,
+                why: Why::Switch
+            },
+            "{key}"
+        );
+        site[feature.ordinal()] = Choice::On;
+        if let Some(parent) = parent {
+            site[parent.ordinal()] = Choice::Off;
+            assert_eq!(
+                decide(&site),
+                State::Off {
+                    at: OffAt::Site,
+                    why: Why::Parent(parent)
+                },
+                "{key}"
+            );
+            site[parent.ordinal()] = Choice::On;
+        }
+        assert_eq!(decide(&site), State::On, "{key}");
+    }
+}
+
+#[test]
+fn social_consent_and_feed_preferences_are_never_site_controls() {
+    for key in [
+        "activitypub_publish",
+        "activitypub_receive",
+        "recommend_posts",
+        "chronological",
+    ] {
+        assert!(by_key(key).is_none(), "{key}");
+        assert!(
+            rchat_settings::ALL.iter().all(|s| s.key != Some(key)),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn the_instance_protocol_gates_each_service_without_changing_its_choice() {
+    let mut site = vec![Choice::Unset; ALL.len()];
+    let protocol = by_key("fed").expect("instance protocol");
+    let reports = by_key("fed_reports").expect("incoming reports");
+    site[reports.ordinal()] = Choice::Off;
+    for enabled in [true, false, true] {
+        site[protocol.ordinal()] = Choice::of(enabled);
+        let levels = Levels {
+            site: &site,
+            server: None,
+            channel: None,
+            text_only: false,
+        };
+        for key in ["fed_invites", "fed_profiles", "fed_directory"] {
+            let service = by_key(key).expect("service");
+            assert_eq!(state(service, &levels).is_on(), enabled, "{key}");
+        }
+        assert!(!state(reports, &levels).is_on());
+    }
 }
 
 const CASES: &str = "../../assets/feature_cases.json";

@@ -1,5 +1,6 @@
 'use client'
-import { ask, sendTo } from '../../lib/asks'
+import { useState } from 'react'
+import { ask, ops, sendTo } from '../../lib/asks'
 import type { ReportDetail, ReportRow, SnapMessage } from '../../lib/api/gen'
 import { useAccount } from '../../lib/client/react'
 import { personCalled } from '../../lib/names'
@@ -9,15 +10,33 @@ import { errorText, useStore } from '../../lib/store'
 import { Button, Pill } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Loaded, More, useAccountPages, useAccountSource, useRefreshWhen } from '../loaded'
-import { Masked } from '../ui'
+import { Chips, Masked } from '../ui'
+import { IncomingReports } from '../reports/incoming'
 import { Name } from '../name'
 import { ReportStatuses, ReportSummary } from '../reports_panel'
-import { ops } from '../../lib/asks'
 
 const when = (at: number) => new Date(at * 1000).toLocaleString()
 
-// The reports sent to the instance, newest first, 50 a page.
 export function ReportsSection() {
+  const [source, setSource] = useState('local')
+  return (
+    <Stack gap="md">
+      <Chips
+        label="Report source"
+        value={source}
+        onChange={setSource}
+        options={[
+          { value: 'local', label: 'Local reports' },
+          { value: 'fed', label: 'From other instances' },
+        ]}
+      />
+      {source === 'fed' ? <IncomingReports /> : <LocalReports />}
+    </Stack>
+  )
+}
+
+// The reports sent to the instance, newest first, 50 a page.
+function LocalReports() {
   const rev = useStore(s => s.reportsRev[''] ?? 0)
   const [load, source] = useAccountPages(
     cursor => ask.call(ops.admin_list_reports, { query: { cursor, limit: 50 } }),
@@ -91,9 +110,11 @@ function Report({ detail, onChanged }: { detail: ReportDetail; onChanged: () => 
         <Stack gap="xs">
           <ReportSummary about={rowAbout(report)} report={{ ...shown, note: detail.note ?? '' }} />
           <span className="text-xs text-on-surface-variant">
-            {report.server === null && report.target_kind === 'message'
-              ? `In a direct message · ${when(report.created_at)}`
-              : when(report.created_at)}
+            {snapshot.message?.kind === 'letter'
+              ? `In a letter · ${when(report.created_at)}`
+              : report.server === null && report.target_kind === 'message'
+                ? `In a direct message · ${when(report.created_at)}`
+                : when(report.created_at)}
           </span>
         </Stack>
       </Surface>

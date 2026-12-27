@@ -1,0 +1,14 @@
+[package]
+name = "quiet-channels"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata.rchat]
+id = "quiet_channels"
+server = ">=0.9.0, <0.11"
+
+[dependencies]
+rchat-server-api = { path = "../../crates/server-api", version = "1" }
+
+[workspace]

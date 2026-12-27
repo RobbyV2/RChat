@@ -185,7 +185,33 @@ fn ran(_check: &'static str) {
     CHECKS.with(|checks| checks.borrow_mut().push(_check));
 }
 
-const ACCOUNT_SQL: &str = "SELECT u.*, p.profile AS profile_choice FROM users u LEFT JOIN privacy p ON p.username = u.username WHERE u.username = $1 AND u.password_hash <> '!purging'";
+/// Select privacy and the access-profile cap together for both lookup paths.
+/// A missing profile and an invalid stored option are both restrictive.
+const ACCOUNT_POLICY_SQL: &str = "
+    p.profile AS profile_choice,
+    CASE WHEN u.profile_id IS NOT NULL AND a.id IS NULL THEN 'null'
+        ELSE COALESCE(e.value, v.value, d.value) END AS visibility_cap
+    FROM users u LEFT JOIN privacy p ON p.username=u.username
+    LEFT JOIN profiles a ON a.id=u.profile_id
+    LEFT JOIN user_policy e ON e.uid=u.uid AND e.key='profile_visibility'
+    LEFT JOIN profile_values v ON v.profile_id=u.profile_id AND v.key='profile_visibility'
+    LEFT JOIN profile_values d ON d.profile_id=(SELECT id FROM profiles WHERE is_default=1)
+        AND d.key='profile_visibility'
+    WHERE u.password_hash <> '!purging'";
+
+fn account_level(settings: &Settings, row: &sqlx::any::AnyRow) -> sqlx::Result<Level> {
+    let choice: Option<String> = row.try_get("profile_choice")?;
+    let personal = level_of(settings, own_choice(choice.as_deref()));
+    let Some(raw) = row.try_get::<Option<String>, _>("visibility_cap")? else {
+        // Keep the existing profile_choices behavior on unconfigured sites.
+        return Ok(personal);
+    };
+    let cap = serde_json::from_str::<String>(&raw)
+        .ok()
+        .and_then(|v| Level::parse(&v))
+        .unwrap_or(Level::Shared);
+    Ok(personal.min(settings.profile_visibility).min(cap))
+}
 const FRIEND_SQL: &str = "SELECT 1 FROM friends WHERE username = $1 AND friend = $2";
 const INCOMING_SQL: &str = "SELECT 1 FROM friend_requests WHERE sender = $1 AND recipient = $2";
 const DM_SQL: &str = "SELECT 1 FROM dms d WHERE d.user_a = $1 AND d.user_b = $2 AND EXISTS(SELECT 1 FROM messages m WHERE m.dm_id = d.id AND m.author = $3)";
@@ -258,21 +284,17 @@ async fn find(state: &AppState, caller: &Caller<'_>, username: &str) -> Result<F
     let name = username.to_lowercase();
     let settings = Settings::cached(&state.db).await;
     ran("account");
-    let row = sqlx::query(ACCOUNT_SQL)
+    let sql = format!("SELECT u.*, {ACCOUNT_POLICY_SQL} AND u.username=$1");
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(&name)
         .fetch_optional(db)
         .await?;
-    let (user, own) = match &row {
-        Some(row) => (
-            Some(User::from_row(row)?),
-            own_choice(
-                row.try_get::<Option<String>, _>("profile_choice")?
-                    .as_deref(),
-            ),
-        ),
-        None => (None, None),
+    let (user, level) = match &row {
+        Some(row) => (Some(User::from_row(row)?), account_level(&settings, row)?),
+        None => (None, settings.profile_visibility),
     };
-    let level = level_of(&settings, own);
+    let ceiling = crate::infrastructure::domains::caps::visibility(&state.db, caller.user).await?;
+    let level = level.min(ceiling);
     let me = caller.user.map(|u| u.username.as_str());
     let mut seen = match (&user, me == Some(name.as_str()), level) {
         (Some(_), true, _) => Some(Seen::Myself),
@@ -504,15 +526,23 @@ pub async fn seen_among(
     let all: Vec<&String> = names.iter().collect();
     let settings = Settings::cached(&state.db).await;
     let mut levels: HashMap<String, Level> = HashMap::with_capacity(names.len());
-    for (name, choice) in among(
-        db,
-        "SELECT u.username, COALESCE(p.profile, '') FROM users u LEFT JOIN privacy p ON p.username = u.username WHERE u.username IN ({in}) AND u.password_hash <> '!purging'",
-        &[],
-        &all,
-    )
-    .await?
-    {
-        levels.insert(name, level_of(&settings, own_choice(Some(choice.as_str()))));
+    if all.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let ceiling = crate::infrastructure::domains::caps::visibility(&state.db, caller.user).await?;
+    let sql = format!(
+        "SELECT u.username, {ACCOUNT_POLICY_SQL} AND u.username IN ({})",
+        placeholders(1, all.len())
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+    for name in &all {
+        query = query.bind(name.as_str());
+    }
+    for row in query.fetch_all(db).await? {
+        levels.insert(
+            row.try_get(0)?,
+            account_level(&settings, &row)?.min(ceiling),
+        );
     }
     let me = caller.user.map(|u| u.username.as_str());
     let mut seen: HashMap<String, Seen> = HashMap::new();
@@ -1046,6 +1076,43 @@ mod tests {
         let dm = open_dm(db, "opened", "alice").await;
         write(db, dm, "alice").await;
         add_grant(db, "g-hush", "hush", now()).await;
+    }
+
+    #[tokio::test]
+    async fn an_access_profile_caps_single_and_batch_lookups() {
+        for (state, temp) in crate::api::test_util::each_db("subject_profile").await {
+            let db = &state.db;
+            add_user(db, "alice", "Alice").await;
+            add_user(db, "bob", "Bob").await;
+            set_level(db, "everyone").await;
+            choose(db, "bob", Some("everyone")).await;
+            assert_eq!(seen(&state, by("alice"), "bob").await, Some(Seen::Everyone));
+            exec(
+                db,
+                r#"INSERT INTO profile_values(profile_id,key,value)
+                SELECT id,'profile_visibility','"shared"' FROM profiles WHERE is_default=1"#,
+            )
+            .await;
+            assert!(seen(&state, by("alice"), "bob").await.is_none());
+            assert!(batch(&state, by("alice"), &["bob"]).await.is_empty());
+            exec(
+                db,
+                r#"INSERT INTO user_policy(uid,key,value,set_at)
+                SELECT uid,'profile_visibility','"everyone"',0 FROM users WHERE username='bob'"#,
+            )
+            .await;
+            assert_eq!(seen(&state, by("alice"), "bob").await, Some(Seen::Everyone));
+            assert_eq!(
+                batch(&state, by("alice"), &["bob"]).await.get("bob"),
+                Some(&Seen::Everyone)
+            );
+            set_level(db, "shared").await;
+            assert!(seen(&state, by("alice"), "bob").await.is_none());
+            assert!(batch(&state, by("alice"), &["bob"]).await.is_empty());
+            befriend(db, "alice", "bob").await;
+            assert_eq!(seen(&state, by("alice"), "bob").await, Some(Seen::Friend));
+            temp.done(state).await;
+        }
     }
 
     #[tokio::test]

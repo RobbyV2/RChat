@@ -17,7 +17,7 @@ sidebar:
 
 2. In `deploy/k8s/config.yaml`, replace the two `REPLACE` values: `TRUSTED_PROXIES` (the pod range of your ingress controller) and `PUBLIC_URL` (the address people open). The pods don't start until both are set.
 
-3. In `deploy/k8s/ingress.yaml`, replace `chat.example.com` with your host. Set the controller selectors in `networkpolicy.yaml`. For Gateway API, use `httproute.yaml` in `kustomization.yaml` instead and set the host and parent Gateway.
+3. In a Kustomize overlay, set the Ingress host and TLS certificate for your site. Set the controller selectors in `networkpolicy.yaml`. For Gateway API, use `httproute.yaml` in `kustomization.yaml` instead and set the host and parent Gateway.
 
 4. Apply the manifests:
 
@@ -25,6 +25,8 @@ sidebar:
    kubectl apply -k deploy/k8s
    ```
 
-The Ingress is for ingress-nginx. It allows 26 MB request bodies (`proxy-body-size`), covering the default `UPLOAD_MAX_MIB` (25). P2P backups go up to `P2P_BACKUP_MAX_MIB` (64): raise `proxy-body-size` with either setting. It also limits sign-in, upload, invite and join requests per client address across all copies. Behind an L7 load balancer that appends to `X-Forwarded-For`, merge `deploy/k8s/ingress-nginx.example.yaml` into your controller's settings. With another controller or a Gateway, set TLS, WebSocket timeouts, request sizes and those limits there. See `deploy/k8s/README.md` for routing and migration.
+The rendered base uses the cluster's default Ingress class. Apply the optional Traefik patch or configure your own controller. Set TLS, long WebSocket timeouts, request sizes and site-wide rate limits at that controller. Allow enough space for both `UPLOAD_MAX_MIB` and `P2P_BACKUP_MAX_MIB` plus request overhead. See `deploy/k8s/README.md` for the routing choices, private paths and migration steps.
+
+For Helm installations, `deploy/helm/rchat` supports a single process, split roles and additional pools. Keep one active PeerJS service during a migration. Include both the old and new pods in the Postgres connection budget until the old copies drain. The examples in `deploy/terraform` cover Kubernetes, AWS, GCP and virtual machines.
 
 The built-in relay is not in the base. `deploy/k8s/relay.yaml` explains how to add the relay as a host-network pod.

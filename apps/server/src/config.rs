@@ -149,6 +149,15 @@ pub use crate::secret::Secret;
 
 #[derive(Clone)]
 pub struct AppConfig {
+    pub(crate) mesh_brokers: crate::infrastructure::mesh::broker::Config,
+    pub(crate) hidden: crate::infrastructure::hidden::Config,
+    pub(crate) waku: crate::infrastructure::waku::Config,
+    pub(crate) filecoin: crate::infrastructure::stores::tiers::warm::Provider,
+    pub(crate) ipfs_kubo_api: Option<String>,
+    pub(crate) mesh: crate::infrastructure::mesh::worker::Config,
+    pub(crate) placement: crate::infrastructure::placement::Config,
+    pub(crate) site_domains: Option<String>,
+    pub(crate) cards: crate::infrastructure::cards::Config,
     pub app_mode: AppMode,
     pub host: String,
     pub server_port: u16,
@@ -157,6 +166,7 @@ pub struct AppConfig {
     pub server_proxy_url: Option<String>,
     database: storage::Database,
     objects: Option<objects::StoreConfig>,
+    named_objects: std::collections::BTreeMap<String, objects::StoreConfig>,
     /// The GIF provider, when `GIF_API_KEY` is set.
     pub gifs: Option<crate::api::gifs::GifConfig>,
     pub rchat_roles: Option<String>,
@@ -209,6 +219,7 @@ pub struct AppConfig {
     /// `BACKUP_RECIPIENTS`: the age recipients `server db backup` encrypts to.
     pub backup_recipients: Vec<String>,
     pub controls: ControlSeeds,
+    pub(crate) config_file: crate::api::config_file::Source,
     pub sso: crate::sso::config::SsoConfig,
     /// `DATABASE_LIGHT_COMMITS`.
     pub light_commits: crate::db::LightCommits,
@@ -250,7 +261,7 @@ fn lookup(env: &Option<HashMap<String, String>>, name: &str) -> Option<String> {
 }
 
 #[allow(clippy::disallowed_methods)]
-fn process_env(name: &str) -> Option<String> {
+pub(crate) fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
@@ -322,7 +333,11 @@ impl AppConfig {
     }
 
     fn load_from(cli: &CliOverrides, env: Option<HashMap<String, String>>) -> anyhow::Result<Self> {
-        Self::load_with(cli, &|name| lookup(&env, name))
+        let mut config = Self::load_with(cli, &|name| lookup(&env, name))?;
+        // An embedded server with its own environment must never fall through to the
+        // host process when resolving a registration code named by code_env.
+        config.config_file.environment = env.map(|e| Arc::new(Secret::new(e)));
+        Ok(config)
     }
 
     /// The configuration from `lookup`, which gives the value of an env name. Every name is
@@ -348,7 +363,50 @@ impl AppConfig {
             })
         };
         let remote = e.switch(&st::RCHAT_REMOTE)?;
+        let objects = objects::StoreConfig::load(&e)?;
+        let names =
+            crate::infrastructure::placement::buckets::labels(e.value(&st::S3_STORES).as_deref())?;
+        let named_objects = objects::named::load(&names, lookup, objects.as_ref())?;
+        let placement = crate::infrastructure::placement::Config::parse(
+            &or(&st::RCHAT_TAGS),
+            e.switch(&st::RCHAT_DEDICATED)?,
+            e.value(&st::RCHAT_COPY_ID),
+        )?
+        .with_streams(
+            e.get(&st::REDIS_GROUP_MAXLEN)?,
+            e.get(&st::BUS_READ_COALESCE_MS)?,
+        )
+        .with_stores(names)
+        .with_engines(e.required_secret(&st::APPS_DATABASE_URL)?.as_deref())?
+        .with_app_partitions(e.choice(&st::APPS_PARTITIONS)?.parse::<u32>()?)
+        .with_app_tls(remote, e.raw(&st::DATABASE_CA_FILE.setting).as_deref())?;
+        let config_file = crate::api::config_file::Source::load(&e, &placement)?;
         let mut config = AppConfig {
+            mesh_brokers: crate::infrastructure::mesh::broker::Config::load(&e)?,
+            hidden: crate::infrastructure::hidden::Config::parse(
+                e.value(&st::TOR_MIRROR).as_deref(),
+                e.value(&st::TOR_CLIENT_SOCKS).as_deref(),
+                e.value(&st::I2P_MIRROR).as_deref(),
+                e.value(&st::I2P_HTTP_PROXY).as_deref(),
+            )?,
+            waku: crate::infrastructure::waku::Config::load(&e)?,
+            filecoin: crate::infrastructure::stores::tiers::warm::Provider::configured(
+                e.choice(&st::FILECOIN_NETWORK)?,
+                e.value(&st::FILECOIN_PDP_URL).as_deref(),
+                e.required_secret(&st::FILECOIN_PDP_TOKEN)?.as_deref(),
+            )?,
+            ipfs_kubo_api: e.value(&st::IPFS_KUBO_API),
+            mesh: crate::infrastructure::mesh::worker::Config::load(&e)?,
+            placement,
+            site_domains: e.value(&st::SITE_DOMAINS),
+            cards: crate::infrastructure::cards::Config::parse(
+                e.switch(&st::NET_CARD)?,
+                e.get(&st::CARD_RENEW_DAYS)?,
+                e.switch(&st::ARNS)?,
+                e.value(&st::ARNS_GATEWAYS).as_deref(),
+            )?
+            .with_client_cid(e.value(&st::NET_CARD_CLIENT_CID).as_deref())?
+            .with_helios(e.value(&st::ENS_HELIOS_RPC).as_deref())?,
             app_mode,
             host: cli.host.clone().unwrap_or_else(|| or(&st::HOST)),
             server_port: match cli.port {
@@ -359,7 +417,8 @@ impl AppConfig {
             port: e.get(&st::PORT)?,
             server_proxy_url: e.value(&st::SERVER_PROXY_URL),
             database: storage::Database::load(&e, remote)?,
-            objects: objects::StoreConfig::load(&e)?,
+            objects,
+            named_objects,
             gifs: crate::api::gifs::GifConfig::from_env(&e)?,
             rchat_roles: cli.roles.clone().or_else(|| e.value(&st::RCHAT_ROLES)),
             bus: storage::bus(&e, remote)?,
@@ -425,6 +484,7 @@ impl AppConfig {
                 .map(|v| vec![v])
                 .unwrap_or_default(),
             controls: ControlSeeds::load(lookup)?,
+            config_file,
             sso: crate::sso::config::SsoConfig::load(&lookup, e.value(&st::PUBLIC_URL).as_deref())?,
             light_commits: crate::db::LightCommits::parse(
                 e.raw(&st::DATABASE_LIGHT_COMMITS.setting).as_deref(),
@@ -510,6 +570,8 @@ impl AppConfig {
                 .as_ref()
                 .is_some_and(|spec| !spec.expose().trim().is_empty()),
             controls: Some(self.controls.clone()),
+            config_file: self.config_file.clone(),
+            sso: self.sso.clone(),
             light_commits: self.light_commits,
             web_only: self.roles
                 == Roles {
@@ -530,7 +592,8 @@ impl AppConfig {
     /// decides where requests go.
     pub fn outbound(&self) -> anyhow::Result<crate::api::webhooks::Outbound> {
         let mut own: Vec<IpAddr> = Vec::new();
-        let mut own_hosts: Vec<String> = Vec::new();
+        let mut own_hosts =
+            crate::infrastructure::domains::seed_hosts(self.site_domains.as_deref())?;
         if let Some(ip) = self
             .relay_public_ip
             .as_deref()
@@ -840,6 +903,21 @@ impl AppConfig {
             },
             ..Self::defaults()
         }
+    }
+
+    pub(crate) async fn open_named_stores(
+        &self,
+    ) -> anyhow::Result<crate::infrastructure::placement::buckets::Stores> {
+        objects::named::open(&self.named_objects).await
+    }
+
+    pub(crate) async fn named_s3(
+        &self,
+        db: &crate::db::Db,
+    ) -> anyhow::Result<crate::infrastructure::placement::buckets::Stores> {
+        let stores = self.open_named_stores().await?;
+        crate::infrastructure::placement::buckets::check_retained(db, &stores).await?;
+        Ok(stores)
     }
 
     pub async fn s3(&self) -> anyhow::Result<Option<MediaStore>> {
@@ -1619,7 +1697,7 @@ mod tests {
             ("SFU_ENABLED", "2", "on or off"),
             ("FEATURE_P2P", "maybe", "on or off"),
             ("AUTH_PASSWORD_LOGIN", "2", "on or off"),
-            ("AUTH_REGISTRATION", "invite", "open, sso or closed"),
+            ("AUTH_REGISTRATION", "invite", "open, codes, sso or closed"),
         ] {
             let err = load(&[(k, v)]).unwrap_err().to_string();
             assert_eq!(err, format!("{k}: expected {range}, got {v}"));

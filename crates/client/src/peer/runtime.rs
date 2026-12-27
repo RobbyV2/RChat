@@ -1,10 +1,17 @@
 //! All mutation of an identity, including admission and durable writes, is
 //! serialized here. Slow outbound connections run alongside the receive loop.
+#[path = "call_runtime.rs"]
+mod direct;
+mod files;
+mod outbox;
 use super::{
     device::{Device, now},
+    download::{Download, Fetch},
+    receipts::Route,
     room::{Room, strings},
     *,
 };
+use files::manifest;
 use futures_util::{
     future::LocalBoxFuture,
     stream::{FuturesUnordered, StreamExt},
@@ -14,13 +21,19 @@ use rchat_p2p_native::{
     core::{
         host::{Channel as LinkKind, LinkId, LinkInput, Links, Local, Signal},
         node,
-        proto::{content, event2, hashing::block_count, keys, session::Role},
+        proto::{
+            bytes::{b64u, from_b64u},
+            content, event2,
+            hashing::block_count,
+            keys,
+            session::Role,
+        },
     },
     peerjs::Peer,
     session::{Incoming, Session},
 };
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
 };
 use tokio::time::{Instant, sleep_until};
@@ -30,6 +43,8 @@ enum Intent {
     Incoming,
     Contact(Reply<()>),
     Invite(Value, Reply<Info>),
+    Retry(String),
+    Fetch(Box<Fetch>),
 }
 struct Pipe {
     source: String,
@@ -56,6 +71,12 @@ struct Node {
     pipes: HashMap<LinkId, Pipe>,
     dialing: FuturesUnordered<Dial>,
     files: HashMap<(String, String), Manifest>,
+    attachments: bool,
+    downloads: HashMap<LinkId, Download>,
+    retrying: HashSet<String>,
+    retry_at: Instant,
+    receipts: super::receipts::Receipts,
+    calls: direct::Calls,
     notices: broadcast::Sender<Arc<Notice>>,
     length: u64,
     failed: bool,
@@ -63,19 +84,21 @@ struct Node {
 
 pub(super) async fn run(
     config: Config,
-    path: PathBuf,
+    slot: Slot,
     mode: Start,
     mut requests: mpsc::Receiver<Request>,
     ready: Reply<Public>,
     notices: broadcast::Sender<Arc<Notice>>,
+    attachments: bool,
 ) -> std::result::Result<(), Local> {
-    let (mut node, mut events, public) = match Node::start(config, path, mode, notices).await {
-        Ok(v) => v,
-        Err(error) => {
-            let _ = ready.send(Err(error));
-            return Ok(());
-        }
-    };
+    let (mut node, mut events, public) =
+        match Node::start(config, slot, mode, notices, attachments).await {
+            Ok(v) => v,
+            Err(error) => {
+                let _ = ready.send(Err(error));
+                return Ok(());
+            }
+        };
     if ready.send(Ok(public)).is_err() {
         return Ok(());
     }
@@ -84,10 +107,14 @@ pub(super) async fn run(
             .pipes
             .values()
             .filter_map(|p| p.session.wake())
+            .chain(node.downloads.values().map(|d| d.expires))
+            .chain(node.receipts.pending().next().map(|_| node.retry_at))
+            .chain(node.calls.deadline())
             .min()
             .unwrap_or_else(|| Instant::now() + Duration::from_secs(60));
         tokio::select! {
-            _=sleep_until(wake)=>node.tick(),
+            _=sleep_until(wake)=>node.tick().await,
+            command=node.calls.next()=>node.call_control(command),
             request=requests.recv()=>match request{
                 Some(Request::Close)|None=>break,
                 Some(request)=>node.request(request).await,
@@ -97,9 +124,11 @@ pub(super) async fn run(
                 None=>break,
             },
             Some((source,intent,result))=node.dialing.next(),if !node.dialing.is_empty()=>{
+                if let Intent::Retry(dm)=&intent { node.retrying.remove(dm); }
                 if let Ok(id)=result{node.open(id,source,intent);}
             },
         }
+        node.check_call();
         node.joins.retain(|_, join| !join.answer.is_closed());
     }
     Ok(())
@@ -108,12 +137,13 @@ pub(super) async fn run(
 impl Node {
     async fn start(
         config: Config,
-        path: PathBuf,
+        slot: Slot,
         mode: Start,
         notices: broadcast::Sender<Arc<Notice>>,
+        attachments: bool,
     ) -> Result<(Self, mpsc::Receiver<LinkInput>, Public)> {
         let limits = config.limits.clone();
-        let device = Device::start(path, mode, limits.clone()).await?;
+        let device = Device::start(slot, mode, limits.clone()).await?;
         // Browser contact codes use location.host, including a non-default
         // port. The client has already rejected credentials in the origin.
         let public = device.public(config.instance.authority())?;
@@ -131,6 +161,12 @@ impl Node {
             joins: HashMap::new(),
             dialing: FuturesUnordered::new(),
             files: HashMap::new(),
+            attachments,
+            downloads: HashMap::new(),
+            retrying: HashSet::new(),
+            retry_at: Instant::now(),
+            receipts: Default::default(),
+            calls: Default::default(),
             notices,
             length: 0,
             failed: false,
@@ -220,15 +256,29 @@ impl Node {
             let room = self.rooms.get_mut(id).ok_or(Error::Storage)?;
             if let Some(card) = row.get("card") {
                 room.set_contact(card.clone())?;
+            } else if let Some(event) = row["stored"].as_str() {
+                self.receipts.restore_ack(id, event);
             } else {
-                room.ingest(
-                    &self.device,
-                    &row["wire"],
-                    row["at"].as_i64().ok_or(Error::Storage)?,
-                    row["own"] == true,
-                    true,
-                )
-                .await?;
+                let (event, _) = room
+                    .ingest(
+                        &self.device,
+                        &row["wire"],
+                        row["at"].as_i64().ok_or(Error::Storage)?,
+                        row["own"] == true,
+                        true,
+                    )
+                    .await?;
+                if row["own"] == true {
+                    if let Some(route) = row.get("queued") {
+                        let route =
+                            serde_json::from_value(route.clone()).map_err(|_| Error::Storage)?;
+                        self.receipts.queue(id, &event, route);
+                    }
+                    if let Some(hashes) = row["hashes"].as_str() {
+                        let file = manifest(&row["wire"]["c"]["att"][0], hashes)?;
+                        self.files.insert((id.into(), event), file);
+                    }
+                }
             }
         }
         Ok(())
@@ -260,9 +310,57 @@ impl Node {
 
     async fn request(&mut self, request: Request) {
         match request {
+            Request::Call {
+                room,
+                answer_only,
+                answer,
+            } => {
+                if !answer.is_closed() {
+                    let _ = answer.send(self.begin_call(room, answer_only));
+                }
+            }
             Request::Contact(card, tx) => {
                 let _ = tx.send(self.contact(card).await);
             }
+            Request::Rooms(tx) => {
+                let _ = tx.send(Ok(self
+                    .rooms
+                    .values()
+                    .filter(|room| room.active())
+                    .map(|room| room.info.clone())
+                    .collect()));
+            }
+            Request::Stored(room, id, tx) => {
+                let _ = tx.send(self.receipts.subscribe(&room, &id));
+            }
+            Request::Pending(tx) => {
+                let _ = tx.send(Ok(self
+                    .receipts
+                    .pending()
+                    .map(|(room, id, _)| (room.to_owned(), id.to_owned()))
+                    .collect()));
+            }
+            Request::Download {
+                room,
+                id,
+                index,
+                via,
+                answer,
+            } => match self.fetch(&room, &id, index, &via).await {
+                Ok((_, fetch)) if fetch.size == 0 => {
+                    let result = (fetch.root == content::EMPTY_ROOT)
+                        .then(|| (fetch.name, Secret::new(vec![])))
+                        .ok_or(Error::Attachment);
+                    let _ = answer.send(result);
+                }
+                Ok((source, fetch)) => self.dial(
+                    vec![source],
+                    Intent::Fetch(Box::new(fetch.with_reply(answer))),
+                ),
+                Err(err) => {
+                    let _ = answer.send(Err(err));
+                }
+            },
             Request::Place(room, tx) => {
                 let _ = tx.send(
                     self.rooms
@@ -338,9 +436,10 @@ impl Node {
                 kind,
                 body,
                 file,
+                via,
                 answer,
             } => {
-                let _ = answer.send(self.send(&room, &channel, kind, body, file).await);
+                let _ = answer.send(self.send(&room, &channel, kind, body, file, via).await);
             }
             Request::Close => (),
         }
@@ -351,9 +450,17 @@ impl Node {
             return;
         }
         let peer = self.peer.clone();
+        let kind = if matches!(intent, Intent::Fetch(_)) {
+            LinkKind::Bulk
+        } else {
+            LinkKind::Session
+        };
+        if let Intent::Retry(dm) = &intent {
+            self.retrying.insert(dm.clone());
+        }
         self.dialing.push(Box::pin(async move {
             for source in sources {
-                if let Ok(link) = peer.dial(&peer.id(), &source, LinkKind::Session).await {
+                if let Ok(link) = peer.dial(&peer.id(), &source, kind).await {
                     return (source, intent, Ok(link));
                 }
             }
@@ -362,6 +469,17 @@ impl Node {
     }
 
     fn open(&mut self, link: LinkId, source: String, intent: Intent) {
+        if let Intent::Fetch(fetch) = intent {
+            if let Some(p) = self.pipes.get(&fetch.offer.session)
+                && p.source == source
+                && let Ok(d) = Download::start(*fetch, &p.session, &self.peer, link)
+            {
+                self.downloads.insert(link, d);
+            } else {
+                self.peer.close(link);
+            }
+            return;
+        }
         let dm = self
             .rooms
             .iter()
@@ -373,7 +491,7 @@ impl Node {
             .map(|(id, _)| id.clone());
         // A moved contact dials from a fresh PeerJS address. The handshake
         // authenticates its identity before we disclose a contact hello.
-        if (dm.is_none() && matches!(intent, Intent::Contact(_)))
+        if (dm.is_none() && matches!(intent, Intent::Contact(_) | Intent::Retry(_)))
             || self.pipes.len() >= self.limits.whole("node.sessions") as usize
         {
             self.peer.close(link);
@@ -410,7 +528,15 @@ impl Node {
     }
 
     fn close(&mut self, id: LinkId) {
+        self.downloads.retain(|link, d| {
+            if *link == id || d.fetch.offer.session == id {
+                self.peer.close(*link);
+                return false;
+            }
+            true
+        });
         if let Some(mut pipe) = self.pipes.remove(&id) {
+            self.receipts.close(id);
             pipe.session.close();
             self.joins.retain(|_, join| join.link != id);
         } else if let Some(p) = self
@@ -423,8 +549,14 @@ impl Node {
         self.peer.close(id);
     }
 
-    fn tick(&mut self) {
+    async fn tick(&mut self) {
         let mut closed = Vec::new();
+        closed.extend(
+            self.downloads
+                .iter()
+                .filter(|(_, d)| d.expires <= Instant::now() || d.cancelled())
+                .map(|(&id, _)| id),
+        );
         for (&link, p) in &mut self.pipes {
             if p.session.tick().is_err() {
                 closed.push(link);
@@ -437,6 +569,10 @@ impl Node {
         }
         for id in closed {
             self.close(id);
+        }
+        if self.retry_at <= Instant::now() {
+            self.retry_at = Instant::now() + Duration::from_secs(15);
+            self.retry().await;
         }
     }
 
@@ -455,9 +591,11 @@ impl Node {
                 peer,
                 channel: LinkKind::Bulk,
             } => {
-                if let Some(pipe) = self.pipes.values_mut().find(|p| {
-                    p.source == peer && p.dm.is_some() && p.intent.is_none() && p.bulk.is_none()
-                }) && let Ok(holder) = pipe.session.holder(link, &peer)
+                if self.attachments
+                    && let Some(pipe) = self.pipes.values_mut().find(|p| {
+                        p.source == peer && p.dm.is_some() && p.intent.is_none() && p.bulk.is_none()
+                    })
+                    && let Ok(holder) = pipe.session.holder(link, &peer)
                 {
                     pipe.bulk = Some(holder);
                 } else {
@@ -472,21 +610,22 @@ impl Node {
             LinkInput::Data { link, frames } => (link, frames),
             LinkInput::Drained { link } => (link, vec![]),
         };
-        if let Some(pipe) = self
+        if self.downloads.contains_key(&link) {
+            self.download_input(link, frames).await;
+            return;
+        }
+        if let Some((&session, pipe)) = self
             .pipes
-            .values_mut()
-            .find(|p| p.bulk.as_ref().is_some_and(|b| b.link() == link))
+            .iter()
+            .find(|(_, p)| p.bulk.as_ref().is_some_and(|b| b.link() == link))
         {
-            let Some(id) = pipe.dm.as_ref() else { return };
-            let Some(holder) = &mut pipe.bulk else { return };
-            let allowed = |root: &str| {
-                self.files
-                    .iter()
-                    .find(|((room, msg), f)| {
-                        room == id && f.root() == root && self.rooms[id].has_file(msg, root)
-                    })
-                    .map(|(_, f)| f)
+            let allowed_files =
+                files::allowed_files(&self.files, &self.rooms, &self.device, pipe).await;
+            let Some(pipe) = self.pipes.get_mut(&session) else {
+                return;
             };
+            let Some(holder) = &mut pipe.bulk else { return };
+            let allowed = |root: &str| allowed_files.get(root).copied();
             if frames.is_empty()
                 && holder
                     .pump(&pipe.session, &self.device.storage, allowed)
@@ -592,6 +731,7 @@ impl Node {
                     Some(Intent::Invite(code, answer)) => self.redeem(link, code, answer),
                     _ => (),
                 }
+                self.flush(link, None).await?;
             }
             Some(Incoming::Message(msg)) => {
                 self.message(link, msg).await?;
@@ -618,6 +758,18 @@ impl Node {
         own: bool,
         live: bool,
     ) -> Result<(String, Option<PeerPost>)> {
+        self.commit(room, wire, own, live, None, None).await
+    }
+
+    async fn commit(
+        &mut self,
+        room: &str,
+        wire: &Value,
+        own: bool,
+        live: bool,
+        route: Option<&Route>,
+        file: Option<&Manifest>,
+    ) -> Result<(String, Option<PeerPost>)> {
         let at = now();
         let (id, new) = self
             .rooms
@@ -628,8 +780,20 @@ impl Node {
         if !new {
             return Ok((id, None));
         }
-        self.save(json!({"room":room,"wire":wire,"at":at,"own":own}))
-            .await?;
+        // Store the event, retry destination and manifest in one sealed log
+        // entry so a restart cannot lose the route or duplicate the event.
+        let mut row = json!({"room":room,"wire":wire,"at":at,"own":own});
+        if let Some(route) = route {
+            row["queued"] = json!(route);
+        }
+        if let Some(file) = file {
+            row["hashes"] = b64u(file.hashes()).into();
+        }
+        self.save(row).await?;
+        if let Some(route) = route {
+            self.receipts.queue(room, &id, route.clone());
+            self.retry_at = Instant::now();
+        }
         if !live {
             return Ok((id, None));
         }
@@ -659,6 +823,7 @@ impl Node {
         kind: &str,
         mut body: Value,
         file: Option<Upload>,
+        via: Option<String>,
     ) -> Result<Option<PeerPost>> {
         let state = self
             .rooms
@@ -666,15 +831,31 @@ impl Node {
             .filter(|r| r.channel(channel))
             .ok_or(Error::Peer)?;
         let direct = state.contact.is_some();
+        let route = via.map(|via| Route {
+            via,
+            channel: channel.into(),
+        });
+        if let Some(route) = &route {
+            if kind != "msg" || !self.valid_route(state, route).await {
+                return Err(Error::Content);
+            }
+            if self.receipts.full() {
+                return Err(Error::TooLarge);
+            }
+        }
         let mut links = vec![];
-        for (&link, p) in self.pipes.iter().filter(|(_, p)| p.intent.is_none()) {
+        for (&link, p) in self
+            .pipes
+            .iter()
+            .filter(|(_, p)| route.is_none() && p.intent.is_none())
+        {
             if let Some(remote) = p.session.remote()
                 && state.may_send(&remote.ik, &remote.dk, channel).await
             {
                 links.push(link);
             }
         }
-        if links.is_empty() {
+        if links.is_empty() && route.is_none() {
             return Err(Error::Transport);
         }
         if !direct {
@@ -682,7 +863,7 @@ impl Node {
         }
         let mut staged = None;
         if let Some((name, bytes)) = file {
-            if !direct {
+            if !self.attachments || (route.is_some() && bytes.len() > download::LIMIT) {
                 return Err(Error::Attachment);
             }
             let f = self
@@ -699,20 +880,35 @@ impl Node {
         }
         loop {
             let wire = self.rooms[room].sign(&self.device, kind, &body).await?;
-            let (id, post) = self.admit(room, &wire, true, true).await?;
-            let mut sent = false;
+            let mark = !direct && wire["ev"]["t"] == "mark";
+            let attached = if mark { None } else { staged.as_ref() };
+            let (id, post) = self
+                .commit(room, &wire, true, true, route.as_ref(), attached)
+                .await?;
+            if !mark && let Some(file) = staged.take() {
+                self.files.insert((room.into(), id.clone()), file);
+            }
+            if route.is_some() {
+                if mark {
+                    continue;
+                }
+                return Ok(post);
+            }
+            let mut sent = Vec::new();
             let out = json!({"t":if direct{"push"}else{"spush"},"room":room,"ev":wire});
             for &link in &links {
-                sent |= self.write(link, out.clone()).is_ok();
+                if self.write(link, out.clone()).is_ok() {
+                    sent.push(link);
+                }
             }
-            if !sent {
+            if sent.is_empty() {
                 return Err(Error::Transport);
             }
             if !direct && wire["ev"]["t"] == "mark" {
                 continue;
             }
-            if let Some(file) = staged {
-                self.files.insert((room.into(), id), file);
+            if kind == "msg" {
+                self.receipts.sent(room, &id, sent);
             }
             if kind == "edit" {
                 return self.rooms[room]
@@ -832,6 +1028,10 @@ impl Node {
 
     async fn message(&mut self, link: LinkId, msg: Value) -> Result<()> {
         let kind = msg["t"].as_str().unwrap_or_default();
+        // RTC addresses its DM through target.p2pRoom, not a top-level room.
+        if matches!(kind, "call" | "rtc") {
+            return self.call_message(link, &msg);
+        }
         if matches!(kind, "grlink" | "grlink_ok") {
             let rooms: Vec<_> = strings(&msg["rooms"])
                 .take(64)
@@ -847,6 +1047,7 @@ impl Node {
                 self.write(link, json!({"t":"grlink_ok","rooms":rooms,"busy":[]}))?;
             } else {
                 for room in rooms {
+                    self.flush(link, Some(room)).await?;
                     if self
                         .joins
                         .get(room)
@@ -863,10 +1064,7 @@ impl Node {
         };
         if self.pipes[&link].dm.as_deref() == Some(room) {
             match kind {
-                "call" if msg["op"] == "ring" => self.write(
-                    link,
-                    json!({"t":"call","id":msg["id"],"room":room,"op":"decline"}),
-                )?,
+                "ack" => self.acknowledge(link, room, &msg["ids"]).await?,
                 "push" => {
                     let (id, _) = self.admit(room, &msg["ev"], false, true).await?;
                     self.write(link, json!({"t":"ack","room":room,"ids":[id]}))?;
@@ -942,6 +1140,9 @@ impl Node {
                 }
                 _ => (),
             }
+        }
+        if kind == "sack" && self.approved(link, room) {
+            self.acknowledge(link, room, &msg["ids"]).await?;
         }
         if kind == "spush" && self.approved(link, room) {
             let (id, _) = self.admit(room, &msg["ev"], false, true).await?;

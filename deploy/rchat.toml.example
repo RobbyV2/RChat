@@ -1,0 +1,88 @@
+# Copy this file to a path readable by the server and set RCHAT_CONFIG to it.
+# Run "server config check --file PATH" before "server config apply --file PATH".
+# Apply a file containing only "version = 1" to release all file locks.
+version = 1
+
+# Use the control keys from Site administration > Config.
+# Remove a control here before pinning its environment variable.
+[settings]
+# Create an administrator on the host before opening a new site. Registration
+# stays unavailable until you issue a code or enable the example entry below.
+registration = "codes"
+default_servers = ["rchat"]
+
+# To disable new mesh pairing and incoming device frames on this site,
+# uncomment these settings. Devices require an explicit pairing either way.
+# mesh = false
+# mesh_uplink = false
+# storage_placement = "default"
+
+[site_admins]
+min = 1
+exclusive = false
+
+# Profiles inherit unspecified values. Default's account controls belong in
+# [settings]. Use each server's key, even if the displayed name is different.
+[profiles.default]
+server_leave = true
+
+[profiles.class]
+name = "Class"
+label = "Class account"
+server_creation = "nobody"
+dm_creation = "nobody"
+dm_writes = false
+letters = false
+p2p = false
+servers_scope = "listed"
+servers_listed = ["rchat"]
+servers_auto_join = ["rchat"]
+upload_mib = 10
+
+# Create the secret file before enabling this entry. Use four generated words
+# or 12 to 200 characters. The other sources are code_env, code and a lookup
+# from an export of this database. Use exactly one source per entry.
+# [registration_codes.autumn]
+# label = "Autumn term"
+# profile = "class"
+# code_file = "/run/secrets/class_code"
+# uses = 30
+# expires = 2027-06-30T00:00:00Z
+
+# Choose existing accounts. Check each uid before applying. A name first seen
+# with no account remains unbound until an explicit matching uid is supplied.
+# [users.alice]
+# uid = 1
+# site_admin = true
+#
+# [users.bob]
+# uid = 2
+# profile = "class"
+# exceptions = { dm_creation = "servers" }
+
+# The primary PUBLIC_URL must be HTTPS. Add this host to your TLS proxy
+# before enabling it. Removing this section later ends the domain's sessions.
+# [domains.students]
+# host = "students.example.org"
+# listed = false
+# signup_profile = "class"
+# registration = "codes"
+# guests_enabled = false
+# instance_name = "Student chat"
+
+# To offer an explicit approval on the primary when signing in at the listed
+# students address, first set listed=true there and verify both origins under
+# Domains. Each additional direction needs its own entry.
+# [[handoff]]
+# from = "primary"
+# to = "students"
+# mode = "ask"
+
+# A group from the file is locked until you remove its section. Omit servers
+# to leave membership editable, or supply a list to manage exact membership.
+# [placement.groups.classrooms]
+# name = "Classrooms"
+# realtime = "shared"
+# require = { pool = "classes" }
+# prefer = { region = "west" }
+# servers = ["rchat"]

@@ -19,6 +19,7 @@ mod conn;
 mod event;
 mod filter;
 mod p2p;
+mod policy;
 mod presence;
 mod repost;
 mod rewrite;
@@ -287,5 +288,6 @@ fn reaches(target: &crate::fanout::Target, topics: &HashSet<Topic>) -> bool {
         Target::Server(v) => topics.contains(&Topic::Server(s(v))),
         Target::View(v) => topics.contains(&Topic::View(v.to_string())),
         Target::Room(v) => topics.contains(&Topic::Room(v.to_string())),
+        Target::Remote(v) => topics.contains(&Topic::Remote(v.to_string())),
     }
 }

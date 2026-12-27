@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { RoomChannel, RoomMessage, RoomView } from '../../lib/api/gen'
 import { useAccount } from '../../lib/client/react'
 import { roomOffer, type RoomDraft } from '../../lib/widget_join'
@@ -8,7 +8,13 @@ import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { useStore } from '../../lib/store'
 import { DeadlineMark, MessageTimerNote } from '../disappearing'
-import { asVisitMessage, joinsVoice, readsHistory, sendsHere } from '../../lib/visit/room_visits'
+import {
+  asVisitMessage,
+  joinsVoice,
+  readsHistory,
+  roomMessageLink,
+  sendsHere,
+} from '../../lib/visit/room_visits'
 import { RoomVoiceAudio, RoomVoicePanel } from './room_voice_panel'
 import type { ViewPass } from '../../lib/viewing'
 import { Button, TextArea } from '../controls'
@@ -16,6 +22,7 @@ import { Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useLoad, useAction } from '../loaded'
 import { MarkdownMessage } from '../markdown_message'
 import { Name } from '../name'
+import { RoomRss } from '../profile_posts/channel_rss'
 import { KeyAvatar } from '../p2p/key_avatar'
 import { ShortTime } from '../timestamp'
 import { Chips, Dialog, FieldError, Note } from '../ui'
@@ -25,11 +32,26 @@ export const VISIT_NOTE =
   'You are reading this P2P server from outside, through a device this site runs. Its members may see more.'
 export const LIVE_ONLY_NOTE = 'This server shows visitors only what arrives while they are here.'
 
+const LinkedMessage = createContext<string | null>(null)
+
 function VisitRow({ message, num }: { message: RoomMessage; num: number }) {
+  const row = useRef<HTMLElement>(null)
+  const linked = useContext(LinkedMessage) === message.id
+  useEffect(() => {
+    if (linked) row.current?.scrollIntoView({ block: 'center' })
+  }, [linked])
   const shown = useMemo(() => asVisitMessage(message, num), [message, num])
   const quote = message.reply_to
   return (
-    <Row as="article" gap="sm" align="start" data-visit-message={message.id}>
+    <Row
+      as="article"
+      ref={row}
+      id={'message-' + message.id}
+      gap="sm"
+      align="start"
+      look={linked ? 'rounded-md ring-2 ring-primary' : undefined}
+      data-visit-message={message.id}
+    >
       <KeyAvatar person={identityPerson(message.author.id, 'widget')} size={36} />
       <Stack gap="2xs" place="min-w-0 flex-1">
         <Row gap="xs" align="baseline" wrap>
@@ -151,6 +173,7 @@ function VisitChannel({ id, channel }: { id: string; channel: RoomChannel }) {
   if (channel.kind === 'voice') return <VisitVoice id={id} channel={channel} />
   return (
     <Stack gap="md">
+      <RoomRss publication={id} channel={channel} />
       <VisitMessages id={id} channel={channel} pass={pass} />
       {sendsHere(channel) && <MessageTimerNote timer={channel.disappear_seconds} />}
       {sendsHere(channel) && <GuestComposer id={id} channel={channel} />}
@@ -175,6 +198,26 @@ function VisitVoice({ id, channel }: { id: string; channel: RoomChannel }) {
 
 function VisitBody({ view, ch, want }: { view: RoomView; ch: string | null; want: string | null }) {
   const acct = useAccount()
+  // Capture the fragment before the initial channel admission can normalize
+  // the address. The row may mount much later, after an older page loads.
+  const [jump, setJump] = useState(() =>
+    typeof window === 'undefined'
+      ? null
+      : roomMessageLink(view.id, window.location.pathname, window.location.hash)
+  )
+  useEffect(() => {
+    const read = () =>
+      setJump(roomMessageLink(view.id, window.location.pathname, window.location.hash))
+    window.addEventListener('hashchange', read)
+    window.addEventListener('popstate', read)
+    return () => {
+      window.removeEventListener('hashchange', read)
+      window.removeEventListener('popstate', read)
+    }
+  }, [view.id])
+  useEffect(() => {
+    if (jump && ch !== jump.channel && want !== jump.channel) setJump(null)
+  }, [ch, want, jump])
   const show = useStore(s => s.showRoomChannel)
   const close = useStore(s => s.closeRoomVisit)
   const [draft, setDraft] = useState<RoomDraft | null>(null)
@@ -227,7 +270,9 @@ function VisitBody({ view, ch, want }: { view: RoomView; ch: string | null; want
       {channel && (
         <Surface tone="low" radius="lg" pad="md" gap="md">
           {channel.topic && <Note>{channel.topic}</Note>}
-          <VisitChannel key={channel.id} id={view.id} channel={channel} />
+          <LinkedMessage.Provider value={jump?.channel === channel.id ? jump.id : null}>
+            <VisitChannel key={channel.id} id={view.id} channel={channel} />
+          </LinkedMessage.Provider>
         </Surface>
       )}
     </Stack>

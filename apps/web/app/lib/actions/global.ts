@@ -1,3 +1,9 @@
+import { createBlock, dmOpenBlock, joinBlock, p2pBlock } from '../policy'
+import { openPeerLink } from '../client/peer_links'
+import { directoryEnabled } from '../fed/lookup'
+import { feedAvailable } from '../feed_navigation'
+import { publicationActions } from './publication'
+import { canOpenLetters, openLetters } from '../letters/navigation'
 import { submittedLinkTarget, routeInstanceLink } from '../client/instance_links'
 import { liveSwitcherRows } from '../client/switcher_rows'
 import { switchActor } from '../client/switch_actor'
@@ -9,10 +15,14 @@ import {
   CheckCheck,
   Command,
   House,
+  LayoutGrid,
+  Mail,
+  MailPlus,
   Compass,
   Inbox,
   LogOut,
   MessageSquare,
+  Newspaper,
   Phone,
   Plus,
 } from 'lucide-react'
@@ -45,8 +55,49 @@ export const goActions: Action[] = [
     scope: 'global',
     group: 'navigation',
     icon: House,
-    available: ({ s }) => s.view !== null || !s.home,
+    available: ({ s }) =>
+      s.view !== null || !s.home || !!s.serverBrowser || !!s.feedOpen || !!s.lettersOpen,
     run: ({ acct }) => acct.store.getState().goHome(),
+  },
+  {
+    id: 'letters',
+    title: 'Open Letters',
+    scope: 'global',
+    group: 'navigation',
+    icon: Mail,
+    keywords: ['mail', 'mailbox', 'inbox', 'unread', 'drafts', 'sent', 'folders', 'email'],
+    available: ({ s }) => canOpenLetters(s),
+    run: ({ acct }) => openLetters(acct),
+  },
+  {
+    id: 'new_letter',
+    title: 'New letter',
+    scope: 'global',
+    group: 'commands',
+    icon: MailPlus,
+    keywords: ['compose', 'mail', 'write letter', 'send mail', 'email', 'new message'],
+    available: ({ s }) => canOpenLetters(s),
+    run: ({ acct }) => openLetters(acct, true),
+  },
+  {
+    id: 'feed',
+    title: 'Open feed',
+    scope: 'global',
+    group: 'navigation',
+    icon: Newspaper,
+    keywords: ['posts', 'following', 'timeline', 'news'],
+    available: ({ s }) => feedAvailable(s),
+    run: ({ acct }) => acct.store.getState().goHome('feed'),
+  },
+  {
+    id: 'browse_servers',
+    title: 'Browse servers',
+    scope: 'global',
+    group: 'navigation',
+    icon: LayoutGrid,
+    keywords: ['joined', 'search', 'server browser', 'P2P'],
+    available: ({ s }) => signedIn(s),
+    run: ({ acct }) => acct.store.getState().goHome('servers'),
   },
   {
     id: 'inbox',
@@ -57,6 +108,7 @@ export const goActions: Action[] = [
     available: ({ s }) => signedIn(s),
     run: ({ acct }) => acct.store.getState().setInboxOpen(true),
   },
+  ...publicationActions,
 ]
 
 const switchGroups = () =>
@@ -175,6 +227,7 @@ export const globalActions: Action[] = [
   },
   {
     id: 'start_dm',
+    unavailable: ({ s }) => dmOpenBlock(s),
     title: 'Start a DM',
     scope: 'global',
     icon: MessageSquare,
@@ -186,6 +239,7 @@ export const globalActions: Action[] = [
   },
   {
     id: 'create_server',
+    unavailable: ({ s }) => createBlock(s),
     title: 'Create a server',
     scope: 'global',
     icon: Plus,
@@ -202,7 +256,33 @@ export const globalActions: Action[] = [
   },
 
   {
+    id: 'search_remote_servers',
+    title: 'Search on another instance',
+    scope: 'global',
+    icon: Compass,
+    keywords: ['server', 'directory', 'public', 'federation'],
+    available: ({ s }) => directoryEnabled(s),
+    run: ({ acct }) =>
+      acct.store.getState().openDialog({ kind: 'add_server', tab: 'join', directory: true }),
+  },
+  {
+    id: 'join_p2p_server',
+    title: 'Join P2P server',
+    scope: 'global',
+    icon: Plus,
+    keywords: ['invite', 'peer-to-peer'],
+    available: ({ s, identity }) =>
+      signedIn(s) && (!!p2pBlock(s) || (s.settings.p2p && !!identity?.useP2p.getState().account)),
+    unavailable: ({ s }) => p2pBlock(s),
+    run: ({ acct, identity }) => {
+      const peer = identity ?? acct.identities.viewed()
+      if (peer?.useP2p.getState().enabled) openPeerLink(acct, { kind: 'invite' }, peer)
+      else if (peer) peer.p2p.openDialog({ kind: 'enable' })
+    },
+  },
+  {
     id: 'join_server',
+    unavailable: ({ s }) => joinBlock(s),
     secret: true,
     title: 'Join a server',
     scope: 'global',

@@ -3,6 +3,7 @@ import type { AccountSession } from '../client/session'
 import { ask, sendTo } from '../asks'
 import { codeUrl } from '../invite'
 import { mayCreateInvite } from '../perms'
+import { passwordWindow } from '../passwords'
 import { NEEDS_INVITER } from '../p2p/app'
 import type { P2pApp } from '../p2p/app/runtime'
 import { fieldMax } from '../p2p/event_v2'
@@ -238,7 +239,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
   const { store } = account
   const list = watchedList<{ rows: ServerPassword[]; me: string | null }>(
     async () => {
-      const res = await sendTo(account, ask.call(ops.list_passwords, { path: { name: server } }))
+      const res = await passwordWindow(account, server)
       return { rows: res.passwords, me: store.getState().me?.username ?? null }
     },
     { rows: [], me: null }

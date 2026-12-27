@@ -21,7 +21,30 @@ resources:
 
 images:
   - name: ghcr.io/robbyv2/rchat
-    newTag: weekly
+    newTag: "0.9.0"
+
+# Keep the generated portable routes, dropping the legacy controller's
+# extra regex Ingresses and annotations. A Gateway needs neither patch.
+patches:
+  - target:
+      kind: Ingress
+      name: rchat-(strict|invites|joins)
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: legacy-zone
+  - target:
+      kind: Ingress
+      name: rchat
+    patch: |-
+      - op: remove
+        path: /spec/ingressClassName
+      - op: remove
+        path: /metadata/annotations
+  # For Traefik, uncomment the next line and edit the example first.
+  # - path: traefik.example.yaml
 
 # rchat-secrets comes from secrets.env. Create it from secrets.env.example and never commit
 # it. A change to a secret restarts the pods that use it.

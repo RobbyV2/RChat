@@ -31,6 +31,19 @@ describe('generated API types', () => {
     }
   })
 
+  test('Rust keyword fields preserve the JSON names a client sends', () => {
+    const doc = JSON.parse(readFileSync(DOCUMENT, 'utf8'))
+    doc.components.schemas.KeywordFields = {
+      type: 'object',
+      required: ['priv', 'type', 'self'],
+      properties: { priv: { type: 'string' }, type: { type: 'string' }, self: { type: 'integer' } },
+    }
+    const { rust } = generateClients(doc)
+    expect(rust).toContain('pub r#priv: String,')
+    expect(rust).toContain('pub r#type: String,')
+    expect(rust).toContain('#[serde(rename = "self")]\n    pub self_: i64,')
+  })
+
   test('schemas become TypeScript types', () => {
     expect(typeOf({ type: ['string', 'null'] })).toBe('string | null')
     expect(typeOf({ type: 'array', items: { $ref: '#/components/schemas/Role' } })).toBe('Role[]')

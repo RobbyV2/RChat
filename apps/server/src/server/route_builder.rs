@@ -1,3 +1,6 @@
+#[path = "web_path.rs"]
+mod web_path;
+
 use std::sync::Arc;
 
 use axum::{
@@ -79,6 +82,7 @@ pub fn register_routes(
     let router = router.merge(crate::fed::routes(state.clone()));
     let router = if config.roles.api || config.roles.web {
         let pages = Router::new()
+            .merge(crate::activitypub::routes())
             .route(
                 "/forward-auth",
                 axum::routing::get(crate::api::forward_auth::start),
@@ -100,6 +104,19 @@ pub fn register_routes(
         true => router.merge(crate::server::docs::routes(
             config.docs_dir(),
             state.clone(),
+            match &frontend {
+                // Embedded distributions carry their own docs. Only use a
+                // directory on the host when the operator explicitly set one.
+                Some(Frontend::Service(service))
+                    if config
+                        .docs_dir
+                        .as_deref()
+                        .is_none_or(|s| s.trim().is_empty()) =>
+                {
+                    Some(service.clone())
+                }
+                _ => None,
+            },
         )),
         false => router,
     };
@@ -134,24 +151,32 @@ pub fn register_routes(
     } else {
         router
     };
-    resolve_versions(router).layer(axum::middleware::from_fn(provider_headers))
+    resolve_versions(router)
+        .layer(axum::middleware::from_fn(provider_headers))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::infrastructure::domains::bind,
+        ))
 }
 
 async fn provider_headers(req: Request, next: Next) -> axum::response::Response {
     use axum::http::{HeaderValue, header};
-    let path = req.uri().path();
-    let path = path
-        .strip_prefix("/@")
-        .and_then(|route| route.find('/').map(|i| &route[i..]))
-        .unwrap_or(path);
-    let protected = ["/authorize", "/device", "/logout", "/_rchat/proxy"]
-        .iter()
-        .any(|prefix| {
-            path == *prefix
-                || path
-                    .strip_prefix(*prefix)
-                    .is_some_and(|suffix| suffix.starts_with('/'))
-        });
+    let path = web_path::without_owner(req.uri().path());
+    let handoff = path == "/handoff" || path.starts_with("/handoff/");
+    let protected = [
+        "/authorize",
+        "/device",
+        "/logout",
+        "/_rchat/proxy",
+        "/handoff",
+    ]
+    .iter()
+    .any(|prefix| {
+        path == *prefix
+            || path
+                .strip_prefix(*prefix)
+                .is_some_and(|suffix| suffix.starts_with('/'))
+    });
     let mut response = next.run(req).await;
     if protected {
         let headers = response.headers_mut();
@@ -160,6 +185,15 @@ async fn provider_headers(req: Request, next: Next) -> axum::response::Response 
             HeaderValue::from_static("frame-ancestors 'none'"),
         );
         headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+        if handoff {
+            headers.append(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
+                "base-uri 'none'; object-src 'none'; connect-src 'self'; frame-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"
+            ));
+            headers.insert(
+                "cross-origin-opener-policy",
+                HeaderValue::from_static("same-origin"),
+            );
+        }
         headers.insert(
             header::REFERRER_POLICY,
             HeaderValue::from_static("no-referrer"),
@@ -179,13 +213,13 @@ fn outside_api(service: Router) -> Router {
         .fallback_service(service)
         .layer(axum::middleware::from_fn(
             |OriginalUri(asked): OriginalUri, mut req: Request, next: Next| async move {
-                match api_rest(asked.path()) {
-                    Some(_) => StatusCode::NOT_FOUND.into_response(),
-                    None => {
-                        *req.uri_mut() = asked;
-                        next.run(req).await
-                    }
+                if api_rest(asked.path()).is_some()
+                    || web_path::social(asked.path()) == web_path::SocialPath::Reserved
+                {
+                    return StatusCode::NOT_FOUND.into_response();
                 }
+                *req.uri_mut() = asked;
+                next.run(req).await
             },
         ))
 }
@@ -322,7 +356,9 @@ const DEV_ENDPOINTS: [&str; 9] = [
 fn frontend_refusal(req: &Request) -> Option<Response> {
     let path = req.uri().path();
     let headers = req.headers();
-    if headers.contains_key("next-action") {
+    if headers.contains_key("next-action")
+        || web_path::social(path) == web_path::SocialPath::Reserved
+    {
         return Some(StatusCode::NOT_FOUND.into_response());
     }
     if headers.contains_key(hyper::header::UPGRADE) && !DEV_HMR.contains(&path) {
@@ -354,8 +390,7 @@ async fn branded_frontend(
     if !reads || frontend_refusal(&req).is_some() {
         return proxy_to_frontend(proxy_url, client, req).await;
     }
-    let policy = crate::api::policy::Policy::cached(&state.read()).await;
-    let brand = &policy.brand;
+    let brand = &crate::infrastructure::domains::brand_for(&state).await;
     if !brand.is_set() {
         return proxy_to_frontend(proxy_url, client, req).await;
     }
@@ -481,6 +516,8 @@ mod tests {
             "/logout",
             "/device/",
             "/_rchat/proxy/continue",
+            "/handoff/",
+            "/handoff/return/",
         ] {
             let response = router.clone().call(req("GET", path, &[])).await.unwrap();
             let h = response.headers();
@@ -488,6 +525,14 @@ mod tests {
             assert_eq!(h[header::X_FRAME_OPTIONS], "DENY");
             assert_eq!(h[header::CACHE_CONTROL], "private, no-store");
             assert_eq!(h[header::REFERRER_POLICY], "no-referrer");
+            if path.starts_with("/handoff/") {
+                assert_eq!(h["cross-origin-opener-policy"], "same-origin");
+                assert!(
+                    h.get_all(header::CONTENT_SECURITY_POLICY)
+                        .iter()
+                        .any(|v| v.to_str().unwrap().contains("connect-src 'self'"))
+                );
+            }
         }
         for path in ["/widget/", "/devices", "/api/v1/oauth/requests/rcs_test"] {
             let response = router.clone().call(req("GET", path, &[])).await.unwrap();
@@ -619,6 +664,36 @@ mod tests {
                 status(req(method, "/login", &[])),
                 Some(StatusCode::METHOD_NOT_ALLOWED)
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn only_social_pages_reach_the_web_fallback() {
+        use tower_service::Service;
+
+        let embedded =
+            outside_api(Router::new().fallback(|uri: Uri| async move { uri.to_string() }));
+        for (path, expected) in [
+            ("/user/first.last", StatusCode::OK),
+            ("/users/r%C3%A9sum%C3%A9/", StatusCode::OK),
+            ("/users/alice/posts/42/?server=club", StatusCode::OK),
+            ("/users/alice/posts/01/", StatusCode::NOT_FOUND),
+            ("/users/alice/posts/42/media", StatusCode::NOT_FOUND),
+            ("/ap/users/alice", StatusCode::NOT_FOUND),
+            ("/.well-known/webfinger", StatusCode::NOT_FOUND),
+        ] {
+            let request = || req("GET", path, &[("accept", "text/html")]);
+            assert_eq!(
+                status(request()).unwrap_or(StatusCode::OK),
+                expected,
+                "{path}"
+            );
+            let res = embedded.clone().call(request()).await.unwrap();
+            assert_eq!(res.status(), expected, "{path}");
+            if expected == StatusCode::OK {
+                let body = axum::body::to_bytes(res.into_body(), 256).await.unwrap();
+                assert_eq!(body, path);
+            }
         }
     }
 

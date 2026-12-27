@@ -170,6 +170,21 @@ for (const [browser, storage] of BROWSERS)
       dropStashedInvite(sessionStore)
     })
 
+    test('only hosted post links may open without a session or a guest visit', async () => {
+      install(storage)
+      path = '/users/bob/posts/7/'
+      let toLogin = 0
+      await startApp(() => (toLogin += 1))
+      expect(toLogin).toBe(0)
+      expect(st().profilePostLink).toEqual({ kind: 'hosted', author: 'bob', id: '7' })
+      expect(st().guest).toBe(false)
+      path = '/p/'
+      window.location.hash = '#post/' + 'A'.repeat(43) + '/0123456789ab' + 'A'.repeat(22)
+      await startApp(() => (toLogin += 1))
+      expect(toLogin).toBe(1)
+      expect(st().profilePostLink).toBeNull()
+    })
+
     test('an invite link opens signed out', async () => {
       install(storage)
       path = '/invite/rchat/'

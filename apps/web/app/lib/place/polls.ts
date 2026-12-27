@@ -18,6 +18,8 @@ import { ops } from '../api/gen'
 export interface PollOps {
   me: string | null
   peer: boolean
+  /** Voters already have qualified names. Never resolve them in the local roster. */
+  remote?: boolean
   optionsKey: string
   manage: Live<boolean>
   reopen: Live<boolean>

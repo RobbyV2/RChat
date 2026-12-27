@@ -2,7 +2,7 @@
   "description": "Self-hosted chat with channels, direct messages, voice and peer-to-peer rooms. Sign-up starts closed.",
   "env": {
     "AUTH_REGISTRATION": {
-      "description": "Keep sign-up closed until you create your account. The first account becomes site admin. Create yours before enabling provisioning or opening sign-up.",
+      "description": "Keep sign-up closed until you create your account. Create the first site admin with \"server user create <name>\" before enabling provisioning or opening sign-up. Only open registration promotes the first public, sign-on or provisioned account.",
       "value": "closed"
     },
     "DATABASE_MAX_CONNECTIONS": {

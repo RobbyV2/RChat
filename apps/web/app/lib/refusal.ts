@@ -6,6 +6,7 @@ export type { ApiErrorBody as Refusal, Reason, ReasonKind } from './api/gen'
 
 const NONE = {
   control: null,
+  value: null,
   field: null,
   retry_after: null,
   until: null,

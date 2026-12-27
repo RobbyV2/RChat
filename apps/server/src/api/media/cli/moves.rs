@@ -65,6 +65,11 @@ async fn transfer(
             return Ok(moved);
         }
         for file in rows {
+            // A default-backend migration never changes a file's group store.
+            if file.store.is_some() {
+                after = Some(file.id);
+                continue;
+            }
             ensure!(valid_id(&file.id), "Invalid upload id.");
             let mut tx = conn.begin().await?;
             let size = u64::try_from(file.size)?;

@@ -162,6 +162,50 @@ async fn the_first_account_administers_the_site_and_later_ones_do_not() {
 }
 
 #[tokio::test]
+async fn host_creation_honors_the_selected_access_profile() {
+    for (state, db) in each_db("cli_create_profile").await {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO profiles(name,name_key,config_key,created_at,updated_at) VALUES('Study Group','study group','class',1,1) RETURNING id"
+        ).fetch_one(&state.db).await.unwrap();
+        let create = |name: &str, profile: &str| UserCommand::Create {
+            name: name.to_owned(),
+            display_name: None,
+            profile: Some(profile.to_owned()),
+        };
+        let limits = Limits::default();
+        let sso = Default::default();
+        act(&state.db, &limits, &sso, create("teacher", "class"))
+            .await
+            .unwrap();
+        let assigned: i64 =
+            sqlx::query_scalar("SELECT profile_id FROM users WHERE username='teacher'")
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(assigned, id);
+        sqlx::query(
+            "INSERT INTO profile_values(profile_id,key,value) VALUES($1,'password_login','false')",
+        )
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        assert!(
+            act(&state.db, &limits, &sso, create("student", "Study Group"))
+                .await
+                .is_err()
+        );
+        assert!(
+            act(&state.db, &limits, &sso, create("student", "missing"))
+                .await
+                .is_err()
+        );
+        assert!(get_user(&state.db, "student").await.unwrap().is_none());
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn a_reset_at_the_command_line_ends_sessions_and_reaches_a_running_server() {
     for (state, db) in each_db("cli_reset").await {
         let limits = Limits::default();
@@ -184,6 +228,7 @@ async fn a_reset_at_the_command_line_ends_sessions_and_reaches_a_running_server(
                 .await
                 .expect("token");
         }
+        crate::api::test_util::allow_password(&state, "olive").await;
         site_sets(
             &state,
             json!({"registration": "closed", "password_login": false, "temp_password_hours": 0}),
@@ -262,6 +307,7 @@ async fn the_commands_print_the_password_once_with_its_lifetime() {
         &limits,
         &Default::default(),
         UserCommand::Create {
+            profile: None,
             name: "Olive".to_string(),
             display_name: None,
         },
@@ -290,6 +336,7 @@ async fn the_commands_print_the_password_once_with_its_lifetime() {
         &limits,
         &Default::default(),
         UserCommand::Create {
+            profile: None,
             name: "dana".to_string(),
             display_name: Some("Dana".to_string()),
         },
@@ -367,6 +414,7 @@ async fn the_tool_leaves_the_settings_and_their_config_records_alone() {
     let out = run(
         &tool,
         UserCommand::Create {
+            profile: None,
             name: "olive".to_string(),
             display_name: None,
         },
@@ -687,6 +735,7 @@ async fn signup_uses_the_live_controls_and_only_records_changes() {
         for mode in [
             Registration::Closed,
             Registration::Closed,
+            Registration::Codes,
             Registration::Sso,
             Registration::Open,
         ] {
@@ -705,7 +754,8 @@ async fn signup_uses_the_live_controls_and_only_records_changes() {
             changes,
             [
                 json!({"by":"cli","key":"registration","from":"open","to":"closed"}),
-                json!({"by":"cli","key":"registration","from":"closed","to":"sso"}),
+                json!({"by":"cli","key":"registration","from":"closed","to":"codes"}),
+                json!({"by":"cli","key":"registration","from":"codes","to":"sso"}),
                 json!({"by":"cli","key":"registration","from":"sso","to":"open"}),
             ]
         );

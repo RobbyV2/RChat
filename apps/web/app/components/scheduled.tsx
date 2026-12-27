@@ -545,18 +545,34 @@ export function ScheduledList({
   )
 }
 
-// The date and time picker of Send later and Reschedule.
-export function SendLaterDialog({
-  side,
-  previous,
-  onPick,
-  onClose,
-}: {
-  side: ScheduledSide
+interface TimeChoice {
   previous?: number
   onPick: (at: number) => Promise<string | null>
   onClose: () => void
-}) {
+}
+
+export function SendLaterDialog({ side, ...props }: TimeChoice & { side: ScheduledSide }) {
+  return (
+    <PickTimeDialog
+      {...props}
+      title={props.previous === undefined ? 'Send later' : 'Reschedule'}
+      confirm={props.previous === undefined ? 'Schedule' : 'Reschedule'}
+      note={deliveryNote(side)}
+      verb="Sends"
+    />
+  )
+}
+
+// Scheduled messages and Letter reminders use the same local-time and DST checks.
+export function PickTimeDialog({
+  title,
+  confirm,
+  note,
+  verb,
+  previous,
+  onPick,
+  onClose,
+}: TimeChoice & { title: string; confirm: string; note: string; verb: string }) {
   const clock = useClock()
   const [now, setNow] = useState(() => clock.now())
   const [{ value, choice }, select] = useState<{ value: string; choice: number | null }>(() => {
@@ -593,11 +609,7 @@ export function SendLaterDialog({
     }
   }
   return (
-    <Dialog
-      title={previous === undefined ? 'Send later' : 'Reschedule'}
-      onClose={onClose}
-      layer="confirm"
-    >
+    <Dialog title={title} onClose={onClose} layer="confirm">
       <Stack
         as="form"
         gap="md"
@@ -646,14 +658,14 @@ export function SendLaterDialog({
           </Stack>
         )}
         <p className="text-sm text-on-surface-variant">
-          {at !== null && !problem ? `Sends ${whenText(at, now)}` : 'Pick when it sends'}
+          {at !== null && !problem ? `${verb} ${whenText(at, now)}` : 'Pick a date and time'}
           {` · ${zone}`}
         </p>
-        <p className="text-xs text-on-surface-variant">{deliveryNote(side)}</p>
+        <p className="text-xs text-on-surface-variant">{note}</p>
         <FieldError message={refused ?? (value ? problem : null)} />
         <DialogActions onCancel={onClose}>
           <Button type="submit" variant="filled" size="md" disabled={!!problem} busy={busy}>
-            {previous === undefined ? 'Schedule' : 'Reschedule'}
+            {confirm}
           </Button>
         </DialogActions>
       </Stack>

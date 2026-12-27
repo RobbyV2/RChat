@@ -13,6 +13,7 @@ use sqlx::Row;
 
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, resolve_message};
+use crate::api::access_profiles::content;
 use crate::api::audit;
 use crate::api::form_heads::Heads;
 use crate::api::{
@@ -21,9 +22,14 @@ use crate::api::{
 use crate::crypt::media::{Facts, MediaKey, chunk_len, chunks};
 use crate::db::media as files;
 use crate::db::{Db, MediaKind, User, now};
+use crate::infrastructure::placement::buckets::{self, Stores, Target};
+use crate::infrastructure::stores::{self, Choice, MediaPlacement, UploadedMedia};
 use crate::outbound::storage::Storage as _;
 use crate::state::AppState;
 use crate::ws::WsEvent;
+#[cfg(test)]
+use rchat_placement::Level;
+use rchat_placement::{Class, Exposure, KeyHome, Placement, Store};
 use rchat_settings::features::AssetUploads;
 use stored::{Details, PhotoDetails, Stored};
 
@@ -288,11 +294,12 @@ pub(crate) fn declared_length(headers: &axum::http::HeaderMap) -> Option<u64> {
         .and_then(|v| v.trim().parse().ok())
 }
 
-fn too_large(max: usize) -> ApiError {
-    ApiError::limit(
+pub(crate) fn too_large(max: usize) -> ApiError {
+    ApiError::account_limit(
         StatusCode::PAYLOAD_TOO_LARGE,
         format!("File exceeds {}MB limit", max / (1024 * 1024)),
-        &rchat_settings::items::UPLOAD_MAX_MIB,
+        rchat_access_policy::Limit::Upload.spec().key,
+        (max >> 20) as u32,
     )
 }
 
@@ -391,6 +398,16 @@ pub(crate) struct Buffered {
     _held: Held,
 }
 
+impl Held {
+    /// Transfer a complete relayed upload into the hosted photo and storage pipeline.
+    pub(crate) fn filled(self, data: Vec<u8>) -> Result<Buffered, ApiError> {
+        if data.len() > self.most {
+            return Err(too_large(self.most));
+        }
+        Ok(Buffered { data, _held: self })
+    }
+}
+
 /// Reads one multipart file part of at most `max` bytes of a body read through `form`, in the
 /// room `held` took for that body.
 pub(crate) async fn read_file(
@@ -418,10 +435,11 @@ where
             Stop::Over => too_large(max),
             Stop::Failed(e) => watch.error(
                 || too_large(max),
-                ApiError::limit(
+                ApiError::account_limit(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     e,
-                    &rchat_settings::items::UPLOAD_MAX_MIB,
+                    rchat_access_policy::Limit::Upload.spec().key,
+                    (max >> 20) as u32,
                 ),
             ),
         })?;
@@ -895,13 +913,40 @@ fn over_budget(budget: u64, charge: Charge<'_>) -> ApiError {
         Some(_) => "this webhook's owner, and all webhooks of its server together,",
         None => "you",
     };
+    let text = format!(
+        "Upload limit reached: {who} can upload up to {} a day. Space frees up 1 day after each upload, or sooner when a file is removed. The site admin sets this limit",
+        fmt_bytes(budget)
+    );
+    if charge.hooks_of.is_some() {
+        return ApiError::limit(
+            StatusCode::TOO_MANY_REQUESTS,
+            text,
+            &rchat_settings::items::UPLOAD_BUDGET_MIB,
+        );
+    }
+    ApiError::account_limit(
+        StatusCode::TOO_MANY_REQUESTS,
+        text,
+        rchat_access_policy::Limit::UploadBudget.spec().key,
+        (budget >> 20) as u32,
+    )
+}
+
+// A webhook token is not proof of the owner's identity. Do not disclose
+// their personal limit in its error text or reason.
+fn hook_full() -> ApiError {
     ApiError::limit(
         StatusCode::TOO_MANY_REQUESTS,
-        format!(
-            "Upload limit reached: {who} can upload up to {} a day. Space frees up 1 day after each upload, or sooner when a file is removed. The site admin sets this limit",
-            fmt_bytes(budget)
-        ),
+        "Upload limit reached for this webhook",
         &rchat_settings::items::UPLOAD_BUDGET_MIB,
+    )
+}
+
+pub(crate) fn hook_too_large() -> ApiError {
+    ApiError::limit(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "File exceeds the upload limit for this webhook",
+        &rchat_settings::items::UPLOAD_MAX_MIB,
     )
 }
 
@@ -913,17 +958,40 @@ pub(crate) async fn check_budget(
     budget: u64,
     at: i64,
 ) -> Result<(), ApiError> {
-    if budget == 0 {
-        return Ok(());
+    check_budgets(db, charge, adding, budget, budget, at).await
+}
+
+pub(crate) async fn check_budgets(
+    db: &Db,
+    charge: Charge<'_>,
+    adding: u64,
+    account: u64,
+    shared: u64,
+    at: i64,
+) -> Result<(), ApiError> {
+    if account > 0 {
+        let used = files::used(
+            db,
+            files::Counted::Account,
+            charge.account,
+            at,
+            MEDIA_TTL_SECS,
+        )
+        .await?;
+        if (used.max(0) as u64).saturating_add(adding) > account {
+            return Err(if charge.hooks_of.is_some() && account != shared {
+                hook_full()
+            } else {
+                over_budget(account, charge)
+            });
+        }
     }
-    let mut checks = vec![(files::Counted::Account, charge.account)];
-    if let Some(server) = charge.hooks_of {
-        checks.push((files::Counted::Hooks, server));
-    }
-    for (counted, key) in checks {
-        let used = files::used(db, counted, key, at, MEDIA_TTL_SECS).await?;
-        if (used.max(0) as u64).saturating_add(adding) > budget {
-            return Err(over_budget(budget, charge));
+    if let Some(server) = charge.hooks_of
+        && shared > 0
+    {
+        let used = files::used(db, files::Counted::Hooks, server, at, MEDIA_TTL_SECS).await?;
+        if (used.max(0) as u64).saturating_add(adding) > shared {
+            return Err(over_budget(shared, charge));
         }
     }
     Ok(())
@@ -953,13 +1021,57 @@ async fn s3_delete(s3: Option<&Bucket>, id: &str) -> bool {
     removed
 }
 
+/// A named binding survives removal of the row. This lets a later job retry
+/// failed deletes without looking at the current placement of the server.
+async fn delete_stored(
+    db: &Db,
+    default: Option<&Bucket>,
+    named: &Stores,
+    id: &str,
+) -> sqlx::Result<bool> {
+    let name = buckets::label(&mut *db.acquire().await?, id).await?;
+    let Some(name) = name else {
+        return Ok(s3_delete(default, id).await);
+    };
+    let Some(store) = named.get(&name) else {
+        return Ok(false);
+    };
+    if !cli::valid_id(id) || !s3_delete(Some(&store.current()), id).await {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM media_store_refs WHERE media_id=$1 AND store=$2 AND NOT EXISTS(SELECT 1 FROM media WHERE id=$1)")
+        .bind(id).bind(name).execute(db).await?;
+    Ok(true)
+}
+
+async fn retry_deletes(db: &Db, named: &Stores) -> sqlx::Result<()> {
+    if named.is_empty() {
+        return Ok(());
+    }
+    let stale:Vec<String>=sqlx::query_scalar(
+        "SELECT media_id FROM media_store_refs r WHERE NOT EXISTS(SELECT 1 FROM media m WHERE m.id=r.media_id)
+         ORDER BY recorded_at,media_id LIMIT 100")
+        .fetch_all(db).await?;
+    for id in stale {
+        // Only retry a named destination. A concurrent job may already have
+        // removed the binding, in which case no backend should be contacted.
+        if !delete_stored(db, None, named, &id).await? {
+            sqlx::query("UPDATE media_store_refs SET recorded_at=$1 WHERE media_id=$2")
+                .bind(now())
+                .bind(&id)
+                .execute(db)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 async fn fresh_id(db: &Db) -> Result<String, ApiError> {
     loop {
         let mut bytes = [0u8; 16];
         rand::rng().fill_bytes(&mut bytes);
         let id = hex::encode(bytes);
-        let taken = files::exists(db, &id).await?;
-        if !taken {
+        if buckets::available(db, &id).await? {
             return Ok(id);
         }
     }
@@ -989,9 +1101,18 @@ pub(crate) async fn store_media(
         uploader,
         uploaded_at,
         sealed: None,
+        target: None,
         placeholder: None,
     };
-    store_within(db, &file, Charge::own(uploader), 0).await
+    let placement = stores::Policy::load(&mut *db.acquire().await?, None, u64::MAX)
+        .await?
+        .placement(
+            Class::Attachment,
+            Level::Plain,
+            size as usize,
+            Choice::default(),
+        )?;
+    store_within(db, &placement, &file, Charge::own(uploader), 0, 0).await
 }
 
 struct NewMedia<'a> {
@@ -1002,6 +1123,8 @@ struct NewMedia<'a> {
     in_db: Option<&'a [u8]>,
     uploader: &'a str,
     uploaded_at: i64,
+    /// Checked in the same transaction as the media row.
+    target: Option<&'a Target<'a>>,
     /// The key the file is stored under, from its first byte.
     sealed: Option<&'a MediaKey>,
     /// What shows while it loads, for an image.
@@ -1025,17 +1148,25 @@ pub(super) async fn placeholder_of(data: &[u8]) -> Option<rchat_avatar::Placehol
 
 /// Stores `file` unless it takes `charge` past `budget` bytes of counted files (0 for no limit):
 /// the charged account, and for a webhook upload also the webhooks of its server together. The
-/// check and the insert are one statement in one transaction: SQLite takes its write lock
+/// checks and the insert share one transaction. SQLite takes its write lock
 /// before the statement reads, and on Postgres advisory locks on the account (then the server)
 /// are held until commit, so concurrent uploads cannot pass the budget together.
 async fn store_within(
     db: &Db,
+    placement: &Placement,
     file: &NewMedia<'_>,
     charge: Charge<'_>,
-    budget: u64,
+    account: u64,
+    shared: u64,
 ) -> Result<(), ApiError> {
+    stores::require_instance(placement, file.size as usize)?;
+    let budget = if charge.hooks_of.is_some() {
+        shared
+    } else {
+        account
+    };
     let mut tx = db.begin().await?;
-    if budget > 0 && !crate::db::is_sqlite(db) {
+    if (budget > 0 || account > 0) && !crate::db::is_sqlite(db) {
         let mut keys = vec![format!("media budget:{}", charge.account)];
         if let Some(server) = charge.hooks_of {
             keys.push(format!("media budget:hooks:{server}"));
@@ -1072,6 +1203,24 @@ async fn store_within(
         tx.rollback().await?;
         return Err(over_budget(budget, charge));
     }
+    // The shared webhook cap remains the site's. Count this insert under
+    // the same lock if the billed account has a stricter budget.
+    if account != budget && account > 0 {
+        let used: i64 = sqlx::query_scalar(files::ACCOUNT_RESERVED)
+            .bind(charge.account)
+            .bind(file.uploaded_at)
+            .bind(MEDIA_TTL_SECS)
+            .fetch_one(&mut *tx)
+            .await?;
+        if used.max(0) as u64 > account {
+            tx.rollback().await?;
+            return Err(hook_full());
+        }
+    }
+    stores::record(&mut tx, file.id, placement).await?;
+    if let Some(target) = file.target {
+        target.record(&mut tx, file.id, file.uploaded_at).await?;
+    }
     if let (None, Some(shown)) = (file.sealed, file.placeholder) {
         files::set_shape(
             &mut tx,
@@ -1106,6 +1255,15 @@ async fn store_within(
 /// Where an upload will be posted.
 #[derive(Debug, Default, serde::Deserialize, utoipa::IntoParams)]
 pub struct UploadQuery {
+    /// File type. Use attachment (the default) or voice_message.
+    #[param(value_type = Option<String>)]
+    pub class: Option<Class>,
+    /// Require this store for this file. An unavailable destination is refused.
+    #[param(value_type = Option<String>)]
+    pub store: Option<Store>,
+    /// Saved preference for this file type. May fall back to the configured default.
+    #[param(value_type = Option<String>)]
+    pub saved: Option<Store>,
     /// `c:<channel id>` or `d:<dm id>`: the channel (a thread's channel for a thread reply) or
     /// DM the file will be posted in. While that place stores new messages encrypted, the file
     /// is stored encrypted from its first byte; otherwise it is encrypted when it is posted in
@@ -1154,37 +1312,42 @@ pub struct UploadQuery {
 /// With `e2ee=1` the file is ciphertext an encrypted message will carry: it gets the neutral
 /// name `file` and type `application/octet-stream`, and attaches only to an encrypted message.
 ///
+/// The response includes placement with the store, exposure, tier, CID and padded
+/// size, as in GET /api/v1/media/{id}/where. Only attachment and voice_message
+/// are accepted here. An explicit store never falls back to another destination.
+///
 /// A photo is stored without the details written beside its picture unless `details=keep` asks
 /// for them; the returned `size` is the size of the stored file.
 ///
 /// Requires a bearer token and the instance's uploads setting. Strict rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/media", tag = "Media", params(UploadQuery), request_body(content = Vec<u8>, content_type = "multipart/form-data", description = "A multipart form whose first part is the file"), responses((status = 200, description = "File stored; returns a media reference with its expiry time to attach to a message", body = MediaRef), (status = 400, description = "`place must be c:<channel id> or d:<dm id>`, `details must be keep or remove`, a photo whose structure does not read while its details are to be removed (`This photo can't be read, so its details can't be removed`), or no file part (JSON `No file provided`) or a malformed multipart body (JSON \"Error parsing `multipart/form-data` request\"), which includes a part head over 16 KiB: from the start of the body, or the end of the part before, to the blank line after the part's headers. A body that is not `multipart/form-data` or has no valid boundary gets a plain-text 400 from the framework", content((ApiErrorBody = "application/json"), (String = "text/plain"))), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "File uploads are disabled on this instance", body = ApiErrorBody), (status = 404, description = "`Not found`: `place` names a channel you cannot see or a DM you are not in", body = ApiErrorBody), (status = 409, description = "`This site needs an encryption key first`: `place` stores messages encrypted and the key to store files encrypted is not there (reason `keys`)", body = ApiErrorBody), (status = 413, description = "File over `limits.upload_bytes`, by default 25 MiB (`UPLOAD_MAX_MIB`): `File exceeds 25MB limit` with the configured number. A request body over that size plus 1 MiB is cut off while the file is read and answers with this status and the JSON error \"Error parsing `multipart/form-data` request\"", body = ApiErrorBody), (status = 408, description = "`The upload stopped sending data`: the body sent nothing for 30 seconds or took over 10 minutes", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket (shared with register, login, word hints, password change and guest access) or the general bucket, the per-account budget is used up (JSON `Upload limit reached: you can upload up to 2 GiB a day. ...` with the configured size; space frees up 24 hours after each upload, or sooner when a file is removed, and the site operator sets the limit with `UPLOAD_BUDGET_MIB`), or 3 of your uploads, or uploads holding your share of the upload buffer, are already being read (JSON `Too many uploads at once: ...`)", body = ApiErrorBody), (status = 503, description = "`Too many uploads right now, try again in a moment`: the instance holds as many upload bodies in memory as it allows (each upload takes room for its whole declared size first)", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/media", tag = "Media", params(UploadQuery), request_body(content = Vec<u8>, content_type = "multipart/form-data", description = "A multipart form whose first part is the file"), responses((status = 200, description = "File stored; returns a media reference with its expiry time to attach to a message", body = MediaRef), (status = 400, description = "`place must be c:<channel id> or d:<dm id>`, `details must be keep or remove`, a photo whose structure does not read while its details are to be removed (`This photo can't be read, so its details can't be removed`), or no file part (JSON `No file provided`) or a malformed multipart body (JSON \"Error parsing `multipart/form-data` request\"), which includes a part head over 16 KiB: from the start of the body, or the end of the part before, to the blank line after the part's headers. A body that is not `multipart/form-data` or has no valid boundary gets a plain-text 400 from the framework", content((ApiErrorBody = "application/json"), (String = "text/plain"))), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "File uploads are disabled or the requested store is unavailable", body = ApiErrorBody), (status = 404, description = "`Not found`: `place` names a channel you cannot see or a DM you are not in", body = ApiErrorBody), (status = 409, description = "`This site needs an encryption key first`: `place` stores messages encrypted and the key to store files encrypted is not there (reason `keys`)", body = ApiErrorBody), (status = 413, description = "File over `limits.upload_bytes`, by default 25 MiB (`UPLOAD_MAX_MIB`): `File exceeds 25MB limit` with the configured number. A request body over that size plus 1 MiB is cut off while the file is read and answers with this status and the JSON error \"Error parsing `multipart/form-data` request\"", body = ApiErrorBody), (status = 408, description = "`The upload stopped sending data`: the body sent nothing for 30 seconds or took over 10 minutes", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket (shared with register, login, word hints, password change and guest access) or the general bucket, the per-account budget is used up (JSON `Upload limit reached: you can upload up to 2 GiB a day. ...` with the configured size; space frees up 24 hours after each upload, or sooner when a file is removed, and the site operator sets the limit with `UPLOAD_BUDGET_MIB`), or 3 of your uploads, or uploads holding your share of the upload buffer, are already being read (JSON `Too many uploads at once: ...`)", body = ApiErrorBody), (status = 503, description = "A forced store is off, no default is usable, or `Too many uploads right now, try again in a moment`: the instance holds as many upload bodies in memory as it allows (each upload takes room for its whole declared size first)", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn upload_media(
     State(state): State<AppState>,
     Authed(user): Authed,
     headers: axum::http::HeaderMap,
     Query(UploadQuery {
+        class,
+        store,
+        saved,
         place,
         e2ee,
         details,
     }): Query<UploadQuery>,
     UploadForm(mut multipart, watch): UploadForm,
-) -> Result<Json<MediaRef>, ApiError> {
-    let switches = Switches::site(&Settings::cached(&state.db).await);
-    let Some(uploads) = switches.part::<AssetUploads>() else {
-        return Err(ApiError::off_site(
-            StatusCode::FORBIDDEN,
-            "File uploads are disabled",
-            &rchat_settings::items::FEATURE_FILE_UPLOADS,
-        ));
-    };
-    let key = match place.as_deref() {
-        Some(text) => {
-            let place = sealed::Place::parse(text)
-                .ok_or_else(|| ApiError::invalid(sealed::BAD_PLACE, "place"))?;
-            sealed::upload_key(&state.db, &user, place).await?
-        }
-        None => None,
+) -> Result<Json<UploadedMedia>, ApiError> {
+    let charge = Charge::own(&user.username);
+    let rules = content::upload(&state, charge, budget()).await?;
+    let switches = Switches::site(&rules.settings);
+    let uploads = switches.on::<AssetUploads>()?;
+    let place = place
+        .as_deref()
+        .map(|text| {
+            sealed::Place::parse(text).ok_or_else(|| ApiError::invalid(sealed::BAD_PLACE, "place"))
+        })
+        .transpose()?;
+    let (server, key) = match place {
+        Some(place) => sealed::upload_place(&state.db, &user, place).await?,
+        None => (None, None),
     };
     let sealed = match e2ee {
         Some(1) => {
@@ -1204,18 +1367,25 @@ pub(crate) async fn upload_media(
             ));
         }
     };
-    check_budget(
+    let class = class.unwrap_or(Class::Attachment);
+    let choice = Choice { store, saved };
+    // Refuse an unavailable destination before reserving an upload buffer.
+    // Recheck at the final size and against current rules after reading it.
+    stores::upload_plan(
         &state.db,
-        Charge::own(&user.username),
-        1,
-        budget(),
-        state.clock.unix(),
+        server.as_deref(),
+        class,
+        choice,
+        stores::level(sealed, key.is_some()),
+        rules.max,
+        0,
     )
     .await?;
+    check_budget(&state.db, charge, 1, rules.budget, state.clock.unix()).await?;
     let slot = reading_slot(&state.db, &user.username)?;
     let body = state.limits.upload_body_bytes();
     let held = reserve(slot, declared_length(&headers), body, true).await?;
-    let max = state.limits.upload_bytes();
+    let max = rules.max;
     let field = next_part(&mut multipart)
         .await
         .map_err(|e| watch.error(|| too_large(max), ApiError::invalid(e.to_string(), "file")))?
@@ -1229,28 +1399,49 @@ pub(crate) async fn upload_media(
     };
     let body = read_file(field, max, held, &watch).await?;
     let stored = Details::of(sealed, details).stored(body).await?;
+    // A slow upload can span a rename, loss of access, or a seal change.
+    // Respect both a seal at the start and a new requirement at the end.
+    let (server, key) = match place {
+        Some(place) => {
+            let (current, active) = sealed::upload_place(&state.db, &user, place).await?;
+            (current, active.or(key))
+        }
+        None => (None, None),
+    };
+    let (placement, stored) = stores::prepare(
+        &state.db,
+        server.as_deref(),
+        class,
+        choice,
+        key.is_some(),
+        max,
+        stored,
+    )
+    .await?;
     let (id, uploaded_at) = save_within(
         &state,
         &uploads,
+        &placement,
+        server.as_deref(),
         &filename,
         &mime,
         &stored,
         &user.username,
-        Charge::own(&user.username),
-        budget(),
+        charge,
+        rules.budget,
         key.as_ref(),
     )
     .await?;
-    if sealed {
-        files::mark_e2ee(&state.db, &id).await?;
-    }
-    Ok(Json(MediaRef::server(
-        id,
-        filename,
-        stored.len() as i64,
-        false,
-        Some(uploaded_at + MEDIA_TTL_SECS),
-    )))
+    Ok(Json(UploadedMedia {
+        media: MediaRef::server(
+            id,
+            filename,
+            stored.len() as i64,
+            false,
+            Some(uploaded_at + MEDIA_TTL_SECS),
+        ),
+        placement: MediaPlacement::of(&placement),
+    }))
 }
 
 /// Stores an uploaded file for `uploader`, counted against `charge` (S3 when configured, else
@@ -1264,7 +1455,7 @@ pub(crate) async fn save_upload(
     uploader: &str,
     charge: Charge<'_>,
 ) -> Result<(String, i64), ApiError> {
-    save_within(
+    save_fixture(
         state,
         &On::fixture(),
         filename,
@@ -1278,13 +1469,12 @@ pub(crate) async fn save_upload(
     .await
 }
 
-/// Stores an uploaded file for `uploader` within `budget` bytes, counted against `charge` (S3
-/// when configured, else the database), under `sealed` from its first byte when given. Returns
-/// its id and upload time.
+/// Supply the shipped attachment policy to existing storage fixtures.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn save_within(
+pub(crate) async fn save_fixture(
     state: &AppState,
-    _uploads: &On<'_, AssetUploads>,
+    uploads: &On<'_, AssetUploads>,
     filename: &str,
     mime: &str,
     data: &Stored,
@@ -1293,26 +1483,96 @@ pub(crate) async fn save_within(
     budget: u64,
     sealed: Option<&MediaKey>,
 ) -> Result<(String, i64), ApiError> {
+    let level = if sealed.is_some() {
+        Level::Sealed
+    } else {
+        Level::Plain
+    };
+    let placement = stores::Policy::load(&mut *state.db.acquire().await?, None, u64::MAX)
+        .await?
+        .placement(Class::Attachment, level, data.len(), Choice::default())?;
+    save_within(
+        state,
+        uploads,
+        &placement,
+        charge.hooks_of,
+        filename,
+        mime,
+        data,
+        uploader,
+        charge,
+        budget,
+        sealed,
+    )
+    .await
+}
+
+/// Stores an uploaded file for `uploader` within `budget` bytes, counted against `charge` (S3
+/// when configured, else the database), under `sealed` from its first byte when given. Returns
+/// its id and upload time.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn save_within(
+    state: &AppState,
+    _uploads: &On<'_, AssetUploads>,
+    placement: &Placement,
+    server: Option<&str>,
+    filename: &str,
+    mime: &str,
+    data: &Stored,
+    uploader: &str,
+    charge: Charge<'_>,
+    budget: u64,
+    sealed: Option<&MediaKey>,
+) -> Result<(String, i64), ApiError> {
+    stores::require_instance(placement, data.len())?;
+    let required = if data.end_to_end() {
+        Exposure::Ciphertext(KeyHome::Envelope)
+    } else if sealed.is_some() {
+        Exposure::Ciphertext(KeyHome::Instance)
+    } else {
+        Exposure::Clear
+    };
+    if placement.exposure() != required
+        || !matches!(placement.class(), Class::Attachment | Class::VoiceMessage)
+    {
+        return Err(ApiError::internal(
+            "The upload does not match its storage protection",
+        ));
+    }
+    let end_to_end = data.end_to_end();
     let data: &[u8] = data;
-    let max = state.limits.upload_bytes();
-    if data.len() > max {
-        return Err(too_large(max));
+    // Reading a body can take minutes. Check the current account again
+    // before writing any bytes to object storage.
+    let rules = content::upload(state, charge, budget).await?;
+    if data.len() > rules.max {
+        return Err(if charge.hooks_of.is_some() {
+            hook_too_large()
+        } else {
+            too_large(rules.max)
+        });
     }
     let filename = &clean_filename(filename);
     let mime = &clean_mime(mime);
     // A cheap early refusal before the S3 write; `store_within` makes the binding check.
-    check_budget(
+    check_budgets(
         &state.db,
         charge,
         data.len() as u64,
+        rules.budget,
         budget,
         state.clock.unix(),
     )
     .await?;
     let id = fresh_id(&state.db).await?;
     let uploaded_at = state.clock.unix();
-    let placeholder = placeholder_of(data).await;
-    let in_db = match (&state.bucket(), sealed) {
+    let placeholder = if end_to_end {
+        None
+    } else {
+        placeholder_of(data).await
+    };
+    let target = Target::choose(state, server.or(charge.hooks_of)).await?;
+    let bucket = target.bucket(state)?;
+    let in_db = match (&bucket, sealed) {
         (Some(bucket), Some(key)) => {
             bucket
                 .upload_object(
@@ -1342,10 +1602,11 @@ pub(crate) async fn save_within(
         uploader,
         uploaded_at,
         sealed,
+        target: Some(&target),
         placeholder: placeholder.as_ref(),
     };
-    if let Err(e) = store_within(&state.db, &file, charge, budget).await {
-        s3_delete(state.bucket().as_deref(), &id).await;
+    if let Err(e) = store_within(&state.db, placement, &file, charge, rules.budget, budget).await {
+        s3_delete(bucket.as_deref(), &id).await;
         return Err(e);
     }
     Ok((id, uploaded_at))
@@ -1414,7 +1675,31 @@ pub(crate) async fn delete_media(
             tx.commit().await?;
         }
         MediaKind::Server => {
-            let mut tx = state.db.begin().await?;
+            let mut tx = crate::db::begin_write(&state.db).await?;
+            if let Some(name) = server.as_deref() {
+                // Serialize with conversion. Removing a file on this holder
+                // alone cannot change the signed attachment on other copies.
+                crate::db::lock_server(&mut tx, name).await?;
+                let shared: i64 = sqlx::query_scalar(
+                    "SELECT CASE WHEN EXISTS(SELECT 1 FROM fed_room_files a
+                     JOIN fed_rooms r ON r.room=a.room WHERE a.message=m.id AND a.media=m.media_id
+                     AND r.server=c.server) THEN 1 ELSE 0 END
+                     FROM messages m JOIN channels c ON c.id=m.channel_id
+                     WHERE m.id=$1 AND c.server=$2 AND m.media_id=$3 AND m.media_kind='server'",
+                )
+                .bind(id)
+                .bind(name)
+                .bind(&media_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(media_hidden)?;
+                if shared != 0 && crate::fed::rooms::frozen(&mut tx, name).await? {
+                    return Err(ApiError::conflict(
+                        StatusCode::CONFLICT,
+                        "You can't remove an attachment separately in a shared server. Remove the whole message instead.",
+                    ));
+                }
+            }
             if let Some(entry) = entry {
                 audit::record(&mut tx, entry).await?;
             }
@@ -1429,7 +1714,13 @@ pub(crate) async fn delete_media(
             }
             tx.commit().await?;
             if !shared {
-                s3_delete(state.bucket().as_deref(), &media_id).await;
+                delete_stored(
+                    &state.db,
+                    state.bucket().as_deref(),
+                    &state.named_stores,
+                    &media_id,
+                )
+                .await?;
             }
         }
     }
@@ -1486,6 +1777,9 @@ pub(super) async fn forward_file<'a>(
     };
     let (total, mine) =
         files::carried(tx, &file.id, MEDIA_REFS_MAX, sender, MEDIA_REFS_PER_SENDER).await?;
+    if !crate::fed::rooms::hidden::media_visible_on(tx, &file.id, total == 0).await? {
+        return Ok(None);
+    }
     Ok(match total {
         0 if owner.as_deref() == Some(sender) => Some(Attachment::Original(file)),
         0 => None,
@@ -1503,6 +1797,9 @@ pub(crate) async fn media_view_ok(
     user: Option<&User>,
 ) -> Result<Option<i64>, ApiError> {
     let rows = files::carriers(db, media_id, MEDIA_REFS_MAX).await?;
+    if !crate::fed::rooms::hidden::media_visible(db, media_id, rows.is_empty()).await? {
+        return Err(media_hidden());
+    }
     if rows.is_empty() {
         let uploader = files::uploader(db, media_id).await?.flatten();
         return match (user, uploader) {
@@ -1765,7 +2062,7 @@ fn s3_range_stream(
 
 /// The policy a downloaded file is served under: nothing loads, and opened as a page it is
 /// sandboxed.
-const MEDIA_CSP: &str = "default-src 'none'; sandbox";
+pub(crate) const MEDIA_CSP: &str = "default-src 'none'; sandbox";
 
 /// The bytes of a file of `size` bytes that a `Range` header asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1873,8 +2170,71 @@ pub(crate) async fn download_media(
     let db = state.read();
     let user = crate::api::media_cookie::reader(&state, &headers).await?;
     require_guest_ok(&db, user.as_ref()).await?;
+    download_for(&state, db, method, headers, id, user.as_ref()).await
+}
+
+/// A relay supplies its verified member directly. A browser uses its session or guest grant.
+pub(crate) async fn download_for(
+    state: &AppState,
+    db: Db,
+    method: axum::http::Method,
+    headers: axum::http::HeaderMap,
+    id: String,
+    user: Option<&User>,
+) -> Result<Response, ApiError> {
     let proof = Proof::headers(&headers, &state.limits);
-    let grant = media_view_ok(&db, &proof, &id, user.as_ref()).await?;
+    let grant = media_view_ok(&db, &proof, &id, user).await?;
+    download_visible(state, db, method, headers, id, grant).await
+}
+
+/// Only the profile gate can authorize this read. Do not forward the original
+/// upload's response or headers to the client. The post renders a fresh still.
+pub(super) async fn download_post_image(
+    state: &AppState,
+    view: &crate::api::profile_posts::media::VisibleImage,
+) -> Result<Response, ApiError> {
+    download_visible(
+        state,
+        state.db.clone(),
+        axum::http::Method::GET,
+        axum::http::HeaderMap::new(),
+        view.upload().to_owned(),
+        Some(view.expires_at()),
+    )
+    .await
+}
+
+/// A stream is readable only after the profile gate checks its revision,
+/// audience and policy. Pass range headers alone, never raw upload headers.
+pub(super) async fn download_post_stream(
+    state: &AppState,
+    view: &crate::api::profile_posts::media::VisibleImage,
+    method: axum::http::Method,
+    range: Option<axum::http::HeaderValue>,
+) -> Result<Response, ApiError> {
+    let mut headers = axum::http::HeaderMap::new();
+    if let Some(range) = range {
+        headers.insert(header::RANGE, range);
+    }
+    download_visible(
+        state,
+        state.db.clone(),
+        method,
+        headers,
+        view.upload().to_owned(),
+        Some(view.expires_at()),
+    )
+    .await
+}
+
+async fn download_visible(
+    state: &AppState,
+    db: Db,
+    method: axum::http::Method,
+    headers: axum::http::HeaderMap,
+    id: String,
+    grant: Option<i64>,
+) -> Result<Response, ApiError> {
     if Settings::cached(&db).await.text_only() {
         return Err(ApiError::off_server(
             StatusCode::FORBIDDEN,
@@ -1939,7 +2299,12 @@ pub(crate) async fn download_media(
         .and_then(|v| v.to_str().ok())
         .filter(|_| if_range_ok(&headers, &etag));
     let stored = u64::try_from(size).unwrap_or_default();
-    let (body, wanted, total) = match (key, inline != 0, chunks > 0, &state.bucket()) {
+    let bucket = if inline == 0 && chunks == 0 {
+        state.bucket_for(&id).await?
+    } else {
+        None
+    };
+    let (body, wanted, total) = match (key, inline != 0, chunks > 0, &bucket) {
         (Some(key), _, true, _) => {
             let wanted = wanted_range(asked, stored);
             let body = match wanted {
@@ -2170,7 +2535,13 @@ async fn sweep_batch(db: &Db, at: i64) -> sqlx::Result<(Vec<String>, Vec<WsEvent
     Ok((ids, events))
 }
 
+#[cfg(test)]
 pub(crate) async fn sweep(db: &Db, s3: Option<&Bucket>) -> sqlx::Result<Vec<WsEvent>> {
+    sweep_stores(db, s3, &Stores::new()).await
+}
+
+async fn sweep_stores(db: &Db, s3: Option<&Bucket>, named: &Stores) -> sqlx::Result<Vec<WsEvent>> {
+    retry_deletes(db, named).await?;
     let mut conn = db.acquire().await?;
     if let Some(cap) = crate::api::upload_expiry::stored_cap(&mut conn).await {
         crate::api::upload_expiry::clamp(&mut conn, cap).await?;
@@ -2182,7 +2553,7 @@ pub(crate) async fn sweep(db: &Db, s3: Option<&Bucket>) -> sqlx::Result<Vec<WsEv
         let (ids, batch) = sweep_batch(db, at).await?;
         events.extend(batch);
         for id in &ids {
-            s3_delete(s3, id).await;
+            delete_stored(db, s3, named, id).await?;
         }
         if (ids.len() as i64) < SWEEP_BATCH {
             return Ok(events);
@@ -2191,7 +2562,8 @@ pub(crate) async fn sweep(db: &Db, s3: Option<&Bucket>) -> sqlx::Result<Vec<WsEv
 }
 
 pub async fn sweep_expired(state: &AppState) {
-    let events = match sweep(&state.db, state.bucket().as_deref()).await {
+    let events = match sweep_stores(&state.db, state.bucket().as_deref(), &state.named_stores).await
+    {
         Ok(events) => events,
         Err(e) => {
             tracing::warn!("media sweep failed: {e}");
@@ -2210,7 +2582,7 @@ mod tests {
         SWEEP_BATCH, UPLOADS_PER_ACCOUNT, Waits, Wanted, Watch, check_budget, clean_filename,
         clean_mime, content_disposition, delete_media, download_media, form_within, in_pieces,
         media_view_ok, next_part, paced, read_chunks, read_json_part, read_small, reading_slot,
-        save_within, share_held, share_kib, store_media, sweep, take_room, wanted_range,
+        save_fixture, share_held, share_kib, store_media, sweep, take_room, wanted_range,
     };
     use crate::api::SettingsExt as _;
     use crate::api::access::Proof;
@@ -2500,7 +2872,7 @@ mod tests {
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{text}");
         assert_eq!(
             text,
-            r#"{"error":"File exceeds 1MB limit","reason":{"kind":"limit","control":"upload_max_mib"}}"#
+            r#"{"error":"File exceeds 1MB limit","reason":{"kind":"limit","control":"upload_mib","value":1}}"#
         );
         let (status, text) = post_file(&small, 2560).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{text}");
@@ -2511,6 +2883,141 @@ mod tests {
         let (status, text) = post_file(&state, 25 * 1024 + 1).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{text}");
         assert!(text.contains("File exceeds 25MB limit"), "{text}");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn hosted_uploads_use_the_current_account_limits_and_exceptions() {
+        use crate::api::access_profiles::content::tests::{assign, exception};
+        use serde_json::{Value, json};
+
+        let (state, path) = temp_state("profile_uploads").await;
+        let db = &state.db;
+        add_alice(db).await;
+        assign(
+            db,
+            "alice",
+            &[("upload_mib", "1"), ("upload_budget_mib", "2")],
+        )
+        .await;
+        let (status, body) = post_file(&state, 1025).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["reason"],
+            json!({"kind":"limit","control":"upload_mib","value":1})
+        );
+        exception(db, "alice", "upload_mib", "2").await;
+        assert_eq!(post_file(&state, 1536).await.0, StatusCode::OK);
+        let (status, body) = post_file(&state, 513).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["reason"],
+            json!({"kind":"limit","control":"upload_budget_mib","value":2})
+        );
+        assert_eq!(post_file(&state, 512).await.0, StatusCode::OK);
+        assert_eq!(post_file(&state, 1).await.0, StatusCode::TOO_MANY_REQUESTS);
+        exception(db, "alice", "upload_budget_mib", "0").await;
+        assert_eq!(post_file(&state, 1).await.0, StatusCode::OK);
+        exception(db, "alice", "asset_uploads", "false").await;
+        let (status, body) = post_file(&state, 1).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["reason"],
+            json!({"kind":"off_account","control":"asset_uploads"})
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_profile_move_during_an_upload_is_checked_before_storage() {
+        use crate::api::access::switches::Switches;
+        use crate::api::access_profiles::content::{self, tests::assign};
+        use rchat_settings::features::AssetUploads;
+
+        let (state, path) = temp_state("profile_upload_move").await;
+        let db = &state.db;
+        add_alice(db).await;
+        let charge = Charge::own("alice");
+        let first = content::upload(&state, charge, super::budget())
+            .await
+            .unwrap();
+        let switches = Switches::site(&first.settings);
+        let permit = switches.on::<AssetUploads>().unwrap();
+        let stored = super::stored::Details::Remove
+            .stored_bytes(b"finished after the move")
+            .await
+            .unwrap();
+        assign(db, "alice", &[("asset_uploads", "false")]).await;
+        let error = save_fixture(
+            &state,
+            &permit,
+            "test.txt",
+            "text/plain",
+            &stored,
+            "alice",
+            charge,
+            first.budget,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            error.reason().unwrap().kind,
+            crate::api::ReasonKind::OffAccount
+        );
+        let files: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media WHERE uploader='alice'")
+            .fetch_one(db)
+            .await
+            .unwrap();
+        assert_eq!(files, 0);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn webhook_storage_keeps_the_owner_and_shared_budgets_separate() {
+        use crate::api::access_profiles::content::tests::exception;
+
+        let (state, path) = temp_state("profile_hook_budget").await;
+        let db = &state.db;
+        crate::db::NewUser::plain("alice").add(db).await;
+        crate::db::NewUser::plain("bob").add(db).await;
+        exception(db, "alice", "upload_budget_mib", "1").await;
+        let save = |owner: &'static str, bytes: usize| {
+            let state = state.clone();
+            async move {
+                let charge = Charge {
+                    account: owner,
+                    hooks_of: Some("rchat"),
+                };
+                super::save_upload(
+                    &state,
+                    "a.bin",
+                    NEUTRAL_MIME,
+                    &vec![7; bytes],
+                    "@webhook:1",
+                    charge,
+                )
+                .await
+            }
+        };
+        save("bob", 1 << 20).await.unwrap();
+        let (first, second) = tokio::join!(save("alice", 700_000), save("alice", 700_000));
+        assert_ne!(first.is_ok(), second.is_ok());
+        let denied = first.err().or_else(|| second.err()).unwrap();
+        assert_eq!(denied.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(denied.reason().unwrap().value.is_none());
+        assert!(!denied.error().contains("MiB"));
+        let used = crate::db::media::used(
+            db,
+            crate::db::media::Counted::Account,
+            "alice",
+            state.clock.unix(),
+            MEDIA_TTL_SECS,
+        )
+        .await
+        .unwrap();
+        assert_eq!(used, 700_000);
         done(state, path).await;
     }
 
@@ -2617,10 +3124,14 @@ mod tests {
         for (what, sql, texts, binds, indexes) in [
             (
                 "an account",
-                crate::db::media::ACCOUNT_USED,
+                crate::db::media::ACCOUNT_RESERVED,
                 &[1][..],
                 3,
-                &["idx_media_uploader", "idx_media_charged_to"][..],
+                &[
+                    "idx_media_uploader",
+                    "idx_media_charged_to",
+                    "idx_media_ipfs_user",
+                ][..],
             ),
             (
                 "a server's webhooks",
@@ -2632,12 +3143,13 @@ mod tests {
             (
                 "the insert",
                 crate::db::media::STORE,
-                &[1, 2, 3, 5, 9, 10, 11][..],
-                12,
+                &[1, 4, 5, 6, 8, 10, 11][..],
+                11,
                 &[
                     "idx_media_uploader",
                     "idx_media_charged_to",
                     "idx_media_charged_server",
+                    "idx_media_ipfs_user",
                 ][..],
             ),
         ] {
@@ -2665,7 +3177,7 @@ mod tests {
             .expect("stored");
         let on = crate::api::access::switches::On::fixture();
         let uploads = (0..40).map(|_| {
-            save_within(
+            save_fixture(
                 &state,
                 &on,
                 "a.bin",
@@ -3704,7 +4216,7 @@ mod tests {
         let save = |uploader: &'static str, charge: Charge<'static>| {
             let (state, data) = (state.clone(), data.clone());
             async move {
-                save_within(
+                save_fixture(
                     &state,
                     &crate::api::access::switches::On::fixture(),
                     "a.bin",

@@ -440,6 +440,7 @@ pub(crate) async fn restore_quarantine(
         edit.require_grant(grant).await?;
     }
     let tx = edit.conn();
+    crate::fed::rooms::require_mutable(tx, server).await?;
     sqlx::query("UPDATE members SET is_admin = $3, perms = $4 WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(&target)

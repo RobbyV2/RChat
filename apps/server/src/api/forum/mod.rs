@@ -5,6 +5,17 @@
 //! forum without changing the text-message access gate.
 
 pub mod config;
+pub(crate) mod delivery;
+pub mod edit;
+pub mod interactions;
+mod listing;
 pub mod moderators;
+pub(crate) mod notifications;
+pub(crate) mod offline;
 pub mod posts;
+pub(crate) mod relocate;
 pub mod tags;
+pub(crate) mod wiki;
+
+#[cfg(test)]
+mod tests;

@@ -38,6 +38,7 @@ import {
 import { Button } from '../controls'
 import { sharedSection } from '../settings_sections'
 import { OverviewSection } from '../overview_section'
+import { PeerWorkspace } from '../apps/peer'
 import { MemberSearchSection } from '../member_search_section'
 import { AutomationDeviceSetting, runsAutomations } from './automation_device'
 import { P2pMemberListSettings } from './p2p_member_list'
@@ -58,6 +59,7 @@ function Overview({ v }: { v: ServerView }) {
   return (
     <Stack gap="md">
       <OverviewSection place={P2pRoom.open(identity, v.id)} />
+      <PeerWorkspace room={v.id} />
       {edit && <P2pColors v={v} />}
       <Stack gap="2xs">
         <p className="text-sm">Server profiles</p>

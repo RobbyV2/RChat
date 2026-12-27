@@ -25,11 +25,19 @@ class TestPort implements PortLike {
 
 test('runtime rejects a request after its deadline and clears it', async () => {
   const port = new TestPort()
-  const runtime = createPluginRuntime({ port, requestTimeoutMs: 5 })
+  let timeouts = 0
+  const runtime = createPluginRuntime({
+    port,
+    requestTimeoutMs: 5,
+    onRequestTimeout: () => {
+      timeouts++
+    },
+  })
 
   await expect(runtime.call('api.call', { path: '/slow' })).rejects.toBeInstanceOf(
     PluginRequestTimeoutError
   )
+  expect(timeouts).toBe(1)
   runtime.close()
 })
 

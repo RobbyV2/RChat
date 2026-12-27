@@ -5,6 +5,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 
+pub const PROFILE_SCHEMA: &str = "urn:ietf:params:scim:schemas:extension:rchat:2.0:User";
 pub const LIST_MAX: i64 = 200;
 pub const LIST_DEFAULT: i64 = 100;
 pub const BODY_MAX: usize = 1024 * 1024;
@@ -100,6 +101,7 @@ pub fn scim_bool(v: &Value) -> Option<bool> {
 }
 #[derive(Default, Debug)]
 pub struct UserPatch {
+    pub profile: Option<Option<String>>,
     pub active: Option<bool>,
     pub display: Option<Option<String>>,
     pub external_id: Option<Option<String>>,
@@ -119,6 +121,24 @@ impl Attributes {
                 .map(str::to_owned)
                 .ok_or_else(ScimError::invalid)
         };
+        if path.eq_ignore_ascii_case(PROFILE_SCHEMA) {
+            if remove || value.is_null() {
+                self.patch.profile = Some(None);
+            } else if let Some(v) = attribute(value, "profile") {
+                self.set(&format!("{PROFILE_SCHEMA}:profile"), v, false)?;
+            } else if !value.is_object() {
+                return Err(ScimError::invalid());
+            }
+            return Ok(());
+        }
+        if path.eq_ignore_ascii_case(&format!("{PROFILE_SCHEMA}:profile")) {
+            self.patch.profile = Some(if remove || value.is_null() {
+                None
+            } else {
+                Some(string()?)
+            });
+            return Ok(());
+        }
         match path.to_ascii_lowercase().as_str() {
             "active" => {
                 self.patch.active = Some(
@@ -186,7 +206,13 @@ pub fn replacement(body: &Value) -> Result<UserPatch, ScimError> {
     if let Some(v) = attribute(body, "name").and_then(|name| attribute(name, "formatted")) {
         a.set("name.formatted", v, false)?;
     }
-    for key in ["userName", "externalId", "active", "displayName"] {
+    for key in [
+        "userName",
+        "externalId",
+        "active",
+        "displayName",
+        PROFILE_SCHEMA,
+    ] {
         if let Some(v) = attribute(body, key) {
             a.set(key, v, false)?;
         }
@@ -194,6 +220,7 @@ pub fn replacement(body: &Value) -> Result<UserPatch, ScimError> {
     let mut p = a.finish();
     p.display.get_or_insert(None);
     p.external_id.get_or_insert(None);
+    p.profile.get_or_insert(None);
     p.active.get_or_insert(true);
     Ok(p)
 }

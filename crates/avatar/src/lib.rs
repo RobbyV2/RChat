@@ -4,8 +4,10 @@
 //! same files.
 
 pub mod anim;
+mod post_image;
 
 pub use anim::{ANIMATED_SIZES, Animated, Bounds, animate};
+pub use post_image::{PostImage, post_image};
 
 use std::io::Cursor;
 

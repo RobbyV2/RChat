@@ -4,12 +4,34 @@ use crate::env_file::Sources;
 use rchat_settings::{Env, Kind, Preset, Scope, Setting, items as st};
 use serde::Serialize;
 use sqlx::Row;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, clap::Subcommand)]
 pub enum ConfigCommand {
     /// Describe a setting, its default and allowed values without loading the configuration.
     Explain { name: String },
+    /// Validate the access file against the database and list proposed account bindings.
+    Check {
+        /// Read this file instead of the configured source.
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
+    },
+    /// Apply the access file and the server's setting overrides in one transaction.
+    Apply {
+        /// Read this file instead of the configured source.
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
+    },
+    /// Print access settings as TOML, without plaintext registration codes.
+    Export {
+        /// Include up to 10,000 accounts with explicit access or administration.
+        #[arg(long)]
+        users: bool,
+    },
+}
+
+pub async fn command(config: &AppConfig, action: ConfigCommand) -> anyhow::Result<String> {
+    crate::api::config_file::command(config, action).await
 }
 
 pub fn explain(name: &str) -> anyhow::Result<String> {
@@ -32,7 +54,11 @@ struct RowValue {
     source: &'static str,
 }
 
-type Values = HashMap<String, String>;
+#[derive(Default)]
+struct Values {
+    rows: HashMap<String, String>,
+    file: HashSet<String>,
+}
 
 async fn stored(conn: &mut sqlx::AnyConnection, sqlite: bool) -> anyhow::Result<Values> {
     let exists = if sqlite {
@@ -40,14 +66,39 @@ async fn stored(conn: &mut sqlx::AnyConnection, sqlite: bool) -> anyhow::Result<
     } else {
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='settings'"
     };
-    let mut values = Values::new();
+    let mut values = Values::default();
     let count: i64 = sqlx::query_scalar(exists).fetch_one(&mut *conn).await?;
     if count > 0 {
         for row in sqlx::query(sqlx::AssertSqlSafe(ROWS_SQL.as_str()))
-            .fetch_all(conn)
+            .fetch_all(&mut *conn)
             .await?
         {
-            values.insert(row.try_get(0)?, row.try_get(1)?);
+            values.rows.insert(row.try_get(0)?, row.try_get(1)?);
+        }
+        // The read-only config command is also useful before upgrading a
+        // database that does not have the source column yet.
+        let has_source = if sqlite {
+            "SELECT 1 FROM pragma_table_info('settings') WHERE name='source'"
+        } else {
+            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='settings' AND column_name='source'"
+        };
+        if sqlx::query(has_source)
+            .fetch_optional(&mut *conn)
+            .await?
+            .is_some()
+        {
+            for key in
+                sqlx::query_scalar::<_, String>("SELECT key FROM settings WHERE source='file'")
+                    .fetch_all(&mut *conn)
+                    .await?
+            {
+                values.file.insert(key);
+            }
+            if values.file.contains("site_admins_min")
+                && let Some(value) = crate::db::instance::setting(conn, "site_admins_min").await?
+            {
+                values.rows.insert("site_admins_min".to_owned(), value);
+            }
         }
     }
     Ok(values)
@@ -102,12 +153,21 @@ fn rows(
         }
         if setting.kind != Kind::Secret {
             if let Some(control) = Control::by_env(setting.env) {
-                if let Some(value) = control.read(stored) {
-                    row.source = "stored";
+                if let Some(value) = control.read(&stored.rows) {
+                    row.source = if control.keys().iter().any(|key| stored.file.contains(*key)) {
+                        "file"
+                    } else {
+                        "stored"
+                    };
                     row.value = Some(control.shown(&value));
                 } else if let Some(value) = config.controls.value(control.key) {
                     row.value = Some(control.shown(value));
                 }
+            } else if setting.env == st::SITE_ADMINS_MIN.env()
+                && stored.file.contains("site_admins_min")
+            {
+                row.source = "file";
+                row.value = stored.rows.get("site_admins_min").cloned();
             } else if let Some(value) = limits.get(setting.env) {
                 row.value = Some(value.to_string());
             }
@@ -179,11 +239,17 @@ mod tests {
             "AUTH_REGISTRATION" => Some("closed".into()),
             "HOST" => Some("127.0.0.2".into()),
             "DATABASE_URL" => Some("never-print-this".into()),
+            "RCHAT_CONFIG_TOML" => {
+                Some("version=1\n[registration_codes.a]\ncode='never-print-this'".into())
+            }
             "S3_SECRET_KEY_FILE" => Some("no-such-file".into()),
             _ => None,
         });
         let sources = Sources::default();
-        let stored = Values::from([("registration".into(), "sso".into())]);
+        let stored = Values {
+            rows: HashMap::from([("registration".into(), "sso".into())]),
+            ..Default::default()
+        };
         let values = rows(&config, &cli, &sources, &env, &stored);
         assert_eq!(values.len(), rchat_settings::ALL.len());
         let result = |name: &str| {
@@ -195,6 +261,7 @@ mod tests {
         assert_eq!(result("AUTH_REGISTRATION"), (Some("sso"), "stored"));
         assert_eq!(result("APP_MODE").1, "default");
         assert_eq!(result("DATABASE_URL"), (Some("[redacted]"), "env"));
+        assert_eq!(result("RCHAT_CONFIG_TOML"), (Some("[redacted]"), "env"));
         assert_eq!(result("S3_SECRET_KEY"), (Some("[redacted]"), "env"));
         for json in [false, true] {
             assert!(
@@ -217,7 +284,7 @@ mod tests {
             let mut conn = state.db.acquire().await.unwrap();
             let sqlite = conn.backend_name() == "SQLite";
             let values = stored(&mut conn, sqlite).await.unwrap();
-            assert_eq!(values["registration"], "closed");
+            assert_eq!(values.rows["registration"], "closed");
             drop(conn);
             db.done(state).await;
         }

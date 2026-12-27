@@ -131,7 +131,8 @@ test('only the selected peer identity covers its account’s incoming DM and typ
     expect(sent).toEqual([{ type: 'typing', scope: 'd4' }])
 
     owner.identities.show(sibling)
-    owner.store.setState(s => ({ settings: { ...s.settings, p2p: false } }))
+    const state = owner.store.getState()
+    state.applyWsEvent({ type: 'settings_changed', settings: { ...state.settings, p2p: false } })
     expect(owner.identities.list()).toEqual([])
     expect(owner.store.getState().atBottom.d4).toBe(false)
   } finally {

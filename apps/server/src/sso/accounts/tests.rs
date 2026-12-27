@@ -28,6 +28,7 @@ fn identity() -> Identity {
         subject: oidc_key("Subject@corp.example"),
         username_claim: Some("Alice@corp.example".into()),
         display: Some("Alice Smith".into()),
+        groups_missing: false,
         groups: vec!["private-group".into()],
         sid: Some(oidc_key("Session@corp.example")),
     }
@@ -341,16 +342,88 @@ async fn policy_blocks_new_accounts() {
         configure(&mut state, false, true);
         denied(sign_in(&state, &id, None).await, "New accounts are closed");
         configure(&mut state, true, true);
-        for value in ["closed", "sso"] {
+        // Another process may close registration while this copy has cached
+        // the open mode. Only the writer's settings can authorize creation.
+        let _ = Settings::cached(&state.db).await;
+        for (value, created) in [
+            ("closed", None),
+            ("codes", None),
+            ("sso", Some(true)),
+            ("codes", Some(false)),
+        ] {
             sqlx::query("INSERT INTO settings(key,value) VALUES('registration',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(value).execute(&state.db).await.unwrap();
-            Settings::forget(&state.db);
             let result = sign_in(&state, &id, None).await;
-            if value == "closed" {
-                denied(result, "New accounts are closed");
+            if let Some(created) = created {
+                assert!(!session(result.unwrap(), created).is_site_admin);
             } else {
-                session(result.unwrap(), true);
+                denied(result, "New accounts are closed");
             }
         }
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn jit_creation_uses_current_default_servers_and_respects_exclusive_admins() {
+    for (mut state, db) in each_db("sso_first_exclusive").await {
+        configure(&mut state, true, true);
+        let _ = crate::api::policy::Policy::cached(&state.db).await;
+        for sql in [
+            "INSERT INTO servers(name,display_name,password_hash,created_at) VALUES('school','School','protected',1)",
+            "INSERT INTO settings(key,value) VALUES('default_servers','school') ON CONFLICT(key) DO UPDATE SET value='school'",
+            "INSERT INTO settings(key,value,source) VALUES('site_admins_exclusive','1','file') ON CONFLICT(key) DO UPDATE SET value='1',source='file'",
+        ] {
+            sqlx::query(sql).execute(&state.db).await.unwrap();
+        }
+        let user = session(sign_in(&state, &identity(), None).await.unwrap(), true);
+        assert!(!user.is_site_admin);
+        let joined: Vec<String> =
+            sqlx::query_scalar("SELECT server FROM members WHERE username='alice'")
+                .fetch_all(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(joined, ["school"]);
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn unlink_rechecks_password_login_on_the_locked_account() {
+    for (mut state, db) in each_db("sso_unlink_policy").await {
+        configure(&mut state, true, true);
+        let token = super::tests::account(&state, "alice").await;
+        let user = crate::db::get_user(&state.db, "alice")
+            .await
+            .unwrap()
+            .unwrap();
+        link(&state, "alice", &secret_key(&token), &identity())
+            .await
+            .unwrap();
+        may_unlink(&state, &user, "one").await.unwrap();
+        sqlx::query(
+            "INSERT INTO user_policy(uid,key,value,set_at) VALUES($1,'password_login','false',1)",
+        )
+        .bind(user.uid)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let error = unlink(&state, &user, "one").await.unwrap_err();
+        assert_eq!(error.status(), StatusCode::BAD_REQUEST);
+        let links = account_links(&state.db, &state, &user).await.unwrap();
+        assert_eq!(links.len(), 1);
+        assert!(!links[0].can_unlink);
+        sqlx::query("DELETE FROM user_policy WHERE uid=$1")
+            .bind(user.uid)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        unlink(&state, &user, "one").await.unwrap();
+        assert!(
+            account_links(&state.db, &state, &user)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         db.done(state).await;
     }
 }

@@ -5,6 +5,7 @@ import {
   AppWindow,
   Cpu,
   Flag,
+  Globe,
   KeyRound,
   LayoutDashboard,
   Palette,
@@ -14,6 +15,9 @@ import {
   SlidersHorizontal,
   ToggleRight,
   TriangleAlert,
+  Ticket,
+  UserCog,
+  Shield,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -21,6 +25,7 @@ import { powRow, powSearch } from '../../lib/admin_pow'
 import { PowSection } from './pow'
 import { BRAND_ROWS } from '../../lib/admin_brand'
 import { adminRow, featureSearchRows } from '../../lib/admin_rows'
+import { infrastructureRows, infrastructureSections } from '../../lib/admin/infrastructure'
 import { useStore } from '../../lib/store'
 import type { AdminSection } from '../../lib/view'
 import { SettingsPage, type PageSection } from '../settings_page'
@@ -34,9 +39,18 @@ import { EncryptionSection } from './encryption'
 import { ComplianceExport } from './compliance'
 import { COMPLIANCE_LINE, COMPLIANCE_TITLE } from '../../lib/admin_compliance'
 import { FeaturesSection } from './features'
+import { FedAttention, FedSection, useFedHosts } from './fed_list'
+import { CopiesSection } from './infrastructure_copies'
+import { DomainsSection } from './infrastructure_domains'
+import { NetworksSection } from './infrastructure_networks'
+import { PlacementSection } from './infrastructure_placement'
+import { StorageSection } from './infrastructure_storage'
 import { OverviewSection, OverviewSummary } from './overview'
 import { ReportPage, ReportsSection } from './reports'
 import { ServerPage, ServersSection } from './servers'
+import { RegistrationCodesSection } from './registration_codes'
+import { ProfilesSection } from './profiles'
+import { SiteAdminsSection } from './site_admins'
 import { SecuritySection } from './security'
 import { UserPage, UsersSection } from './users'
 
@@ -45,9 +59,14 @@ const SECTIONS: Record<AdminSection, { label: string; icon: LucideIcon }> = {
   features: { label: 'Features', icon: ToggleRight },
   branding: { label: 'Branding', icon: Palette },
   users: { label: 'Users', icon: Users },
+  registration_codes: { label: 'Registration codes', icon: Ticket },
+  profiles: { label: 'Access profiles', icon: UserCog },
+  site_admins: { label: 'Site admins', icon: Shield },
   security: { label: 'Security', icon: ShieldCheck },
   pow: { label: 'Proof of work', icon: Cpu },
   servers: { label: 'Servers', icon: Server },
+  ...infrastructureSections,
+  fed: { label: 'Other instances', icon: Globe },
   applications: { label: 'Applications', icon: AppWindow },
   audit: { label: 'Audit log', icon: ScrollText },
   reports: { label: 'Reports', icon: Flag },
@@ -63,18 +82,34 @@ function Page() {
   const place = useStore(s => s.adminPage)
   const openAdmin = useStore(s => s.openAdmin)
   const closeAdmin = useStore(s => s.closeAdmin)
-  const item = place?.item ?? null
+  const section = place?.section
+  const selected = place?.item ?? null
+  // The settings shell retains previously visited pages. Never send a placement
+  // key or copy ID to another section as a username, server or report ID.
+  const item = section && Object.hasOwn(infrastructureSections, section) ? null : selected
   const config = useConfigStore(s => s.config)
+  const [hosts, hostSource] = useFedHosts(place !== null)
   useConfigSync(place !== null)
   const sections = useMemo((): PageSection[] => {
+    const infrastructureSearch = [...infrastructureRows, ...featureSearchRows()]
     const body: Record<AdminSection, PageSection['render']> = {
       overview: () => <OverviewSection />,
       features: () => <FeaturesSection />,
       branding: () => <BrandingSection />,
       users: () => (item === null ? <UsersSection /> : <UserPage key={item} username={item} />),
+      registration_codes: () => <RegistrationCodesSection />,
+      profiles: () => <ProfilesSection />,
+      site_admins: () => <SiteAdminsSection />,
       security: () => <SecuritySection />,
       pow: () => <PowSection />,
       servers: () => (item === null ? <ServersSection /> : <ServerPage key={item} name={item} />),
+      domains: () => section === 'domains' && <DomainsSection key={selected} item={selected} />,
+      placement: () =>
+        section === 'placement' && <PlacementSection key={selected} item={selected} />,
+      copies: () => section === 'copies' && <CopiesSection key={selected} item={selected} />,
+      networks: () => section === 'networks' && <NetworksSection />,
+      storage: () => section === 'storage' && <StorageSection />,
+      fed: () => <FedSection load={hosts} source={hostSource} />,
       applications: () =>
         item === null ? <ApplicationsSection /> : <ApplicationPage key={item} id={item} />,
       audit: () => <AuditSection />,
@@ -91,8 +126,11 @@ function Page() {
     return (Object.keys(SECTIONS) as AdminSection[]).map(id => ({
       id,
       ...SECTIONS[id],
+      badge: id === 'fed' ? <FedAttention load={hosts} /> : undefined,
       rows:
-        id === 'security' || id === 'applications'
+        id === 'security' ||
+        id === 'applications' ||
+        (id === 'profiles' && config?.sso_rules_enabled)
           ? featureSearchRows().filter(r => r.section === id)
           : id === 'features'
             ? [
@@ -191,10 +229,12 @@ function Page() {
                         ]
                       : id === 'pow'
                         ? powSearch
-                        : undefined,
+                        : Object.hasOwn(infrastructureSections, id)
+                          ? infrastructureSearch.filter(r => r.section === id)
+                          : undefined,
       render: body[id],
     }))
-  }, [item, config])
+  }, [item, selected, section, config, hosts, hostSource])
   if (!place) return null
   return (
     <SettingsPage
@@ -202,11 +242,17 @@ function Page() {
       sections={sections}
       active={place.section}
       row={place.row}
-      heading={item === null ? undefined : place.section === 'reports' ? `Report ${item}` : item}
+      heading={
+        selected === null
+          ? undefined
+          : place.section === 'reports'
+            ? `Report ${selected}`
+            : selected
+      }
       headingName={place.section !== 'reports'}
       summary={<OverviewSummary />}
       onSection={(id, row) => openAdmin(isSection(id) ? id : null, null, row ?? null)}
-      onBack={item === null ? undefined : () => openAdmin(place.section)}
+      onBack={selected === null ? undefined : () => openAdmin(place.section)}
       onClose={closeAdmin}
     />
   )

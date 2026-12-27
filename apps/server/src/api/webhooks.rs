@@ -28,6 +28,7 @@ use crate::api::access::{
     Proof, ResolvedChannel, ServerAccess, plain_member_perms, resolve_channel, resolve_message,
     resolve_server, timed_out_error, webhook_channel,
 };
+use crate::api::access_profiles::content::Manage;
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
 use crate::api::budget::slow_down;
 use crate::api::messages::{
@@ -561,7 +562,12 @@ async fn manager_channel(
 /// Checks a webhook name: 1 to 80 characters after trimming, no control, format or invisible
 /// characters, the profanity filter, and never a name that passes for someone in the server:
 /// a member's username or display name, or the instance staff, compared by `name_key`.
-async fn check_name(db: &Db, server: &str, raw: &str) -> Result<String, ApiError> {
+async fn check_name(
+    db: &Db,
+    settings: &Settings,
+    server: &str,
+    raw: &str,
+) -> Result<String, ApiError> {
     let name = raw.trim().to_string();
     if name.is_empty() {
         return Err(ApiError::invalid("Name is required", "name"));
@@ -570,9 +576,7 @@ async fn check_name(db: &Db, server: &str, raw: &str) -> Result<String, ApiError
     if name.chars().any(hidden_char) {
         return Err(ApiError::invalid("Name has invalid characters", "name"));
     }
-    Settings::cached(db)
-        .await
-        .check_profanity(ProfanityTarget::Usernames, &name)?;
+    settings.check_profanity(ProfanityTarget::Usernames, &name)?;
     let keys = name_keys(&name);
     if keys.iter().any(String::is_empty) {
         return Err(ApiError::invalid("Name is required", "name"));
@@ -741,6 +745,7 @@ pub(crate) async fn update_webhook(
     } = req;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
+    let settings = Manage::Incoming.require(db, &user.username).await?;
     let (hook, row) = managed_hook(db, &access, &user, id).await?;
     if row.try_get::<String, _>(11)? == "follow" {
         return Err(ApiError::invalid(
@@ -756,7 +761,7 @@ pub(crate) async fn update_webhook(
         Some(_) | None => None,
     };
     let new_name = match new_name {
-        Some(n) if n.trim() != hook.name => check_name(db, access.name(), &n).await?,
+        Some(n) if n.trim() != hook.name => check_name(db, &settings, access.name(), &n).await?,
         Some(_) | None => hook.name.clone(),
     };
     let kind = avatar_kind.unwrap_or(hook.avatar_kind);
@@ -852,7 +857,8 @@ pub(crate) async fn reset_token(
     Authed(user): Authed,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Json<WebhookSecret>, ApiError> {
-    switched_on(&site_switches(&state.db).await)?;
+    let settings = Manage::Incoming.require(&state.db, &user.username).await?;
+    switched_on(&Switches::site(&settings))?;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
     let (hook, row) = managed_hook(db, &access, &user, id).await?;
@@ -1124,32 +1130,17 @@ async fn creator_may_group(db: &Db, hook: &Hook) -> Result<bool, ApiError> {
 }
 
 /// Who a webhook's upload is charged to: its owner, and its server's webhooks together.
-/// Refused before anything is read when uploads are off, the webhook has no owner, or the
-/// budget is already used up.
-async fn upload_charge<'a>(
-    db: &Db,
-    hook: &'a Hook,
-    at: i64,
-) -> Result<media::Charge<'a>, ApiError> {
-    if !Settings::cached(db).await.asset_uploads {
-        return Err(ApiError::off_site(
-            StatusCode::FORBIDDEN,
-            "File uploads are turned off on this server",
-            &rchat_settings::items::FEATURE_FILE_UPLOADS,
-        ));
-    }
+fn upload_charge(hook: &Hook) -> Result<media::Charge<'_>, ApiError> {
     let Some(owner) = hook.creator.as_deref() else {
         return Err(ApiError::conflict(
             StatusCode::FORBIDDEN,
             "This webhook has no owner, so it cannot upload files",
         ));
     };
-    let charge = media::Charge {
+    Ok(media::Charge {
         account: owner,
         hooks_of: Some(&hook.server),
-    };
-    media::check_budget(db, charge, 1, media::budget(), at).await?;
-    Ok(charge)
+    })
 }
 
 async fn read_execute(
@@ -1174,10 +1165,22 @@ async fn read_execute(
     }
     let file_only = declared.is_some_and(|n| n > EXECUTE_FORM_MAX as u64);
     let room = async {
-        let charge = upload_charge(&state.db, hook, state.clock.unix()).await?;
+        let charge = upload_charge(hook)?;
+        let budget = media::budget();
+        let rules = super::access_profiles::content::upload(state, charge, budget).await?;
+        media::check_budgets(
+            &state.db,
+            charge,
+            1,
+            rules.budget,
+            budget,
+            state.clock.unix(),
+        )
+        .await?;
         let slot = media::reading_slot(&state.db, charge.account)?;
         let body = state.limits.upload_body_bytes();
-        media::reserve(slot, declared, body, file_only).await
+        let held = media::reserve(slot, declared, body, file_only).await?;
+        Ok::<_, ApiError>((held, rules.max))
     };
     let (most, mut held, mut refused) = match room.await {
         Ok(held) => (usize::MAX, Some(held), None),
@@ -1203,7 +1206,7 @@ async fn read_execute(
                 );
             }
             Some(_) | None if file.is_none() && field.file_name().is_some() => {
-                let held = match (held.take(), refused.take()) {
+                let (held, max) = match (held.take(), refused.take()) {
                     (Some(held), _) => held,
                     (None, Some(e)) => return Err(e),
                     (None, None) => {
@@ -1213,8 +1216,15 @@ async fn read_execute(
                 let filename = media::clean_filename(field.file_name().unwrap_or("file"));
                 let mime =
                     media::clean_mime(field.content_type().unwrap_or("application/octet-stream"));
-                let max = state.limits.upload_bytes();
-                let data = media::read_file(field, max, held, &watch).await?;
+                let data = media::read_file(field, max, held, &watch)
+                    .await
+                    .map_err(|e| {
+                        if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                            media::hook_too_large()
+                        } else {
+                            e
+                        }
+                    })?;
                 file = Some(Upload {
                     filename,
                     mime,
@@ -1267,7 +1277,7 @@ async fn post(
     check_len(&content, state.limits.message_max_chars, "Message")?;
     let text = crate::api::text::Text::screened(&settings, content.clone())?;
     let name = match username.as_deref() {
-        Some(n) if n.trim() != hook.name => check_name(db, &hook.server, n).await?,
+        Some(n) if n.trim() != hook.name => check_name(db, &settings, &hook.server, n).await?,
         Some(_) | None => hook.name.clone(),
     };
     let (kind, color) = override_avatar(avatar.as_deref(), hook)?;
@@ -1402,13 +1412,25 @@ async fn post(
                 ));
             };
             settings.check_profanity(ProfanityTarget::FileNames, &filename)?;
-            let charge = upload_charge(db, hook, state.clock.unix()).await?;
+            let charge = upload_charge(hook)?;
             let place = media::sealed::Place::Channel(hook.channel_id);
             let key = media::sealed::place_key(db, place).await?;
             let stored = media::stored::Details::Remove.stored(data).await?;
+            let (placement, stored) = crate::infrastructure::stores::prepare(
+                db,
+                Some(&hook.server),
+                rchat_placement::Class::Attachment,
+                Default::default(),
+                key.is_some(),
+                state.limits.upload_bytes(),
+                stored,
+            )
+            .await?;
             let (id, _) = media::save_within(
                 state,
                 &uploads,
+                &placement,
+                charge.hooks_of,
                 &filename,
                 &mime,
                 &stored,
@@ -1831,6 +1853,21 @@ impl Outbound {
 
 static OUTBOUND: RwLock<Option<Outbound>> = RwLock::new(None);
 
+/// Protect newly configured addresses before publishing them to the router.
+/// Keep retired names protected until the next start, including during reload.
+pub(crate) fn protect_domains(primary: &str, names: Vec<String>) {
+    let mut held = OUTBOUND.write().unwrap_or_else(|e| e.into_inner());
+    if let Some(policy) = held.as_mut()
+        && policy.own_hosts.iter().any(|host| host == primary)
+    {
+        for name in names {
+            if !policy.own_hosts.contains(&name) {
+                policy.own_hosts.push(name);
+            }
+        }
+    }
+}
+
 /// Sets the operator's outbound rules at startup. A later start in the same process replaces
 /// them. Allowlist entries without a port open every port of that host, so they are logged as
 /// a warning.
@@ -2146,7 +2183,7 @@ pub(crate) async fn create_outgoing(
     } = req;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    let switches = Switches::site(&Settings::cached(db).await);
+    let switches = Switches::site(&Manage::Outgoing.require(db, &user.username).await?);
     let _sending = sending_on(&switches)?;
     let plain = access.member_perms(db, &user.username).await?;
     if !access.is_member() || plain & MANAGE_BITS == 0 {
@@ -2254,6 +2291,7 @@ pub(crate) async fn update_outgoing(
     } = req;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
+    let settings = Manage::Outgoing.require(db, &user.username).await?;
     let row = managed_outgoing(db, &access, id).await?;
     let owner: Option<String> = row.try_get(4)?;
     let before = outgoing_rows(db, &[row], None).await?.remove(0);
@@ -2287,7 +2325,7 @@ pub(crate) async fn update_outgoing(
         Some(_) | None => before.url.clone(),
     };
     if enabled && !before.enabled {
-        let switches = Switches::site(&Settings::cached(db).await);
+        let switches = Switches::site(&settings);
         let _sending = sending_on(&switches)?;
     }
     let moves =
@@ -2383,6 +2421,7 @@ pub(crate) async fn reset_secret(
 ) -> Result<Json<OutgoingSecret>, ApiError> {
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
+    Manage::Outgoing.require(db, &user.username).await?;
     let row = managed_outgoing(db, &access, id).await?;
     rare::take(&state, Rare::Webhook, Some(&user))?;
     let hook_name: String = row.try_get(1)?;
@@ -2562,7 +2601,7 @@ pub(crate) async fn test_outgoing(
 ) -> Result<Json<OkResp>, ApiError> {
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    let switches = Switches::site(&Settings::cached(db).await);
+    let switches = Switches::site(&Manage::Outgoing.require(db, &user.username).await?);
     let _sending = sending_on(&switches)?;
     let row = managed_outgoing(db, &access, id).await?;
     if row.try_get::<i64, _>(5)? == 0 {
@@ -3434,10 +3473,21 @@ async fn dispatch(
     pool: &Pool,
 ) -> Result<Vec<tokio::task::JoinHandle<bool>>, ApiError> {
     let mut started = OUTGOING
-        .dispatch(&state.db, at, pool, |id| {
-            let (state, policy) = (state.clone(), policy.clone());
-            async move { deliver(&state, &policy, id, at).await }
-        })
+        .dispatch_where(
+            &state.db,
+            at,
+            pool,
+            |server, hook| {
+                state
+                    .hub
+                    .placement()
+                    .job(Some(server), &format!("webhook:{hook}"))
+            },
+            |id| {
+                let (state, policy) = (state.clone(), policy.clone());
+                async move { deliver(&state, &policy, id, at).await }
+            },
+        )
         .await?;
     started.extend(
         PEER_OUTGOING
@@ -5000,6 +5050,121 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn webhook_management_follows_the_manager_but_execution_stays_with_the_server() {
+        use crate::api::ReasonKind;
+        use crate::api::access_profiles::content::tests::{assign, exception};
+        let (state, path, cid) = setup("hook_profile").await;
+        let db = &state.db;
+        switch_on(db).await;
+        let existing = create(&state, "owner", cid, "Existing").await.unwrap();
+        let incoming = existing.webhook.id;
+        let outgoing =
+            outgoing_hook(db, "https://93.184.216.34/a", "message.created", "owner").await;
+        assign(
+            db,
+            "owner",
+            &[
+                ("incoming_webhooks", "false"),
+                ("outgoing_webhooks", "false"),
+                ("profanity_filter", "true"),
+            ],
+        )
+        .await;
+        let denied = |err: ApiError, key: &str| {
+            assert_eq!(err.status(), StatusCode::NOT_FOUND);
+            let reason = err.reason().unwrap();
+            assert_eq!(reason.kind, ReasonKind::OffAccount);
+            assert_eq!(reason.control.as_deref(), Some(key));
+        };
+        let owner = || Authed(mem_user("owner", false));
+        let at = |id| Path(("rchat".to_string(), id));
+        denied(
+            create(&state, "owner", cid, "New").await.err().unwrap(),
+            "incoming_webhooks",
+        );
+        denied(
+            update_webhook(
+                State(state.clone()),
+                owner(),
+                at(incoming),
+                Json(serde_json::from_value(json!({"name":"Other"})).unwrap()),
+            )
+            .await
+            .err()
+            .unwrap(),
+            "incoming_webhooks",
+        );
+        denied(
+            reset_token(State(state.clone()), owner(), at(incoming))
+                .await
+                .err()
+                .unwrap(),
+            "incoming_webhooks",
+        );
+        denied(
+            create_outgoing(
+                State(state.clone()),
+                owner(),
+                Path("rchat".into()),
+                Json(NewOutgoing {
+                    name: "New".into(),
+                    url: "invalid".into(),
+                    events: vec![],
+                }),
+            )
+            .await
+            .err()
+            .unwrap(),
+            "outgoing_webhooks",
+        );
+        denied(
+            update_outgoing(
+                State(state.clone()),
+                owner(),
+                at(outgoing),
+                Json(serde_json::from_value(json!({"enabled":false})).unwrap()),
+            )
+            .await
+            .err()
+            .unwrap(),
+            "outgoing_webhooks",
+        );
+        denied(
+            reset_secret(State(state.clone()), owner(), at(outgoing), None)
+                .await
+                .err()
+                .unwrap(),
+            "outgoing_webhooks",
+        );
+        denied(
+            test_outgoing(State(state.clone()), owner(), at(outgoing))
+                .await
+                .err()
+                .unwrap(),
+            "outgoing_webhooks",
+        );
+        let posted = run(
+            &state,
+            &incoming.to_string(),
+            &existing.token,
+            json!({"content":"still here"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(posted.content, "still here");
+        exception(db, "owner", "incoming_webhooks", "true").await;
+        let err = create(&state, "owner", cid, "fuck").await.err().unwrap();
+        assert!(err.error().contains("profanity"));
+        assert!(create(&state, "owner", cid, "Restored").await.is_ok());
+        assert!(
+            delete_outgoing(State(state.clone()), owner(), at(outgoing))
+                .await
+                .is_ok()
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn the_incoming_webhooks_switch_stops_creating_and_posting_and_keeps_them() {
         use crate::api::admin::{get_settings, patch_settings};
         use crate::api::{Reason, ReasonKind};
@@ -5031,6 +5196,7 @@ mod tests {
                 Some(Reason {
                     kind: ReasonKind::OffSite,
                     control: Some("incoming_webhooks".to_string()),
+                    value: None,
                     retry_after: None,
                     field: None,
                     until: None,

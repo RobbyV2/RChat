@@ -20,6 +20,7 @@ import { awaitingInstance } from '../lib/instances'
 import { shellInfo } from '../lib/platform'
 import { UnavailableAccount } from './account_login'
 import { AddInstanceFlow, useAddingAllowed } from '../components/add_instance'
+import { DomainHandoffOffer } from '../components/domain_handoff'
 import { SignInStep } from '../components/sign_in_step'
 import { SlowCheckDialog } from '../components/trust/slow_confirm'
 import StatusClock, { ThemeToggle } from '../components/status_clock'
@@ -163,6 +164,9 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
                 <Button onClick={() => setAdding(true)} place="self-start">
                   Use another instance
                 </Button>
+              )}
+              {!owner && !missing && !authed && next === '/' && (
+                <DomainHandoffOffer account={account} info={info ?? null} />
               )}
               <SignInStep
                 back={next}

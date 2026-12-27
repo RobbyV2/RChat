@@ -19,6 +19,7 @@ import {
   type LocalFile,
 } from './download'
 import { channelAllowed } from './owner'
+import { downloadSchedule } from './room_events'
 import { MIB } from './retention'
 
 function wait(clock: Time, ms: number, signal: AbortSignal) {
@@ -109,7 +110,11 @@ export class Downloader {
     const s = this.account.store.getState()
     if (server) {
       const channel = s.servers[server]?.channels.find(c => c.id === id)
-      if (!scope.startsWith('c:') || !channel || !channelAllowed(this.account, server, id))
+      if (
+        !scope.startsWith('c:') ||
+        !channel ||
+        !channelAllowed(this.account, server, id, channel.kind === 'voice')
+      )
         return null
       return { scope, server, label: channel.name, sensitive: !!channel.sensitive }
     }
@@ -272,6 +277,24 @@ export class Downloader {
       }
       const before = d.pending.before ?? undefined
       try {
+        const id = Number(scope.slice(2))
+        if (
+          server &&
+          this.account.store
+            .getState()
+            .servers[server]?.channels.some(c => c.id === id && c.kind === 'voice')
+        ) {
+          const schedule = await downloadSchedule(this.account, server, id, signal, async () => {
+            await this.pace.take(limits?.gap_ms ?? 2000, signal)
+            this.check()
+            if (!allowed() || (!metered && constrainedNetwork())) throw new StaleCopy()
+          })
+          this.check()
+          if (!allowed() || !channelAllowed(this.account, server, id, true)) throw new StaleCopy()
+          await store.saveSchedule(d, schedule, this.now(), signal)
+          this.changed()
+          return
+        }
         const page = await this.account.offlineBulkMessages(
           scope,
           before,
@@ -280,10 +303,21 @@ export class Downloader {
         )
         if (page.scope !== scope) throw new Error('Unexpected history destination')
         validateBatch(d, page.messages, page.next)
-        const files = await this.attachments(d, page.messages, signal)
+        const files = page.forum?.config.hide_downloads
+          ? []
+          : await this.attachments(d, page.messages, signal)
         this.check()
         if (!allowed()) throw new StaleCopy()
-        d = await store.append(d, page.messages, page.next, this.now(), files, signal, this.blocked)
+        d = await store.append(
+          d,
+          page.messages,
+          page.next,
+          this.now(),
+          files,
+          signal,
+          this.blocked,
+          page.forum
+        )
         retries = 0
         this.changed()
       } catch (e) {

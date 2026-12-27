@@ -1,0 +1,221 @@
+import { expect, test } from 'bun:test'
+import { renderToStaticMarkup as html } from 'react-dom/server'
+import { AppRecords } from '../../components/apps/records'
+import { RecordError, RecordField } from '../../components/apps/records_fields'
+import { RecordInspector } from '../../components/apps/records_inspector'
+import {
+  RecordBoard,
+  RecordCalendar,
+  RecordChart,
+  RecordTable,
+} from '../../components/apps/records_views'
+import type { AppClient, AppRecord, InstalledApp } from '../apps/installed'
+import { fromApp } from '../apps/reasons'
+import { viewHints } from '../apps/records'
+import { appTemplates } from '../apps/templates'
+import { Refused } from '../refusal'
+
+const installed = (id: string): InstalledApp => ({
+  id: 42,
+  server: 'club',
+  revision: 1,
+  can_manage: false,
+  state: 'on',
+  definition: appTemplates.find(app => app.id === id)!,
+})
+const app = installed('board')
+const client = {} as AppClient
+const collection = app.definition.collections[0]
+const hints = viewHints(app.definition, collection)
+const record: AppRecord = {
+  id: 'ca_1',
+  collection: collection.name,
+  version: 7,
+  created_at: 0,
+  updated_at: 1000,
+  author: '',
+  values: {
+    title: 'Team <script>',
+    status: 'Doing',
+    due: 1000,
+    details: '**Start** ![photo](https://example.invalid/x) [bad](javascript:alert)',
+  },
+}
+const unexpected = (): never => {
+  throw new Error('Rendering should have no side effects.')
+}
+const context = { app, client, onSaved: unexpected }
+const inspector = {
+  ...context,
+  hints,
+  collection,
+  save: unexpected,
+  close: unexpected,
+  reload: unexpected,
+  saving: false,
+}
+const visible = { collection, records: [record], hints, open: unexpected }
+
+test('installed app browser exposes collection, search and layout actions only for an active app', () => {
+  const markup = html(<AppRecords app={app} client={client} />)
+  expect(markup).toContain('Unverified')
+  expect(markup).toContain(app.definition.author.name)
+  for (const text of [
+    'Collection',
+    'New record',
+    'Search records',
+    'Board',
+    'Calendar',
+    'Chart',
+    'Form',
+    'Table',
+  ])
+    expect(markup).toContain(text)
+  expect(markup).toContain('role="search"')
+  for (const state of ['paused', 'removed'] as const)
+    expect(html(<AppRecords app={{ ...app, state }} client={client} />)).not.toContain('New record')
+  const readOnly = { ...collection, create: 'false' }
+  const definition = { ...app.definition, collections: [readOnly] }
+  expect(html(<AppRecords app={{ ...app, definition }} client={client} />)).not.toContain(
+    'New record'
+  )
+})
+
+test('the collection templates bind board, form, calendar and poll views to their own fields', () => {
+  expect(hints).toMatchObject({ view: 'board', board: 'status' })
+  const classroom = installed('classroom').definition
+  expect(viewHints(classroom, classroom.collections[1])).toMatchObject({
+    view: 'calendar',
+    start: 'due',
+  })
+  expect(viewHints(classroom, classroom.collections[2])).toMatchObject({
+    view: 'form',
+    submit: 'Submit',
+  })
+  const poll = installed('poll').definition
+  expect(viewHints(poll, poll.collections[0])).toMatchObject({ view: 'chart', x: 'vote' })
+})
+
+test('the same record has keyboard actions, a calendar date and an accessible table for chart values', () => {
+  const board = html(<RecordBoard {...visible} move={unexpected} />)
+  expect(board).toContain('Move to column')
+  expect(board).toContain('Doing')
+  expect(board).toContain('Team &lt;script&gt;')
+  const table = html(<RecordTable {...visible} />)
+  expect(table).toContain('Open record ca_1')
+  expect(table).toContain('scope="col"')
+  expect(table).toContain('Anonymous')
+  const agenda = html(<RecordCalendar {...visible} />)
+  expect(agenda).toContain('Calendar agenda')
+  expect(agenda).toContain('1970-01-01T00:00:01.000Z')
+  const chart = html(<RecordChart {...visible} records={[record, { ...record, id: 'ca_2' }]} />)
+  expect(chart).toContain('Chart data table')
+  expect(chart).toContain('Doing')
+  expect(chart).toContain('<td>2</td>')
+})
+
+test('record detail offers JSON and explicit actions, with no app markup or remote embeds', () => {
+  const detail = html(<RecordInspector {...inspector} record={record} />)
+  expect(detail).toContain('Edit record')
+  expect(detail).toContain('Delete record')
+  expect(detail).not.toContain('Confirm delete')
+  expect(detail).toContain('Record JSON')
+  expect(detail).toContain('Anonymous')
+  expect(detail).toContain('<strong>Start</strong>')
+  expect(detail).not.toMatch(/<img|<script|src=|href=/)
+  const move = html(<RecordInspector {...inspector} record={record} initial={{ status: 'Done' }} />)
+  expect(move).toContain('Confirm changes')
+  expect(move).toContain('Done')
+  expect(move).toContain('Version 7')
+})
+
+test('entry forms label required fields and connect field errors to the right input', () => {
+  const form = html(<RecordInspector {...inspector} />)
+  expect(form).toContain('Create record')
+  expect(form).toContain('(required)')
+  expect(form).toContain('type="datetime-local"')
+  expect(form).toContain('People who can read this record can see your username.')
+  const error = html(
+    <RecordField
+      context={context}
+      field={collection.fields[0]}
+      input=""
+      error="Check the title."
+      onChange={unexpected}
+    />
+  )
+  const description = error.match(/aria-describedby="([^"]+)"/)?.[1]
+  expect(!!description).toBe(true)
+  expect(error).toContain('id="' + description + '" role="alert"')
+  expect(error).toContain('aria-invalid="true"')
+})
+
+test('app refusals attribute the words to the installed app and escape authored markup', () => {
+  const text = html(
+    <RecordError app={app} error={new Refused(fromApp('Different app', '<b>No</b>'))} />
+  )
+  expect(text).toContain('From Board')
+  expect(text).toContain('&lt;b&gt;No&lt;/b&gt;')
+  expect(text).not.toContain('Different app')
+})
+
+test('an Office document opens read-only with its record history and no server-side writes', () => {
+  const office = installed('office')
+  const collection = office.definition.collections[1]
+  const saved = {
+    ...record,
+    collection: collection.name,
+    values: { title: 'Book', content: { tabs: [] } },
+  }
+  const markup = html(
+    <RecordInspector
+      {...inspector}
+      app={office}
+      hints={{}}
+      collection={collection}
+      record={saved}
+    />
+  )
+  expect(markup).toContain('Version history')
+  expect(markup).toContain('Export saved XLSX')
+  expect(markup).not.toContain('Import XLSX')
+})
+
+test('search follows declared text and rich document fields, including exclusions and masks', () => {
+  const browser = (collection: typeof visible.collection) =>
+    html(
+      <AppRecords
+        app={{ ...app, definition: { ...app.definition, collections: [collection] } }}
+        client={client}
+      />
+    )
+  for (const kind of ['text', 'rich']) {
+    const docs = { ...collection, fields: [{ name: 'body', type: 'doc', doc: { kind } }] }
+    expect(browser(docs)).toContain('Search records')
+    expect(browser({ ...docs, search: ['body'] })).toContain('Search records')
+    expect(browser({ ...docs, search: [] })).not.toContain('Search records')
+    expect(
+      browser({ ...docs, see_fields: [{ fields: ['body'], rule: 'me.admin' }] })
+    ).not.toContain('Search records')
+  }
+  expect(
+    browser({ ...collection, fields: [{ name: 'body', type: 'doc', doc: { kind: 'sheet' } }] })
+  ).not.toContain('Search records')
+})
+
+test('review shows the value the server will restore when a defaulted field is cleared', () => {
+  const collection = {
+    ...inspector.collection,
+    fields: [{ name: 'enabled', type: 'bool', default: false }],
+  }
+  const markup = html(
+    <RecordInspector
+      {...inspector}
+      collection={collection}
+      record={{ ...record, values: { enabled: true } }}
+      initial={{ enabled: '' }}
+    />
+  )
+  expect(markup.replace(/<[^>]*>/g, '')).toContain('Reset to default · No')
+  expect(markup).not.toContain('Clear this field')
+})

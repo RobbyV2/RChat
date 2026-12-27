@@ -1,6 +1,26 @@
 use rchat_fed::guard::{Fetch, KeyFetchGuard, LookupGuard};
 use rchat_fed::limits::{key_fetch, lookup_new_hosts};
 
+#[test]
+fn operators_can_tighten_the_fetch_and_pressure_thresholds() {
+    use rchat_fed::guard::FetchLimits;
+    let mut guard = KeyFetchGuard::default();
+    let limits = FetchLimits {
+        per_minute: 2,
+        per_network_minute: 1,
+        stamp_at: 1,
+    };
+    assert_eq!(guard.hello("x", "a", false, false, T0, limits), Fetch::Ok);
+    assert_eq!(guard.hello("x", "b", false, false, T0, limits), Fetch::Busy);
+    assert_eq!(
+        guard.hello("y", "b", false, false, T0, limits),
+        Fetch::StampNeeded
+    );
+    assert_eq!(guard.hello("y", "b", true, false, T0, limits), Fetch::Ok);
+    assert_eq!(guard.hello("y", "c", true, false, T0, limits), Fetch::Busy);
+    assert_eq!(guard.hello("y", "c", false, true, T0, limits), Fetch::Ok);
+}
+
 const T0: i64 = 1_800_000_000;
 
 #[test]

@@ -152,7 +152,9 @@ fn the_release_table_lists_its_features_with_sealed_letters() {
             "directory",
             "servers",
             "rooms",
-            "rooms.sealed"
+            "rooms.sealed",
+            "apps.links",
+            "apps"
         ]
     );
     for release in &table {
@@ -208,8 +210,8 @@ fn sealed_letters_are_listed_only_by_an_instance_that_ships_them_and_no_service_
 }
 
 #[test]
-fn the_apps_and_moves_slots_are_reserved_and_no_release_uses_them() {
-    assert_eq!(levels::RESERVED, ["apps", "moves"]);
+fn the_moves_slot_is_reserved_and_no_release_uses_it() {
+    assert_eq!(levels::RESERVED, ["moves"]);
     for release in levels::releases() {
         for name in levels::RESERVED {
             assert!(!release.caps.features.iter().any(|f| f.name == name));
@@ -247,8 +249,8 @@ fn every_method_in_the_schema_belongs_to_one_service_of_the_table() {
             }
         }
     }
-    assert_eq!(empty, ["AppsService"]);
-    assert_eq!(methods.len(), 32);
+    assert!(empty.is_empty());
+    assert_eq!(methods.len(), 48);
     let of = |path: &str| Service::of_method(path);
     for path in &methods {
         assert!(of(path).is_some(), "{path}");
@@ -287,7 +289,12 @@ fn every_method_in_the_schema_belongs_to_one_service_of_the_table() {
         of("/rchat.fed.v1.DirectoryService/Search"),
         Some(Service::Directory)
     );
-    assert_eq!(of("/rchat.fed.v1.AppsService/Open"), None);
+    assert_eq!(of("/rchat.fed.v1.AppsService/Open"), Some(Service::Apps));
+    assert_eq!(of("/rchat.fed.v1.AppsService/Join"), None);
+    assert_eq!(
+        of("/rchat.fed.v1.LinksService/Send"),
+        Some(Service::AppLinks)
+    );
     assert_eq!(
         of("/rchat.fed.v1.ServerEventsService/Push"),
         Some(Service::Servers)
@@ -636,7 +643,7 @@ fn an_instance_lists_and_serves_what_its_own_release_speaks() {
             "letters.sealed"
         ]
     );
-    assert_eq!(names(levels::ours("0.9.0", false).unwrap()).len(), 8);
+    assert_eq!(names(levels::ours("0.9.0", false).unwrap()).len(), 10);
     assert_eq!(levels::ours("0.7.0", false), None);
     assert_eq!(levels::ours("0.9.1", true), None);
     assert_eq!(

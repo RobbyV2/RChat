@@ -37,8 +37,7 @@ export function useLayerFocus(
     const panel = ref.current
     if (!panel || !active || !trap) return
     const tab = (event: KeyboardEvent) => {
-      if (event.key === 'Tab' && !event.isComposing && !layerAbove(panel))
-        keepTabInside(panel, event)
+      if (!event.isComposing) keepTabInside(panel, event)
     }
     window.addEventListener('keydown', tab)
     return () => window.removeEventListener('keydown', tab)

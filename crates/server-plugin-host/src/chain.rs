@@ -112,6 +112,7 @@ impl<O: Clone + Send + Sync + 'static> Slot<O> {
 }
 
 /// One call of `P` as a call of its own (a hook call no request's `Gated` values belong to).
+#[cfg(test)]
 pub async fn run<P>(
     live: &Arc<Live>,
     input: P::Input,
@@ -122,22 +123,21 @@ where
     P::Input: Clone,
     P::Output: Clone + Sync,
 {
-    run_in::<P>(live, live.next_call(), input, original).await
+    run_for::<P>(live, None, input, original).await
 }
 
-/// One call of `P` inside call `call` (the request whose `Gated` values its handlers may use).
-pub async fn run_in<P>(
+/// A point whose store is owned by the embedding server can run the two
+/// halves separately and skip the second half on a no-op or failed commit.
+pub(crate) async fn before<P>(
     live: &Arc<Live>,
     call: u64,
+    viewer: Option<&Caller>,
     input: P::Input,
-    original: Original<P>,
-) -> Result<P::Output, Stop>
+) -> Result<P::Input, Stop>
 where
     P: Point,
     P::Input: Clone,
-    P::Output: Clone + Sync,
 {
-    let host = Handle::current();
     let mut x = input;
     for h in live.handlers::<P, BeforeFn<P>>(Kind::Before) {
         let backup = x.clone();
@@ -149,7 +149,7 @@ where
                 P::ID,
                 Kind::Before,
                 &clock,
-                (h.f)(h.ctx.clone(), x),
+                (h.f)(h.ctx.__for_call(live.seal, call, viewer), x),
             )
             .await;
         match got {
@@ -174,10 +174,28 @@ where
         }
     }
 
+    Ok(x)
+}
+
+pub(crate) async fn run_for<P>(
+    live: &Arc<Live>,
+    viewer: Option<&Caller>,
+    input: P::Input,
+    original: Original<P>,
+) -> Result<P::Output, Stop>
+where
+    P: Point,
+    P::Input: Clone,
+    P::Output: Clone + Sync,
+{
+    let host = Handle::current();
+    let call = live.next_call();
+    let x = before::<P>(live, call, viewer, input).await?;
     let replaces = live.handlers::<P, ReplaceFn<P>>(Kind::Replace);
     let core: Original<P> = match replaces.into_iter().next() {
         None => original.clone(),
         Some(w) => {
+            let ctx = w.ctx.__for_call(live.seal, call, viewer);
             let live = live.clone();
             let original = original.clone();
             Arc::new(move |i: P::Input| {
@@ -185,7 +203,7 @@ where
                     live.clone(),
                     original.clone(),
                     w.f.clone(),
-                    w.ctx.clone(),
+                    ctx.clone(),
                     w.plugin,
                 );
                 Box::pin(async move {
@@ -216,6 +234,7 @@ where
 
     let arounds = live.handlers::<P, AroundFn<P>>(Kind::Around);
     let wrapped = arounds.into_iter().rev().fold(core, |inner, h| {
+        let ctx = h.ctx.__for_call(live.seal, call, viewer);
         let (live, host) = (live.clone(), host.clone());
         let layer: Original<P> = Arc::new(move |i: P::Input| {
             let (live, host, inner, f, ctx, plugin) = (
@@ -223,7 +242,7 @@ where
                 host.clone(),
                 inner.clone(),
                 h.f.clone(),
-                h.ctx.clone(),
+                ctx.clone(),
                 h.plugin,
             );
             Box::pin(async move {
@@ -310,7 +329,19 @@ where
         layer
     });
 
-    let mut out = wrapped(x).await?;
+    let out = wrapped(x).await?;
+    Ok(after::<P>(live, call, viewer, out).await)
+}
+
+pub(crate) async fn after<P: Point>(
+    live: &Arc<Live>,
+    call: u64,
+    viewer: Option<&Caller>,
+    mut out: P::Output,
+) -> P::Output
+where
+    P::Output: Clone + Sync,
+{
     for h in live.handlers::<P, AfterHook<P>>(Kind::After) {
         let backup = out.clone();
         let clock = Clock::new(P::DEADLINE);
@@ -321,7 +352,7 @@ where
                 P::ID,
                 Kind::After,
                 &clock,
-                (h.f.f)(h.ctx.clone(), out),
+                (h.f.f)(h.ctx.__for_call(live.seal, call, viewer), out),
             )
             .await
         {
@@ -334,33 +365,70 @@ where
         }
     }
 
-    dispatch::<P>(live, out.clone());
-    Ok(out)
+    dispatch_for::<P>(live, viewer, out.clone());
+    out
 }
 
 pub(crate) fn dispatch<P: Point>(live: &Arc<Live>, out: P::Output)
 where
     P::Output: Sync,
 {
+    dispatch_for::<P>(live, None, out);
+}
+
+pub(crate) fn dispatch_for<P: Point>(live: &Arc<Live>, viewer: Option<&Caller>, out: P::Output)
+where
+    P::Output: Sync,
+{
+    let phase = live.phase.lock().expect("plugin lifecycle");
+    if !matches!(*phase, crate::events::Phase::Stopping) {
+        enqueue::<P>(live, viewer, out, None, None);
+    }
+}
+
+/// Callers hold the lifecycle lock until all recipients have their queue entry.
+/// This puts stop after already accepted events, without blocking on a worker.
+pub(crate) fn enqueue<P: Point>(
+    live: &Arc<Live>,
+    viewer: Option<&Caller>,
+    out: P::Output,
+    owner: Option<&str>,
+    flush: Option<&crate::events::Flush>,
+) where
+    P::Output: Sync,
+{
     let shared = Arc::new(out);
     for h in live.handlers::<P, EventFn<P>>(Kind::Event) {
+        if owner.is_some_and(|id| id != h.plugin) {
+            continue;
+        }
         let (weak, shared) = (Arc::downgrade(live), shared.clone());
+        let own = live.next_call();
+        let ctx = h.ctx.__for_call(live.seal, own, viewer);
+        let flush = flush.cloned();
         live.events[h.plugin].enqueue(Box::pin(async move {
             let Some(live) = weak.upgrade() else { return };
             if !live.is_on(h.plugin) {
                 return;
             }
-            let clock = Clock::new(P::DEADLINE);
-            let own = live.next_call();
+            let budget = flush.as_ref().map_or(P::DEADLINE, |f| {
+                f.deadline
+                    .saturating_duration_since(tokio::time::Instant::now())
+            });
+            if budget.is_zero() {
+                return;
+            }
+            let clock = Clock::new(budget);
             live.call(
                 own,
                 h.plugin,
                 P::ID,
                 Kind::Event,
                 &clock,
-                (h.f)(h.ctx.clone(), shared),
+                (h.f)(ctx, shared),
             )
             .await;
+            drop(flush);
         }));
     }
 }
@@ -398,15 +466,17 @@ pub async fn narrow<P: Narrow>(
                 subjects: chunk.iter().map(|i| subjects[*i].clone()).collect(),
             };
             let clock = Clock::new(P::DEADLINE * chunk.len().div_ceil(50) as u32);
-            // Narrow handlers are handed no `Gated` value: call 0 is no call's.
+            // Give each batch a distinct binding even though it has no Gated
+            // values. A saved context cannot follow the next viewer.
+            let call = live.next_call();
             let answer = live
                 .call(
-                    0,
+                    call,
                     h.plugin,
                     P::ID,
                     Kind::Narrow,
                     &clock,
-                    (h.f)(h.ctx.clone(), ask),
+                    (h.f)(h.ctx.clone().__for_call(live.seal, call, Some(viewer)), ask),
                 )
                 .await;
             let answer = match answer {

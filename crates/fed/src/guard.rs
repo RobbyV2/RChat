@@ -28,6 +28,23 @@ pub enum Fetch {
     StampNeeded,
 }
 
+#[derive(Clone, Copy)]
+pub struct FetchLimits {
+    pub per_minute: usize,
+    pub per_network_minute: usize,
+    pub stamp_at: usize,
+}
+
+impl Default for FetchLimits {
+    fn default() -> Self {
+        Self {
+            per_minute: key_fetch::PER_MINUTE,
+            per_network_minute: key_fetch::PER_NETWORK_MINUTE,
+            stamp_at: key_fetch::PRESSURE_AT,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct KeyFetchGuard {
     global: Window,
@@ -50,6 +67,18 @@ impl KeyFetchGuard {
         if !hello {
             return Fetch::Busy;
         }
+        self.hello(network, iss, stamped, known, now, FetchLimits::default())
+    }
+
+    pub fn hello(
+        &mut self,
+        network: &str,
+        iss: &str,
+        stamped: bool,
+        known: bool,
+        now: i64,
+        limits: FetchLimits,
+    ) -> Fetch {
         if self.swept.is_none_or(|at| !recent(now, at, 60)) {
             self.sweep(now);
         }
@@ -62,7 +91,7 @@ impl KeyFetchGuard {
         }
         if !known {
             let used = self.global.count(now, 60);
-            if used >= key_fetch::PER_MINUTE {
+            if used >= limits.per_minute {
                 return Fetch::Busy;
             }
             let capped = self
@@ -71,7 +100,7 @@ impl KeyFetchGuard {
                 .is_some_and(|at| recent(now, *at, key_fetch::CAPPED_FOR));
             let share = match capped {
                 true => key_fetch::CAPPED_NETWORK_MINUTE,
-                false => key_fetch::PER_NETWORK_MINUTE,
+                false => limits.per_network_minute,
             };
             let count = self
                 .nets
@@ -81,14 +110,14 @@ impl KeyFetchGuard {
                 if count >= share {
                     return Fetch::Busy;
                 }
-                if used >= key_fetch::PRESSURE_AT {
+                if used >= limits.stamp_at {
                     return Fetch::StampNeeded;
                 }
             }
             // Only admitted fetches can allocate rows for new network or issuer names.
             self.global.add(now);
             let count = self.nets.entry(network.to_owned()).or_default().add(now);
-            if count >= key_fetch::PER_NETWORK_MINUTE {
+            if count >= limits.per_network_minute {
                 self.capped_at.insert(network.to_owned(), now);
             }
         }

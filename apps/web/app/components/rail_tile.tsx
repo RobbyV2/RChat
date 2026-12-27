@@ -1,7 +1,7 @@
 'use client'
 
 import type { CSSProperties, ReactNode } from 'react'
-import { Folder as FolderIcon, FolderOpen, Waypoints } from 'lucide-react'
+import { Folder as FolderIcon, FolderOpen, Mail, Waypoints } from 'lucide-react'
 import type { DropTarget } from '../lib/drag'
 import {
   labelList,
@@ -57,6 +57,30 @@ export function UnreadDot() {
       aria-hidden
       className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-rail-cut bg-error"
     />
+  )
+}
+
+export function LettersTile({
+  active,
+  unread,
+  onClick,
+}: {
+  active: boolean
+  unread: number
+  onClick: () => void
+}) {
+  return (
+    <Tile
+      data-rail="letters"
+      data-unread-target={unreadTarget(unread > 0, false)}
+      aria-current={active ? 'page' : undefined}
+      tone={active ? 'active' : 'idle'}
+      label={unread ? labelWith`Letters, ${unread} unread` : 'Letters'}
+      onClick={onClick}
+    >
+      <Mail size={22} aria-hidden />
+      {unread > 0 && <RailPingBadge count={unread} />}
+    </Tile>
   )
 }
 

@@ -23,6 +23,7 @@ use socket::{Incoming, Socket};
 
 #[derive(Clone, Default)]
 pub struct Subscriptions {
+    voice: bool,
     #[cfg(feature = "e2ee")]
     encryption: bool,
     viewing: Option<String>,
@@ -31,6 +32,27 @@ pub struct Subscriptions {
 }
 
 impl Subscriptions {
+    /// A foreground voice connection gets the initial roster and incoming
+    /// calls before Connected. Neither joining nor ringing can be replayed
+    /// on a replacement socket. The stream ends on the first disconnect.
+    pub fn voice_session(mut self) -> Self {
+        self.voice = true;
+        #[cfg(feature = "e2ee")]
+        {
+            // Observe encrypted offers so a client can decline an unsupported call.
+            self.encryption = true;
+        }
+        self
+    }
+
+    /// Include encrypted annotation and device changes in a regular
+    /// reconnecting event stream. This does not enroll or unlock a device.
+    #[cfg(feature = "e2ee")]
+    pub fn encrypted_events(mut self) -> Self {
+        self.encryption = true;
+        self
+    }
+
     #[cfg(feature = "e2ee")]
     pub(crate) fn device() -> Self {
         Self {
@@ -92,10 +114,16 @@ pub enum GatewayEvent {
 
 /// A bounded stream. Dropping the stream cancels connection attempts and any pending reads.
 pub struct Gateway {
+    voice: Option<mpsc::Sender<VoiceRequest>>,
     rx: mpsc::Receiver<Result<GatewayEvent>>,
     desired: watch::Sender<Subscriptions>,
     #[cfg(feature = "p2p")]
     files: PeerFiles,
+}
+
+struct VoiceRequest {
+    frame: ClientMsg,
+    sent: tokio::sync::oneshot::Sender<()>,
 }
 
 impl Stream for Gateway {
@@ -106,6 +134,30 @@ impl Stream for Gateway {
 }
 
 impl Gateway {
+    /// Write a voice frame on this socket only. Completion means the write
+    /// finished. The corresponding roster, call state or refusal is separate.
+    pub async fn voice(&self, frame: ClientMsg) -> Result<()> {
+        let tx = self.voice.as_ref().ok_or(Error::Transport)?;
+        if !matches!(
+            frame,
+            ClientMsg::VoiceJoin { .. }
+                | ClientMsg::VoiceLeave
+                | ClientMsg::VoiceAudio { .. }
+                | ClientMsg::VoiceStage { .. }
+                | ClientMsg::CallStart { .. }
+                | ClientMsg::CallAccept { .. }
+                | ClientMsg::CallLeave { .. }
+                | ClientMsg::CallDecline { .. }
+                | ClientMsg::RtcSignal { .. }
+        ) {
+            return Err(Error::Encode);
+        }
+        let (sent, rx) = tokio::sync::oneshot::channel();
+        tx.try_send(VoiceRequest { frame, sent })
+            .map_err(|_| Error::Transport)?;
+        rx.await.map_err(|_| Error::Transport)
+    }
+
     #[cfg(feature = "p2p")]
     pub fn peer_files(&self) -> PeerFiles {
         self.files.clone()
@@ -114,6 +166,9 @@ impl Gateway {
     /// Replace the servers and channels in use, retaining progress on watched channels.
     /// After a connection limit (4008), this explicitly requests the connection again.
     pub fn update(&self, subscriptions: Subscriptions) -> Result<()> {
+        if self.voice.is_some() || subscriptions.voice {
+            return Err(Error::Transport);
+        }
         self.desired
             .send(subscriptions)
             .map_err(|_| Error::Transport)
@@ -121,6 +176,13 @@ impl Gateway {
 }
 
 impl Client {
+    /// Require the same direct route as native peer connections. A proxy
+    /// configured for this client also rules out direct ICE gathering.
+    #[cfg(feature = "p2p")]
+    pub fn voice_origin(&self) -> Result<reqwest::Url> {
+        self.peer_origin()
+    }
+
     pub async fn gateway(&self, subscriptions: Subscriptions) -> Result<Gateway> {
         let limits = self.api().instance().send().await?.value.limits;
         let millis = |n: i64| u32::try_from(n).map_err(|_| Error::Decode);
@@ -139,10 +201,13 @@ impl Client {
         catch_up_ms: u32,
     ) -> Gateway {
         let (tx, rx) = mpsc::channel(64);
+        let (voice_tx, voice_rx) = mpsc::channel(16);
+        let voice = subscriptions.voice;
         let (desired, changes) = watch::channel(subscriptions);
         #[cfg(feature = "p2p")]
         let (files, queue) = files::channel(self.clone());
         let mut worker = Worker {
+            voice: voice.then_some(voice_rx),
             #[cfg(feature = "p2p")]
             queue,
             client: self.clone(),
@@ -165,6 +230,7 @@ impl Client {
             }
         });
         Gateway {
+            voice: voice.then_some(voice_tx),
             rx,
             desired,
             #[cfg(feature = "p2p")]
@@ -174,6 +240,7 @@ impl Client {
 }
 
 struct Worker {
+    voice: Option<mpsc::Receiver<VoiceRequest>>,
     #[cfg(feature = "p2p")]
     queue: files::Queue,
     client: Client,
@@ -220,6 +287,9 @@ impl Worker {
                 .await
                 .is_err()
             {
+                return;
+            }
+            if self.voice.is_some() {
                 return;
             }
             let limited = match close::action(code) {
@@ -302,6 +372,13 @@ impl Worker {
         }
         *opened = Some(Instant::now());
         let mut recovered = BTreeMap::new();
+        let mut restart = None;
+        if self.voice.is_some() {
+            for text in pending.drain(..) {
+                self.receive(&mut socket, &text, &mut recovered, &mut restart)
+                    .await?;
+            }
+        }
         if let Some(since) = self.gap {
             let delay = backoff::catch_up(elapsed(since), self.catch_up_ms, rand::random());
             sleep(Duration::from_millis(delay.into())).await;
@@ -315,13 +392,23 @@ impl Worker {
             self.emit(GatewayEvent::Connected).await?;
             self.connected = true;
         }
-        let mut restart = None;
         for text in pending {
             self.receive(&mut socket, &text, &mut recovered, &mut restart)
                 .await?;
         }
         loop {
             tokio::select! {
+                Some(request) = async {
+                    match &mut self.voice {
+                        Some(rx) => rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if !request.sent.is_closed() {
+                        socket::send(&mut socket, request.frame).await?;
+                        let _ = request.sent.send(());
+                    }
+                }
                 _ = async { if let Some(at) = restart { sleep_until(at).await } else { std::future::pending().await } } => {
                     let _ = socket.close(None).await;
                     return Ok(close::RESTART.0);
@@ -481,4 +568,92 @@ impl Worker {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn voice_snapshot_precedes_join_and_disconnect_does_not_replay_voice() {
+    use axum::{
+        Router,
+        extract::{WebSocketUpgrade, ws::Message},
+        routing::get,
+    };
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new().route(
+        "/api/v1/ws",
+        get(|ws: WebSocketUpgrade| async {
+            ws.on_upgrade(|mut socket| async move {
+                for _ in 0..3 {
+                    assert!(matches!(socket.recv().await, Some(Ok(Message::Text(_)))));
+                }
+                let snapshot =
+                    r#"{"type":"voice_state","server":"club","channel_id":1,"users":["alice"]}"#;
+                socket.send(Message::Text(snapshot.into())).await.unwrap();
+                assert!(matches!(socket.recv().await, Some(Ok(Message::Ping(_)))));
+                socket.flush().await.unwrap();
+                let Some(Ok(Message::Text(join))) = socket.recv().await else {
+                    panic!()
+                };
+                assert!(matches!(
+                    serde_json::from_str::<ClientMsg>(&join).unwrap(),
+                    ClientMsg::VoiceJoin {
+                        channel_id: 1,
+                        muted: true,
+                        deafened: false
+                    }
+                ));
+                socket.send(Message::Close(None)).await.unwrap();
+            })
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = Client::builder(format!("http://{address}"))
+        .build()
+        .unwrap();
+    let mut gateway = client.connect(
+        Subscriptions::default().voice_session(),
+        backoff::Timings {
+            floor_ms: 1,
+            base_ms: 1,
+            cap_ms: 10,
+        },
+        0,
+    );
+    timeout(Duration::from_secs(5), async {
+        let GatewayEvent::Event { event, .. } = gateway.next().await.unwrap().unwrap() else {
+            panic!()
+        };
+        assert!(matches!(*event, WsEvent::VoiceState { channel_id: 1, .. }));
+        assert!(matches!(
+            gateway.next().await.unwrap().unwrap(),
+            GatewayEvent::Connected
+        ));
+        assert!(
+            gateway
+                .voice(ClientMsg::Viewing { server: None })
+                .await
+                .is_err()
+        );
+        gateway
+            .voice(ClientMsg::VoiceJoin {
+                channel_id: 1,
+                muted: true,
+                deafened: false,
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            gateway.next().await.unwrap().unwrap(),
+            GatewayEvent::Disconnected { .. }
+        ));
+        assert!(gateway.next().await.is_none());
+        assert!(gateway.voice(ClientMsg::VoiceLeave).await.is_err());
+    })
+    .await
+    .unwrap();
+    server.abort();
 }

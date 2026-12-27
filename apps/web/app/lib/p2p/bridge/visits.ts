@@ -17,6 +17,7 @@ import { shownContent } from '../shown_message'
 import { chanFactsOf, historyOf } from '../state'
 import { parseVisitors } from '../visitors'
 import { roomFrames, type FrameMode, type RoomFrame } from '../room_frames'
+import { forumPage } from './forum'
 
 // What the bridge shows of a published room to people outside it: the channels a member without
 // roles would view, the messages in them, and what arrives while they look. A room that does not
@@ -67,7 +68,7 @@ export interface VisitMessage {
 export interface VisitFrame {
   ch: string
   name: string
-  kind: 'text' | 'voice'
+  kind: 'text' | 'forum' | 'voice'
   sensitive: boolean
   mode: FrameMode
   composer: boolean
@@ -98,7 +99,10 @@ export type VisitPush =
 export interface VisitServers {
   readonly docs?: { roomDocs(room: string): Promise<Docs> }
   readonly me: string
-  readonly views: { view: (room: string) => ServerView | null }
+  readonly views: {
+    view: (room: string) => ServerView | null
+    listThreads(room: string, ch: string): Promise<{ root: P2pMessage }[]>
+  }
   sumOf: (room: string) => Summary
   nameOf: (ik: string, room?: string) => string
   loadChannel: (
@@ -106,6 +110,11 @@ export interface VisitServers {
     ch: string,
     opts: { before?: string; limit?: number }
   ) => Promise<{ messages: P2pMessage[]; more: boolean }>
+  loadThread(
+    room: string,
+    root: string,
+    opts: { before?: string; limit: number }
+  ): Promise<{ root: P2pMessage | null; ch: string; messages: P2pMessage[]; more: boolean } | null>
   onArrive: (fn: (a: ServerArrival) => void) => () => void
   onChange: (fn: (room: string) => void) => () => void
 }
@@ -318,15 +327,16 @@ export class BridgeVisits {
     const frame = roomFrames(sum.frames).find(f => f.id === id)
     const channel = frame?.on ? view.channels.find(c => c.id === frame.ch) : undefined
     if (!frame || !channel) return null
-    const kind = channel.kind === 'voice' ? 'voice' : 'text'
+    const kind = channel.kind
+    if (kind !== 'text' && kind !== 'forum' && kind !== 'voice') return null
     const visitors = parseVisitors(sum.visitors)
     const seen = visitors.read && visitorSees(chanFactsOf(sum), channel.id)
     const ok =
       frame.mode === 'read_link'
-        ? kind === 'text'
+        ? kind !== 'voice'
         : frame.mode === 'voice'
           ? kind === 'voice' && seen && visitors.voice
-          : kind === 'text' && seen
+          : kind !== 'voice' && seen
     if (!ok) return null
     return {
       frame,
@@ -336,11 +346,11 @@ export class BridgeVisits {
         kind,
         sensitive: channel.sensitive === true,
         mode: frame.mode,
-        composer: frame.composer,
+        composer: kind !== 'forum' && frame.composer,
         send:
           kind === 'text'
             ? visitors.chat && visitorSends(chanFactsOf(sum), channel.id)
-            : guestsJoin(sum, channel.id).connect,
+            : kind === 'voice' && guestsJoin(sum, channel.id).connect,
       },
     }
   }
@@ -391,6 +401,23 @@ export class BridgeVisits {
       visitorReadsHistory(chanFactsOf(sum), live.shown.ch, historyOf(sum) === 'joined')
     if (!history) return { messages: [], next: null }
     return this.pageOf(room, live.shown.ch)
+  }
+
+  async frameForum(room: string, id: string, ch: string, post?: string, before?: string) {
+    const access = () => {
+      const live = this.live(room, id)
+      if (!live || live.shown.ch !== ch || live.shown.kind !== 'forum') return null
+      const sum = this.deps.servers.sumOf(room)
+      return (
+        live.frame.mode === 'read_link' ||
+        visitorReadsHistory(chanFactsOf(sum), ch, historyOf(sum) === 'joined')
+      )
+    }
+    const allowed = access()
+    if (allowed === null) return null
+    if (!allowed) return post ? null : { posts: [], messages: [], next_cursor: null }
+    const page = await forumPage(this.deps.servers, room, ch, post, before)
+    return access() ? page : null
   }
 
   // Posts guest `g`'s text in a channel where visitors read and guests may send, at most once

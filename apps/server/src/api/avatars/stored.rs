@@ -6,11 +6,13 @@
 
 use sqlx::{AnyConnection, Row};
 
+use super::PictureUse;
 use crate::api::ApiError;
 use crate::api::seal::{self, Source};
 use crate::crypt::copies::{self, PICTURES};
 use crate::db::Db;
 use crate::db::pictures;
+use crate::infrastructure::stores::{Choice, Policy};
 
 pub(crate) use crate::db::pictures::Files;
 
@@ -41,11 +43,35 @@ pub(super) async fn insert(
     conn: &mut AnyConnection,
     id: &str,
     owner: &str,
-    server: Option<&str>,
+    (place, choice): (PictureUse<'_>, Choice),
     mime: &str,
     plain: Files,
 ) -> Result<(), ApiError> {
+    use rchat_placement::{Class, Level};
+    let (server, class) = match place {
+        PictureUse::Account => (None, Class::AccountPicture),
+        PictureUse::Member(server) => (Some(server), Class::MemberPicture),
+        PictureUse::Server(server) => (Some(server), Class::ServerPicture),
+    };
     let sealer = seal::copy_sealer_of(&crate::db::ring(db), conn, source(server)).await?;
+    let level = if sealer.is_some() {
+        Level::Sealed
+    } else {
+        Level::Plain
+    };
+    // The source image already passed the avatar upload cap. These are the
+    // re-encoded variants. Refuse the entire picture if any variant is off.
+    let policy = Policy::load(conn, server, u64::MAX).await?;
+    for (index, bytes) in plain.iter().enumerate() {
+        if let Some(bytes) = bytes {
+            let class = if class == Class::AccountPicture && index >= rchat_avatar::SIZES.len() {
+                Class::AccountAnimation
+            } else {
+                class
+            };
+            policy.placement(class, level, bytes.len(), choice)?;
+        }
+    }
     let (files, key) = match &sealer {
         Some(sealer) => (sealed(sealer, id, &plain), Some(i64::from(sealer.key_id()))),
         None => (plain, None),

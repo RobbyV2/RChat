@@ -13,6 +13,10 @@ use super::{
 use crate::ws::{CallKind, CallPeer, CallPhase, CallRelays, SeatAudio, VoiceStageState, WsEvent};
 use rchat_wire::VoiceStageAction;
 
+mod controls;
+pub use controls::RoomControl;
+mod stage;
+
 const STAGE_SPEAKERS_MAX: usize = 25;
 
 fn link<K: Ord, V: Ord>(map: &mut BTreeMap<K, BTreeSet<V>>, key: K, val: V) {
@@ -51,6 +55,8 @@ pub(super) struct Room {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct StageState {
+    #[serde(default)]
+    pub(super) event_id: Option<i64>,
     #[serde(default = "stage_open")]
     pub(super) mode: String,
     #[serde(default)]
@@ -63,6 +69,14 @@ pub(super) struct StageState {
     pub(super) hands: BTreeMap<String, i64>,
     #[serde(default)]
     pub(super) muted: BTreeSet<String>,
+    // Signed row id: positive for a mute and negative for its removal.
+    // A delayed expiry must never clear a newer mute.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    room_mutes: BTreeMap<String, i64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    invites: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    silent_since: Option<i64>,
     #[serde(default)]
     pub(super) spotlight: Vec<String>,
 }
@@ -74,12 +88,16 @@ fn stage_open() -> String {
 impl Default for StageState {
     fn default() -> Self {
         Self {
+            event_id: None,
             mode: stage_open(),
             live: false,
             topic: None,
             speakers: BTreeSet::new(),
             hands: BTreeMap::new(),
             muted: BTreeSet::new(),
+            room_mutes: BTreeMap::new(),
+            invites: BTreeMap::new(),
+            silent_since: None,
             spotlight: Vec::new(),
         }
     }
@@ -88,12 +106,23 @@ impl Default for StageState {
 impl StageState {
     fn wire(&self) -> VoiceStageState {
         VoiceStageState {
+            event_id: self.event_id,
             mode: self.mode.clone(),
             live: self.live,
             topic: self.topic.clone(),
             speakers: self.speakers.iter().cloned().collect(),
-            hands: self.hands.keys().cloned().collect(),
-            muted: self.muted.iter().cloned().collect(),
+            hands: self.queue(),
+            muted: self
+                .muted
+                .iter()
+                .chain(
+                    self.room_mutes
+                        .iter()
+                        .filter(|(_, version)| **version > 0)
+                        .map(|(user, _)| user),
+                )
+                .cloned()
+                .collect(),
             spotlight: self.spotlight.clone(),
         }
     }
@@ -237,6 +266,9 @@ pub struct CopyNote {
     /// The identity feature level it enforces (`IDENTITY_LEVEL`); 0 for a build before it.
     #[serde(default)]
     pub identity: i64,
+    /// Whether the reader understands separate placement streams.
+    #[serde(default)]
+    pub placement: u8,
     #[serde(default)]
     at: i64,
 }
@@ -564,11 +596,34 @@ impl Clone for Replica {
     }
 }
 
+/// Durable placement version and the positions read before its commit.
+/// Neither this record nor the private routing tags are a client event.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct PlacementChange {
+    pub(crate) revision: i64,
+    pub(crate) at: i64,
+    pub(crate) server: Option<String>,
+    pub(crate) group: Option<String>,
+    pub(crate) realtime: Option<String>,
+    pub(crate) pos: BTreeMap<String, String>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Op {
     Broadcast {
         event: WsEvent,
+    },
+    /// Internal publisher routing. Only the separate group envelope is put on Redis.
+    #[serde(skip)]
+    GroupBroadcast {
+        group: String,
+        maxlen: u64,
+        event: WsEvent,
+    },
+    Placement {
+        #[serde(flatten)]
+        change: PlacementChange,
     },
     Viewing {
         user: String,
@@ -650,6 +705,10 @@ pub enum Op {
         user: String,
         channel_id: i64,
         action: VoiceStageAction,
+    },
+    RoomControl {
+        channel_id: i64,
+        control: RoomControl,
     },
     CallStart {
         user: String,
@@ -740,6 +799,8 @@ pub enum Op {
         keks: Vec<String>,
         #[serde(default)]
         identity: i64,
+        #[serde(default)]
+        placement: u8,
     },
     Depart,
 }
@@ -830,6 +891,8 @@ impl Op {
             }
             | Op::Heartbeat
             | Op::OauthKeysChanged
+            | Op::Placement { .. }
+            | Op::GroupBroadcast { .. }
             | Op::VoiceJoin {
                 user: _,
                 conn: _,
@@ -854,6 +917,7 @@ impl Op {
                 channel_id: _,
                 action: _,
             }
+            | Op::RoomControl { .. }
             | Op::CallStart {
                 user: _,
                 conn: _,
@@ -883,6 +947,7 @@ impl Op {
                 bus: _,
                 keks: _,
                 identity: _,
+                placement: _,
             }
             | Op::Depart => false,
         }
@@ -997,15 +1062,20 @@ fn room_state(channel_id: i64, room: &Room) -> WsEvent {
 }
 
 fn stage_state(channel_id: i64, room: &Room) -> WsEvent {
+    let mut stage = room.stage.wire();
+    // Keep mutes across a reconnect without listing departed members.
+    stage
+        .muted
+        .retain(|name| room.users.iter().any(|(u, _)| u == name));
     WsEvent::VoiceStage {
         server: room.server.clone(),
         channel_id,
-        stage: room.stage.wire(),
+        stage,
     }
 }
 
 fn push_live_stage_state(evs: &mut Vec<WsEvent>, channel_id: i64, room: &Room) {
-    if room.stage.live {
+    if (room.stage.live || !room.stage.room_mutes.is_empty()) && !room.users.is_empty() {
         evs.push(stage_state(channel_id, room));
     }
 }
@@ -1019,9 +1089,13 @@ fn apply_stage_action(
     channel_id: i64,
 ) -> bool {
     let before = room.stage.wire();
+    let mut cancelled_invite = false;
     match action {
         VoiceStageAction::RaiseHand => {
-            if room.stage.mode != "stage" || room.stage.speakers.contains(user) {
+            if !room.stage.live
+                || room.stage.speakers.contains(user)
+                || room.stage.hands.len() >= 200
+            {
                 return false;
             }
             room.stage.hands.entry(user.to_string()).or_insert(at);
@@ -1036,9 +1110,11 @@ fn apply_stage_action(
             {
                 room.stage.speakers.insert(username.clone());
                 room.stage.hands.remove(&username);
+                room.stage.invites.remove(&username);
             }
         }
         VoiceStageAction::MoveDown { username } => {
+            cancelled_invite = room.stage.invites.remove(&username).is_some();
             room.stage.speakers.remove(&username);
             room.stage.hands.remove(&username);
             room.stage
@@ -1064,28 +1140,44 @@ fn apply_stage_action(
                 .take(4)
                 .collect();
         }
-        VoiceStageAction::Start { topic } => {
+        VoiceStageAction::Start { topic, event_id } => {
             if !room.users.iter().any(|(u, _)| u == user) {
                 return false;
             }
             room.stage.mode = "stage".into();
+            room.stage.event_id = event_id.or(room.stage.event_id);
             room.stage.live = true;
             room.stage.topic = Some(topic);
-            room.stage.speakers.insert(user.to_string());
-            room.stage.hands.remove(user);
+            if !before.live {
+                room.stage.speakers.insert(user.to_string());
+                room.stage.hands.remove(user);
+            }
         }
         VoiceStageAction::End => {
+            room.stage.event_id = None;
             room.stage.live = false;
             room.stage.topic = None;
             room.stage.speakers.clear();
             room.stage.hands.clear();
+            room.stage.invites.clear();
             room.stage.muted.clear();
             room.stage.spotlight.clear();
         }
     }
-    let changed = room.stage.wire() != before;
+    room.stage.note_silence(at.div_euclid(1000));
+    let changed = cancelled_invite || room.stage.wire() != before;
     if changed {
+        if room.stage.live
+            && (!before.live
+                || room.stage.speakers.len() != before.speakers.len()
+                || room.stage.muted.len() != before.muted.len())
+        {
+            room.quiet_listeners(channel_id, evs);
+        }
         evs.push(stage_state(channel_id, room));
+        if before.live && !room.stage.live {
+            evs.push(room_snapshot(channel_id, room));
+        }
     }
     changed
 }
@@ -1586,12 +1678,18 @@ impl Replica {
                 audio.remove(user);
                 stage.speakers.remove(user);
                 stage.hands.remove(user);
-                stage.muted.remove(user);
+                stage
+                    .invites
+                    .retain(|target, by| target != user && by != user);
+                if stage.room_mutes.get(user).is_some_and(|value| *value < 0) {
+                    stage.room_mutes.remove(user);
+                }
                 stage
                     .spotlight
                     .retain(|key| key.split(':').next() != Some(user.as_str()));
                 unlink(&mut self.index.user_rooms, user.as_str(), &cid);
             }
+            stage.note_silence(t);
             if users.len() == 1 {
                 *lone_since = t;
             }
@@ -2006,6 +2104,16 @@ impl Replica {
     }
 
     fn kick(&mut self, server: &str, username: &str, t: i64, extra: &mut Vec<WsEvent>) {
+        // A departure from the server ends the membership. A future
+        // account with that username must not inherit a stage mute.
+        if let Some(ids) = self.index.server_rooms.get(server) {
+            for id in ids {
+                if let Some(room) = self.rooms.get_mut(id) {
+                    room.stage.muted.remove(username);
+                    room.stage.room_mutes.remove(username);
+                }
+            }
+        }
         let rooms = self.rooms_of(username);
         self.leave_rooms(rooms, |s, u, _| s == server && u == username, t, extra);
     }
@@ -2148,6 +2256,19 @@ impl Replica {
             WsEvent::MemberJoined { server, member } => {
                 self.scope_add(&member.user.username, server, extra);
             }
+            WsEvent::MembersChanged {
+                server,
+                joined,
+                left,
+            } => {
+                for name in left {
+                    self.kick(server, name, t, extra);
+                    self.scope_remove(name, server, extra);
+                }
+                for name in joined {
+                    self.scope_add(name, server, extra);
+                }
+            }
             WsEvent::ServerCreated { server } => {
                 if let Some(creator) = &server.creator {
                     self.scope_add(creator, &server.name, extra);
@@ -2165,6 +2286,10 @@ impl Replica {
                 self.place(username, extra);
             }
             WsEvent::Banned { username } => {
+                for room in self.rooms.values_mut() {
+                    room.stage.muted.remove(username);
+                    room.stage.room_mutes.remove(username);
+                }
                 self.hide_now(username, t_ms, extra);
                 self.forget(username, extra);
                 self.p2p.remove(username);
@@ -2446,10 +2571,10 @@ impl Replica {
                 Some(until) => Outcome::Blocked(until - t_ms),
                 None => {
                     let hushed = self.hushed_at(&server, &user, addr.as_deref());
-                    let full = self
-                        .rooms
-                        .get(&channel_id)
-                        .is_some_and(|room| cap > 0 && room.users.len() >= cap);
+                    let full = self.rooms.get(&channel_id).is_some_and(|room| {
+                        (cap > 0 && room.users.len() >= cap)
+                            || (crate::ws::is_guest(&user) && room.stage.live)
+                    });
                     let slot = self
                         .rooms
                         .get_mut(&channel_id)
@@ -2463,9 +2588,7 @@ impl Replica {
                                 if moved {
                                     evs.push(room_state(channel_id, room));
                                 }
-                                if room.set_audio(&user, audio) {
-                                    evs.push(audio_ev(&room.server, channel_id, &user, audio));
-                                }
+                                room.publish_audio(channel_id, &user, audio, &mut evs);
                                 push_live_stage_state(&mut evs, channel_id, room);
                             }
                             if let Some(addr) = addr {
@@ -2498,9 +2621,7 @@ impl Replica {
                             if hushed {
                                 evs.push(hush_ev(&room.server, channel_id, &user, true));
                             }
-                            if room.set_audio(&user, audio) {
-                                evs.push(audio_ev(&room.server, channel_id, &user, audio));
-                            }
+                            room.publish_audio(channel_id, &user, audio, &mut evs);
                             if let Some(addr) = addr {
                                 self.voice_addrs.insert(user, addr);
                             }
@@ -2530,9 +2651,8 @@ impl Replica {
                 };
                 if let Some(cid) = self.seat_of(&user, conn)
                     && let Some(room) = self.rooms.get_mut(&cid)
-                    && room.set_audio(&user, audio)
                 {
-                    evs.push(audio_ev(&room.server, cid, &user, audio));
+                    room.publish_audio(cid, &user, audio, &mut evs);
                 }
                 Outcome::Done
             }
@@ -2541,12 +2661,36 @@ impl Replica {
                 channel_id,
                 action,
             } => {
+                if matches!(action, VoiceStageAction::Start { .. })
+                    && self.seated(channel_id, &user)
+                    && !crate::ws::is_guest(&user)
+                {
+                    self.leave_stage_guests(channel_id, t, &mut evs);
+                }
                 if let Some(room) = self.rooms.get_mut(&channel_id)
+                    && !crate::ws::is_guest(&user)
                     && room.users.iter().any(|(u, _)| u == &user)
                 {
-                    apply_stage_action(room, &user, action, t, &mut evs, channel_id);
+                    apply_stage_action(room, &user, action, t_ms, &mut evs, channel_id);
                 }
                 Outcome::Done
+            }
+            Op::RoomControl {
+                channel_id,
+                control,
+            } => {
+                // A departed member will read the committed mute at the next
+                // join. A missing seat is a completed sync, never a lost op.
+                let durable = matches!(control, RoomControl::Mute { .. });
+                let applied = self
+                    .rooms
+                    .get_mut(&channel_id)
+                    .is_some_and(|room| room.control(channel_id, control, &mut evs));
+                if applied || durable {
+                    Outcome::Done
+                } else {
+                    Outcome::Lost
+                }
             }
             Op::CallStart {
                 user,
@@ -2669,6 +2813,11 @@ impl Replica {
                 Outcome::Dropped(ends, self.clear_host(&user, conn))
             }
             Op::SweepVoice { idle } => {
+                for (id, room) in &mut self.rooms {
+                    if room.stage.silent_since.is_some_and(|at| t - at >= 600) {
+                        apply_stage_action(room, "", VoiceStageAction::End, t_ms, &mut evs, *id);
+                    }
+                }
                 let mut ends = Vec::new();
                 let lone = |len: usize, since: i64| len == 1 && t - since >= idle;
                 let cids: Vec<i64> = self
@@ -2873,13 +3022,15 @@ impl Replica {
                 }
                 Outcome::Done
             }
-            Op::Heartbeat | Op::OauthKeysChanged => Outcome::Done,
+            Op::Heartbeat | Op::OauthKeysChanged | Op::Placement { .. } => Outcome::Done,
+            Op::GroupBroadcast { .. } => Outcome::Lost,
             Op::Copy {
                 build,
                 seal,
                 bus,
                 keks,
                 identity,
+                placement,
             } => {
                 self.peers.entry(origin).or_default().copy = Some(CopyNote {
                     build,
@@ -2887,6 +3038,7 @@ impl Replica {
                     bus,
                     keks,
                     identity,
+                    placement,
                     at: t_ms,
                 });
                 Outcome::Done
@@ -2939,11 +3091,9 @@ impl Replica {
     }
 
     pub(super) fn stage_can_send_audio(&self, channel_id: i64, user: &str) -> bool {
-        self.rooms.get(&channel_id).is_none_or(|room| {
-            room.stage.mode != "stage"
-                || !room.stage.live
-                || (room.stage.speakers.contains(user) && !room.stage.muted.contains(user))
-        })
+        self.rooms
+            .get(&channel_id)
+            .is_none_or(|room| room.stage.allows(user))
     }
 
     pub(super) fn in_active_call(&self, dm_id: i64, user: &str) -> bool {

@@ -1,4 +1,3 @@
-use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -20,7 +19,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::switches::Switches;
 use crate::api::lookup::{self, LookupClass};
-use crate::api::{ApiError, ApiErrorBody, Authed, Settings};
+use crate::api::{ApiError, ApiErrorBody, Authed};
 #[cfg(test)]
 use crate::db::now;
 use crate::db::{Db, pool_key};
@@ -162,7 +161,7 @@ async fn previews_with(
     if urls.len() > links::MAX_URLS {
         return Err(ApiError::invalid("At most 3 links at a time", "urls"));
     }
-    let switches = Switches::site(&Settings::cached(db).await);
+    let switches = Switches::site(&super::access_profiles::content::previews(db, username).await?);
     let previews = switches.part::<AssetPreviews>().ok_or_else(off)?;
     let mut out: Vec<LinkPreview> = Vec::new();
     for raw in urls {
@@ -226,7 +225,7 @@ async fn image_with(
     if !IMAGES.take(&limited, 1.0, Instant::now()) {
         return Err(crate::api::budget::slow_down());
     }
-    let switches = Switches::site(&Settings::cached(db).await);
+    let switches = Switches::site(&super::access_profiles::content::previews(db, username).await?);
     switches.part::<AssetPreviews>().ok_or_else(not_found)?;
     let source = keyed_source(db, username, key, state.clock.unix())
         .await?
@@ -294,7 +293,7 @@ pub(crate) async fn link_previews(
     Authed(user): Authed,
     Json(req): Json<LinkPreviewsReq>,
 ) -> Result<Json<Vec<LinkPreview>>, ApiError> {
-    lookup::take(&state, LookupClass::Search, Some(&user))?;
+    lookup::take_for(&state, LookupClass::Search, Some(&user)).await?;
     let policy = super::embeds::preview_policy();
     Ok(Json(
         previews_with(&state, &user.username, &req.urls, &policy).await?,
@@ -326,6 +325,7 @@ mod tests {
     use crate::api::embeds::tests::elsewhere;
     use crate::api::preview_images::fake::{png, response, upstream};
     use crate::api::test_util::{done, mem_user, temp_state};
+    use crate::api::{Settings, SettingsExt as _};
     use sqlx::Row;
 
     const PAGE: &[u8] = b"<html><head><title>A  damn title</title><meta property=\"og:site_name\" content=\"Site\"><meta property=\"og:description\" content=\"About\"><meta property=\"og:image\" content=\"/pic.png\"></head></html>";
@@ -457,6 +457,52 @@ mod tests {
             .await
             .expect("short");
         assert_eq!(short.len(), 1);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn sender_previews_and_issued_image_keys_follow_the_current_profile() {
+        use crate::api::ReasonKind;
+        use crate::api::access_profiles::content::tests::{assign, exception};
+
+        let (state, path) = temp_state("sender_profile").await;
+        let state = elsewhere(state);
+        let db = &state.db;
+        crate::db::NewUser::plain("alice").add(db).await;
+        let page = upstream(response(
+            "200 OK",
+            &[("content-type", "text/html".into())],
+            PAGE,
+        ))
+        .await;
+        let policy = page.policy();
+        let asked = [page.url("/article")];
+        let key = image_key(
+            db,
+            "alice",
+            state.clock.unix() + KEY_SECS,
+            &page.url("/pic.png"),
+        )
+        .await
+        .unwrap();
+        assign(db, "alice", &[("asset_previews", "false")]).await;
+        let denied = previews_with(&state, "alice", &asked, &policy)
+            .await
+            .unwrap_err();
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        assert_eq!(denied.reason().unwrap().kind, ReasonKind::OffAccount);
+        assert!(image_with(&state, "alice", &key, &policy).await.is_err());
+        assert_eq!(page.hits(), 0);
+        switch(db, "0").await;
+        exception(db, "alice", "asset_previews", "true").await;
+        assert_eq!(
+            previews_with(&state, "alice", &asked, &policy)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(page.hits(), 1);
         done(state, path).await;
     }
 

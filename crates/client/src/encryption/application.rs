@@ -35,7 +35,8 @@ impl Application {
             "application\0{}\0{}\0{}",
             self.id, self.username, self.enrollment
         );
-        let files = Files::open(root, client.origin(), &key).map_err(|_| Error::Storage)?;
+        let files = Files::open_with_vault(root, client.origin(), &key, client.storage_vault())
+            .map_err(|_| Error::Storage)?;
         Core::start(
             Native {
                 files,

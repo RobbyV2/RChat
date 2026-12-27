@@ -645,14 +645,37 @@ async fn members_added_by_staff_show_no_join_source() {
         let (hits, _) = search(&state, &keeper, "q=zed").await.expect("zed");
         let json = serde_json::to_string(&hits).expect("json");
         assert_eq!(names(&hits), ["zed"]);
-        assert!(hits[0].member.joined_via.is_none(), "{json}");
+        let joined = hits[0]
+            .member
+            .joined_via
+            .as_ref()
+            .expect("instance placement");
+        assert_eq!(
+            (joined.kind.as_str(), joined.id, joined.label.as_deref()),
+            ("instance", 0, None)
+        );
+        assert!(hits[0].member.invited_by.is_none());
         assert!(!json.contains("staff"), "{json}");
+        assert!(!json.contains("root"), "{json}");
         for id in via.values() {
             let (hits, _) = search(&state, &keeper, &format!("via={id}"))
                 .await
                 .expect("via");
             assert!(!names(&hits).contains(&"zed".to_string()), "via={id}");
         }
+        exec(
+            db,
+            &format!(
+                "UPDATE members SET perms = {} WHERE server = 'club' AND username = 'keeper'",
+                Perm::Kick as i64
+            ),
+        )
+        .await;
+        let (plain, _) = search(&state, &keeper, "q=zed")
+            .await
+            .expect("without Manage invites");
+        assert_eq!(names(&plain), ["zed"]);
+        assert!(plain[0].member.joined_via.is_none());
         temp.done(state).await;
     }
 }

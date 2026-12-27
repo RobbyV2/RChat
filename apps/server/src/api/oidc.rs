@@ -4,6 +4,7 @@ use super::{
     reauth::{AuthedSession, ReAuthBody},
 };
 use crate::{
+    infrastructure::domains::providers,
     sso::{
         accounts::{NameIssue, SignIn},
         flow::{self, CallbackError, FlowKind, NewFlow, Return},
@@ -23,6 +24,8 @@ use utoipa::ToSchema;
 pub(crate) struct StartParams {
     #[serde(rename = "return")]
     ret: Option<String>,
+    port: Option<u16>,
+    state: Option<String>,
     origin: Option<String>,
     challenge: Option<String>,
     ticket: Option<String>,
@@ -48,12 +51,8 @@ fn redirect(url: String) -> Response {
         .into_response()
 }
 fn back(state: &AppState, ret: Return, query: &str) -> Result<Response, ApiError> {
-    let public = state
-        .instance
-        .public_url
-        .as_ref()
-        .ok_or_else(|| ApiError::internal("Missing SSO public URL"))?;
-    Ok(redirect(flow::return_url(ret, public, query)))
+    let public = providers::public(state).ok_or_else(flow::expired)?;
+    Ok(redirect(flow::return_url(ret, &public, query)))
 }
 fn callback_error(
     state: &AppState,
@@ -93,7 +92,8 @@ pub struct TicketResp {
 
 /// Obtain a ticket for a signed-in account.
 ///
-/// Pass the ticket to the configured provider's start URL. Linking requires a password, backup phrase or fresh code from an existing link.
+/// Pass the ticket to the provider's start URL on the same domain as the session.
+/// Linking requires a password, backup phrase or fresh code from an existing link.
 /// For a backup phrase, sign the recovery challenge with purpose `link_idp` and the target provider ID as context.
 #[utoipa::path(post, path="/api/v1/me/sso/ticket", tag="Account", request_body=TicketReq, responses((status=200,description="Single-use provider ticket",body=TicketResp),(status=400,description="Missing confirmation or unsuitable provider"),(status=401,description="Missing or invalid session")),security(("bearer"=[])))]
 pub(crate) async fn ticket(
@@ -105,6 +105,16 @@ pub(crate) async fn ticket(
         .sso
         .provider(&q.provider)
         .ok_or_else(|| ApiError::conflict(StatusCode::BAD_REQUEST, "Not linked"))?;
+    providers::require(&state, &q.provider, false).await?;
+    if session.user.principal.grant().is_some()
+        || !providers::session_matches(
+            &mut *state.db.acquire().await?,
+            &crate::db::secret_key(&session.token),
+        )
+        .await?
+    {
+        return Err(super::access::not_found());
+    }
     let ticket = match q.purpose {
         TicketPurpose::Link => {
             let exists: Option<i32> = sqlx::query_scalar(
@@ -203,6 +213,17 @@ pub(crate) async fn unlink(
     Path(provider): Path<String>,
     Json(req): Json<UnlinkReq>,
 ) -> Result<Json<OkResp>, ApiError> {
+    if crate::infrastructure::domains::alias() {
+        providers::require(&state, &provider, false).await?;
+        if !providers::session_matches(
+            &mut *state.db.acquire().await?,
+            &crate::db::secret_key(&session.token),
+        )
+        .await?
+        {
+            return Err(super::access::not_found());
+        }
+    }
     crate::sso::accounts::may_unlink(&state, &session.user, &provider).await?;
     let proof = req.reauth.try_into()?;
     super::reauth::check(
@@ -232,8 +253,11 @@ pub(crate) async fn unlink_ticket_provider(
 
 /// Begin sign-in with a client-generated S256 challenge.
 ///
-/// Returns are limited to the hosted page and the instance's shell deep link.
-#[utoipa::path(get, path = "/api/v1/auth/oidc/{provider}/start", tag = "Auth", params(("provider"=String,Path,description="Configured provider ID"),("return"=String,Query,description="web, app, or client"),("origin"=Option<String>,Query,description="Exact requesting origin for client returns"),("ticket"=Option<String>,Query,description="Single-use account ticket for web or app returns"),("confirm"=Option<String>,Query,description="1 requests fresh ordinary login for an existing linked account. Incompatible with ticket."),("challenge"=String,Query,description="Unpadded base64url SHA-256 digest of the client verifier")), responses((status=302,description="Provider authorization or fixed sign-in return URL"),(status=400,description="Invalid parameters"),(status=404,description="Unknown provider")), security(()))]
+/// The provider must be offered on this domain. Verified aliases support
+/// the local web page and native app. Other returns require the primary.
+/// Web clients and the command line require approval on the instance.
+/// A loopback return always uses 127.0.0.1 and the fixed /sso path.
+#[utoipa::path(get, path = "/api/v1/auth/oidc/{provider}/start", tag = "Auth", params(("provider"=String,Path,description="Configured provider ID"),("return"=String,Query,description="web, app, client, or loopback"),("port"=Option<u16>,Query,description="Loopback listener port, 1024 through 65535"),("state"=Option<String>,Query,description="Loopback client nonce, 32 bytes in unpadded base64url"),("origin"=Option<String>,Query,description="Exact requesting origin for client returns"),("ticket"=Option<String>,Query,description="Single-use account ticket for web or app returns"),("confirm"=Option<String>,Query,description="1 requests fresh ordinary login for an existing linked account. Incompatible with ticket."),("challenge"=String,Query,description="Unpadded base64url SHA-256 digest of the client verifier")), responses((status=302,description="Provider authorization or fixed sign-in return URL"),(status=400,description="Invalid parameters"),(status=404,description="Unknown provider")), security(()))]
 pub(crate) async fn start(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -243,12 +267,25 @@ pub(crate) async fn start(
         .sso
         .provider(&id)
         .ok_or_else(super::access::not_found)?;
-    let ret = match (q.ret.as_deref(), q.origin) {
-        (Some("web"), None) => Return::Web,
-        (Some("app"), None) => Return::App,
-        (Some("client"), Some(origin)) if valid_client_origin(&origin) => Return::Client { origin },
+    providers::require(&state, &id, false).await?;
+    let ret = match (q.ret.as_deref(), q.origin, q.port, q.state) {
+        (Some("web"), None, None, None) => Return::Web,
+        (Some("app"), None, None, None) => Return::App,
+        (Some("client"), Some(origin), None, None) if valid_client_origin(&origin) => {
+            Return::Client { origin }
+        }
+        (Some("loopback"), None, Some(port @ 1024..), Some(state))
+            if q.ticket.is_none()
+                && q.confirm.is_none()
+                && rchat_identity::pkce::challenge_shape(&state) =>
+        {
+            Return::Loopback { port, state }
+        }
         _ => return Err(ApiError::invalid("Invalid return origin", "return")),
     };
+    if !providers::allowed_return(&ret) {
+        return Err(super::access::not_found());
+    }
     let challenge = q
         .challenge
         .filter(|challenge| rchat_identity::pkce::challenge_shape(challenge))
@@ -294,6 +331,7 @@ pub(crate) async fn start(
 
 /// Redeem the provider response.
 ///
+/// Only the domain that started the flow may redeem the provider code.
 /// Only a verifier-bound single-use code or an error appears in the return URL.
 #[utoipa::path(get, path = "/api/v1/auth/oidc/{provider}/callback", tag = "Auth", params(("provider"=String,Path,description="Configured provider ID"),("state"=String,Query,description="State value from the authorization request"),("code"=Option<String>,Query,description="Provider authorization code"),("error"=Option<String>,Query,description="Provider authorization error"),("iss"=Option<String>,Query,description="Authorization response issuer, when supplied by the provider")), responses((status=302,description="Redirect to sign-in return URL"),(status=404,description="Unknown provider")), security(()))]
 pub(crate) async fn callback(
@@ -305,6 +343,7 @@ pub(crate) async fn callback(
         .sso
         .provider(&id)
         .ok_or_else(super::access::not_found)?;
+    providers::require(&state, &id, false).await?;
     let state_param = q.state.as_deref().unwrap_or_default();
     let result = if q
         .iss
@@ -325,7 +364,7 @@ pub(crate) async fn callback(
     };
     match result {
         Ok((ret, value)) => {
-            let key = if matches!(ret, Return::Client { .. }) {
+            let key = if matches!(ret, Return::Client { .. } | Return::Loopback { .. }) {
                 "consent"
             } else {
                 "code"
@@ -390,6 +429,7 @@ pub enum ExchangeResp {
 
 /// Exchange the single-use code with the original verifier.
 ///
+/// Exchange on the same domain that started and completed sign-in.
 /// Unknown, expired, consumed, and mismatched codes give the same error. Session tokens appear only in the JSON response.
 #[utoipa::path(post, path = "/api/v1/auth/oidc/exchange", tag = "Auth",request_body=ExchangeReq, responses((status=200,description="Session, linked provider or username selection",body=ExchangeResp),(status=400,description="Sign-in expired. Try again, or invalid username"),(status=401,description="A local second factor is required. Send the challenge to /auth/second_factor.",body=super::ApiErrorBody),(status=403,description="Account or registration policy denied sign-in")), security(()))]
 pub(crate) async fn exchange(
@@ -453,6 +493,8 @@ pub(crate) async fn exchange_code(
     {
         return Err(invalid());
     }
+    app.check_domain(&state, &mut *state.db.acquire().await?)
+        .await?;
     let provider = app.method(&state.sso).ok_or_else(invalid)?;
     if app.confirm != confirm
         || confirm != q.confirm_as.is_some()
@@ -529,6 +571,7 @@ pub struct LogoutForm {
 ///
 /// Accepts a signed logout token as form data. A session ID selects matching sessions from this
 /// provider. A subject alone selects this provider's sessions for the linked account.
+/// A verified notification ends the matching sessions across all site domains.
 #[utoipa::path(post, path = "/api/v1/auth/oidc/{provider}/backchannel_logout", tag = "Auth", params(("provider"=String,Path,description="Configured provider ID")), request_body(content=LogoutForm,content_type="application/x-www-form-urlencoded"), responses((status=200,description="Matching sessions ended"),(status=400,description="Invalid logout request"),(status=404,description="Unknown provider")), security(()))]
 pub(crate) async fn backchannel_logout(
     State(state): State<AppState>,
@@ -540,6 +583,7 @@ pub(crate) async fn backchannel_logout(
         .sso
         .provider(&id)
         .ok_or_else(super::access::not_found)?;
+    providers::require(&state, &id, true).await?;
     let invalid = |_| invalid_request();
     let token = form.map_err(|_| invalid_request())?.0.logout_token;
     let (alg, kid) = jwt::header(&token).map_err(invalid)?;
@@ -636,6 +680,9 @@ pub(crate) async fn client_consent(
     headers: axum::http::HeaderMap,
     Json(q): Json<ConsentRequest>,
 ) -> Result<Response, ApiError> {
+    if crate::infrastructure::domains::alias() || providers::Binding::current().is_none() {
+        return Err(super::access::not_found());
+    }
     let public = state
         .instance
         .public_url
@@ -657,7 +704,7 @@ pub(crate) async fn client_consent(
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(flow::client_consent(&state.db, &q.receipt, q.action, state.clock.unix()).await?),
+        Json(flow::client_consent(&state, &q.receipt, q.action, state.clock.unix()).await?),
     )
         .into_response())
 }

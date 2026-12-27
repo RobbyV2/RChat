@@ -8,6 +8,7 @@ import { paletteCtx } from '../actions/ctx'
 import { registerAppActions } from '../actions/index'
 import { paletteCommands } from '../actions/palette'
 import { runAction } from '../actions/registry'
+import { canOpenLetters } from '../letters/navigation'
 import { home } from './home_instance'
 import { p2pKey } from '../p2p/app'
 import { useStore } from '../store'
@@ -133,6 +134,7 @@ describe('settings nav', () => {
       'profile',
       'security',
       'privacy',
+      'social',
       'applications',
       'general',
       'display',
@@ -184,6 +186,8 @@ describe('where each request to open settings lands', () => {
     ['Settings: Notifications', { kind: 'settings', section: 'notifications' }, 'notifications'],
     ['Settings: Sessions', { kind: 'settings', section: 'sessions' }, 'security'],
     ['Settings: Privacy', { kind: 'settings', section: 'privacy' }, 'privacy'],
+    ['Posts and feeds settings', { kind: 'settings', section: 'social' }, 'social'],
+    ['ActivityPub settings', { kind: 'settings', focus: 'activitypub' }, 'social'],
     ['Settings: P2P', { kind: 'settings', section: 'p2p' }, 'p2p'],
     ['P2P storage settings', { kind: 'settings', section: 'p2p', focus: 'p2p_limits' }, 'p2p'],
     ['Settings: Sync config', { kind: 'settings', section: 'sync' }, 'sync'],
@@ -385,6 +389,7 @@ describe('the settings dialog', () => {
       const html = open({ kind: 'settings', section })
       for (const row of settingsRows(section, {
         signedIn: signed,
+        letters: canOpenLetters(useStore.getState()),
         desktop: false,
         funEffects: false,
         p2p: sections.includes('p2p'),
@@ -409,6 +414,7 @@ describe('the settings dialog', () => {
       const html = open({ kind: 'settings', section })
       const rows = settingsRows(section, {
         signedIn: signed,
+        letters: canOpenLetters(useStore.getState()),
         desktop: false,
         funEffects: false,
         p2p: sections.includes('p2p'),

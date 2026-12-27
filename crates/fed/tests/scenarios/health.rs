@@ -1009,3 +1009,32 @@ fn a_first_contact_serving_too_many_keys_remembers_the_call_keys_first() {
     assert!(h.keys["k000"].seal_only);
     assert!(!h.keys.contains_key("k100"));
 }
+
+#[test]
+fn durable_host_state_round_trips_each_direction_and_global_holds() {
+    use crate::support::{T0, hello, ours, said, strike};
+    use rchat_fed::health::{Event, Host, fresh, step, view};
+    let caps = ours();
+    let mut h = step(
+        &fresh("chat.example", Some(T0 + 100)),
+        &said(hello(), T0),
+        T0,
+        &caps,
+    );
+    let (_, hit) = strike(0);
+    h = step(&h, &hit, T0, &caps);
+    h = step(&h, &Event::OutBusy { until: T0 + 40 }, T0, &caps);
+    h = step(
+        &h,
+        &Event::OutLimited {
+            svc: rchat_fed::levels::Service::LetterFiles,
+            until: T0 + 30,
+        },
+        T0,
+        &caps,
+    );
+    let stored = serde_json::to_string(&h).unwrap();
+    let restored: Host = serde_json::from_str(&stored).unwrap();
+    assert_eq!(restored, h);
+    assert_eq!(view(&restored, &caps, T0), view(&h, &caps, T0));
+}

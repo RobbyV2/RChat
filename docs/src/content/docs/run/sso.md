@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-On a fresh database, create the local site admin with `server user create <name>` before turning on single sign-on or provisioning: the first account on an instance becomes the site admin.
+On a fresh database, create the local site admin with `server user create <name>` before turning on single sign-on or provisioning. Only open registration promotes the first account created through sign-on or provisioning to site admin.
 
 ## Sign-in providers (OIDC)
 
@@ -24,7 +24,7 @@ On a fresh database, create the local site admin with `server user create <name>
 
 Single sign-on works only with `PUBLIC_URL` set. At the provider, register `<API>/auth/oidc/<id>/callback` as the redirect URI and `<API>/auth/oidc/<id>/backchannel_logout` for logout, where `<API>` is `PUBLIC_API_URL` or `PUBLIC_URL` followed by `/api`. With `OIDC_<ID>_END_SESSION=true`, also register `PUBLIC_URL/login` as the post-logout URI.
 
-`AUTH_REGISTRATION=sso` closes password sign-up and leaves new accounts to the providers. People can link and unlink providers on their own account in Settings → Profile → Sign-in.
+`AUTH_REGISTRATION=sso` closes password sign-up and leaves new accounts to the providers. In `codes` and `closed` modes, sign-in through an existing link works, but a new provider login cannot create an account. SCIM can provision accounts in all four modes. People can link and unlink providers on their own account in Settings → Profile → Sign-in.
 
 ## Provisioning (SCIM 2.0)
 
@@ -35,3 +35,32 @@ Set `SCIM_TOKEN` (32 characters or more, or `SCIM_TOKEN_FILE`) and configure the
 - `SSO_GROUP_MAP`: JSON mapping each group to servers to join and roles to grant, for example `'{"engineering":[{"server":"eng","role":"Developer"},{"server":"lobby"}]}'`. Roles given by hand stay.
 
 The [settings reference](/docs/reference/settings/) has notes for Okta and Auth0. `deploy/authentik/README.md` walks through a local Authentik instance with sign-in, provisioning and group mapping.
+
+## Assign access profiles at sign-in
+
+In [Access profiles](/docs/run/access-profiles/), add sign-on rules in priority order.
+The first exact group match wins. You can also supply the rules with
+`SSO_GROUP_PROFILES` or in the instance configuration file.
+
+```toml
+[sso]
+group_profiles = [
+  { group = "support-leads", profile = "Leads" },
+  { group = "support", profile = "Support" }
+]
+```
+
+Create the profiles first. The profile value can be a file key or a name.
+Group matching uses provider claims and SCIM group names and external IDs.
+With rules enabled, an empty group list or no match refuses sign-in by
+default. Set `SSO_UNMATCHED` to a profile key or name to assign a fallback.
+If the provider omits the list or reports too many groups to send, an
+existing account keeps its profile. A new account follows the fallback.
+
+A SCIM client can set the `profile` attribute on the
+`urn:ietf:params:scim:schemas:extension:rchat:2.0:User` extension. It takes
+precedence over group rules. A profile pinned by an administrator or the
+configuration file stays in effect across sign-ins and SCIM updates.
+Choose **Let sign-on decide** on the account to release a manual assignment.
+For a file-managed account, remove the file assignment and reload the
+configuration first.

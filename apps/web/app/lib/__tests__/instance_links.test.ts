@@ -3,6 +3,7 @@ import { selectLinkOwner } from '../client/link_selection'
 import { client } from '../client/client'
 import { messageInstanceTarget, routeInstanceLink } from '../client/instance_links'
 import { testAccount } from './test_account'
+import { loginHref } from '../../login/account_login'
 
 test('zero, one and multiple candidates, remembered owner, actor, and recency ties', () => {
   const choose = (users: string[], preference?: string, actor?: string) =>
@@ -32,6 +33,26 @@ test('ordinary links require an exact recognized origin and an app route', () =>
     origin: 'https://other.test',
     path: '/i/abc234/',
   })
+})
+
+test('post links stay on known instances and private peer ids stay out of login queries', () => {
+  const owner = testAccount('alice', 'https://posts.test')
+  const author = 'A'.repeat(43)
+  const id = '0123456789ab' + 'A'.repeat(22)
+  const peer = '/p/#post/' + author + '/' + id
+  for (const path of [peer, '/users/bob/posts/1/']) {
+    expect(messageInstanceTarget(owner, owner.conn.origin + path)).toEqual({
+      origin: owner.conn.origin,
+      path,
+    })
+    expect(messageInstanceTarget(owner, 'https://unknown.test' + path)).toBeNull()
+  }
+  for (const next of [peer, peer + '/corrupt']) {
+    const href = loginHref(next, { username: 'alice', host: 'posts.test' })
+    const url = new URL(href, owner.conn.origin)
+    expect(url.searchParams.get('next')).toBe('/@alice@posts.test/p/')
+    expect(url.hash).toBe(next.slice(3))
+  }
 })
 
 test('superseding navigation retires a chooser and prevents accepting the stale link', async () => {
@@ -75,6 +96,42 @@ test('an account that reauthenticates while a chooser is open needs a new click'
     expect(target.store.getState().invite).toBeNull()
     expect(source.store.getState().error).toBe('Sign in again to open this link.')
   } finally {
+    client.shown = previous
+  }
+})
+
+test('a signup link starts a fresh sign-in at its own instance and keeps the code out of serialized navigation', async () => {
+  const owner = testAccount('alice', 'https://alpha.registration.test')
+  const target = testAccount('bob', 'https://beta.registration.test:8443')
+  const code = 'one-two-three-four'
+  const path = '/signup/#code=' + code
+  expect(messageInstanceTarget(owner, owner.conn.origin + path)).toEqual({
+    origin: owner.conn.origin,
+    path,
+  })
+  expect(messageInstanceTarget(owner, 'rchat://beta.registration.test:8443' + path)).toEqual({
+    origin: target.conn.origin,
+    path,
+  })
+  expect(messageInstanceTarget(owner, 'https://unknown.registration.test' + path)).toBeNull()
+  expect(
+    messageInstanceTarget(owner, target.conn.origin + '/@bob@beta.registration.test:8443' + path)
+  ).toBeNull()
+  expect(messageInstanceTarget(owner, target.conn.origin + '/signup/?code=' + code)).toBeNull()
+  const previous = client.shown
+  client.shown = () => owner
+  try {
+    await routeInstanceLink(owner, { origin: target.conn.origin, path })
+    const dialog = owner.store.getState().activeDialog
+    expect(dialog?.kind).toBe('add_instance')
+    expect(JSON.stringify(dialog)).not.toContain(code)
+    if (dialog?.kind === 'add_instance') {
+      expect(dialog.origin).toBe(target.conn.origin)
+      expect(dialog.signupCode?.()).toBe(code)
+    }
+    expect(client.shown()).toBe(owner)
+  } finally {
+    owner.store.getState().closeDialog()
     client.shown = previous
   }
 })

@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { readArchive } from '../packages/archive'
 import { buildSourcePlugin, sourcePluginFileName } from '../plugins/build/source'
+import { activatePlugin } from '../plugins/host'
+import { inspectServices } from '../plugins/package'
+import { inspection } from './helpers/plugin_package'
 
 describe('browser plugin source builder', () => {
   test('creates a deterministic installable worker package', async () => {
@@ -19,6 +22,14 @@ describe('browser plugin source builder', () => {
     expect([...files.keys()]).toEqual(['BUILD.json', 'manifest.json', 'worker.js'])
     expect(new TextDecoder().decode(files.get('manifest.json'))).toContain('source-example')
     expect(files.get('worker.js')).toEqual(result.worker)
+    const plugin = await inspectServices(result.package, inspection)
+    const active = await activatePlugin(result.package, plugin, () => ({
+      postMessage(message) {
+        expect(message).not.toHaveProperty('wasm')
+      },
+      terminate() {},
+    }))
+    active.close()
     expect(result.hash).toMatch(/^[0-9a-f]{64}$/)
     expect(sourcePluginFileName('source-example', '1.2.3')).toBe(
       'source-example-1.2.3.rchat-plugin'

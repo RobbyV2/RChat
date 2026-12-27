@@ -349,11 +349,58 @@ pub struct Effective<'a> {
 }
 
 pub async fn effective<'a>(db: &'a Db, user: Option<&'a User>) -> Effective<'a> {
-    Effective {
-        db,
-        user,
-        settings: Settings::cached(db).await,
+    let mut settings = Settings::cached(db).await;
+    if let Some(user) = user {
+        use rchat_access_policy::{
+            Switch,
+            catalog::{Creation, Direct, Joining},
+        };
+        match super::access_profiles::policy_in(
+            &mut *match db.acquire().await {
+                Ok(conn) => conn,
+                Err(_) => {
+                    return Effective {
+                        db,
+                        user: Some(user),
+                        settings: Settings::DENY,
+                    };
+                }
+            },
+            &user.username,
+            &settings,
+            None,
+        )
+        .await
+        {
+            Ok(policy) => {
+                settings.server_creation = match policy.creation() {
+                    Creation::Everyone => ServerCreation::Everyone,
+                    Creation::Some => ServerCreation::Some,
+                    Creation::Nobody => ServerCreation::Nobody,
+                };
+                settings.server_joining = match policy.joining() {
+                    Joining::Everyone => ServerJoining::Everyone,
+                    Joining::Invites => ServerJoining::Invites,
+                    Joining::Nobody => ServerJoining::Nobody,
+                };
+                settings.dm_creation = match policy.direct() {
+                    Direct::Everyone => DmCreation::Everyone,
+                    Direct::Friends => DmCreation::Friends,
+                    Direct::Servers | Direct::Nobody => DmCreation::Nobody,
+                };
+                settings.server_search = policy.enabled(Switch::ServerSearch);
+                settings.calls = policy.enabled(Switch::Calls);
+                settings.incoming_webhooks = policy.enabled(Switch::IncomingWebhooks);
+                settings.p2p = policy.enabled(Switch::P2p);
+                settings.friend_requests = policy.enabled(Switch::FriendRequests);
+            }
+            Err(e) => {
+                tracing::warn!("Could not read account access policy: {e}");
+                settings = Settings::DENY;
+            }
+        }
     }
+    Effective { db, user, settings }
 }
 
 impl Effective<'_> {
@@ -1751,7 +1798,7 @@ mod tests {
             .clone();
         assert_eq!(
             row,
-            json!({"key": "server_creators", "env": "SERVER_CREATORS", "value": "bob,lobby:Staff", "config": null, "same": false, "pinned": false})
+            json!({"key": "server_creators", "env": "SERVER_CREATORS", "value": "bob,lobby:Staff", "config": null, "same": false, "source": "page", "pinned": false})
         );
         let many: Vec<String> = (0..501).map(|n| format!("user{n}")).collect();
         for (bad, why) in [

@@ -1,3 +1,6 @@
+import { withPolicy, withSiteSettings } from '../policy'
+import { feedAvailable } from '../feed_navigation'
+import { canOpenLetters } from '../letters/navigation'
 import { CommandLog } from '../command_log/session'
 import { hasAuthenticator, setupRequired } from '../identity/protections'
 import { recoveryLeftLine } from '../identity/totp_display'
@@ -14,9 +17,12 @@ import { VIEWED_HISTORY_ENABLED } from '../offline/availability'
 import { fxConfig } from '../fx/config_target'
 import { forgetViewed } from '../offline/viewed'
 import { restoreSlowPosts } from '../hosted_slowmode'
-import { parseRoomPath, roomPath } from '../visit/room_visits'
+import { parseRoomPath, roomMessageFragment, roomPath } from '../visit/room_visits'
+import { membershipRevision } from '../remote/servers'
+import { remoteEvent } from '../remote/stream'
 import { readyIdentities, runDeletion } from '../account_deletion'
 import { parsePlaceLink } from '../message_links'
+import { parseProfileLink } from '../profile_posts/links'
 import { openPeerPlace } from '../p2p/place_link'
 import {
   clearConfirmationHint,
@@ -76,6 +82,8 @@ import { accountPrompt, createP2pGate, siteSettings } from '../features'
 import { forgetForwardReceipt, forwardKey } from '../forward'
 import { type FriendsDeps, friendsInitial, type friendsSlice } from '../friends_store'
 import { NO_GROUP_PINGS } from '../group_pings'
+import { loadedMessage } from '../channel_content'
+import { groupRecovery } from '../group_socket/history'
 import { iceSetting } from '../ice'
 import { trustSite, linkPrefsSetting } from '../link_safety'
 import { DEFAULT_PREVIEW_MODE, previewModeSetting } from '../link_previews'
@@ -146,11 +154,13 @@ import {
   accountPath,
   adminPath,
   parseAccountPath,
+  parseHomePath,
   parsePath,
   threadKey,
   viewKey,
   viewPath,
 } from '../view'
+import { restoreHomeRoute } from '../view_history'
 import { SELF_AUDIO_IDLE } from '../voice_layout'
 import { trimWindow } from '../window'
 import {
@@ -268,7 +278,7 @@ export type SessionDeps = { acct: AccountSession } & Pick<
     uiHub: Pick<Ui, 'forget'>
     presenceHub: Pick<ReturnType<typeof presenceSlice>, 'forget'>
     readsHub: Pick<Reads, 'forget' | 'ready'>
-    messagesHub: Pick<Messages, 'forget' | 'applyEmbeds'>
+    messagesHub: Pick<Messages, 'forget' | 'historyRows'>
     serversHub: Pick<Servers, 'forget'>
     pollsHub: { forget: () => void }
     scheduledHub: Pick<ReturnType<typeof scheduledSlice>, 'loadSummary' | 'reload' | 'forget'>
@@ -876,10 +886,12 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (initial) void onlyYouHub.load()
   }
 
+  let meRead = 0
   const refetchMe = (background = false) => {
+    const read = ++meRead
     const at = sessionMark()
     const token = get().token
-    const current = () => at === sessionMark() && sameSecret(token, get().token)
+    const current = () => read === meRead && at === sessionMark() && sameSecret(token, get().token)
     return api
       .me(background)
       .then(me => {
@@ -976,8 +988,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       const bounded = trimWindow(next.list, 'newest')
       const replaced = bounded.list[0]?.id !== prev[0]?.id
       if (replaced) newHistory(key)
+      const list = messagesHub.historyRows(bounded.list)
       set(s => ({
-        messages: { ...s.messages, [key]: messagesHub.applyEmbeds(bounded.list) },
+        messages: { ...s.messages, [key]: list },
         older: {
           ...s.older,
           [key]: {
@@ -986,6 +999,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           },
         },
       }))
+      home.ws.groupEvents.loadedPage(list)
       askP2p(msgs)
     } catch (e) {
       if (e instanceof Ended) return
@@ -1041,6 +1055,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           voiceMuted: {},
           voiceHushed: {},
           voiceAudio: {},
+          voiceStage: {},
         })
         home.ws.resubscribe()
         refreshMe(true)
@@ -1156,7 +1171,43 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       return
     }
     home.ws.onPasswordChangeRequired = () => refreshMe(true)
+    const owner = sessionMark()
+    home.ws.hasGroupMessage = id =>
+      !!loadedMessage(get(), id) || !!get().pins?.list?.some(m => m.id === id)
+    const recoverGroup: (servers: string[]) => void = groupRecovery({
+      get,
+      set,
+      active: () =>
+        !owner.aborted &&
+        acct.socketAllowed &&
+        home.ws.onGroupResync === recoverGroup &&
+        !!get().me,
+      visible: (server, channel) => {
+        const target = instanceTarget(get(), server, channel)
+        return acct.mode !== 'lite' && acct.mode !== 'parked' && !!target && !!canView(target)
+      },
+      fetchPage,
+      pageSize: PAGE,
+      generation: key => historyGen.get(key),
+      loading: key => detached(key) || loadingHead(key) || !!get().older[key]?.loading,
+      newHistory,
+      historyRows: messagesHub.historyRows,
+      loadedPage: rows => home.ws.groupEvents.loadedPage(rows),
+      askP2p,
+      unreads: loadUnreads,
+      pins: loadPins,
+      retry: resync,
+    })
+    home.ws.onGroupResync = recoverGroup
+    home.ws.onGroupFallback = key => {
+      if (!owner.aborted)
+        get().showToast('Using the main connection. Retrying in five minutes.', key)
+    }
     home.ws.onEvent = ev => {
+      if (ev.type === 'remote') {
+        if (ev.channel_id === 0) membershipRevision(acct.lifetime.sessionMark()).set(n => n + 1)
+        return remoteEvent(home.ws, ev.host, ev.channel_id, ev.ev)
+      }
       if (ev.type === 'room_content' || ev.type === 'room_updated') return acct.rooms.heard(ev)
       if (ev.type === 'room_voice' || ev.type === 'room_rtc') return acct.roomVoice.heard(ev)
       const room = eventRoom(ev)
@@ -1210,6 +1261,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         voiceMuted: {},
         voiceHushed: {},
         voiceAudio: {},
+        voiceStage: {},
       })
       if (get().me) p2p.announce()
       else if (get().token) void recoverMe()
@@ -1277,6 +1329,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   const leaveInvite = () => {
     if (get().invite) set({ invite: null })
     if (get().configLink) set({ configLink: null })
+    if (get().profilePostLink) set({ profilePostLink: null })
   }
 
   const ownsPage = () => client.canWritePage(acct)
@@ -1302,6 +1355,25 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       sessionStore.setItem(key, nonce)
     }
     return inviteHistory.nonce
+  }
+
+  const readProfilePost = () => {
+    if (!ownsPage()) return false
+    const path = localPage()
+    if (path === null) return false
+    const target = parseProfileLink(path === '/p/' ? path + window.location.hash : path)
+    if (!target) return false
+    const { me, guest, signedOut, authExpired, token } = get()
+    // A signed-out visitor may open a public hosted profile or post. Never turn a named
+    // account's expired session or a peer identity into an anonymous reader.
+    if (
+      signedOut ||
+      authExpired ||
+      (!me && (target.kind === 'peer' || token || typeof acct.credentialTarget === 'string'))
+    )
+      return false
+    set({ profilePostLink: target, adminPage: null, home: !!(me || guest) && !get().view })
+    return true
   }
 
   const readConfigLink = () => {
@@ -1399,7 +1471,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       set({ adminPage: null })
     }
     if (nav === 'none' || !ownsPage() || (nav !== 'push' && client.noticePending(acct))) return
-    const path = viewPath(view, routeOwnerFor(acct))
+    const path = viewPath(view, routeOwnerFor(acct), get())
     if (window.location.pathname !== path || client.noticePending(acct)) {
       if (nav === 'push') window.history.pushState(accountHistoryState(acct, null), '', path)
       else window.history.replaceState(accountHistoryState(acct, null), '', path)
@@ -1435,7 +1507,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     const intent = beginNavigation()
     const path = localPage()
     if (path === null) return
-    if (readInvite() || readConfigLink() || (!get().me && !get().guest)) return
+    if (readInvite() || readConfigLink() || readProfilePost() || (!get().me && !get().guest)) return
     const at = sessionMark()
     const ended = () => !ownsPage() || at !== sessionMark() || navigation !== intent
     const linkPath = path === '/p/' ? path + window.location.hash : path
@@ -1473,6 +1545,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       return
     }
     if (get().adminPage) set({ adminPage: null })
+    const destination = parseHomePath(path)
+    if (destination) return restoreHomeRoute(acct, destination, nav, clearView)
     const target = parsed?.kind === 'admin' ? null : parsed
     const fallback = async () => {
       await readsHub.ready()
@@ -1510,7 +1584,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     }
     const cur = get().view
     if (target && target.kind !== 'server' && cur && viewPath(target) === viewPath(cur)) return
-    if (!target && atHome()) return cur ? clearView() : set({ home: true })
+    if (!target && atHome())
+      return cur || get().feedOpen || get().lettersOpen ? clearView(nav) : set({ home: true })
     if (!target) return fallback()
     if (target.kind === 'dm') {
       if (!(await canOpenDm(target.dmId))) return fallback()
@@ -1731,12 +1806,21 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   }
 
   // Leaves the current view for none (home); a previewed server is forgotten on the way out.
-  const clearView = (nav: Nav = 'replace') => {
+  const clearView = (nav: Nav = 'replace', destination?: 'servers' | 'feed' | 'letters') => {
     beginNavigation()
     readQueue.flush()
     leaveServerView(null)
+    set({
+      view: null,
+      pins: null,
+      threads: null,
+      panel: null,
+      home: true,
+      serverBrowser: destination === 'servers',
+      feedOpen: destination === 'feed',
+      lettersOpen: destination === 'letters',
+    })
     syncUrl(null, nav)
-    set({ view: null, pins: null, threads: null, panel: null, home: true })
     leaveVisit()
     get().setViewing(null)
   }
@@ -1752,6 +1836,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     set(s => ({
       view,
       home: false,
+      serverBrowser: false,
+      feedOpen: false,
+      lettersOpen: false,
       panel: left !== key && s.panel?.kind === 'thread' ? null : s.panel,
       atBottom: { ...s.atBottom, [key]: true },
       focus: keyed(s.focus, key, null),
@@ -1922,6 +2009,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'syncInvite'
     | 'syncConfigLink'
     | 'closeConfigLink'
+    | 'syncProfilePost'
+    | 'closeProfilePost'
     | 'applyConfig'
     | 'consumeInviteJoin'
     | 'goHome'
@@ -1998,7 +2087,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       try {
         const settings = await api.getSettings(background)
         if (current() && mark === sessionMark()) {
-          set({ settings: siteSettings(settings), settingsLoaded: true })
+          set(s => ({ ...withSiteSettings(s, siteSettings(settings)), settingsLoaded: true }))
           acceptHostedPolicy(acct.conn.origin, settings.client_other_instances, revision)
         }
       } catch (e) {
@@ -2354,13 +2443,14 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       if (!get().adminPage) return
       const { depth, from } = ownsPage() ? adminEntry() : { depth: 0, from: null }
       const view = get().view
-      if (from !== null && localPage(from) === viewPath(view)) return window.history.go(-depth)
+      if (from !== null && localPage(from) === viewPath(view, null, get()))
+        return window.history.go(-depth)
       set({ adminPage: null })
       if (ownsPage())
         window.history.replaceState(
           accountHistoryState(acct, null),
           '',
-          viewPath(view, routeOwnerFor(acct))
+          viewPath(view, routeOwnerFor(acct), get())
         )
       if (!view) set({ home: true })
     },
@@ -2387,7 +2477,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         window.history.replaceState(
           accountHistoryState(acct, null),
           '',
-          accountPath(roomPath(now.id, now.ch), routeOwnerFor(acct))
+          accountPath(roomPath(now.id, now.ch), routeOwnerFor(acct)) +
+            roomMessageFragment(window.location.pathname + window.location.hash, open.want, now)
         )
       })
     },
@@ -2400,7 +2491,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         window.history.replaceState(
           accountHistoryState(acct, null),
           '',
-          viewPath(view, routeOwnerFor(acct))
+          viewPath(view, routeOwnerFor(acct), get())
         )
       if (!view) set({ home: true })
     },
@@ -2587,6 +2678,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       clearProfiles(sessionMark())
       dropStashedInvite(acct.handoff)
       set({
+        ...withPolicy(get(), null),
         token: null,
         me: null,
         tour: null,
@@ -2604,6 +2696,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         voiceMuted: {},
         voiceHushed: {},
         voiceAudio: {},
+        voiceStage: {},
+        roomEventsRev: {},
+        eventInboxRev: 0,
         timeouts: {},
         profileLocks: {},
         channelLabelEpoch: 0,
@@ -2650,8 +2745,12 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         showSpoilers: 'click',
         view: null,
         home: false,
+        serverBrowser: false,
+        feedOpen: false,
+        lettersOpen: false,
         invite: null,
         configLink: null,
+        profilePostLink: null,
         messages: {},
         older: {},
         newer: {},
@@ -2906,12 +3005,29 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       else clearView('replace')
     },
 
+    syncProfilePost: readProfilePost,
+
+    closeProfilePost: () => {
+      const target = get().profilePostLink
+      if (!target) return
+      set({ profilePostLink: null })
+      if (!ownsPage()) return
+      beginNavigation()
+      syncUrl(get().view, 'replace')
+    },
+
     applyConfig: applyConfigDoc,
 
     consumeInviteJoin: () =>
       set(s => (s.invite?.join ? { invite: { ...s.invite, join: false } } : {})),
 
-    goHome: () => clearView(get().view || !atHome() ? 'push' : 'replace'),
+    goHome: destination => {
+      if (destination === 'servers' && (!get().me || get().guest)) return
+      if (destination === 'feed' && !feedAvailable(get())) return
+      if (destination === 'letters' && !canOpenLetters(get())) return
+      if (destination) acct.identities.viewed()?.p2p.closeHome()
+      clearView(destination || get().view || !atHome() ? 'push' : 'replace', destination)
+    },
 
     openLastDm: () => {
       const { me } = get()
@@ -3037,8 +3153,29 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   }
 
   const handlers = {
+    policy_changed: ev => {
+      if (!get().me || get().guest) return
+      set({ policyHint: { scope: ev.scope } })
+    },
+    site_admin_changed: ev => {
+      const { me, guest } = get()
+      if (!me || guest) return
+      if (ev.username != null) {
+        if (me.is_site_admin) set(s => ({ siteAdminsRevision: (s.siteAdminsRevision ?? 0) + 1 }))
+        return
+      }
+      // An earlier /me response cannot restore revoked access.
+      meRead++
+      set(s => ({
+        me: { ...me, is_site_admin: ev.admin },
+        ...(!ev.admin ? { adminPage: null, adminOverview: null } : {}),
+        policyRevision: (s.policyRevision ?? 0) + 1,
+      }))
+    },
     protections_changed: ev => {
-      if (ev.username === get().me?.username) refreshMe(true)
+      if (ev.username !== get().me?.username) return
+      set(s => ({ policyRevision: (s.policyRevision ?? 0) + 1 }))
+      refreshMe(true)
     },
     two_factor_changed: ev => {
       if (ev.username !== get().me?.username) return
@@ -3057,6 +3194,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       toast(alerts[ev.kind])
     },
     resync: () => {
+      set(s => ({ policyRevision: (s.policyRevision ?? 0) + 1 }))
       recoverCallHistory()
       dropLinkCards()
       resync()
@@ -3066,7 +3204,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   return {
     handlers,
     actions,
-    atHome,
+    // Losing membership in an unrelated server must not replace a Home page.
+    atHome: () => !!get().feedOpen || !!get().lettersOpen || atHome(),
     canOpenDm,
     clearView,
     dropGrant,
@@ -3111,6 +3250,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           voiceMuted: {},
           voiceHushed: {},
           voiceAudio: {},
+          voiceStage: {},
         })
       }
     },
@@ -3125,6 +3265,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       void CommandLog.current(acct)?.detach().catch(backgroundFailure('closing command log failed'))
       pageListeners?.abort()
       wsTaps.clear()
+      home.ws.hasGroupMessage = () => false
+      home.ws.onGroupFallback = () => {}
+      home.ws.onGroupResync = () => {}
       home.ws.onEvent =
         home.ws.onStatus =
         home.ws.onPoll =

@@ -28,6 +28,7 @@ fn configure(state: &mut AppState) -> Identity {
         subject: oidc_key("subject"),
         username_claim: Some("alice".into()),
         display: None,
+        groups_missing: false,
         groups: vec![],
         sid: None,
     }
@@ -109,7 +110,7 @@ async fn sign_in_adds_and_removes_only_managed_grants() {
             .await,
             1
         );
-        assert_eq!(count(&state,"SELECT COUNT(DISTINCT action) FROM instance_audit WHERE actor='sso' AND target='alice' AND action IN ('sso.group_join','sso.group_leave','sso.role_grant','sso.role_revoke')").await,4);
+        assert_eq!(count(&state,"SELECT COUNT(DISTINCT action) FROM instance_audit WHERE actor IS NULL AND target='alice' AND detail LIKE '%\"via\":\"sso\"%' AND action IN ('sso.group_join','sso.group_leave','sso.role_grant','sso.role_revoke')").await,4);
         assert_eq!(
             count(
                 &state,
@@ -336,7 +337,7 @@ async fn concurrent_unban_keeps_the_desired_grants() {
             let _ = handler.await.unwrap();
         };
         assert_eq!(
-            reconcile_after_lookup(&state, "alice", unban)
+            reconcile_after_lookup(&state, "alice", GrantChanges::Apply, unban)
                 .await
                 .unwrap(),
             Reconciled::default()
@@ -407,6 +408,435 @@ async fn membership_limit_commits_withdrawals_and_announces_them() {
             }
         }
         assert!(left && !roles, "the member left: no role event about them");
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn ordered_profile_rules_distinguish_missing_empty_and_pinned_claims() {
+    for (mut state, temp) in each_db("sso_profiles").await {
+        let mut id = configure(&mut state);
+        crate::api::test_util::site_sets(&state, json!({"registration":"sso"})).await;
+        let profile = profile_rules(&state).await;
+        let assignment = || async {
+            sqlx::query_as::<_, (Option<i64>, Option<String>)>(
+                "SELECT profile_id,profile_source FROM users WHERE username='alice'",
+            )
+            .fetch_one(&state.db)
+            .await
+            .unwrap()
+        };
+        id.groups_missing = true;
+        id.groups.push("staff".into());
+        assert!(
+            matches!(sign_in(&state,&id,None).await,Err(e) if e.status()==axum::http::StatusCode::FORBIDDEN)
+        );
+        assert_eq!(
+            count(&state, "SELECT COUNT(*) FROM users WHERE username='alice'").await,
+            0
+        );
+        id.groups_missing = false;
+        id.groups = vec!["eng".into(), "staff".into(), "other".into()];
+        let mut events = state.hub.subscribe();
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(assignment().await, (Some(profile), Some("sso_rule".into())));
+        let user = db::get_user(&state.db, "alice").await.unwrap().unwrap();
+        assert!(
+            std::iter::from_fn(|| events.try_recv().ok()).any(|event| matches!(event,
+                WsEvent::PolicyChanged { uid: Some(uid), username: Some(name), .. }
+                    if uid == user.uid && name == "alice"
+            ))
+        );
+        assert_eq!(
+            count(
+                &state,
+                "SELECT COUNT(*) FROM sso_user_groups WHERE grp='other'"
+            )
+            .await,
+            0
+        );
+        id.groups.clear();
+        id.groups_missing = true;
+        for _ in 0..2 {
+            sign_in(&state, &id, None).await.unwrap();
+        }
+        assert_eq!(assignment().await.0, Some(profile));
+        assert_eq!(
+            count(
+                &state,
+                "SELECT COUNT(*) FROM instance_audit WHERE action='sso.groups_missing'"
+            )
+            .await,
+            1
+        );
+        id.groups_missing = false;
+        let tokens = count(&state, "SELECT COUNT(*) FROM tokens").await;
+        id.display = Some("Changed".into());
+        let mut failed_events = state.hub.subscribe();
+        let error = sign_in(&state, &id, None).await.err().unwrap();
+        assert_eq!(error.status(), axum::http::StatusCode::FORBIDDEN);
+        assert_eq!(
+            error.error(),
+            "Your account isn't set up for this instance yet. Ask the people who run it."
+        );
+        assert!(error.reason().is_none());
+        assert_eq!(assignment().await.0, Some(profile));
+        assert_eq!(
+            db::get_user(&state.db, "alice")
+                .await
+                .unwrap()
+                .unwrap()
+                .display_name,
+            user.display_name
+        );
+        assert_eq!(
+            effective_groups(&state.db, "alice").await.unwrap(),
+            BTreeSet::from(["staff".into(), "eng".into()])
+        );
+        assert_eq!(
+            count(
+                &state,
+                "SELECT COUNT(*) FROM profile_jobs WHERE kind='apply'"
+            )
+            .await,
+            1
+        );
+        assert!(failed_events.try_recv().is_err());
+        assert_eq!(count(&state, "SELECT COUNT(*) FROM tokens").await, tokens);
+        sqlx::query("INSERT INTO settings(key,value) VALUES('sso_unmatched','Default') ON CONFLICT(key) DO UPDATE SET value='Default'").execute(&state.db).await.unwrap();
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(assignment().await, (None, Some("sso_rule".into())));
+        for source in ["file", "site"] {
+            sqlx::query("UPDATE users SET profile_source=$1 WHERE username='alice'")
+                .bind(source)
+                .execute(&state.db)
+                .await
+                .unwrap();
+            id.groups = vec!["staff".into()];
+            sign_in(&state, &id, None).await.unwrap();
+            assert_eq!(assignment().await, (None, Some(source.into())));
+        }
+        let mut conn = state.db.acquire().await.unwrap();
+        assert_eq!(
+            release_profile_pin(&mut conn, "alice").await.unwrap(),
+            (Some(profile), Some("sso_rule"))
+        );
+        drop(conn);
+        temp.done(state).await;
+    }
+}
+
+async fn profile_rules(state: &AppState) -> i64 {
+    let profile = sqlx::query_scalar(
+        "INSERT INTO profiles(name,name_key,config_key,created_at,updated_at)
+         VALUES('Writers','writers','staff-key',1,1) RETURNING id",
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    let rules =
+        json!([{"group":"staff","profile":"staff-key"},{"group":"eng","profile":"Default"}]);
+    sqlx::query("INSERT INTO settings(key,value) VALUES('sso_group_profiles',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .bind(rules.to_string()).execute(&state.db).await.unwrap();
+    profile
+}
+
+#[tokio::test]
+async fn archived_key_stays_with_existing_members_and_cannot_redirect_new_ones() {
+    for (mut state, temp) in each_db("sso_archived_key").await {
+        let mut id = configure(&mut state);
+        let profile = profile_rules(&state).await;
+        id.groups = vec!["staff".into()];
+        sign_in(&state, &id, None).await.unwrap();
+        sqlx::query("UPDATE profiles SET archived_at=1 WHERE id=$1")
+            .bind(profile)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO profiles(name,name_key,created_at,updated_at) VALUES('staff-key','staff-key',1,1)")
+            .execute(&state.db).await.unwrap();
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(
+            count(
+                &state,
+                "SELECT profile_id FROM users WHERE username='alice'"
+            )
+            .await,
+            profile
+        );
+        id.subject = oidc_key("other");
+        id.username_claim = Some("bob".into());
+        let denied = sign_in(&state, &id, None).await.err().unwrap();
+        assert_eq!(denied.status(), axum::http::StatusCode::FORBIDDEN);
+        assert!(db::get_user(&state.db, "bob").await.unwrap().is_none());
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn failed_assignment_withdraws_expired_roles_without_admitting_new_ones() {
+    for (mut state, temp) in each_db("sso_profile_failure").await {
+        let mut id = configure(&mut state);
+        seed(&state).await;
+        id.groups = vec!["eng".into()];
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(count(&state, "SELECT COUNT(*) FROM sso_grants").await, 2);
+        let rules = json!([{"group":"all","profile":"removed"}]);
+        sqlx::query("INSERT INTO settings(key,value) VALUES('sso_group_profiles',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(rules.to_string()).execute(&state.db).await.unwrap();
+        sqlx::query("UPDATE sso_user_groups SET grp='all',alias_key=NULL WHERE username='alice'")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let err = reconcile(&state, "alice").await.unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(count(&state, "SELECT COUNT(*) FROM sso_grants").await, 0);
+        assert_eq!(
+            count(
+                &state,
+                "SELECT COUNT(*) FROM user_roles WHERE username='alice'"
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            count(
+                &state,
+                "SELECT COUNT(*) FROM members WHERE username='alice' AND server='rchat'"
+            )
+            .await,
+            1
+        );
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn no_match_refuses_by_default_without_consuming_the_first_admin() {
+    for (mut state, temp) in each_db("sso_no_match").await {
+        let mut id = configure(&mut state);
+        profile_rules(&state).await;
+        id.groups = vec!["Staff".into()]; // Group matching is case-sensitive.
+        let denial = sign_in(&state, &id, None).await.err().unwrap();
+        assert_eq!(denial.status(), axum::http::StatusCode::FORBIDDEN);
+        for sql in [
+            "SELECT COUNT(*) FROM users",
+            "SELECT COUNT(*) FROM sso_links",
+            "SELECT COUNT(*) FROM tokens",
+            "SELECT COUNT(*) FROM profile_jobs",
+            "SELECT COUNT(*) FROM instance_audit WHERE action='profile.assign'",
+        ] {
+            assert_eq!(count(&state, sql).await, 0, "{sql}");
+        }
+        id.groups = vec!["staff".into()];
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(
+            count(
+                &state,
+                "SELECT is_site_admin FROM users WHERE username='alice'"
+            )
+            .await,
+            1
+        );
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn a_directory_account_records_the_source_of_the_first_matching_group() {
+    for (mut state, temp) in each_db("sso_rule_source").await {
+        let mut id = configure(&mut state);
+        sign_in(&state, &id, None).await.unwrap();
+        let profile = profile_rules(&state).await;
+        for sql in [
+            "INSERT INTO scim_users(id,username,user_name_key,created_at,updated_at) VALUES('user','alice','alice',1,1)",
+            "INSERT INTO scim_groups(id,display_name,external_id,created_at,updated_at) VALUES('group','Engineering','eng',1,1)",
+            "INSERT INTO scim_group_members(group_id,username) VALUES('group','alice')",
+        ] {
+            sqlx::query(sql).execute(&state.db).await.unwrap();
+        }
+        let assignment = || async {
+            sqlx::query_as::<_, (Option<i64>, String)>(
+                "SELECT profile_id,profile_source FROM users WHERE username='alice'",
+            )
+            .fetch_one(&state.db)
+            .await
+            .unwrap()
+        };
+        id.groups = vec!["staff".into()];
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(assignment().await, (Some(profile), "sso_rule".into()));
+        id.groups.clear();
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(assignment().await, (None, "scim_rule".into()));
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn overage_keeps_the_profile() {
+    use crate::sso::{config::SsoConfig, fake_idp::FakeIdp, flow, jwt::Alg};
+    let idp = FakeIdp::start(Alg::EdDsa).await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    for (state, temp) in each_db("sso_overage").await {
+        let state = state
+            .with_instance(crate::instance::Instance::ephemeral_at(
+                "http://localhost:3000",
+            ))
+            .with_sso(Arc::new(
+                Sso::new(SsoConfig {
+                    providers: vec![idp.provider_config("one")],
+                    ..Default::default()
+                })
+                .unwrap(),
+            ));
+        let provider = state.sso.provider("one").unwrap();
+        let profile = profile_rules(&state).await;
+        for (claims, missing) in [
+            (json!({"groups":["staff"]}), false),
+            (json!({"_claim_names":{"groups":"src1"}}), true),
+            (json!({"groups":["eng"],"hasgroups":true}), true),
+        ] {
+            idp.set_claims(claims);
+            let start = flow::begin(
+                &state,
+                &provider,
+                flow::NewFlow {
+                    confirm: false,
+                    kind: flow::FlowKind::Login,
+                    ret: flow::Return::Web,
+                    challenge: rchat_identity::pkce::challenge_of(&crate::api::auth::new_token()),
+                    user: None,
+                    session_key: None,
+                },
+            )
+            .await
+            .unwrap();
+            let response = client.get(start).send().await.unwrap();
+            let callback = url::Url::parse(
+                response.headers()[reqwest::header::LOCATION]
+                    .to_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            let params = callback.query_pairs().collect::<BTreeMap<_, _>>();
+            let (_, code) = flow::finish(&state, &provider, &params["state"], &params["code"])
+                .await
+                .map_err(|(_, e)| e)
+                .unwrap();
+            let app = flow::take_code(&state.db, &code, state.clock.unix())
+                .await
+                .unwrap();
+            assert_eq!(app.identity.groups_missing, missing);
+            sign_in(&state, &app.identity, None).await.unwrap();
+            assert_eq!(
+                effective_groups(&state.db, "river").await.unwrap(),
+                BTreeSet::from(["staff".into()])
+            );
+        }
+        assert_eq!(reconcile_all(&state).await.unwrap(), 1);
+        assert_eq!(
+            count(
+                &state,
+                "SELECT profile_id FROM users WHERE username='river'"
+            )
+            .await,
+            profile
+        );
+        assert_eq!(count(&state, "SELECT COUNT(*) FROM instance_audit WHERE action='sso.groups_missing' AND target='river' AND actor IS NULL").await, 1);
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn no_match_profile_setting_precedes_auto_joins_and_covers_empty_snapshots_at_startup() {
+    for (mut state, temp) in each_db("sso_fallback").await {
+        let mut id = configure(&mut state);
+        seed(&state).await;
+        let profile = profile_rules(&state).await;
+        sqlx::query("INSERT INTO profile_values(profile_id,key,value) VALUES($1,'servers_scope','\"listed\"'),($1,'password_login','false')")
+            .bind(profile).execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO profile_servers(profile_id,server,listed,auto_join) VALUES($1,'rchat',1,1)")
+            .bind(profile).execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO settings(key,value) VALUES('sso_unmatched','staff-key') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .execute(&state.db).await.unwrap();
+        id.groups_missing = true;
+        id.groups = vec!["eng".into()];
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(
+            count(
+                &state,
+                "SELECT profile_id FROM users WHERE username='alice'"
+            )
+            .await,
+            profile
+        );
+        assert!(
+            effective_groups(&state.db, "alice")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        sqlx::query("UPDATE settings SET value='Default' WHERE key='sso_unmatched'")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(reconcile_all(&state).await.unwrap(), 1);
+        assert_eq!(count(&state, "SELECT COUNT(*) FROM users WHERE username='alice' AND profile_id IS NULL AND profile_source='sso_rule'").await, 1);
+        id.groups_missing = false;
+        id.groups.push("staff".into());
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(
+            count(
+                &state,
+                "SELECT COUNT(*) FROM members WHERE username='alice' AND server='eng'"
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            count(
+                &state,
+                "SELECT COUNT(*) FROM members WHERE username='alice' AND server='rchat'"
+            )
+            .await,
+            1
+        );
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn startup_cannot_treat_an_omitted_claim_on_a_link_as_an_empty_list() {
+    for (mut state, temp) in each_db("sso_missing_restart").await {
+        let mut id = configure(&mut state);
+        sign_in(&state, &id, None).await.unwrap();
+        let profile = profile_rules(&state).await;
+        sqlx::query("UPDATE users SET profile_id=$1,profile_source='code' WHERE username='alice'")
+            .bind(profile)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO settings(key,value) VALUES('sso_unmatched','Default') ON CONFLICT(key) DO UPDATE SET value='Default'")
+            .execute(&state.db).await.unwrap();
+        id.groups_missing = true;
+        sign_in(&state, &id, None).await.unwrap();
+        reconcile_all(&state).await.unwrap();
+        assert_eq!(
+            count(
+                &state,
+                "SELECT profile_id FROM users WHERE username='alice' AND profile_source='code'"
+            )
+            .await,
+            profile
+        );
+        id.groups_missing = false;
+        sign_in(&state, &id, None).await.unwrap();
+        assert_eq!(count(&state,"SELECT COUNT(*) FROM users WHERE username='alice' AND profile_id IS NULL AND profile_source='sso_rule'").await,1);
         temp.done(state).await;
     }
 }

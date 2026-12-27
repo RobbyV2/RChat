@@ -252,8 +252,12 @@ impl<'a, B: Bit> LockedGrant<'a, B> {
             return Err(super::not_found());
         }
         let sql = match self.tx.backend_name() {
-            "PostgreSQL" => "SELECT kind FROM channels WHERE id = $1 AND server = $2 FOR UPDATE",
-            _ => "SELECT kind FROM channels WHERE id = $1 AND server = $2",
+            "PostgreSQL" => {
+                "SELECT CASE WHEN subkind = 'forum' THEN 'forum' ELSE kind END FROM channels WHERE id = $1 AND server = $2 FOR UPDATE"
+            }
+            _ => {
+                "SELECT CASE WHEN subkind = 'forum' THEN 'forum' ELSE kind END FROM channels WHERE id = $1 AND server = $2"
+            }
         };
         let kind = sqlx::query_scalar::<_, String>(sql)
             .bind(channel.id())
@@ -698,6 +702,92 @@ impl<'a> Granted<'a, BanMembers> {
             }),
             false => Err(ApiError::perm("You can't lift this ban", "rank")),
         }
+    }
+}
+
+/// A host-list edit already holds the server lock. All ranks and permissions
+/// must be read in that transaction, including on a single-connection pool.
+impl LockedGrant<'_, BanMembers> {
+    pub(crate) async fn moderate(&mut self, target: &str) -> Result<Acting<BanMembers>, ApiError> {
+        let server = self.server();
+        let guard = super::ranks::guard_in(&mut *self.tx, server).await?;
+        let member = super::ranks::rank_in(&mut self.tx, server, &self.viewer.username).await?;
+        let me = hier::Actor {
+            rank: if self.viewer.staff().is_some() {
+                Rank::of(Tier::Staff)
+            } else {
+                member
+            },
+            bits: self.bits as rchat_perms::Mask,
+        };
+        let them = hier::Actor {
+            rank: super::ranks::rank_in(&mut self.tx, server, target).await?,
+            bits: self
+                .access
+                .member_perms_in(&mut self.tx, target)
+                .await?
+                .unwrap_or(0) as rchat_perms::Mask,
+        };
+        let need = Perm::BanMembers as rchat_perms::Mask;
+        if !hier::may_moderate(&me, &them, need, guard) {
+            return Err(ApiError::perm("You can't moderate this member", "rank"));
+        }
+        let bypassed = self.own.is_some_and(|bits| {
+            let plain = hier::Actor {
+                rank: member,
+                bits: bits as rchat_perms::Mask,
+            };
+            !hier::may_moderate(&plain, &them, need, guard)
+        });
+        Ok(Acting {
+            server: server.to_owned(),
+            target: target.to_owned(),
+            actor: self.actor.clone().staff_if(bypassed),
+            undo: None,
+            _bit: PhantomData,
+        })
+    }
+
+    pub(crate) async fn lifts_from(&mut self, banner: Option<&str>) -> Result<bool, ApiError> {
+        let server = self.server();
+        let Some(banner) = banner else {
+            return Ok(true);
+        };
+        if self.viewer.staff().is_some() || super::ranks::guard_in(&mut *self.tx, server).await? {
+            return Ok(true);
+        }
+        let me = super::ranks::rank_in(&mut self.tx, server, &self.viewer.username).await?;
+        let mut other = super::ranks::rank_in(&mut self.tx, server, banner).await?;
+        if other.tier == Tier::Outside
+            && sqlx::query("SELECT 1 FROM users WHERE username=$1 AND is_site_admin<>0")
+                .bind(banner)
+                .fetch_optional(&mut *self.tx)
+                .await?
+                .is_some()
+        {
+            other = Rank::of(Tier::Staff);
+        }
+        Ok(super::lifts_ban(false, &me, Some(&other)))
+    }
+
+    pub(crate) async fn lift(&mut self, target: &str) -> Result<Lifted, ApiError> {
+        let banner = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT banned_by FROM server_bans WHERE server=$1 AND username=$2",
+        )
+        .bind(self.server())
+        .bind(target)
+        .fetch_optional(&mut *self.tx)
+        .await?
+        .flatten();
+        if !self.lifts_from(banner.as_deref()).await? {
+            return Err(ApiError::perm("You can't lift this ban", "rank"));
+        }
+        Ok(Lifted {
+            server: self.server().to_owned(),
+            target: target.to_owned(),
+            banner,
+            actor: self.actor.clone(),
+        })
     }
 }
 

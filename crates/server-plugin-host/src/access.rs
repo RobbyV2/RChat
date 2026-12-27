@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex};
 
 use hashlink::LinkedHashMap;
 use rchat_server_api::{
-    ALL_PERMS, AfterHook, BoxFut, Caller, EffectivePerms, Gated, Grant, Kind, MessageDraft,
-    MessageDto, Narrowing, Perm, PlaceRef, Point, ReplaceFn, SafeBit,
-    points::{gate, message, perms, routes},
+    ALL_PERMS, AccountRef, AfterHook, BoxFut, Caller, ChannelCreated, ChannelDeleted, ChannelDraft,
+    Deleted, DomainId, EffectivePerms, Gated, Grant, Kind, MessageDraft, MessageDto, MessageEdit,
+    Narrowing, Perm, PlaceRef, Point, ReplaceFn, SafeBit,
+    points::{channel, gate, message, perms, reaction, routes},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -397,14 +398,18 @@ impl View<'_> {
                 continue;
             }
             let clock = Clock::new(perms::Effective1::DEADLINE);
+            let call = live.next_call();
             let result = live
                 .call(
-                    live.next_call(),
+                    call,
                     h.plugin,
                     perms::Effective1::ID,
                     Kind::After,
                     &clock,
-                    (h.f.f)(h.ctx, rights.clone()),
+                    (h.f.f)(
+                        h.ctx.__for_call(live.seal, call, Some(viewer)),
+                        rights.clone(),
+                    ),
                 )
                 .await;
             self.request.current()?;
@@ -549,7 +554,11 @@ impl View<'_> {
                 routes::Place1::ID,
                 Kind::Replace,
                 &clock,
-                (h.f)(h.ctx, call.gated.clone()),
+                (h.f)(
+                    h.ctx
+                        .__for_call(live.seal, call.id(), self.audience.viewer()),
+                    call.gated.clone(),
+                ),
             )
             .await;
         drop(call);
@@ -574,6 +583,149 @@ impl View<'_> {
         }
     }
 
+    async fn member_draft(
+        &self,
+        id: i64,
+        action: gate::SendAction,
+        text: Option<String>,
+    ) -> Result<MessageDraft, ApiError> {
+        let Audience::Member { viewer, .. } = &self.audience else {
+            return Err(ApiError::not_found());
+        };
+        let author = viewer
+            .account()
+            .filter(|_| !viewer.guest())
+            .ok_or_else(ApiError::not_found)?;
+        self.send(id, action, true).await.map_err(|why| match why {
+            Refusal::Denied => ApiError::cannot_send(),
+            Refusal::Changed | Refusal::Hidden => ApiError::not_found(),
+        })?;
+        let live = self.live();
+        Ok(MessageDraft::issue(
+            live.seal,
+            self.place(id).map_err(|_| ApiError::not_found())?,
+            author.clone(),
+            text,
+        ))
+    }
+
+    /// The embedding server has authorized Manage Channels for this member.
+    /// The narrow chain has already checked the parent server.
+    pub async fn create_channel(
+        &self,
+        name: &str,
+        kind: &'static str,
+    ) -> Result<PendingChannel, ApiError> {
+        let Audience::Member { viewer, .. } = &self.audience else {
+            return Err(ApiError::not_found());
+        };
+        if viewer.guest() || viewer.account().is_none() {
+            return Err(ApiError::not_found());
+        }
+        self.request.current().map_err(|_| ApiError::not_found())?;
+        let live = self.live();
+        let draft = ChannelDraft::issue(live.seal, &self.request.gate.name, name, kind);
+        let draft = chain::before::<channel::Create1>(live, live.next_call(), Some(viewer), draft)
+            .await
+            .map_err(message_error)?;
+        self.request.current().map_err(|_| ApiError::not_found())?;
+        Ok(PendingChannel {
+            draft,
+            viewer: viewer.clone(),
+            live: live.clone(),
+            epoch: self.request.gate.epoch.clone(),
+            at: self.request.at,
+        })
+    }
+
+    /// The server has already authorized a member reacting to this message.
+    /// Reactions need their own narrow check, never a new permission grant.
+    pub async fn reaction(
+        &self,
+        channel: i64,
+        message: i64,
+        author: AccountRef,
+        emoji: &str,
+    ) -> Result<PendingReaction, ApiError> {
+        let Audience::Member { viewer, .. } = &self.audience else {
+            return Err(ApiError::not_found());
+        };
+        let actor = viewer
+            .account()
+            .filter(|_| !viewer.guest())
+            .ok_or_else(ApiError::not_found)?;
+        self.send(channel, gate::SendAction::React, true)
+            .await
+            .map_err(|why| match why {
+                Refusal::Denied => ApiError::cannot_react(),
+                Refusal::Changed | Refusal::Hidden => ApiError::not_found(),
+            })?;
+        let live = self.live();
+        let call = live.next_call();
+        let input = MessageDto::issue_reaction(
+            live.seal,
+            message,
+            self.place(channel).map_err(|_| ApiError::not_found())?,
+            author,
+            actor.clone(),
+            emoji.to_owned(),
+        );
+        let value = chain::before::<reaction::Add1>(live, call, Some(viewer), input)
+            .await
+            .map_err(message_error)?;
+        self.request.current().map_err(|_| ApiError::not_found())?;
+        Ok(PendingReaction {
+            call,
+            value,
+            viewer: viewer.clone(),
+            live: live.clone(),
+            epoch: self.request.gate.epoch.clone(),
+            at: self.request.at,
+        })
+    }
+
+    /// An authorized edit. Core validates the final text and commits the edit
+    /// in the supplied store. The event is dispatched only after that succeeds.
+    pub async fn edit_message<F>(
+        &self,
+        channel: i64,
+        id: i64,
+        old: Option<String>,
+        text: Option<String>,
+        store: F,
+    ) -> Result<MessageEdit, ApiError>
+    where
+        F: FnOnce(PendingMessage) -> BoxFut<Result<(), ApiError>> + Send + 'static,
+    {
+        let draft = self
+            .member_draft(channel, gate::SendAction::Edit, text)
+            .await?;
+        let live = self.live();
+        let edit = MessageEdit::issue(live.seal, id, old, draft);
+        let at = self.request.at;
+        let epoch = self.request.gate.epoch.clone();
+        let once = Mutex::new(Some(store));
+        let runtime = live.clone();
+        let original: chain::Original<message::Edit1> = Arc::new(move |edit| {
+            let pending = PendingMessage {
+                draft: edit.__draft(runtime.seal).clone(),
+                live: runtime.clone(),
+                epoch: epoch.clone(),
+                at,
+            };
+            let store = once.lock().expect("store").take();
+            Box::pin(async move {
+                let write = store.ok_or_else(|| chain::Stop::Core(ApiError::failed()))?;
+                pending.current().map_err(chain::Stop::Core)?;
+                write(pending).await.map_err(chain::Stop::Core)?;
+                Ok(edit)
+            })
+        });
+        chain::run_for::<message::Edit1>(live, self.audience.viewer(), edit, original)
+            .await
+            .map_err(message_error)
+    }
+
     /// A member message, after core accepted the send. Private ciphertext stays
     /// in the host's store closure. The handler sees no text on that path.
     pub async fn create_message<V, F>(
@@ -587,27 +739,10 @@ impl View<'_> {
         V: Fn(&MessageDraft) -> Result<(), ApiError> + Send + Sync + 'static,
         F: FnOnce(PendingMessage) -> BoxFut<Result<i64, ApiError>> + Send + 'static,
     {
-        let text = permitted?;
-        let Audience::Member { viewer, .. } = &self.audience else {
-            return Err(ApiError::not_found());
-        };
-        let author = viewer
-            .account()
-            .filter(|_| !viewer.guest())
-            .ok_or_else(ApiError::not_found)?;
-        self.send(id, gate::SendAction::Send, true)
-            .await
-            .map_err(|why| match why {
-                Refusal::Denied => ApiError::cannot_send(),
-                Refusal::Changed | Refusal::Hidden => ApiError::not_found(),
-            })?;
+        let draft = self
+            .member_draft(id, gate::SendAction::Send, permitted?)
+            .await?;
         let live = self.live();
-        let draft = MessageDraft::issue(
-            live.seal,
-            self.place(id).map_err(|_| ApiError::not_found())?,
-            author.clone(),
-            text,
-        );
         validate(&draft)?;
         let at = self.request.at;
         let epoch = self.request.gate.epoch.clone();
@@ -649,12 +784,156 @@ impl View<'_> {
                 ))
             })
         });
-        chain::run::<message::Create1>(live, draft, original)
+        chain::run_for::<message::Create1>(live, self.audience.viewer(), draft, original)
             .await
-            .map_err(|why| match why {
-                chain::Stop::Core(error) => error,
-                chain::Stop::Refused { plugin, refusal } => ApiError::rule(plugin, &refusal),
-                chain::Stop::Unavailable { plugin } => ApiError::unavailable(plugin),
+            .map_err(message_error)
+    }
+}
+
+/// Only core can supply the assigned id and the normalized, validated topic.
+/// Dropping the ticket, including on a rollback, emits no creation event.
+pub struct PendingChannel {
+    draft: ChannelDraft,
+    viewer: Caller,
+    live: Arc<Live>,
+    epoch: Arc<AtomicU64>,
+    at: Revision,
+}
+
+impl PendingChannel {
+    pub fn current(&self) -> Result<&ChannelDraft, ApiError> {
+        if self.at.epoch != self.epoch.load(Ordering::SeqCst)
+            || self.at.generation != self.live.generation()
+        {
+            return Err(ApiError::not_found());
+        }
+        Ok(&self.draft)
+    }
+
+    pub fn committed(self, id: i64, topic: Option<String>) {
+        if self.current().is_ok() {
+            let created = ChannelCreated::issue(self.live.seal, self.draft, id, topic);
+            chain::dispatch_for::<channel::Create1>(&self.live, Some(&self.viewer), created);
+        }
+    }
+}
+
+/// Dropping the ticket on a duplicate, a full message or a rollback produces
+/// no after call and no event. Only the store can confirm the actual change.
+pub struct PendingReaction {
+    call: u64,
+    value: MessageDto,
+    viewer: Caller,
+    live: Arc<Live>,
+    epoch: Arc<AtomicU64>,
+    at: Revision,
+}
+
+impl PendingReaction {
+    pub fn current(&self) -> Result<(), ApiError> {
+        if self.at.epoch != self.epoch.load(Ordering::SeqCst)
+            || self.at.generation != self.live.generation()
+        {
+            return Err(ApiError::not_found());
+        }
+        Ok(())
+    }
+
+    pub async fn committed(self) {
+        if self.current().is_ok() {
+            chain::after::<reaction::Add1>(&self.live, self.call, Some(&self.viewer), self.value)
+                .await;
+        }
+    }
+}
+
+impl Live {
+    pub fn channel_deleted(self: &Arc<Self>, domain: DomainId, server: &str, id: i64) {
+        let anonymous = Caller::issue(self.seal, None, false, domain);
+        let gone = ChannelDeleted::issue(self.seal, server, id);
+        chain::dispatch_for::<channel::Deleted1>(self, Some(&anonymous), gone);
+    }
+
+    /// Only the operation kind is disclosed. Giving an event a moderator's
+    /// settings would allow it to recover the identity withheld by Deleted.
+    pub fn deleted(self: &Arc<Self>, domain: DomainId, deletion: Deleted) {
+        let anonymous = Caller::issue(self.seal, None, false, domain);
+        chain::dispatch_for::<message::Deleted1>(self, Some(&anonymous), deletion);
+    }
+}
+
+fn message_error(why: chain::Stop) -> ApiError {
+    match why {
+        chain::Stop::Core(error) => error,
+        chain::Stop::Refused { plugin, refusal } => ApiError::rule(plugin, &refusal),
+        chain::Stop::Unavailable { plugin } => ApiError::unavailable(plugin),
+    }
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+    use crate::tests::{Hooks, caller, start};
+    use rchat_server_api::{OnFail, Refusal as Rule, Step};
+
+    #[tokio::test(start_paused = true)]
+    async fn edits_need_member_access_and_only_successful_writes_raise_an_event() {
+        static EVENTS: AtomicU64 = AtomicU64::new(0);
+        static CHECK: Hooks = Hooks(|r| {
+            r.before::<message::Edit1, _, _>(|_, mut edit| async move {
+                if edit.text() == Some("stop") {
+                    return Step::Refuse(Rule::rule("Cannot edit this."));
+                }
+                edit.set_text("after");
+                Step::Go(edit)
             })
+            .on_fail(OnFail::Refuse);
+            r.event::<message::Edit1, _, _>(|_, edit| async move {
+                assert_eq!(edit.id(), 11);
+                assert_eq!(edit.old_text(), Some("before"));
+                assert_eq!(edit.text(), Some("after"));
+                EVENTS.fetch_add(1, Ordering::Relaxed);
+            });
+        });
+        let gate = Views::new(start(&CHECK)).server("garden".to_owned());
+        let places = BTreeMap::from([(1, "books".to_owned())]);
+        let staff = gate
+            .begin()
+            .narrow(Some((Audience::Staff, places.clone())))
+            .await
+            .unwrap();
+        let denied = staff
+            .edit_message(1, 11, None, None, |_| panic!("staff path"))
+            .await
+            .unwrap_err();
+        assert_eq!(denied, ApiError::not_found());
+        let member = Audience::Member {
+            viewer: caller(1),
+            member_bits: 0,
+        };
+        let view = gate.begin().narrow(Some((member, places))).await.unwrap();
+        let refused = view
+            .edit_message(1, 11, None, Some("stop".into()), |_| panic!("refusal"))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.status, 400);
+        let failed = view
+            .edit_message(1, 11, Some("before".into()), Some("edit".into()), |_| {
+                Box::pin(async { Err(ApiError::bad("Store failed")) })
+            })
+            .await;
+        assert!(failed.is_err());
+        let changed = view
+            .edit_message(1, 11, Some("before".into()), Some("edit".into()), |p| {
+                Box::pin(async move {
+                    assert_eq!(p.current()?.text(), Some("after"));
+                    Ok(())
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(changed.text(), Some("after"));
+        tokio::task::yield_now().await;
+        assert_eq!(EVENTS.load(Ordering::Relaxed), 1);
     }
 }

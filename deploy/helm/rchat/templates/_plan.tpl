@@ -4,6 +4,8 @@
 {{- $single := eq $v.mode "single" -}}
 {{- $remote := eq $v.mode "pool" -}}
 {{- $split := eq $v.mode "split" -}}
+{{- $drain := ternary 40 20 $remote -}}
+{{- if hasKey $v.drain "seconds" -}}{{- $drain = int $v.drain.seconds -}}{{- end -}}
 {{- $router := include "rchat.router" . -}}
 {{- $serveTLS := and $remote $v.tls.enabled (eq $v.tls.terminate "copies") -}}
 {{- $stores := or $v.valkey.bundled (eq $v.database.bundled "cnpg") -}}
@@ -90,6 +92,7 @@
   {{- fail "An HTTPS site needs router.tls.secretName or router.tls.certManagerIssuer" -}}
 {{- end -}}
 {{- if $remote -}}
+  {{- if gt (len $v.tags) 15 -}}{{ fail "A remote pool adds its cluster tag. Supply at most 15 other tags." }}{{- end -}}
   {{- if hasKey $v.tags "cluster" -}}{{ fail "The cluster tag comes from pool" }}{{- end -}}
   {{- if not (and $v.pool (gt (int $v.connections) 0) $v.allowFrom) -}}
     {{- fail "A pool release needs pool, connections and allowFrom" -}}
@@ -126,6 +129,14 @@
   {{- $main = dict "roles" $v.roles "tags" (merge (dict "cluster" $v.pool) $v.tags) "dedicated" $v.dedicated "groups" $v.groups -}}
   {{- if not (hasKey $v.roles "gateway") -}}{{ fail "A pool release needs a gateway role" }}{{- end -}}
 {{- else -}}
+  {{- if hasKey $v.roles "relay" -}}
+    {{- if not (and $v.relay.nodeSelector $v.env.RELAY_PUBLIC_IP) -}}
+      {{- fail "Pin the relay with relay.nodeSelector and set env.RELAY_PUBLIC_IP" -}}
+    {{- end -}}
+    {{- if and $v.valkey.bundled (not $v.relay.nodeCidr) -}}
+      {{- fail "Set relay.nodeCidr to the relay node's internal address for the bundled Valkey" -}}
+    {{- end -}}
+  {{- end -}}
   {{- range $role, $_ := $defaults -}}
     {{- if not (hasKey $main.roles $role) -}}{{ fail (printf "Split mode needs the %s role" $role) }}{{- end -}}
   {{- end -}}
@@ -134,6 +145,7 @@
 {{- $tags := dict -}}
 {{- $units := list -}}
 {{- $total := 0 -}}
+{{- $hasSfu := false -}}
 {{- $pools := deepCopy $v.pools -}}
 {{- $_ := set $pools "" $main -}}
 {{- range $name, $pool := $pools -}}
@@ -150,16 +162,27 @@
     {{- $_ := set $groups $key (printf "%sgateway" $prefix) -}}
   {{- end -}}
   {{- range $role, $cfg := $pool.roles -}}
-    {{- if and (or $name $remote) (not (has $role (list "gateway" "jobs" "embeds"))) -}}
+    {{- if and (or $name $remote) (not (has $role (list "gateway" "jobs" "embeds" "sfu"))) -}}
       {{- fail (printf "A placement pool cannot serve %s" $role) -}}
     {{- end -}}
     {{- $scale := $cfg.autoscale | default dict -}}
     {{- $replicas := int (default 1 $cfg.replicas) -}}
+    {{- if and (has $role (list "relay" "sfu")) (or $scale (ne $replicas 1)) -}}
+      {{- fail (printf "Run exactly one %s copy without autoscaling" $role) -}}
+    {{- end -}}
+    {{- if eq $role "sfu" -}}
+      {{- if $hasSfu -}}{{ fail "Run the sfu role in only one pool" }}{{- end -}}
+      {{- if not (and (or $v.sfu.nodeSelector $pool.nodeSelector) (or $v.env.SFU_PUBLIC_IP $v.env.RELAY_PUBLIC_IP)) -}}
+        {{- fail "Pin the sfu role with sfu.nodeSelector or its pool selector and set env.SFU_PUBLIC_IP" -}}
+      {{- end -}}
+      {{- $hasSfu = true -}}
+    {{- end -}}
     {{- $max := int (default $replicas $scale.max) -}}
     {{- if and $scale (or (gt (int $scale.min) $max) (gt $replicas $max)) -}}{{ fail (printf "Invalid replica range for %s%s" $prefix $role) }}{{- end -}}
     {{- $sockets := gt (int $scale.socketsPerCopy) 0 -}}
     {{- if and $sockets (or (ne $role "gateway") (not $v.metrics.enabled)) -}}{{ fail "socketsPerCopy requires a gateway with metrics.enabled" }}{{- end -}}
     {{- $surge := ternary 1 (div (add $max 3) 4) (eq $role "gateway") -}}
+    {{- if has $role (list "relay" "sfu") -}}{{- $surge = 0 -}}{{- end -}}
     {{- $size := int (ternary 1 $v.database.poolPerCopy (eq $role "web")) -}}
     {{- if not $single -}}{{- $total = add $total (mul (add $max $surge) $size) -}}{{- end -}}
     {{- $unit := dict "name" (printf "%s%s" $prefix $role) "role" $role "pool" $pool "tags" $labels "replicas" $replicas "size" $size "scale" $scale "resources" (mergeOverwrite (deepCopy $v.resources) (default dict $cfg.resources)) -}}
@@ -194,5 +217,5 @@
 {{- end -}}
 {{- if $split -}}{{- $units = append $units (dict "name" "peerjs" "role" "peerjs" "replicas" 1) -}}{{- end -}}
 {{- if ne $router "none" -}}{{- $units = append $units (dict "name" "deny" "role" "deny" "replicas" 1) -}}{{- end -}}
-{{- dict "units" $units "total" $total "single" $single "split" $split "remote" $remote "serveTLS" $serveTLS "router" $router "groups" $groups "hasSecret" (not (empty $hasSecret)) | toJson -}}
+{{- dict "units" $units "total" $total "drain" $drain "hasSfu" $hasSfu "single" $single "split" $split "remote" $remote "serveTLS" $serveTLS "router" $router "groups" $groups "hasSecret" (not (empty $hasSecret)) | toJson -}}
 {{- end -}}

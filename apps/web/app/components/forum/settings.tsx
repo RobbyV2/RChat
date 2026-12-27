@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 import { newShortId } from '../../lib/p2p/server/types'
 import { canonical } from '../../lib/p2p/canonical'
-import { isShortId } from '../../lib/p2p/state'
+import { isEventId } from '../../lib/p2p/content'
 import {
   applyPreset,
   ARCHIVE_DELAYS,
@@ -82,6 +82,42 @@ function TagEditor({
             />
             <IconButton label="Remove tag" icon={Trash2} tone="danger" onClick={() => ask(t.id)} />
           </Row>
+          <Row gap="xs" wrap>
+            <label>
+              Emoji
+              <input
+                className={fieldCls}
+                value={t.emoji ?? ''}
+                maxLength={32}
+                onChange={e => {
+                  const { emoji: _, ...rest } = t
+                  const emoji = e.currentTarget.value.trim()
+                  set(value.map(tag => (tag !== t ? tag : emoji ? { ...rest, emoji } : rest)))
+                }}
+              />
+            </label>
+            <label>
+              Color
+              <input
+                type="color"
+                value={'#' + (t.color ?? 0).toString(16).padStart(6, '0')}
+                onChange={e => {
+                  const color = parseInt(e.currentTarget.value.slice(1), 16)
+                  set(value.map(tag => (tag === t ? { ...tag, color } : tag)))
+                }}
+              />
+            </label>
+            {t.color !== undefined && (
+              <Button
+                onClick={() => {
+                  const { color: _, ...rest } = t
+                  set(value.map(tag => (tag === t ? rest : tag)))
+                }}
+              >
+                Clear color
+              </Button>
+            )}
+          </Row>
           <CheckRow
             label="Only moderators can apply this tag"
             checked={!!t.mod}
@@ -126,8 +162,7 @@ export function ForumSettings({ forum, close }: { forum: Forum; close(): void })
   // should pass through the canonical encoder.
   const changed = JSON.stringify(before) !== JSON.stringify(value)
   const conflict = canonical(forum.options) !== canonical(before)
-  const available = roles?.filter(r => isShortId(r.id)) ?? []
-  const selected = available.filter(r => value.post_roles.includes(r.id)).map(r => r.id)
+  const available = roles?.filter(r => isEventId(r.id)) ?? []
   const reload = () => {
     setBefore(forum.options)
     set(forum.options)
@@ -189,168 +224,7 @@ export function ForumSettings({ forum, close }: { forum: Forum; close(): void })
               <Button onClick={() => (changed ? ask('reload') : reload())}>Reload settings</Button>
             </Surface>
           )}
-          <Stack gap="xs">
-            <h3 className="font-medium">Start from a preset</h3>
-            <p className="text-sm text-on-surface-variant">
-              Presets keep tags, guidelines and templates. Only moderators can post with the
-              Announcements preset.
-            </p>
-            <Row gap="xs" wrap>
-              {Object.entries(presets)
-                .filter(([, preset]) => preset !== presets.Media)
-                .map(([name, preset]) => (
-                  <Button
-                    key={name}
-                    variant="tonal"
-                    onClick={() => patch(applyPreset(value, preset))}
-                  >
-                    {name}
-                  </Button>
-                ))}
-            </Row>
-          </Stack>
-          <Pick
-            label="Who can start posts"
-            choices={['members', 'moderators', 'roles'] as const}
-            value={value.posting}
-            onChange={posting => patch({ posting })}
-          />
-          {value.posting === 'roles' && (
-            <Stack gap="xs">
-              {!available.length && (
-                <p className="text-sm">Create a role first or choose another posting permission.</p>
-              )}
-              {available.map(role => (
-                <CheckRow
-                  key={role.id}
-                  label={
-                    <Covered what="role">
-                      <Masked text={role.name} />
-                    </Covered>
-                  }
-                  checked={selected.includes(role.id)}
-                  disabled={selected.length >= FORUM_LIMIT.roles && !selected.includes(role.id)}
-                  onChange={on =>
-                    patch({
-                      post_roles: on
-                        ? [...selected, role.id]
-                        : selected.filter(id => id !== role.id),
-                    })
-                  }
-                />
-              ))}
-            </Stack>
-          )}
-          <Stack as="label" gap="xs">
-            Guidelines
-            <textarea
-              rows={4}
-              className={fieldCls}
-              value={value.guidelines}
-              maxLength={2 * FORUM_LIMIT.guidelines}
-              onChange={e => patch({ guidelines: e.target.value })}
-            />
-          </Stack>
-          <Stack gap="xs">
-            <h3 className="font-medium">Post types</h3>
-            {POST_TYPES.filter(t => t !== 'media' || value.types.includes(t)).map(t => (
-              <CheckRow
-                key={t}
-                label={labelOf(t)}
-                checked={value.types.includes(t)}
-                disabled={value.types.length === 1 && value.types.includes(t)}
-                onChange={on => {
-                  const types = on ? [...value.types, t] : value.types.filter(x => x !== t)
-                  patch({
-                    types,
-                    default_type: types.includes(value.default_type)
-                      ? value.default_type
-                      : types[0],
-                  })
-                }}
-              />
-            ))}
-            <Pick
-              label="Default type"
-              choices={value.types}
-              value={value.default_type}
-              onChange={default_type => patch({ default_type })}
-            />
-            {value.types.map(t => (
-              <Stack as="label" gap="xs" key={t} text="sm">
-                {labelOf(t)} template
-                <textarea
-                  className={fieldCls}
-                  rows={2}
-                  maxLength={2 * FORUM_LIMIT.template}
-                  value={value.templates[t] ?? ''}
-                  onChange={e => patch({ templates: { ...value.templates, [t]: e.target.value } })}
-                />
-              </Stack>
-            ))}
-          </Stack>
-          <TagEditor value={value.tags} onChange={tags => patch({ tags })} />
-          <CheckRow
-            label="Require a tag"
-            checked={value.require_tag}
-            onChange={require_tag => patch({ require_tag })}
-          />
-          <Pick
-            label="Votes"
-            choices={['off', 'up', 'updown'] as const}
-            name={v => (v === 'off' ? 'Off' : v === 'up' ? 'Upvotes' : 'Upvotes and downvotes')}
-            value={value.votes}
-            onChange={votes =>
-              patch({
-                votes,
-                ...(!sortChoices(votes).includes(value.sort) ? { sort: 'activity' } : {}),
-              })
-            }
-          />
-          {value.votes !== 'off' && (
-            <p className="text-sm text-on-surface-variant">{PEER_VOTE_PRIVACY}</p>
-          )}
-          <Pick
-            label="Layout"
-            choices={['list', 'gallery'] as const}
-            value={value.layout}
-            onChange={layout => patch({ layout })}
-          />
-          <Pick
-            label="Sort by"
-            choices={sortChoices(value.votes)}
-            value={value.sort}
-            onChange={sort => patch({ sort })}
-          />
-          <Pick
-            label="Archive inactive posts after"
-            choices={archives}
-            value={archives.find(v => Number(v) === value.archive_after) ?? '0'}
-            name={v => archiveLabels[archives.indexOf(v)]}
-            onChange={v => patch({ archive_after: Number(v) })}
-          />
-          <Stack as="label" gap="xs" text="sm">
-            Seconds between replies
-            <input
-              className={fieldCls}
-              type="number"
-              min={0}
-              max={FORUM_LIMIT.slow}
-              value={value.reply_slowmode}
-              onChange={e => patch({ reply_slowmode: Number(e.target.value) })}
-            />
-          </Stack>
-          <Pick
-            label="Close solved questions after"
-            choices={
-              archives.includes(String(value.close_solved_after))
-                ? archives
-                : [...archives, String(value.close_solved_after)]
-            }
-            value={String(value.close_solved_after)}
-            name={v => archiveLabels[archives.indexOf(v)] ?? v + ' seconds'}
-            onChange={v => patch({ close_solved_after: Number(v) })}
-          />
+          <ForumFields available={available} value={value} patch={patch} />
         </Stack>
         <FieldError message={error} />
         <Row gap="sm" justify="end">
@@ -368,5 +242,189 @@ export function ForumSettings({ forum, close }: { forum: Forum; close(): void })
         </Row>
       </Stack>
     </Dialog>
+  )
+}
+
+export function ForumFields({
+  value,
+  available,
+  patch,
+  hosted = false,
+}: {
+  value: ForumOptions
+  available: readonly { id: string; name: string }[]
+  patch(diff: Partial<ForumOptions>): void
+  hosted?: boolean
+}) {
+  const selected = available.filter(r => value.post_roles.includes(r.id)).map(r => r.id)
+  return (
+    <>
+      <Stack gap="xs">
+        <h3 className="font-medium">Start from a preset</h3>
+        <p className="text-sm text-on-surface-variant">
+          Presets keep tags, guidelines and templates. Only moderators can post with the
+          Announcements preset.
+        </p>
+        <Row gap="xs" wrap>
+          {Object.entries(presets)
+            .filter(([, preset]) => hosted || preset !== presets.Media)
+            .map(([name, preset]) => (
+              <Button key={name} variant="tonal" onClick={() => patch(applyPreset(value, preset))}>
+                {name}
+              </Button>
+            ))}
+        </Row>
+      </Stack>
+      <Pick
+        label="Who can start posts"
+        choices={['members', 'moderators', 'roles'] as const}
+        value={value.posting}
+        onChange={posting => patch({ posting })}
+      />
+      {value.posting === 'roles' && (
+        <Stack gap="xs">
+          {!available.length && (
+            <p className="text-sm">Create a role first or choose another posting permission.</p>
+          )}
+          {available.map(role => (
+            <CheckRow
+              key={role.id}
+              label={
+                <Covered what="role">
+                  <Masked text={role.name} />
+                </Covered>
+              }
+              checked={selected.includes(role.id)}
+              disabled={selected.length >= FORUM_LIMIT.roles && !selected.includes(role.id)}
+              onChange={on =>
+                patch({
+                  post_roles: on ? [...selected, role.id] : selected.filter(id => id !== role.id),
+                })
+              }
+            />
+          ))}
+        </Stack>
+      )}
+      <Stack as="label" gap="xs">
+        Guidelines
+        <textarea
+          rows={4}
+          className={fieldCls}
+          value={value.guidelines}
+          maxLength={2 * FORUM_LIMIT.guidelines}
+          onChange={e => patch({ guidelines: e.target.value })}
+        />
+      </Stack>
+      <Stack gap="xs">
+        <h3 className="font-medium">Post types</h3>
+        {POST_TYPES.filter(t => hosted || t !== 'media' || value.types.includes(t)).map(t => (
+          <CheckRow
+            key={t}
+            label={labelOf(t)}
+            checked={value.types.includes(t)}
+            disabled={value.types.length === 1 && value.types.includes(t)}
+            onChange={on => {
+              const types = on ? [...value.types, t] : value.types.filter(x => x !== t)
+              patch({
+                types,
+                default_type: types.includes(value.default_type) ? value.default_type : types[0],
+              })
+            }}
+          />
+        ))}
+        <Pick
+          label="Default type"
+          choices={value.types}
+          value={value.default_type}
+          onChange={default_type => patch({ default_type })}
+        />
+        {value.types.map(t => (
+          <Stack as="label" gap="xs" key={t} text="sm">
+            {labelOf(t)} template
+            <textarea
+              className={fieldCls}
+              rows={2}
+              maxLength={2 * FORUM_LIMIT.template}
+              value={value.templates[t] ?? ''}
+              onChange={e => patch({ templates: { ...value.templates, [t]: e.target.value } })}
+            />
+          </Stack>
+        ))}
+      </Stack>
+      {!hosted && <TagEditor value={value.tags} onChange={tags => patch({ tags })} />}
+      <CheckRow
+        label="Require a tag"
+        checked={value.require_tag}
+        onChange={require_tag => patch({ require_tag })}
+      />
+      <Pick
+        label="Votes"
+        choices={['off', 'up', 'updown'] as const}
+        name={v => (v === 'off' ? 'Off' : v === 'up' ? 'Upvotes' : 'Upvotes and downvotes')}
+        value={value.votes}
+        onChange={votes =>
+          patch({
+            votes,
+            ...(!sortChoices(votes).includes(value.sort) ? { sort: 'activity' } : {}),
+          })
+        }
+      />
+      {value.votes !== 'off' && (
+        <p className="text-sm text-on-surface-variant">
+          {hosted
+            ? 'Members see counts and their own vote. The instance operator can identify voters.'
+            : PEER_VOTE_PRIVACY}
+        </p>
+      )}
+      <Pick
+        label="Layout"
+        choices={['list', 'gallery'] as const}
+        value={value.layout}
+        onChange={layout => patch({ layout })}
+      />
+      <Pick
+        label="Sort by"
+        choices={sortChoices(value.votes)}
+        value={value.sort}
+        onChange={sort => patch({ sort })}
+      />
+      <Pick
+        label="Archive inactive posts after"
+        choices={archives}
+        value={archives.find(v => Number(v) === value.archive_after) ?? '0'}
+        name={v => archiveLabels[archives.indexOf(v)]}
+        onChange={v => patch({ archive_after: Number(v) })}
+      />
+      <Stack as="label" gap="xs" text="sm">
+        Seconds between replies
+        <input
+          className={fieldCls}
+          type="number"
+          min={0}
+          max={FORUM_LIMIT.slow}
+          value={value.reply_slowmode}
+          onChange={e => patch({ reply_slowmode: Number(e.target.value) })}
+        />
+      </Stack>
+      <Pick
+        label="Close solved questions after"
+        choices={
+          archives.includes(String(value.close_solved_after))
+            ? archives
+            : [...archives, String(value.close_solved_after)]
+        }
+        value={String(value.close_solved_after)}
+        name={v => archiveLabels[archives.indexOf(v)] ?? v + ' seconds'}
+        onChange={v => patch({ close_solved_after: Number(v) })}
+      />
+
+      {hosted && (
+        <CheckRow
+          label="Follow new posts and first replies automatically"
+          checked={value.auto_follow}
+          onChange={auto_follow => patch({ auto_follow })}
+        />
+      )}
+    </>
   )
 }

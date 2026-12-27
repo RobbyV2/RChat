@@ -533,6 +533,15 @@ export class P2pNode {
     return this.self.cert
   }
 
+  // A carried letter must agree with the hybrid identity we met directly.
+  identityPin(ik: string) {
+    return this.pins.get(ik)
+  }
+
+  get deviceProof() {
+    return this.hybridMe()
+  }
+
   // ----- Account badge -----
 
   get badge(): OwnBadge | null {

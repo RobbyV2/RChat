@@ -1,4 +1,5 @@
 'use client'
+import { encryptionBlock } from '../../lib/policy'
 import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Forward, Lock, LockOpen } from 'lucide-react'
@@ -55,6 +56,7 @@ function HostedDmLock({ dm }: { dm: DmSummary }) {
   const local = useStore(useShallow(s => dmLockOf(s, dm.id)))
   const replyEncrypted = useStore(s => !!s.replying[`d${dm.id}`]?.message.e2ee)
   const canRead = view.switchOn && view.ready
+  const disabled = useStore(encryptionBlock)
   const setLock = useStore(s => s.e2eeDmLock)
   const showToast = useStore(s => s.showToast)
   const peer = dm.other.username
@@ -64,8 +66,8 @@ function HostedDmLock({ dm }: { dm: DmSummary }) {
   }, [acct, canRead, peer])
   if (!view.switchOn) return null
   const t = toggle(local, view, peer)
-  const label = !view.switchOn
-    ? unnamed('Encryption is turned off')
+  const label = disabled
+    ? unnamed('Enabling encryption is off for your account.')
     : !view.peerHasDevice
       ? labelWith`${called} hasn't set up encryption`
       : t.on
@@ -76,8 +78,8 @@ function HostedDmLock({ dm }: { dm: DmSummary }) {
       icon={t.on ? Lock : LockOpen}
       label={label}
       tight
-      data-dm-lock={t.disabled ? 'disabled' : t.on ? 'on' : 'off'}
-      disabled={t.disabled !== null}
+      data-dm-lock={disabled || t.disabled ? 'disabled' : t.on ? 'on' : 'off'}
+      disabled={!!disabled || t.disabled !== null}
       tone={t.on ? 'primary' : 'plain'}
       onClick={() => {
         setLock(dm.id, !t.on)

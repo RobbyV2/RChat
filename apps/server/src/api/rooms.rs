@@ -1,3 +1,6 @@
+pub mod controls;
+pub mod events;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};

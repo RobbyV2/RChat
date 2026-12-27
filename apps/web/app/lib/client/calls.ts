@@ -9,6 +9,8 @@ export type CallPlace = HostedServer | HostedDm | P2pRoom | P2pDm
 
 export interface CallSource {
   place: CallPlace
+  // A relay owns its own RTC manager while the call still belongs to this account.
+  sharingScreen?: () => boolean
 }
 
 export interface CallClaim extends CallSource {
@@ -57,7 +59,10 @@ export class CallGuard {
   // different session from the one whose page is on screen.
   sharingScreen = () => {
     const call = this.active
-    return call !== null && (claimApp(call)?.callRtc ?? call.account.rtc).sharing
+    return (
+      call !== null &&
+      (call.sharingScreen?.() ?? (claimApp(call)?.callRtc ?? call.account.rtc).sharing)
+    )
   }
 
   watchSharing = (changed: () => void) => {
@@ -118,6 +123,7 @@ export class CallGuard {
       }
       const next = {
         place: source.place,
+        sharingScreen: source.sharingScreen,
         account: source.place.account,
         leave,
         current: () => this.active === next,

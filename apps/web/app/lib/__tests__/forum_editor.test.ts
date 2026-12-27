@@ -8,7 +8,7 @@ import { memoryStorage } from './fixtures'
 
 const key = (n: number) => b64u(new Uint8Array(8).fill(n))
 const ch = key(1)
-const role = key(2)
+const role = b64u(new Uint8Array(32).fill(2))
 const roles = new Set([role])
 const tag = { id: key(3), name: 'Help', pos: 0 }
 const options: ForumOptions = {
@@ -128,7 +128,7 @@ const card = (id: string, state: Partial<Card['state']> = {}): Card => ({
   activity: 100,
   replies: 2,
   score: 2,
-  excerpt: 'Café',
+  body: 'Café',
   state: {
     title: 'Opening hours',
     author: 'a',
@@ -146,6 +146,12 @@ const card = (id: string, state: Partial<Card['state']> = {}): Card => ({
   },
 })
 describe('browsing posts', () => {
+  test('forum search includes visible post text beyond the card preview', () => {
+    const long = { ...card('a'), body: 'First paragraph. '.repeat(15) + 'Winter café' }
+    const query = readQuery(new URLSearchParams('q=winter+cafe%CC%81'), options)
+    expect(listed([long, card('b')], query, 200)).toEqual([long])
+  })
+
   test('normalizes search, filters stale tags and respects disabled voting', () => {
     const query = readQuery(
       new URLSearchParams({

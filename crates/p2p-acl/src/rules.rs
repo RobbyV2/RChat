@@ -1400,6 +1400,24 @@ pub fn channel_perms(
         false => to_wire(mask, rules, 0),
     }
 }
+/// Room moderation requires a room-specific message grant or server management.
+pub fn schedules_stage(at: &dyn ChanFacts, who: &str, ch: &str) -> bool {
+    if at.owner(who) || perms_q(at, who) & (CHANNELS | KICK) != 0 {
+        return true;
+    }
+    let allows = |subj: &str| {
+        at.overwrite(ch, subj)
+            .is_some_and(|row| js::wire(row.get("allow")) & MESSAGES != 0)
+    };
+    channel_perms(at, who, ch, None, false) & MESSAGES != 0
+        && (allows(&format!("u:{who}"))
+            || allows(&format!("r:{EVERYONE}"))
+            || at
+                .holds(who)
+                .iter()
+                .any(|role| allows(&format!("r:{role}"))))
+}
+
 /// Whether `p` is sent everything of channel `ch`, also what was said before they joined. Up to
 /// rules 5 the room's history setting decides for everyone (`joined`: nobody is). From
 /// [`RULES_HISTORY`] on it is Read history in the channel, which @everyone holds only while the

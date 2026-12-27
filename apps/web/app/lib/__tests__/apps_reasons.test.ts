@@ -50,6 +50,22 @@ const KINDS: Record<ReasonKind, true> = {
   blocked: true,
   perm: true,
   trust_required: true,
+  servers_out_off: true,
+  account_not_allowed: true,
+  host_not_allowed: true,
+  remote_server_cap: true,
+  servers_in_off: true,
+  host_refused: true,
+  server_closed: true,
+  server_lists_only: true,
+  host_banned: true,
+  banned: true,
+  name_taken_here: true,
+  remote_member_cap: true,
+  encrypted: true,
+  unreachable: true,
+  halted: true,
+  busy: true,
 }
 
 const body = (b: Omit<Refusal, 'rule_message' | 'second_factor' | 'setup'>): Refusal => ({
@@ -322,6 +338,7 @@ describe('the shape', () => {
       'second_factor',
       'setup',
       'until',
+      'value',
     ])
     const ours = new Set(
       [
@@ -332,7 +349,7 @@ describe('the shape', () => {
         locked(9, 'x'),
       ].flatMap(r => Object.keys(r.reason ?? {}))
     )
-    const serverOnly = ['channel', 'rule_message', 'second_factor', 'setup']
+    const serverOnly = ['channel', 'rule_message', 'second_factor', 'setup', 'value']
     for (const field of fields.filter(f => !serverOnly.includes(f)))
       expect(ours.has(field)).toBe(true)
     expect([...ours].filter(k => !fields.includes(k)).sort()).toEqual([

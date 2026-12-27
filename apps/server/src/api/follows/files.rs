@@ -107,7 +107,8 @@ impl Carried {
     }
 }
 
-/// A copy's named file is filled from its follow row; a name without one shows nothing.
+/// Resolve copies from their follow rows. A shared room with no local file
+/// carries only an unavailable marker and has no follow row to resolve.
 pub(crate) fn fill(messages: &mut [Message], mut found: HashMap<i64, Carried>) {
     for m in messages {
         if m.media.as_ref().is_some_and(|f| f.id.is_empty()) {
@@ -116,6 +117,13 @@ pub(crate) fn fill(messages: &mut [Message], mut found: HashMap<i64, Carried>) {
                     let mut media = file.media(named.filename, named.alt);
                     crate::api::disappearing::bound(&mut media, m.expires_at);
                     Some(media)
+                }
+                (None, Some(marker))
+                    if m.follow.is_none()
+                        && marker.removed
+                        && marker.filename == crate::fed::rooms::FILE_UNAVAILABLE =>
+                {
+                    Some(marker)
                 }
                 (_, _) => None,
             };

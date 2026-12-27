@@ -27,7 +27,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|f| {
             matches!(
                 f.name(),
-                "rchat/fed/v1/servers.proto" | "rchat/fed/v1/rooms.proto"
+                "rchat/fed/v1/servers.proto"
+                    | "rchat/fed/v1/rooms.proto"
+                    | "rchat/fed/v1/apps.proto"
             )
         })
         .flat_map(|f| f.message_type.iter().map(|m| m.name()));

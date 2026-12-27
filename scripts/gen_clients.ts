@@ -35,7 +35,10 @@ const pascal = (s: string) =>
     .join('')
 const rustKey = (name: string) => {
   const key = name.replace(/[A-Z]/g, c => '_' + c.toLowerCase())
-  return /^(type|ref|match|in|mod|as|use|async|await|fn|where|loop|impl|move|gen|box|return|enum|struct|const|static|extern|trait|mut|pub|for|let|do|macro|dyn|yield)$/.test(
+  // Rust path keywords cannot be raw identifiers. Field generation emits
+  // a serde rename when the spelling differs from the wire name.
+  if (/^(crate|self|super|_)$/.test(key)) return key + '_'
+  return /^(abstract|as|async|await|become|box|break|const|continue|do|dyn|else|enum|extern|false|final|fn|for|gen|if|impl|in|let|loop|macro|match|mod|move|mut|override|priv|pub|ref|return|static|struct|trait|true|try|type|typeof|unsafe|unsized|use|virtual|where|while|yield)$/.test(
     key
   )
     ? 'r#' + key

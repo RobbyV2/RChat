@@ -1,3 +1,4 @@
+import { addressKey } from './address'
 import type { Addr, LetterMessage, ConversationView, LetterNode, StoredMailbox, Via } from './types'
 
 const cmp = (messages: Map<string, LetterMessage>) => (a: string, b: string) => {
@@ -8,8 +9,8 @@ const cmp = (messages: Map<string, LetterMessage>) => (a: string, b: string) => 
 
 const visibleBcc = (mailbox: StoredMailbox, actor: Addr, message: LetterMessage, via: Via) => {
   const envelope = mailbox.bcc.get(message.id) ?? []
-  if (message.author.toLowerCase() === actor.toLowerCase()) return [...envelope]
-  return via === 'bcc' ? [actor.toLowerCase()] : null
+  if (addressKey(message.author) === addressKey(actor)) return [...envelope]
+  return via === 'bcc' ? [addressKey(actor)] : null
 }
 
 const people = (mailbox: StoredMailbox, actor: Addr, message: LetterMessage, via: Via) =>
@@ -20,12 +21,47 @@ const people = (mailbox: StoredMailbox, actor: Addr, message: LetterMessage, via
     ...(visibleBcc(mailbox, actor, message, via) ?? []),
   ])
 
+// Only walk messages in this reader's projection. A missing or hidden ancestor
+// starts a new branch. Compute positions while building the visible paths.
+type Link = { parent?: string | null }
+export function letterPath(id: string, read: (key: string) => Link | undefined) {
+  const seen = new Set<string>()
+  let current: string | null | undefined = id
+  while (current && !seen.has(current)) {
+    const message = read(current)
+    if (!message) break
+    seen.add(current)
+    current = message.parent
+  }
+  return [...seen].reverse()
+}
+
+export function letterBranches(byId: ReadonlyMap<string, Link>) {
+  const roots: string[] = []
+  const parents = new Set<string>()
+  for (const [id, { parent }] of byId) {
+    if (parent && byId.has(parent)) parents.add(parent)
+    else roots.push(id)
+  }
+  const leaves = [...byId.keys()].filter(id => !parents.has(id))
+  const positions = new Map<string, { depth: number; branch: number }>()
+  const branches = leaves.map((leaf, branch) => {
+    const path = letterPath(leaf, id => byId.get(id))
+    path.forEach((id, depth) => {
+      if (!positions.has(id)) positions.set(id, { depth, branch })
+    })
+    return path
+  })
+  const position = (id: string) => positions.get(id) ?? { depth: 0, branch: 0 }
+  return { roots, leaves, branches, position }
+}
+
 export const conversationView = (
   mailbox: StoredMailbox,
   actor: Addr,
   cid: string
 ): ConversationView | null => {
-  const user = actor.toLowerCase()
+  const user = addressKey(actor)
   const holdings = mailbox.holdings.get(user)
   const thread = mailbox.threads.get(user)?.get(cid)
   if (!holdings || !thread) return null
@@ -33,35 +69,12 @@ export const conversationView = (
     .filter(h => h.cid === cid && !h.hidden && mailbox.messages.has(h.id))
     .map(h => h.id)
     .sort(cmp(mailbox.messages))
-  const held = new Set(ids)
-  const children = new Map<string, string[]>()
-  for (const id of ids) {
-    const parent = mailbox.messages.get(id)!.parent
-    if (parent && held.has(parent)) children.set(parent, [...(children.get(parent) ?? []), id])
-  }
-  const roots = ids.filter(id => {
-    const parent = mailbox.messages.get(id)!.parent
-    return !parent || !held.has(parent)
-  })
-  const leaves = ids.filter(id => !children.get(id)?.length)
-  const path = (leaf: string): string[] => {
-    const out: string[] = []
-    let current: string | null = leaf
-    while (current && held.has(current)) {
-      out.push(current)
-      current = mailbox.messages.get(current)!.parent
-    }
-    return out.reverse()
-  }
-  const branches = leaves.map(path)
-  const branchOf = new Map<string, number>()
-  branches.forEach((branch, index) =>
-    branch.forEach(id => branchOf.has(id) || branchOf.set(id, index))
-  )
+  const visible = new Map(ids.map(id => [id, mailbox.messages.get(id)!]))
+  const { roots, leaves, branches, position } = letterBranches(visible)
   const nodes = ids.map((id): LetterNode => {
     const message = mailbox.messages.get(id)!
     const holding = holdings.get(id)!
-    const parent = message.parent ? mailbox.messages.get(message.parent) : undefined
+    const parent = message.parent ? visible.get(message.parent) : undefined
     const parentHolding = message.parent ? holdings.get(message.parent) : undefined
     const currentPeople = people(mailbox, user, message, holding.via)
     const previousPeople =
@@ -81,8 +94,7 @@ export const conversationView = (
       read: holding.read,
       request: holding.request,
       hidden: holding.hidden,
-      depth: path(id).length - 1,
-      branch: branchOf.get(id) ?? 0,
+      ...position(id),
       added: previousPeople ? [...currentPeople].filter(x => !previousPeople.has(x)).sort() : [],
       dropped: previousPeople ? [...previousPeople].filter(x => !currentPeople.has(x)).sort() : [],
     }
@@ -108,7 +120,7 @@ export const conversationView = (
 
 export const recipientsVisibleTo = (mailbox: StoredMailbox, actor: Addr, id: string): Addr[] => {
   const message = mailbox.messages.get(id)
-  const holding = mailbox.holdings.get(actor.toLowerCase())?.get(id)
-  if (!message || !holding) return []
-  return [...people(mailbox, actor.toLowerCase(), message, holding.via)].sort()
+  const holding = mailbox.holdings.get(addressKey(actor))?.get(id)
+  if (!message || !holding || holding.hidden) return []
+  return [...people(mailbox, addressKey(actor), message, holding.via)].sort()
 }

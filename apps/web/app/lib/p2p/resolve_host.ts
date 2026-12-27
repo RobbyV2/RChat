@@ -60,6 +60,7 @@ export interface AclHost {
   delta(room: string): Promise<SumDelta | null>
   content(room: string, id: string, w: CheckedWire2, now: number): Promise<Judged>
   plan(room: string, q: PlanReq): Promise<Plan>
+  stageAuthority(room: string, records: ContentEv[]): Promise<(boolean | null)[]>
   followReports(
     room: string,
     versions: Record<string, string>
@@ -168,6 +169,7 @@ export type HostRequest =
   | { id: number; op: 'content'; room: string; ev: string; w: CheckedWire2; now: number }
   | { id: number; op: 'delta'; room: string }
   | { id: number; op: 'plan'; room: string; q: PlanReq }
+  | { id: number; op: 'stageAuthority'; room: string; records: ContentEv[] }
   | { id: number; op: 'followReports'; room: string; versions: Record<string, string> }
   | { id: number; op: 'display'; room: string; ids: string[]; me?: string }
   | { id: number; op: 'history'; room: string; ik: string; ids: string[] }
@@ -345,6 +347,9 @@ export abstract class HostBase implements AclHost {
   }
   plan(room: string, q: PlanReq) {
     return this.call<Plan>({ op: 'plan', room, q })
+  }
+  stageAuthority(room: string, records: ContentEv[]) {
+    return this.call<(boolean | null)[]>({ op: 'stageAuthority', room, records })
   }
   followReports(room: string, versions: Record<string, string>) {
     return this.call<Record<string, DeliveryState>>({ op: 'followReports', room, versions })

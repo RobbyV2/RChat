@@ -168,7 +168,12 @@ export const recheckAction = (
 ): { action: Action; ctx: ActionCtx } | null => {
   const action = actionById(id, ctx)
   const fresh = action ? host.refresh(ctx) : null
-  if (action && fresh && isAvailable(action, fresh)) return { action, ctx: fresh }
+  if (action && fresh && isAvailable(action, fresh)) {
+    const line = action.unavailable?.(fresh)
+    if (!line) return { action, ctx: fresh }
+    host.show?.(fresh, { kind: 'error', text: line })
+    return null
+  }
   host.gone(ctx)
   return null
 }

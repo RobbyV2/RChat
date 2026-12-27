@@ -1,4 +1,4 @@
-import { hot } from './rank'
+import { hot, WINDOW_SECS, type TopWindow } from './rank'
 import {
   FORUM_LIMIT,
   isPostType,
@@ -10,7 +10,6 @@ import {
   type Sort,
 } from './rules'
 
-const durations = { day: 86400, week: 604800, month: 2592000, year: 31536000, all: Infinity }
 export const WINDOWS = ['day', 'week', 'month', 'year', 'all'] as const
 export const STATUSES = [
   'active',
@@ -24,7 +23,7 @@ export const STATUSES = [
   'archived',
 ] as const
 export type Status = (typeof STATUSES)[number]
-export type Window = keyof typeof durations
+export type Window = TopWindow
 export interface Query {
   q: string
   type: PostType | null
@@ -87,7 +86,7 @@ export interface Card<T = unknown> {
   activity: number
   replies: number
   score: number
-  excerpt: string
+  body: string
   row: T
 }
 
@@ -142,8 +141,7 @@ export function listed<T>(cards: readonly Card<T>[], query: Query, now: number) 
     const s = card.state
     if (query.faq ? s.faq === null : !statusOf(card, query.status)) continue
     if (query.type && s.ptype !== query.type) continue
-    if (term && !normalize(s.title).includes(term) && !normalize(card.excerpt).includes(term))
-      continue
+    if (term && !normalize(s.title).includes(term) && !normalize(card.body).includes(term)) continue
     if (query.tags.length) {
       const match = (id: string) => s.tags.includes(id)
       if (query.match === 'all' ? !query.tags.every(match) : !query.tags.some(match)) continue
@@ -152,7 +150,7 @@ export function listed<T>(cards: readonly Card<T>[], query: Query, now: number) 
       query.sort === 'top' &&
       !query.faq &&
       s.pin === null &&
-      card.created < now - durations[query.window]
+      card.created < now - WINDOW_SECS[query.window]
     )
       continue
     matches.push(card)

@@ -15,7 +15,7 @@ Set the public address and trusted proxy addresses on the server.
 - Set `CLIENT_IP_HEADER` to read just one source. For HTTP proxies the choices are `x-forwarded-for`, `forwarded`, `x-real-ip`, `cf-connecting-ip`, `true-client-ip` and `fastly-client-ip`. A missing or invalid client address falls back to the connection address.
 - When `PUBLIC_URL` is unset, trusted proxies can supply `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Forwarded-Port`. When the address comes from `Forwarded`, its `host` and `proto` fill missing values. The public host and port must pass the same `ALLOWED_HOSTS` check.
 
-Other instances accept this instance's identity assertions only when `PUBLIC_URL` uses port 443.
+For [other instances](/docs/run/other-instances/), include any non-default HTTPS port in `PUBLIC_URL`. `OTHER_INSTANCE_PORTS` limits the ports this site accepts from other instances. Leave it empty to accept any port, or set it to `443` for the default HTTPS port only.
 
 Offer the hybrid key exchange `X25519MLKEM768` at the proxy, so recorded traffic stays private against a future quantum computer. nginx built with OpenSSL 3.5 or newer takes `ssl_ecdh_curve X25519MLKEM768:X25519;`. Outgoing connections from the server also offer `X25519MLKEM768` first.
 
@@ -33,6 +33,7 @@ Apply a CAPTCHA, Anubis or a CDN browser challenge only to HTML pages. Keep the 
 | ---------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `/api` and all versions beneath it                                     | Apps, scripts, files, WebSockets, webhooks and health probes |
 | `/.well-known/`, `/oauth/`, `/forward-auth`, `/scim/v2/`               | Discovery, sign-in callbacks and provisioning                |
+| `/fed/` and its descendants                                            | Signed calls between instances                               |
 | `/peerjs/`, `/widget.js`, `/widget/`                                   | P2P signaling and embedded chat                              |
 | `/sw.js`, `/manifest.webmanifest`, `/_next/static/`, `/wasm/`, `/pow/` | Installed apps, updates and the puzzle solver                |
 

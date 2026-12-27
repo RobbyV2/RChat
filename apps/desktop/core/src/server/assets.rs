@@ -1,6 +1,11 @@
 // The bundled web app, served by the app's own server to browsers. The files come through a
 // resolver, so the shell can hand over its embedded ones.
 
+mod hosted;
+mod site;
+pub use site::CSP;
+use site::{FOREVER, HTML, STATIC, mime};
+
 use axum::Router;
 use axum::body::Body;
 use axum::http::header::{
@@ -12,6 +17,7 @@ use axum::response::Response;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct Asset {
     pub bytes: Vec<u8>,
     pub mime: String,
@@ -21,13 +27,6 @@ pub struct Asset {
 
 // The file at a path such as `/login/index.html`, or None.
 pub type Resolver = Arc<dyn Fn(&str) -> Option<Asset> + Send + Sync>;
-
-const INDEX: &str = "/index.html";
-const STATIC: &str = "/_next/static/";
-const FOREVER: &str = "public, max-age=31536000, immutable";
-
-// The shell's own policy without its `ipc:` sources: a browser has no shell to call.
-pub const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; media-src 'self' data: blob: mediastream: https: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
 
 const SHELL_ONLY: [&str; 2] = ["ipc:", "http://ipc.localhost"];
 
@@ -45,51 +44,8 @@ pub fn without_ipc(csp: &str) -> String {
         .join("; ")
 }
 
-fn hex(byte: u8) -> Option<u8> {
-    char::from(byte).to_digit(16).map(|digit| digit as u8)
-}
-
-fn decoded(path: &str) -> Option<String> {
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut rest = path.bytes();
-    while let Some(byte) = rest.next() {
-        bytes.push(match byte {
-            b'%' => hex(rest.next()?)? * 16 + hex(rest.next()?)?,
-            other => other,
-        });
-    }
-    String::from_utf8(bytes).ok()
-}
-
-// The decoded path, when it stays inside the app's files.
-fn inside(path: &str) -> Option<String> {
-    let path = decoded(path)?;
-    let climbs = path.split('/').any(|part| part == "..");
-    let safe = path.starts_with('/') && !climbs && !path.contains(['\\', '\0']);
-    safe.then_some(path)
-}
-
-fn names_a_file(path: &str) -> bool {
-    !path.ends_with('/')
-        && path
-            .rsplit('/')
-            .next()
-            .is_some_and(|last| last.contains('.'))
-}
-
-// The file a request path leads to, with the path it was found at: the file itself, the
-// `index.html` of that folder, or the app's start page for a path that names no file.
 pub fn lookup(resolver: &Resolver, path: &str) -> Option<(String, Asset)> {
-    let path = inside(path)?;
-    let folder = path.trim_end_matches('/');
-    let index = format!("{folder}{INDEX}");
-    let exact = (!path.ends_with('/')).then(|| path.clone());
-    let start = (!names_a_file(&path)).then(|| INDEX.to_string());
-    exact
-        .into_iter()
-        .chain([index])
-        .chain(start)
-        .find_map(|at| resolver(&at).map(|asset| (at, asset)))
+    site::find(path, |at| resolver(at))
 }
 
 pub fn respond(resolver: &Resolver, method: &Method, path: &str) -> Response {
@@ -134,35 +90,40 @@ pub fn respond(resolver: &Resolver, method: &Method, path: &str) -> Response {
     })
 }
 
+// The shell uses the original export. Keep the instance's marked HTML together
+// with the CSP of that exact copy, and never rewrite a response in flight.
+fn hosted_pages(files: Resolver) -> Resolver {
+    use std::{collections::HashMap, sync::Mutex};
+    let pages = Mutex::new(HashMap::<String, Asset>::new());
+    Arc::new(move |path| {
+        if !path.ends_with(".html") {
+            return files(path);
+        }
+        let mut pages = pages.lock().ok()?;
+        if let Some(page) = pages.get(path) {
+            return Some(page.clone());
+        }
+        let mut page = files(path)?;
+        if let Ok(html) = std::str::from_utf8(&page.bytes)
+            && let Some(marked) = hosted::mark(html, hosted::HOSTED)
+        {
+            page.bytes = marked.into_bytes();
+        }
+        pages.insert(path.to_owned(), page.clone());
+        Some(page)
+    })
+}
+
 pub fn router(resolver: Resolver) -> Router {
+    let resolver = hosted_pages(resolver);
     Router::new().fallback(move |method: Method, uri: Uri| {
         let resolver = resolver.clone();
         async move { respond(&resolver, &method, uri.path()) }
     })
 }
 
-const HTML: &str = "text/html";
 const SCRIPTS: &str = "script-src 'self'";
 const INLINE_SCRIPTS: &str = "script-src 'self' 'unsafe-inline'";
-
-fn mime(path: &str) -> &'static str {
-    match path.rsplit_once('.').map(|(_, extension)| extension) {
-        Some("html") => HTML,
-        Some("js" | "mjs") => "text/javascript",
-        Some("css") => "text/css",
-        Some("json" | "map") => "application/json",
-        Some("webmanifest") => "application/manifest+json",
-        Some("wasm") => "application/wasm",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("webp") => "image/webp",
-        Some("ico") => "image/x-icon",
-        Some("woff2") => "font/woff2",
-        Some("txt") => "text/plain",
-        _ => "application/octet-stream",
-    }
-}
 
 // The files of a folder such as a static export of the web app. Its pages keep their inline
 // scripts, which no build step has listed in a policy.
@@ -291,7 +252,13 @@ pub(crate) mod tests {
 
     #[test]
     fn a_missing_file_is_not_found() {
-        for path in ["/x.png", "/_next/static/chunks/gone.js", "/login/x.css"] {
+        for path in [
+            "/x.png",
+            "/_next/static/chunks/gone.js",
+            "/login/x.css",
+            "/docs/",
+            "/docs/unknown/",
+        ] {
             let got = get(path);
             assert_eq!(got.status, StatusCode::NOT_FOUND, "{path}");
             assert_eq!(got.body, "", "{path}");

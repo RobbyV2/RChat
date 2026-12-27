@@ -1,9 +1,34 @@
-//! Authenticated instance-to-instance transport for the Letters service.
-//!
-//! The first Letters integration keeps the durable outbox in the existing
-//! database module and uses the federation call framing from `rchat-fed`.
-//! Objects remain content-addressed bytes on the wire. A delivery is landed
-//! separately for each local recipient.
+//! Authenticated federation transport. Every protected endpoint uses the same signed
+//! envelope and host gate. API endpoints exposing local health run on the API router.
+
+pub(crate) mod api;
+pub(crate) mod app_members;
+pub(crate) mod apps;
+mod budgets;
+pub(crate) mod forward;
+mod hello;
+pub(crate) mod incoming;
+pub(crate) mod lookup;
+pub(crate) mod mixed;
+pub(crate) mod outgoing;
+mod peers;
+
+/// Read the same native host policy when screening ActivityPub traffic.
+pub(crate) fn activitypub_record(
+    host: &str,
+    raw: &str,
+) -> sqlx::Result<(rchat_fed::health::Host, bool)> {
+    let record = peers::Record::decode(host, raw)?;
+    Ok((record.health, record.allowed))
+}
+
+pub(crate) mod reports;
+pub(crate) mod rooms;
+pub(crate) mod sealed;
+pub(crate) mod servers;
+pub(crate) mod social;
+pub(crate) use hello::check_own_keys;
+pub(crate) use peers::hosts_listed;
 
 use std::{
     collections::HashMap,
@@ -18,16 +43,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use prost::Message;
 use rchat_crypto::random;
 use rchat_fed::{
-    call::{CALL_TAG, Call, Origin, Signer, sign_call},
-    keys::{Jwk, key_set, verified},
-    pb::{self, CallHead, DeliverRequest, DeliverResponse, Delivery, LetterObject},
+    call::Origin,
+    pb::{self, DeliverRequest, DeliverResponse, Delivery, LetterObject},
 };
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use sqlx::Row;
 
 use crate::{db, state::AppState};
@@ -41,15 +63,6 @@ const MAX_BODY: usize = 2 * 1024 * 1024;
 const RETRY_BASE: i64 = 60;
 const RETRY_MAX: i64 = 3600;
 const RESPONSE_MAX: usize = 64 * 1024;
-const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
-
-#[derive(Default)]
-struct ReplayCache {
-    rows: std::collections::HashMap<(String, String), i64>,
-}
-
-static REPLAY: OnceLock<Mutex<ReplayCache>> = OnceLock::new();
-
 #[derive(Clone)]
 struct PendingUpload {
     origin: String,
@@ -104,16 +117,23 @@ fn request_size(request: &DeliverRequest) -> usize {
 
 static UPLOADS: OnceLock<Mutex<HashMap<Vec<u8>, PendingUpload>>> = OnceLock::new();
 
-fn replay_cache() -> &'static Mutex<ReplayCache> {
-    REPLAY.get_or_init(|| Mutex::new(ReplayCache::default()))
-}
-
 fn uploads() -> &'static Mutex<HashMap<Vec<u8>, PendingUpload>> {
     UPLOADS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 pub(crate) fn routes(state: AppState) -> Router {
     Router::new()
+        .merge(lookup::protocol_routes())
+        .merge(social::protocol_routes())
+        .merge(apps::protocol_routes())
+        .merge(app_members::protocol_routes())
+        .merge(reports::protocol_routes())
+        .merge(rooms::protocol_routes())
+        .merge(servers::protocol_routes())
+        .route(
+            "/fed/rchat.fed.v1.InstanceService/Hello",
+            post(incoming::handshake),
+        )
         .route("/fed/rchat.fed.v1.LettersService/Deliver", post(deliver))
         .route(
             "/fed/rchat.fed.v1.LettersService/PutObjects",
@@ -122,123 +142,19 @@ pub(crate) fn routes(state: AppState) -> Router {
         .route("/fed/rchat.fed.v1.LettersService/Pull", post(pull))
         .route("/fed/rchat.fed.v1.LettersService/PullFile", post(pull_file))
         .route("/fed/rchat.fed.v1.LettersService/GetKey", post(get_key))
+        .route("/fed/{*method}", post(incoming::unknown_method))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            state.limits.fed_body_kib * 1024,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            incoming::transport,
+        ))
         .with_state(state)
 }
 
 fn response(status: StatusCode, body: &'static str) -> Response {
     (status, body).into_response()
-}
-
-async fn bounded_response(mut response: reqwest::Response) -> Result<Vec<u8>, ()> {
-    if response
-        .content_length()
-        .is_some_and(|length| length > RESPONSE_MAX as u64)
-    {
-        return Err(());
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
-        if bytes.len().saturating_add(chunk.len()) > RESPONSE_MAX {
-            return Err(());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
-}
-
-fn call_parts(headers: &HeaderMap) -> Option<(CallHead, Vec<u8>)> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let encoded = value.strip_prefix("RChat-Fed ")?;
-    let (head, sig) = encoded.split_once('.')?;
-    let head = URL_SAFE_NO_PAD.decode(head).ok()?;
-    let sig = URL_SAFE_NO_PAD.decode(sig).ok()?;
-    let call = CallHead::decode(head.as_slice()).ok()?;
-    Some((call, sig))
-}
-
-async fn caller_keys(state: &AppState, origin: &Origin) -> Option<rchat_fed::keys::KeySet> {
-    let set = state.instance.verifier.keys(origin.as_str()).await.ok()?;
-    let keys = set
-        .keys
-        .into_iter()
-        .map(|key| Jwk {
-            kid: key.kid,
-            public: key.public,
-        })
-        .collect::<Vec<_>>();
-    key_set(&keys)
-}
-
-async fn authorize(
-    state: &AppState,
-    headers: &HeaderMap,
-    body: &[u8],
-) -> Result<Origin, StatusCode> {
-    authorize_method(state, headers, body, METHOD).await
-}
-
-async fn authorize_method(
-    state: &AppState,
-    headers: &HeaderMap,
-    body: &[u8],
-    method: &str,
-) -> Result<Origin, StatusCode> {
-    let (head, sig) = call_parts(headers).ok_or(StatusCode::UNAUTHORIZED)?;
-    let issuer = Origin::accept(&head.iss, &rchat_fed::call::Ports::Any)
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    let keys = caller_keys(state, &issuer)
-        .await
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    authorize_with_keys(state, body, &head, &sig, keys, method)
-}
-
-fn authorize_with_keys(
-    state: &AppState,
-    body: &[u8],
-    head: &CallHead,
-    sig: &[u8],
-    keys: rchat_fed::keys::KeySet,
-    method: &str,
-) -> Result<Origin, StatusCode> {
-    let issuer = Origin::accept(&head.iss, &rchat_fed::call::Ports::Any)
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    if head.method != method || head.jti.len() != 16 || head.body_len != body.len() as u64 {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let audience = state
-        .instance
-        .public_url
-        .as_ref()
-        .map(|url| url.origin().ascii_serialization())
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    if head.aud != audience
-        || head.body_sha256 != Sha256::digest(body).as_slice()
-        || head.exp <= head.iat
-        || head.exp - head.iat > 60
-        || (head.iat - state.clock.unix()).abs() > 30
-        || state.clock.unix() > head.exp + 30
-    {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let key = keys.get(&head.kid).ok_or(StatusCode::UNAUTHORIZED)?;
-    if !verified(key, &[CALL_TAG, &head.encode_to_vec()].concat(), sig) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let mut replay = replay_cache()
-        .lock()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    replay
-        .rows
-        .retain(|_, exp| *exp + 330 >= state.clock.unix());
-    let jti = URL_SAFE_NO_PAD.encode(&head.jti);
-    if replay
-        .rows
-        .insert((issuer.as_str().to_string(), jti), head.exp)
-        .is_some()
-    {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    Ok(issuer)
 }
 
 fn core_fields(core: &[u8]) -> Option<(String, String, String, String, i64)> {
@@ -262,18 +178,19 @@ async fn deliver(
     if body.len() > MAX_BODY {
         return response(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
     }
-    let Ok(origin) = authorize(&state, &headers, &body).await else {
-        return response(StatusCode::UNAUTHORIZED, "unauthorized federation call");
+    let origin = match incoming::authorize(&state, &headers, &body, METHOD).await {
+        Ok(origin) => origin,
+        Err(error) => return error,
     };
     let Ok(request) = pb::decode::<DeliverRequest>(&body, MAX_BODY) else {
-        return response(StatusCode::BAD_REQUEST, "invalid federation request");
+        return incoming::invalid(&state, &origin, &headers, METHOD).await;
     };
     if request.bundle.len() != 16
         || request.objects.len() > 200
         || request.rcpt.len() > 200
         || request_size(&request) > MAX_BODY.saturating_mul(16)
     {
-        return response(StatusCode::BAD_REQUEST, "invalid federation request");
+        return incoming::invalid(&state, &origin, &headers, METHOD).await;
     }
     if request.more {
         let token = match random::array::<16>() {
@@ -309,6 +226,15 @@ async fn deliver(
             .body(axum::body::Body::from(payload))
             .unwrap_or_else(|_| response(StatusCode::INTERNAL_SERVER_ERROR, "response failure"));
     }
+    if let Err(e) = mixed::validate(&state, &origin, &request).await {
+        if matches!(e, sqlx::Error::Protocol(_)) {
+            return incoming::invalid(&state, &origin, &headers, METHOD).await;
+        }
+        return response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Letter verification unavailable",
+        );
+    }
     deliver_objects(&state, &origin, &request).await
 }
 
@@ -323,53 +249,60 @@ async fn put_objects(
     if body.len() > MAX_BODY {
         return response(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
     }
-    let Ok(origin) = authorize_method(&state, &headers, &body, PUT_OBJECTS_METHOD).await else {
-        return response(StatusCode::UNAUTHORIZED, "unauthorized federation call");
+    let origin = match incoming::authorize(&state, &headers, &body, PUT_OBJECTS_METHOD).await {
+        Ok(origin) => origin,
+        Err(error) => return error,
     };
     let Ok(chunk) = pb::decode::<pb::PutObjectsRequest>(&body, MAX_BODY) else {
-        return response(StatusCode::BAD_REQUEST, "invalid federation request");
+        return incoming::invalid(&state, &origin, &headers, PUT_OBJECTS_METHOD).await;
     };
     if chunk.upload.len() != 16 || chunk.objects.len() > 200 || chunk.snapshots.len() > 200 {
-        return response(StatusCode::BAD_REQUEST, "invalid federation request");
+        return incoming::invalid(&state, &origin, &headers, PUT_OBJECTS_METHOD).await;
     }
-    let last = chunk.last;
-    let pending = {
+    let mut pending = {
         let Ok(mut uploads) = uploads().lock() else {
             return response(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "upload state unavailable",
             );
         };
-        let Some(mut pending) = uploads.remove(&chunk.upload) else {
+        if !uploads.get(&chunk.upload).is_some_and(|entry| {
+            entry.expires > state.clock.unix() && entry.origin == origin.as_str()
+        }) {
             return response(StatusCode::NOT_FOUND, "unknown upload");
-        };
-        if pending.expires <= state.clock.unix() || pending.origin != origin.as_str() {
-            return response(StatusCode::NOT_FOUND, "unknown upload");
         }
-        pending.request.objects.extend(chunk.objects);
-        pending.request.snapshots.extend(chunk.snapshots);
-        pending.request.anns.extend(chunk.anns);
-        if pending.request.objects.len() > 200
-            || pending.request.snapshots.len() > 200
-            || pending.request.anns.len() > 200
-            || request_size(&pending.request) > MAX_BODY.saturating_mul(16)
-        {
-            return response(StatusCode::BAD_REQUEST, "invalid federation request");
-        }
-        if !last {
-            let token = chunk.upload.clone();
-            uploads.insert(token, pending);
-            let payload = pb::PutObjectsResponse { accepted: true }.encode_to_vec();
-            return Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/proto")
-                .body(axum::body::Body::from(payload))
-                .unwrap_or_else(|_| {
-                    response(StatusCode::INTERNAL_SERVER_ERROR, "response failure")
-                });
-        }
-        pending
+        uploads.remove(&chunk.upload).expect("checked under lock")
     };
+    pending.request.objects.extend(chunk.objects);
+    pending.request.snapshots.extend(chunk.snapshots);
+    pending.request.anns.extend(chunk.anns);
+    if pending.request.objects.len() > 200
+        || pending.request.snapshots.len() > 200
+        || pending.request.anns.len() > 200
+        || request_size(&pending.request) > MAX_BODY.saturating_mul(16)
+    {
+        return incoming::invalid(&state, &origin, &headers, PUT_OBJECTS_METHOD).await;
+    }
+    if !chunk.last {
+        let Ok(mut uploads) = uploads().lock() else {
+            return response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "upload state unavailable",
+            );
+        };
+        uploads.insert(chunk.upload, pending);
+        let payload = pb::PutObjectsResponse { accepted: true }.encode_to_vec();
+        return ([(header::CONTENT_TYPE, "application/proto")], payload).into_response();
+    }
+    if let Err(e) = mixed::validate(&state, &origin, &pending.request).await {
+        if matches!(e, sqlx::Error::Protocol(_)) {
+            return incoming::invalid(&state, &origin, &headers, PUT_OBJECTS_METHOD).await;
+        }
+        return response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Letter verification unavailable",
+        );
+    }
     let reply = deliver_objects(&state, &origin, &pending.request).await;
     if !reply.status().is_success() {
         return reply;
@@ -394,19 +327,24 @@ async fn get_key(
     if body.len() > MAX_BODY {
         return response(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
     }
-    let Ok(_origin) = authorize_method(&state, &headers, &body, GET_KEY_METHOD).await else {
-        return response(StatusCode::UNAUTHORIZED, "unauthorized federation call");
+    let origin = match incoming::authorize(&state, &headers, &body, GET_KEY_METHOD).await {
+        Ok(origin) => origin,
+        Err(error) => return error,
     };
+    if !sealed::allow_key(origin.authority()) {
+        return response(StatusCode::TOO_MANY_REQUESTS, "too many key lookups");
+    }
     let Ok(request) = pb::decode::<pb::GetKeyRequest>(&body, MAX_BODY) else {
-        return response(StatusCode::BAD_REQUEST, "invalid federation request");
+        return incoming::invalid(&state, &origin, &headers, GET_KEY_METHOD).await;
     };
     if request.username.len() > 64
         || request.username.chars().any(char::is_whitespace)
         || request.username.contains('@')
     {
-        return response(StatusCode::BAD_REQUEST, "invalid federation request");
+        return incoming::invalid(&state, &origin, &headers, GET_KEY_METHOD).await;
     }
-    let payload = pb::GetKeyResponse { letter_key: None }.encode_to_vec();
+    let letter_key = sealed::local_key(&state, &request.username).await;
+    let payload = pb::GetKeyResponse { letter_key }.encode_to_vec();
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/proto")
@@ -425,11 +363,12 @@ async fn pull(
     if body.len() > MAX_BODY {
         return response(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
     }
-    let Ok(origin) = authorize_method(&state, &headers, &body, PULL_METHOD).await else {
-        return response(StatusCode::UNAUTHORIZED, "unauthorized federation call");
+    let origin = match incoming::authorize(&state, &headers, &body, PULL_METHOD).await {
+        Ok(origin) => origin,
+        Err(error) => return error,
     };
     let Ok(request) = pb::decode::<pb::PullRequest>(&body, MAX_BODY) else {
-        return response(StatusCode::BAD_REQUEST, "invalid federation request");
+        return incoming::invalid(&state, &origin, &headers, PULL_METHOD).await;
     };
     let payload = pull_objects(&state, &origin, &request).await;
     Response::builder()
@@ -450,11 +389,12 @@ async fn pull_file(
     if body.len() > MAX_BODY {
         return response(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
     }
-    let Ok(origin) = authorize_method(&state, &headers, &body, PULL_FILE_METHOD).await else {
-        return response(StatusCode::UNAUTHORIZED, "unauthorized federation call");
+    let origin = match incoming::authorize(&state, &headers, &body, PULL_FILE_METHOD).await {
+        Ok(origin) => origin,
+        Err(error) => return error,
     };
     let Ok(request) = pb::decode::<pb::PullFileRequest>(&body, MAX_BODY) else {
-        return response(StatusCode::BAD_REQUEST, "invalid federation request");
+        return incoming::invalid(&state, &origin, &headers, PULL_FILE_METHOD).await;
     };
     let payload = pull_file_data(&state, &origin, &request).await;
     Response::builder()
@@ -504,12 +444,24 @@ async fn pull_objects(
         };
     }
 
-    let via_core = sqlx::query_scalar::<_, Vec<u8>>("SELECT core FROM letter_objects WHERE id=$1")
-        .bind(&request.via)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
+    let via_core = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT core FROM letter_objects WHERE id=$1 AND cid=$2 AND verified=1",
+    )
+    .bind(&request.via)
+    .bind(&request.letter)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+    let signed = via_core.as_deref().and_then(|bytes| {
+        pb::decode::<pb::LetterCore>(bytes, 128 * 1024)
+            .ok()
+            .filter(|core| {
+                core.kind() == pb::LetterKind::Message
+                    && core.kc.is_empty()
+                    && core.sealed.is_empty()
+            })
+    });
     let shared = via_core
         .as_deref()
         .and_then(|core| serde_json::from_slice::<Value>(core).ok())
@@ -524,7 +476,18 @@ async fn pull_objects(
     let mut objects = Vec::new();
     let mut missing = Vec::new();
     for id in &request.objects {
-        if id != &request.via && !shared.contains(id.as_str()) {
+        // A signed share can contain gaps or pre-protobuf ids. Only an
+        // actual delivery grant for this user permits serving a signed ancestor.
+        let listed = if let Some(direct) = &signed {
+            direct.share.contains(id) && sqlx::query("SELECT 1 FROM letter_delivered d
+              JOIN letter_objects o ON o.id=d.id AND o.cid=$4 AND o.salt IS NOT NULL AND o.verified=1
+              WHERE d.id=$1 AND d.host=$2 AND d.username=$3")
+              .bind(id).bind(origin.authority()).bind(&username).bind(&request.letter)
+              .fetch_optional(&state.db).await.ok().flatten().is_some()
+        } else {
+            shared.contains(id.as_str())
+        };
+        if via_core.is_none() || (id != &request.via && !listed) {
             missing.push(id.clone());
             continue;
         }
@@ -543,6 +506,18 @@ async fn pull_objects(
             missing.push(id.clone());
             continue;
         };
+        // Old JSON cores used to embed local upload tokens. They cannot
+        // be redacted without changing the content id, so withhold them.
+        if serde_json::from_slice::<Value>(&core)
+            .ok()
+            .is_some_and(|v| {
+                v.get("files")
+                    .is_some_and(|f| f.as_array().is_none_or(|a| !a.is_empty()))
+            })
+        {
+            missing.push(id.clone());
+            continue;
+        }
         objects.push(pb::LetterObject {
             id: row.try_get("id").unwrap_or_else(|_| id.clone()),
             core,
@@ -606,8 +581,14 @@ async fn pull_file_data(
             ..Default::default()
         };
     }
+    if let Some(file) = sealed::file_chunk(state, request, max).await {
+        return file;
+    }
+    if let Some(file) = mixed::file_chunk(state, request, max).await {
+        return file;
+    }
     let sha = hex::encode(&request.sha256);
-    let Some(row) = sqlx::query("SELECT media_id,size FROM letter_files WHERE id=$1 AND sha256=$2")
+    let Some(row) = sqlx::query("SELECT media_id,size FROM letter_files WHERE id=$1 AND sha256=$2 AND NOT EXISTS (SELECT 1 FROM letter_objects WHERE id=$1 AND salt IS NOT NULL)")
         .bind(&request.via)
         .bind(sha)
         .fetch_optional(&state.db)
@@ -687,6 +668,14 @@ async fn deliver_objects(state: &AppState, origin: &Origin, request: &DeliverReq
         else {
             continue;
         };
+        if !delivery.wraps.is_empty() {
+            let _ = sealed::land(state, origin, request, delivery, object).await;
+            continue;
+        }
+        if !object.seal.is_empty() {
+            let _ = mixed::land(state, origin, request, delivery, object).await;
+            continue;
+        }
         let Some((cid, author, subject, text, ts)) = core_fields(&object.core) else {
             continue;
         };
@@ -728,6 +717,9 @@ async fn deliver_objects(state: &AppState, origin: &Origin, request: &DeliverReq
 }
 
 fn make_request(bundle: &db::letters::RemoteBundle) -> Option<DeliverRequest> {
+    if bundle.version == 2 {
+        return pb::decode::<DeliverRequest>(&bundle.core, MAX_BODY).ok();
+    }
     let object = LetterObject {
         id: bundle.id.clone(),
         core: bundle.core.clone(),
@@ -762,6 +754,7 @@ async fn record_delivery(
     bundle: &db::letters::RemoteBundle,
     at: i64,
 ) -> sqlx::Result<()> {
+    reports::hold(state, bundle, at).await?;
     let share = serde_json::from_slice::<Value>(&bundle.core)
         .ok()
         .and_then(|value| value.get("share").cloned())
@@ -769,6 +762,11 @@ async fn record_delivery(
         .unwrap_or_default();
     let mut ids = Vec::with_capacity(share.len() + 1);
     ids.push(bundle.id.clone());
+    if bundle.version == 2
+        && let Some(request) = make_request(bundle)
+    {
+        ids.extend(request.objects.into_iter().skip(1).map(|o| o.id));
+    }
     ids.extend(share.iter().filter_map(Value::as_str).map(str::to_owned));
     for recipient in &bundle.recipients {
         let Some((username, Some(host))) = db::letters::address_parts(recipient) else {
@@ -782,11 +780,15 @@ async fn record_delivery(
 }
 
 pub(crate) async fn deliver_due(state: &AppState) -> sqlx::Result<bool> {
+    use crate::api::{Settings, SettingsExt};
     let worker = format!("fed-{}", state.instance.id);
-    let Some(row) = db::letters::claim_due(&state.db, &worker, state.clock.unix()).await? else {
+    let transport_ready =
+        Settings::cached(&state.db).await.fed && api::discovery(&state.instance).is_some();
+    let Some(row) =
+        db::letters::claim_due(&state.db, &worker, state.clock.unix(), transport_ready).await?
+    else {
         return Ok(false);
     };
-    let id: i64 = row.try_get("id")?;
     let host: String = row.try_get("host")?;
     let body: Vec<u8> = row.try_get("body")?;
     let bundle: db::letters::RemoteBundle = match serde_json::from_slice(&body) {
@@ -794,7 +796,7 @@ pub(crate) async fn deliver_due(state: &AppState) -> sqlx::Result<bool> {
         Err(_) => {
             db::letters::finish_job(
                 &state.db,
-                id,
+                &row,
                 false,
                 Some("invalid stored Letter bundle"),
                 state.clock.unix(),
@@ -806,7 +808,7 @@ pub(crate) async fn deliver_due(state: &AppState) -> sqlx::Result<bool> {
     let Some(request) = make_request(&bundle) else {
         db::letters::finish_job(
             &state.db,
-            id,
+            &row,
             false,
             Some("invalid Letter recipients"),
             state.clock.unix(),
@@ -814,89 +816,46 @@ pub(crate) async fn deliver_due(state: &AppState) -> sqlx::Result<bool> {
         .await?;
         return Ok(true);
     };
-    let Some(public_url) = state.instance.public_url.as_ref() else {
-        db::letters::hold_job(&state.db, id, db::letters::REMOTE_TRANSPORT_UNAVAILABLE).await?;
+    let now = state.clock.unix();
+    let expires: i64 = row.try_get("expires_at")?;
+    if now >= expires {
+        db::letters::finish_job(&state.db, &row, false, Some("Letter delivery expired"), now)
+            .await?;
+        return Ok(true);
+    }
+    if !transport_ready {
+        db::letters::hold_job(&state.db, &row, db::letters::REMOTE_TRANSPORT_UNAVAILABLE).await?;
+        return Ok(true);
+    }
+    let Some(peer) = peers::origin(&host).filter(|_| host == bundle.host) else {
+        db::letters::finish_job(&state.db, &row, false, Some("Invalid Letter host"), now).await?;
         return Ok(true);
     };
-    let peer = Origin::accept(&format!("https://{host}"), &rchat_fed::call::Ports::Any)
-        .map_err(|_| sqlx::Error::Protocol("invalid remote Letter host".into()))?;
-    let origin = public_url.origin().ascii_serialization();
-    let signer = Signer {
-        key: state.instance.keys.active().federation_signing_key(),
-        kid: state.instance.keys.active().kid.clone(),
-        origin,
-        instance_id: state.instance.id.clone(),
-        hello_rev: 0,
-    };
-    let payload = request.encode_to_vec();
-    let jti = random::array().map_err(|_| sqlx::Error::Protocol("random failure".into()))?;
-    let signed = sign_call(
-        &signer,
-        &Call {
-            aud: peer.as_str(),
-            method: METHOD,
-            body: &payload,
-            now: state.clock.unix(),
-            jti,
-            stamp: &[],
-        },
-    );
-    let url = format!("{}/fed/rchat.fed.v1.LettersService/Deliver", peer.as_str());
-    let client = match reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(REQUEST_TIMEOUT)
-        .build()
-    {
-        Ok(client) => client,
-        Err(error) => {
-            let attempts: i64 = row.try_get("attempts").unwrap_or(1);
-            let delay = RETRY_BASE.saturating_mul(1_i64 << attempts.min(6));
-            let next = state.clock.unix() + delay.min(RETRY_MAX);
-            db::letters::retry_job(&state.db, id, &error.to_string(), next).await?;
-            return Ok(true);
+    match outgoing::call(state, &peer, METHOD, request.encode_to_vec(), RESPONSE_MAX).await {
+        Ok(_) => {
+            record_delivery(state, &bundle, state.clock.unix()).await?;
+            db::letters::finish_job(&state.db, &row, true, None, state.clock.unix()).await?;
         }
-    };
-    let result = client
-        .post(url)
-        .header(header::AUTHORIZATION, signed.authorization)
-        .header(header::CONTENT_TYPE, "application/proto")
-        .body(payload)
-        .send()
-        .await;
-    match result {
-        Ok(reply) if reply.status().is_success() => {
-            let accepted = bounded_response(reply)
-                .await
-                .ok()
-                .and_then(|body| pb::decode::<DeliverResponse>(&body, RESPONSE_MAX).ok())
-                .is_some_and(|reply| reply.accepted);
-            if accepted {
-                record_delivery(state, &bundle, state.clock.unix()).await?;
-                db::letters::finish_job(&state.db, id, true, None, state.clock.unix()).await?;
-            } else {
-                let attempts: i64 = row.try_get("attempts").unwrap_or(1);
-                let delay = RETRY_BASE.saturating_mul(1_i64 << attempts.min(6));
-                let next = state.clock.unix() + delay.min(RETRY_MAX);
-                db::letters::retry_job(&state.db, id, "invalid federation response", next).await?;
-            }
-        }
-        Ok(reply) => {
-            let attempts: i64 = row.try_get("attempts").unwrap_or(1);
-            let delay = RETRY_BASE.saturating_mul(1_i64 << attempts.min(6));
-            let next = state.clock.unix() + delay.min(RETRY_MAX);
-            db::letters::retry_job(
+        Err(error) if error.permanent => {
+            db::letters::finish_job(
                 &state.db,
-                id,
-                &format!("remote returned {}", reply.status()),
-                next,
+                &row,
+                false,
+                Some(error.message),
+                state.clock.unix(),
             )
             .await?;
         }
         Err(error) => {
-            let attempts: i64 = row.try_get("attempts").unwrap_or(1);
-            let delay = RETRY_BASE.saturating_mul(1_i64 << attempts.min(6));
-            let next = state.clock.unix() + delay.min(RETRY_MAX);
-            db::letters::retry_job(&state.db, id, &error.to_string(), next).await?;
+            let attempts: i64 = row.try_get("attempts")?;
+            let delay = RETRY_BASE.saturating_mul(1_i64 << attempts.clamp(0, 6));
+            let next = state
+                .clock
+                .unix()
+                .saturating_add(delay.min(RETRY_MAX))
+                .max(error.until.unwrap_or(0))
+                .min(expires);
+            db::letters::retry_job(&state.db, &row, error.message, next).await?;
         }
     }
     Ok(true)
@@ -909,35 +868,75 @@ mod tests {
     use axum::{
         Router,
         body::{Body, to_bytes},
-        extract::State,
         routing::post,
+    };
+    use rchat_fed::{
+        call::{Call, Signer, sign_call},
+        keys::{Jwk, key_set},
     };
     use tower::util::ServiceExt;
 
-    async fn test_deliver_route(
-        State((state, keys)): State<(AppState, rchat_fed::keys::KeySet)>,
-        headers: HeaderMap,
-        body: Result<Bytes, BytesRejection>,
-    ) -> Response {
-        let Ok(body) = body else {
-            return response(StatusCode::BAD_REQUEST, "invalid request body");
-        };
-        let Ok((head, sig)) = call_parts(&headers).ok_or(StatusCode::UNAUTHORIZED) else {
-            return response(StatusCode::UNAUTHORIZED, "unauthorized federation call");
-        };
-        let Ok(origin) = authorize_with_keys(&state, &body, &head, &sig, keys, METHOD) else {
-            return response(StatusCode::UNAUTHORIZED, "unauthorized federation call");
-        };
-        let Ok(request) = pb::decode::<DeliverRequest>(&body, MAX_BODY) else {
-            return response(StatusCode::BAD_REQUEST, "invalid federation request");
-        };
-        deliver_objects(&state, &origin, &request).await
+    // Introduce two test instances over their actual signed exchange, supplying
+    // their public keys directly so the tests do not resolve any external DNS.
+    pub(super) async fn introduce(sender: &AppState, receiver: &AppState) -> Signer {
+        let local = hello::local(sender).unwrap();
+        let signer = hello::signer(sender, &local);
+        let body = pb::HelloRequest {
+            caller: Some(local),
+        }
+        .encode_to_vec();
+        let remote = hello::local(receiver).unwrap();
+        let jti = random::array().unwrap();
+        let signed = sign_call(
+            &signer,
+            &Call {
+                aud: &remote.origin,
+                method: rchat_fed::call::HELLO_METHOD,
+                body: &body,
+                now: receiver.clock.unix(),
+                jti,
+                stamp: &[],
+            },
+        );
+        let env = rchat_fed::call::Envelope::read(
+            Some(&signed.authorization),
+            &rchat_fed::call::Ports::Any,
+            &remote.origin,
+        )
+        .unwrap();
+        env.check(rchat_fed::call::HELLO_METHOD, &body, receiver.clock.unix())
+            .unwrap();
+        let result = incoming::receive_hello(
+            receiver,
+            &env,
+            &body,
+            &key_set(&signer_keys(sender)).unwrap(),
+            remote.clone(),
+        )
+        .await
+        .unwrap();
+        let bytes = to_bytes(result.into_body(), rchat_fed::limits::hello::HELLO_BYTES)
+            .await
+            .unwrap();
+        let remote = Origin::accept(&remote.origin, &rchat_fed::call::Ports::Any).unwrap();
+        let served = key_set(&signer_keys(receiver)).unwrap();
+        let peer = rchat_fed::hello::Peer::callee(&remote, &jti, &bytes, &served).unwrap();
+        let now = sender.clock.unix();
+        peers::change(&sender.db, &remote, now, |row| {
+            row.hello(peer, &served, rchat_fed::health::Dir::Out, now)
+        })
+        .await
+        .unwrap();
+        signer
     }
 
     #[tokio::test]
     async fn a_remote_outbox_bundle_lands_on_the_recipient_instance() {
         let (sender, sender_path) = temp_state("fed_letters_sender").await;
         let (receiver, receiver_path) = temp_state("fed_letters_receiver").await;
+        let sender = sender.with_instance(crate::instance::Instance::ephemeral_at(
+            "https://sender.example",
+        ));
         let receiver = receiver.with_instance(crate::instance::Instance::ephemeral_at(
             "https://receiver.example",
         ));
@@ -970,13 +969,7 @@ mod tests {
         assert_eq!(created.remote[0].host, "receiver.example");
 
         let payload = request.encode_to_vec();
-        let signer = Signer {
-            key: sender.instance.keys.active().federation_signing_key(),
-            kid: sender.instance.keys.active().kid.clone(),
-            origin: "https://sender.example".into(),
-            instance_id: sender.instance.id.clone(),
-            hello_rev: 0,
-        };
+        let signer = introduce(&sender, &receiver).await;
         let signed = sign_call(
             &signer,
             &Call {
@@ -993,20 +986,16 @@ mod tests {
             header::AUTHORIZATION,
             signed.authorization.parse().expect("authorization header"),
         );
-        let jwks = sender.instance.keys.jwks();
-        let keys = key_set(
-            &jwks
-                .keys
-                .iter()
-                .map(|key| Jwk {
-                    kid: key.kid.clone(),
-                    public: key.public.clone(),
-                })
-                .collect::<Vec<_>>(),
-        )
-        .unwrap();
-        let (head, sig) = call_parts(&headers).unwrap();
-        let origin = authorize_with_keys(&receiver, &payload, &head, &sig, keys, METHOD).unwrap();
+        let origin = incoming::authorize(&receiver, &headers, &payload, METHOD)
+            .await
+            .unwrap();
+        assert_eq!(
+            incoming::authorize(&receiver, &headers, &payload, METHOD)
+                .await
+                .unwrap_err()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
         let response = deliver_objects(
             &receiver,
             &origin,
@@ -1014,14 +1003,21 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
-        let rows = db::letters::list(&receiver.db, "bob", Some("requests"), 10, 0)
-            .await
-            .unwrap();
+        let rows = db::letters::list(
+            &receiver.db,
+            "bob",
+            Some("requests"),
+            10,
+            0,
+            receiver.clock.unix(),
+        )
+        .await
+        .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].subject, "Cross-instance hello");
         assert_eq!(rows[0].author, "alice@sender.example");
         for (user, via) in [("bob", "to"), ("carol", "cc"), ("dave", "bcc")] {
-            let view = db::letters::thread(&receiver.db, user, &created.cid)
+            let view = db::letters::thread(&receiver.db, user, &created.cid, receiver.clock.unix())
                 .await
                 .unwrap()
                 .unwrap();
@@ -1040,6 +1036,9 @@ mod tests {
     async fn signed_router_delivery_binds_recipients_and_transitions_outbox() {
         let (sender, sender_path) = temp_state("fed_router_sender").await;
         let (receiver, receiver_path) = temp_state("fed_router_receiver").await;
+        let sender = sender.with_instance(crate::instance::Instance::ephemeral_at(
+            "https://sender.example",
+        ));
         let receiver = receiver.with_instance(crate::instance::Instance::ephemeral_at(
             "https://receiver.example",
         ));
@@ -1067,13 +1066,13 @@ mod tests {
         let outbox_id: i64 = outbox.try_get("id").unwrap();
         assert_eq!(outbox.try_get::<String, _>("state").unwrap(), "pending");
         assert_eq!(outbox.try_get::<i64, _>("attempts").unwrap(), 0);
-        let leased = db::letters::claim_due(&sender.db, "fed-test", 100)
+        let leased = db::letters::claim_due(&sender.db, "fed-test", 100, true)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(leased.try_get::<String, _>("state").unwrap(), "leased");
         assert_eq!(leased.try_get::<i64, _>("attempts").unwrap(), 1);
-        db::letters::retry_job(&sender.db, outbox_id, "temporary remote failure", 160)
+        db::letters::retry_job(&sender.db, &leased, "temporary remote failure", 160)
             .await
             .unwrap();
         let pending = sqlx::query("SELECT state,last_error,next_at FROM letter_outbox WHERE id=$1")
@@ -1097,13 +1096,7 @@ mod tests {
             serde_json::from_slice(&row.try_get::<Vec<u8>, _>("body").unwrap()).unwrap();
         let request = make_request(&bundle).unwrap();
         let payload = request.encode_to_vec();
-        let signer = Signer {
-            key: sender.instance.keys.active().federation_signing_key(),
-            kid: sender.instance.keys.active().kid.clone(),
-            origin: "https://sender.example".into(),
-            instance_id: sender.instance.id.clone(),
-            hello_rev: 0,
-        };
+        let signer = introduce(&sender, &receiver).await;
         let signed = sign_call(
             &signer,
             &Call {
@@ -1115,23 +1108,9 @@ mod tests {
                 stamp: &[],
             },
         );
-        let keys = key_set(
-            &sender
-                .instance
-                .keys
-                .jwks()
-                .keys
-                .iter()
-                .map(|key| Jwk {
-                    kid: key.kid.clone(),
-                    public: key.public.clone(),
-                })
-                .collect::<Vec<_>>(),
-        )
-        .unwrap();
         let app = Router::new()
-            .route(METHOD, post(test_deliver_route))
-            .with_state((receiver.clone(), keys));
+            .route(METHOD, post(deliver))
+            .with_state(receiver.clone());
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -1148,16 +1127,30 @@ mod tests {
         let response_body = to_bytes(response.into_body(), MAX_BODY).await.unwrap();
         let reply = DeliverResponse::decode(response_body).unwrap();
         assert!(reply.accepted);
-        let rows = db::letters::list(&receiver.db, "bob", Some("requests"), 10, 0)
-            .await
-            .unwrap();
+        let rows = db::letters::list(
+            &receiver.db,
+            "bob",
+            Some("requests"),
+            10,
+            0,
+            receiver.clock.unix(),
+        )
+        .await
+        .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].subject, "Router delivery");
         assert!(
-            db::letters::list(&receiver.db, "missing", Some("requests"), 10, 0)
-                .await
-                .unwrap()
-                .is_empty()
+            db::letters::list(
+                &receiver.db,
+                "missing",
+                Some("requests"),
+                10,
+                0,
+                receiver.clock.unix()
+            )
+            .await
+            .unwrap()
+            .is_empty()
         );
 
         let expired = sign_call(
@@ -1172,8 +1165,8 @@ mod tests {
             },
         );
         let expired_app = Router::new()
-            .route(METHOD, post(test_deliver_route))
-            .with_state((receiver.clone(), key_set(&signer_keys(&sender)).unwrap()));
+            .route(METHOD, post(deliver))
+            .with_state(receiver.clone());
         let expired_response = expired_app
             .oneshot(
                 axum::http::Request::builder()
@@ -1187,11 +1180,11 @@ mod tests {
             .unwrap();
         assert_eq!(expired_response.status(), StatusCode::UNAUTHORIZED);
 
-        let leased_again = db::letters::claim_due(&sender.db, "fed-test", 160)
+        let leased_again = db::letters::claim_due(&sender.db, "fed-test", 160, true)
             .await
             .unwrap()
             .unwrap();
-        db::letters::finish_job(&sender.db, outbox_id, true, None, 160)
+        db::letters::finish_job(&sender.db, &leased_again, true, None, 160)
             .await
             .unwrap();
         assert_eq!(

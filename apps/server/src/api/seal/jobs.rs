@@ -18,11 +18,13 @@ use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, check};
 use crate::api::{ApiError, ApiErrorBody, Authed};
 use crate::crypt::body::{OPTIONS, Opener, POLLS, Parts, SNAPSHOTS, Scope};
 use crate::crypt::copies::{
-    self, BACKUPS, BIOS, DELIVERIES, HOOK_POSTS, OUT_DELIVERIES, SERVER_BIOS,
+    self, BACKUPS, BIOS, DELIVERIES, HOOK_POSTS, OUT_DELIVERIES, PROFILE_POSTS, SERVER_BIOS,
 };
 use crate::db::{Db, User, is_sqlite, now, pool_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
+
+mod revisions;
 
 /// Messages one step of a job reads.
 pub const BATCH: i64 = 2048;
@@ -529,6 +531,7 @@ async fn step(state: &AppState, id: i64) -> Result<bool, ApiError> {
         }
     }
     server_bios(db, &target, job.direction).await?;
+    revisions::migrate(db, &target, job.direction).await?;
     pictures(db, &target, job.direction).await?;
     if target == Target::All {
         extras(state, job.direction).await?;
@@ -798,11 +801,14 @@ pub(crate) async fn still_sealed(db: &Db, target: &Target) -> Result<i64, ApiErr
                 "SELECT COUNT(*) FROM media WHERE seal_key IS NOT NULL",
                 "SELECT COUNT(*) FROM users WHERE bio_sealed IS NOT NULL",
                 "SELECT COUNT(*) FROM member_profiles WHERE bio_sealed IS NOT NULL",
+                "SELECT COUNT(*) FROM post_revision_seals",
                 "SELECT COUNT(*) FROM avatar_images WHERE seal_key IS NOT NULL",
                 "SELECT COUNT(*) FROM reports WHERE sealed IS NOT NULL",
                 "SELECT COUNT(*) FROM report_events WHERE detail_sealed IS NOT NULL",
                 "SELECT COUNT(*) FROM webhook_deliveries WHERE payload_sealed IS NOT NULL",
                 "SELECT COUNT(*) FROM p2p_backups WHERE data_sealed IS NOT NULL",
+                "SELECT COUNT(*) FROM profile_posts WHERE body_sealed IS NOT NULL",
+                "SELECT COUNT(*) FROM profile_post_av WHERE body_sealed IS NOT NULL",
                 "SELECT COUNT(*) FROM p2p_hook_posts WHERE body_sealed IS NOT NULL",
                 "SELECT COUNT(*) FROM p2p_out_deliveries WHERE payload_sealed IS NOT NULL",
             ]
@@ -816,6 +822,8 @@ pub(crate) async fn still_sealed(db: &Db, target: &Target) -> Result<i64, ApiErr
         sqls.extend(
             [
                 "SELECT COUNT(*) FROM member_profiles WHERE bio_sealed IS NOT NULL AND server = $1",
+                "SELECT COUNT(*) FROM post_revision_seals s JOIN post_revisions r ON r.id = s.revision_id
+                 JOIN messages m ON m.id = r.message_id JOIN channels c ON c.id = m.channel_id WHERE c.server = $1",
                 "SELECT COUNT(*) FROM avatar_images WHERE seal_key IS NOT NULL AND server = $1",
             ]
             .map(str::to_string),
@@ -835,9 +843,9 @@ pub(crate) async fn still_sealed(db: &Db, target: &Target) -> Result<i64, ApiErr
     Ok(left)
 }
 
-/// The servers whose profile descriptions a job over `target` covers, as a condition on
-/// `member_profiles` with its bind at `$3`. A DM has none.
-fn profile_servers(target: &Target) -> Option<(&'static str, Option<&str>)> {
+/// The servers a job over `target` covers, as a condition on `server` with its bind at `$3`.
+/// A DM has none.
+fn servers(target: &Target) -> Option<(&'static str, Option<&str>)> {
     match target {
         Target::Server(name) => Some(("server = $3", Some(name))),
         Target::All => Some(("$3 = ''", None)),
@@ -854,7 +862,7 @@ const BIO_KEYSET: &str = "(server > $1 OR (server = $1 AND username > $2))";
 /// are done: encrypts the plain ones of the servers that are stored encrypted, or stores the
 /// encrypted ones plain again. One that does not open stays.
 async fn server_bios(db: &Db, target: &Target, direction: Direction) -> Result<(), ApiError> {
-    let Some((cond, name)) = profile_servers(target) else {
+    let Some((cond, name)) = servers(target) else {
         return Ok(());
     };
     let form = match direction {
@@ -969,19 +977,24 @@ async fn pictures(db: &Db, target: &Target, direction: Direction) -> Result<(), 
 async fn extras(state: &AppState, direction: Direction) -> Result<(), ApiError> {
     let db = &state.db;
     match direction {
-        Direction::Seal => seal_bios(db).await,
+        Direction::Seal => {
+            crate::api::profile_posts::media::seal_existing(state).await?;
+            seal_bios(db).await
+        }
         Direction::Unseal => {
             unseal_bios(db).await?;
             crate::api::reports::unseal_copies(db, COPIES_BATCH).await?;
             unseal_deliveries(db).await?;
-            unseal_hook_posts(db).await?;
+            unseal_posts(db, PROFILE_POSTS).await?;
+            unseal_posts(db, copies::PROFILE_MEDIA).await?;
+            unseal_posts(db, HOOK_POSTS).await?;
             unseal_out_deliveries(db).await?;
             unseal_backups(db).await
         }
     }
 }
 
-/// Encrypts the descriptions stored plain while the site requires encrypted storage.
+/// Encrypts account descriptions and posts stored plain while the site requires encrypted storage.
 async fn seal_bios(db: &Db) -> Result<(), ApiError> {
     let mut conn = db.acquire().await?;
     let floors = super::copy_place(&mut conn, is_sqlite(db), super::Source::Site).await?;
@@ -989,6 +1002,35 @@ async fn seal_bios(db: &Db) -> Result<(), ApiError> {
         return Ok(());
     };
     drop(conn);
+    for column in [PROFILE_POSTS, copies::PROFILE_MEDIA] {
+        let table = column.table;
+        let select = format!(
+            "SELECT id, body FROM {table} WHERE body IS NOT NULL AND body_sealed IS NULL AND id > $1 ORDER BY id LIMIT $2"
+        );
+        let update = format!(
+            "UPDATE {table} SET body = NULL, body_sealed = $1 WHERE id = $2 AND body = $3 AND body_sealed IS NULL"
+        );
+        let mut cursor = 0_i64;
+        loop {
+            let rows: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(select.clone()))
+                .bind(cursor)
+                .bind(COPIES_BATCH)
+                .fetch_all(db)
+                .await?;
+            for (id, body) in &rows {
+                sqlx::query(sqlx::AssertSqlSafe(update.clone()))
+                    .bind(sealer.seal(column, &id.to_string(), body.as_bytes()))
+                    .bind(id)
+                    .bind(body)
+                    .execute(db)
+                    .await?;
+            }
+            match rows.last() {
+                Some((last, _)) if rows.len() as i64 == COPIES_BATCH => cursor = *last,
+                _ => break,
+            }
+        }
+    }
     let mut after = String::new();
     loop {
         let rows: Vec<(String, String)> = sqlx::query_as("SELECT username, bio FROM users WHERE bio IS NOT NULL AND bio_sealed IS NULL AND username > $1 ORDER BY username LIMIT $2")
@@ -1069,21 +1111,28 @@ async fn unseal_deliveries(db: &Db) -> Result<(), ApiError> {
     }
 }
 
-/// Stores the encrypted posts waiting for P2P webhooks plain again; one that does not open stays.
-async fn unseal_hook_posts(db: &Db) -> Result<(), ApiError> {
+/// Restore plain post bodies. Unreadable records remain sealed.
+async fn unseal_posts(db: &Db, column: copies::Column) -> Result<(), ApiError> {
+    let table = column.table;
+    let select = format!(
+        "SELECT id, body_sealed FROM {table} WHERE body_sealed IS NOT NULL AND id > $1 ORDER BY id LIMIT $2"
+    );
+    let update = format!(
+        "UPDATE {table} SET body = $1, body_sealed = NULL WHERE id = $2 AND body_sealed = $3"
+    );
     let mut after = 0;
     loop {
-        let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as("SELECT id, body_sealed FROM p2p_hook_posts WHERE body_sealed IS NOT NULL AND id > $1 ORDER BY id LIMIT $2")
+        let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(sqlx::AssertSqlSafe(select.clone()))
             .bind(after)
             .bind(COPIES_BATCH)
             .fetch_all(db)
             .await?;
         let opener = copies::Opener::of(db, rows.iter().map(|(_, r)| r.as_slice())).await?;
         for (id, record) in &rows {
-            let Some(body) = opener.text(HOOK_POSTS, &id.to_string(), record) else {
+            let Some(body) = opener.text(column, &id.to_string(), record) else {
                 continue;
             };
-            sqlx::query("UPDATE p2p_hook_posts SET body = $1, body_sealed = NULL WHERE id = $2 AND body_sealed = $3")
+            sqlx::query(sqlx::AssertSqlSafe(update.clone()))
                 .bind(body)
                 .bind(id)
                 .bind(record)

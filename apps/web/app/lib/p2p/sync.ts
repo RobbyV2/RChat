@@ -12,7 +12,7 @@ import {
   type DagLimits,
   type Inserted,
 } from './dag'
-import type { EventRecord, P2pStore } from './db'
+import type { EventRecord, P2pStore, RoomRecord } from './db'
 import {
   claimedId,
   redacted,
@@ -137,6 +137,7 @@ export interface SyncDeps {
   limits?: Partial<SyncLimits>
   // The room store's limits now (DMs: the budgets their events are stored within; both: walks).
   dag: () => DagLimits
+  continueHistory?: (room: RoomRecord) => Promise<boolean>
   inbox?: Local['inbox']
   // The browser refused to store more (quota): true when it happens, false once a write works.
   onQuota?: (full: boolean) => void
@@ -205,6 +206,7 @@ export class Link {
   // One bulk walk per link. It still consumes one of protocol's four pull
   // credits because it uses the regular want/events frames.
   bulkInFlight = new Set<number>()
+  lastKeptCount = 0
   headsQueued = false
   headsTimer: unknown = null
   // The other side said its storage is full: no live pushes until peerFullMs passed.
@@ -712,7 +714,24 @@ export class Sync {
     const want = [...link.peerHeads.filter(h => !known.has(h)), ...(room?.missing ?? [])].filter(
       id => !link.unavailable.has(id)
     )
-    if (want.length) this.pull(link, [...new Set(want)])
+    if (want.length) {
+      // An explicit download can cross the normal horizon while it still adds
+      // kept records. Stop on a skipped branch, a full budget or a revoked scope.
+      const count = room?.keptCount ?? 0
+      if (
+        room &&
+        count > link.lastKeptCount &&
+        link.protocol.horizon() &&
+        this.deps.continueHistory &&
+        (await this.deps.continueHistory(room)) &&
+        !link.closed &&
+        count > link.lastKeptCount
+      ) {
+        link.lastKeptCount = count
+        link.protocol.reset()
+      }
+      this.pull(link, [...new Set(want)])
+    }
     // Caught up: the horizon counts history again from here, not live catch-ups.
     else if (!room?.missing.length) link.protocol.reset()
   }

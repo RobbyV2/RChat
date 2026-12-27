@@ -1,48 +1,28 @@
 'use client'
-import { ProfileBanner } from './profile_banner'
-import { ColorDot, RoleChip } from './role_chip'
-import { Covered } from './covered'
-import { ask, asked, known as answered } from '../lib/asks'
-import { accountLabel, labelWith, personCalled, serverCalled } from '../lib/names'
+import { dmOpenBlock, dmWriteBlock, messageLimit } from '../lib/policy'
+import { HostedProfileTabs, useHostedProfileAccess, type ProfileSection } from './profile_posts'
+import { ProfileHero, ProfileBio } from './profile_hero'
+import { ProfileModeration, ProfileShortcuts, ProfileMessage } from './profile_actions'
+import { MemberRoles, MembershipDates } from './profile_card/membership'
+import { ContactActions } from './profile_card/contact'
+import { ask, asked, known as answered, ops } from '../lib/asks'
+import { labelWith } from '../lib/names'
 import { recorded } from '../lib/tried'
-import { Name, useNameLabels } from './name'
+import { useNameLabels } from './name'
 import { PersonalNote } from './personal_note'
 
-import { ActorLabel, useActorSuffix, useViewActor } from './view_actor'
+import { useActorSuffix, useViewActor } from './view_actor'
 import { useAccount, useStoreApi } from '../lib/client/react'
 import { openMemberNotes } from '../lib/place/member_notes'
 import { askKick, openBan, openTimeout } from '../lib/place/moderation'
 import { HostedServer } from '../lib/place/place'
 
-import { useEffect, useId, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import {
-  ArrowRightLeft,
-  Ban,
-  Check,
-  Copy,
-  Eraser,
-  Gavel,
-  NotebookPen,
-  TriangleAlert,
-  LockOpen,
-  Pencil,
-  Plus,
-  ShieldMinus,
-  ShieldPlus,
-  Timer,
-  TimerOff,
-  UserCheck,
-  UserMinus,
-  UserX,
-  type LucideIcon,
-} from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Pencil, UserCheck, UserX } from 'lucide-react'
 import { missing } from '../lib/api_errors'
 import { Refreshed, useAccountRequest } from './loaded'
-import { formatQualified, isHomeHost } from '../lib/qualified'
-import { InstanceChip } from './instance_badge'
+import { isHomeHost } from '../lib/qualified'
 import { ProfileVoice } from './profile_voice'
-import { PictureMenu } from './picture_menu'
 import {
   memberState,
   myPerms,
@@ -75,49 +55,22 @@ import { shownBanner, shownBio, shownUser } from '../lib/server_profile'
 import { memberRank } from '../lib/hierarchy'
 import { useShallow } from 'zustand/react/shallow'
 import { limitsOf } from '../lib/instance_limits'
-import { sendKey } from '../lib/keys'
 import { Perm, hasPerm, type Member, type Profile, type Role, type UserRef } from '../lib/types'
 import { useLook } from './shown_user'
-import { UserAvatar } from './user_avatar'
-import {
-  Button,
-  IconButton,
-  ListRow,
-  LinkButton,
-  Pressable,
-  type PressableProps,
-  TextField,
-} from './controls'
-import { Row, Stack, Surface, Inset, Lift } from './layout'
-import { Anchored, Dialog, Masked, useOwnServer } from './ui'
-import { useCopied } from '../lib/use_copied'
+import { Button, ListRow, Pressable, type PressableProps } from './controls'
+import { Row, Stack, Surface, Inset } from './layout'
+import { Anchored, Dialog, useOwnServer } from './ui'
 import { dmPlaceholder } from '../lib/display_name'
 import { ProfileFriendButton } from './friends'
 import { ProfileWall } from './fx/profile_wall'
-import { TimeoutBadge, useMemberTimeout } from './timeout_dialog'
+import { useMemberTimeout } from './timeout_dialog'
 import { WebhookProfile } from './webhooks'
 import { isKeyedAuthor } from '../lib/webhooks'
 import { time } from '../lib/platform/time'
-import { copyText } from '../lib/clipboard'
-import { ops } from '../lib/asks'
+import { restoreLayerFocus } from '../lib/layer_focus'
 
-export function Badge({ tone, children }: { tone: 'primary' | 'tertiary'; children: string }) {
-  const cls =
-    tone === 'primary'
-      ? 'bg-primary-container text-on-primary-container'
-      : 'bg-tertiary-container text-on-tertiary-container'
-  return (
-    <Inset
-      as="span"
-      pad="xs"
-      inset="chip"
-      look={`rounded-md text-3xs font-medium ${cls}`}
-      place="shrink-0"
-    >
-      {children}
-    </Inset>
-  )
-}
+export { Badge, ProfileHandle } from './profile_hero'
+export { cardDanger } from './profile_actions'
 
 const anchors = new WeakMap<ReturnType<typeof useStoreApi>, Element>()
 
@@ -189,54 +142,13 @@ const asMember = (p: Profile): Member | null =>
     timeout: p.member.timeout,
   }
 
-const fmtDate = (ts: number) =>
-  new Date(ts * 1000).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
-
-const ACTIONS: Record<ProfileAction, { label: string; icon: LucideIcon; danger?: boolean }> = {
-  kick: { label: 'Kick', icon: UserMinus, danger: true },
-  server_ban: { label: 'Ban from server', icon: Ban, danger: true },
-  timeout: { label: 'Time out', icon: Timer, danger: true },
-  untimeout: { label: 'Remove timeout', icon: TimerOff },
-  profile_reset: { label: 'Reset server profile', icon: Eraser, danger: true },
-  profile_unlock: { label: 'Unlock server profile', icon: LockOpen },
-  promote: { label: 'Promote to Admin', icon: ShieldPlus },
-  revoke: { label: 'Revoke Admin', icon: ShieldMinus, danger: true },
-  transfer: { label: 'Transfer Admin', icon: ArrowRightLeft, danger: true },
-  site_ban: { label: 'Ban site-wide', icon: Gavel, danger: true },
-}
-
-// As in the member menu: Change timeout, on someone timed out already, is not danger.
-export const cardDanger = (a: ProfileAction, timedOut: boolean) =>
-  !!ACTIONS[a].danger && !(a === 'timeout' && timedOut)
-
-const labelCls = 'text-2xs font-semibold tracking-wide text-on-surface-variant uppercase'
-// The account's handle, never masked: the card is where you check who an account is.
-export function ProfileHandle({
-  user,
-  remote,
-}: {
-  user: Pick<UserRef, 'username'>
-  remote: string | null
-}) {
-  return (
-    <Name
-      as="p"
-      of={accountLabel(remote ? formatQualified(user.username, remote) : user.username)}
-      before="@"
-      look="truncate text-sm text-on-surface-variant"
-    />
-  )
-}
-
 export function ProfileCard() {
+  const account = useAccount()
   const target = useStore(s => s.profile)
   if (!target) return null
-  const { user, server, x, y } = target
-  return <Card key={`${user.username}\n${server ?? ''}\n${x},${y}`} target={target} />
+  const { user, server, instance, x, y } = target
+  const key = JSON.stringify([account.renderKey, instance, user.username, server, x, y])
+  return <Card key={key} target={target} />
 }
 
 // What the lookup of a profile says: the profile, or that it is hidden from the viewer.
@@ -254,10 +166,14 @@ function Card({ target }: { target: ProfileTarget }) {
   const { server, rev } = target
   const username = target.user.username
   const hook = isKeyedAuthor(username)
-  const [known] = useState<Seen>(() => ({
-    profile: cachedProfile(profileKey(username, server), sessionMark()),
-    hidden: false,
-  }))
+  const session = sessionMark()
+  const known = useMemo<Seen>(
+    () => ({
+      profile: cachedProfile(profileKey(username, server), session),
+      hidden: false,
+    }),
+    [username, server, session]
+  )
   const load = useAccountRequest<Seen>(() => {
     if (hook) return answered(known)
     const key = profileKey(username, server)
@@ -319,7 +235,8 @@ function CardBody({
   const view = useStore(s => s.view)
   const dialog = useStore(s => s.activeDialog)
   const me = useStore(s => s.me)
-  const messageMax = useStore(s => limitsOf(s.instance).message_chars)
+  const messageMax = useStore(s => messageLimit(s, limitsOf(s.instance).message_chars))
+  const noDm = useStore(s => dmWriteBlock(s, username) ?? dmOpenBlock(s, username))
   const guest = useStore(s => s.guest)
   const actor = useViewActor()
   const suffix = useActorSuffix(actor)
@@ -349,16 +266,25 @@ function CardBody({
   const timeout = useMemberTimeout(server, username)
   const titleId = useId()
   const [text, setText] = useState('')
-  const [full, setFull] = useState(false)
-  const [adding, setAdding] = useState(false)
-  const [copied, flashCopied] = useCopied()
+  const [full, setFull] = useState<ProfileSection | null>(null)
   const opened = useRef({ view, dialog })
-
+  const [opener] = useState(
+    () => anchors.get(store) ?? (typeof document === 'undefined' ? null : document.activeElement)
+  )
   useEffect(() => {
     if (view !== opened.current.view || dialog !== opened.current.dialog) close()
   }, [view, dialog, close])
 
   const self = me?.username === username
+  const access = useHostedProfileAccess(username)
+  const posts = !hook && !remote && !isBlocked && !hidden && !failed && !!profile && access.posts
+  // If a shortcut loses access, reopening the tabs must never reopen the editor or a private feed.
+  if (
+    full &&
+    full !== 'profile' &&
+    (!posts || (full === 'new' && !access.compose) || (full === 'following' && !access.following))
+  )
+    setFull('profile')
   const user: UserRef = self && me ? me : (live ?? target.user)
   // In a server the card leads with the name and avatar the member set there.
   const look = useLook(server, username)
@@ -484,7 +410,6 @@ function CardBody({
 
   const roleChange = (role: Role, assign: boolean) => {
     if (!server) return
-    setAdding(false)
     const s = store.getState()
     const done = assign
       ? s.assignRole(server, role.id, username)
@@ -494,359 +419,216 @@ function CardBody({
       .then(tried => tried && recorded('member refresh')(tried))
   }
 
-  const copyId = () => {
-    void copyText(username).then(flashCopied)
-  }
-
   const send = () => {
+    if (noDm) return
     close()
     void store.getState().messageUser(username, text)
   }
 
+  const notes = (warning: boolean) => {
+    if (!server) return
+    close()
+    openMemberNotes(HostedServer.open(account, server), username, warning)
+  }
+  const canNote = known && input.signedIn && server && member && !self && hasPerm(perms, Perm.Kick)
+  const contact = input.signedIn && !self
+  const membership = !hidden || (member && (timeout || join || showRoles))
   const body = (sheet: boolean) =>
     hook ? (
       <WebhookProfile user={target.user} sheet={sheet} titleId={titleId} />
     ) : (
-      <>
-        <ProfileBanner background={banner} size={sheet ? 'xl' : 'lg'}>
-          {sheet && !full && (
-            <div className="absolute top-2 left-1/2 h-1 w-8 -translate-x-1/2 rounded-full bg-surface-container-highest/80 ring-1 ring-outline-variant" />
+      <Stack gap={full ? 'lg' : 'md'}>
+        <ProfileHero
+          titleId={titleId}
+          user={user}
+          placed={placed}
+          server={server}
+          member={member}
+          named={named}
+          self={self}
+          banner={banner}
+          remote={remote}
+          actor={actor}
+          full={!!full}
+          sheet={sheet}
+          close={close}
+        />
+        <Inset
+          pad={full ? 'md' : 'lg'}
+          inset={sheet ? 'sides' : 'open-top'}
+          gap={full ? 'lg' : 'md'}
+        >
+          {notice}
+          {hidden && (
+            <p role="status" className="text-sm text-on-surface-variant">
+              {HIDDEN_PROFILE}
+            </p>
           )}
-        </ProfileBanner>
-        <Inset pad="lg" inset={sheet ? 'sides' : 'open-top'}>
-          <Stack gap="md">
-            <Stack gap="sm">
-              <Lift by="3xl">
-                <Row gap="sm" align="end" justify="between">
-                  <Surface as="span" pad="xs" tone="high" radius="full" place="relative shrink-0">
-                    <PictureMenu subject={{ kind: 'user', user, server }}>
-                      <UserAvatar person={placed} size={80} animate />
-                    </PictureMenu>
-                    {member && (
-                      <span
-                        title={member.online ? 'Online' : 'Offline'}
-                        className={`absolute right-1.5 bottom-1.5 h-5 w-5 rounded-full border-4 border-surface-container-high ${
-                          member.online ? 'bg-status-green' : 'bg-outline'
-                        }`}
-                      />
-                    )}
-                  </Surface>
-                  {member && (member.is_creator || member.is_admin) && (
-                    <Surface as="span" tone="plain" radius="none" pad="2xs">
-                      <Row as="span" gap="2xs" justify="end">
-                        {member.is_creator && <Badge tone="tertiary">Creator</Badge>}
-                        {member.is_admin && <Badge tone="primary">Admin</Badge>}
-                      </Row>
-                    </Surface>
-                  )}
-                </Row>
-              </Lift>
-              <Stack gap="2xs">
-                <Stack gap="none">
-                  <Name
-                    as="p"
-                    id={titleId}
-                    of={personCalled(placed.display_name, null, self)}
-                    look="line-clamp-2 text-xl leading-7 font-semibold break-words text-on-surface"
-                  />
-                  {named && (
-                    <Name
-                      as="p"
-                      data-account-name
-                      of={personCalled(user.display_name, null, self)}
-                      look="truncate text-sm text-on-surface"
-                    />
-                  )}
-                  <ProfileHandle
-                    user={user}
-                    remote={remote ?? (actor ? new URL(actor.row.origin).host : null)}
-                  />
-                </Stack>
-                {(actor || remote) && (
-                  <Row gap="2xs">
-                    <ActorLabel actor={actor} seen />
-                    {remote && <InstanceChip host={remote} />}
-                  </Row>
-                )}
-                {!full && (
-                  <Button variant="text" onClick={() => setFull(true)}>
-                    View full profile
-                  </Button>
-                )}
-                {bio && !hidden && (
-                  <Covered
-                    what="about"
-                    as="p"
-                    look="text-sm break-words whitespace-pre-wrap text-on-surface"
-                  >
-                    <Masked text={bio} own={self} />
-                  </Covered>
-                )}
-                <PersonalNote person={username} />
-                {((self && me && !guest) || (self && server && editsProfile)) && (
-                  <Row gap="md">
-                    {self && me && !guest && (
-                      <span className="text-xs">
-                        <LinkButton
-                          onClick={() => {
-                            close()
-                            store.getState().openDialog({ kind: 'settings', focus: 'bio' })
-                          }}
-                        >
-                          {bio ? 'Edit description' : 'Add a description'}
-                        </LinkButton>
-                      </span>
-                    )}
-                    {self && server && editsProfile && (
-                      <span className="text-xs">
-                        <LinkButton
-                          onClick={() => {
-                            close()
-                            store.getState().openDialog({ kind: 'server_profile', server })
-                          }}
-                        >
-                          Edit server profile
-                        </LinkButton>
-                      </span>
-                    )}
-                  </Row>
-                )}
-              </Stack>
-            </Stack>
-            <Stack gap="sm">
-              {notice}
-              {hidden && member === null ? (
-                <Surface tone="low" radius="lg" pad="md">
-                  <p className="text-sm text-on-surface-variant">{HIDDEN_PROFILE}</p>
-                </Surface>
-              ) : (
-                <Surface tone="low" radius="lg" pad="md" gap="md">
-                  {hidden && <p className="text-sm text-on-surface-variant">{HIDDEN_PROFILE}</p>}
-                  {(!hidden || timeout || join) && (
-                    <Stack as="dl" gap="3xs">
-                      {!hidden && (
-                        <Row gap="md" align="baseline" justify="between">
-                          <dt className="text-sm text-on-surface-variant">Member since</dt>
-                          <dd className="shrink-0 text-sm text-on-surface">
-                            {profile ? fmtDate(profile.created_at) : '…'}
-                          </dd>
-                        </Row>
-                      )}
-                      {timeout && (
-                        <Row gap="md" justify="between">
-                          <dt className="min-w-0 truncate text-sm text-on-surface-variant">
-                            Timed out{timeout.reason ? `: ${timeout.reason}` : ''}
-                          </dt>
-                          <dd className="shrink-0 text-sm">
-                            <TimeoutBadge t={timeout} />
-                          </dd>
-                        </Row>
-                      )}
-                      {join && (
-                        <Row gap="md" align="baseline" justify="between">
-                          <dt className="flex min-w-0 text-sm text-on-surface-variant">
-                            <span className="shrink-0">Joined&nbsp;</span>
-                            <Covered
-                              what="place"
-                              look="min-w-0 truncate"
-                              title={
-                                say.hiding
-                                  ? undefined
-                                  : labelWith`Joined ${say(serverCalled(join.name, ownServer))}`
-                              }
-                            >
-                              <Masked text={serverName ?? join.name} own={ownServer} />
-                            </Covered>
-                          </dt>
-                          <dd className="shrink-0 text-sm text-on-surface">
-                            {join.joinedAt === null ? '…' : fmtDate(join.joinedAt)}
-                          </dd>
-                        </Row>
-                      )}
-                    </Stack>
-                  )}
-                  {server && !remote && !hidden && !hook && (
-                    <ProfileVoice
-                      place={HostedServer.open(account, server)}
-                      who={username}
-                      close={close}
-                    />
-                  )}
-                  {showRoles && (
-                    <Stack gap="xs">
-                      <p className={labelCls}>{roles.length === 1 ? 'Role' : 'Roles'}</p>
-                      <Row gap="xs" wrap>
-                        {roles.map(r => (
-                          <RoleChip
-                            key={r.id}
-                            name={r.name}
-                            color={r.color}
-                            own={ownServer}
-                            remove={
-                              editRoles && roleEditable(input, r, true)
-                                ? {
-                                    label: labelWith`Remove ${say.covered(r.name, 'this role', ownServer)}`,
-                                    run: () => roleChange(r, false),
-                                  }
-                                : null
-                            }
-                          />
-                        ))}
-                        {addable.length > 0 && (
-                          <IconButton
-                            icon={Plus}
-                            label="Add role"
-                            aria-expanded={adding}
-                            onClick={() => setAdding(a => !a)}
-                            size="sm"
-                            aria-haspopup="menu"
-                          />
-                        )}
-                      </Row>
-                      {adding && addable.length > 0 && (
-                        <div className="max-h-44 overflow-y-auto rounded-lg">
-                          <Surface tone="high" radius="md" pad="2xs">
-                            {addable.map(r => (
-                              <ListRow
-                                key={r.id}
-                                onClick={() => roleChange(r, true)}
-                                leading={<ColorDot color={r.color} />}
-                                label={<Masked text={r.name} own={ownServer} />}
-                              />
-                            ))}
-                          </Surface>
-                        </div>
-                      )}
-                    </Stack>
-                  )}
-                </Surface>
+          {contact &&
+            (isBlocked ? (
+              <p role="status" className="text-sm text-on-surface-variant">
+                You blocked this user.
+              </p>
+            ) : (
+              <ContactActions
+                username={username}
+                server={server}
+                follow={posts && access.follow}
+                local={!remote && !hidden && !failed && profile?.user.username === username}
+                blocked={noDm}
+                close={close}
+              >
+                <ProfileMessage
+                  placeholder={labelWith`${dmPlaceholder(user, say)}${suffix}`}
+                  blocked={noDm}
+                  limit={messageMax}
+                  text={text}
+                  setText={setText}
+                  send={send}
+                />
+              </ContactActions>
+            ))}
+          {bio && !hidden && !full && <ProfileBio bio={bio} full={false} self={self} />}
+          {!full && <ProfileShortcuts posts={posts} compose={access.compose} open={setFull} />}
+          {contact && !isBlocked && !remote && <ProfileFriendButton user={user} onDone={close} />}
+          {self && (input.signedIn || (server && editsProfile)) && (
+            <Row gap="sm" wrap>
+              {input.signedIn && (
+                <Button
+                  variant="tonal"
+                  icon={Pencil}
+                  size="md"
+                  place="min-w-0 max-w-full grow"
+                  onClick={() => {
+                    close()
+                    store.getState().openDialog({ kind: 'settings' })
+                  }}
+                >
+                  Edit profile
+                </Button>
               )}
-              <Stack gap="none">
-                {known &&
-                  input.signedIn &&
-                  server &&
-                  member &&
-                  !self &&
-                  hasPerm(perms, Perm.Kick) && (
-                    <ListRow
-                      icon={NotebookPen}
-                      label="Staff notes"
-                      onClick={() => {
-                        close()
-                        openMemberNotes(HostedServer.open(account, server), username, false)
-                      }}
-                    />
-                  )}
-                {server && actions.includes('kick') && (
-                  <ListRow
-                    tone="danger"
-                    icon={TriangleAlert}
-                    label="Warn"
+              {server && editsProfile && (
+                <Button
+                  size="md"
+                  place="min-w-0 max-w-full grow"
+                  onClick={() => {
+                    close()
+                    store.getState().openDialog({ kind: 'server_profile', server })
+                  }}
+                >
+                  Edit server profile
+                </Button>
+              )}
+            </Row>
+          )}
+          {full && ((!hidden && bio) || (self && input.signedIn)) && (
+            <Stack as="section" gap="xs">
+              <Row gap="xs" wrap justify="between">
+                <h4 className="font-semibold text-on-surface">About</h4>
+                {self && input.signedIn && (
+                  <Button
                     onClick={() => {
                       close()
-                      openMemberNotes(HostedServer.open(account, server), username, true)
+                      store.getState().openDialog({ kind: 'settings', focus: 'bio' })
                     }}
-                  />
+                  >
+                    {bio ? 'Edit description' : 'Add a description'}
+                  </Button>
                 )}
-                {actions.map(a => {
-                  const { icon } = ACTIONS[a]
-                  const label = a === 'timeout' && timeout ? 'Change timeout' : ACTIONS[a].label
-                  return (
-                    <ListRow
-                      key={a}
-                      onClick={() => run(a)}
-                      tone={cardDanger(a, !!timeout) ? 'danger' : 'plain'}
-                      icon={icon}
-                      label={label}
-                    />
-                  )
-                })}
-                <ListRow
-                  onClick={copyId}
-                  icon={copied ? Check : Copy}
-                  label={copied ? 'Copied' : 'Copy User ID'}
-                />
-                {me && !guest && !self && !remote && !isBlocked && (
-                  <ProfileFriendButton user={user} onDone={close} />
-                )}
-                {me && !guest && !self && !remote && (
-                  <ListRow
-                    onClick={() => {
-                      const s = store.getState()
-                      if (isBlocked) void s.unblockUser(username, user.display_name)
-                      else {
-                        close()
-                        s.askBlock(user)
-                      }
-                    }}
-                    tone={isBlocked ? 'plain' : 'danger'}
-                    icon={isBlocked ? UserCheck : UserX}
-                    label={isBlocked ? 'Unblock' : 'Block'}
-                  />
-                )}
-              </Stack>
-              {me && !guest && (
-                <div>
-                  {self ? (
-                    <Button
-                      variant="tonal"
-                      size="md"
-                      icon={Pencil}
-                      onClick={() => {
-                        close()
-                        store.getState().openDialog({ kind: 'settings' })
-                      }}
-                      place="w-full"
-                    >
-                      Edit profile
-                    </Button>
-                  ) : isBlocked ? (
-                    <Surface tone="low" radius="lg" pad="md">
-                      <p className="text-sm text-on-surface-variant">You blocked this user.</p>
-                    </Surface>
-                  ) : (
-                    <TextField
-                      surface="low"
-                      value={text}
-                      maxLength={messageMax}
-                      onChange={e => setText(e.target.value)}
-                      onKeyDown={e => {
-                        if (sendKey(e)) {
-                          e.preventDefault()
-                          send()
-                        }
-                      }}
-                      label="Send a direct message"
-                      labelShown={false}
-                      placeholder={labelWith`${dmPlaceholder(user, say)}${suffix}`}
-                    />
-                  )}
-                </div>
-              )}
-              {!hook && (
-                <ProfileWall
-                  createdAt={!hidden && profile ? profile.created_at : null}
-                  joinedAt={!hidden && member ? (fetched?.joined_at ?? null) : null}
-                  friend={friend}
-                />
-              )}
+              </Row>
+              {!hidden && bio && <ProfileBio bio={bio} full self={self} />}
             </Stack>
-          </Stack>
+          )}
+          {membership && (
+            <Surface as="section" aria-label="Membership" tone="low" radius="lg" pad="md" gap="md">
+              <MembershipDates
+                hidden={hidden}
+                created={profile?.created_at}
+                timeout={timeout}
+                join={join}
+                ownServer={ownServer}
+              />
+              {server && !remote && !hidden && (
+                <ProfileVoice
+                  place={HostedServer.open(account, server)}
+                  who={username}
+                  close={close}
+                />
+              )}
+              {showRoles && (
+                <MemberRoles
+                  roles={roles}
+                  ownServer={ownServer}
+                  edit={editRoles ? input : null}
+                  addable={addable}
+                  compact={!full}
+                  change={roleChange}
+                />
+              )}
+            </Surface>
+          )}
+          {full && <PersonalNote person={username} />}
+          {(canNote || actions.length > 0 || (contact && !remote)) && (
+            <Inset
+              as="section"
+              aria-label="Safety and moderation"
+              border="top"
+              pad="sm"
+              inset="ends"
+            >
+              <ProfileModeration
+                actions={actions}
+                timedOut={!!timeout}
+                notes={canNote ? () => notes(false) : undefined}
+                warn={server && actions.includes('kick') ? () => notes(true) : undefined}
+                run={run}
+              />
+              {contact && !remote && (
+                <ListRow
+                  onClick={() => {
+                    const s = store.getState()
+                    if (isBlocked) void s.unblockUser(username, user.display_name)
+                    else {
+                      close()
+                      s.askBlock(user)
+                    }
+                  }}
+                  tone={isBlocked ? 'plain' : 'danger'}
+                  icon={isBlocked ? UserCheck : UserX}
+                  label={isBlocked ? 'Unblock' : 'Block'}
+                  wrap
+                />
+              )}
+            </Inset>
+          )}
+          <ProfileWall
+            createdAt={!hidden && profile ? profile.created_at : null}
+            joinedAt={!hidden && member ? (fetched?.joined_at ?? null) : null}
+            friend={friend}
+          />
         </Inset>
-      </>
+      </Stack>
     )
 
   if (full)
     return (
-      <Dialog title="Profile" full onClose={close}>
+      <FullProfile
+        user={user}
+        server={server}
+        initial={full}
+        posts={posts}
+        access={access}
+        opener={opener}
+        close={close}
+      >
         {body(true)}
-      </Dialog>
+      </FullProfile>
     )
   const from = anchors.get(store)
   return (
     <Anchored
-      anchor={{ point: { x, y }, from: from instanceof HTMLElement ? from : null }}
-      size="card"
+      anchor={{ point: { x, y }, from: from && from instanceof HTMLElement ? from : null }}
+      size="profile"
       sheetOn="touch"
       raised
       grip={false}
@@ -857,5 +639,43 @@ function CardBody({
     >
       {body}
     </Anchored>
+  )
+}
+
+export function FullProfile({
+  user,
+  server,
+  initial,
+  posts,
+  access,
+  opener,
+  close,
+  children,
+}: {
+  user: UserRef
+  server: string | null
+  initial: ProfileSection
+  posts: boolean
+  access?: ReturnType<typeof useHostedProfileAccess>
+  opener: Element | null
+  close: () => void
+  children: ReactNode
+}) {
+  // The full dialog replaces its opener in the popover. Fall back to the
+  // original profile trigger after the new active layer has settled.
+  useEffect(() => {
+    if (!opener) return
+    return () => queueMicrotask(() => restoreLayerFocus(opener, true))
+  }, [opener])
+  return (
+    <Dialog title="Profile" size="lg" full onClose={close}>
+      {posts ? (
+        <HostedProfileTabs user={user} server={server} initial={initial} access={access}>
+          {children}
+        </HostedProfileTabs>
+      ) : (
+        children
+      )}
+    </Dialog>
   )
 }

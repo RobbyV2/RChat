@@ -25,6 +25,14 @@ Allow routes from {{ .Release.Namespace }} on the Gateway listeners. Set certifi
 {{ end -}}
 Public controllers need WebSocket support, body limits for uploads and backups, and site-wide rate limits.
 {{ end -}}
+{{ if or $site.remote .Values.externalPools -}}
+Each remote copy reads the main stream across the link. At 2,000 entries/s of 760 bytes, budget about 12 Mbit/s per copy.
+A 30 ms round trip to Postgres can add about 180 ms to a socket connection and slow permission checks.
+Upgrade the main release before its remote pools.
+{{ end -}}
+{{ if hasKey .Values.roles "relay" -}}
+The relay uses host networking. Restrict TCP 3270 to the controller and probes at the node firewall.
+{{ end -}}
 The default signing key lives in the database. Changing PASSWORD_PEPPER expires temporary server passwords and tickets.
 {{ if .Values.secrets -}}
 Helm stores your inline credentials in release history. Prefer existingSecret.

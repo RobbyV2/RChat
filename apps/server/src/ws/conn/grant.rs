@@ -165,7 +165,7 @@ impl Subscription {
             Route::To(targets) => targets.iter().all(|target| match target {
                 Target::Server(s) | Target::View(s) => self.picks(s),
                 Target::User(_) => true,
-                Target::Admins | Target::Room(_) => false,
+                Target::Admins | Target::Room(_) | Target::Remote(_) => false,
             }),
         }
     }
@@ -277,6 +277,16 @@ pub(super) async fn run(
                 if inbox.lagged(){break}
                 through=fanned.seq;
                 let ev=&fanned.ev;
+                // A batch changes the user's memberships without individual
+                // join / leave frames. Rebuild only this grant's allowed set.
+                if matches!(ev, WsEvent::PolicyChanged { uid: Some(uid), .. } if *uid == sub.user.uid) {
+                    if !sub.live(state,token).await {break}
+                    let Some(mut fresh) = sub.access(state).await else {break};
+                    fresh.e2ee = access.e2ee;
+                    fresh.viewing = access.viewing.take().filter(|s| fresh.member_servers.contains(s));
+                    fresh.topics_dirty = true;
+                    access = fresh;
+                }
                 if matches!(ev, WsEvent::TokensRevoked{..}|WsEvent::ProtectionsChanged{..}|WsEvent::Banned{..}|WsEvent::SettingsChanged{..}) && !sub.live(state,token).await{break}
                 let Some(wants)=on_event(state,conn,&mut access,ev).await else{break};
                 if access.retry.pending(){break}

@@ -4,7 +4,10 @@ import { ChannelPermBit } from '../types'
 import type { AccountSession } from '../client/session'
 import type { InstanceConnection } from '../instances'
 import type { OfflineOwner } from '../platform/offline_store'
+import { blobs } from '../platform'
+import { digestHex } from '../sha256'
 import { eraseDownloads } from '../platform/web_downloads'
+import { eraseLetters } from '../platform/web_letters'
 import { eraseOfflineStore } from '../platform/web_offline_store'
 import { jsonOr, lit, obj, str } from '../schema'
 import { readLocal, writeLocal } from '../settings'
@@ -61,24 +64,44 @@ export function storedOwner(
   }
 }
 
+// Keep account, site, device and file names out of the device block store.
+export function pinSpace(owner: OfflineOwner) {
+  const scope = JSON.stringify([owner.origin, owner.instance, owner.username, owner.device])
+  return 'rchat-device-pins:1:' + digestHex(new TextEncoder().encode(scope)) + ':'
+}
+
 export async function eraseOwner(conn: InstanceConnection, owner: OfflineOwner) {
   const stored = storedOwner(conn, owner.username, owner.signal)
   if (stored?.instance === owner.instance && stored.device === owner.device)
     writeLocal(markerKey(conn, owner.username), null)
-  await Promise.all([eraseDownloads(owner), eraseOfflineStore(owner)])
+  await Promise.all([
+    eraseDownloads(owner),
+    eraseLetters(owner),
+    eraseOfflineStore(owner),
+    blobs().clear(pinSpace(owner)),
+  ])
 }
 
-export function channelAllowed(account: AccountSession, server: string, channel: number) {
+export function channelAllowed(
+  account: AccountSession,
+  server: string,
+  channel: number,
+  schedule = false
+) {
   const s = account.store.getState()
   const target = account.viewing.instanceTarget(s, server, channel)
+  const kind = s.servers[server]?.channels.find(c => c.id === channel)?.kind
   if (
     s.staffOpen.includes(channel) ||
     !target ||
     !account.viewing.canView(target) ||
     !s.me?.servers.some(row => row.name === server) ||
-    s.servers[server]?.channels.find(c => c.id === channel)?.kind !== 'text'
+    (schedule ? kind !== 'voice' || !s.settings.room_events : kind !== 'text' && kind !== 'forum')
   )
     return false
   const mask = channelMask(s, server, channel)
-  return hasBit(mask, ChannelPermBit.ViewChannels) && hasBit(mask, ChannelPermBit.ReadHistory)
+  return (
+    hasBit(mask, ChannelPermBit.ViewChannels) &&
+    (schedule || hasBit(mask, ChannelPermBit.ReadHistory))
+  )
 }

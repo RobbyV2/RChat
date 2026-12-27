@@ -101,7 +101,13 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             camera: _,
             screen: _,
         } => in_channel(server, *channel_id),
-        WsEvent::VoiceStage {
+        WsEvent::RoomEvent {
+            server, channel_id, ..
+        }
+        | WsEvent::Inbox {
+            server, channel_id, ..
+        }
+        | WsEvent::VoiceStage {
             server,
             channel_id,
             stage: _,
@@ -160,7 +166,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             message: _,
         }
         | WsEvent::RoomUpdated { publication: _ } => Audience::Routed,
-        WsEvent::RoomVoice { .. } => Audience::Routed,
+        WsEvent::Remote { .. } | WsEvent::RoomVoice { .. } => Audience::Routed,
         WsEvent::RoomRtc { .. } => Audience::Routed,
         WsEvent::Notice { .. } | WsEvent::SecurityNotice { .. } => Audience::Routed,
         WsEvent::ScheduledUpdated { .. } => Audience::Routed,
@@ -179,6 +185,9 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::UserShown { .. } => Audience::Routed,
         WsEvent::Banned { .. } => Audience::Routed,
         WsEvent::SettingsChanged { .. } => Audience::Routed,
+        WsEvent::PolicyChanged { .. }
+        | WsEvent::SiteAdminChanged { .. }
+        | WsEvent::MembersChanged { .. } => Audience::Routed,
         WsEvent::BrandChanged { .. } => Audience::Routed,
         WsEvent::ApplicationChanged { .. }
         | WsEvent::GrantsChanged { .. }

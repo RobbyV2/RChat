@@ -2,6 +2,176 @@ syntax = "proto3";
 
 package rchat.fed.v1;
 
-// Feature `apps`: reserved. Members on other instances will reach a server's app through their
-// own instance. The slot has no methods yet; they are added by the release that ships it.
-service AppsService {}
+// Feature apps. An approved member uses a short-lived, account-bound lease.
+// Only signed callbacks and replies may change a lease or deliver records.
+service AppsService {
+  rpc Open(AppsServiceOpenRequest) returns (AppsServiceOpenResponse);
+  rpc Page(AppsServicePageRequest) returns (AppsServicePageResponse);
+  rpc Write(AppsServiceWriteRequest) returns (AppsServiceWriteResponse);
+  rpc Run(AppsServiceRunRequest) returns (AppsServiceRunResponse);
+  rpc Signal(AppsServiceSignalRequest) returns (AppsServiceSignalResponse);
+  rpc DocState(AppsServiceDocStateRequest) returns (AppsServiceDocStateResponse);
+  rpc DocEdit(AppsServiceDocEditRequest) returns (AppsServiceDocEditResponse);
+  rpc Subscribe(AppsServiceSubscribeRequest) returns (AppsServiceSubscribeResponse);
+  rpc Push(AppsServicePushRequest) returns (AppsServicePushResponse);
+  rpc Revoked(AppsServiceRevokedRequest) returns (AppsServiceRevokedResponse);
+}
+
+message AppsServiceOpenRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceOpenResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServicePageRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServicePageResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceWriteRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceWriteResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceRunRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceRunResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceSignalRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceSignalResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceDocStateRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceDocStateResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceDocEditRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceDocEditResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceSubscribeRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceSubscribeResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServicePushRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServicePushResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceRevokedRequest {
+  bytes nonce = 1;
+  bytes payload = 2;
+}
+
+message AppsServiceRevokedResponse {
+  string authorization = 1;
+  bytes payload = 2;
+}
+
+// Feature apps.links. Both owners confirm a link through signed statements.
+// An acknowledgement is a receipt only. It never confers access to records.
+service LinksService {
+  rpc Offer(LinksServiceOfferRequest) returns (LinksServiceOfferResponse);
+  rpc Describe(LinksServiceDescribeRequest) returns (LinksServiceDescribeResponse);
+  rpc Accept(LinksServiceAcceptRequest) returns (LinksServiceAcceptResponse);
+  rpc Pause(LinksServicePauseRequest) returns (LinksServicePauseResponse);
+  rpc Send(LinksServiceSendRequest) returns (LinksServiceSendResponse);
+  rpc End(LinksServiceEndRequest) returns (LinksServiceEndResponse);
+}
+
+message LinksServiceOfferRequest {
+  bytes statement = 1;
+}
+
+message LinksServiceOfferResponse {
+  bool received = 1;
+}
+
+message LinksServiceDescribeRequest {
+  bytes statement = 1;
+}
+
+message LinksServiceDescribeResponse {
+  bool received = 1;
+}
+
+message LinksServiceAcceptRequest {
+  bytes statement = 1;
+}
+
+message LinksServiceAcceptResponse {
+  bool received = 1;
+}
+
+message LinksServicePauseRequest {
+  bytes statement = 1;
+}
+
+message LinksServicePauseResponse {
+  bool received = 1;
+}
+
+message LinksServiceEndRequest {
+  bytes statement = 1;
+}
+
+message LinksServiceEndResponse {
+  bool received = 1;
+}
+
+message LinksServiceSendRequest {
+  bytes statement = 1;
+}
+
+message LinksServiceSendResponse {
+  bool received = 1;
+}

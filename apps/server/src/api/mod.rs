@@ -1,4 +1,5 @@
 pub mod access;
+pub(crate) mod access_profiles;
 pub mod account_deletion;
 pub mod admin;
 pub mod admin_cli;
@@ -6,6 +7,7 @@ pub mod admin_users;
 pub mod alt_text;
 pub mod announcements;
 pub(crate) mod applications;
+pub(crate) mod apps;
 pub mod audit;
 pub mod auth;
 pub(crate) mod auto_posts;
@@ -20,6 +22,7 @@ pub(crate) mod bulk;
 pub mod bulk_delete;
 pub mod categories;
 pub mod commands;
+pub(crate) mod config_file;
 pub mod config_shares;
 pub mod controls;
 pub mod device_move;
@@ -78,12 +81,14 @@ pub mod polls;
 pub mod presence;
 pub mod presses;
 pub mod preview_images;
+pub(crate) mod profile_posts;
 pub mod profiles;
 pub mod push;
 pub mod rare;
 pub mod reactions;
 pub mod reauth;
 pub mod recovery;
+pub mod registration;
 pub mod reminders;
 pub mod reports;
 pub mod rich_embeds;
@@ -99,6 +104,10 @@ pub mod server_about;
 pub mod server_preview;
 pub mod servers;
 pub mod sessions;
+pub mod site_admins;
+pub(crate) mod social_feed;
+pub(crate) mod social_policy;
+pub(crate) mod sso_rules;
 pub mod staff_audit;
 pub mod system_messages;
 pub mod temp_passwords;
@@ -215,8 +224,45 @@ pub fn missing_user(username: &str) -> UserRef {
 pub async fn user_ref(db: &Db, username: &str) -> UserRef {
     match get_user(db, username).await {
         Ok(Some(user)) => UserRef::from(&user),
+        Ok(None) => {
+            let names = [username.to_lowercase()];
+            remote_refs(db, &names)
+                .await
+                .pop()
+                .unwrap_or_else(|| missing_user(username))
+        }
         _ => missing_user(username),
     }
+}
+
+// Remote people are display records only. Never substitute them in a lookup
+// of account credentials, and always prefer a legacy local account.
+async fn remote_refs(db: &Db, names: &[String]) -> Vec<UserRef> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let sql = format!(
+        "SELECT name,display_name,identicon_bg FROM fed_people WHERE name IN ({}) AND gone_at IS NULL",
+        placeholders(1, names.len()),
+    );
+    let mut query = sqlx::query_as::<_, (String, String, Option<i64>)>(sqlx::AssertSqlSafe(sql));
+    for name in names {
+        query = query.bind(name);
+    }
+    query
+        .fetch_all(db)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(username, display_name, color)| UserRef {
+            username,
+            display_name,
+            avatar_kind: AvatarKind::Identicon,
+            avatar_color: color.map(|rgb| format!("#{rgb:06x}")),
+            avatar_image: None,
+            reply_preference: None,
+        })
+        .collect()
 }
 
 pub(crate) fn placeholders(first: usize, count: usize) -> String {
@@ -266,6 +312,14 @@ pub async fn user_refs(db: &Db, names: &[String]) -> HashMap<String, UserRef> {
         }
         if let Ok(rows) = query.fetch_all(db).await {
             for user in rows.iter().filter_map(|r| row_user_ref(r).ok()) {
+                found.insert(user.username.clone(), user);
+            }
+            let missing: Vec<_> = chunk
+                .iter()
+                .filter(|name| !found.contains_key(*name))
+                .cloned()
+                .collect();
+            for user in remote_refs(db, &missing).await {
                 found.insert(user.username.clone(), user);
             }
         }
@@ -391,6 +445,9 @@ pub(crate) fn page_bounds(offset: Option<i64>, limit: Option<i64>) -> (i64, i64)
 /// A server the signed-in user is a member of.
 #[derive(Clone, Serialize, ToSchema)]
 pub struct ServerSummary {
+    /// When the signed-in user joined this server, in Unix seconds. Older instances omit it.
+    #[schema(required = false)]
+    pub joined_at: i64,
     /// The description for the member's card, when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = String, required = false)]
@@ -718,6 +775,7 @@ pub(crate) fn forward_ref(
         None => (false, None, None, None),
     };
     ForwardRef {
+        post_title: None,
         author,
         created_at,
         source_id,
@@ -910,6 +968,7 @@ static SETTINGS_CACHE: LazyLock<Mutex<HashMap<String, (Instant, Settings)>>> =
 
 pub(crate) trait SettingsExt {
     async fn load(db: &Db) -> Settings;
+    fn read_rows(rows: &[sqlx::any::AnyRow]) -> Settings;
     async fn cached(db: &Db) -> Settings;
     fn on(&self, feature: Feature) -> bool;
     fn forget(db: &Db);
@@ -932,6 +991,12 @@ impl SettingsExt for Settings {
                     .unwrap_or(Settings::DENY);
             }
         };
+        let settings = Self::read_rows(&rows);
+        Self::keep(db, settings);
+        settings
+    }
+
+    fn read_rows(rows: &[sqlx::any::AnyRow]) -> Settings {
         if rows.iter().any(|r| {
             r.try_get::<String, _>(0)
                 .is_ok_and(|k| k == "profanity_display_names")
@@ -950,7 +1015,7 @@ impl SettingsExt for Settings {
         };
         let on = |key: &str| stored(key) == "1";
         let feature = |f: Feature| on(f.key());
-        let settings = Settings {
+        Settings {
             profanity_filter: on("profanity_filter"),
             profanity_targets: ProfanityTargets::from_fn(|t| {
                 value(t.key()).is_none_or(|v| v == "1")
@@ -1015,6 +1080,10 @@ impl SettingsExt for Settings {
             following: feature(Feature::Following),
             server_onboarding: feature(Feature::ServerOnboarding),
             automations: feature(Feature::Automations),
+            workspace_apps: feature(Feature::WorkspaceApps),
+            app_links: feature(Feature::AppLinks),
+            apps_remote: feature(Feature::AppsRemote),
+            room_events: feature(Feature::RoomEvents),
             reminders: feature(Feature::Reminders),
             fun_effects: feature(Feature::FunEffects),
             device_move: feature(Feature::DeviceMove),
@@ -1073,6 +1142,18 @@ impl SettingsExt for Settings {
                 .unwrap_or(ServerCreation::Nobody),
             server_joining: ServerJoining::from_text(&stored(ServerJoining::KEY))
                 .unwrap_or(ServerJoining::Nobody),
+            fed: feature(Feature::Fed),
+            fed_allowlist: feature(Feature::FedAllowlist),
+            fed_invites: feature(Feature::FedInvites),
+            fed_profiles: feature(Feature::FedProfiles),
+            fed_reports: feature(Feature::FedReports),
+            fed_directory: feature(Feature::FedDirectory),
+            fed_servers_in: rchat_wire::FedServerMode::from_text(&stored("fed_servers_in"))
+                .unwrap_or_default(),
+            fed_servers_out: rchat_wire::FedServerMode::from_text(&stored("fed_servers_out"))
+                .unwrap_or_default(),
+            fed_servers_hold: rchat_wire::FedServerMode::from_text(&stored("fed_servers_hold"))
+                .unwrap_or_default(),
             server_search: on(policy::SERVER_SEARCH),
             dm_creation: DmCreation::from_text(&stored(DmCreation::KEY))
                 .unwrap_or(DmCreation::Nobody),
@@ -1115,11 +1196,27 @@ impl SettingsExt for Settings {
                 value(policy::ProtectionScope::PHRASE_GRACE).as_deref(),
             )
             .unwrap_or(0),
-        };
-        if let Ok(mut cache) = SETTINGS_CACHE.lock() {
-            cache.insert(pool_key(db), (Instant::now(), settings));
+            profile_posts: feature(Feature::ProfilePosts),
+            guest_posts: feature(Feature::GuestPosts),
+            public_posts: feature(Feature::PublicPosts),
+            post_media: feature(Feature::PostMedia),
+            post_rss: feature(Feature::PostRss),
+            post_follows: feature(Feature::PostFollows),
+            post_replies: feature(Feature::PostReplies),
+            post_boosts: feature(Feature::PostBoosts),
+            post_favorites: feature(Feature::PostFavorites),
+            social_feed: feature(Feature::SocialFeed),
+            social_ranking: feature(Feature::SocialRanking),
+            recommendations: feature(Feature::Recommendations),
+            activitypub: feature(Feature::Activitypub),
+            post_video: feature(Feature::PostVideo),
+            post_audio: feature(Feature::PostAudio),
+            post_tags: feature(Feature::PostTags),
+            post_search: feature(Feature::PostSearch),
+            post_polls: feature(Feature::PostPolls),
+            post_notices: feature(Feature::PostNotices),
+            post_bookmarks: feature(Feature::PostBookmarks),
         }
-        settings
     }
 
     async fn cached(db: &Db) -> Settings {
@@ -1162,6 +1259,9 @@ impl SettingsExt for Settings {
         let state = state.clone();
         tokio::spawn(async move {
             while changes.changed().await.is_ok() {
+                if let Err(error) = state.domains.refresh(&state).await {
+                    tracing::warn!("Could not refresh site domains: {error}");
+                }
                 let settings = Settings::load(&state.db).await;
                 if !settings.guest_voice_enabled || !settings.guests_enabled {
                     for server in state.hub.room_servers() {
@@ -1212,7 +1312,9 @@ impl SettingsExt for Settings {
 pub async fn require_guest_ok(db: &Db, user: Option<&User>) -> Result<(), ApiError> {
     match user {
         Some(_) => Ok(()),
-        None => match Settings::cached(db).await.guests_enabled {
+        None => match crate::infrastructure::domains::guests_allowed()
+            && Settings::cached(db).await.guests_enabled
+        {
             true => Ok(()),
             false => Err(ApiError::off_site(
                 StatusCode::UNAUTHORIZED,
@@ -1325,16 +1427,50 @@ async fn session_row(
     key: &'static str,
     value: &str,
 ) -> sqlx::Result<Option<AnyRow>> {
+    use crate::infrastructure::domains::caps::{
+        self, SESSION_COLUMNS, SESSION_JOINS, SESSION_LIVE,
+    };
     crate::db::count_session_lookup(db);
     let (born_after, used_after) = limits.session_cutoffs(now);
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.sso_two_factor, CASE WHEN t.sso_provider IS NOT NULL AND COALESCE(t.sign_in_method,'sso')='sso' AND t.sso_two_factor IS NULL THEN t.amr END AS sso_amr, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, (SELECT COUNT(*) FROM sso_links l WHERE l.username = u.username) AS sso_links, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE {key} = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at,
+            {SESSION_COLUMNS},
+            COALESCE((SELECT value FROM user_policy WHERE uid=u.uid AND key='session_max_age_secs'),
+                (SELECT value FROM profile_values WHERE profile_id=u.profile_id AND key='session_max_age_secs')) AS profile_session_age,
+            COALESCE((SELECT value FROM user_policy WHERE uid=u.uid AND key='session_idle_secs'),
+                (SELECT value FROM profile_values WHERE profile_id=u.profile_id AND key='session_idle_secs')) AS profile_session_idle,
+            t.sso_two_factor, CASE WHEN t.sso_provider IS NOT NULL AND COALESCE(t.sign_in_method,'sso')='sso' AND t.sso_two_factor IS NULL THEN t.amr END AS sso_amr, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, (SELECT COUNT(*) FROM sso_links l WHERE l.username = u.username) AS sso_links, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username {SESSION_JOINS}
+         WHERE {SESSION_LIVE} AND {key} = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
     )))
     .bind(value)
     .bind(born_after)
     .bind(used_after)
     .fetch_optional(db)
-    .await
+    .await?;
+    if let Some(row) = &row {
+        if access_profiles::session_ends(row, limits)?.is_some_and(|end| now >= end) {
+            return Ok(None);
+        }
+        caps::bind(row, key, value)?;
+    }
+    Ok(row)
+}
+
+/// The domain of a live session, subject to the same expiry and suspension
+/// checks as an authenticated request. The result selects only public data.
+pub(crate) async fn session_domain(state: &AppState, stored: &str) -> sqlx::Result<Option<i64>> {
+    match session_row(
+        &state.db,
+        &state.limits,
+        state.clock.unix(),
+        "t.token",
+        stored,
+    )
+    .await?
+    {
+        Some(row) => row.try_get("session_domain"),
+        None => Ok(None),
+    }
 }
 
 /// The account of the live session whose handle is `handle`, refused like `session_for_token`.
@@ -1608,6 +1744,10 @@ pub(crate) fn grouped_routes(
             );
         let strict_routes = Router::new()
             .route("/auth/register", post(auth::register))
+            .route(
+                "/auth/registration/check",
+                post(registration::check_registration_code),
+            )
             .route("/auth/login", post(auth::login))
             .route("/auth/oidc/{provider}/start", get(oidc::start))
             .route("/auth/oidc/{provider}/callback", get(oidc::callback))
@@ -1712,6 +1852,15 @@ pub(crate) fn grouped_routes(
                 post(oauth::admin_scope::admin_allow_admin_scope)
                     .delete(oauth::admin_scope::admin_disallow_admin_scope),
             )
+            .route("/admin/site_admins", post(site_admins::grant))
+            .route(
+                "/admin/site_admins/{username}/actions",
+                post(site_admins::actions::manage),
+            )
+            .route(
+                "/admin/site_admins/{username}/revoke",
+                post(site_admins::revoke),
+            )
             .route("/admin/users", post(admin_users::create_account))
             .route(
                 "/admin/protections",
@@ -1804,6 +1953,10 @@ pub(crate) fn grouped_routes(
             .route("/servers/{name}/available", get(servers::server_available))
             .route("/reports", post(reports::create_report))
             .route(
+                "/letters/{cid}/messages/{id}/report",
+                post(reports::letters::report),
+            )
+            .route(
                 "/servers/{name}/reports/export",
                 get(reports::export::export_reports),
             )
@@ -1859,6 +2012,8 @@ pub(crate) fn grouped_routes(
                 "/servers/{name}/outgoing_webhooks/{id}/test",
                 post(webhooks::test_outgoing),
             )
+            .merge(crate::infrastructure::strict_routes())
+            .merge(crate::infrastructure::admin_routes())
             .route_layer(strict.clone());
         let invite_routes = invite_routes.merge(
             Router::new()
@@ -1888,23 +2043,41 @@ pub(crate) fn grouped_routes(
         router = router.route("/move/relay", get(device_move::relay_socket));
     }
     if roles.gateway {
-        router = router.route(
-            "/ws",
-            get(crate::ws::handler).layer(axum::Extension(key.clone())),
-        );
+        router = router
+            .route(
+                "/ws",
+                get(crate::ws::handler).layer(axum::Extension(key.clone())),
+            )
+            .route(
+                "/ws/g/{key}",
+                get(crate::ws::group_handler).layer(axum::Extension(key.clone())),
+            );
     }
     if roles.relay {
         router = router.route("/relay/stream", get(crate::relay::stream::relay_stream));
     }
-    if roles.sfu {
+    if roles.sfu
+        || ((roles.api || roles.gateway) && state.bus.is_some() && state.limits.sfu_enabled)
+    {
         router = router.route("/sfu/ws", get(crate::sfu::signal::sfu_socket));
     }
+    // Remote uploads are relayed through the API role in a split deployment.
+    // Keep the existing media-role entry point for custom frontends.
+    if roles.api || roles.media {
+        router = router.route(
+            "/remote/{host}/media",
+            post(crate::fed::servers::files::remote_upload)
+                .layer(upload_body)
+                .layer(strict.clone()),
+        );
+    }
     if roles.media {
-        let upload = Router::new()
+        let upload = crate::infrastructure::strict_media_routes()
             .route("/media", post(media::upload_media).layer(upload_body))
             .route_layer(strict);
         router = router
             .merge(upload)
+            .merge(crate::infrastructure::media_routes())
             .route("/media/{id}", get(media::download_media));
     }
     if roles.search {
@@ -2289,6 +2462,9 @@ fn api_routes(
         .route("/me/servers", get(servers::list_my_servers))
         .route("/users/search", get(users::search))
         .route("/users/{username}/profile", get(users::profile))
+        .merge(profile_posts::routes())
+        .merge(social_policy::routes())
+        .merge(social_feed::routes())
         .route("/users/{username}/card", get(users::card))
         .route(
             "/servers/{name}",
@@ -2567,6 +2743,167 @@ fn api_routes(
             ),
         )
         .route(
+            "/servers/{name}/apps",
+            get(apps::workspace_apps).post(apps::install_workspace),
+        )
+        .route(
+            "/apps/{app}",
+            get(apps::workspace_app)
+                .patch(apps::update_workspace)
+                .delete(apps::remove_workspace),
+        )
+        .route(
+            "/dms/{dm}/apps",
+            get(apps::dm::dm_apps)
+                .post(apps::dm::install_dm_app)
+                .delete(apps::dm::clear_dm_apps),
+        )
+        .route("/apps/{app}/open", post(apps::open_workspace))
+        .route("/apps/{app}/marks/{kind}", get(apps::discussion::app_marks))
+        .route(
+            "/apps/{app}/records/{id}/marks/{kind}",
+            put(apps::discussion::app_mark).delete(apps::discussion::app_unmark),
+        )
+        .route(
+            "/apps/{app}/records/{id}/replies",
+            get(apps::discussion::app_replies).post(apps::discussion::app_reply),
+        )
+        .route(
+            "/apps/{app}/records/{id}/replies/{reply}",
+            patch(apps::discussion::app_edit_reply).delete(apps::discussion::app_delete_reply),
+        )
+        .route(
+            "/apps/{app}/actions/{name}",
+            post(apps::actions::app_action),
+        )
+        .route(
+            "/apps/{app}/migration",
+            post(apps::migration::app_migration),
+        )
+        .route(
+            "/apps/{app}/remote-access",
+            get(apps::remote::app_remote_access).put(apps::remote::app_remote_manage),
+        )
+        .route(
+            "/apps/remote/{method}",
+            post(apps::remote::relay::remote_app_call),
+        )
+        .route("/apps/{app}/usage", get(apps::records::storage::app_usage))
+        .route(
+            "/apps/{app}/usage/shrink",
+            post(apps::records::storage::app_shrink),
+        )
+        .route(
+            "/apps/{app}/rules",
+            put(apps::records::storage::app_retention),
+        )
+        .route(
+            "/apps/{app}/share-links",
+            get(apps::grants::app_share_links).post(apps::grants::app_share_link),
+        )
+        .route(
+            "/apps/{app}/share-links/{id}",
+            delete(apps::grants::app_end_share_link),
+        )
+        .route(
+            "/apps/{app}/share-links:claim",
+            post(apps::grants::app_claim_share_link),
+        )
+        .route(
+            "/apps/{app}/links",
+            get(apps::links::app_links).post(apps::links::app_link_offer),
+        )
+        .route(
+            "/apps/{app}/links/{link}",
+            post(apps::links::app_link_decide),
+        )
+        .route(
+            "/apps/{app}/links/remote",
+            post(apps::links::app_link_remote),
+        )
+        .route("/apps/{app}/export", get(apps::transfer::app_export))
+        .route("/apps/{app}/import", post(apps::transfer::app_import))
+        .route(
+            "/apps/{app}/grants",
+            get(apps::grants::app_grants).post(apps::grants::app_grant),
+        )
+        .route("/apps/{app}/grants/{id}", delete(apps::grants::app_revoke))
+        .route("/apps/{app}/query", post(apps::app_query))
+        .route("/apps/{app}/records/{id}", get(apps::app_record))
+        .route("/apps/{app}/write", post(apps::app_write))
+        .route(
+            "/apps/{app}/signals",
+            get(apps::app_signals).post(apps::send_app_signal),
+        )
+        .route(
+            "/apps/{app}/docs/{rec}/{field}",
+            get(apps::office::doc_state)
+                .post(apps::office::doc_edit)
+                .layer(DefaultBodyLimit::max(3 << 20)),
+        )
+        .route(
+            "/apps/{app}/docs/{rec}/{field}/versions",
+            get(apps::office::doc_versions).post(apps::office::doc_save),
+        )
+        .route(
+            "/apps/{app}/docs/{rec}/{field}/versions/{n}",
+            get(apps::office::doc_version).post(apps::office::doc_restore),
+        )
+        .route(
+            "/apps/{app}/sheets/{book}/values",
+            get(apps::office::sheet_values),
+        )
+        .route(
+            "/apps/{app}/sheets/{book}/export",
+            get(apps::office::sheet_export),
+        )
+        .route(
+            "/apps/{app}/sheets/{book}/import",
+            post(apps::office::sheet_import),
+        )
+        .route("/me/events", get(rooms::events::upcoming_events))
+        .route("/servers/{name}/events", get(rooms::events::server_events))
+        .route(
+            "/channels/{id}/events",
+            get(rooms::events::channel_events).post(rooms::events::create_event),
+        )
+        .route(
+            "/events/{id}",
+            patch(rooms::events::edit_event).delete(rooms::events::cancel_event),
+        )
+        .route(
+            "/events/{id}/interest",
+            put(rooms::events::notify_me).delete(rooms::events::stop_notifying),
+        )
+        .route("/events/{id}/interested", get(rooms::events::interested))
+        .route("/channels/{id}/room", get(rooms::controls::room_status))
+        .route(
+            "/channels/{id}/room/mutes/{username}",
+            put(rooms::controls::mute_member).delete(rooms::controls::unmute_member),
+        )
+        .route(
+            "/channels/{id}/room/disconnect/{username}",
+            post(rooms::controls::disconnect_member),
+        )
+        .route(
+            "/channels/{id}/stage",
+            put(rooms::events::start_event)
+                .post(rooms::controls::start_stage)
+                .delete(rooms::events::end_event),
+        )
+        .route(
+            "/channels/{id}/stage/invite",
+            post(rooms::controls::answer_invite),
+        )
+        .route(
+            "/channels/{id}/stage/speakers",
+            post(rooms::controls::offer_speaker),
+        )
+        .route(
+            "/channels/{id}/stage/hands",
+            delete(rooms::controls::lower_hands),
+        )
+        .route(
             "/channels/{id}/forum",
             get(forum::config::get).patch(forum::config::patch),
         )
@@ -2575,6 +2912,34 @@ fn api_routes(
             get(forum::posts::list).post(forum::posts::create),
         )
         .route("/posts/{id}/state", patch(forum::posts::state))
+        .route("/posts/{id}", patch(forum::edit::patch))
+        .route("/posts/{id}/move", post(forum::relocate::move_post))
+        .route("/posts/{id}/share", post(forum::relocate::share))
+        .route("/posts/{id}/revisions", get(forum::wiki::list))
+        .route("/posts/{id}/revisions/{rev}/hide", post(forum::wiki::hide))
+        .route(
+            "/posts/{id}/revisions/{rev}/restore",
+            post(forum::wiki::restore),
+        )
+        .route("/posts/{id}/wiki", put(forum::wiki::edit))
+        .route("/me/follows", get(forum::notifications::list))
+        .route("/me/follows/unread", get(forum::notifications::unread))
+        .route(
+            "/messages/{id}/vote",
+            put(forum::interactions::vote).delete(forum::interactions::clear_vote),
+        )
+        .route(
+            "/messages/{id}/follow",
+            put(forum::interactions::follow).delete(forum::interactions::unfollow),
+        )
+        .route(
+            "/posts/{id}/engagement",
+            get(forum::interactions::engagement),
+        )
+        .route(
+            "/posts/{id}/answer",
+            put(forum::posts::answer).delete(forum::posts::clear_answer),
+        )
         .route("/channels/{id}/forum/tags", post(forum::tags::create))
         .route(
             "/channels/{id}/forum/tags/{tag}",
@@ -2592,6 +2957,10 @@ fn api_routes(
         .route("/servers/{name}/widgets/{id}", put(widgets::update))
         .route("/widgets/{id}/session", post(widgets::open))
         .route("/widgets/{id}/room", get(widgets::metadata))
+        .route(
+            "/widgets/{id}/forums/{channel}/posts",
+            get(widgets::forum::widget_forum_posts),
+        )
         .route(
             "/widgets/{id}/view",
             disappearing::history(get(widgets::view)),
@@ -2628,8 +2997,37 @@ fn api_routes(
         )
         .route("/dms", get(dms::list_dms).post(dms::open_dm))
         .route("/letters", get(letters::list).post(letters::create))
+        .route(
+            "/me/letter_key",
+            get(letters::keys::own).put(letters::keys::publish),
+        )
+        .route("/letters/key", get(letters::keys::lookup))
+        .route("/letters/sealed", post(letters::sealed::send))
+        .route("/letters/mixed", post(letters::mixed::send))
+        .route("/letters/forward", post(letters::forward::send))
+        .route(
+            "/letters/{cid}/messages/{id}/mixed-files/{ord}",
+            get(letters::mixed::file),
+        )
+        .route("/fed/keys/{host}", get(crate::fed::mixed::keys))
+        .route(
+            "/letters/{cid}/messages/{id}/files/{ord}",
+            get(letters::sealed::file),
+        )
         .route("/letters/counts", get(letters::counts))
-        .route("/letters/{cid}", get(letters::get))
+        .route(
+            "/letters/rules",
+            get(letters::rules::get).put(letters::rules::save),
+        )
+        .route("/letters/drafts", get(letters::drafts::drafts_list))
+        .route(
+            "/letters/drafts/{id}",
+            put(letters::drafts::draft_save).delete(letters::drafts::draft_delete),
+        )
+        .route(
+            "/letters/{cid}",
+            get(letters::get).patch(letters::set_timer),
+        )
         .route("/letters/{cid}/messages", post(letters::reply))
         .route("/letters/{cid}/read", post(letters::mark_read))
         .route("/letters/{cid}/accept", post(letters::accept))
@@ -2854,7 +3252,79 @@ fn api_routes(
             "/admin/applications",
             get(oauth::admin_scope::admin_list_applications),
         )
+        .route("/me/policy", get(access_profiles::account_policy))
+        .route(
+            "/me/policy/servers",
+            get(access_profiles::account_policy_servers),
+        )
+        .route(
+            "/admin/profiles/catalog",
+            get(access_profiles::admin_profile_catalog),
+        )
+        .route(
+            "/admin/profiles/sso_rules",
+            get(sso_rules::admin_sso_rules).put(sso_rules::admin_sso_rules_update),
+        )
+        .route(
+            "/admin/profiles",
+            get(access_profiles::admin_profiles).post(access_profiles::admin_profile_create),
+        )
+        .route(
+            "/admin/profiles/{id}",
+            get(access_profiles::admin_profile)
+                .patch(access_profiles::admin_profile_update)
+                .delete(access_profiles::admin_profile_delete),
+        )
+        .route(
+            "/admin/profiles/{id}/archive",
+            post(access_profiles::admin_profile_archive),
+        )
+        .route(
+            "/admin/profiles/{id}/unarchive",
+            post(access_profiles::admin_profile_unarchive),
+        )
+        .route(
+            "/admin/profiles/{id}/members",
+            get(access_profiles::admin_profile_members).post(access_profiles::admin_profile_move),
+        )
+        .route(
+            "/admin/profiles/jobs",
+            get(access_profiles::admin_profile_jobs),
+        )
+        .route(
+            "/admin/profiles/jobs/{id}",
+            get(access_profiles::admin_profile_job),
+        )
+        .route(
+            "/admin/profiles/jobs/{id}/pause",
+            post(access_profiles::admin_profile_pause),
+        )
+        .route(
+            "/admin/profiles/jobs/{id}/resume",
+            post(access_profiles::admin_profile_resume),
+        )
+        .route(
+            "/admin/users/{username}/profile",
+            put(access_profiles::admin_user_profile),
+        )
+        .route(
+            "/admin/users/{username}/policy",
+            get(access_profiles::admin_user_policy).put(access_profiles::admin_user_policy_update),
+        )
+        .route("/admin/plugins", get(crate::server_plugins::admin_list))
+        .route(
+            "/admin/plugins/{id}",
+            put(crate::server_plugins::admin_switch),
+        )
         .route("/admin/config", get(admin::repair_config))
+        .route(
+            "/admin/config/reload",
+            post(config_file::admin_config_reload),
+        )
+        .route(
+            "/admin/config/export",
+            get(config_file::admin_config_export),
+        )
         .route("/admin/onboarding/counts", get(admin::gated_counts))
         .route("/admin/encryption", get(encryption::admin_status))
         .route("/admin/encryption/required", put(seal::put_required))
@@ -2873,12 +3343,35 @@ fn api_routes(
             put(seal::put_server_forced),
         )
         .route("/admin/overview", get(admin::overview))
+        .route(
+            "/admin/registration_codes",
+            get(registration::admin::registration_codes)
+                .post(registration::admin::create_registration_code),
+        )
+        .route(
+            "/admin/registration_codes/{id}",
+            get(registration::admin::get_registration_code)
+                .patch(registration::admin::edit_registration_code),
+        )
+        .route(
+            "/admin/registration_codes/{id}/accounts",
+            get(registration::admin::registration_accounts),
+        )
+        .route(
+            "/admin/registration_codes/{id}/revoke",
+            post(registration::admin::revoke_registration_code),
+        )
         .route("/admin/e2ee/problems", get(e2ee::upkeep::admin_problems))
         .route("/admin/publications", get(bridge::list_publications))
         .route(
             "/admin/publications/{id}",
             delete(bridge::remove_publication),
         )
+        .merge(crate::activitypub::client_routes())
+        .merge(crate::fed::api::routes())
+        .merge(crate::infrastructure::routes())
+        .merge(crate::fed::servers::routes())
+        .route("/admin/site_admins", get(site_admins::list))
         .route("/admin/users", get(admin::list_users))
         .route("/admin/servers", get(admin::list_servers))
         .route(
@@ -3007,6 +3500,14 @@ pub(crate) mod test_util {
             .await
             .expect("instance");
         (AppState::new(db, Hub::new(), None, None, instance), path)
+    }
+
+    pub(crate) async fn allow_password(state: &AppState, username: &str) {
+        sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,'password_login','true',1 FROM users WHERE username=$1")
+            .bind(username)
+            .execute(&state.db)
+            .await
+            .expect("allow password sign-in for this account");
     }
 
     pub(crate) async fn site_sets(state: &AppState, body: serde_json::Value) {

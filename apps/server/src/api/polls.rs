@@ -71,6 +71,7 @@ pub struct AddOptionReq {
 
 /// Voter list paging.
 #[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct VotersQuery {
     /// Only voters who picked this option (for `ranked`: ranked it first). For `rating`, the
     /// score instead. Omit for everyone who voted.

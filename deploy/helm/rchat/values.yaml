@@ -1,7 +1,7 @@
-# Use the release tag of your image in production.
+# An empty tag selects the chart's appVersion. A digest takes precedence.
 image:
   repository: ghcr.io/robbyv2/rchat
-  tag: weekly
+  tag: ""
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -41,7 +41,8 @@ valkey:
   storage: 4Gi
   caConfigMap: ""
 migrateJob: true
-drain: { seconds: 20 }
+# Override with drain.seconds. Defaults to 20 seconds locally, 40 for a remote pool.
+drain: {}
 backup:
   sqlite: { hours: 0, keep: 7 }
   postgres:
@@ -57,6 +58,13 @@ backup:
 roles: {}
 pools: {}
 externalPools: {}
+# Optional split relay. Pin its hostNetwork pod to the node owning RELAY_PUBLIC_IP.
+relay:
+  nodeSelector: {}
+  nodeCidr: ""
+# Optional SFU. Its public UDP port maps to the one node with this selector.
+sfu:
+  nodeSelector: {}
 router:
   kind: auto
   gateway:
@@ -70,7 +78,7 @@ router:
     certManagerIssuer: ""
     secretName: ""
 networkPolicy:
-  routerNamespace: ingress-nginx
+  routerNamespace: traefik
   routerLabels: {}
   egress: open
   egressTo: []

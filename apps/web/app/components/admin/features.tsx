@@ -1,11 +1,13 @@
 'use client'
+import { siteDefaults } from '../../lib/policy'
 import { Covered } from '../covered'
 import { NameInput } from '../name'
 
 import { useId, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { securityControl } from '../../lib/admin/security'
-import { controlOf, saveWarning, shownValue } from '../../lib/admin_config'
+import { isSocialControl } from '../../lib/admin/social'
+import { controlOf, locked, saveWarning, shownValue } from '../../lib/admin_config'
 import {
   ADMIN_GROUPS,
   applicationControl,
@@ -41,6 +43,7 @@ import { Grid, Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
 import { ConfigTrouble, useConfigStore, useControl, usePinned } from './config_state'
 import { SourceNote } from './source'
+import { ServerPolicies } from './fed_policies'
 import { notAName } from '../../lib/names'
 
 type ChoiceRow = Extract<AdminRow, { kind: 'choice' }>
@@ -62,16 +65,29 @@ function Line({ children }: { children: ReactNode }) {
   return <p className="text-xs break-words text-on-surface-variant">{children}</p>
 }
 
-const optionsOf = (row: ChoiceRow, settings: SiteSettings): RowOption[] =>
-  row.key === 'registration' ? registrationOptions(settings.registration) : row.options
+const optionsOf = (row: ChoiceRow, settings: SiteSettings, providers: boolean): RowOption[] =>
+  row.key === 'registration' ? registrationOptions(settings.registration, providers) : row.options
+
+// Discovery advertises the protocol only for a configured public HTTPS address.
+// The browser's own URL can be HTTPS even when PUBLIC_URL is unset.
+const useFederationInactive = (row: AdminRow) =>
+  useStore(s => {
+    if (row.key !== 'fed' && row.under !== 'fed') return false
+    const { instance } = s
+    if (!instance || !('fed' in instance) || !instance.fed) return true
+    return row.under === 'fed' && !siteDefaults(s).fed
+  })
 
 function ChoiceControl({ row }: { row: ChoiceRow }) {
-  const settings = useStore(s => s.settings)
+  const settings = useStore(siteDefaults)
   const updateSettings = useStore(s => s.updateSettings)
   const name = useId()
   const pinned = usePinned(row.key)
+  const inactive = useFederationInactive(row)
   const value = String(settingOf(settings, row.key) ?? '')
-  const options = optionsOf(row, settings)
+  const providers = useStore(s => !!s.instance?.auth?.providers.length)
+  const openAdmin = useStore(s => s.openAdmin)
+  const options = optionsOf(row, settings, providers)
   const set = (v: string) => void updateSettings(patchOf(row.key, v))
   const note = row.note ? <Line>{row.note}</Line> : undefined
   if (row.list)
@@ -86,7 +102,7 @@ function ChoiceControl({ row }: { row: ChoiceRow }) {
                 key={o.value}
                 name={name}
                 checked={value === o.value}
-                disabled={pinned}
+                disabled={pinned || inactive}
                 onChange={() => set(o.value)}
                 label={o.label}
                 line={o.line}
@@ -94,7 +110,18 @@ function ChoiceControl({ row }: { row: ChoiceRow }) {
             ))}
           </Stack>
         }
-        notes={note}
+        notes={
+          row.key === 'registration' ? (
+            <Stack gap="xs">
+              {note}
+              <Button place="self-start" onClick={() => openAdmin('registration_codes')}>
+                Manage registration codes
+              </Button>
+            </Stack>
+          ) : (
+            note
+          )
+        }
       />
     )
   return (
@@ -102,7 +129,13 @@ function ChoiceControl({ row }: { row: ChoiceRow }) {
       title={row.label}
       line={row.line}
       control={
-        <Chips label={row.label} value={value} options={options} onChange={set} disabled={pinned} />
+        <Chips
+          label={row.label}
+          value={value}
+          options={options}
+          onChange={set}
+          disabled={pinned || inactive}
+        />
       }
       notes={
         <>
@@ -116,7 +149,9 @@ function ChoiceControl({ row }: { row: ChoiceRow }) {
 
 function NumberControl({ row }: { row: NumberRow }) {
   const privateControl = useControl(row.key)
-  const stored = useStore(s => Number(settingOf(s.settings, row.key) ?? privateControl?.value ?? 0))
+  const stored = useStore(s =>
+    Number(settingOf(siteDefaults(s), row.key) ?? privateControl?.value ?? 0)
+  )
   const updateSettings = useStore(s => s.updateSettings)
   const askConfirm = useStore(s => s.askConfirm)
   const [text, setText] = useState(String(stored))
@@ -180,7 +215,7 @@ function NumberControl({ row }: { row: NumberRow }) {
 }
 
 function TargetChecks({ row }: { row: AdminRow }) {
-  const settings = useStore(s => s.settings)
+  const settings = useStore(siteDefaults)
   const updateSettings = useStore(s => s.updateSettings)
   const pinned = usePinned(row.key)
   return (
@@ -213,13 +248,29 @@ function SwitchControl({ row }: { row: SwitchRow }) {
   const askConfirm = useStore(s => s.askConfirm)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const settings = useStore(s => s.settings)
+  const settings = useStore(siteDefaults)
   const updateSettings = useStore(s => s.updateSettings)
   const pinned = usePinned(row.key)
+  const inactive = useFederationInactive(row)
   const privateControl = useControl(row.key)
+  // Compatibility defaults on older instances do not imply a writable site switch.
+  const unavailable = isSocialControl(row.key) && !privateControl
   const on = (settingOf(settings, row.key) ?? privateControl?.value === 'on') === true
   const toggle = async (value: boolean) => {
     const save = () => void updateSettings(patchOf(row.key, value))
+    const warning = saveWarning(row.key, on ? 'on' : 'off', value ? 'on' : 'off')
+    if (warning) {
+      const mark = account.lifetime.sessionMark()
+      return askConfirm({
+        title: `Enable ${row.label}?`,
+        body: warning,
+        confirm: 'Enable',
+        action: () => {
+          const control = controlOf(account.adminConfig.getState().config, row.key)
+          if (mark === account.lifetime.sessionMark() && control && !locked(control)) save()
+        },
+      })
+    }
     if (row.key !== 'server_onboarding' || value) return save()
     setError(null)
     setChecking(true)
@@ -243,17 +294,26 @@ function SwitchControl({ row }: { row: SwitchRow }) {
     <>
       <SettingSwitch
         label={notAName(row.label)}
-        hint={notAName(row.line)}
+        hint={notAName(
+          row.key === 'social_ranking' && on
+            ? row.line + ' Chronological order is the default.'
+            : row.line
+        )}
         value={on}
         disabled={
           checking ||
           pinned ||
+          unavailable ||
+          inactive ||
           (row.key === 'profanity_strict_file_names' && strictFileNamesLocked(settings))
         }
         onChange={v => void toggle(v)}
       />
       {error && <FieldError message={error} />}
-      {!on && row.off && <Note>Off: {row.off}</Note>}
+      {row.key === 'fed' && inactive && (
+        <Note>Other instances need a public HTTPS address (PUBLIC_URL).</Note>
+      )}
+      {!inactive && !on && row.off && <Note>Off: {row.off}</Note>}
       {textOnly && <Note>Text only: no attachments, in P2P conversations too.</Note>}
     </>
   )
@@ -266,7 +326,7 @@ function NamesControl({ row }: { row: AdminRow }) {
   const updateSettings = useStore(s => s.updateSettings)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const pinned = control?.pinned ?? false
+  const pinned = locked(control)
   const list = listOf(control?.value)
   const save = (next: string[]) => {
     setError(null)
@@ -358,10 +418,7 @@ function LinkControl({ row }: { row: LinkRow }) {
       title={row.label}
       line={row.line}
       end={
-        <Button
-          onClick={() => openAdmin(row.to === 'servers' ? 'servers' : 'features', null, row.key)}
-          place="shrink-0"
-        >
+        <Button onClick={() => openAdmin(row.to, null, row.key)} place="shrink-0">
           {row.action}
         </Button>
       }
@@ -382,10 +439,10 @@ function InfoControl({ row }: { row: AdminRow }) {
 
 // Peer-to-peer, P2P attachments and P2P backups in one change.
 function P2pAll() {
-  const settings = useStore(s => s.settings)
+  const settings = useStore(siteDefaults)
   const updateSettings = useStore(s => s.updateSettings)
   const askConfirm = useStore(s => s.askConfirm)
-  const pinned = useConfigStore(s => P2P_KEYS.some(k => controlOf(s.config, k)?.pinned))
+  const pinned = useConfigStore(s => P2P_KEYS.some(k => locked(controlOf(s.config, k))))
   const { label, patch } = p2pAll(settings)
   return (
     <PageRow id="p2p_all">
@@ -420,7 +477,7 @@ function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) 
   const save = useStore(s => s.updateSettings)
   const [draft, setDraft] = useState<string | null>(null)
   const id = useId()
-  const off = !control || control.pinned
+  const off = !control || locked(control)
   return (
     <form
       onSubmit={e => {
@@ -485,6 +542,9 @@ export function ControlRows({ row, repair = false }: { row: AdminRow; repair?: b
           <PageRow key={r.key} id={r.key}>
             <RowControl row={r} />
             <SourceNote row={r} />
+            {r.key === 'fed_servers_in' && <ServerPolicies service="servers.in" />}
+            {r.key === 'fed_servers_out' && <ServerPolicies service="servers.out" />}
+            {r.key === 'fed_servers_hold' && <ServerPolicies service="servers.hold" />}
           </PageRow>
         ))}
     </>
@@ -493,13 +553,17 @@ export function ControlRows({ row, repair = false }: { row: AdminRow; repair?: b
 
 // Every switch and choice of the instance, in groups.
 export function FeaturesSection() {
+  const signOn = useConfigStore(s => s.config?.sso_rules_enabled === true)
   return (
     <Stack gap="xl">
       <ConfigTrouble />
       <PageGroups
         groups={ADMIN_GROUPS.map(group => {
           const rows = groupRows(group).filter(
-            row => !securityControl(row) && !applicationControl(row)
+            row =>
+              !securityControl(row) &&
+              !applicationControl(row) &&
+              (row.kind !== 'link' || row.to !== 'profiles' || signOn)
           )
           return (
             rows.length > 0 && {

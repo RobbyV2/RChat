@@ -442,6 +442,7 @@ export interface ServerView {
   readOnly: string | null
   // Who is in each voice channel.
   voice: Record<string, VoiceUser[]>
+  stages?: Record<string, import('../stage_floor').StageView>
   mods: ModView[]
   reached: ReachedView[]
   // Our denies the current state doesn't count that we may still make.
@@ -490,6 +491,7 @@ export interface Mod {
 }
 
 export interface ServerDeps {
+  continueHistory?: import('../sync').SyncDeps['continueHistory']
   listPing?: (room: string, channel: string) => boolean
   onOwnMessage?: (room: string, channel: string) => void
   // What happened in a room whose outgoing webhooks we keep, for our own instance to send.

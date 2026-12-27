@@ -4,7 +4,9 @@ use crate::levels::Service;
 use crate::limits::{HOLD_MAX, abuse, circuit, hello, keys, strikes};
 use crate::negotiate::{Caps, Gap, service_use};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub enum Dir {
     In,
     Out,
@@ -12,21 +14,21 @@ pub enum Dir {
 
 pub type Key = (Service, Dir);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PauseWhy {
     Malformed,
     BadReply,
     Abuse,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pause {
     pub since: i64,
     pub until: i64,
     pub why: PauseWhy,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct KeyRec {
     pub first: i64,
     pub call: bool,
@@ -36,25 +38,25 @@ pub struct KeyRec {
     pub omitted_since: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PendingProven {
     pub kid: String,
     pub at: i64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockDir {
     Both,
     In,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Blocked {
     pub since: i64,
     pub dir: BlockDir,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Support {
     Unknown,
     Rchat,
@@ -62,13 +64,13 @@ pub enum Support {
     NotRchat,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TheirPolicy {
     Accepted,
     Refused,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Circuit {
     pub fails: u32,
     pub open_since: Option<i64>,
@@ -77,26 +79,26 @@ pub struct Circuit {
     pub last_ok: Option<i64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Probation {
     pub until: i64,
     pub level: u32,
     pub inherited: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AbuseLevel {
     pub until: i64,
     pub level: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViolationCalls {
     pub minute: i64,
     pub n: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Host {
     pub host: String,
     pub keys: BTreeMap<String, KeyRec>,
@@ -118,16 +120,46 @@ pub struct Host {
     pub skew: i64,
     pub unauth_at: Option<i64>,
     pub circuit: Circuit,
+    #[serde(with = "pairs")]
     pub strikes: BTreeMap<Key, Vec<(i64, u32)>>,
     pub pauses: Vec<(Key, Pause)>,
+    #[serde(with = "pairs")]
     pub probation: BTreeMap<Key, Probation>,
     pub backoff: BTreeMap<Service, i64>,
     pub backoff_since: BTreeMap<Service, i64>,
     pub violation_calls: BTreeMap<Service, ViolationCalls>,
     pub violations: BTreeMap<Service, Vec<i64>>,
+    #[serde(with = "pairs")]
     pub holds: BTreeMap<Option<Service>, i64>,
     pub abuse_level: BTreeMap<Service, AbuseLevel>,
     pub third_party: u64,
+}
+
+// JSON only permits string keys. Preserve the service and direction together,
+// and distinguish a global hold from one that covers just one service.
+mod pairs {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    pub fn serialize<K: Serialize, V: Serialize, S: Serializer>(
+        values: &BTreeMap<K, V>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(values)
+    }
+
+    pub fn deserialize<
+        'de,
+        K: Deserialize<'de> + Ord,
+        V: Deserialize<'de>,
+        D: Deserializer<'de>,
+    >(
+        deserializer: D,
+    ) -> Result<BTreeMap<K, V>, D::Error> {
+        Ok(Vec::<(K, V)>::deserialize(deserializer)?
+            .into_iter()
+            .collect())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -877,7 +909,7 @@ pub fn needs_hello(h: &Host, now: i64) -> bool {
 
 /// A stale Hello can mask a later hold in the normal service gate. A worker
 /// requesting a refresh must still honor that hold and the circuit probe time.
-pub(crate) fn refresh_gate(h: &Host, svc: Service, now: i64) -> Gate {
+pub fn refresh_gate(h: &Host, svc: Service, now: i64) -> Gate {
     let until = [None, Some(Service::Core), Some(svc)]
         .iter()
         .filter_map(|key| h.holds.get(key))
@@ -957,6 +989,8 @@ fn label(svc: Service) -> &'static str {
         Service::Directory => "server search",
         Service::Servers => "servers",
         Service::Rooms => "shared servers",
+        Service::AppLinks => "app links",
+        Service::Apps => "remote app members",
     }
 }
 

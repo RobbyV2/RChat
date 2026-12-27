@@ -4,7 +4,8 @@ import { isClientHost, ownInstance, readLocal } from '../instances'
 import { accountStorage } from './keys'
 import { createSavedSession, savedConnection } from './saved_session'
 import { hostOf } from '../qualified'
-import { parseAccountPath, parsePath, type RouteOwner } from '../view'
+import { parseProfileLink } from '../profile_posts/links'
+import { parseAccountPath, parseHomePath, parsePath, type RouteOwner } from '../view'
 import { client } from './client'
 import type { AccountSession } from './session'
 
@@ -106,7 +107,10 @@ export function resolvePageAccount(pathname: string, historyState: unknown): Acc
       if (history?.acct && history.rchatOrigin) return null
       const home = client.live().find(a => a.isHome) ?? shown
       const share =
-        /^\/(?:i|invite|config)\//.test(route.path) || parsePath(route.path)?.kind === 'message'
+        /^\/(?:i|invite|config)\//.test(route.path) ||
+        !!parseHomePath(route.path) ||
+        parsePath(route.path)?.kind === 'message' ||
+        !!parseProfileLink(route.path)
       if (!allowsAccountOrigin(home.conn.origin) || (share && home.conn.origin !== own)) {
         return (
           client

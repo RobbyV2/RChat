@@ -29,5 +29,5 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "temp", "out"]
+  "exclude": ["node_modules", "temp", "out", "app/lib/__tests__"]
 }

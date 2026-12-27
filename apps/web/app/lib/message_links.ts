@@ -119,6 +119,9 @@ export const parsePlaceLink = (href: string, origins: string[]): PlaceTarget | n
 export function privatePeerPath(path: string) {
   const route = parseAccountPath(path)
   if (!route?.path.startsWith('/p/')) return null
+  // Even a malformed post link must keep the peer identifiers out of login's query.
+  if (route.path.startsWith('/p/#post/') || route.path.startsWith('/p/#/post/'))
+    return accountPath(route.path, route.owner)
   const base = 'https://local.invalid'
   const target = parsePlaceLink(new URL(route.path, base).href, [base])
   return target?.kind === 'peer'

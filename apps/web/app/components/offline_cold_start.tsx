@@ -6,19 +6,32 @@ import { useAccount } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import { storedCredential } from '../lib/client/credentials'
 import { storedOwner } from '../lib/offline/owner'
-import type { Download } from '../lib/offline/download'
+import { displayed, type Download } from '../lib/offline/download'
 import { openDownloads, type DownloadStore } from '../lib/platform/web_downloads'
-import { fmtSize, plural } from '../lib/bytes'
+import { fmtSize } from '../lib/bytes'
 import { Button, ListRow, TextField } from './controls'
 import { Row, Surface } from './layout'
+import { OfflineLetters } from './letters/offline'
+import { DownloadedForum } from './forum/downloaded'
+import { DownloadedServers } from './server_browser/downloaded'
+import { DownloadedRoomEvents, savedCount } from './room/downloaded_room_events'
 
 export function OfflineColdStart() {
   const account = useAccount()
   const [store, setStore] = useState<DownloadStore | null>(null)
   const [rows, setRows] = useState<Download[]>([])
   const [selected, setSelected] = useState<Download | null>(null)
+  const [post, setPost] = useState<number>()
   const [messages, setMessages] = useState<
-    { id: number; scope: string; label: string; author: string; content: string; at: number }[]
+    {
+      id: number
+      scope: string
+      label: string
+      author: string
+      content: string
+      at: number
+      post?: number
+    }[]
   >([])
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -40,7 +53,8 @@ export function OfflineColdStart() {
       async next => {
         if (!live) return next.close()
         setStore(next)
-        setRows(await next.list())
+        const copies = await next.list()
+        if (live) setRows(copies.filter(copy => !copy.denied))
       },
       e => live && setError(e instanceof Error ? e.message : 'Offline storage could not be opened.')
     )
@@ -51,7 +65,11 @@ export function OfflineColdStart() {
   }, [account, username, retry])
 
   useEffect(() => {
-    if (!store || (!selected && !query.trim())) {
+    if (
+      !store ||
+      (selected && (displayed(selected).forum || displayed(selected).schedule)) ||
+      (!selected && !query.trim())
+    ) {
       setMessages([])
       return
     }
@@ -64,9 +82,28 @@ export function OfflineColdStart() {
         author: string
         content: string
         at: number
+        post?: number
       }[] = []
       const targets = selected ? [selected] : rows
       for (const target of targets) {
+        const schedule = displayed(target).schedule
+        if (schedule) {
+          for (const event of schedule.events) {
+            const content = [event.title, event.description].filter(Boolean).join('\n')
+            if (content.toLowerCase().includes(query.toLowerCase()))
+              all.push({
+                id: event.id,
+                scope: target.scope,
+                label: target.label,
+                author: 'Room event',
+                content,
+                at: event.starts_at,
+              })
+            if (all.length >= 500) break
+          }
+          if (all.length >= 500) break
+          continue
+        }
         for await (const page of store.scan(target, { text: query })) {
           for (const message of page)
             all.push({
@@ -74,8 +111,9 @@ export function OfflineColdStart() {
               scope: target.scope,
               label: target.label,
               author: message.author.display_name || message.author.username,
-              content: message.content,
+              content: message.offlineForum?.post?.title || message.content,
               at: message.created_at,
+              post: message.thread_root_id ?? message.offlineForum?.post?.id,
             })
           if (all.length >= 500) break
         }
@@ -110,10 +148,11 @@ export function OfflineColdStart() {
           <h1 className="text-lg font-medium text-on-surface">Offline copies</h1>
         </Row>
         <p role="status" className="text-sm text-on-surface-variant">
-          The instance is unavailable. These messages are stored on this device and may be stale.
+          The instance is unavailable. These copies are stored on this device and may be stale.
           Reconnect before trusting access or sending anything.
         </p>
         {error && <p className="text-sm text-error">{error}</p>}
+        <OfflineLetters cold={username} />
         <TextField
           label="Search all downloaded conversations"
           value={query}
@@ -121,20 +160,29 @@ export function OfflineColdStart() {
             setSelected(null)
             setQuery(event.target.value)
           }}
-          placeholder="Search local messages only"
+          placeholder="Search local messages and events"
         />
         {query && !selected && (
           <p role="status" className="text-xs text-on-surface-variant">
-            Searching downloaded messages on this device only.
+            Searching downloaded messages and events on this device only.
           </p>
         )}
         {query && !selected && !messages.length && (
           <p role="status" className="text-sm text-on-surface-variant">
-            No matching downloaded messages.
+            No matching downloaded messages or events.
           </p>
         )}
         {!rows.length && (
           <p className="text-sm text-on-surface-variant">No manual conversations are downloaded.</p>
+        )}
+        {!query && !selected && (
+          <DownloadedServers
+            rows={rows}
+            open={row => {
+              setPost(undefined)
+              setSelected(row)
+            }}
+          />
         )}
         {!query &&
           rows.map(download => {
@@ -145,8 +193,11 @@ export function OfflineColdStart() {
                 key={download.scope}
                 icon={HardDrive}
                 label={download.label}
-                description={`${plural(copy.held, 'message')} · ${fmtSize(copy.bytes)} · ${download.pending ? 'partial' : 'complete'}`}
-                onClick={() => setSelected(download)}
+                description={`${savedCount(copy)} · ${fmtSize(copy.bytes)} · ${download.pending ? 'partial' : 'complete'}`}
+                onClick={() => {
+                  setPost(undefined)
+                  setSelected(download)
+                }}
                 chevron
               />
             )
@@ -159,7 +210,10 @@ export function OfflineColdStart() {
               className="border-b border-outline-variant"
               onClick={() => {
                 const next = rows.find(row => row.scope === message.scope)
-                if (next) setSelected(next)
+                if (next) {
+                  setPost(message.post)
+                  setSelected(next)
+                }
               }}
             >
               <Surface tone="plain" gap="xs" pad="sm">
@@ -180,29 +234,45 @@ export function OfflineColdStart() {
             <Button onClick={() => setSelected(null)}>All copies</Button>
             <h2 className="text-lg font-medium text-on-surface">{selected.label}</h2>
           </Row>
-          <TextField
-            label="Search this offline conversation"
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            placeholder="Search saved messages"
-          />
-          {!messages.length && (
-            <p role="status" className="text-sm text-on-surface-variant">
-              No matching messages.
-            </p>
+          {displayed(selected).schedule ? (
+            <DownloadedRoomEvents copy={displayed(selected)} />
+          ) : store && displayed(selected).forum ? (
+            <DownloadedForum
+              reader={store}
+              copy={selected}
+              key={selected.revision}
+              initialPost={post}
+            />
+          ) : (
+            <>
+              <TextField
+                label="Search this offline conversation"
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                placeholder="Search saved messages"
+              />
+              {!messages.length && (
+                <p role="status" className="text-sm text-on-surface-variant">
+                  No matching messages.
+                </p>
+              )}
+              {messages.map(message => (
+                <article key={message.id} className="border-b border-outline-variant">
+                  <Surface tone="plain" gap="xs" pad="sm">
+                    <p className="text-xs text-on-surface-variant">
+                      {message.author} · {new Date(message.at * 1000).toLocaleString()}
+                    </p>
+                    <p
+                      dir="auto"
+                      className="whitespace-pre-wrap break-words text-sm text-on-surface"
+                    >
+                      {message.content}
+                    </p>
+                  </Surface>
+                </article>
+              ))}
+            </>
           )}
-          {messages.map(message => (
-            <article key={message.id} className="border-b border-outline-variant">
-              <Surface tone="plain" gap="xs" pad="sm">
-                <p className="text-xs text-on-surface-variant">
-                  {message.author} · {new Date(message.at * 1000).toLocaleString()}
-                </p>
-                <p dir="auto" className="whitespace-pre-wrap break-words text-sm text-on-surface">
-                  {message.content}
-                </p>
-              </Surface>
-            </article>
-          ))}
         </Surface>
       )}
     </Surface>

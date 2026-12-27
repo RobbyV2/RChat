@@ -1,5 +1,5 @@
 import { deleteDB, openDB, type DBSchema, type IDBPTransaction } from 'idb'
-import type { Message } from '../api/gen'
+import type { BulkForum, Message } from '../api/gen'
 import {
   checkedDownload,
   displayed,
@@ -14,13 +14,21 @@ import {
   type LocalQuery,
 } from '../offline/download'
 import { idOk, type Scope } from '../offline/copy_layout'
+import type { RoomSchedule } from '../offline/room_events'
+import {
+  forumEntries,
+  forumText,
+  storedBytes,
+  type SavedForumEntry,
+  type SavedMessage,
+} from '../offline/forum'
 import { packPages, unpackPage, type PackedPage } from '../offline/page_codec'
 import { hashBlob } from '../sha256'
 import type { OfflineOwner } from './offline_store'
 import { offlineName, StaleCopy } from './web_offline_store'
 
 type Key = [Scope, string, number]
-type Page = PackedPage & { words: Uint8Array; roots: string[] }
+type Page = PackedPage & { words: Uint8Array; roots: string[]; forum?: SavedForumEntry[] }
 interface Library extends DBSchema {
   entries: { key: Scope; value: Download }
   pages: { key: Key; value: Page; indexes: { roots: string } }
@@ -45,32 +53,42 @@ function trigrams(text: string, visit: (byte: number, bit: number) => boolean) {
   return true
 }
 
-async function pagesFor(s: Scope, edition: Edition, rows: Message[]) {
+async function pagesFor(
+  s: Scope,
+  edition: Edition,
+  rows: Message[],
+  entries?: Map<number, SavedForumEntry>
+) {
   const pages: Page[] = []
   let start = 0
   for await (const page of packPages(rows)) {
     const words = new Uint8Array(4096)
     const roots = new Set<string>()
+    const forum: SavedForumEntry[] = []
     for (const m of rows.slice(start, start + page.n)) {
-      trigrams(m.content, (i, b) => {
+      const saved = entries?.get(m.id)
+      if (saved) forum.push(saved)
+      trigrams(saved ? forumText({ ...m, offlineForum: saved }) : m.content, (i, b) => {
         words[i] |= b
         return true
       })
       if (m.thread_root_id) roots.add(rootKey(s, edition.id, m.thread_root_id))
     }
     start += page.n
-    pages.push({ ...page, words, roots: [...roots] })
+    pages.push({ ...page, words, roots: [...roots], ...(forum.length ? { forum } : {}) })
   }
   return pages
 }
-const bytes = (p: Page) => p.data.byteLength + p.words.byteLength
+const bytes = (p: Page) => p.data.byteLength + p.words.byteLength + storedBytes(p.forum)
 
-async function contents(s: Scope, page: Page) {
+async function contents(s: Scope, page: Page): Promise<SavedMessage[]> {
   const rows = await unpackPage(page)
+  const entries = page.forum && forumEntries(s, rows, page.forum)
   return rows.map(m => {
     const clean = downloadable(s, m)
     if (!clean) throw new Error('Unsupported offline message')
-    return clean
+    const entry = entries?.get(m.id)
+    return entry ? { ...clean, offlineForum: entry } : clean
   })
 }
 
@@ -123,7 +141,9 @@ export async function openDownloads(owner: OfflineOwner) {
     check()
     signal?.throwIfAborted()
     const next = value ? checkedDownload({ ...value, revision: crypto.randomUUID() }) : null
-    const tx = db.transaction(['entries', 'pages', 'files'], 'readwrite', { durability: 'strict' })
+    const tx: Writer = db.transaction(['entries', 'pages', 'files'], 'readwrite', {
+      durability: 'strict',
+    })
     const abort = () => {
       try {
         tx.abort()
@@ -184,11 +204,17 @@ export async function openDownloads(owner: OfflineOwner) {
     now: number,
     files: LocalFile[] = [],
     signal?: AbortSignal,
-    skip: (m: Message) => boolean = () => false
+    skip: (m: Message) => boolean = () => false,
+    forum?: BulkForum | null
   ) {
     validateBatch(d, batch, next)
     const { scope } = d
     const copy = { ...d.pending! }
+    const entries = forum && forumEntries(scope, batch, forum.entries)
+    if (forum) {
+      copy.bytes += storedBytes(forum.config) - storedBytes(copy.forum)
+      copy.forum = forum.config
+    }
     const rows: Message[] = []
     const attached = new Map<number, Message>()
     for (const raw of batch) {
@@ -218,7 +244,7 @@ export async function openDownloads(owner: OfflineOwner) {
       copy.files += f.blob.size
     }
     copy.missing += attached.size
-    const packed = await pagesFor(scope, copy, rows)
+    const packed = await pagesFor(scope, copy, rows, entries ?? undefined)
     for (const p of packed) copy.bytes += bytes(p)
     copy.before = next
     if (next === null) copy.synced = now
@@ -238,7 +264,7 @@ export async function openDownloads(owner: OfflineOwner) {
     ))!
   }
 
-  async function* scan(d: Download, q: LocalQuery = {}): AsyncGenerator<Message[]> {
+  async function* scan(d: Download, q: LocalQuery = {}): AsyncGenerator<SavedMessage[]> {
     const edition = displayed(d)
     const { scope } = d
     let end = (q.before ?? last) - (q.before ? 1 : 0)
@@ -299,18 +325,38 @@ export async function openDownloads(owner: OfflineOwner) {
     for (const copy of [next.saved, next.pending]) {
       if (!copy) continue
       const found = new Map<number, Page>()
-      for (const id of ids) {
+      const includePage = async (id: number) => {
         const page = await db
           .transaction('pages')
           .store.openCursor(keys(scope, copy.id, id), 'prev')
         if (page && page.value.last >= id) found.set(page.value.first, page.value)
+      }
+      for (const id of ids) {
+        await includePage(id)
         if (cascade) {
           for (const p of await db.getAllFromIndex('pages', 'roots', rootKey(scope, copy.id, id)))
             found.set(p.first, p)
         }
       }
+      // The opening and the withdrawn reply can live in different compressed
+      // pages. Repack both in this generation's existing atomic change.
+      const withdrawals = new Map<number, Set<number>>()
+      if (cascade && copy.forum) {
+        for (const p of found.values()) {
+          if (!p.roots.length || !ids.some(id => id >= p.first && id <= p.last)) continue
+          for (const row of await contents(scope, p)) {
+            const root = row.thread_root_id
+            if (root === null || targets.has(root) || !targets.has(row.id)) continue
+            let replies = withdrawals.get(root)
+            if (!replies) withdrawals.set(root, (replies = new Set()))
+            replies.add(row.id)
+          }
+        }
+        for (const root of withdrawals.keys()) await includePage(root)
+      }
       for (const p of found.values()) {
         const keep: Message[] = []
+        const entries = new Map<number, SavedForumEntry>()
         for (const row of await contents(scope, p)) {
           const m = targets.has(row.id)
             ? transform(row)
@@ -318,8 +364,22 @@ export async function openDownloads(owner: OfflineOwner) {
               ? null
               : row
           const clean = m && downloadable(scope, m)
-          if (clean) keep.push(clean)
-          else copy.held--
+          if (clean) {
+            keep.push(clean)
+            const entry = row.offlineForum
+            if (entry) {
+              const replies = withdrawals.get(clean.id)
+              const post = entry.post
+              if (replies && post) {
+                post.reply_count = Math.max(0, post.reply_count - replies.size)
+                if (post.answer_id !== null && replies.has(post.answer_id)) {
+                  post.answer_id = null
+                  post.solved = false
+                }
+              }
+              entries.set(clean.id, entry)
+            }
+          } else copy.held--
           if (row.media && row.media.id !== clean?.media?.id) {
             const key: Key = [scope, copy.id, row.id]
             const f = await db.get('files', key)
@@ -331,7 +391,7 @@ export async function openDownloads(owner: OfflineOwner) {
         }
         copy.bytes -= bytes(p)
         deleted.push([scope, copy.id, p.first])
-        for (const page of await pagesFor(scope, copy, keep)) {
+        for (const page of await pagesFor(scope, copy, keep, entries)) {
           added.push([[scope, copy.id, page.first], page])
           copy.bytes += bytes(page)
         }
@@ -351,6 +411,17 @@ export async function openDownloads(owner: OfflineOwner) {
     get,
     start,
     append,
+    async saveSchedule(d: Download, schedule: RoomSchedule, now: number, signal: AbortSignal) {
+      if (!d.pending || d.denied) throw new StaleCopy()
+      const saved = { ...d.pending, schedule, bytes: storedBytes(schedule), synced: now }
+      return (await write(
+        d.scope,
+        d,
+        { ...d, saved, pending: null },
+        tx => drop(tx, prefix(d.scope)),
+        signal
+      ))!
+    },
     scan,
     file,
     close,

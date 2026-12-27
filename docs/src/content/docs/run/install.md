@@ -23,11 +23,29 @@ just src dev
 
 `just src install` installs the JavaScript dependencies, including the Tauri CLI for desktop and mobile. `just src install` also installs `wasm-pack` 0.15.1 and `wasm-bindgen` 0.2.129. The installer verifies the published WebAssembly tools before installing them.
 
-`just src dev` builds the WebAssembly module, starts the Next.js dev server on `PORT` (3001), and starts the Rust server on `SERVER_PORT` (3000), which answers the API and passes every other page to Next.js. Open http://localhost:3000. The first account registered there becomes the site admin.
+`just src dev` builds the WebAssembly module, starts the Next.js dev server on `PORT` (3001), and starts the Rust server on `SERVER_PORT` (3000), which answers the API and passes every other page to Next.js. Open http://localhost:3000. With open registration, the first account becomes the site admin. For other modes, [create the administrator account from the command line](/docs/run/accounts-cli/) before letting people sign up.
+
+## Command-line package
+
+Download the `rchat-cli` archive for your platform from [RChat releases](https://github.com/RobbyV2/RChat/releases) and compare its SHA-256 with the entry in that release's `SHA256SUMS`. Extract `rchat-cli` or `rchat-cli.exe` into a directory on your PATH. Check `rchat-cli version --verbose` for the server and embedded web client. Both should be on in the release build.
+
+Use `rchat-cli web` for a local copy of the browser app. Open the address it prints and connect to an existing instance. The browser signs in separately from the [command-line client](/docs/use/command-line/).
+
+Use `rchat-cli serve` to run an instance with the embedded app. Run it from the directory containing the instance's settings and data. To use a host command in this guide, replace `server` with `rchat-cli serve`. For example, `rchat-cli serve user create alex` creates an account.
+
+To build the same features from a checkout, run these commands from the repository root after `just src install`. The directory passed to the compiler contains the portable web export and documentation.
+
+```sh
+just src build-client
+RCHAT_CLI_WEB_DIR="$PWD/apps/web/out" cargo build --locked --release -p rchat-cli-core --bin rchat-cli --features serve
+target/release/rchat-cli version --verbose
+```
 
 ## Docs
 
-The server serves this site at `/docs` once built: `bun run build:docs` outputs to `docs/dist`, served at http://localhost:3000/docs/. `just src docs` builds and serves the docs standalone at http://localhost:4321/docs/. The site switch `FEATURE_DOCS` and the folder setting `DOCS_DIR` are in the [settings reference](/docs/reference/settings/).
+When running from source, `bun run build:docs` writes this site to `docs/dist`. Open it at http://localhost:3000/docs/. To run the docs on their own, use `just src docs` and open http://localhost:4321/docs/.
+
+The desktop server and `rchat-cli serve` use the docs bundled with their embedded web app. Set `DOCS_DIR` to serve a different build from disk. Set `FEATURE_DOCS=off` to turn off the instance's documentation in either case. See the [settings reference](/docs/reference/settings/).
 
 ## Settings
 

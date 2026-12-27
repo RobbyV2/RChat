@@ -53,6 +53,34 @@ fn even_identical_authors_and_channels_cannot_exchange_drafts() {
 }
 
 #[test]
+fn edits_keep_their_call_and_cannot_reveal_encrypted_text() {
+    use rchat_server_api::{MessageEdit, points::message::Edit1};
+    let seal = host();
+    let issue = |text| {
+        let author = AccountRef::issue(seal, 42, "alex", "Alex");
+        let place = PlaceRef::issue(seal, "garden", Some((10, "books")));
+        let draft = MessageDraft::issue(seal, place, author, text);
+        MessageEdit::issue(seal, 9, Some("previous".into()), draft)
+    };
+    let original = issue(Some("first".into()));
+    let mut edited = original.clone();
+    edited.set_text("second");
+    assert_eq!(edited.old_text(), Some("previous"));
+    assert_eq!(edited.text(), Some("second"));
+    assert!(Edit1::permits_input(&original, &edited, "notes"));
+    assert!(!Edit1::permits_input(
+        &original,
+        &issue(Some("second".into())),
+        "notes"
+    ));
+    let mut encrypted = issue(None);
+    encrypted.set_text("no");
+    assert!(encrypted.encrypted());
+    assert_eq!(encrypted.old_text(), None);
+    assert_eq!(encrypted.text(), None);
+}
+
+#[test]
 fn member_role_bits_match_the_host_even_above_32_bits() {
     use rchat_perms::{masks, registry};
     use rchat_server_api::{ALL_PERMS, Perm};
@@ -78,6 +106,7 @@ fn member_role_bits_match_the_host_even_above_32_bits() {
         Perm::ManageProfiles,
         Perm::PinMessages,
         Perm::BypassSlowmode,
+        Perm::ManageApps,
         Perm::BanMembers,
         Perm::CreateInvites,
     ] {

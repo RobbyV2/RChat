@@ -6,8 +6,9 @@ use crate::db::now;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
-use crate::api::{Settings, UserRef, auth, features::Registration, names, policy::Policy};
+use crate::api::{Settings, UserRef, auth, features::Registration, names};
 use crate::db::{AvatarKind, Db, NO_PASSWORD_HASH, User, secret_key};
+use crate::infrastructure::domains;
 use axum::http::StatusCode;
 use rchat_identity::signin::{Proof, Sso, SsoMode, sso_trusted};
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,8 @@ pub struct Identity {
     pub username_claim: Option<String>,
     pub display: Option<String>,
     pub groups: Vec<String>,
+    #[serde(default)]
+    pub groups_missing: bool,
     pub sid: Option<OidcKey>,
 }
 
@@ -107,8 +110,14 @@ pub fn user_name_key(raw: &str) -> String {
 pub fn has_password(user: &User) -> bool {
     !user.password_hash.starts_with('!')
 }
-pub async fn may_set_password(state: &AppState, user: &User) -> bool {
-    has_password(user) || Settings::cached(&state.db).await.password_login
+pub async fn may_set_password(state: &AppState, user: &User) -> Result<bool, ApiError> {
+    Ok(crate::api::access_profiles::enabled(
+        &state.db,
+        &user.username,
+        rchat_access_policy::Switch::PasswordLogin,
+        Settings::cached(&state.db).await.password_login,
+    )
+    .await?)
 }
 fn suspended() -> ApiError {
     ApiError::locked_by("This account is suspended", "suspension", None)
@@ -191,6 +200,37 @@ async fn linked_username(
         .await
 }
 
+/// JIT and SCIM take the same creation locks and read the current defaults on
+/// the writer. A renamed server's old key must not survive in a cached list.
+pub(crate) async fn lock_managed_creation(
+    conn: &mut sqlx::AnyConnection,
+) -> sqlx::Result<Vec<String>> {
+    let stored =
+        crate::db::instance::setting(&mut *conn, crate::api::policy::DEFAULT_SERVERS).await?;
+    let defaults: Vec<_> = stored
+        .as_deref()
+        .unwrap_or(crate::db::BUILTIN_SERVER)
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    auth::lock_account_creation(conn, &defaults).await?;
+    Ok(defaults)
+}
+
+pub(crate) async fn first_is_admin(
+    conn: &mut sqlx::AnyConnection,
+    state: &AppState,
+    settings: &Settings,
+) -> Result<bool, ApiError> {
+    let (_, exclusive) =
+        crate::api::site_admins::policy(conn, state.limits.site_admins_min).await?;
+    Ok(settings.registration == Registration::Open
+        && !exclusive
+        && !crate::infrastructure::domains::alias())
+}
+
 // None means a link changed concurrently. Drop all tentative account writes and
 // resolve the issuer/subject pair again in a new transaction.
 async fn sign_in_once(
@@ -204,14 +244,17 @@ async fn sign_in_once(
     let provider = config
         .policy(&id.provider, &id.issuer)
         .ok_or_else(|| ApiError::conflict(StatusCode::FORBIDDEN, "Unknown sign-in provider"))?;
-    let settings = Settings::cached(&state.db).await;
     let display = match (&id.display, provider.sync_profile) {
         (Some(raw), true) => display_from_claim(&state.db, raw).await?,
         _ => None,
     };
-    let defaults = &Policy::cached(&state.db).await.default_servers;
     let sealer = crate::crypt::secrets::Sealer::of(&state.db).await?;
     let mut tx = crate::db::begin_write(&state.db).await?;
+    super::groups::lock_assignments(&mut tx).await?;
+    if let Some(app) = app {
+        domains::providers::lock_selection(&mut tx).await?;
+        app.check_domain(state, &mut tx).await?;
+    }
     let mut linked = linked_username(&mut tx, id).await?;
     if let Some(username) = confirm_as
         && linked.as_deref() != Some(username)
@@ -223,10 +266,19 @@ async fn sign_in_once(
     }
     let directory_login =
         config.scim.as_ref().and_then(|s| s.provider.as_ref()) == Some(&id.provider);
+    let mut defaults = Vec::new();
+    let mut domain_signup = None;
     if linked.is_none() {
         // A concurrent first login may have committed while this transaction
         // waited for registration's server and username locks.
-        auth::lock_account_creation(&mut tx, defaults).await?;
+        if domains::alias() && provider.forward.is_none() {
+            let signup = domains::provider_signup(&mut tx).await?;
+            auth::lock_account_creation(&mut tx, &signup.defaults).await?;
+            defaults = signup.defaults;
+            domain_signup = Some((signup.mode, signup.profile));
+        } else {
+            defaults = lock_managed_creation(&mut tx).await?;
+        }
         linked = linked_username(&mut tx, id).await?;
     } else if display.is_some() || directory_login {
         // Group writes enumerate cached claimants under this same lock.
@@ -255,7 +307,11 @@ async fn sign_in_once(
     let username = match username {
         Some(key) => key,
         None => {
-            if !provider.auto_create || settings.registration == Registration::Closed {
+            // Re-read after acquiring the registration locks. Closing sign-up or
+            // switching to codes must also affect a login already in progress.
+            let settings = crate::api::site_admins::settings_on(&mut tx).await?;
+            let mode = domain_signup.map_or(settings.registration, |(mode, _)| mode);
+            if !provider.auto_create || !mode.provider_signup() {
                 return Err(ApiError::off_site(
                     StatusCode::FORBIDDEN,
                     "New accounts are closed",
@@ -294,11 +350,12 @@ async fn sign_in_once(
                 Some(shown) if names::refusal(&mut tx, &key, shown).await?.is_none() => shown,
                 _ => name,
             };
+            let first_is_admin = first_is_admin(&mut tx, state, &settings).await?;
             joined = Some(
                 auth::add_account(
                     &mut tx,
                     &state.limits,
-                    defaults,
+                    &[],
                     auth::NewAccount {
                         username: &key,
                         display_name: shown,
@@ -306,12 +363,15 @@ async fn sign_in_once(
                         password_kind: "text",
                         avatar_kind: AvatarKind::Identicon,
                         avatar_color: None,
-                        first_is_admin: true,
+                        first_is_admin,
                     },
                     t,
                 )
                 .await?,
             );
+            if let Some((_, Some(profile))) = domain_signup {
+                domains::providers::assign_signup(&mut tx, &key, profile).await?;
+            }
             key
         }
     };
@@ -326,6 +386,7 @@ async fn sign_in_once(
     // Lock first, so enabling codes and issuing a session cannot race. No link,
     // profile, groups, or bearer changes are committed while waiting for a code.
     if user.totp_at.is_some() && !sso_trusted(Some(&evidence)) {
+        domains::check_signin(&mut tx, &user.username, false).await?;
         let app = app.ok_or_else(flow::expired)?;
         let login =
             crate::api::two_factor::provider::Login::new(&mut tx, &user, app, already_linked, t)
@@ -382,8 +443,9 @@ async fn sign_in_once(
         confirmation: app.filter(|app| app.confirm),
         evidence,
         second: None,
+        created: joined.is_some(),
     };
-    let (token, confirmation, renamed) = session
+    let (token, confirmation, changes) = session
         .issue(
             state,
             &mut tx,
@@ -393,9 +455,12 @@ async fn sign_in_once(
             t,
         )
         .await?;
+    if joined.is_some() {
+        joined = Some(auth::join_managed(&mut tx, &state.limits, &defaults, &username, t).await?);
+    }
     tx.commit().await?;
     let created = joined.is_some();
-    after_login(state, &user, &token, &id.provider, joined, renamed).await?;
+    after_login(state, &user, &token, &id.provider, joined, changes).await?;
     Ok(Some(SignIn::Session {
         user,
         created,
@@ -409,6 +474,14 @@ pub(crate) struct ProviderSession<'a> {
     pub confirmation: Option<&'a AppCode>,
     pub evidence: Sso,
     pub second: Option<Proof>,
+    pub created: bool,
+}
+
+/// The provider exchange and the second-factor continuation both publish
+/// these changes only after the account and session transaction commits.
+pub(crate) struct LoginChanges {
+    renamed: bool,
+    policy: Vec<WsEvent>,
 }
 
 impl ProviderSession<'_> {
@@ -421,7 +494,7 @@ impl ProviderSession<'_> {
         user: &mut User,
         display: Option<String>,
         t: i64,
-    ) -> Result<(String, Option<Confirmation>, bool), ApiError> {
+    ) -> Result<(String, Option<Confirmation>, LoginChanges), ApiError> {
         let username = &user.username;
         let mut renamed = false;
         if let Some(name) = display
@@ -439,14 +512,26 @@ impl ProviderSession<'_> {
                 renamed = true;
             }
         }
-        super::groups::set_claim_groups(
+        let policy = super::groups::reconcile_profile(
             tx,
-            &state.sso.config.group_map,
+            state,
             username,
-            &self.id.provider,
-            &self.id.groups,
+            super::groups::Origin::Login {
+                created: self.created,
+                id: self.id,
+            },
         )
         .await?;
+        if crate::infrastructure::domains::alias() {
+            // Address verification may have expired while waiting for locks.
+            domains::providers::check_bound_on(
+                tx,
+                state,
+                &self.id.provider,
+                &domains::providers::Binding::current().ok_or_else(flow::expired)?,
+            )
+            .await?;
+        }
         crate::api::account_deletion::cancel_in(tx, username).await?;
         let token = auth::new_token();
         user.sso_two_factor = sso_trusted(Some(&self.evidence)).then_some(self.evidence.mode);
@@ -484,7 +569,7 @@ impl ProviderSession<'_> {
         } else {
             None
         };
-        Ok((token, confirmation, renamed))
+        Ok((token, confirmation, LoginChanges { renamed, policy }))
     }
 }
 
@@ -494,13 +579,16 @@ pub(crate) async fn after_login(
     token: &str,
     provider: &str,
     joined: Option<auth::Joined>,
-    renamed: bool,
+    changes: LoginChanges,
 ) -> Result<(), ApiError> {
     let username = &user.username;
     let created = joined.is_some();
+    for event in changes.policy {
+        state.hub.broadcast(event);
+    }
     if let Some(joined) = joined {
         auth::announce_account(state, user, joined).await;
-    } else if renamed {
+    } else if changes.renamed {
         state.hub.broadcast(WsEvent::UserUpdated {
             user: UserRef::from(user),
             scope: crate::api::access::user_scope(&state.read(), username).await,
@@ -525,7 +613,7 @@ pub(crate) async fn after_login(
         serde_json::json!({"provider":provider,"created":created}),
     )
     .await;
-    if let Err(error) = super::groups::reconcile(state, username).await {
+    if let Err(error) = super::groups::reconcile_grants(state, username).await {
         sqlx::query("DELETE FROM tokens WHERE token=$1 AND username=$2")
             .bind(secret_key(token))
             .bind(username)
@@ -544,6 +632,17 @@ pub async fn link(
     id: &Identity,
 ) -> Result<(), ApiError> {
     let mut tx = crate::db::begin_write(&state.db).await?;
+    domains::providers::lock_selection(&mut tx).await?;
+    if !domains::providers::session_matches(&mut tx, session_key).await? {
+        return Err(flow::expired());
+    }
+    domains::providers::check_bound_on(
+        &mut tx,
+        state,
+        &id.provider,
+        &domains::providers::Binding::current().ok_or_else(flow::expired)?,
+    )
+    .await?;
     let locked = sqlx::query("UPDATE users SET suspended_at=suspended_at WHERE username=$1 AND suspended_at IS NULL AND password_hash <> '!purging'")
         .bind(username).execute(&mut *tx).await?;
     let t = state.clock.unix();
@@ -602,8 +701,16 @@ pub(crate) struct AccountLink {
     pub can_unlink: bool,
 }
 
-pub(crate) async fn account_links<'e>(
-    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
+pub(crate) async fn account_links(
+    db: &Db,
+    state: &AppState,
+    user: &User,
+) -> Result<Vec<AccountLink>, ApiError> {
+    links_on(&mut *db.acquire().await?, state, user).await
+}
+
+async fn links_on(
+    conn: &mut sqlx::AnyConnection,
     state: &AppState,
     user: &User,
 ) -> Result<Vec<AccountLink>, ApiError> {
@@ -611,14 +718,28 @@ pub(crate) async fn account_links<'e>(
         "SELECT provider,issuer,linked_at FROM sso_links WHERE username=$1 ORDER BY provider",
     )
     .bind(&user.username)
-    .fetch_all(db)
+    .fetch_all(&mut *conn)
     .await?;
     let usable: std::collections::HashSet<&str> = rows
         .iter()
         .filter(|(id, issuer, _)| state.sso.config.policy(id, issuer).is_some())
         .map(|(id, _, _)| id.as_str())
         .collect();
-    let protected = if !has_password(user) && usable.len() == 1 {
+    // A stored password is not a way back in when the account's effective
+    // policy disables password sign-in. Recheck on the unlink transaction.
+    let password = if usable.len() == 1 && has_password(user) {
+        let settings = crate::api::site_admins::settings_on(conn).await?;
+        crate::api::access_profiles::enabled_in(
+            conn,
+            &user.username,
+            rchat_access_policy::Switch::PasswordLogin,
+            settings.password_login,
+        )
+        .await?
+    } else {
+        false
+    };
+    let protected = if !password && usable.len() == 1 {
         usable.into_iter().next().map(str::to_owned)
     } else {
         None
@@ -653,9 +774,11 @@ pub async fn may_unlink(state: &AppState, user: &User, provider: &str) -> Result
 
 pub async fn unlink(state: &AppState, user: &User, provider: &str) -> Result<(), ApiError> {
     let mut tx = crate::db::begin_write(&state.db).await?;
-    let row = sqlx::query("UPDATE users SET suspended_at=suspended_at WHERE username=$1 AND created_at=$2 AND suspended_at IS NULL AND password_hash <> '!purging' RETURNING *")
-        .bind(&user.username).bind(user.created_at).fetch_optional(&mut *tx).await?.ok_or_else(suspended)?;
-    let links = account_links(&mut *tx, state, &User::from_row(&row)?).await?;
+    super::groups::lock_assignments(&mut tx).await?;
+    let row = sqlx::query("UPDATE users SET suspended_at=suspended_at WHERE username=$1 AND uid=$2 AND suspended_at IS NULL AND password_hash <> '!purging' RETURNING *")
+        .bind(&user.username).bind(user.uid).fetch_optional(&mut *tx).await?.ok_or_else(suspended)?;
+    let current = User::from_row(&row)?;
+    let links = links_on(&mut tx, state, &current).await?;
     let link = links
         .iter()
         .find(|link| link.provider == provider)
@@ -666,11 +789,27 @@ pub async fn unlink(state: &AppState, user: &User, provider: &str) -> Result<(),
             "Add a password or another sign-in first",
         ));
     }
+    let protect_admin = current.staff().is_some()
+        && crate::api::site_admins::guard_requirement_change(&mut tx, &state.sso.config).await?;
     sqlx::query("DELETE FROM sso_links WHERE username=$1 AND provider=$2")
         .bind(&user.username)
         .bind(provider)
         .execute(&mut *tx)
         .await?;
+    if protect_admin
+        && !crate::api::site_admins::guard_requirement_change(&mut tx, &state.sso.config).await?
+    {
+        return Err(ApiError::invalid(
+            rchat_identity::protections::NO_ADMIN_LEFT,
+            "provider",
+        ));
+    }
+    let cleared = sqlx::query("DELETE FROM sso_user_groups WHERE username=$1 AND source=$2")
+        .bind(&user.username)
+        .bind(provider)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
     // Invalidate pending provider sign-ins even if the same account is linked
     // again within the resolution of linked_at. Keep unrelated password steps.
     sqlx::query(
@@ -689,6 +828,9 @@ pub async fn unlink(state: &AppState, user: &User, provider: &str) -> Result<(),
     )
     .await?;
     tx.commit().await?;
+    if cleared > 0 {
+        super::groups::spawn_reconcile(state, vec![user.username.clone()]);
+    }
     Ok(())
 }
 

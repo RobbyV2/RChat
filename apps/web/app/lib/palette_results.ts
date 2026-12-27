@@ -38,7 +38,7 @@ import {
   type UsageMap,
 } from './palette'
 import { paletteCtx } from './actions/ctx'
-import { paletteCommands } from './actions/palette'
+import { currentPaletteActor, paletteCommands } from './actions/palette'
 import type { IndexDoc, PaletteIndex } from './palette_index'
 import { openPalette, setPaletteView } from './palette_store'
 import { SHORTCUTS, shortcutLabel } from './shortcuts'
@@ -440,8 +440,38 @@ const searchServerItem = (
       ]
     : []
 
-// Guests get no API console.
-export const noApi = (s: Pick<RChatState, 'guest' | 'me'>) => s.guest || !s.me
+// Help and API picks can outlive their original actor too. Bind only the
+// displayed results, after ranking and limiting the operations list.
+function bindActor(sections: Section[], acct: AccountSession, s: RChatState) {
+  const current = currentPaletteActor(acct, s)
+  for (const section of sections) {
+    for (const { item } of section.items) {
+      if (item.action) continue // Slash commands already check the action and actor.
+      const run = item.run
+      item.available = current
+      item.run = () => (current() ? run() : undefined)
+    }
+  }
+  return sections
+}
+
+export const noApi = (s: Pick<RChatState, 'guest' | 'me' | 'signedOut' | 'authExpired'>) =>
+  s.guest || !s.me || s.signedOut || s.authExpired
+
+// Prefer common destinations to whichever actions happened to register
+// first. Only suggest commands that survived the registry's account gates.
+const suggestions = [
+  'letters',
+  'new_letter',
+  'feed',
+  'feed_write',
+  'start_dm',
+  'settings_settings',
+  'switch_account',
+  'browse_servers',
+  'inbox',
+  'home',
+]
 
 export const buildSections = (
   s: RChatState,
@@ -454,30 +484,9 @@ export const buildSections = (
   const { mode, q } = parseQuery(text)
   const { usage, now } = ctx
   const out: Section[] = []
-  const commands = contentOnly ? [] : paletteCommands(paletteCtx(commandState, acct))
-  const selection = commands.filter(c => c.group === 'selection')
-  const others = commands.filter(c => c.group !== 'selection')
   const r = <T extends PaletteItem>(items: T[], query = q) => rank(items, query, usage, now)
 
-  if (mode === 'help') {
-    take(out, 'help', r(helpItems(noApi(s), acct)), 50)
-    return out
-  }
-  if (mode === 'api') {
-    const slash = others
-      .filter(c => c.slash && (!q || c.slash.startsWith(q.split(/\s/)[0].toLowerCase())))
-      .map(c => ({ ...c, title: `/${c.slash}  ${c.title}` }))
-    take(out, 'commands', r(slash, ''), 5)
-    if (noApi(s) || !ctx.ops) return out
-    if (!q) take(out, 'recent', r(historyItems(ctx.history, ctx.ops), ''), 8, 'Recent requests')
-    take(out, 'api', r(apiItems(ctx.ops)), q ? 40 : 200)
-    return out
-  }
-  if (mode === 'commands') {
-    take(out, 'selection', r(selection), 20)
-    take(out, 'commands', r(others), 100, 'Commands')
-    return out
-  }
+  // A narrowed lookup never needs command expansion or argument choices.
   if (mode === 'channels') {
     take(
       out,
@@ -491,39 +500,72 @@ export const buildSections = (
     take(out, 'people', r(peopleItems(s, ctx, q, acct)), 50)
     return out
   }
-  // Everything: what was selected first, then a typed command with its argument.
+  if (contentOnly && mode !== 'all') return out
+  if (mode === 'help') {
+    take(out, 'help', r(helpItems(noApi(s), acct)), 50)
+    return bindActor(out, acct, s)
+  }
+  const commands = contentOnly ? [] : paletteCommands(paletteCtx(commandState, acct))
+  const selection = commands.filter(c => c.group === 'selection')
+  const others = commands.filter(c => c.group !== 'selection')
+  if (mode === 'api') {
+    const first = q.split(/\s/, 1)[0].toLowerCase()
+    const slash = others
+      .filter(c => c.slash?.startsWith(first))
+      .map(c => ({ ...c, title: `/${c.slash}  ${c.title}` }))
+    take(out, 'commands', r(slash, ''), 5)
+    if (noApi(s) || !ctx.ops) return out
+    if (!q) take(out, 'recent', r(historyItems(ctx.history, ctx.ops), ''), 8, 'Recent requests')
+    take(out, 'api', r(apiItems(ctx.ops)), q ? 40 : 200)
+    return bindActor(out, acct, s)
+  }
+  // In both the combined list and > mode, keep selection and complete
+  // commands ahead of suggestions. Enter must honor the same argument check.
   take(out, 'selection', r(selection), 20)
+  const parsed = new Set<string>()
   if (q) {
-    const parsed = others.flatMap(c => {
+    const run = others.flatMap(c => {
       const arg = c.parse?.(q)
-      return arg
-        ? [{ ...c, id: c.id, title: `${c.title}: ${arg}`, arg: undefined, run: () => c.run(arg) }]
-        : []
+      if (!arg || c.disabled || c.arg?.check?.(arg)) return []
+      parsed.add(c.id)
+      return [{ ...c, title: `${c.title}: ${arg}`, arg: undefined, run: () => c.run(arg) }]
     })
     take(
       out,
       'commands',
-      parsed.map(item => ({ item, score: 0, hits: [] })),
+      run.map(item => ({ item, score: 0, hits: [] })),
       3,
       'Run'
     )
   }
-  if (!q) {
-    take(out, 'recent', r(recentItems(s, ctx.recents, acct), ''), 5)
-    const used = r(others, '').filter(x => Object.hasOwn(usage, x.item.id))
-    take(out, 'commands', used, 6, 'Frequent commands')
-    take(
-      out,
-      'commands',
-      r(
-        others.filter(c => !Object.hasOwn(usage, c.id)),
-        ''
-      ),
-      6,
-      'Suggestions'
-    )
+  const ranked = r(parsed.size ? others.filter(item => !parsed.has(item.id)) : others)
+  if (mode === 'commands') {
+    take(out, 'commands', ranked, 100)
     return out
   }
+  if (!q) {
+    take(out, 'recent', r(recentItems(s, ctx.recents, acct), ''), 5)
+    const used = ranked.filter(x => Object.hasOwn(usage, x.item.id))
+    const frequent = used.slice(0, 6)
+    take(out, 'commands', frequent, 6, 'Frequent commands')
+    const remaining = new Map(
+      ranked
+        .filter(x => !x.item.disabled && !x.item.danger && !frequent.includes(x))
+        .map(x => [x.item.id, x])
+    )
+    const picks = suggestions.flatMap(id => {
+      const row = remaining.get(id)
+      if (!row) return []
+      remaining.delete(id)
+      return [row]
+    })
+    take(out, 'commands', [...picks, ...remaining.values()], 6, 'Suggestions')
+    return out
+  }
+  // A precise command goes before loosely matching channels and people.
+  // Keep the same eight-row budget and avoid duplicating keyboard targets.
+  const direct = ranked.filter(x => x.direct && !x.item.disabled && !x.item.danger).slice(0, 3)
+  take(out, 'commands', direct, 3)
   take(
     out,
     'navigation',
@@ -536,7 +578,13 @@ export const buildSections = (
     8
   )
   take(out, 'people', r(peopleItems(s, ctx, q, acct)), 5)
-  take(out, 'commands', r(others), 8, 'Commands')
+  take(
+    out,
+    'commands',
+    ranked.filter(x => !direct.includes(x)),
+    8 - direct.length,
+    direct.length ? 'More commands' : 'Commands'
+  )
   take(
     out,
     'messages',

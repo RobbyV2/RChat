@@ -37,14 +37,14 @@ async fn signed_history_rejects_tampering_and_replay_and_keeps_ids() {
     let dir = tempfile::tempdir().unwrap();
     let policy = limits::registry().local([("acl.workers", 1.)]);
     let first = Device::start(
-        dir.path().join("first"),
+        Slot::test(dir.path().join("first")),
         Start::Create("First".into()),
         policy.clone(),
     )
     .await
     .unwrap();
     let second = Device::start(
-        dir.path().join("second"),
+        Slot::test(dir.path().join("second")),
         Start::Create("Second".into()),
         policy.clone(),
     )
@@ -102,6 +102,9 @@ async fn signed_history_rejects_tampering_and_replay_and_keeps_ids() {
     );
 
     let (reply, _) = room.ingest(&first, &local, at, true, false).await.unwrap();
+    assert_eq!(room.outbound(&first, &reply).await, Some(local));
+    assert!(room.may_share(&other, &second.dk.id(), &id, &reply).await);
+    assert!(!room.may_share(&other, &first.dk.id(), &id, &reply).await);
     let edit = room
         .sign(&first, "edit", &json!({"body":"changed","target":reply}))
         .await
@@ -114,6 +117,7 @@ async fn signed_history_rejects_tampering_and_replay_and_keeps_ids() {
     room.ingest(&first, &deletion, at, true, false)
         .await
         .unwrap();
+    assert!(room.outbound(&first, &reply).await.is_none());
     let mut rows = Vec::new();
     room.export(&mut rows);
     let exported = |id: &str| &rows.iter().find(|(_, row, _)| row["id"] == id).unwrap().1;
@@ -131,7 +135,7 @@ async fn room_member_pages_exclude_nonmembers_and_have_an_exclusive_cursor() {
     let dir = tempfile::tempdir().unwrap();
     let policy = limits::registry().local([("acl.workers", 1.)]);
     let device = Device::start(
-        dir.path().join("members"),
+        Slot::test(dir.path().join("members")),
         Start::Create("Reader".into()),
         policy.clone(),
     )
@@ -167,3 +171,30 @@ async fn room_member_pages_exclude_nonmembers_and_have_an_exclusive_cursor() {
     room.summary["members"][&me]["m"] = "leave".into();
     assert!(room.members(&device, None, |_| false).is_err());
 }
+
+#[test]
+fn relay_only_requires_unexpired_authenticated_udp_turn() {
+    let ice = |urls: &[&str], password: Option<&str>| {
+        serde_json::from_value::<crate::api::IceServers>(json!({
+            "ice_servers":[{"urls":urls, "username":"user", "credential":password}],
+            "expires_at":120,
+        }))
+        .unwrap()
+    };
+    let udp = "turn:relay.example:3478?transport=udp";
+    let pass = Some("credential");
+    assert!(relays(ice(&[udp], pass), 120).is_err());
+    assert!(relays(ice(&[udp], None), 10).is_err());
+    for bad in [
+        "stun:relay.example",
+        "turns:relay.example",
+        "turn:relay.example?transport=tcp",
+        "turn:127.0.0.1",
+        "turn:user@relay.example",
+    ] {
+        assert!(relays(ice(&[bad], pass), 10).is_err());
+        assert_eq!(relays(ice(&[bad, udp], pass), 10).unwrap().len(), 1);
+    }
+}
+
+mod loopback;

@@ -1,5 +1,5 @@
 use super::{
-    Application, Approval, GroupAction, Request, Start, Started,
+    Application, Approval, FileKey, GroupAction, MessageBody, Request, Start, Started,
     files::Files,
     host::{Confirmation, Driver, Native, discovery},
     network::Network,
@@ -23,6 +23,7 @@ use rchat_e2ee::{
 };
 use std::{rc::Rc, time::Duration};
 use tokio::sync::{mpsc, oneshot};
+use zeroize::{Zeroize, Zeroizing};
 
 pub(super) type Engine = Sync<Native, Driver>;
 
@@ -46,12 +47,19 @@ async fn setup(
     username: String,
     label: Option<&str>,
     proof: Option<api::ReAuthBody>,
+    pending_id: Option<&str>,
 ) -> Result<(Engine, Started)> {
     let site = discovery(client).await?;
-    let files = Files::open(
+    let open = if pending_id.is_some() {
+        Files::resume_with_vault
+    } else {
+        Files::open_with_vault
+    };
+    let files = open(
         client.data_dir().ok_or(Error::Storage)?,
         client.origin(),
         &username,
+        client.storage_vault(),
     )
     .map_err(|_| Error::Storage)?;
     let core = Rc::new(
@@ -65,7 +73,9 @@ async fn setup(
         .await
         .map_err(failed)?,
     );
-    if let Some(label) = label {
+    if let Some(id) = pending_id {
+        super::backup::check_pending(&core, &username, id).await?;
+    } else if let Some(label) = label {
         let setup = SetUp {
             username: &username,
             label,
@@ -97,6 +107,15 @@ async fn setup(
         site: site.into(),
     };
     let sync = Sync::new(core.clone(), hooks, me);
+    if pending_id.is_some() {
+        return Ok((
+            sync,
+            Started {
+                id: device.id,
+                approval: None,
+            },
+        ));
+    }
     let approval = if active(&sync).await? {
         None
     } else if label.is_none() {
@@ -373,7 +392,7 @@ async fn group(sync: &Engine, dm: i64, action: GroupAction) -> Result<bool> {
     }
 }
 
-async fn seal(sync: &Engine, dm: i64, text: &str) -> Result<Option<api::E2eeSend>> {
+async fn live_dm(sync: &Engine, dm: i64) -> Result<Option<String>> {
     let scope = format!("d:{dm}");
     let group = sync.group_of(&scope);
     if !authorized(sync, group.as_deref()).await? {
@@ -407,16 +426,44 @@ async fn seal(sync: &Engine, dm: i64, text: &str) -> Result<Option<api::E2eeSend
     {
         return Ok(None);
     }
+    Ok(Some(gid))
+}
+
+async fn seal(
+    sync: &Engine,
+    dm: i64,
+    text: &str,
+    file: Option<&FileKey>,
+) -> Result<Option<api::E2eeSend>> {
+    let Some(gid) = live_dm(sync, dm).await? else {
+        return Ok(None);
+    };
+    let scope = format!("d:{dm}");
+    let core = sync.core();
+    let host = core.host();
     let mut id = [0; 16];
-    let mut fk = [0; 32];
+    let mut fk = Zeroizing::new([0; 32]);
     host.random(&mut id);
-    host.random(&mut fk);
+    host.random(&mut *fk);
     let inner = serde_json::json!({
         "v":1,"k":"msg","id":codec::hex(&id),"ts":host.now_ms(),
         "from":{"u":sync.me().username,"d":sync.me().device},
-        "exp":0, "fk":codec::b64u(&fk), "text":text, "mentions":[], "group_mentions":[],
+        "exp":0, "fk":codec::b64u(&*fk), "text":text, "mentions":[], "group_mentions":[],
     });
-    let body = serde_json::to_vec(&inner).map_err(|_| Error::Encode)?;
+    #[derive(serde::Serialize)]
+    struct Inner<'a> {
+        #[serde(flatten)]
+        fields: serde_json::Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<&'a FileKey>,
+    }
+    let body = Zeroizing::new(
+        serde_json::to_vec(&Inner {
+            fields: inner,
+            file,
+        })
+        .map_err(|_| Error::Encode)?,
+    );
     let sealed = core
         .seal_content(&gid, &scope, &body, Row::Message as u8, 0)
         .await
@@ -429,7 +476,7 @@ async fn seal(sync: &Engine, dm: i64, text: &str) -> Result<Option<api::E2eeSend
     }))
 }
 
-async fn open(sync: &Engine, dm: i64, author: &str, msg: &MessageE2ee) -> Result<String> {
+async fn open(sync: &Engine, dm: i64, author: &str, msg: &MessageE2ee) -> Result<MessageBody> {
     if !authorized(sync, Some(&msg.group)).await? {
         return Err(Error::Encrypted);
     }
@@ -469,19 +516,15 @@ async fn open(sync: &Engine, dm: i64, author: &str, msg: &MessageE2ee) -> Result
     let OpenedContent::Opened(out) = opened else {
         return Err(Error::Encrypted);
     };
-    let Opened::Ok(inner) = *out else {
+    let Opened::Ok(mut inner) = *out else {
         return Err(Error::Encrypted);
     };
+    let raw = Zeroizing::new(inner.raw);
+    inner.head.fk.zeroize();
     if inner.head.kind != "msg" {
         return Err(Error::Content);
     }
-    #[derive(serde::Deserialize)]
-    struct Text {
-        text: String,
-    }
-    Ok(serde_json::from_slice::<Text>(&inner.raw)
-        .map_err(|_| Error::Decode)?
-        .text)
+    MessageBody::parse(&raw, msg.media.is_some())
 }
 
 pub(super) async fn run(
@@ -496,11 +539,25 @@ pub(super) async fn run(
                 username,
                 label,
                 proof,
-            } => setup(client, username, label.as_deref(), proof).await?,
+                pending_id,
+            } => {
+                let pair = setup(
+                    client,
+                    username,
+                    label.as_deref(),
+                    proof,
+                    pending_id.as_deref(),
+                )
+                .await?;
+                if pending_id.is_some() {
+                    return Ok((pair.0, pair.1, None));
+                }
+                pair
+            }
             Start::Application(app) => setup_application(client, app).await?,
         };
         let stream = client.gateway(Subscriptions::device()).await?;
-        Ok((sync, started, stream))
+        Ok((sync, started, Some(stream)))
     }
     .await;
     let (sync, started, stream) = match startup {
@@ -509,6 +566,16 @@ pub(super) async fn run(
             let _ = start.send(Err(e));
             return;
         }
+    };
+    // A resumed pending device can only process its phrase restore. No
+    // gateway, group activity or message requests before approval.
+    let Some(stream) = stream else {
+        if start.send(Ok(started)).is_ok()
+            && let Some(Request::Backup(job)) = requests.recv().await
+        {
+            job.run(&sync).await;
+        }
+        return;
     };
     let application = sync.core().host().net.1.is_some();
     let mut start = if application {
@@ -527,6 +594,7 @@ pub(super) async fn run(
         tokio::select! {
             command = requests.recv() => match command {
                 None | Some(Request::Close) => break,
+                Some(Request::Backup(job)) => job.run(&sync).await,
                 Some(Request::Group(dm,action,reply))=>{let _=reply.send(group(&sync,dm,action).await);}
                 Some(Request::Check(reply)) => { let _ = reply.send(active(&sync).await); }
                 Some(Request::Review(app, reply)) => {
@@ -536,7 +604,8 @@ pub(super) async fn run(
                     let _ = reply.send(super::approval::save(&sync, *review, selection).await);
                 }
                 Some(Request::Approve(qr,reply)) => { let _ = reply.send(approve(&sync,qr.expose()).await); }
-                Some(Request::Seal(dm,text,reply)) => { let _ = reply.send(seal(&sync,dm,&text).await); }
+                Some(Request::PrepareDm(dm,reply)) => { let _ = reply.send(live_dm(&sync,dm).await.map(|gid| gid.map(|_| ()))); }
+                Some(Request::Seal(dm,text,file,reply)) => { let _ = reply.send(seal(&sync,dm,&text,file.as_deref()).await); }
                 Some(Request::Open(dm,user,msg,reply)) => { let _ = reply.send(open(&sync,dm,&user,&msg).await); }
             },
             item = async {

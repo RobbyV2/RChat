@@ -296,6 +296,7 @@ test('member list, the hidden site admin', () => {
     'Assign Role',
     'Add friend',
     'Block',
+    'Access profile and exceptions',
     'Remove backup phrase',
     'Ban site-wide',
     COPY,
@@ -374,6 +375,22 @@ test('friend and request rows', () => {
     ['Cancel request', X],
     ['Block', UserX],
   ])
+})
+
+test('DM apps appear only with support and respect the current DM target', async () => {
+  state()
+  expect(row(dmAt(bobDm), 'DM apps')).toBeUndefined()
+  useStore.setState(s => ({ settings: { ...s.settings, workspace_apps: true } }))
+  const entry = row(dmAt(bobDm), 'DM apps')
+  expect(entry).not.toBeUndefined()
+  expect(await effects([entry!])).toEqual([
+    [
+      'DM apps',
+      [['openDialog', { kind: 'app_preview', server: '', workspace: true, dm: bobDm.id }]],
+    ],
+  ])
+  useStore.setState(s => ({ settings: { ...s.settings, workspace_apps: false } }))
+  expect(row(dmAt(bobDm), 'DM apps')).toBeUndefined()
 })
 
 test('a sidebar DM, unpinned and pinned', () => {
@@ -497,6 +514,7 @@ const recorder = () => {
   const names = [
     'startDm',
     'openDialog',
+    'openAdmin',
     'grantAdmin',
     'revokeAdmin',
     'transferAdmin',
@@ -608,6 +626,7 @@ test('each member row runs its action', async () => {
     ['Remove Helper', [['unassignRole', 's', 3, 'bob']]],
     ['Add friend', [['askAddFriends', ['bob']]]],
     ['Block', [['askBlock', bobRef]]],
+    ['Access profile and exceptions', [['openAdmin', 'users', 'bob', 'account_access']]],
     ['Remove backup phrase', [['openDialog', { kind: 'remove_phrase_confirm', username: 'bob' }]]],
     ['Ban site-wide', [['openDialog', { kind: 'ban_confirm', username: 'bob' }]]],
     [COPY, [['copy', 'bob']]],

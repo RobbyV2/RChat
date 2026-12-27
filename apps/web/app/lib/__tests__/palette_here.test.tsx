@@ -53,3 +53,44 @@ test('losing access hides a previously filled field and its destination', () => 
   expect(html).not.toContain('data-place-link')
   expect(html.match(/<button type="submit"[^>]+>/)?.[0]).toContain(' disabled=""')
 })
+
+test('a message field describes its shortcut, hint, Unicode count and validation error', () => {
+  const html = markup({
+    field: {
+      kind: 'message',
+      label: 'Message',
+      hint: 'Reply in this thread',
+      initial: 'A😀B',
+      max: 2,
+    },
+    inspect: () => ({ problem: 'Too long.' }),
+  })
+  const input = html.match(/<textarea[^>]*>/)?.[0] ?? ''
+  const described = input.match(/aria-describedby="([^"]+)"/)?.[1]?.split(' ') ?? []
+  expect(described).toHaveLength(4)
+  for (const id of described) expect(html).toContain(`id="${id}"`)
+  expect(html).toContain('aria-labelledby=')
+  expect(input).toContain('aria-invalid="true"')
+  expect(html).toContain('Shift+Enter for a new line')
+  expect(html).toContain('3 / 2')
+  expect(html).toContain('role="alert"')
+  expect(html).toContain('Too long.')
+})
+
+test('a request requiring confirmation is blocked until the invite warning is acknowledged', () => {
+  const html = markup({
+    field: { kind: 'message', label: 'Message', initial: 'invite' },
+    inspect: () => ({ problem: null, confirm: 'This code lets people join.' }),
+  })
+  expect(html).toContain('This code lets people join.')
+  expect(html).toContain('aria-checked="false"')
+  expect(html.match(/<button type="submit"[^>]+>/)?.[0]).toContain(' disabled=""')
+})
+
+test('an unavailable command has a way back even when there is no specific reason', () => {
+  const html = markup({ inspect: () => ({ problem: null, unavailable: true }) })
+  expect(html).toContain('aria-label="Back"')
+  expect(html).toContain('This command is no longer available here.')
+  expect(html).not.toContain('data-place-link')
+  expect(html).not.toContain('<textarea')
+})

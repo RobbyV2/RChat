@@ -2,16 +2,58 @@
 //! records. A recent read never selects the author of a later write.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+use std::path::Path;
 
 use rchat_identity::codes::{SecretKind, TokenKind, secret_kind_of};
 use rchat_identity::scopes::{self, Required, Use};
 use serde_json::Value;
 use url::Url;
+use zeroize::Zeroizing;
 
 use crate::Exit;
 use crate::clean::odd;
 use crate::instance::{Endpoint, Instance, Origin};
 use crate::output::Secret;
+
+pub mod config;
+pub mod history;
+mod local;
+mod vault;
+pub mod web;
+pub use local::{LocalAccount, LocalBook};
+
+/// Credentials supplied to a script are independent of any saved interactive session.
+/// A broken input must never cause a fallback to an account on disk.
+pub fn personal_token() -> Result<Option<rchat_client::Secret<String>>, Exit> {
+    script_token(
+        std::env::var_os("RCHAT_TOKEN"),
+        std::env::var_os("RCHAT_TOKEN_FILE"),
+    )
+}
+
+fn script_token(
+    value: Option<OsString>,
+    file: Option<OsString>,
+) -> Result<Option<rchat_client::Secret<String>>, Exit> {
+    let bytes = match (value.map(|s| Zeroizing::new(s.into_encoded_bytes())), file) {
+        (None, None) => return Ok(None),
+        (Some(_), Some(_)) => return Err(Exit::Usage),
+        (Some(bytes), None) => bytes,
+        (None, Some(path)) => token_bytes(Path::new(&path))?,
+    };
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| Exit::SignIn)?
+        .trim();
+    if secret_kind_of(text) != Some(TokenKind::Secret(SecretKind::Personal)) {
+        return Err(Exit::SignIn);
+    }
+    Ok(Some(rchat_client::Secret::new(text.to_owned())))
+}
+
+fn token_bytes(path: &Path) -> Result<Zeroizing<Vec<u8>>, Exit> {
+    local::read_private(path, 4096).map_err(|_| Exit::SignIn)
+}
 
 pub struct Account {
     id: String,
@@ -313,5 +355,67 @@ pub fn session_label(typed: Option<&str>) -> String {
     match label.trim() {
         "" => "rchat-cli".into(),
         name => name.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn personal_credentials_have_one_unambiguous_source_and_kind() {
+        let token = format!("rcp_{}", "A".repeat(43));
+        assert!(script_token(None, None).unwrap().is_none());
+        let provided = script_token(Some(token.clone().into()), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(provided.expose(), &token);
+        assert!(!format!("{provided:?}").contains(&token));
+        assert!(matches!(
+            script_token(Some(token.clone().into()), Some("unused".into())),
+            Err(Exit::Usage)
+        ));
+        for bad in [
+            "b".repeat(64),
+            format!("rca_{}", "B".repeat(43)),
+            "rcp_incomplete".into(),
+            format!("{token}\n{token}"),
+            String::new(),
+        ] {
+            assert!(matches!(
+                script_token(Some(bad.into()), None),
+                Err(Exit::SignIn)
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn personal_credentials_only_come_from_private_regular_files() {
+        use std::fs;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("api");
+        let token = format!("rcp_{}", "X".repeat(43));
+        fs::write(&path, format!("{token}\r\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let read = |file: &Path| script_token(None, Some(file.into()));
+        assert_eq!(read(&path).unwrap().unwrap().expose(), &token);
+        assert!(read(dir.path()).is_err());
+        let alias = dir.path().join("alias");
+        symlink(&path, &alias).unwrap();
+        assert!(read(&alias).is_err());
+        fs::remove_file(&alias).unwrap();
+        fs::hard_link(&path, &alias).unwrap();
+        assert!(read(&path).is_err());
+        fs::remove_file(&alias).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(read(&path).is_err());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::write(&path, format!("{token}{}", " ".repeat(4096))).unwrap();
+        assert!(read(&path).is_err());
+        fs::write(&path, [0xff]).unwrap();
+        assert!(read(&path).is_err());
     }
 }

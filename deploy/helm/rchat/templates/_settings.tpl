@@ -9,9 +9,11 @@
   "TRUSTED_PROXIES" $v.trustedProxies "TRUST_PROXY" "false"
   "RCHAT_REMOTE" (toString (or .site.remote (not (empty $v.externalPools))))
   "METRICS" (toString $v.metrics.enabled)
-  "WS_DRAIN_SECS" (toString $v.drain.seconds)
+  "WS_DRAIN_SECS" (toString .site.drain)
   "SQLITE_BACKUP_HOURS" (toString $v.backup.sqlite.hours)
   "SQLITE_BACKUP_KEEP" (toString $v.backup.sqlite.keep) -}}
+{{- if hasKey $v.roles "relay" -}}{{- $_ := set $fixed "RELAY_ENABLED" "true" -}}{{- end -}}
+{{- if .site.hasSfu -}}{{- $_ := set $fixed "SFU_ENABLED" "true" -}}{{- end -}}
 {{- with $v.metrics.peers -}}{{- $_ := set $fixed "METRICS_PEERS" . -}}{{- end -}}
 {{- if .site.serveTLS -}}
   {{- $_ := set $fixed "TLS_CERT_FILE" "/run/tls/tls.crt" -}}
@@ -93,6 +95,18 @@ env:
     value: {{ $u.role | quote }}
   - name: DATABASE_MAX_CONNECTIONS
     value: {{ ternary 1 $u.size .site.single | int | quote }}
+  {{- if eq $u.role "relay" }}
+  - name: HOST
+    valueFrom:
+      fieldRef: { fieldPath: status.hostIP }
+  - name: SERVER_PORT
+    value: "3270"
+  {{- end }}
+  {{- with $pool.replicaSecret }}
+  - name: DATABASE_REPLICA_URLS
+    valueFrom:
+      secretKeyRef: { name: {{ . | quote }}, key: DATABASE_REPLICA_URLS }
+  {{- end }}
   {{- if $u.identity }}
   {{- $i := $v.webIdentity }}
   - name: S3_ENDPOINT

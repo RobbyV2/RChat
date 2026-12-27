@@ -13,6 +13,7 @@ import {
 } from '../lib/apps/preview'
 import { savedPreviews } from '../lib/apps/preview_files'
 import type { Node } from '../lib/apps/ui/types'
+import { Workspace } from './apps/workspace'
 import { Button, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { CloseButton, fieldCls, Masked, TopDialog } from './ui'
@@ -179,6 +180,30 @@ export function AppPreview() {
       ? s.activeDialog.server
       : null
   )
+  const workspace = useStore(
+    s => s.activeDialog?.kind === 'app_preview' && s.activeDialog.workspace
+  )
+  const dm = useStore(s => (s.activeDialog?.kind === 'app_preview' ? s.activeDialog.dm : undefined))
+  const appId = useStore(s =>
+    s.activeDialog?.kind === 'app_preview' ? s.activeDialog.appId : undefined
+  )
+  const close = useStore(s => s.closeDialog)
+  if (workspace && (where || dm))
+    return (
+      <TopDialog wide labelledBy="workspace-label" onCancel={close}>
+        <Stack gap="md" place="min-h-0">
+          <Row gap="sm" justify="between" place="shrink-0">
+            <h2 id="workspace-label" className="text-lg font-medium">
+              {dm ? 'DM apps' : 'Server apps'}
+            </h2>
+            <CloseButton onClick={close} />
+          </Row>
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
+            <Workspace server={dm ?? where ?? ''} appId={appId} />
+          </div>
+        </Stack>
+      </TopDialog>
+    )
   return where ? <Launcher key={where} where={where} /> : null
 }
 

@@ -519,9 +519,9 @@ describe('shareLink', () => {
     expect(shareLink('club', 'name', undefined, ORIGIN)).toBe(`${ORIGIN}/invite/club/`)
     expect(shareLink('club', 'password', undefined, ORIGIN)).toBe(`${ORIGIN}/invite/club/`)
     expect(shareLink('club', undefined, undefined, ORIGIN)).toBe(`${ORIGIN}/invite/club/`)
-    const link = { code: 'k7m2p9xq4tzr', path: '/i/k7m2p9xq4tzr/' }
+    const link = { id: 1, code: 'k7m2p9xq4tzr', path: '/i/k7m2p9xq4tzr/' }
     expect(
-      shareLink('club', 'name', { code: 'gta-modding', path: '/i/gta-modding/' }, ORIGIN)
+      shareLink('club', 'name', { id: 2, code: 'gta-modding', path: '/i/gta-modding/' }, ORIGIN)
     ).toBe(ORIGIN + '/i/gta-modding/')
     expect(shareLink('x2y3z4w5v6', 'invite', link, ORIGIN)).toBe(`${ORIGIN}/i/k7m2p9xq4tzr/`)
     expect(shareLink('x2y3z4w5v6', 'invite', null, ORIGIN)).toBeNull()

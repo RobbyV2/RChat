@@ -170,10 +170,13 @@ export function ComposerFiles({ compose }: { compose: Compose }) {
 
 // The button that adds files to a draft; nothing where none can be added.
 export function AttachButton({ compose }: { compose: Compose }) {
-  const { add } = useLive(compose.files)
+  const { add, disabledReason } = useLive(compose.files)
   const input = useRef<HTMLInputElement>(null)
   const snippets = useContext(SnippetContext)
-  if (add === null && !snippets) return null
+  if (add === null && !snippets)
+    return disabledReason ? (
+      <IconButton icon={Plus} label="File attachments are off for your account." tight disabled />
+    ) : null
   const attach = () => input.current?.click()
   const open = () => (snippets ? snippets.open(add === null ? undefined : attach) : attach())
   return (

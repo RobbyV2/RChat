@@ -30,6 +30,7 @@ use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_perms::masks;
 
+pub(crate) mod forum;
 pub(crate) mod frames;
 
 use frames::{FrameRoom, RoomFrame};
@@ -113,7 +114,7 @@ impl WidgetConfig {
         }
         if matches!(self.mode, Mode::PublicRead | Mode::PublicChat) && !public {
             return Err(ApiError::invalid(
-                "Choose a public text channel",
+                "Choose a public text channel or forum",
                 "channel_id",
             ));
         }
@@ -445,7 +446,7 @@ pub(crate) async fn list(
     Ok(Paged(widgets, next))
 }
 
-/// Create a chat or voice widget in one channel.
+/// Create a chat, read-only forum or voice widget in one channel.
 ///
 /// Requires permission to manage the server. Private and members-only widgets require an explicit list of parent origins.
 #[utoipa::path(post, path = "/api/v1/servers/{name}/widgets", operation_id = "widget_create", tag = "Widgets", params(("name" = String, Path, description = "Server name")), request_body = WidgetConfig, responses((status = 200, description = "Saved widget configuration", body = Widget)), security(("bearer" = [])))]
@@ -480,7 +481,10 @@ async fn save(
 ) -> Result<Json<Widget>, ApiError> {
     let db = &state.db;
     let manager = ServerManager::open(db, name, user).await?;
-    let switches = Switches::site(&Settings::cached(db).await);
+    let settings = super::access_profiles::content::Manage::Widget
+        .require(db, &user.username)
+        .await?;
+    let switches = Switches::site(&settings);
     if config.enabled && config.mode.available(&switches).is_none() {
         return Err(ApiError::off_site(
             StatusCode::BAD_REQUEST,
@@ -490,6 +494,9 @@ async fn save(
     }
     let server = manager.access().name().to_owned();
     let channel = resolve_channel(db, config.channel_id, Some(user), &Proof::none()).await?;
+    if channel.kind() == ChannelKind::Forum {
+        config.composer = false;
+    }
     config.origins = allowed_origins(&config.origins, HOSTED_ORIGINS)?;
     let reading = Reading::now(db).await;
     let mut edit = manager.grant().editing(db).await?;
@@ -694,7 +701,8 @@ async fn room(
     let settings = Settings::cached(db).await;
     let switches = Switches::site(&settings);
     let interactive = match channel.kind() {
-        ChannelKind::Text | ChannelKind::Forum => {
+        ChannelKind::Forum => false,
+        ChannelKind::Text => {
             matches!(config.mode, Mode::PublicChat | Mode::Members)
                 && config.composer
                 && switches.part::<WidgetChat>().is_some()
@@ -739,7 +747,7 @@ pub struct RoomMetadata {
     server: String,
     /// Channel id within this instance.
     channel_id: i64,
-    /// Text or voice.
+    /// Text, forum or voice.
     kind: ChannelKind,
     /// The configured channel carries a shared sensitive-content label.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -882,10 +890,8 @@ pub(crate) async fn view(
         Opened::Room(shown) => {
             check_revision(&headers, &shown.viewing_revision())?;
             let room_messages = match shown.kind {
-                ChannelKind::Text | ChannelKind::Forum => {
-                    frames::frame_messages(&state, &shown).await?
-                }
-                ChannelKind::Voice => vec![],
+                ChannelKind::Text => frames::frame_messages(&state, &shown).await?,
+                ChannelKind::Voice | ChannelKind::Forum => vec![],
             };
             let place = super::visitors::GuestPlace::Room(&shown.frame.publication);
             let participate = shown.participate
@@ -907,16 +913,13 @@ pub(crate) async fn view(
         }
     };
     check_room_revision(&headers, &channel)?;
-    if participate
-        && user.is_none()
-        && (channel.kind() == ChannelKind::Text || channel.kind() == ChannelKind::Forum)
-    {
+    if participate && user.is_none() && channel.kind() == ChannelKind::Text {
         participate =
             guest_chat::paused_until(&state.db, &widget.server, &headers, state.clock.unix())
                 .await?
                 .is_none();
     }
-    let messages = if channel.kind() == ChannelKind::Text || channel.kind() == ChannelKind::Forum {
+    let messages = if channel.kind() == ChannelKind::Text {
         messages::read_channel(
             &state.db,
             &channel,
@@ -957,6 +960,7 @@ pub(crate) async fn view(
         room_messages: vec![],
         onboarding: None,
         quick_join: user.is_some()
+            && channel.kind() == ChannelKind::Text
             && widget.config.mode == Mode::PublicChat
             && widget.config.composer
             && channel.server().lite().join_mode == super::join_modes::JoinMode::Name
@@ -1028,10 +1032,7 @@ pub(crate) async fn post(
         Opened::Server(r) => r,
         Opened::Room(shown) => return frame_post(&state, *shown, text, &headers).await,
     };
-    if !r.participate
-        || (r.channel.kind() != ChannelKind::Text && r.channel.kind() != ChannelKind::Forum)
-        || text.thread_root_id.is_some()
-    {
+    if !r.participate || r.channel.kind() != ChannelKind::Text || text.thread_root_id.is_some() {
         return Err(not_found());
     }
     let path = Path(r.channel.id());
@@ -1065,7 +1066,11 @@ async fn frame_post(
         reply_to,
         thread_root_id,
     } = text;
-    if !shown.participate || reply_to.is_some() || thread_root_id.is_some() {
+    if shown.kind != ChannelKind::Text
+        || !shown.participate
+        || reply_to.is_some()
+        || thread_root_id.is_some()
+    {
         return Err(not_found());
     }
     let settings = Settings::cached(&state.db).await;
@@ -1532,6 +1537,151 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn forum_widget_pages_activity_and_keeps_composer_and_other_channels_out() {
+        use serde_json::{Value, json};
+
+        let (state, path, text, _) = world("forum_widget").await;
+        let db = &state.db;
+        let channel = id_of(db, "INSERT INTO channels(server, name, kind, subkind, created_at) VALUES('rchat','questions','text','forum',0) RETURNING id").await;
+        let mut roots = vec![];
+        for i in 0..21 {
+            let id = id_of(db, &format!("INSERT INTO messages(channel_id,author,content,created_at) VALUES({channel},'member','body',100) RETURNING id")).await;
+            exec(db, &format!("INSERT INTO forum_posts(message_id,channel_id,author,title,created_at,last_activity_at) VALUES({id},{channel},'member','Question {i}',100,100)")).await;
+            roots.push(id);
+        }
+        let root = roots[0];
+        exec(
+            db,
+            &format!(
+                "UPDATE forum_posts SET last_activity_at=200, reply_count=1 WHERE message_id={root}"
+            ),
+        )
+        .await;
+        exec(db, &format!("INSERT INTO messages(channel_id,thread_root_id,author,content,created_at) VALUES({channel},{root},'manager','answer',200)")).await;
+        let widget = made(&state, config(channel, "public_chat", &[HOST])).await;
+        assert!(!widget.config.composer);
+        let t = ticket(&state, &widget.id, HOST, None, None).await.unwrap();
+        let headers = || scope(&t, HOST, &[]);
+        let view = view_of(&state, &widget.id, headers(), Some("member"))
+            .await
+            .unwrap();
+        assert!(!view.participate && !view.quick_join && view.messages.is_empty());
+        for who in [None, Some("member")] {
+            assert_eq!(
+                code(&post_as(&state, &widget.id, headers(), who, say("no")).await),
+                404
+            );
+        }
+        let get = |ch: i64, headers: HeaderMap, query: Value| {
+            forum::widget_forum_posts(
+                State(state.clone()),
+                viewer(Some("member")),
+                Path((widget.id.clone(), ch.to_string())),
+                headers,
+                Query(serde_json::from_value(query).unwrap()),
+            )
+        };
+        let body = |response: axum::response::Response| async move {
+            let raw = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            serde_json::from_slice::<Value>(&raw).unwrap()
+        };
+        let page = get(channel, headers(), json!({})).await.unwrap();
+        let tag = page.headers()[header::ETAG].to_str().unwrap().to_owned();
+        let first = body(page).await;
+        assert_eq!(first["posts"].as_array().unwrap().len(), 20);
+        assert_eq!(first["posts"][0]["title"], "Question 0");
+        assert_eq!(first["messages"], json!([]));
+        let second = body(
+            get(channel, headers(), json!({"cursor":first["next_cursor"]}))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(second["posts"].as_array().unwrap().len(), 1);
+        assert_eq!(second["posts"][0]["title"], "Question 1");
+        let detail = body(
+            get(channel, headers(), json!({"post":root.to_string()}))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(detail["messages"][0]["content"], "body");
+        assert_eq!(detail["messages"][1]["content"], "answer");
+        assert_eq!(
+            get(text, headers(), json!({})).await.unwrap_err().0,
+            StatusCode::NOT_FOUND
+        );
+        let cached = || scope(&t, HOST, &[("if-none-match", &tag)]);
+        assert_eq!(
+            get(channel, cached(), json!({})).await.unwrap().status(),
+            StatusCode::NOT_MODIFIED
+        );
+        exec(
+            db,
+            &format!("UPDATE channels SET sensitive=1 WHERE id={channel}"),
+        )
+        .await;
+        assert_eq!(
+            get(
+                channel,
+                scope(
+                    &t,
+                    HOST,
+                    &[("x-widget-room-revision", &format!("{channel}.0"))]
+                ),
+                json!({})
+            )
+            .await
+            .unwrap_err()
+            .0,
+            StatusCode::PRECONDITION_FAILED
+        );
+        exec(db, "UPDATE widgets SET enabled=0").await;
+        assert_eq!(
+            get(channel, cached(), json!({})).await.unwrap_err().0,
+            StatusCode::NOT_FOUND
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn widget_create_restricts_manager_writes_without_disabling_existing_widgets() {
+        use crate::api::ReasonKind;
+        use crate::api::access_profiles::content::tests::{assign, exception};
+        let (state, path, text, _) = world("widget_profile").await;
+        let body = config(text, "public_chat", &[HOST]);
+        let existing = made(&state, body.clone()).await;
+        assign(&state.db, "manager", &[("widget_create", "false")]).await;
+        for id in [None, Some(existing.id.clone())] {
+            let result = save(
+                &state,
+                &mem_user("manager", false),
+                "rchat",
+                id,
+                serde_json::from_value(body.clone()).unwrap(),
+            )
+            .await;
+            let err = result.err().unwrap();
+            assert_eq!(err.status(), StatusCode::NOT_FOUND);
+            assert_eq!(err.reason().unwrap().kind, ReasonKind::OffAccount);
+            assert_eq!(
+                err.reason().unwrap().control.as_deref(),
+                Some("widget_create")
+            );
+        }
+        assert!(enabled(&state.db, &existing.id).await.is_ok());
+        exception(&state.db, "manager", "widget_create", "true").await;
+        assert!(
+            saved(&state, "manager", Some(&existing.id), body)
+                .await
+                .is_ok()
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn a_widget_shows_one_channel_of_its_kind_to_its_audience() {
         let (state, path, text, voice) = world("widget_save_rules").await;
         let db = &state.db;
@@ -1640,10 +1790,11 @@ mod tests {
         site_sets(&state, serde_json::json!({ "widget_read_links": false })).await;
         bad(config(text, "read_link", &[HOST]), "read links are off").await;
         site_sets(&state, serde_json::json!({ "widgets": false })).await;
-        bad(config(text, "public_chat", &[]), "widgets are off").await;
-        let mut off = config(text, "public_chat", &[]);
-        off["enabled"] = false.into();
-        made(&state, off).await;
+        for enabled in [true, false] {
+            let mut body = config(text, "public_chat", &[]);
+            body["enabled"] = enabled.into();
+            assert_eq!(code(&saved(&state, "manager", None, body).await), 404);
+        }
         done(state, path).await;
     }
 

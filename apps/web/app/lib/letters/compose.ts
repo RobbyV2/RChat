@@ -1,8 +1,32 @@
+import { letterPath } from './view'
 import type { Addr, LetterDraft, LetterMessage, LetterNode, StoredMailbox, Via } from './types'
 import { displayQualified } from '../qualified'
-import { letterHost } from './address'
+import { canForward, forwardSubject } from './forward'
+import { addressKey, letterHost } from './address'
 
 export type ReplyMode = 'reply' | 'all'
+
+export function canReplyAll({ via, to, cc }: LetterNode) {
+  // A chain reader wasn't named on the original message. Even a single To
+  // address is another person they can include alongside the author.
+  if (via === 'bcc') return false
+  if (cc.length) return true
+  return via === 'chain' ? to.length > 0 : via !== 'author' && to.length > 1
+}
+
+// Copy only the text currently visible to this reader. A fresh draft has no
+// reply path, address hints or private envelope, even for the original sender.
+export function forwardText(node: LetterNode): LetterDraft | null {
+  if (!canForward(node) || !node.body.trim()) return null
+  return {
+    to: [],
+    cc: [],
+    bcc: [],
+    subject: forwardSubject(node.subject),
+    body: node.body,
+  }
+}
+
 export type Warning = 'bcc' | 'not_recipient' | 'dropped'
 export type DropReason = 'left' | 'blocked' | 'unreachable'
 export interface Dropped {
@@ -32,7 +56,7 @@ const unique = (values: readonly Addr[], drop: ReadonlySet<Addr> = new Set()) =>
   const out: Addr[] = []
   const seen = new Set<Addr>()
   for (const value of values) {
-    const addr = value.trim().toLowerCase()
+    const addr = addressKey(value.trim())
     if (!addr || seen.has(addr) || drop.has(addr)) continue
     seen.add(addr)
     out.push(addr)
@@ -50,8 +74,8 @@ const dropReason = (ctx: ReplyContext, addr: Addr): DropReason | null => {
 // Reply all is intentionally recipient scoped. BCC recipients fall back to Reply so the
 // default action cannot reveal a private envelope to someone who was not shown it.
 export const replyDraft = (ctx: ReplyContext, mode: ReplyMode = 'all'): ReplyDraft => {
-  const actor = ctx.actor.toLowerCase()
-  const own = ctx.parent.author.toLowerCase() === actor
+  const actor = addressKey(ctx.actor)
+  const own = addressKey(ctx.parent.author) === actor
   const bccOnly = ctx.holding.via === 'bcc'
   const chainOnly = ctx.holding.via === 'chain'
   const warnings: Warning[] = []
@@ -68,13 +92,7 @@ export const replyDraft = (ctx: ReplyContext, mode: ReplyMode = 'all'): ReplyDra
     : effective === 'all'
       ? [ctx.parent.author, ...ctx.parent.to]
       : [ctx.parent.author]
-  const cc = own
-    ? effective === 'all'
-      ? ctx.parent.cc
-      : []
-    : effective === 'all'
-      ? ctx.parent.cc
-      : []
+  const cc = effective === 'all' ? ctx.parent.cc : []
   const dropped: Dropped[] = []
   const keep = (addr: Addr) => {
     const reason = dropReason(ctx, addr)
@@ -104,8 +122,8 @@ export const getsChain = (
   actor: Addr,
   draft: Pick<LetterDraft, 'to' | 'cc' | 'bcc'>
 ): Addr[] => {
-  const already = new Set([parent.author, ...parent.to, ...parent.cc].map(x => x.toLowerCase()))
-  return unique([...draft.to, ...draft.cc, ...draft.bcc], new Set([actor.toLowerCase()])).filter(
+  const already = new Set([parent.author, ...parent.to, ...parent.cc].map(x => addressKey(x)))
+  return unique([...draft.to, ...draft.cc, ...draft.bcc], new Set([addressKey(actor)])).filter(
     x => !already.has(x)
   )
 }
@@ -132,22 +150,17 @@ export const hostedReply = (
         cc: node.cc.map(local),
       },
       holding: node,
+      actorBcc: node.via === 'author' ? node.bcc?.map(local) : undefined,
       threadLeft: false,
     },
     mode
   )
 }
 
-const pathOf = (mailbox: StoredMailbox, actor: Addr, id: string): string[] => {
-  const own = mailbox.holdings.get(actor.toLowerCase()) ?? new Map()
-  const out: string[] = []
-  let current: string | null = id
-  while (current && own.has(current)) {
-    out.push(current)
-    current = mailbox.messages.get(current)?.parent ?? null
-  }
-  return out.reverse()
+export function sharedPath(mailbox: StoredMailbox, actor: Addr, parent: string) {
+  const own = mailbox.holdings.get(addressKey(actor))
+  return letterPath(parent, id => {
+    const copy = own?.get(id)
+    return copy && !copy.hidden ? mailbox.messages.get(id) : undefined
+  })
 }
-
-export const sharedPath = (mailbox: StoredMailbox, actor: Addr, parent: string): string[] =>
-  pathOf(mailbox, actor.toLowerCase(), parent)

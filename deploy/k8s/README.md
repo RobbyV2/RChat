@@ -1,10 +1,10 @@
 # Kubernetes routes
 
-Set the host in `ingress.yaml`, the public URL and trusted proxy range in `config.yaml`, and the controller selectors in `networkpolicy.yaml`. `ingress.yaml` is for ingress-nginx: it sets one-hour WebSocket timeouts, a 26 MB request size and a limit of 2 requests a second per client address on the sign-in, upload, invite and join paths. Raise `proxy-body-size` with `UPLOAD_MAX_MIB` or `P2P_BACKUP_MAX_MIB`. For Traefik, set `spec.ingressClassName: traefik`, select your Traefik namespace and pods, remove the `nginx.ingress.kubernetes.io` annotations and set the same timeouts, request size and limits on Traefik.
+Use Kubernetes 1.27 or later with a NetworkPolicy-capable CNI. Copy `secrets.env.example` to `secrets.env`, supply the store credentials and set the public URL and trusted proxy networks in `config.yaml`. Match the controller namespace and labels in `networkpolicy.yaml`. Limit trust to controllers that overwrite forwarding headers. The example selectors use Traefik.
 
-To use a Gateway instead, replace `ingress.yaml` with `httproute.yaml` in `kustomization.yaml`. Set the parent Gateway and host. Its listener must accept routes from the release namespace and serve the site's certificate. Configure long WebSocket timeouts on the Gateway if the controller lacks HTTPRoute timeouts.
+Render with `kubectl kustomize deploy/k8s` from the repository root. Use the rendered resources together. The base strips the retired ingress-nginx annotations, class and extra regex Ingresses from the generated `ingress.yaml`. It leaves one portable Ingress with the cluster's default class. Set its host and TLS certificate in a site patch. For Traefik edit `traefik.example.yaml` and enable it under `patches`. Set long WebSocket timeouts, allow uploads and P2P backups up to the configured sizes and apply site-wide rate limits for the zones in `../routes.json` at the controller. Application limits apply per process.
 
-Both routers send private paths to an isolated service that returns 404. Application limits apply per process. `ingress.yaml` and nginx in Compose also limit the zones in `../routes.json` across all copies. With a Gateway or the Helm chart, set those limits on the controller. Behind an L7 load balancer that appends to `X-Forwarded-For`, merge `ingress-nginx.example.yaml` into the controller's settings.
+For Gateway API, replace `ingress.yaml` with `httproute.yaml` in `kustomization.yaml` and omit the Traefik patch. Set the parent Gateway and host. Its listener must accept routes from the release namespace and serve the site's certificate. Configure long WebSocket timeouts on the Gateway if the controller lacks HTTPRoute timeouts. Both routers send private paths to an isolated service that returns 404.
 
 ## Change routes
 
@@ -12,7 +12,7 @@ Edit `deploy/routes.json` and run `bun scripts/deploy_routes.mjs` at the reposit
 
 ## Move a split installation to Helm
 
-1. Install the chart under a different release name with `mode: split`, `router.kind: none` and the existing Secret, database and bus. Include both sets of pods in the database connection budget. Keep one active PeerJS service.
+1. Install the [chart](../helm/rchat/README.md) under a different release name with `mode: split`, `router.kind: none` and the existing Secret, database and bus. Include both sets of pods in the database connection budget. Keep one active PeerJS service.
 2. Switch the controller to the chart's routes and wait for the new endpoints to become ready. Keep the existing database, bus and Secret available.
 3. Remove the original Deployments after their sockets drain. Retain any shared services and storage the new release uses.
 
@@ -27,10 +27,10 @@ patches:
       name: rchat
     patch: |-
       - op: test
-        path: /spec/rules/9/matches/0/path/value
+        path: /spec/rules/10/matches/0/path/value
         value: /
       - op: remove
-        path: /spec/rules/9
+        path: /spec/rules/10
 ```
 
 Replace the example names, certificate Secret and GatewayClass. Use a certificate covering both names and a cookie domain with only trusted subdomains. Update the NetworkPolicy selectors and the trusted Envoy addresses in the check service and RChat. Configure the gateway to overwrite client-supplied forwarding headers. Leave `FEATURE_POW_PAGES=off`.

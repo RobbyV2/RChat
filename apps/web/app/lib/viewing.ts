@@ -13,6 +13,7 @@ export type ViewingTarget = {
   key: string
   kind: 'channel' | 'app'
   name: string
+  author?: string
   sensitive: boolean
 }
 
@@ -145,8 +146,8 @@ export function createViewing(connection: ViewingInstance | (() => ViewingInstan
 
   const visits = new Set<string>()
   let appVisit: string | null = null
-  const leaveAppVisit = () => {
-    if (appVisit !== null) {
+  const leaveAppVisit = (of?: ViewingTarget) => {
+    if (appVisit !== null && (!of || appVisit === of.key)) {
       appVisit = null
       changed()
     }
@@ -167,6 +168,13 @@ export function createViewing(connection: ViewingInstance | (() => ViewingInstan
     const left = [...visits].filter(key => key !== next)
     for (const key of left) visits.delete(key)
     if (left.length) changed()
+  }
+
+  // A dialog can show a second channel over an open one. Closing it must not
+  // discard the visit underneath or a remembered choice.
+  const leaveChannelVisit = (target: ViewingTarget) => {
+    cancelViewing(target)
+    if (visits.delete(target.key)) changed()
   }
 
   const forgetViewing = (t: ViewingTarget) => {
@@ -250,6 +258,7 @@ export function createViewing(connection: ViewingInstance | (() => ViewingInstan
     canView,
     cancelViewing,
     leaveVisit,
+    leaveChannelVisit,
     forgetViewing,
     markPersonally,
     approveAppVisit,

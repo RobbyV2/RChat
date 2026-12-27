@@ -283,6 +283,8 @@ pub struct Limits {
     pub onboarding_sweep_secs: i64,
     pub notices_keep_days: i64,
     pub reminders_per_account: i64,
+    pub room_events_max: i64,
+    pub room_event_interest_max: i64,
     pub device_move_pair_seconds: i64,
     pub device_move_session_minutes: i64,
     pub device_move_slots_per_network_per_hour: i64,
@@ -337,6 +339,49 @@ pub struct Limits {
     pub resync_jitter_ms: u64,
     pub catch_up_delay_ms: u64,
     pub servers_per_account: i64,
+    pub fed_body_kib: usize,
+    pub fed_calls_per_host_minute: u32,
+    pub fed_calls_per_domain_minute: u32,
+    pub fed_calls_per_network_minute: u32,
+    pub fed_key_fetches_per_minute: usize,
+    pub fed_key_fetches_stamp_at: usize,
+    pub fed_stamp_work: u64,
+    pub fed_key_fetches_per_network_minute: usize,
+    pub fed_lookup_new_hosts_per_minute: usize,
+    pub fed_lookup_new_hosts_per_account_hour: usize,
+    pub fed_lookups_per_account_hour: u32,
+    pub fed_out_conns_per_host: usize,
+    pub fed_out_conns: usize,
+    pub fed_invites_per_host_minute: u32,
+    pub fed_profiles_per_host_minute: u32,
+    pub fed_directory_per_host_minute: u32,
+    pub fed_letter_keys_per_host_minute: u32,
+    pub fed_reports_per_host_day: u32,
+    pub fed_reports_per_subject_day: u32,
+    pub fed_report_hold_days: u32,
+    pub fed_profile_ttl_secs: u32,
+    pub fed_blobs_mib: u32,
+    pub fed_outbox_days: u32,
+    pub fed_remote_servers_per_account: u32,
+    pub fed_remote_members_per_server: u32,
+    pub fed_server_files_mib: u32,
+    pub fed_server_joins_per_host_hour: u32,
+    pub fed_server_joins_per_server_host_hour: u32,
+    pub fed_relay_calls_per_account_minute: u32,
+    pub fed_servers_calls_per_host_minute: u32,
+    pub fed_servers_calls_per_member_minute: u32,
+    pub fed_servers_calls_per_host_minute_max: u32,
+    pub fed_server_vconns_per_host: usize,
+    pub fed_server_vconns_per_member: usize,
+    pub fed_server_stream_events: usize,
+    pub fed_server_stream_secs: u64,
+    pub fed_shared_partners: usize,
+    pub fed_shared_acl_events: usize,
+    pub fed_shared_servers_held: i64,
+    pub fed_shared_store_gib: u32,
+    pub fed_room_events_per_minute: u32,
+    pub fed_room_content_pages_per_minute: u32,
+    pub fed_room_history_days: u32,
     pub member_invites_live: i64,
     pub server_invites_live: i64,
     pub server_invites_stored: i64,
@@ -350,6 +395,12 @@ pub struct Limits {
     pub scheduled_per_account: i64,
     pub server_members_max: i64,
     pub signups_per_network_per_day: u32,
+    pub site_admins_min: i64,
+    pub profiles_max: i64,
+    pub profile_servers_max: usize,
+    pub registration_codes_live_max: i64,
+    pub code_tries_per_address_hour: usize,
+    pub code_tries_per_network_hour: usize,
     pub servers_per_network_per_day: u32,
     pub ws_sockets_max: usize,
     pub session_max_age_secs: i64,
@@ -651,6 +702,8 @@ impl Limits {
             onboarding_sweep_secs: e.get(&st::ONBOARDING_SWEEP_SECS)?,
             notices_keep_days: e.get(&st::NOTICES_KEEP_DAYS)?,
             reminders_per_account: e.get(&st::REMINDERS_PER_ACCOUNT)?,
+            room_events_max: e.get(&st::ROOM_EVENTS_MAX)?,
+            room_event_interest_max: e.get(&st::ROOM_EVENT_INTEREST_MAX)?,
             device_move_pair_seconds: e.get(&st::DEVICE_MOVE_PAIR_SECONDS)?,
             device_move_session_minutes: e.get(&st::DEVICE_MOVE_SESSION_MINUTES)?,
             device_move_slots_per_network_per_hour: e
@@ -700,6 +753,52 @@ impl Limits {
             resync_jitter_ms: e.get(&st::RESYNC_JITTER_MS)?,
             catch_up_delay_ms: e.get(&st::CATCH_UP_DELAY_MS)?,
             servers_per_account: e.get(&st::SERVERS_PER_ACCOUNT)?,
+            fed_body_kib: e.get(&st::FED_BODY_KIB)?,
+            fed_calls_per_host_minute: e.get(&st::FED_CALLS_PER_HOST_MINUTE)?,
+            fed_calls_per_domain_minute: e.get(&st::FED_CALLS_PER_DOMAIN_MINUTE)?,
+            fed_calls_per_network_minute: e.get(&st::FED_CALLS_PER_NETWORK_MINUTE)?,
+            fed_key_fetches_per_minute: e.get(&st::FED_KEY_FETCHES_PER_MINUTE)?,
+            fed_key_fetches_stamp_at: e.get(&st::FED_KEY_FETCHES_STAMP_AT)?,
+            fed_stamp_work: e.get(&st::FED_STAMP_WORK)?,
+            fed_key_fetches_per_network_minute: e.get(&st::FED_KEY_FETCHES_PER_NETWORK_MINUTE)?,
+            fed_lookup_new_hosts_per_minute: e.get(&st::FED_LOOKUP_NEW_HOSTS_PER_MINUTE)?,
+            fed_lookup_new_hosts_per_account_hour: e
+                .get(&st::FED_LOOKUP_NEW_HOSTS_PER_ACCOUNT_HOUR)?,
+            fed_lookups_per_account_hour: e.get(&st::FED_LOOKUPS_PER_ACCOUNT_HOUR)?,
+            fed_out_conns_per_host: e.get(&st::FED_OUT_CONNS_PER_HOST)?,
+            fed_out_conns: e.get(&st::FED_OUT_CONNS)?,
+            fed_invites_per_host_minute: e.get(&st::FED_INVITES_PER_HOST_MINUTE)?,
+            fed_profiles_per_host_minute: e.get(&st::FED_PROFILES_PER_HOST_MINUTE)?,
+            fed_directory_per_host_minute: e.get(&st::FED_DIRECTORY_PER_HOST_MINUTE)?,
+            fed_letter_keys_per_host_minute: e.get(&st::FED_LETTER_KEYS_PER_HOST_MINUTE)?,
+            fed_reports_per_host_day: e.get(&st::FED_REPORTS_PER_HOST_DAY)?,
+            fed_reports_per_subject_day: e.get(&st::FED_REPORTS_PER_SUBJECT_DAY)?,
+            fed_report_hold_days: e.get(&st::FED_REPORT_HOLD_DAYS)?,
+            fed_profile_ttl_secs: e.get(&st::FED_PROFILE_TTL_SECS)?,
+            fed_blobs_mib: e.get(&st::FED_BLOBS_MIB)?,
+            fed_outbox_days: e.get(&st::FED_OUTBOX_DAYS)?,
+            fed_remote_servers_per_account: e.get(&st::FED_REMOTE_SERVERS_PER_ACCOUNT)?,
+            fed_remote_members_per_server: e.get(&st::FED_REMOTE_MEMBERS_PER_SERVER)?,
+            fed_server_files_mib: e.get(&st::FED_SERVER_FILES_MIB)?,
+            fed_server_joins_per_host_hour: e.get(&st::FED_SERVER_JOINS_PER_HOST_HOUR)?,
+            fed_server_joins_per_server_host_hour: e
+                .get(&st::FED_SERVER_JOINS_PER_SERVER_HOST_HOUR)?,
+            fed_relay_calls_per_account_minute: e.get(&st::FED_RELAY_CALLS_PER_ACCOUNT_MINUTE)?,
+            fed_servers_calls_per_host_minute: e.get(&st::FED_SERVERS_CALLS_PER_HOST_MINUTE)?,
+            fed_servers_calls_per_member_minute: e.get(&st::FED_SERVERS_CALLS_PER_MEMBER_MINUTE)?,
+            fed_servers_calls_per_host_minute_max: e
+                .get(&st::FED_SERVERS_CALLS_PER_HOST_MINUTE_MAX)?,
+            fed_server_vconns_per_host: e.get(&st::FED_SERVER_VCONNS_PER_HOST)?,
+            fed_server_vconns_per_member: e.get(&st::FED_SERVER_VCONNS_PER_MEMBER)?,
+            fed_server_stream_events: e.get(&st::FED_SERVER_STREAM_EVENTS)?,
+            fed_server_stream_secs: e.get(&st::FED_SERVER_STREAM_SECS)?,
+            fed_shared_partners: e.get(&st::FED_SHARED_PARTNERS)?,
+            fed_shared_acl_events: e.get(&st::FED_SHARED_ACL_EVENTS)?,
+            fed_shared_servers_held: e.get(&st::FED_SHARED_SERVERS_HELD)?,
+            fed_shared_store_gib: e.get(&st::FED_SHARED_STORE_GIB)?,
+            fed_room_events_per_minute: e.get(&st::FED_ROOM_EVENTS_PER_MINUTE)?,
+            fed_room_content_pages_per_minute: e.get(&st::FED_ROOM_CONTENT_PAGES_PER_MINUTE)?,
+            fed_room_history_days: e.get(&st::FED_ROOM_HISTORY_DAYS)?,
             member_invites_live: e.get(&st::MEMBER_INVITES_LIVE)?,
             server_invites_live: e.get(&st::SERVER_INVITES_LIVE)?,
             server_invites_stored: e.get(&st::SERVER_INVITES_STORED)?,
@@ -713,6 +812,12 @@ impl Limits {
             scheduled_per_account: e.get(&st::SCHEDULED_PER_ACCOUNT)?,
             server_members_max: e.get(&st::SERVER_MEMBERS_MAX)?,
             signups_per_network_per_day: e.get(&st::SIGNUPS_PER_NETWORK_PER_DAY)?,
+            site_admins_min: e.get(&st::SITE_ADMINS_MIN)?,
+            profiles_max: e.get(&st::PROFILES_MAX)?,
+            profile_servers_max: e.get(&st::PROFILE_SERVERS_MAX)?,
+            registration_codes_live_max: e.get(&st::REGISTRATION_CODES_LIVE_MAX)?,
+            code_tries_per_address_hour: e.get(&st::CODE_TRIES_PER_ADDRESS_HOUR)?,
+            code_tries_per_network_hour: e.get(&st::CODE_TRIES_PER_NETWORK_HOUR)?,
             servers_per_network_per_day: e.get(&st::SERVERS_PER_NETWORK_PER_DAY)?,
             ws_sockets_max: e.get(&st::WS_SOCKETS_MAX)?,
             session_max_age_secs: e.get(&st::SESSION_MAX_AGE_SECS)?,
@@ -891,6 +996,8 @@ impl Limits {
             onboarding_sweep_secs,
             notices_keep_days,
             reminders_per_account,
+            room_events_max,
+            room_event_interest_max,
             device_move_pair_seconds,
             device_move_session_minutes,
             device_move_slots_per_network_per_hour,
@@ -939,6 +1046,49 @@ impl Limits {
             resync_jitter_ms,
             catch_up_delay_ms,
             servers_per_account,
+            fed_body_kib,
+            fed_calls_per_host_minute,
+            fed_calls_per_domain_minute,
+            fed_calls_per_network_minute,
+            fed_key_fetches_per_minute,
+            fed_key_fetches_stamp_at,
+            fed_stamp_work,
+            fed_key_fetches_per_network_minute,
+            fed_lookup_new_hosts_per_minute,
+            fed_lookup_new_hosts_per_account_hour,
+            fed_lookups_per_account_hour,
+            fed_out_conns_per_host,
+            fed_out_conns,
+            fed_invites_per_host_minute,
+            fed_profiles_per_host_minute,
+            fed_directory_per_host_minute,
+            fed_letter_keys_per_host_minute,
+            fed_reports_per_host_day,
+            fed_reports_per_subject_day,
+            fed_report_hold_days,
+            fed_profile_ttl_secs,
+            fed_blobs_mib,
+            fed_outbox_days,
+            fed_remote_servers_per_account,
+            fed_remote_members_per_server,
+            fed_server_files_mib,
+            fed_server_joins_per_host_hour,
+            fed_server_joins_per_server_host_hour,
+            fed_relay_calls_per_account_minute,
+            fed_servers_calls_per_host_minute,
+            fed_servers_calls_per_member_minute,
+            fed_servers_calls_per_host_minute_max,
+            fed_server_vconns_per_host,
+            fed_server_vconns_per_member,
+            fed_server_stream_events,
+            fed_server_stream_secs,
+            fed_shared_partners,
+            fed_shared_acl_events,
+            fed_shared_servers_held,
+            fed_shared_store_gib,
+            fed_room_events_per_minute,
+            fed_room_content_pages_per_minute,
+            fed_room_history_days,
             member_invites_live,
             server_invites_live,
             server_invites_stored,
@@ -952,6 +1102,12 @@ impl Limits {
             scheduled_per_account,
             server_members_max,
             signups_per_network_per_day,
+            site_admins_min,
+            profiles_max,
+            profile_servers_max,
+            registration_codes_live_max,
+            code_tries_per_address_hour,
+            code_tries_per_network_hour,
             servers_per_network_per_day,
             ws_sockets_max,
             session_max_age_secs,
@@ -1439,6 +1595,11 @@ impl Limits {
                 &st::REMINDERS_PER_ACCOUNT.setting,
                 set(reminders_per_account),
             ),
+            (&st::ROOM_EVENTS_MAX.setting, set(room_events_max)),
+            (
+                &st::ROOM_EVENT_INTEREST_MAX.setting,
+                set(room_event_interest_max),
+            ),
             (
                 &st::DEVICE_MOVE_PAIR_SECONDS.setting,
                 set(device_move_pair_seconds),
@@ -1522,6 +1683,148 @@ impl Limits {
             (&st::RESYNC_JITTER_MS.setting, set(resync_jitter_ms)),
             (&st::CATCH_UP_DELAY_MS.setting, set(catch_up_delay_ms)),
             (&st::SERVERS_PER_ACCOUNT.setting, set(servers_per_account)),
+            (&st::FED_BODY_KIB.setting, set(fed_body_kib)),
+            (
+                &st::FED_CALLS_PER_HOST_MINUTE.setting,
+                set(fed_calls_per_host_minute),
+            ),
+            (
+                &st::FED_CALLS_PER_DOMAIN_MINUTE.setting,
+                set(fed_calls_per_domain_minute),
+            ),
+            (
+                &st::FED_CALLS_PER_NETWORK_MINUTE.setting,
+                set(fed_calls_per_network_minute),
+            ),
+            (
+                &st::FED_KEY_FETCHES_PER_MINUTE.setting,
+                set(fed_key_fetches_per_minute),
+            ),
+            (
+                &st::FED_KEY_FETCHES_STAMP_AT.setting,
+                set(fed_key_fetches_stamp_at),
+            ),
+            (&st::FED_STAMP_WORK.setting, set(fed_stamp_work)),
+            (
+                &st::FED_KEY_FETCHES_PER_NETWORK_MINUTE.setting,
+                set(fed_key_fetches_per_network_minute),
+            ),
+            (
+                &st::FED_LOOKUP_NEW_HOSTS_PER_MINUTE.setting,
+                set(fed_lookup_new_hosts_per_minute),
+            ),
+            (
+                &st::FED_LOOKUP_NEW_HOSTS_PER_ACCOUNT_HOUR.setting,
+                set(fed_lookup_new_hosts_per_account_hour),
+            ),
+            (
+                &st::FED_LOOKUPS_PER_ACCOUNT_HOUR.setting,
+                set(fed_lookups_per_account_hour),
+            ),
+            (
+                &st::FED_OUT_CONNS_PER_HOST.setting,
+                set(fed_out_conns_per_host),
+            ),
+            (&st::FED_OUT_CONNS.setting, set(fed_out_conns)),
+            (
+                &st::FED_INVITES_PER_HOST_MINUTE.setting,
+                set(fed_invites_per_host_minute),
+            ),
+            (
+                &st::FED_PROFILES_PER_HOST_MINUTE.setting,
+                set(fed_profiles_per_host_minute),
+            ),
+            (
+                &st::FED_DIRECTORY_PER_HOST_MINUTE.setting,
+                set(fed_directory_per_host_minute),
+            ),
+            (
+                &st::FED_LETTER_KEYS_PER_HOST_MINUTE.setting,
+                set(fed_letter_keys_per_host_minute),
+            ),
+            (
+                &st::FED_REPORTS_PER_HOST_DAY.setting,
+                set(fed_reports_per_host_day),
+            ),
+            (
+                &st::FED_REPORTS_PER_SUBJECT_DAY.setting,
+                set(fed_reports_per_subject_day),
+            ),
+            (&st::FED_REPORT_HOLD_DAYS.setting, set(fed_report_hold_days)),
+            (&st::FED_PROFILE_TTL_SECS.setting, set(fed_profile_ttl_secs)),
+            (&st::FED_BLOBS_MIB.setting, set(fed_blobs_mib)),
+            (&st::FED_OUTBOX_DAYS.setting, set(fed_outbox_days)),
+            (
+                &st::FED_REMOTE_SERVERS_PER_ACCOUNT.setting,
+                set(fed_remote_servers_per_account),
+            ),
+            (
+                &st::FED_REMOTE_MEMBERS_PER_SERVER.setting,
+                set(fed_remote_members_per_server),
+            ),
+            (&st::FED_SERVER_FILES_MIB.setting, set(fed_server_files_mib)),
+            (
+                &st::FED_SERVER_JOINS_PER_HOST_HOUR.setting,
+                set(fed_server_joins_per_host_hour),
+            ),
+            (
+                &st::FED_SERVER_JOINS_PER_SERVER_HOST_HOUR.setting,
+                set(fed_server_joins_per_server_host_hour),
+            ),
+            (
+                &st::FED_RELAY_CALLS_PER_ACCOUNT_MINUTE.setting,
+                set(fed_relay_calls_per_account_minute),
+            ),
+            (
+                &st::FED_SERVERS_CALLS_PER_HOST_MINUTE.setting,
+                set(fed_servers_calls_per_host_minute),
+            ),
+            (
+                &st::FED_SERVERS_CALLS_PER_MEMBER_MINUTE.setting,
+                set(fed_servers_calls_per_member_minute),
+            ),
+            (
+                &st::FED_SERVERS_CALLS_PER_HOST_MINUTE_MAX.setting,
+                set(fed_servers_calls_per_host_minute_max),
+            ),
+            (
+                &st::FED_SERVER_VCONNS_PER_HOST.setting,
+                set(fed_server_vconns_per_host),
+            ),
+            (
+                &st::FED_SERVER_VCONNS_PER_MEMBER.setting,
+                set(fed_server_vconns_per_member),
+            ),
+            (
+                &st::FED_SERVER_STREAM_EVENTS.setting,
+                set(fed_server_stream_events),
+            ),
+            (
+                &st::FED_SERVER_STREAM_SECS.setting,
+                set(fed_server_stream_secs),
+            ),
+            (&st::FED_SHARED_PARTNERS.setting, set(fed_shared_partners)),
+            (
+                &st::FED_SHARED_ACL_EVENTS.setting,
+                set(fed_shared_acl_events),
+            ),
+            (
+                &st::FED_SHARED_SERVERS_HELD.setting,
+                set(fed_shared_servers_held),
+            ),
+            (&st::FED_SHARED_STORE_GIB.setting, set(fed_shared_store_gib)),
+            (
+                &st::FED_ROOM_EVENTS_PER_MINUTE.setting,
+                set(fed_room_events_per_minute),
+            ),
+            (
+                &st::FED_ROOM_CONTENT_PAGES_PER_MINUTE.setting,
+                set(fed_room_content_pages_per_minute),
+            ),
+            (
+                &st::FED_ROOM_HISTORY_DAYS.setting,
+                set(fed_room_history_days),
+            ),
             (&st::MEMBER_INVITES_LIVE.setting, set(member_invites_live)),
             (&st::SERVER_INVITES_LIVE.setting, set(server_invites_live)),
             (
@@ -1556,6 +1859,21 @@ impl Limits {
                 &st::SIGNUPS_PER_NETWORK_PER_DAY.setting,
                 set(signups_per_network_per_day),
             ),
+            (&st::SITE_ADMINS_MIN.setting, set(site_admins_min)),
+            (&st::PROFILES_MAX.setting, set(profiles_max)),
+            (&st::PROFILE_SERVERS_MAX.setting, set(profile_servers_max)),
+            (
+                &st::REGISTRATION_CODES_LIVE_MAX.setting,
+                set(registration_codes_live_max),
+            ),
+            (
+                &st::CODE_TRIES_PER_ADDRESS_HOUR.setting,
+                set(code_tries_per_address_hour),
+            ),
+            (
+                &st::CODE_TRIES_PER_NETWORK_HOUR.setting,
+                set(code_tries_per_network_hour),
+            ),
             (
                 &st::SERVERS_PER_NETWORK_PER_DAY.setting,
                 set(servers_per_network_per_day),
@@ -1576,6 +1894,17 @@ impl Limits {
                 set(oauth_key_rotate_days),
             ),
         ]
+    }
+
+    /// Relay grant for one host. Count each connected member once, even
+    /// when the member has several virtual connections.
+    pub fn fed_servers_calls(&self, live_members: usize) -> u32 {
+        rchat_fed::servers::calls_per_minute(
+            self.fed_servers_calls_per_host_minute,
+            self.fed_servers_calls_per_member_minute,
+            self.fed_servers_calls_per_host_minute_max,
+            live_members,
+        )
     }
 
     /// The checks between limits.
@@ -1926,6 +2255,42 @@ mod tests {
             .map(|(k, v)| (k.to_string(), v.clone()))
             .collect();
         Limits::load(&|name| set.get(name).cloned())
+    }
+
+    #[test]
+    fn federation_grants_and_stream_windows_use_configured_bounds() {
+        let defaults = Limits::default();
+        assert_eq!(defaults.fed_servers_calls(0), 1200);
+        assert_eq!(defaults.fed_servers_calls(1), 1230);
+        assert_eq!(defaults.fed_servers_calls(usize::MAX), 120_000);
+        let limits = load(&[
+            ("FED_SERVERS_CALLS_PER_HOST_MINUTE", "100".into()),
+            ("FED_SERVERS_CALLS_PER_MEMBER_MINUTE", "7".into()),
+            ("FED_SERVERS_CALLS_PER_HOST_MINUTE_MAX", "119".into()),
+            ("FED_SERVER_VCONNS_PER_HOST", "91".into()),
+            ("FED_SERVER_VCONNS_PER_MEMBER", "2".into()),
+            ("FED_SERVER_STREAM_EVENTS", "1500".into()),
+            ("FED_SERVER_STREAM_SECS", "11".into()),
+        ])
+        .unwrap();
+        assert_eq!(limits.fed_servers_calls(2), 114);
+        assert_eq!(limits.fed_servers_calls(3), 119);
+        assert_eq!(
+            (
+                limits.fed_server_vconns_per_host,
+                limits.fed_server_vconns_per_member
+            ),
+            (91, 2)
+        );
+        assert_eq!(
+            (
+                limits.fed_server_stream_events,
+                limits.fed_server_stream_secs
+            ),
+            (1500, 11)
+        );
+        let lower = load(&[("FED_SERVERS_CALLS_PER_HOST_MINUTE_MAX", "100".into())]).unwrap();
+        assert_eq!(lower.fed_servers_calls(0), 100);
     }
 
     /// Values of other limits that let `name` take every value of its range.

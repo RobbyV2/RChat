@@ -233,7 +233,7 @@ operations! {
     NEVER => [
         guest_chat_status, guest_chat_post, server_guest_access, room_view, room_guest_status,
         room_guest_post, room_messages, framing, widget_guest_access, locations, widget_post,
-        metadata, open, view,
+        metadata, open, view, widget_forum_posts,
     ];
     NEVER => [
         webhook_info, execute, delete_hook_message, edit_hook_message, list_hooks, create_hook,
@@ -250,6 +250,8 @@ operations! {
     NEVER => [
         login, logout, redeem_move_grant, client_consent, exchange, exchange_confirmation, forward_exchange,
         backchannel_logout, callback, start, recover, challenge, register, finish, words,
+        check_registration_code, registration_codes, create_registration_code, get_registration_code,
+        edit_registration_code, revoke_registration_code, registration_accounts,
     ];
     NEVER => [
         list_shares, create_share, get_share, delete_share, request, cancel, media_cookie,
@@ -284,8 +286,50 @@ operations! {
         put_dm_seal, list_seal_jobs, start_job, get_job,
     ];
 
+    // Following and publishing to a profile require the account's own session.
+    NEVER => [
+        profile_posts_list, profile_posts_get_post, profile_posts_create, profile_posts_edit,
+        social_feed,
+        profile_posts_delete_post, profile_posts_follow, profile_posts_unfollow,
+        profile_posts_following, profile_posts_followed_accounts, profile_posts_rss, profile_posts_media,
+        channel_messages_rss, room_messages_rss,
+        profile_posts_muted, profile_posts_mute, profile_posts_unmute,
+        profile_posts_context, profile_posts_tags, profile_posts_search, profile_posts_follow_tag,
+        profile_posts_unfollow_tag, profile_posts_poll_vote, profile_posts_poll_close,
+        profile_posts_put_reaction, profile_posts_delete_reaction, profile_posts_saved,
+        profile_posts_notices, profile_posts_notices_read, profile_posts_remote_read,
+        profile_posts_remote_follow, profile_posts_remote_unfollow, profile_posts_remote_following,
+    ];
+
+    // Direct sessions manage infrastructure, storage policy and paired mesh devices.
+    NEVER => [
+        domain_challenge,
+        handoff_pair, handoff_mint, handoff_exchange,
+        mesh_settings, set_mesh_settings,
+        pin_device_media, open_device_media, remove_device_media,
+        waku_nodes,
+        waku_mesh,
+        social_policy, update_social_policy,
+        admin_hidden_mirrors, admin_verify_hidden,
+        admin_resolve_ens,
+        stage_filecoin_piece,
+        group_handler, pin_ipfs_media, open_ipfs_media, unpin_ipfs_media, admin_domain_sso,
+        admin_add_domain, admin_edit_domain, admin_disable_domain,
+        admin_check_domain,
+        get_address_card, resolve_network_name, admin_renew_address_card,
+        admin_infrastructure, admin_update_infrastructure, admin_domains, admin_domain,
+        placement_groups, create_placement_group, placement_group, patch_placement_group,
+        delete_placement_group, placement_servers, place_server, list_copies, get_copy,
+        storage_offer, media_where, server_storage, put_server_storage,
+        mesh_devices, pair_mesh_device, unpair_mesh_device, mesh_pairings,
+        mesh_uplink, server_mesh, set_server_mesh,
+    ];
+
     // Identity and backup operations never belong to a delegated encryption device.
     NEVER => [
+        letters_own_keys, letters_put_key, letters_lookup_key, letters_send_sealed,
+        letters_sealed_file, letters_report_sealed, letters_mixed_send, letters_mixed_file,
+        fed_letter_keys, letters_forward,
         e2ee_get_backup, e2ee_put_backup, e2ee_delete_backup, e2ee_backup_items,
         e2ee_put_backup_items, e2ee_register_device, e2ee_rename_device, e2ee_approval,
         e2ee_approve, e2ee_bind_challenge, e2ee_bind, e2ee_revoke, e2ee_share, e2ee_create_group,
@@ -298,16 +342,25 @@ operations! {
         e2ee_self_update, e2ee_tree, e2ee_user_devices, e2ee_welcomes, e2ee_delete_welcome,
     ];
 
+    NEVER => [
+        admin_profile_catalog, admin_profiles, admin_profile_create, admin_profile, admin_profile_update,
+        admin_sso_rules, admin_sso_rules_update,
+        admin_profile_delete, admin_profile_archive, admin_profile_unarchive, admin_user_policy,
+        admin_profile_members, admin_profile_move, admin_profile_jobs, admin_profile_job,
+        admin_profile_pause, admin_profile_resume,
+        admin_user_policy_update, admin_user_profile, account_policy, account_policy_servers,
+    ];
     // Site administration. Security, credentials, branding and exports stay closed even with admin.
     NEVER => [
         admin_list_applications, admin_allow_admin_scope, admin_disallow_admin_scope,
         admin_put_brand_asset, admin_delete_brand_asset, admin_e2ee_compliance_export,
         admin_e2ee_problems, admin_encryption, admin_keys_backed_up, admin_confirm_copies,
         admin_require_encryption, admin_rotate_keys, rotate_provider_keys, admin_pow_patch, admin_pow_rotate,
-        admin_export_reports, admin_require_server_encryption,
+        admin_export_reports, admin_require_server_encryption, admin_config_reload, admin_config_export,
     ];
     NEVER => [
         admin_create_account, admin_delete_user, admin_more_time, admin_remove_phrase,
+        site_admins, grant_site_admin, revoke_site_admin, admin_site_action, fed_hosts, fed_action, fed_status,
         admin_sign_out, admin_temp_password, admin_reset_two_factor,
     ];
     ADMIN => [
@@ -324,14 +377,41 @@ operations! {
         admin_patch_settings,
     ];
 
+    // Scheduled stages. Listings follow channel visibility, roster access also needs moderation.
+    NEVER => [
+        app_action, app_usage, app_shrink, app_retention, app_share_links, app_share_link,
+        app_end_share_link, app_claim_share_link, app_links, app_link_offer, app_link_decide,
+        app_migration, app_link_remote,
+        app_remote_access, app_remote_manage, remote_app_call,
+        workspace_apps, install_workspace, workspace_app, update_workspace, remove_workspace,
+        dm_apps, install_dm_app, clear_dm_apps, open_workspace, app_mark, app_unmark, app_marks, app_replies,
+        app_reply, app_edit_reply, app_delete_reply, app_export, app_import, app_grants, app_grant,
+        app_revoke,
+        app_query, app_record, app_write, app_signals, send_app_signal, doc_state, doc_edit,
+        doc_versions, doc_save, doc_version, doc_restore, sheet_values, sheet_export, sheet_import,
+        admin_plugins, admin_plugins_switch,
+    ];
+    CHANNEL_READ => [upcoming_events, server_events, channel_events];
+    MODERATE => [create_event, edit_event, cancel_event, interested];
+    ACCOUNT => [notify_me, stop_notifying];
+    CALLS => [
+        start_event, end_event, room_status, mute_member, unmute_member,
+        disconnect_member, start_stage, answer_invite, offer_speaker, lower_hands,
+    ];
+
     // The person's own account, notifications, friendships and uploads.
     ACCOUNT => [
         me, patch_me, put_my_avatar, delete_my_avatar, my_presence, get_privacy, patch_privacy,
         push_rules, update_push_rules, active, dismiss,
         forum_get, forum_patch, forum_posts_list, forum_posts_create, forum_post_state,
-        forum_tag_create, forum_tag_patch, forum_tag_delete,
+        forum_vote, forum_clear_vote, forum_follow, forum_unfollow, forum_post_edit, forum_engagement,
+        forum_post_move, forum_post_share, forum_revisions, forum_wiki_edit,
+        forum_revision_hide, forum_revision_restore,
+        forum_answer, forum_clear_answer, forum_tag_create, forum_tag_patch, forum_tag_delete,
         forum_moderators_list, forum_moderators_add, forum_moderators_remove,
-        letters_list, letters_counts, letters_create, letters_get, letters_reply,
+        letters_list, letters_counts, letters_create, letters_get, letters_reply, letters_timer,
+        letters_drafts_list, letters_draft_save, letters_draft_delete,
+        letters_rules, letters_rules_save,
         letters_mark_read, letters_accept, letters_ignore, letters_archive, letters_trash,
         letters_restore, letters_pin, letters_mute, letters_leave, letters_rejoin,
     ];
@@ -363,6 +443,26 @@ operations! {
     ];
 
     // Server membership, discovery, configuration and member powers.
+    // A server grant here cannot be extended to another instance.
+    NEVER => [
+        remote_upload, remote_media,
+        remote_servers, remote_instance, remote_join, remote_leave, remote_server, remote_members,
+        remote_messages, remote_send, remote_thread, remote_reply,
+        remote_react, remote_unreact, remote_edit, remote_delete,
+        remote_read, remote_search, remote_pins, remote_pin, remote_unpin, remote_poll, remote_vote, remote_retract_vote,
+        remote_add_option, remote_close_poll, remote_reopen_poll, remote_voters,
+        server_federation, update_server_federation, server_federation_hosts,
+        put_server_federation_host, delete_server_federation_host,
+        server_policies, put_server_policy, delete_server_policy,
+        activitypub_discover, activitypub_accounts, activitypub_feed,
+        activitypub_follow, activitypub_reaction, activitypub_reply,
+        activitypub_interactions, activitypub_remove_reply, activitypub_moderate,
+        activitypub_report,
+        list_partners, add_partner, remove_partner,
+        admin_fed_rooms, admin_fed_room_hides, admin_fed_room_action,
+        fed_invite, fed_icon, fed_profile, fed_avatar, fed_directory,
+        fed_reports, fed_report, patch_fed_report, report_receipt,
+    ];
     SERVERS => [
         list_my_servers,approved_servers,
     ];
@@ -423,7 +523,7 @@ operations! {
 
     // Channel, DM, thread and mixed message routes. Uses refer to the resolved target.
     CHANNEL_READ => [
-        channel_messages, channel_pins, channel_threads,
+        channel_messages, channel_pins, channel_threads, forum_follows, forum_follows_unread,
     ];
     INBOX => [
         list_inbox, unreads,

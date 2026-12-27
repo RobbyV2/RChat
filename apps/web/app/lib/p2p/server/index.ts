@@ -65,6 +65,9 @@ import * as tickets from './ticket_ops'
 import * as commandRuns from './command_runs'
 import * as search from './search'
 import * as messages from './messages'
+import * as roomEvents from './room_events'
+import { stagePolicy } from './stage'
+import * as workspace from '../workspace'
 import { switchesIn } from './switches'
 import * as transfer from './transfer'
 import * as codes from './codes'
@@ -337,6 +340,7 @@ export class Servers {
   ])
   readonly runner = bindModule(runner, ctx(this), ['runnables'])
   readonly reports = bindModule(reports, ctx(this), [
+    'badgeEvidence',
     'queued',
     'report',
     'reportsOf',
@@ -364,6 +368,8 @@ export class Servers {
     'threadOf',
     'typing',
   ])
+  readonly roomEvents = bindModule(roomEvents, ctx(this), ['list', 'write'])
+  readonly workspace = bindModule(workspace, ctx(this), ['list', 'write'])
   readonly forums = bindModule(forums, ctx(this), ['applyForumAction', 'saveForum'])
   readonly purges = bindModule(purges, ctx(this), ['purge', 'purgeCount'])
   readonly views = bindModule(views, ctx(this), [
@@ -446,6 +452,7 @@ export class Servers {
       limits: { ...this.local.sync, ...deps.limits },
       inbox: this.local.inbox,
       dag: () => this.storeLimits().dag,
+      continueHistory: deps.continueHistory,
     })
     this.gossip = new Gossip({
       clock: this.clock,
@@ -529,6 +536,18 @@ export class Servers {
       onFull: deps.voiceFull,
       mediaChoices: (room, ch) => callMediaChoices(switchesIn(ctx(this), room, ch)),
       rights: (room, ch, ik) => search.voiceRights(ctx(this), room, ch, ik),
+      eventSpeaker: (room, ch) => roomEvents.speaker(ctx(this), room, ch),
+      stage: stagePolicy(ctx(this)),
+      identityChanged: fn => {
+        let owner = node.ik
+        let moved = node.moved
+        return node.onChange(() => {
+          if (node.ik === owner && moved === node.moved) return
+          owner = node.ik
+          moved = node.moved
+          fn()
+        })
+      },
       guest: (room, ch, via, g) => search.voiceGuest(ctx(this), room, ch, via, g),
       certs: ik => {
         const d = node.anyDevicesOf(ik)

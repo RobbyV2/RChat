@@ -298,6 +298,7 @@ export const E2EE_EMPTY: E2eeState = {
 const renewedOf = (s: Setup) => (s.kind === 'registered' || s.kind === 'first') && !!s.renewed
 
 export interface E2eeActions {
+  e2eeLetterDevice(): Pick<Mls, 'newLetterKey' | 'signLetterKey' | 'openLetter'> | null
   e2eeDialog(d: E2eeDialog | null): void
   // Sets this browser's device up; `reauth` confirms making the account's first key.
   e2eeSetUp(reauth?: ReAuthBody): Promise<void>
@@ -1502,6 +1503,22 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   const annotating = new Set<string>()
 
   const actions: E2eeActions = {
+    e2eeLetterDevice: () => {
+      const r = running
+      const { me, e2ee } = get()
+      if (
+        !r ||
+        r.username !== me?.username ||
+        e2ee.device?.state !== 'active' ||
+        r.device !== e2ee.device.id ||
+        e2ee.keyAlarm ||
+        !e2ee.holdsKey ||
+        !e2ee.backup.held
+      )
+        return null
+      const { newLetterKey, signLetterKey, openLetter } = r.mls
+      return { newLetterKey, signLetterKey, openLetter }
+    },
     e2eeDialog: d => patch(e => ({ ...e, dialog: d })),
     e2eeSetUp: async reauth => {
       const at = scopeNow()

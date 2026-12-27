@@ -52,11 +52,49 @@ fn matching(
 }
 
 impl Files {
+    #[cfg(test)]
     pub(super) fn open(root: &Path, origin: &str, username: &str) -> Result<Self, Local> {
+        Self::open_with_vault(root, origin, username, None)
+    }
+
+    pub(super) fn open_with_vault(
+        root: &Path,
+        origin: &str,
+        username: &str,
+        vault: crate::storage::Protection,
+    ) -> Result<Self, Local> {
+        Self::profile(root, origin, username, vault, true)
+    }
+
+    /// A phrase restore may resume an enrollment but must never provision one.
+    pub(super) fn resume_with_vault(
+        root: &Path,
+        origin: &str,
+        username: &str,
+        vault: crate::storage::Protection,
+    ) -> Result<Self, Local> {
+        Self::profile(root, origin, username, vault, false)
+    }
+
+    fn profile(
+        root: &Path,
+        origin: &str,
+        username: &str,
+        vault: crate::storage::Protection,
+        create: bool,
+    ) -> Result<Self, Local> {
         let instance = Storage::open(root, origin).map_err(failed)?;
         let dir = Storage::open(&instance.0, username).map_err(failed)?;
         let path = dir.0.join(FILE);
         let new = !path.try_exists().map_err(failed)?;
+        if !create
+            && (new
+                || !std::fs::symlink_metadata(dir.0.join(KEY))
+                    .map_err(failed)?
+                    .is_file())
+        {
+            return Err(failed("missing device"));
+        }
         if !new && !std::fs::symlink_metadata(&path).map_err(failed)?.is_file() {
             return Err(failed("file"));
         }
@@ -66,13 +104,24 @@ impl Files {
             Database::open(&path)
         }
         .map_err(failed)?;
-        let tx = db.begin_write().map_err(failed)?;
-        let mut empty = true;
-        for name in StoreName::ALL {
-            let rows = tx.open_table(table(name)).map_err(failed)?;
-            empty &= rows.iter().map_err(failed)?.next().is_none();
+        if !create {
+            let tx = db.begin_read().map_err(failed)?;
+            let rows = tx.open_table(table(StoreName::Meta)).map_err(failed)?;
+            let device = encoded(&Key::text(rchat_e2ee::device::records::meta::DEVICE))?;
+            if rows.get(device.as_slice()).map_err(failed)?.is_none() {
+                return Err(failed("missing enrollment"));
+            }
         }
-        tx.commit().map_err(failed)?;
+        let dir = dir.protected(vault, &[(KEY, 32)]).map_err(failed)?;
+        let mut empty = create;
+        if create {
+            let tx = db.begin_write().map_err(failed)?;
+            for name in StoreName::ALL {
+                let rows = tx.open_table(table(name)).map_err(failed)?;
+                empty &= rows.iter().map_err(failed)?.next().is_none();
+            }
+            tx.commit().map_err(failed)?;
+        }
         let files = Self {
             db,
             dir,
@@ -86,11 +135,11 @@ impl Files {
         let mut key = Zeroizing::new([0u8; 32]);
         if create && !self.dir.0.join(KEY).try_exists().map_err(failed)? {
             random::fill(&mut *key).map_err(failed)?;
-            self.dir.write(KEY, &*key).map_err(failed)?;
+            self.dir.write_secret(KEY, &*key).map_err(failed)?;
         }
         let bytes = Zeroizing::new(
             self.dir
-                .read(KEY, 32)
+                .read_secret(KEY, 32)
                 .map_err(failed)?
                 .ok_or_else(|| failed("missing"))?,
         );
@@ -250,6 +299,33 @@ impl Store for Files {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn resuming_a_cleared_slot_never_makes_a_database_or_replacement_key() {
+        let root = tempfile::tempdir().unwrap();
+        let origin = "https://chat.example";
+        let resume = || Files::resume_with_vault(root.path(), origin, "kim", None);
+        let instance = Storage::open(root.path(), origin).unwrap();
+        let dir = Storage::open(&instance.0, "kim").unwrap();
+        assert!(resume().is_err());
+        assert!(!dir.0.join(FILE).exists() && !dir.0.join(KEY).exists());
+        drop(Files::open(root.path(), origin, "kim").unwrap());
+        assert!(resume().is_err());
+        let files = Files::open(root.path(), origin, "kim").unwrap();
+        files
+            .write(vec![Write::Put {
+                store: StoreName::Meta,
+                key: Some(Key::text("device")),
+                value: json!({}),
+            }])
+            .await
+            .unwrap();
+        drop(files);
+        drop(resume().unwrap());
+        std::fs::remove_file(dir.0.join(KEY)).unwrap();
+        assert!(resume().is_err());
+        assert!(!dir.0.join(KEY).exists());
+    }
 
     #[tokio::test]
     async fn transactions_survive_reopen_and_wiping_destroys_the_key() {

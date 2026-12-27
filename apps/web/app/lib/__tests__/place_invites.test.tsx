@@ -143,6 +143,32 @@ placeContract(invites, (kind, world) => {
     return here
   }
 
+  if (hosted) {
+    test('a revived link below the first page keeps its old number in the manager list', async () => {
+      const w = world()
+      const here = seat(w, [], true, true)
+      if (isUnsupported(here)) throw new Error(here.line)
+      const before: (number | null)[] = []
+      answerOp(w.ann.account.api, ops.list_passwords, ({ query }) => {
+        const cursor = query?.before ?? null
+        before.push(cursor)
+        return {
+          protected: true,
+          permanent: false,
+          closed: false,
+          next: cursor === null ? 28 : null,
+          passwords: [password(cursor === null ? 28 : 3, 'ann')],
+        } as never
+      })
+      const stop = here.watch()
+      await flush()
+      await flush()
+      expect(before).toEqual([null, 28])
+      expect(here.state.get().rows.map(row => row.id)).toEqual(['28', '3'])
+      stop()
+    })
+  }
+
   test('invite rows stay until the last view closes, including when a read is in flight', async () => {
     const here = open()
     const closeSettings = here.watch()

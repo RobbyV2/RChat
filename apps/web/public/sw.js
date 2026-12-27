@@ -22,6 +22,9 @@ const asset = url =>
   url.pathname.startsWith('/fonts/') ||
   (SHELL_FILES.includes(url.pathname) && url.pathname !== '/sw.js')
 const html = res => (res.headers.get('content-type') || '').includes('text/html')
+// A sign-in must reach the serving domain with its current response headers.
+// Neither an offline shell nor a cached consent page can complete it.
+const domainSignIn = path => /^\/handoff(?:\/|[?#]|$)/.test(path)
 // The site's browser check: shown for one visit, never kept as a page.
 const gated = res => res.headers.has('x-trust-gate')
 
@@ -30,7 +33,9 @@ self.addEventListener('install', event => {
     caches
       .open(CACHE)
       .then(async cache => {
-        const paths = [...new Set([...SHELL_MANIFEST, ...SHELL_FILES])]
+        const paths = [...new Set([...SHELL_MANIFEST, ...SHELL_FILES])].filter(
+          path => !domainSignIn(path)
+        )
         await Promise.all(
           paths.map(async path => {
             const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' })
@@ -282,6 +287,7 @@ self.addEventListener('fetch', event => {
   const { request } = event
   const url = new URL(request.url)
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api')) return
+  if (domainSignIn(url.pathname)) return
 
   if (request.method === 'POST' && url.pathname === '/share-target/') {
     const pending = acceptShare(request)

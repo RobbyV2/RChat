@@ -52,18 +52,37 @@ impl Place {
 
 /// The key a file posted in `place` is stored under now: `None` while the place stores plain.
 /// The place resolves through the access gate for `user`; one they can't see is a 404.
+#[cfg(test)]
 pub(crate) async fn upload_key(
     db: &Db,
     user: &User,
     place: Place,
 ) -> Result<Option<MediaKey>, ApiError> {
-    match place {
-        Place::Channel(id) => resolve_channel(db, id, Some(user), &Proof::none())
-            .await
-            .map(|_| ())?,
-        Place::Dm(id) => resolve_dm(db, id, user).await.map(|_| ())?,
-    }
-    place_key(db, place).await
+    Ok(upload_place(db, user, place).await?.1)
+}
+
+/// Resolve the server and encryption of an upload together. A client cannot
+/// choose a different server's storage rules by supplying its name.
+pub(crate) async fn upload_place(
+    db: &Db,
+    user: &User,
+    place: Place,
+) -> Result<(Option<String>, Option<MediaKey>), ApiError> {
+    let server = match place {
+        Place::Channel(id) => {
+            use crate::api::SettingsExt as _;
+            let channel = resolve_channel(db, id, Some(user), &Proof::none()).await?;
+            channel
+                .switches(&crate::api::Settings::cached(db).await)
+                .on::<rchat_settings::features::Attachments>()?;
+            Some(channel.server().name().to_owned())
+        }
+        Place::Dm(id) => {
+            resolve_dm(db, id, user).await?;
+            None
+        }
+    };
+    Ok((server, place_key(db, place).await?))
 }
 
 /// The key a file posted in `place` is stored under now, for a caller already allowed there (an
@@ -174,7 +193,7 @@ static SEALING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 /// plain object was left (`plain_object`) only has that object deleted. Returns whether this
 /// call changed something.
 pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiError> {
-    let Some(bucket) = state.bucket() else {
+    let Some(bucket) = state.bucket_for(id).await? else {
         return Ok(false);
     };
     let _permit = SEALING.acquire().await.map_err(ApiError::internal)?;
@@ -188,7 +207,7 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
         (row.try_get(1)?, row.try_get(2)?, row.try_get(3)?);
     if sealed.is_some() {
         return match left {
-            Some(_) => plain_gone(state, id).await.map(|_| true),
+            Some(_) => plain_gone(state, id, &bucket).await.map(|_| true),
             None => Ok(false),
         };
     }
@@ -220,7 +239,7 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
         mark(&mut conn, id, &key, &facts).await?
     };
     if marked == 1 {
-        plain_gone(state, id).await?;
+        plain_gone(state, id, &bucket).await?;
         return Ok(true);
     }
     let gone = !files::exists(db, id).await?;
@@ -232,10 +251,7 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
 
 /// Deletes the plain S3 object of the sealed file `id` and clears its mark; a failed delete
 /// keeps the mark for the next sweep.
-async fn plain_gone(state: &AppState, id: &str) -> Result<(), ApiError> {
-    let Some(bucket) = state.bucket() else {
-        return Ok(());
-    };
+async fn plain_gone(state: &AppState, id: &str, bucket: &s3::Bucket) -> Result<(), ApiError> {
     bucket
         .remove_object(s3_key(id))
         .await
@@ -296,7 +312,7 @@ pub(crate) async fn seal_file_on(
 /// Files kept in S3 marked for sealing or for the deletion of a plain object they left (a
 /// background sealing that did not finish, a delete that failed), a batch per run.
 pub(crate) async fn sweep(state: &AppState) -> Result<usize, ApiError> {
-    if state.s3.is_none() {
+    if state.s3.is_none() && state.named_stores.is_empty() {
         return Ok(0);
     }
     let ids = files::plain_objects(&state.db, SWEEP_BATCH).await?;
@@ -369,7 +385,12 @@ pub(crate) async fn reseal_now(
     let total = chunks(size as u64);
     let in_s3 = stored == 0 && size > 0;
     let _permit = SEALING.acquire().await.map_err(ApiError::internal)?;
-    let resealed = match (in_s3, state.bucket()) {
+    let bucket = if in_s3 {
+        state.bucket_for(id).await?
+    } else {
+        None
+    };
+    let resealed = match (in_s3, &bucket) {
         (true, None) => return Ok(Some(Outcome::Left)),
         (true, Some(bucket)) => {
             let object = bucket
@@ -423,7 +444,7 @@ pub(crate) async fn reseal_now(
     if marked == 0 && in_s3 {
         let now = files::seal_key(db, id).await?;
         if matches!(now, None | Some(None))
-            && let Some(bucket) = state.bucket()
+            && let Some(bucket) = bucket
             && let Err(e) = bucket.remove_object(sealed_key(id)).await
         {
             tracing::warn!("s3 delete failed for {}: {e}", sealed_key(id));
@@ -456,7 +477,12 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     };
     let total = chunks(size as u64);
     let in_s3 = stored == 0 && size > 0;
-    let data = match (in_s3, state.bucket()) {
+    let bucket = if in_s3 {
+        state.bucket_for(id).await?
+    } else {
+        None
+    };
+    let data = match (in_s3, &bucket) {
         (false, _) => {
             let rows = files::chunks(db, id).await?;
             let mut data = Vec::with_capacity(size as usize);
@@ -487,7 +513,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     if data.len() as i64 != size {
         return Ok(false);
     }
-    if let (true, Some(bucket)) = (in_s3, state.bucket()) {
+    if let Some(bucket) = &bucket {
         bucket
             .upload_object(s3_key(id), &data, &mime)
             .await
@@ -503,7 +529,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     }
     tx.commit().await?;
     if marked == 1
-        && let Some(bucket) = state.bucket()
+        && let Some(bucket) = bucket
         && let Err(e) = bucket.remove_object(sealed_key(id)).await
     {
         tracing::warn!("s3 delete failed for {}: {e}", sealed_key(id));

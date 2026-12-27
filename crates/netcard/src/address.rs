@@ -91,14 +91,18 @@ fn https(raw: &str) -> Option<Destination> {
     Some(dest)
 }
 
-fn hidden(kind: Kind, raw: &str) -> Option<Destination> {
-    let host = raw.strip_prefix("http://")?;
-    let valid = match kind {
+/// Check a canonical bare host using the same rules as signed card routes.
+pub fn valid_hidden_host(kind: Kind, host: &str) -> bool {
+    match kind {
         Kind::Onion => host.strip_suffix(".onion").is_some_and(onion),
         Kind::I2p => i2p(host),
         _ => false,
-    };
-    if !valid {
+    }
+}
+
+fn hidden(kind: Kind, raw: &str) -> Option<Destination> {
+    let host = raw.strip_prefix("http://")?;
+    if !valid_hidden_host(kind, host) {
         return None;
     }
     Destination::new(host, 80)

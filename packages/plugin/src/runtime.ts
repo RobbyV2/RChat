@@ -24,6 +24,7 @@ export interface RuntimeOptions {
   readonly budget?: Budget
   /** Maximum time a host request may wait for a worker reply. Set to 0 to disable. */
   readonly requestTimeoutMs?: number
+  readonly onRequestTimeout?: () => void
 }
 
 export function createPluginRuntime(options: RuntimeOptions) {
@@ -85,6 +86,7 @@ export function createPluginRuntime(options: RuntimeOptions) {
               if (!waiter) return
               pending.delete(id)
               waiter.reject(new PluginRequestTimeoutError())
+              options.onRequestTimeout?.()
             }, requestTimeoutMs)
           : undefined
       pending.set(id, { resolve, reject, timer })

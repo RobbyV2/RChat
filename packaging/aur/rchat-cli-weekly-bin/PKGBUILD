@@ -1,0 +1,24 @@
+pkgname=rchat-cli-weekly-bin
+pkgver={{PKGVER}}
+pkgrel=1
+pkgdesc='Command-line client for RChat instances (weekly build)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/{{REPO}}'
+license=('MIT')
+depends=('gcc-libs' 'glibc')
+provides=('rchat-cli')
+conflicts=('rchat-cli-bin')
+options=('!debug' '!strip')
+source_x86_64=("{{CLI_LINUX_X64_FILE}}::{{CLI_LINUX_X64_URL}}")
+source_aarch64=("{{CLI_LINUX_ARM64_FILE}}::{{CLI_LINUX_ARM64_URL}}")
+sha256sums_x86_64=('{{CLI_LINUX_X64_SHA256}}')
+sha256sums_aarch64=('{{CLI_LINUX_ARM64_SHA256}}')
+
+package() {
+  install -Dm755 "$srcdir/rchat-cli" "$pkgdir/usr/bin/rchat-cli"
+  install -Dm644 "$srcdir/completions/rchat-cli.bash" "$pkgdir/usr/share/bash-completion/completions/rchat-cli"
+  install -Dm644 "$srcdir/completions/_rchat-cli" "$pkgdir/usr/share/zsh/site-functions/_rchat-cli"
+  install -Dm644 "$srcdir/completions/rchat-cli.fish" "$pkgdir/usr/share/fish/vendor_completions.d/rchat-cli.fish"
+  install -Dm644 -t "$pkgdir/usr/share/man/man1" "$srcdir"/man/*.1
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

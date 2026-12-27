@@ -1,4 +1,6 @@
+import { createFollows, supportsFollows } from './follows'
 import { hostedOrigin } from './inbox/origin'
+import { openHostedEventRoom } from './room_event_navigation'
 import { ask, sendTo } from './asks'
 import type { InboxQuery } from './api'
 import { client } from './client/client'
@@ -6,6 +8,7 @@ import type { AccountSession } from './client/session'
 
 import {
   DM_PLACE,
+  FOLLOWS_INBOX,
   INSTANCE_INBOX,
   entryOf,
   type InboxAdapter,
@@ -34,12 +37,13 @@ const queryOf = (view: InboxView): InboxQuery => ({
 const viewKey = (view: InboxView) => `${view.unread}\n${view.kind ?? ''}\n${view.place ?? ''}`
 
 export const untilFor = (base: InboxUntil | undefined, shown: InboxEntry[]): InboxUntil => {
-  const out = { ...(base ?? { pings: 0, groups: 0, friends: 0 }) }
+  const out: InboxUntil = { ...(base ?? { pings: 0, groups: 0, friends: 0 }) }
   for (const e of shown) {
     const item = e.raw as InboxItem
     if (item.source === 'ping') out.pings = Math.max(out.pings, item.id)
     else if (item.source === 'group') out.groups = Math.max(out.groups, item.id)
-    else out.friends = Math.max(out.friends, item.id)
+    else if (item.source === 'event') out.events = Math.max(out.events ?? 0, item.id)
+    else if (item.source === 'friend') out.friends = Math.max(out.friends, item.id)
   }
   return out
 }
@@ -65,7 +69,7 @@ const EMPTY_PAGES_MAX = 5
 // member without full history can still read everything it returns since they joined.
 // After losing any of those permissions, ask again before reusing a cached page.
 function narrowed(s: RChatState, prev: RChatState) {
-  if (prev.me?.username !== s.me?.username) return true
+  if (prev.me?.username !== s.me?.username || prev.blocked !== s.blocked) return true
   if (
     prev.me?.servers !== s.me?.servers &&
     prev.me?.servers.some(v => !s.me?.servers.some(now => now.name === v.name))
@@ -121,6 +125,7 @@ export function createInboxSources(acct: AccountSession) {
   const offAccess = store.subscribe((s, prev) => {
     if (!narrowed(s, prev)) return
     access++
+    follows.refresh()
     for (const listener of [...revoked]) listener()
   })
   // Home and the full panel can display the same query at different times. Carry the
@@ -139,13 +144,14 @@ export function createInboxSources(acct: AccountSession) {
     const s = store.getState()
     if (
       disposed ||
-      entry.adapter !== INSTANCE_INBOX ||
+      (entry.adapter !== INSTANCE_INBOX && entry.adapter !== FOLLOWS_INBOX) ||
       s.blocked[entry.actor.username] ||
       (entry.expiresAtMs !== undefined && entry.expiresAtMs <= acct.time.now())
     )
       return false
     const item = entry.raw as InboxItem
     const page = pages.get(item)
+    if (entry.adapter === FOLLOWS_INBOX && (!page || item.source !== 'follow')) return false
     if (page && (page.session !== sessionMark() || page.access !== access)) return false
     if (item.scope?.startsWith('d')) {
       const dm = s.dms.find(d => d.id === Number(item.scope?.slice(1)))
@@ -188,7 +194,8 @@ export function createInboxSources(acct: AccountSession) {
     subscribeRows: changed => {
       let previous = access
       return store.subscribe((s, prev) => {
-        if (previous !== access) {
+        if (s.eventInboxRev !== prev.eventInboxRev) changed('invalidate')
+        else if (previous !== access) {
           previous = access
           changed('invalidate')
         } else if (
@@ -223,7 +230,13 @@ export function createInboxSources(acct: AccountSession) {
       let at = cursor
       let until: InboxUntil | undefined
       for (let i = 0; ; i++) {
-        const page = await live(sendTo(acct, ask.inbox(queryOf(view), at)))
+        const following = view.kind === 'following'
+        const request = following
+          ? ask.call(ops.list_inbox, {
+              query: { ...queryOf(view), include: 'follows', cursor: at, limit: 50 },
+            })
+          : ask.inbox(queryOf(view), at)
+        const page = await live(sendTo(acct, request))
         if (disposed || sessionMark() !== mark || version !== access) throw new Ended()
         if (cursor === null && page.until) until ??= page.until
         if (!purpose)
@@ -244,7 +257,13 @@ export function createInboxSources(acct: AccountSession) {
             until: purpose ? undefined : until,
           }
           for (const item of items) pages.set(item, source)
-          return { entries: items.map(it => entryOf(INSTANCE_INBOX, it)), next: page.next }
+          const adapter = following ? FOLLOWS_INBOX : INSTANCE_INBOX
+          return {
+            entries: items
+              .filter(it => (it.source === 'follow') === following)
+              .map(it => entryOf(adapter, it)),
+            next: page.next,
+          }
         }
         at = page.next
       }
@@ -288,6 +307,13 @@ export function createInboxSources(acct: AccountSession) {
         s.openFriends(item.kind === 'friend_request' ? 'pending' : 'all')
         return
       }
+      if (item.source === 'event' && item.server && item.scope?.startsWith('c'))
+        return openHostedEventRoom(acct, item.server, Number(item.scope.slice(1)))
+      if (item.source === 'group' && item.server && item.scope?.startsWith('c')) {
+        const id = Number(item.scope.slice(1))
+        if (s.servers[item.server]?.channels.some(c => c.id === id && c.kind === 'voice'))
+          return openHostedEventRoom(acct, item.server, id, false)
+      }
       if (item.scope === null || item.message_id === null) return
       return s.openPing({
         id: item.id,
@@ -304,9 +330,21 @@ export function createInboxSources(acct: AccountSession) {
     },
   }
 
+  const follows = createFollows(acct, instanceInbox)
   const sources = holderSources(acct, inboxSource)
   const empty: InboxAdapter[] = []
-  const inboxAdapters = () => (disposed ? empty : sources.get())
+  let previous: InboxAdapter[] | undefined
+  let registered: InboxAdapter[] = []
+  const inboxAdapters = () => {
+    if (disposed) return empty
+    const holders = sources.get()
+    if (!supportsFollows(store.getState())) return holders
+    if (previous !== holders) {
+      previous = holders
+      registered = [...holders, follows.adapter]
+    }
+    return registered
+  }
   const listeners = new Set<() => void>()
   const subscribeAdapters = (listener: () => void) => {
     if (disposed) return () => {}
@@ -326,6 +364,9 @@ export function createInboxSources(acct: AccountSession) {
     for (const changed of listeners) changed()
   }
   const offIdentities = sources.subscribe(notify)
+  const offFollows = store.subscribe((s, prev) => {
+    if (supportsFollows(s) !== supportsFollows(prev)) notify()
+  })
   const adapterCounts = () => inboxAdapters().reduce((total, a) => total + (a.count?.() ?? 0), 0)
   const subscribeCounts = (listener: () => void) => {
     const subscribe = () =>
@@ -344,6 +385,7 @@ export function createInboxSources(acct: AccountSession) {
 
   return {
     instanceInbox,
+    follows,
     adapterOf: (id: string) => inboxAdapters().find(a => a.id === id),
     inboxAdapters,
     subscribeAdapters,
@@ -352,6 +394,8 @@ export function createInboxSources(acct: AccountSession) {
     dispose() {
       disposed = true
       offAccess()
+      offFollows()
+      follows.dispose()
       revoked.clear()
       offIdentities()
       notify()

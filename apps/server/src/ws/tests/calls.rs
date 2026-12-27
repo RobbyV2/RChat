@@ -2283,6 +2283,7 @@ fn off(control: &'static str, message: &str) -> crate::ws::protocol::Refused {
         reason: Some(Box::new(crate::api::Reason {
             kind: crate::api::ReasonKind::OffSite,
             control: Some(control.to_string()),
+            value: None,
             retry_after: None,
             field: None,
             until: None,

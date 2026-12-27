@@ -6,6 +6,7 @@ use axum::extract::ws::Utf8Bytes;
 use tokio::sync::{OnceCell, mpsc};
 
 use crate::api::access::ChannelPolicy;
+use crate::infrastructure::placement::sockets::{Id, Position};
 use crate::ws::WsEvent;
 
 /// Events each connection's inbox holds by default.
@@ -16,7 +17,10 @@ pub const CHANNELS_KEPT: usize = 100_000;
 pub struct Fanned {
     pub ev: WsEvent,
     pub seq: u64,
+    pub(crate) position: Option<Position>,
+    pub(crate) group_marker: Option<Box<(Id, Vec<String>)>>,
     json: OnceLock<Option<Utf8Bytes>>,
+    positioned: OnceLock<Utf8Bytes>,
     order: OnceCell<Arc<Vec<i64>>>,
 }
 
@@ -25,7 +29,10 @@ impl Fanned {
         Fanned {
             ev,
             seq,
+            position: None,
+            group_marker: None,
             json: OnceLock::new(),
+            positioned: OnceLock::new(),
             order: OnceCell::new(),
         }
     }
@@ -62,6 +69,24 @@ impl Fanned {
             })
             .clone()
     }
+
+    /// Cache the extension only for the shared client serialization. A poll
+    /// or bulk deletion rewritten for one viewer must stay private to them.
+    pub(crate) fn positioned(&self, frame: Utf8Bytes) -> Utf8Bytes {
+        let Some(at) = &self.position else {
+            return frame;
+        };
+        if self
+            .json
+            .get()
+            .and_then(Option::as_ref)
+            .is_some_and(|shared| std::ptr::eq(shared.as_str(), frame.as_str()))
+        {
+            self.positioned.get_or_init(|| at.annotate(frame)).clone()
+        } else {
+            at.annotate(frame)
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -72,6 +97,7 @@ pub enum Topic {
     Server(String),
     View(String),
     Room(String),
+    Remote(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +107,7 @@ pub enum Target<'a> {
     Server(&'a str),
     View(&'a str),
     Room(&'a str),
+    Remote(&'a str),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -104,6 +131,10 @@ fn users(list: &[String]) -> Vec<Target<'_>> {
 pub fn route(ev: &WsEvent) -> Route<'_> {
     let to = Route::To;
     match ev {
+        WsEvent::Remote { target, .. } => match target.strip_prefix("/member/") {
+            Some(user) => to(vec![Target::User(user)]),
+            None => to(vec![Target::Remote(target)]),
+        },
         WsEvent::RoomContent {
             publication,
             channel: _,
@@ -234,7 +265,9 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             camera: _,
             screen: _,
         } => to(vec![Target::Server(server)]),
-        WsEvent::VoiceStage {
+        WsEvent::Inbox { username, .. } => to(vec![Target::User(username)]),
+        WsEvent::RoomEvent { server, .. }
+        | WsEvent::VoiceStage {
             server,
             channel_id: _,
             stage: _,
@@ -564,6 +597,19 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             to(targets)
         }
         WsEvent::Banned { username } => to(vec![Target::User(username)]),
+        WsEvent::PolicyChanged {
+            scope: rchat_wire::event::PolicyScope::Account,
+            username,
+            ..
+        } => to(username.iter().map(|name| Target::User(name)).collect()),
+        // A socket checks its own profile before accepting a shared invalidation.
+        WsEvent::PolicyChanged { .. } => Route::Everyone,
+        WsEvent::SiteAdminChanged { username, .. } => {
+            let mut targets = vec![Target::Admins];
+            targets.extend(username.iter().map(|name| Target::User(name)));
+            to(targets)
+        }
+        WsEvent::MembersChanged { server, .. } => to(vec![Target::View(server)]),
         WsEvent::SettingsChanged { settings: _ } | WsEvent::BrandChanged { brand: _ } => {
             Route::Everyone
         }
@@ -618,6 +664,7 @@ fn grants(ev: &WsEvent) -> Vec<(Target<'_>, Topic)> {
 
 struct Reg {
     tx: mpsc::Sender<Arc<Fanned>>,
+    group_socket: bool,
     lagged: Arc<AtomicBool>,
     evicted: Arc<AtomicBool>,
     topics: HashMap<Topic, u64>,
@@ -640,6 +687,7 @@ struct Index {
     servers: HashMap<String, HashSet<u64>>,
     views: HashMap<String, HashSet<u64>>,
     rooms: HashMap<String, HashSet<u64>>,
+    remote: HashMap<String, HashSet<u64>>,
 }
 
 impl Index {
@@ -652,6 +700,7 @@ impl Index {
             Topic::User(u) => Some((&mut self.users, u)),
             Topic::Server(s) => Some((&mut self.servers, s)),
             Topic::View(s) => Some((&mut self.views, s)),
+            Topic::Remote(s) => Some((&mut self.remote, s)),
             Topic::Room(s) => Some((&mut self.rooms, s)),
         }
     }
@@ -696,6 +745,11 @@ impl Index {
         let Some(reg) = self.conns.get_mut(&conn) else {
             return;
         };
+        // Membership grants for group sockets are installed explicitly after
+        // their placement and access checks, with a dispatcher position.
+        if reg.group_socket && at != 0 {
+            return;
+        }
         if let Some(seen) = reg.topics.get_mut(&topic) {
             *seen = (*seen).max(at);
             return;
@@ -710,6 +764,7 @@ impl Index {
             Target::User(u) => self.users.get(u),
             Target::Server(s) => self.servers.get(s),
             Target::View(s) => self.views.get(s),
+            Target::Remote(s) => self.remote.get(s),
             Target::Room(s) => self.rooms.get(s),
         }
     }
@@ -770,6 +825,10 @@ impl Router {
     }
 
     pub fn open(&self, conn: u64, topics: &HashSet<Topic>) -> Inbox {
+        self.open_for(conn, topics, false)
+    }
+
+    pub(crate) fn open_for(&self, conn: u64, topics: &HashSet<Topic>, group_socket: bool) -> Inbox {
         let (tx, rx) = mpsc::channel(self.inbox.load(Ordering::Relaxed));
         let lagged = Arc::new(AtomicBool::new(false));
         let evicted = Arc::new(AtomicBool::new(false));
@@ -778,6 +837,7 @@ impl Router {
             conn,
             Reg {
                 tx,
+                group_socket,
                 lagged: lagged.clone(),
                 evicted: evicted.clone(),
                 topics: HashMap::new(),
@@ -858,6 +918,26 @@ impl Router {
         self.index.read().unwrap().conns.len()
     }
 
+    /// A lost stateless stream affects only listeners to those servers. Wake
+    /// them through their normal inbox-overflow path, behind earlier entries.
+    pub(crate) fn lag_servers(&self, servers: &[String]) {
+        let index = self.index.read().unwrap();
+        let mut affected = index.wild.clone();
+        for server in servers {
+            if let Some(listeners) = index.servers.get(server) {
+                affected.extend(listeners);
+            }
+        }
+        let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let wake = Arc::new(Fanned::new(WsEvent::Resync, seq));
+        for id in affected {
+            if let Some(reg) = index.conns.get(&id) {
+                reg.lagged.store(true, Ordering::Relaxed);
+                reg.push(&wake);
+            }
+        }
+    }
+
     /// Whether any connection of this process listens for `user`'s own events.
     pub fn has_user(&self, user: &str) -> bool {
         self.index
@@ -868,7 +948,37 @@ impl Router {
             .is_some_and(|conns| !conns.is_empty())
     }
 
+    /// Let a revoked local session recheck its token before the bus round trip.
+    pub(crate) fn notify_local_user(&self, username: &str, event: &WsEvent) {
+        let index = self.index.read().unwrap();
+        if let Some(conns) = index.users.get(username) {
+            let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+            let fanned = Arc::new(Fanned::new(event.clone(), seq));
+            for conn in conns {
+                index.push(*conn, &fanned);
+            }
+        }
+    }
+
+    /// Called under the hub's dispatch lock. An ordinary socket never sees
+    /// this internal marker, even on a wildcard subscription.
+    pub(crate) fn group_marker(&self, conn: u64, at: Id, added: Vec<String>) {
+        let index = self.index.read().unwrap();
+        if let Some(reg) = index.conns.get(&conn).filter(|r| r.group_socket) {
+            let mut marker = Fanned::new(
+                WsEvent::Resync,
+                self.seq.fetch_add(1, Ordering::Relaxed) + 1,
+            );
+            marker.group_marker = Some(Box::new((at, added)));
+            reg.push(&Arc::new(marker));
+        }
+    }
+
     pub fn deliver(&self, ev: WsEvent) {
+        self.deliver_at(ev, None);
+    }
+
+    pub(crate) fn deliver_at(&self, ev: WsEvent, position: Option<Position>) {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let added = grants(&ev);
         if !added.is_empty() {
@@ -883,7 +993,9 @@ impl Router {
                 }
             }
         }
-        let fanned = Arc::new(Fanned::new(ev, seq));
+        let mut fanned = Fanned::new(ev, seq);
+        fanned.position = position;
+        let fanned = Arc::new(fanned);
         let index = self.index.read().unwrap();
         match route(&fanned.ev) {
             Route::Everyone => {

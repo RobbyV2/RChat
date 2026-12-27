@@ -9,7 +9,12 @@ export interface PluginManifest {
     readonly required: readonly string[]
     readonly optional: readonly string[]
   }
-  readonly parts: { readonly worker: 'worker.js'; readonly page?: string }
+  readonly abi?: 'rchat-1'
+  readonly parts: {
+    readonly worker: 'worker.js'
+    readonly page?: string
+    readonly wasm?: 'plugin.wasm'
+  }
 }
 
 export interface PluginContext {

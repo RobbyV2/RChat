@@ -1,6 +1,6 @@
 import { olderThan, PAGE, type RecordStore, type RecordTable, type Stored } from './records'
 
-const table = <T extends Stored>(rows: Map<string, Stored>): RecordTable<T> => {
+export const memoryTable = <T extends Stored>(rows: Map<string, Stored>): RecordTable<T> => {
   const sorted = () => [...rows.values()].sort((a, b) => (olderThan(a, b) ? 1 : -1))
   return {
     put: async records => {
@@ -47,7 +47,7 @@ export const memoryRecords = (): RecordStore => {
     open: name => {
       const rows = tables.get(name) ?? new Map<string, Stored>()
       tables.set(name, rows)
-      return table(rows)
+      return memoryTable(rows)
     },
     remove: async name => {
       tables.get(name)?.clear()

@@ -9,14 +9,15 @@ import { useAccount, useStore } from '../lib/client/react'
 import { switcherSession } from '../lib/client/switch_actor'
 import { allowsAccountOrigin } from '../lib/client/hosted_policy'
 import { restoreStreamer } from '../lib/start'
-import { passwordSignup } from '../lib/features'
+import { registrationOffer } from '../lib/registration'
 import { NAME_MAX, charCount } from '../lib/rules'
 import type { RouteOwner } from '../lib/view'
 import type { AvatarKind } from '../lib/types'
 import type { AccountSession } from '../lib/client/session'
 import type { PassKind } from '../lib/password'
 import { parseTrustInfo } from '../lib/trust/policy'
-import { showPasswordForm, showRegister } from '../lib/sso'
+import { showPasswordForm } from '../lib/sso'
+import { RegistrationCodeStep, RegistrationNotice, type CheckedCode } from './registration_code'
 import { ProviderButtons } from './sso/provider_buttons'
 import { AvatarPicker } from './avatar_picker'
 import { AccountWords, PassSwitch } from './word_grid'
@@ -49,6 +50,7 @@ export function SignInStep({
   missing = false,
   selectAccount,
   onSuccess,
+  initialCode,
   adding = false,
   back = '/',
 }: {
@@ -57,6 +59,7 @@ export function SignInStep({
   selectAccount?: (user: string | null, mode: Mode | 'guest') => AccountSession | null
   onSuccess: (account: AccountSession) => void
   back?: string
+  initialCode?: string
   adding?: boolean
 }) {
   const account = useAccount()
@@ -72,22 +75,28 @@ export function SignInStep({
   const instance = useStore(s => s.instance)
   const auth = instance?.auth
   const trust = parseTrustInfo(instance)
-  const passwordEnabled = showPasswordForm(
-    auth,
-    typeof window === 'undefined' ? '' : window.location.search
-  )
-
-  const guestsEnabled = useStore(s => s.settings.guests_enabled)
-  const recovery = useStore(s => s.settings.backup_phrase)
+  const site = useStore(s => s.settings)
+  const guestsEnabled = site.guests_enabled
+  const recovery = site.backup_phrase
   const [recovering, setRecovering] = useState(false)
   const [moving, setMoving] = useState(false)
-  const movesOn = useStore(s => s.settings.device_move !== false)
-  const e2eeOn = useStore(s => s.settings.e2ee === true)
+  const movesOn = site.device_move !== false
+  const e2eeOn = site.e2ee === true
   const [shared, setShared] = useState(false)
 
-  const [picked, setMode] = useState<Mode>('login')
-  const signup = useStore(s => passwordSignup(s.settings)) && showRegister(auth)
+  const [picked, setMode] = useState<Mode>(initialCode === undefined ? 'login' : 'register')
+  const [enterCode, setEnterCode] = useState(initialCode !== undefined && initialCode !== '')
+  const [checked, setChecked] = useState<CheckedCode | null>(null)
+  const [linkedCode, setLinkedCode] = useState(initialCode ?? '')
+  const signupPage = initialCode !== undefined
+  const offer = registrationOffer(site, auth, signupPage)
+  const signup = offer !== 'closed'
+  const needsCode = offer === 'codes'
   const mode: Mode = signup ? picked : 'login'
+  const passwordEnabled =
+    mode === 'register' ||
+    showPasswordForm(auth, typeof window === 'undefined' ? '' : window.location.search)
+  const checking = mode === 'register' && !checked && (needsCode || enterCode)
   const [username, setUsername] = useState(owner?.username ?? '')
   const [passKind, setPassKind] = useState<PassKind>('text')
   const [password, setPassword] = useState('')
@@ -103,9 +112,9 @@ export function SignInStep({
   // usually done before the button is pressed.
   useEffect(() => {
     const name = username.trim()
-    if (!name || !passwordEnabled) return
+    if (checking || !name || !passwordEnabled) return
     return time().after(600, () => account.conn.trust.prefetch(name))
-  }, [account, username, passwordEnabled])
+  }, [account, username, passwordEnabled, checking])
 
   useEffect(() => {
     restoreStreamer(account)
@@ -115,7 +124,7 @@ export function SignInStep({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (busy) return
+    if (busy || checking) return
     if (missing) {
       setError('Connect to an RChat instance first')
       return
@@ -178,6 +187,7 @@ export function SignInStep({
         username: name,
         ...cred,
         avatar_kind: avatarKind,
+        ...(checked ? { code: checked.code } : {}),
         ...(avatarKind === 'color' ? { avatar_color: avatarColor } : {}),
       })
       if (failed?.field === 'username') setNameError(failed.message)
@@ -224,6 +234,11 @@ export function SignInStep({
       disabled={busy}
       onClick={() => {
         setMode(value)
+        if (value === 'login') {
+          setLinkedCode('')
+          setChecked(null)
+          setEnterCode(false)
+        }
         setError(null)
         setNameError(null)
       }}
@@ -236,6 +251,12 @@ export function SignInStep({
 
   return (
     <>
+      {signupPage && !signup && (
+        <p role="status" className="text-sm text-on-surface-variant">
+          Password sign-ups are closed on{' '}
+          <Name of={instanceAddress(account.conn.host)} look="wrap-anywhere" />.
+        </p>
+      )}
       {signup && !owner && (
         <Surface pad="2xs" gap="2xs" row tone="base" radius="full" align="stretch">
           {tab('login', 'Log in')}
@@ -254,7 +275,47 @@ export function SignInStep({
           onSuccess={onSuccess}
         />
       )}
-      {passwordEnabled && (!owner || owner.username !== null) && (
+      {checking && (
+        <RegistrationCodeStep
+          initial={linkedCode}
+          required={needsCode}
+          onChecked={value => {
+            setLinkedCode('')
+            setChecked(value)
+            setError(null)
+          }}
+          onSkip={() => {
+            setLinkedCode('')
+            setEnterCode(false)
+            setError(null)
+          }}
+        />
+      )}
+      {mode === 'register' &&
+        !checking &&
+        (checked ? (
+          <RegistrationNotice
+            checked={checked}
+            disabled={busy}
+            change={() => {
+              setChecked(null)
+              setEnterCode(true)
+              setError(null)
+            }}
+          />
+        ) : (
+          <Button
+            place="self-start"
+            disabled={busy}
+            onClick={() => {
+              setEnterCode(true)
+              setError(null)
+            }}
+          >
+            Have a registration code?
+          </Button>
+        ))}
+      {passwordEnabled && !checking && (!owner || owner.username !== null) && (
         <Stack as="form" gap="lg" onSubmit={submit}>
           <Stack gap="none">
             <Stack as="label" gap="2xs">

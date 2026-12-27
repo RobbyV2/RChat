@@ -191,6 +191,15 @@ pub(crate) async fn set_timeout(
     let timeout = granted.moderate(&state.db, &target).await?.acting();
     let t = state.clock.unix();
     let mut tx = state.db.begin().await?;
+    Box::pin(crate::fed::rooms::roles::timeout(
+        &state,
+        &mut tx,
+        timeout.server(),
+        &user,
+        timeout.target(),
+        Some((t + seconds, reason.as_deref())),
+    ))
+    .await?;
     lock_member(&mut tx, timeout.server(), timeout.target()).await?;
     let set = time_out(&mut tx, &timeout, &user.username, t, t + seconds, reason).await?;
     tx.commit().await?;
@@ -303,6 +312,10 @@ pub(crate) async fn remove_timeout(
     let untimeout = granted.moderate(&state.db, &target).await?.acting();
     let (key, target, actor) = (untimeout.server(), untimeout.target(), untimeout.actor());
     let mut tx = state.db.begin().await?;
+    Box::pin(crate::fed::rooms::roles::timeout(
+        &state, &mut tx, key, &user, target, None,
+    ))
+    .await?;
     lock_member(&mut tx, key, target).await?;
     let t = state.clock.unix();
     let before = crate::db::members::lift_timeout(&mut tx, &untimeout)

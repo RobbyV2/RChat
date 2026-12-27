@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod address;
+pub mod ens;
 pub mod routes;
 
 use base64::Engine;
@@ -17,7 +18,7 @@ pub mod wire {
     include!(concat!(env!("OUT_DIR"), "/rchat.net.v1.rs"));
 }
 
-pub use address::{Address, raw_cid};
+pub use address::{Address, raw_cid, valid_hidden_host};
 use wire::{AddressCard, AddressCardBody};
 
 pub const CARD_MAX: usize = 64 * 1024;

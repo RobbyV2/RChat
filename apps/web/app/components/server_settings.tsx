@@ -2,6 +2,7 @@
 import { ask, sendTo } from '../lib/asks'
 
 import { ServerApplications } from './settings/developer/servers'
+import { Workspace } from './apps/workspace'
 import { sharedSection } from './settings_sections'
 import { OverviewSection } from './overview_section'
 import { MemberSearchSection } from './member_search_section'
@@ -42,7 +43,7 @@ import { ALL_PERMS, Perm, hasPerm } from '../lib/types'
 import type { ConfirmChoice, Member, ServerDetail } from '../lib/types'
 import { UserAvatar } from './user_avatar'
 import { PermChecks } from './settings_fields'
-import { passwordName } from './server_access'
+import { confirmReuse, joinedWithText } from '../lib/passwords'
 import { MEMBER_SEARCH_PERMS } from '../lib/member_filters'
 import { WidgetSettings } from './widget_settings'
 import { MemberSearchField, useMemberSearch } from './member_search'
@@ -55,6 +56,7 @@ import { serverCalled } from '../lib/names'
 import { Dialog, FieldError, Sentinel, sectionCls, useOwnServer, DialogActions } from './ui'
 import { LabelText } from './instance_badge'
 import { ServerSettingsPage } from './server_settings_page'
+import { ServerFederationSettings } from './remote/settings'
 import { HostedServer } from '../lib/place/place'
 import { type ServerSettingsSection } from '../lib/server_settings_sections'
 import { Button, CheckRow, RadioRow, TextField } from './controls'
@@ -142,14 +144,17 @@ export function ServerPasswordField({
               action: choice => {
                 const members = choice.startsWith('remove') ? 'remove' : 'keep'
                 const keepGuests = choice === `keep${WITH_OPTION}`
-                sendTo(
-                  account,
-                  ask.call(ops.update_server, {
-                    path: { name: server },
-                    body: { password: next, members, keep_guests: keepGuests },
-                  })
+                confirmReuse(askConfirm, reuse_id =>
+                  sendTo(
+                    account,
+                    ask.call(ops.update_server, {
+                      path: { name: server },
+                      body: { password: next, members, keep_guests: keepGuests, reuse_id },
+                    })
+                  )
                 ).then(
                   inSession(res => {
+                    if (!res) return
                     setPassword('')
                     const guests =
                       changed && members === 'keep'
@@ -520,7 +525,7 @@ function Settings({ server, section }: { server: string; section: ServerSettings
           <Name of={personName(shownOf(m))} withUsername look="block truncate text-sm" />
           {m.joined_via && (
             <span className="block truncate text-xs text-on-surface-variant">
-              Joined with: {passwordName(m.joined_via.label)}
+              {joinedWithText(m.joined_via)}
             </span>
           )}
         </span>
@@ -532,8 +537,10 @@ function Settings({ server, section }: { server: string; section: ServerSettings
   )
 
   const body: Partial<Record<ServerSettingsSection, () => ReactNode>> = {
+    federation: () => <ServerFederationSettings server={server} perms={perms} />,
     safety: () => <ServerSafety detail={detail} />,
     applications: () => <ServerApplications name={server} />,
+    workspace_apps: () => <Workspace server={server} />,
     overview: () => (
       <>
         <OverviewSection place={HostedServer.open(acct, server)} />

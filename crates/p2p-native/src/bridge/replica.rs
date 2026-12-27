@@ -17,6 +17,7 @@ use rchat_p2p::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod forum;
 mod onboarding;
 
 struct Entry {
@@ -487,14 +488,20 @@ impl Replica {
         if !shown.is_object() || !shown["hidden"].is_null() {
             return Ok(None);
         }
-        let wire = &e.wire;
-        let c = &wire["c"];
-        if !matches!(wire["ev"]["t"].as_str(), Some("msg" | "fcopy")) || !c["thread"].is_null() {
+        if !matches!(e.wire["ev"]["t"].as_str(), Some("msg" | "fcopy"))
+            || !e.wire["c"]["thread"].is_null()
+        {
             return Ok(None);
         }
+        Ok(self.display_message(id, e, shown))
+    }
+
+    fn display_message(&self, id: &str, e: &Entry, shown: &Value) -> Option<Value> {
+        let wire = &e.wire;
+        let c = &wire["c"];
         let edit = shown["edit"].as_str().and_then(|k| self.wire(k));
         if shown["edit"].is_string() && edit.is_none() {
-            return Ok(None);
+            return None;
         }
         let body = edit.map(|w| &w["c"]["body"]).unwrap_or_else(|| {
             if c["fwd"].is_object() {
@@ -518,7 +525,7 @@ impl Replica {
         if let Some(end) = e.expires {
             message["expires_at"] = json!(end / 1000)
         }
-        Ok(Some(message))
+        Some(message)
     }
 
     pub fn name_of(&self, ik: &str) -> String {

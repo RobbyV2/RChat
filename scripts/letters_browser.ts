@@ -5,13 +5,19 @@ import { chromium } from 'playwright-core'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { apiTail } from '../apps/web/app/lib/api_version'
-import type { LetterSummary, LetterThread } from '../apps/web/app/lib/api/gen'
+import type {
+  DraftView,
+  LetterRule,
+  LetterSummary,
+  LetterThread,
+} from '../apps/web/app/lib/api/gen'
 import type { LetterDraft } from '../apps/web/app/lib/letters/types'
 
 const base = new URL('../apps/web/', import.meta.url)
 const bundle = await Bun.build({
   entrypoints: [fileURLToPath(new URL('app/lib/__tests__/browser/account_inbox.tsx', base))],
   target: 'browser',
+  external: ['/fonts/*'],
   define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
 })
 if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build inbox fixture')
@@ -27,6 +33,8 @@ const letter = (folder: string): LetterSummary => ({
   subject: folder === 'archive' ? 'Trip itinerary' : 'Meeting minutes',
   snippet: 'Where should we meet?',
   last_at: 1797200000,
+  snooze_until: null,
+  follow_up_at: null,
   unread: true,
   count: 1,
   folder,
@@ -38,12 +46,15 @@ const thread: LetterThread = {
   folder: archive.folder,
   pinned: false,
   muted: false,
+  snooze_until: null,
+  follow_up_at: null,
   unread: 1,
   messages: [
     {
       cid: archive.cid,
       id: 'first',
       parent: null,
+      sealed: null,
       subject: archive.subject,
       author: 'alex',
       from: 'alex',
@@ -59,7 +70,7 @@ const thread: LetterThread = {
   ],
 }
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 try {
   for (const hasTouch of [false, true]) {
     const page = await browser.newPage({
@@ -73,6 +84,11 @@ try {
     const inbox = Promise.withResolvers<void>()
     const firstOpen = Promise.withResolvers<void>()
     const sent: [string, LetterDraft][] = []
+    const drafts = new Map<string, DraftView>()
+    const attempts: string[] = []
+    const canceled: string[] = []
+    let rules: LetterRule[] = []
+    const timers: Record<string, number | null>[] = []
     const conversation = structuredClone(thread)
     let marked = 0
     await page.route('**/*', async route => {
@@ -96,7 +112,43 @@ try {
         if (folder === 'inbox') await inbox.promise
         return route.fulfill({ json: [letter(folder)] })
       }
+      if (path === '/letters/rules') {
+        if (req.method() === 'PUT') rules = req.postDataJSON().rules
+        return route.fulfill({ json: { rules } })
+      }
+      if (path === '/letters/drafts') return route.fulfill({ json: [...drafts.values()] })
+      if (path?.startsWith('/letters/drafts/')) {
+        const id = path.split('/').at(-1)!
+        const prior = drafts.get(id)
+        if (req.method() === 'DELETE') {
+          if (prior && Number(url.searchParams.get('updated_at')) === prior.updated_at) {
+            drafts.delete(id)
+            canceled.push(id)
+            return route.fulfill({ json: { ok: true } })
+          }
+          return route.fulfill({ status: 404, json: { error: 'Draft changed' } })
+        }
+        const body = req.postDataJSON()
+        attempts.push(id)
+        if (attempts.length === 1)
+          return route.fulfill({ status: 400, json: { error: 'Pick another time' } })
+        if (body.id !== id || body.updated_at !== prior?.updated_at)
+          return route.fulfill({ status: 409, json: { error: 'Draft changed' } })
+        const saved: DraftView = {
+          ...body,
+          parent: body.parent ?? null,
+          updated_at: (prior?.updated_at ?? 0) + 1,
+        }
+        drafts.set(id, saved)
+        return route.fulfill({ json: saved })
+      }
       if (path === '/letters/archive') {
+        if (req.method() === 'PATCH') {
+          const timer = req.postDataJSON()
+          timers.push(timer)
+          Object.assign(conversation, { snooze_until: null, follow_up_at: null }, timer)
+          return route.fulfill({ json: { ok: true } })
+        }
         await firstOpen.promise
         return route.fulfill({ json: { ...conversation, unread: marked ? 0 : 1 } })
       }
@@ -212,6 +264,57 @@ try {
     assert.equal(created.body, 'The museum opens at noon.')
     await button('New letter').waitFor()
 
+    // Keep scheduled replies attached to their original parent across edits.
+    await row.click()
+    await button('Reply').first().click()
+    await field('Message').fill('A private scheduled reply')
+    await button('Send later').click()
+    const schedule = page.getByRole('dialog', { name: 'Schedule letter', exact: true })
+    await schedule.getByRole('button', { name: 'Schedule', exact: true }).click()
+    await schedule.getByRole('alert').waitFor()
+    await schedule.getByRole('button', { name: 'Schedule', exact: true }).click()
+    await page.getByText('Letter scheduled.', { exact: true }).waitFor()
+    const [saved] = drafts.values()
+    assert.deepEqual(attempts, [saved.id, saved.id])
+    assert.equal(saved.parent, 'first')
+    assert.equal(saved.updated_at, 1)
+    await page.getByText('Scheduled', { exact: true }).click()
+    await button('Edit and reschedule').click()
+    assert.equal(await field('Message').inputValue(), 'A private scheduled reply')
+    assert.equal(await button('Send').count(), 0)
+    await field('Message').fill('Revised')
+    await button('Save and schedule').click()
+    await schedule.getByRole('button', { name: 'Schedule', exact: true }).click()
+    await page.getByText('Scheduled letter updated.', { exact: true }).waitFor()
+    assert.equal(drafts.size, 1)
+    assert.equal(drafts.get(saved.id)?.body, 'Revised')
+    assert.equal(drafts.get(saved.id)?.updated_at, 2)
+    await noOverflow()
+    await button('Cancel send').click()
+    await button('Delete permanently').click()
+    await page.getByText('Scheduled letter canceled.', { exact: true }).waitFor()
+    assert.deepEqual(canceled, [saved.id])
+    assert.equal(drafts.size, 0)
+    await button('Back to letters').click()
+    await button('Letter rules').click()
+    await button('Add rule').click()
+    await field('Match text').fill('Travel')
+    await page.getByRole('combobox', { name: 'Then' }).selectOption('label')
+    await field('Label name').fill('Trips')
+    await noOverflow()
+    await button('Save rules').click()
+    await row.waitFor()
+    assert.deepEqual(rules, [
+      {
+        field: 'subject',
+        pattern: 'Travel',
+        action: 'label',
+        label: 'Trips',
+        stop: true,
+        enabled: true,
+      },
+    ])
+
     // The two replies share a parent. Navigating between branches keeps that parent visible.
     await row.click()
     const firstReply = page.getByText(draft.body, { exact: true })
@@ -229,11 +332,38 @@ try {
     await button('Timeline').click()
     await secondReply.waitFor()
     assert.equal(await page.getByRole('article').count(), 3)
+    for (const [action, title, confirm, cancel, fieldName] of [
+      ['Snooze', 'Snooze letter', 'Snooze', 'Unsnooze', 'snooze_until'],
+      [
+        'Follow up if no reply',
+        'Follow up if no reply',
+        'Set follow-up',
+        'Cancel follow-up',
+        'follow_up_at',
+      ],
+    ] as const) {
+      if (!hasTouch && action === 'Snooze') {
+        await page.getByRole('heading', { name: archive.subject }).press('s')
+      } else {
+        await button('More letter actions').click()
+        await button(action).click()
+      }
+      const picker = page.getByRole('dialog', { name: title, exact: true })
+      await picker.waitFor()
+      await picker.getByRole('button', { name: confirm, exact: true }).click()
+      await row.waitFor()
+      assert.ok((timers.at(-1)?.[fieldName] ?? 0) > Date.now() / 1000)
+      await row.click()
+      await button(cancel).click()
+      await row.waitFor()
+      assert.deepEqual(timers.at(-1), { [fieldName]: null })
+      await row.click()
+    }
     await noOverflow()
     assert.deepEqual(errors, [])
     console.log(
       hasTouch ? 'phone' : 'desktop',
-      'Letters folders, drafts, recipients and reply branches passed'
+      'Letters folders, drafts, scheduled replies, rules, reminders and reply branches passed'
     )
     await page.close()
   }

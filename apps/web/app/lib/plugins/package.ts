@@ -7,11 +7,12 @@ import { validSha256 } from '../sha256'
 import { FULL, RESERVED_REFUSAL } from './perm_text'
 import { permissionIssues, type PermissionLists, type SharedHost } from './permissions'
 import { compareVersion, packageVersion } from '../packages/version'
+import { validatePluginWasm } from './wasm'
 
 const MIB = 1024 * 1024
 const KIB = 1024
 
-const limits: ArchiveLimits = {
+export const pluginPackageLimits: ArchiveLimits = {
   entries: 200,
   packed: 20 * MIB,
   unpacked: 50 * MIB,
@@ -19,6 +20,7 @@ const limits: ArchiveLimits = {
     switch (name) {
       case 'manifest.json':
       case 'SIGNATURE':
+      case 'BUILD.json':
         return 64 * KIB
       case 'worker.js':
         return 8 * MIB
@@ -55,7 +57,12 @@ const manifest = obj({
   api: lit(1),
   license: title(128),
   permissions: obj({ required: permList, optional: permList }),
-  parts: obj({ worker: lit('worker.js'), page: str().optional() }),
+  abi: lit('rchat-1').optional(),
+  parts: obj({
+    worker: lit('worker.js'),
+    page: str().optional(),
+    wasm: lit('plugin.wasm').optional(),
+  }),
   hooks: obj({ use: arr(str({ min: 1, max: 128 }), { max: 128 }) }).optional(),
   settings: arr(obj({ key: serviceName }), { max: 50 }).optional(),
   depends: record(str({ min: 1, max: 256 }), { max: 24 }).optional(),
@@ -99,7 +106,7 @@ export async function inspectServices(
   input: Uint8Array,
   policy: Inspection
 ): Promise<ServicePackage> {
-  if (input.length > limits.packed) return invalid('Choose a smaller plugin package.')
+  if (input.length > pluginPackageLimits.packed) return invalid('Choose a smaller plugin package.')
   const bytes = new Uint8Array(input)
   const source = policy.source ? new URL(policy.source.href) : null
   if (source && (source.protocol !== 'https:' || source.username || source.password))
@@ -107,13 +114,23 @@ export async function inspectServices(
   const hash = digestHex(bytes)
   if (policy.expectedHash !== undefined && hash !== policy.expectedHash)
     return invalid('The package differs from the one you chose.')
-  const files = await readArchive(bytes, limits)
+  const files = await readArchive(bytes, pluginPackageLimits)
   const body = files.get('manifest.json')
   const info = body && readCanonical(body, manifest, 64 * KIB)
   if (!info || !body || !files.has(info.parts.worker) || info.parts.page !== undefined)
     return invalid('Choose a valid isolated worker plugin.')
   if (!checkFiles(files, info.files, ['manifest.json', 'BUILD.json', 'SIGNATURE']))
     return invalid('The files differ from the signed file list.')
+  const wasm = files.get('plugin.wasm')
+  if (!!info.parts.wasm !== !!wasm || !!info.abi !== !!wasm)
+    return invalid('The plugin WebAssembly file and ABI must match the manifest.')
+  if (wasm) {
+    try {
+      await validatePluginWasm(wasm)
+    } catch {
+      return invalid('Unsupported WebAssembly plugin or unavailable WebAssembly support.')
+    }
+  }
   const signature = files.get('SIGNATURE')
   const signer = signature ? await verifyManifest(body, signature, 'plugin') : null
   if (signer && policy.blockedKeys.has(signer.key)) return invalid('This signing key is blocked.')

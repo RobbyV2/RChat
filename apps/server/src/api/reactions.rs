@@ -46,6 +46,15 @@ fn check_emoji(emoji: &str) -> Result<&'static str, ApiError> {
     canonical_emoji(emoji).ok_or_else(|| ApiError::invalid("Not an emoji", "emoji"))
 }
 
+// A hidden host contributes neither names nor counts on this local copy.
+// The message id and instance binding must belong to the same server.
+const VISIBLE_REACTOR:&str="(NOT EXISTS(SELECT 1 FROM room_hidden WHERE kind='host') OR NOT EXISTS(
+    SELECT 1 FROM messages hrm JOIN channels hrc ON hrc.id=hrm.channel_id
+    JOIN fed_rooms hrr ON hrr.server=hrc.server JOIN room_hidden hrh ON hrh.room=hrr.room
+    WHERE hrm.id=r.message_id AND hrh.kind='host' AND (
+        EXISTS(SELECT 1 FROM fed_room_identities hri WHERE hri.room=hrr.room AND hri.member=r.username AND hri.door=hrh.target)
+        OR substr(r.username,length(r.username)-length(hrh.target))='@'||hrh.target)))";
+
 /// Reaction summaries of `msgs` from `viewer`'s point of view (`me`), in one query.
 pub(crate) async fn attach_reactions(
     db: &Db,
@@ -56,7 +65,7 @@ pub(crate) async fn attach_reactions(
         return Ok(());
     }
     let sql = format!(
-        "SELECT message_id, emoji, COUNT(*), MIN(created_at) / 1000, MAX(CASE WHEN username = $1 THEN 1 ELSE 0 END) FROM reactions WHERE message_id IN ({}) GROUP BY message_id, emoji ORDER BY message_id, MIN(created_at), emoji",
+        "SELECT message_id, emoji, COUNT(*), MIN(created_at) / 1000, MAX(CASE WHEN username = $1 THEN 1 ELSE 0 END) FROM reactions r WHERE message_id IN ({}) AND {VISIBLE_REACTOR} GROUP BY message_id, emoji ORDER BY message_id, MIN(created_at), emoji",
         placeholders(2, msgs.len())
     );
     let mut query =
@@ -287,7 +296,20 @@ pub(crate) async fn react_as(
         None => right,
         Some(run) => right.for_run(run)?,
     };
-    let mut tx = state.db.begin().await?;
+    #[cfg(feature = "server-plugins")]
+    let plugin = match run {
+        None => crate::server_plugins::actions::reaction(state, &right, emoji).await?,
+        Some(_) => None,
+    };
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    let edit = Box::pin(crate::fed::rooms::interactions::begin(
+        state,
+        &mut tx,
+        resolved.scope().server(),
+        id,
+        &right.actor().username,
+    ))
+    .await?;
     let result = store::react(
         &state.db,
         &mut tx,
@@ -302,9 +324,25 @@ pub(crate) async fn react_as(
         tx.commit().await?;
         return Ok(result);
     }
+    if let Some(edit) = edit {
+        Box::pin(edit.finish(
+            state,
+            &mut tx,
+            crate::fed::rooms::interactions::Change::Reaction(emoji, true),
+        ))
+        .await?;
+    }
     let event = reaction_event(state, &mut tx, Change::Added(&right), emoji).await?;
+    #[cfg(feature = "server-plugins")]
+    if let Some(write) = &plugin {
+        write.current()?;
+    }
     tx.commit().await?;
     state.hub.broadcast(event);
+    #[cfg(feature = "server-plugins")]
+    if let Some(write) = plugin {
+        write.committed().await;
+    }
     ping_author(state, &right, emoji).await;
     Ok(result)
 }
@@ -330,10 +368,26 @@ pub(crate) async fn remove_reaction(
         .removal("remove_reaction", &resolved)?
         .message()
         .reaction_target()?;
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    let edit = Box::pin(crate::fed::rooms::interactions::begin(
+        &state,
+        &mut tx,
+        resolved.scope().server(),
+        id,
+        &user.username,
+    ))
+    .await?;
     if !store::unreact(&state.db, &mut tx, target, emoji).await? {
         tx.commit().await?;
         return Ok(ok());
+    }
+    if let Some(edit) = edit {
+        Box::pin(edit.finish(
+            &state,
+            &mut tx,
+            crate::fed::rooms::interactions::Change::Reaction(emoji, false),
+        ))
+        .await?;
     }
     let event = reaction_event(&state, &mut tx, Change::Removed(target), emoji).await?;
     tx.commit().await?;
@@ -370,9 +424,9 @@ pub(crate) async fn list_reactors(
         viewer.principal.at_message("list_reactors", &message)?;
     }
     let ReactorsQuery { limit } = q;
-    let rows = sqlx::query(
-        "SELECT r.username FROM reactions r WHERE r.message_id = $1 AND r.emoji = $2 AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = r.username AND pu.password_hash = '!purging') ORDER BY r.created_at, r.username LIMIT $3",
-    )
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT r.username FROM reactions r WHERE r.message_id = $1 AND r.emoji = $2 AND {VISIBLE_REACTOR} AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = r.username AND pu.password_hash = '!purging') ORDER BY r.created_at, r.username LIMIT $3"
+    )))
     .bind(id)
     .bind(emoji)
     .bind(limit.unwrap_or(REACTORS_MAX).clamp(1, REACTORS_MAX))
@@ -396,7 +450,7 @@ pub(crate) async fn reaction_state(
     emoji: &str,
 ) -> sqlx::Result<(bool, i64)> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(r.message_id), MAX(CASE WHEN r.username = $3 THEN 1 ELSE 0 END) FROM messages m LEFT JOIN reactions r ON r.message_id = m.id AND r.emoji = $2 WHERE m.id = $1 AND {} GROUP BY m.id",
+        "SELECT COUNT(r.message_id), MAX(CASE WHEN r.username = $3 THEN 1 ELSE 0 END) FROM messages m LEFT JOIN reactions r ON r.message_id = m.id AND r.emoji = $2 AND {VISIBLE_REACTOR} WHERE m.id = $1 AND {} GROUP BY m.id",
         crate::db::LIVE_MESSAGE
     )))
     .bind(message_id)

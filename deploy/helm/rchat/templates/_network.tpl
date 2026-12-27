@@ -44,6 +44,22 @@ spec:
       ports:
         - { protocol: TCP, port: 3000 }
     {{- end }}
+{{- if .site.hasSfu }}
+{{ printf "\n---" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-sfu
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name | quote }}
+      rchat.app/role: sfu
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: UDP, port: {{ default 10000 $v.env.SFU_PORT | int }} }
+{{- end }}
 {{- if and (not .site.single) (eq $net.egress "restricted") }}
 {{ printf "\n---" }}
 apiVersion: networking.k8s.io/v1

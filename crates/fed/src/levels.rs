@@ -1,6 +1,8 @@
 use crate::negotiate::{Caps, Level, Release};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub enum Service {
     Core,
     Letters,
@@ -12,6 +14,8 @@ pub enum Service {
     Directory,
     Servers,
     Rooms,
+    AppLinks,
+    Apps,
 }
 
 /// Which handlers a build includes. Policy may still refuse a service it speaks.
@@ -27,7 +31,7 @@ pub enum ServerSupport {
 pub const MAJORS: [u32; 1] = [1];
 pub const SEALED: &str = "letters.sealed";
 pub const ROOMS_SEALED: &str = "rooms.sealed";
-pub const RESERVED: [&str; 2] = ["apps", "moves"];
+pub const RESERVED: [&str; 1] = ["moves"];
 
 const PACKAGE: &str = "/rchat.fed.v1.";
 const SINCE_0_8_0: [Service; 4] = [
@@ -37,7 +41,7 @@ const SINCE_0_8_0: [Service; 4] = [
     Service::LetterKeys,
 ];
 const FEATURES_0_8_0: [&str; 5] = ["core", "letters", "letters.files", "letters.keys", SEALED];
-const FEATURES_0_9_0: [&str; 7] = [
+const FEATURES_0_9_0: [&str; 9] = [
     "invites",
     "profiles",
     "reports",
@@ -45,10 +49,12 @@ const FEATURES_0_9_0: [&str; 7] = [
     "servers",
     "rooms",
     ROOMS_SEALED,
+    "apps.links",
+    "apps",
 ];
 
 impl Service {
-    pub const ALL: [Service; 10] = [
+    pub const ALL: [Service; 12] = [
         Service::Core,
         Service::Letters,
         Service::LetterFiles,
@@ -59,6 +65,8 @@ impl Service {
         Service::Directory,
         Service::Servers,
         Service::Rooms,
+        Service::AppLinks,
+        Service::Apps,
     ];
 
     pub fn name(self) -> &'static str {
@@ -73,6 +81,8 @@ impl Service {
             Service::Directory => "directory",
             Service::Servers => "servers",
             Service::Rooms => "rooms",
+            Service::AppLinks => "app_links",
+            Service::Apps => "apps",
         }
     }
 
@@ -92,6 +102,8 @@ impl Service {
             Service::Directory => &["core", "directory"],
             Service::Servers => &["core", "servers"],
             Service::Rooms => &["core", "rooms"],
+            Service::AppLinks => &["core", "apps.links"],
+            Service::Apps => &["core", "apps"],
         }
     }
 
@@ -113,9 +125,19 @@ impl Service {
             ("LettersService", "PullFile") => Some(Service::LetterFiles),
             ("LettersService", "GetKey") => Some(Service::LetterKeys),
             ("InvitesService", "Preview" | "Icon") => Some(Service::Invites),
-            ("ProfilesService", "Get" | "Avatar") => Some(Service::Profiles),
+            ("ProfilesService", "Get" | "Avatar") | ("PostsService", "Read") => {
+                Some(Service::Profiles)
+            }
             ("ReportsService", "Forward") => Some(Service::Reports),
             ("DirectoryService", "Search") => Some(Service::Directory),
+            (
+                "AppsService",
+                "Open" | "Page" | "Write" | "Run" | "Signal" | "DocState" | "DocEdit" | "Subscribe"
+                | "Push" | "Revoked",
+            ) => Some(Service::Apps),
+            ("LinksService", "Offer" | "Describe" | "Accept" | "Pause" | "Send" | "End") => {
+                Some(Service::AppLinks)
+            }
             (
                 "ServersService",
                 "Join" | "Leave" | "Call" | "Upload" | "Media" | "Realtime" | "People" | "Bind",

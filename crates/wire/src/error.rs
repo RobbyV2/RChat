@@ -62,6 +62,23 @@ pub enum ReasonKind {
     /// `control` is the kind to solve for: `general` or `signin`. Solve for it and send the
     /// request again.
     TrustRequired,
+    // Cross-instance server admission and availability.
+    ServersOutOff,
+    AccountNotAllowed,
+    HostNotAllowed,
+    RemoteServerCap,
+    ServersInOff,
+    HostRefused,
+    ServerClosed,
+    ServerListsOnly,
+    HostBanned,
+    Banned,
+    NameTakenHere,
+    RemoteMemberCap,
+    Encrypted,
+    Unreachable,
+    Halted,
+    Busy,
 }
 
 /// Why a request was refused, for programs. An error without one is a denial about a server,
@@ -77,6 +94,9 @@ pub struct Reason {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schema(example = "server_search"))]
     pub control: Option<String>,
+    /// Effective numeric limit for the caller when an account limit is reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<u32>,
     /// Seconds to wait before trying again. The `Retry-After` header carries the same number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_after: Option<u64>,
@@ -149,6 +169,7 @@ impl Reason {
         Reason {
             kind,
             control: None,
+            value: None,
             retry_after: None,
             field: None,
             until: None,

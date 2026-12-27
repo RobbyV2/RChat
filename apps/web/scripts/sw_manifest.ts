@@ -35,6 +35,9 @@ function filesUnder(root: string, prefix: string, skip: Set<string>) {
       if (!stat) continue
       if (stat.isDirectory()) visit(path)
       else if (stat.isFile()) {
+        // The CLI omits source maps and precompressed copies. Requiring any
+        // one of them would prevent the entire offline shell from installing.
+        if (/\.(?:map|br|gz)$/.test(name)) continue
         const relativePath = relative(root, path).split('\\').join('/')
         const url = prefix + relativePath
         if (!skip.has(url)) files.push(url)

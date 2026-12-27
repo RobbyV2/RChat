@@ -15,7 +15,7 @@ import { viewKey } from '../view'
 import { VIEWED_HISTORY_ENABLED } from './availability'
 import { partOf, scopeOf, textCopy, type Part, type Scope } from './copy_layout'
 import { parseRetention, retentionJson, type Retention } from './retention'
-import { channelAllowed, ownerOf, eraseOwner, rememberOwner } from './owner'
+import { channelAllowed, ownerOf, eraseOwner, rememberOwner, storedOwner } from './owner'
 import { Downloader } from './downloader'
 import { checkBackupSize, type BackupSource } from './backup'
 
@@ -477,9 +477,11 @@ export function forgetViewed(account: AccountSession) {
   const held = sessions.get(account)
   if (held) void held.erase().catch(failure)
   else if (VIEWED_HISTORY_ENABLED) {
-    const owner = ownerOf(account)
-    if (!owner) return
-    void eraseOwner(account.conn, owner.owner).catch(failure)
+    const username = account.store.getState().me?.username
+    const owner =
+      ownerOf(account)?.owner ??
+      (username && storedOwner(account.conn, username, account.lifetime.sessionMark()))
+    if (owner) void eraseOwner(account.conn, owner).catch(failure)
   }
 }
 

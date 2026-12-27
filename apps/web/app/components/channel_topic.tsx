@@ -1,5 +1,6 @@
 'use client'
 import { FollowChannelButton } from './channel_follows'
+import { ChannelRss } from './profile_posts/channel_rss'
 import { Button, LinkButton } from './controls'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { Hash, Megaphone, Volume2 } from 'lucide-react'
@@ -89,6 +90,9 @@ export function ChannelHeading({
         )}
         {channel?.announcement && (
           <FollowChannelButton channel={String(channel.id)} name={channel.name} />
+        )}
+        {channel?.kind === 'text' && typeof channel.id === 'number' && (
+          <ChannelRss id={channel.id} />
         )}
         {children}
       </Row>

@@ -24,7 +24,15 @@ test('guest sign-in opens saved identity slots only after settings allow P2P', a
     expect(() => account.identities.add()).toThrow()
     await account.store.getState().login({ username: 'ada', password: 'test' })
     expect(account.identities.list()).toEqual([])
+    // A local projection can change before we have the site's settings.
+    // Only a real settings response can authorize opening the saved slots.
     account.store.setState({ settings: { ...settings, p2p: true } })
+    expect(account.identities.list()).toEqual([])
+    const updateP2p = (p2p: boolean) =>
+      account.store
+        .getState()
+        .applyWsEvent({ type: 'settings_changed', settings: { ...settings, p2p } })
+    updateP2p(true)
     const main = account.identities.get()!
     expect(main.useP2p.getState().account).toBe('ada')
     expect(account.identities.list().map(app => app.localId)).toEqual(['main', 'work'])
@@ -41,11 +49,11 @@ test('guest sign-in opens saved identity slots only after settings allow P2P', a
     for (let i = 1; i <= 6; ++i) account.identities.add('slot-' + i)
     expect(account.identities.add('work')).toBe(account.identities.get('work')!)
     expect(() => account.identities.add('extra')).toThrow('eight')
-    account.store.setState({ settings: { ...settings, p2p: false } })
+    updateP2p(false)
     expect(main.useP2p.getState().account).toBeNull()
     expect(account.inbox.inboxAdapters().map(adapter => adapter.id)).toEqual(['instance'])
     expect(account.indexer.indexSource('p2p:work')).toBeUndefined()
-    account.store.setState({ settings: { ...settings, p2p: true } })
+    updateP2p(true)
     expect(account.identities.list()).toHaveLength(8)
     expect(account.identities.get()).not.toBe(main)
     account.store.getState().logout()

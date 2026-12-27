@@ -18,12 +18,13 @@ mod pace;
 #[cfg(feature = "p2p")]
 mod peer;
 #[cfg(feature = "p2p")]
-pub use peer::{Identity, PeerEvents, PeerOptions};
+pub use peer::{Identity, PeerCall, PeerCallEvent, PeerEvents, PeerOptions};
 mod places;
 pub use places::{Author, Channel, Member, Message, Place, PlaceKind};
 mod session;
 mod storage;
 pub use session::{SecondFactor, SignedIn};
+pub use storage::StorageVault;
 mod trust;
 pub use call::{Api, Call, Operation, RawBody};
 pub use gateway::{Gateway, GatewayEvent, Subscriptions};

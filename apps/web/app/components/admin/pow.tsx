@@ -24,6 +24,8 @@ import { SettingNotes, SettingRow, SettingSwitch } from '../settings_fields'
 import { PageGroups, PageRow } from '../settings_page'
 import { FieldError } from '../ui'
 import { NetworkCheck } from './network_check'
+import { useConfigStore } from './config_state'
+import { FileLock } from './source'
 
 type Field = { value: string; disabled: boolean; change: (value: string) => void }
 
@@ -217,6 +219,7 @@ function Editor({ row, start, ...field }: Field & { row: PowRow; start: PowAdmin
 type EditProps = { saved: PowAdmin; save: (body: Record<string, string>) => Promise<void> }
 
 function Group({ saved, save, group }: EditProps & { group: (typeof GROUPS)[number] }) {
+  const config = useConfigStore(s => s.config)
   const small = useMedia('(max-width: 767px)')
   const target = useStore(s => s.adminPage?.row)
   const selected = target && group.keys.includes(target) ? target : null
@@ -251,7 +254,8 @@ function Group({ saved, save, group }: EditProps & { group: (typeof GROUPS)[numb
         {group.keys.map(key => {
           const row = powRow(key)
           if (!row || !(key in saved.values)) return null
-          const pinned = saved.pinned.includes(key)
+          const file = config?.controls.some(c => c.key === key && c.source === 'file')
+          const pinned = file || saved.pinned.includes(key)
           return (
             <PageRow key={key} id={key}>
               <Editor
@@ -268,7 +272,13 @@ function Group({ saved, save, group }: EditProps & { group: (typeof GROUPS)[numb
               {pinned && (
                 <SettingNotes>
                   <p className="text-xs text-on-surface-variant">
-                    Set in the server config (<code>{row.env}</code>)
+                    {file ? (
+                      <FileLock />
+                    ) : (
+                      <>
+                        Set in the server config (<code>{row.env}</code>)
+                      </>
+                    )}
                   </p>
                 </SettingNotes>
               )}

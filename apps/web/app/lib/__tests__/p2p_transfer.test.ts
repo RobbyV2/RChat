@@ -1,5 +1,7 @@
 import { madeHere } from '../photo_details'
 import { waitUntil } from './helpers/test_clock'
+import { queueLetter } from './helpers/queued_letter'
+import { heldPath } from '../p2p/letters/store'
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { Hub, makeNode, ManualClock, waitFor } from './p2p_net'
 import { pump } from './p2p_server_net'
@@ -275,13 +277,15 @@ describe('passphrase and section', () => {
 
 describe('dump and encryption', () => {
   test('every store but the excluded ones round-trips', async () => {
-    const { a } = await scene({ server: true })
+    const { a, b, clock } = await scene({ server: true })
+    const owner = a.node.ik
+    const cid = await queueLetter(a, b.node.ik, clock)
     const names = Array.from(a.store.db.objectStoreNames).filter(n => !EXCLUDED.has(n))
     const before = await readStores(a.store.db)
     // The scene must put something in every store, so a store added later without a test
     // fails here: add it to the scene.
     for (const n of names) expect([n, (before.get(n) ?? []).length > 0]).toEqual([n, true])
-    const dump = await parseDump(await dumpBytes(a.store.db, 5))
+    const dump = await unlockP2p(await exportP2p(a.store.db, PASS, KDF, 5), PASS)
     expect(dump.at).toBe(5)
     expect(dump.skipped).toBe(0)
     expect([...dump.stores.keys()].sort()).toEqual([...names].sort())
@@ -304,6 +308,24 @@ describe('dump and encryption', () => {
       })
       for (const r of before.get(n) ?? []) expect(got).toContain(text(r.value))
     }
+    // The mailbox still resolves by identity after the device key changes.
+    const [letter] = await heldPath(target.db, owner, cid)
+    expect(letter.core.body).toBe('Bring the seed packets.')
+    expect(await target.db.get('letters_threads', [owner, cid])).toMatchObject({
+      latest: cid,
+      pinned: true,
+      sent: true,
+    })
+    const copies = await target.db.getAllFromIndex('letters_box', 'thread', [owner, cid])
+    expect(copies).toHaveLength(1)
+    expect(copies[0]).toMatchObject({ id: cid, via: 'author', read: true })
+    const waiting = await target.db.getAllFromIndex('letters_outbox', 'peer', [
+      owner,
+      b.node.ik,
+      'waiting',
+    ])
+    expect(waiting).toHaveLength(1)
+    expect(waiting[0]).toMatchObject({ id: cid, via: 'to', pass: false })
     // DMs and servers are counted apart (servers have a budget of their own).
     const meta = {
       events: (await target.db.get('meta', 'events')) as number,

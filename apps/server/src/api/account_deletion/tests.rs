@@ -11,7 +11,7 @@ use super::*;
 use crate::api::admin::{PurgeKind, hide_user_in, resume_purges};
 use crate::api::auth::{LoginReq, hash_password, login_at};
 use crate::api::test_util::{add_member, each_db};
-use crate::db::{NewUser, get_user};
+use crate::db::{NewUser, PURGING_HASH, get_user};
 use crate::sso::config::{ProviderConfig, ScimConfig, ScimDelete, SsoConfig, TokenAuth};
 
 const T: i64 = 1_800_000_000;

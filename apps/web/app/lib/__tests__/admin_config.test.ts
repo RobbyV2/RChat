@@ -9,6 +9,7 @@ import {
   filterControls,
   limitChanged,
   limitValue,
+  locked,
   lowersCap,
   patchFor,
   saveWarning,
@@ -63,9 +64,27 @@ test('a control is found by its key', () => {
   expect(controlOf(null, 'p2p')).toBeNull()
 })
 
+test('a file setting is locked even when the server config differs or is unset', () => {
+  const fromFile = control({ source: 'file', config: 'off' })
+  const local = control({ key: 'calls', config: 'off' })
+  const site = config(fromFile, local)
+  expect(locked(fromFile)).toBe(true)
+  expect(locked(control({ source: 'file' }))).toBe(true)
+  expect(locked(control({ pinned: true }))).toBe(true)
+  expect(locked(local)).toBe(false)
+  expect(sourceOf(fromFile)).toBe('file')
+  expect(differing(site)).toEqual([local])
+  expect(configPatch(site.controls)).toEqual({ calls: false })
+  expect(filterControls(site.controls, 'file')).toEqual([fromFile])
+})
+
 test('a config value becomes the change that sets it', () => {
   expect(patchFor('p2p', 'off')).toEqual({ p2p: false })
   expect(patchFor('p2p', 'on')).toEqual({ p2p: true })
+  expect(patchFor('fed_reports', 'off')).toEqual({ fed_reports: false })
+  expect(patchFor('fed_servers_hold', 'off')).toEqual({ fed_servers_hold: 'off' })
+  expect(patchFor('fed_servers_in', 'listed')).toEqual({ fed_servers_in: 'listed' })
+  expect(patchFor('fed_servers_out', 'off')).toEqual({ fed_servers_out: 'off' })
   expect(patchFor('registration', 'closed')).toEqual({ registration: 'closed' })
   expect(patchFor('upload_expiry_max_days', '30')).toEqual({ upload_expiry_max_days: 30 })
   expect(patchFor('upload_expiry_max_days', 'soon')).toBeNull()

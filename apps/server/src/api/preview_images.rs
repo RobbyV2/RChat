@@ -1,4 +1,3 @@
-use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -17,7 +16,7 @@ use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, resolve_message};
 use crate::api::budget::slow_down;
 use crate::api::embeds::preview_policy;
-use crate::api::{ApiError, ApiErrorBody, Embed, FilePlaceholder, Settings, require_guest_ok};
+use crate::api::{ApiError, ApiErrorBody, Embed, FilePlaceholder, require_guest_ok};
 use crate::db::pictures;
 use crate::db::{Db, now};
 use crate::limits::Limits;
@@ -420,7 +419,10 @@ async fn remember(
     limits: &Limits,
     key: &str,
     found: Option<(&str, &[u8])>,
-) -> sqlx::Result<()> {
+) -> Result<(), ApiError> {
+    if let Some((_, bytes)) = found {
+        preview_placement(db, bytes.len()).await?;
+    }
     let (mime, data) = found.unwrap_or(("", &[]));
     let placeholder = if mime.starts_with("image/") {
         super::media::placeholder_of(data).await.map(|p| {
@@ -431,7 +433,25 @@ async fn remember(
         None
     };
     pictures::cache_preview(db, key, (mime, data), now(), placeholder).await?;
-    trim(db, limits).await
+    Ok(trim(db, limits).await?)
+}
+
+/// The site alone decides where a preview can be kept. Check before the
+/// upstream fetch and again before saving, in case the rule changed.
+async fn preview_placement(db: &Db, size: usize) -> Result<(), ApiError> {
+    let policy = crate::infrastructure::stores::Policy::load(
+        &mut *db.acquire().await?,
+        None,
+        IMAGE_MAX as u64,
+    )
+    .await?;
+    policy.placement(
+        rchat_placement::Class::PreviewImage,
+        rchat_placement::Level::Plain,
+        size,
+        Default::default(),
+    )?;
+    Ok(())
 }
 
 /// Drops the oldest cached images until the cache fits `PREVIEW_CACHE_MIB` and
@@ -465,11 +485,12 @@ async fn image(
     source: &str,
     policy: &Policy,
     kind: FileKind,
-) -> sqlx::Result<Option<(String, i64)>> {
+) -> Result<Option<(String, i64)>, ApiError> {
     let key = kind.key(source);
     if let Some(hit) = cached(db, limits, &key).await? {
         return Ok(hit);
     }
+    preview_placement(db, 0).await?;
     let _flight = IN_FLIGHT.enter(&key).await;
     match cached(db, limits, &key).await? {
         Some(hit) => Ok(hit),
@@ -500,7 +521,7 @@ async fn remembered(
     limits: &Limits,
     key: &str,
     fetched: Result<anyhow::Result<(&'static str, Vec<u8>)>, tokio::time::error::Elapsed>,
-) -> sqlx::Result<Option<(String, i64)>> {
+) -> Result<Option<(String, i64)>, ApiError> {
     match fetched {
         Ok(Ok((mime, data))) => {
             remember(db, limits, key, Some((mime, &data))).await?;
@@ -574,8 +595,6 @@ pub(crate) async fn serve(
     }
     let user = crate::api::media_cookie::reader(state, headers).await?;
     require_guest_ok(db, user.as_ref()).await?;
-    let switches = Switches::site(&Settings::cached(db).await);
-    let previews = switches.part::<AssetPreviews>().ok_or_else(not_found)?;
     let proof = Proof::headers(headers, &state.limits);
     let message = resolve_message(db, message_id, user.as_ref(), &proof)
         .await
@@ -586,6 +605,13 @@ pub(crate) async fn serve(
     if let Some(viewer) = &user {
         viewer.principal.at_message("preview_image", &message)?;
     }
+    let settings =
+        super::access_profiles::content::author(db, message.scope().author(), false).await?;
+    let switches = message.channel().map_or_else(
+        || Switches::site(&settings),
+        |channel| channel.switches(&settings),
+    );
+    let previews = switches.part::<AssetPreviews>().ok_or_else(not_found)?;
     let (source, kind) = source_of(db, message_id, ord, switches.part::<Gifs>())
         .await?
         .ok_or_else(not_found)?;

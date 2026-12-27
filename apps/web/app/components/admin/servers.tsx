@@ -6,7 +6,7 @@ import { serverCalled, serverName } from '../../lib/names'
 import { useAccount } from '../../lib/client/react'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
-import { controlOf } from '../../lib/admin_config'
+import { controlOf, locked } from '../../lib/admin_config'
 import { adminRow } from '../../lib/admin_rows'
 import {
   BUILTIN_SERVER,
@@ -101,7 +101,7 @@ function DefaultServers() {
   const setError = useStore(s => s.setError)
   const [q, setQ] = useState('')
   const [wrong, setWrong] = useState<string | null>(null)
-  const pinned = control?.pinned ?? false
+  const pinned = locked(control)
   const list = listOf(control?.value)
   const full = list.length >= DEFAULT_SERVERS_MAX
   const save = (next: string[]) => {
@@ -179,7 +179,7 @@ function DefaultServers() {
                 )
                   .then(edit => {
                     const current = defaultControl(ownerSession)
-                    if (!active() || !current || current.pinned) return
+                    if (!active() || !current || locked(current)) return
                     setWrong(edit.error)
                     if (edit.error !== null) return
                     setQ(now => (now === typed ? '' : now))

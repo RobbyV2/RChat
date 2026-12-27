@@ -27,6 +27,23 @@ pub enum PreviewMembers {
     Members,
 }
 
+/// A small section takes half a row. A wide section takes the whole row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewSize {
+    Small,
+    #[default]
+    Wide,
+}
+
+impl PreviewSize {
+    // Leave unsized v1 cards byte-compatible with existing readers.
+    fn is_wide(&self) -> bool {
+        *self == Self::Wide
+    }
+}
+
 /// One section of a server card. Counts and channel labels come from the viewer's current server data.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -35,36 +52,86 @@ pub enum PreviewBlock {
     About {
         /// Whether the section also appears on invites.
         audience: PreviewAudience,
+        /// Width of the description. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
     },
     Note {
         /// Whether the section also appears on invites.
         audience: PreviewAudience,
         /// A single line of up to 160 UTF-16 code units.
         text: String,
+        /// Width of the note. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
     },
     Topics {
         /// Whether the section also appears on invites.
         audience: PreviewAudience,
         /// Up to five distinct topics, each at most 24 UTF-16 code units.
         tags: Vec<String>,
+        /// Width of the topics. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
     },
     Online {
         /// Always `members`. Invites omit this section.
         audience: PreviewMembers,
+        /// Width of the online count. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
     },
     Members {
         /// Always `members`. Invites omit this section.
         audience: PreviewMembers,
+        /// Width of the member count. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
     },
     Voice {
         /// Always `members`. Invites omit this section.
         audience: PreviewMembers,
+        /// Width of the voice count. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
     },
     Channel {
         /// Always `members`. Invites omit this section.
         audience: PreviewMembers,
         /// Channel identifier. Members without access do not receive this block.
         id: String,
+        /// Show a preview of the latest message available locally to this member.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        snippet: bool,
+        /// Width of the channel link. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
+    },
+    Events {
+        /// Always `members`. Viewers use only the schedule of rooms they can view.
+        audience: PreviewMembers,
+        /// Width of the upcoming event. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
+    },
+    App {
+        /// Always `members`. The viewer reads the title from their own list of available apps.
+        audience: PreviewMembers,
+        /// Installation identifier in this server. The card never carries app content.
+        app: i64,
+        /// Width of the tile. Defaults to wide.
+        #[serde(default, skip_serializing_if = "PreviewSize::is_wide")]
+        #[cfg_attr(feature = "schema", schema(required = false))]
+        size: PreviewSize,
     },
 }
 
@@ -113,7 +180,9 @@ impl PreviewLayout {
                 PreviewBlock::About { .. }
                 | PreviewBlock::Online { .. }
                 | PreviewBlock::Members { .. }
+                | PreviewBlock::Events { .. }
                 | PreviewBlock::Voice { .. } => true,
+                PreviewBlock::App { app, .. } => (1..=9_007_199_254_740_991).contains(app),
                 PreviewBlock::Note { text, .. } => line(text, NOTE_LEN),
                 PreviewBlock::Topics { tags, .. } => {
                     let mut seen = HashSet::new();
@@ -162,11 +231,13 @@ impl CheckedPreview {
 
     pub fn for_invite(mut self) -> PreviewLayout {
         self.0.blocks.retain(|block| match block {
-            PreviewBlock::About { audience }
+            PreviewBlock::About { audience, .. }
             | PreviewBlock::Note { audience, .. }
             | PreviewBlock::Topics { audience, .. } => *audience == PreviewAudience::Invite,
             PreviewBlock::Members { .. }
             | PreviewBlock::Online { .. }
+            | PreviewBlock::Events { .. }
+            | PreviewBlock::App { .. }
             | PreviewBlock::Channel { .. }
             | PreviewBlock::Voice { .. } => false,
         });
@@ -191,6 +262,71 @@ mod tests {
         serde_json::from_value::<PreviewLayout>(json!({"v": 1, "blocks": blocks}))
             .ok()?
             .check()
+    }
+
+    #[test]
+    fn a_snippet_follows_channel_access_and_an_app_supplies_no_content() {
+        let app = json!({"kind":"app","audience":"members","app":7});
+        let ch = json!({"kind":"channel","id":"3","audience":"members","snippet":true});
+        let card = checked(json!([ch, app])).unwrap();
+        assert_eq!(card.channels().collect::<Vec<_>>(), ["3"]);
+        assert!(card.text().next().is_none());
+        assert_eq!(
+            serde_json::to_value(card.clone().for_invite()).unwrap()["blocks"],
+            json!([])
+        );
+        assert_eq!(
+            serde_json::to_value(card.for_member(|_| false)).unwrap()["blocks"],
+            json!([app])
+        );
+        for blocks in [
+            json!([app, app]),
+            json!([{"kind":"app","audience":"invite","app":7}]),
+            json!([{"kind":"app","audience":"members","app":0}]),
+            json!([{"kind":"app","audience":"members","app":7,"title":"Hidden"}]),
+            json!([{"kind":"channel","audience":"members","id":"3","snippet":"body"}]),
+        ] {
+            assert!(checked(blocks).is_none());
+        }
+    }
+
+    #[test]
+    fn widths_survive_projections_and_legacy_cards_keep_their_shape() {
+        let legacy = json!({"kind":"about","audience":"invite"});
+        let note = json!({"kind":"note","audience":"invite","text":"Hello","size":"small"});
+        let channel = json!({"kind":"channel","id":"8","audience":"members","size":"small"});
+        let events = json!({"kind":"events","audience":"members","size":"small"});
+        let card = checked(json!([legacy, note, channel, events])).unwrap();
+        assert_eq!(
+            serde_json::to_value(card.clone().for_invite()).unwrap()["blocks"],
+            json!([legacy, note])
+        );
+        assert_eq!(
+            serde_json::to_value(card.for_member(|_| false)).unwrap()["blocks"],
+            json!([legacy, note, events])
+        );
+        let wide = checked(json!([{"kind":"about","audience":"invite","size":"wide"}])).unwrap();
+        assert_eq!(
+            serde_json::to_value(wide.layout()).unwrap()["blocks"],
+            json!([legacy])
+        );
+    }
+
+    #[test]
+    fn a_width_never_adds_another_block_or_allows_event_data() {
+        for blocks in [
+            json!([{"kind":"about","audience":"invite","size":"large"}]),
+            json!([{"kind":"members","audience":"members","size":null}]),
+            json!([{"kind":"events","audience":"invite"}]),
+            json!([{"kind":"events","audience":"members","title":"Private"}]),
+            json!([{"kind":"events","audience":"members","id":"8"}]),
+            json!([
+                {"kind":"events","audience":"members"},
+                {"kind":"events","audience":"members","size":"small"}
+            ]),
+        ] {
+            assert!(checked(blocks).is_none());
+        }
     }
 
     #[test]

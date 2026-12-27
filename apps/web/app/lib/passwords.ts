@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { plural } from './bytes'
+import { ask, ops, sendTo } from './asks'
+import type { AccountSession } from './client/session'
+import type { ConfirmRequest } from './store_types'
 import { expiryText } from './rules'
-import type { PasswordStatus, ServerPassword, ServerPasswords } from './types'
+import type { JoinedVia, PasswordStatus, ServerPassword, ServerPasswords } from './types'
 import { time } from './platform/time'
 import { fitting, jsonOr, lit, obj, str } from './schema'
 
@@ -23,6 +26,68 @@ export const EXPIRY_MAX = 365 * 86400
 export const ACTIVE_MAX = 50
 const SECRET_MIN = 8
 export const SHORT_PASSWORD = 'Use at least 8 characters'
+
+export const passwordName = (label: string | null, id: number) =>
+  `${label ?? 'Untitled password'} #${id}`
+
+export const joinedWithText = (via: JoinedVia) => {
+  if (via.kind === 'instance') return 'Added by the instance'
+  const label =
+    via.kind === 'permanent'
+      ? 'Server password'
+      : via.kind === 'removed'
+        ? 'Removed password'
+        : via.label
+  return `Joined with ${passwordName(label, via.id)}`
+}
+
+// Ask before reviving an ended password. The second write is bound to the exact row
+// the server identified. Cancellation leaves the form and the previous password intact.
+export async function confirmReuse<T>(
+  askConfirm: (request: ConfirmRequest) => void,
+  write: (reuseId: number) => Promise<T>
+): Promise<T | null> {
+  try {
+    return await write(0)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    const match = /^This password was used here before \(#(\d+)\)\. Use it again\?$/.exec(message)
+    if (!match) throw error
+    const accepted = await new Promise<boolean>(resolve =>
+      askConfirm({
+        title: 'Reuse password',
+        body: message,
+        confirm: 'Use it again',
+        action: () => resolve(true),
+        onCancel: () => resolve(false),
+      })
+    )
+    return accepted ? write(Number(match[1])) : null
+  }
+}
+
+// Read the bounded listing window before counting live passwords or pruning local
+// secrets. A revived password can have an id below the first page.
+export async function passwordWindow(
+  account: AccountSession,
+  server: string,
+  signal?: AbortSignal
+) {
+  const path = { name: server }
+  const first = await sendTo(account, ask.call(ops.list_passwords, { path, signal }))
+  const passwords = [...first.passwords]
+  let before = first.next
+  while (before && !signal?.aborted) {
+    const page = await sendTo(
+      account,
+      ask.call(ops.list_passwords, { path, query: { before }, signal })
+    )
+    passwords.push(...page.passwords)
+    if (!page.next || page.next >= before) break
+    before = page.next
+  }
+  return { ...first, passwords, next: null }
+}
 
 export const tooShort = (password: string) => {
   const trimmed = password.trim()

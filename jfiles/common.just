@@ -8,7 +8,7 @@ DESKTOP_CRATES := "--exclude rchat-desktop --exclude tauri-plugin-rchat-share"
 # Builds go through scripts/build_stamp.ts: a build whose inputs and outputs did not change is
 # skipped. RCHAT_REBUILD=1 always builds. The wasm and docs builds are defined in that script.
 STAMP := "bun scripts/build_stamp.ts"
-WEB_IN := "--in apps/web package.json bun.lock --file apps/web/public/wasm .env .env.local .env.production .env.production.local --env NEXT_PUBLIC_* APP_MODE PUBLIC_URL"
+WEB_IN := "--in apps/web package.json bun.lock scripts/prepare_next_standalone.ts --file apps/web/public/wasm .env .env.local .env.production .env.production.local --env NEXT_PUBLIC_* APP_MODE PUBLIC_URL"
 
 # Install the JS dependencies (fast when nothing changed)
 [private]

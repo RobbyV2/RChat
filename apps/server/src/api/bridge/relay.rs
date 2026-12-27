@@ -111,6 +111,13 @@ pub(crate) enum Question<'a> {
     Frame { frame: &'a str },
     /// The newest messages of the channel a frame shows.
     FramePage { frame: &'a str },
+    /// A forum frame's activity list, or one post and its replies.
+    FrameForum {
+        frame: &'a str,
+        ch: &'a str,
+        post: Option<&'a str>,
+        cursor: Option<&'a str>,
+    },
     /// Guest `g`'s text for a channel, to post in the room.
     Post {
         ch: &'a str,
@@ -496,6 +503,22 @@ impl Runtime {
                 Question::FramePage { frame } => {
                     ask["what"] = json!("frame_page");
                     ask["frame"] = json!(frame);
+                }
+                Question::FrameForum {
+                    frame,
+                    ch,
+                    post,
+                    cursor,
+                } => {
+                    ask["what"] = json!("frame_forum");
+                    ask["frame"] = json!(frame);
+                    ask["ch"] = json!(ch);
+                    if let Some(post) = post {
+                        ask["post"] = json!(post);
+                    }
+                    if let Some(cursor) = cursor {
+                        ask["before"] = json!(cursor);
+                    }
                 }
                 Question::Post { ch, body, reply, g } => {
                     ask["what"] = json!("post");

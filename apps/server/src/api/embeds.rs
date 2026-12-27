@@ -445,15 +445,16 @@ async fn resolve_once(
     )))
 }
 
-async fn live_server(db: &Db, message_id: i64) -> sqlx::Result<Option<Option<String>>> {
-    sqlx::query(
-        "SELECT c.server FROM messages m LEFT JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND m.expires_at IS NULL AND m.no_previews = 0 AND m.embeds_hidden = 0 AND COALESCE(c.text_only, 0) = 0",
+async fn preview_source(
+    db: &Db,
+    message_id: i64,
+) -> sqlx::Result<Option<(Option<String>, String)>> {
+    sqlx::query_as(
+        "SELECT c.server, m.author FROM messages m LEFT JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND m.expires_at IS NULL AND m.no_previews = 0 AND m.embeds_hidden = 0 AND COALESCE(c.text_only, 0) = 0",
     )
     .bind(message_id)
     .fetch_optional(db)
-    .await?
-    .map(|r| r.try_get::<Option<String>, _>(0))
-    .transpose()
+    .await
 }
 
 /// Where stored previews belong: the message's thread root and edit time.
@@ -472,6 +473,7 @@ async fn store_embeds(
     urls: &[String],
     embeds: &[Embed],
 ) -> sqlx::Result<Option<Stored>> {
+    let settings = Settings::cached(db).await;
     let mut tx = db.begin().await?;
     let locked = sqlx::query("UPDATE messages SET edited_at = edited_at WHERE id = $1 AND no_previews = 0 AND embeds_hidden = 0 AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.id = messages.channel_id AND c.text_only != 0)")
         .bind(message_id)
@@ -480,10 +482,22 @@ async fn store_embeds(
     if locked.rows_affected() == 0 {
         return Ok(None);
     }
-    let row = sqlx::query("SELECT thread_root_id, edited_at FROM messages WHERE id = $1")
+    let row = sqlx::query("SELECT thread_root_id, edited_at, author FROM messages WHERE id = $1")
         .bind(message_id)
         .fetch_one(&mut *tx)
         .await?;
+    // The author can move profiles while the remote page is being fetched.
+    let author: String = row.try_get(2)?;
+    if !super::access_profiles::enabled_in(
+        &mut tx,
+        &author,
+        rchat_access_policy::Switch::Previews,
+        settings.asset_previews,
+    )
+    .await?
+    {
+        return Ok(None);
+    }
     let content =
         match crate::api::seal::stored_parts(crate::db::ring(db), &mut tx, message_id).await? {
             Some((_, _, opened)) => opened.parts.content,
@@ -553,9 +567,10 @@ pub(crate) fn spawn_unfurl(
     let state = state.clone();
     tokio::spawn(async move {
         let _permit = permit;
+        let (queue, local) = state.hub.placement().embeds(job.server.as_deref());
         match &state.bus {
-            Some(bus) if !bus.unfurls_locally() => {
-                if let Err(e) = bus.enqueue_unfurl(&job).await {
+            Some(bus) if !bus.unfurls_locally() || !local => {
+                if let Err(e) = bus.enqueue_placed(&queue, &job).await {
                     tracing::warn!(
                         "embed job for message {message_id} not queued, unfurling here: {e}"
                     );
@@ -574,7 +589,15 @@ pub async fn unfurl(state: &AppState, job: UnfurlJob) {
 }
 
 async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
-    let switches = Switches::site(&Settings::cached(&state.db).await);
+    // Jobs can run on another copy. Resolve the author from the live message,
+    // before touching either the preview cache or an external URL.
+    let Ok(Some((_, author))) = preview_source(&state.db, job.message_id).await else {
+        return;
+    };
+    let Ok(settings) = super::access_profiles::content::previews(&state.db, &author).await else {
+        return;
+    };
+    let switches = Switches::site(&settings);
     let Some(previews) = switches.part::<AssetPreviews>() else {
         return;
     };
@@ -588,9 +611,6 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
         no_gifs,
     } = job;
     let gifs = !no_gifs && switches.part::<Gifs>().is_some();
-    if !matches!(live_server(&state.db, message_id).await, Ok(Some(_))) {
-        return;
-    }
     let mut embeds: Vec<Embed> = Vec::new();
     for url in &urls {
         if own_origin(&state.instance, url) || secret_path(url) {
@@ -620,8 +640,8 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
             return;
         }
     };
-    let server = match live_server(&state.db, message_id).await {
-        Ok(Some(current)) => current,
+    let server = match preview_source(&state.db, message_id).await {
+        Ok(Some((current, _))) => current,
         Ok(None) => return,
         Err(_) => server,
     };
@@ -1010,10 +1030,10 @@ pub(crate) mod tests {
             .try_get(0)
             .expect("id");
         assert_eq!(
-            live_server(db, mid).await.expect("q"),
-            Some(Some("rchat".to_string()))
+            preview_source(db, mid).await.expect("q"),
+            Some((Some("rchat".to_string()), "a".to_string()))
         );
-        assert_eq!(live_server(db, mid + 1).await.expect("q"), None);
+        assert_eq!(preview_source(db, mid + 1).await.expect("q"), None);
         crate::api::test_util::done(state, path).await;
     }
 
@@ -1058,6 +1078,16 @@ pub(crate) mod tests {
         };
         let old = vec!["https://a.example/x".to_string()];
         let new = vec!["https://b.example/y".to_string()];
+        crate::db::NewUser::plain("a").add(&db).await;
+        let exception = crate::api::access_profiles::content::tests::exception;
+        exception(&db, "a", "asset_previews", "false").await;
+        assert!(
+            store_embeds(&db, mid, &old, &[preview(&old[0])])
+                .await
+                .expect("policy changed during fetch")
+                .is_none()
+        );
+        exception(&db, "a", "asset_previews", "true").await;
         assert!(
             store_embeds(&db, mid, &new, &[preview(&new[0])])
                 .await
@@ -1096,7 +1126,7 @@ pub(crate) mod tests {
             .execute(&db)
             .await
             .expect("hide");
-        assert_eq!(live_server(&db, mid).await.expect("not fetched"), None);
+        assert_eq!(preview_source(&db, mid).await.expect("not fetched"), None);
         assert!(
             store_embeds(&db, mid, &new, &[preview(&new[0])])
                 .await
@@ -1432,6 +1462,24 @@ pub(crate) mod tests {
         assert_eq!(page.hits(), 0, "no request for the page");
         assert_eq!(stored(db.clone()).await, 0, "nothing stored");
         switch("1").await;
+        crate::db::NewUser::plain("a").add(&db).await;
+        crate::api::access_profiles::content::tests::assign(
+            &db,
+            "a",
+            &[("asset_previews", "false")],
+        )
+        .await;
+        unfurl_with(&state, job(), &page.policy()).await;
+        assert_eq!(
+            page.hits(),
+            0,
+            "the stored author's profile denies the queued job"
+        );
+        assert_eq!(stored(db.clone()).await, 0);
+        sqlx::query("UPDATE users SET profile_id=NULL WHERE username='a'")
+            .execute(&db)
+            .await
+            .expect("move the author back to Default");
         unfurl_with(&state, job(), &page.policy()).await;
         assert_eq!(page.hits(), 1);
         assert_eq!(stored(db.clone()).await, 1);
@@ -1455,10 +1503,20 @@ pub(crate) mod tests {
             StatusCode::NOT_FOUND
         );
         assert_eq!(image.hits(), 0, "no request for the image");
-        switch("1").await;
+        let exception = crate::api::access_profiles::content::tests::exception;
+        exception(&db, "a", "asset_previews", "true").await;
+        assert_eq!(shown(db.clone()).await.len(), 1);
         assert_eq!(
             image_status(state.clone(), image.policy()).await,
             StatusCode::OK
+        );
+        assert_eq!(image.hits(), 1);
+        switch("1").await;
+        exception(&db, "a", "asset_previews", "false").await;
+        assert!(shown(db.clone()).await.is_empty());
+        assert_eq!(
+            image_status(state.clone(), image.policy()).await,
+            StatusCode::NOT_FOUND
         );
         assert_eq!(image.hits(), 1);
         crate::api::test_util::done(state, path).await;

@@ -524,6 +524,20 @@ async fn p2p_peer_ids_go_only_to_readers_of_the_message_with_a_token() {
         exec(db, "DELETE FROM blocks").await;
     }
     assert!(token(ask(Some("dave"), "new").await).is_some(), "unblocked");
+    for (name, key) in [("dave", "p2p_attachments"), ("alice", "p2p")] {
+        sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,$2,'false',1 FROM users WHERE username=$1")
+            .bind(name)
+            .bind(key)
+            .execute(db)
+            .await
+            .unwrap();
+        assert_eq!(listed("dave").await, Some(Vec::new()));
+        assert_eq!(
+            refusal(ask(Some("dave"), "new").await),
+            Some((ids["new"], s(NOT_AVAILABLE)))
+        );
+        exec(db, "DELETE FROM user_policy").await;
+    }
     let mut shown = listed("dave").await.expect("shown");
     shown.sort();
     assert_eq!(shown, [s("new"), s("old")]);

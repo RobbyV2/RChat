@@ -13,7 +13,6 @@ use utoipa::{IntoParams, ToSchema};
 use crate::api::access::resolve_dm;
 use crate::api::blocks::{DmRefusal, YOU_FRIENDS_ONLY, dm_refusal, not_blocking};
 use crate::api::messages::read_dm_latest;
-use crate::api::policy::DmCreation;
 use crate::api::servers::Page;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, DmSummary, OkResp, Paged, cursor_int, decode_cursor,
@@ -377,22 +376,16 @@ pub(crate) async fn open_dm(
             None => return Err(unknown()),
         },
         None => {
-            let allowed = a == b
-                || match crate::api::policy::effective(&state.db, Some(&user))
-                    .await
-                    .dm_creation()
-                {
-                    DmCreation::Everyone => true,
-                    DmCreation::Friends => {
-                        crate::api::friends::are_friends(&state.db, &user.username, &target).await?
-                    }
-                    DmCreation::Nobody => false,
-                };
+            let (allowed, received) =
+                super::access_profiles::direct_allowed(&state.db, &user.username, &target).await?;
             if !allowed {
                 return Err(crate::api::policy::refused(
                     &rchat_settings::items::DM_CREATION,
                     unknown(),
                 ));
+            }
+            if !received {
+                return Err(unknown());
             }
             if a != b && crate::api::friends::dm_refused(&state.db, &user.username, &target).await?
             {

@@ -242,6 +242,33 @@ impl Room {
     pub fn known(&self, id: &str) -> bool {
         self.entries.contains_key(id)
     }
+    pub async fn may_share(&self, ik: &str, dk: &str, channel: &str, id: &str) -> bool {
+        self.may_send(ik, dk, channel).await
+            && (self.contact.is_some()
+                || self
+                    .entries
+                    .get(id)
+                    .is_some_and(|e| e.wire["ev"]["L"] == "a")
+                || self
+                    .query(json!({"op":"history","room":self.info.id,"ik":ik,"ids":[id]}))
+                    .await
+                    .is_ok_and(|v| v[0] == true))
+    }
+
+    /// Replay the original signed event only while the sender can still
+    /// see it. A server may also need the signed chain mark preceding it.
+    pub async fn outbound(&self, device: &Device, id: &str) -> Option<Value> {
+        let entry = self.entries.get(id).filter(|e| e.live())?;
+        if self.contact.is_none() && entry.wire["ev"]["t"] == "mark" {
+            return Some(entry.wire.clone());
+        }
+        self.post(device, id, true)
+            .await
+            .ok()
+            .flatten()
+            .map(|p| p.raw)
+    }
+
     pub fn has_file(&self, id: &str, root: &str) -> bool {
         self.contact.is_some()
             && self.entries.get(id).is_some_and(|e| {
@@ -546,6 +573,7 @@ impl Room {
             text: content["body"].as_str().unwrap_or_default().into(),
             raw: wire.clone(),
             sequence: entry.sequence,
+            expires: entry.expires,
             local,
         }))
     }

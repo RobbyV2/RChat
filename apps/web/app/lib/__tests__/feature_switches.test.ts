@@ -64,6 +64,7 @@ describe('feature switches', () => {
       reason: {
         kind: 'off_server',
         control: 'attachments',
+        value: null,
         field: null,
         retry_after: null,
         until: null,

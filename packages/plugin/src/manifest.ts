@@ -40,7 +40,7 @@ export function parseManifest(value: unknown): PluginManifest {
   const body = record(value, 'manifest')
   exactKeys(
     body,
-    ['id', 'name', 'version', 'min_app', 'api', 'license', 'permissions', 'parts', 'files'],
+    ['id', 'name', 'version', 'min_app', 'api', 'abi', 'license', 'permissions', 'parts', 'files'],
     'manifest'
   )
   const pluginId = text(body.id, 'id', 40)
@@ -53,10 +53,18 @@ export function parseManifest(value: unknown): PluginManifest {
   const permissions = record(body.permissions, 'permissions')
   exactKeys(permissions, ['required', 'optional'], 'permissions')
   const parts = record(body.parts, 'parts')
-  exactKeys(parts, ['worker', 'page'], 'parts')
+  exactKeys(parts, ['worker', 'page', 'wasm'], 'parts')
   if (parts.worker !== 'worker.js' || parts.page !== undefined)
     throw new ManifestError('isolated plugins only use worker.js')
   const files = record(body.files, 'files')
+  const wasm = parts.wasm === 'plugin.wasm'
+  if (
+    (parts.wasm !== undefined && !wasm) ||
+    body.abi !== (wasm ? 'rchat-1' : undefined) ||
+    wasm !== Object.hasOwn(files, 'plugin.wasm') ||
+    !Object.hasOwn(files, 'worker.js')
+  )
+    throw new ManifestError('plugin parts, ABI and file hashes must agree')
   for (const [name, checksum] of Object.entries(files)) {
     if (!key.test(name) && !/^assets\/[a-zA-Z0-9_.@+-]+$/.test(name))
       throw new ManifestError('file name is invalid')
@@ -74,6 +82,10 @@ export function parseManifest(value: unknown): PluginManifest {
       required: list(permissions.required, 'required permissions'),
       optional: list(permissions.optional, 'optional permissions'),
     }),
-    parts: Object.freeze({ worker: 'worker.js' as const }),
+    ...(wasm && { abi: 'rchat-1' as const }),
+    parts: Object.freeze({
+      worker: 'worker.js' as const,
+      ...(wasm && { wasm: 'plugin.wasm' as const }),
+    }),
   })
 }

@@ -147,7 +147,7 @@ function HostedCreate({ target, onClose }: { target: PollTarget; onClose: () => 
   )
 }
 
-function PollForm({
+export function PollForm({
   onClose,
   stopped,
   create,

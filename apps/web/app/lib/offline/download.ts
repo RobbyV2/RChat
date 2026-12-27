@@ -3,6 +3,8 @@ import { bool, int, lit, obj, str, type Infer } from '../schema'
 import { lastingMessage } from '../selection'
 import { idOk, partOf, scopeOf, type Scope } from './copy_layout'
 import { MIB } from './retention'
+import { forumText, type SavedMessage } from './forum'
+import { roomSchedule } from './room_events'
 
 const count = int({ min: 0 })
 const label = str({ min: 1, max: 512 })
@@ -13,6 +15,8 @@ export const destination = obj({ scope, server: label.nullable(), label, sensiti
 export type Destination = Infer<typeof destination>
 const edition = obj({
   id: label,
+  forum: decode.ForumConfig.optional(),
+  schedule: roomSchedule.optional(),
   before: int({ min: 1 }).nullable(),
   held: count,
   bytes: count,
@@ -37,6 +41,13 @@ export const download = obj({
   d =>
     !!(d.pending || d.saved) &&
     !!d.server === d.scope.startsWith('c:') &&
+    (!!d.server || (!d.saved?.forum && !d.pending?.forum)) &&
+    !d.pending?.schedule &&
+    (!d.saved?.schedule ||
+      (d.scope === `c:${d.saved.schedule.channel_id}` &&
+        d.server === d.saved.schedule.server &&
+        !d.saved.forum &&
+        !d.saved.held)) &&
     d.saved?.id !== d.pending?.id,
   'a saved conversation'
 )
@@ -128,13 +139,15 @@ export interface LocalQuery {
   text?: string
   pins?: boolean
   root?: number | null
+  post?: number
   signal?: AbortSignal
 }
-export function localMatch(m: Message, q: LocalQuery) {
+export function localMatch(m: SavedMessage, q: LocalQuery) {
   return (
     (!q.before || m.id < q.before) &&
-    (!q.pins || m.pinned_at != null) &&
+    (!q.pins || m.pinned_at != null || m.offlineForum?.post?.pinned != null) &&
     (q.root === undefined || m.thread_root_id === q.root) &&
-    (!q.text || m.content.toLowerCase().includes(q.text.toLowerCase()))
+    (q.post === undefined || m.id === q.post || m.thread_root_id === q.post) &&
+    (!q.text || forumText(m).toLowerCase().includes(q.text.toLowerCase()))
   )
 }

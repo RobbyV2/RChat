@@ -1,3 +1,4 @@
+import { callBlock } from '../policy'
 import type { AccountSession } from '../client/session'
 // Voice channels and calls: the media for them, self audio, and their events.
 
@@ -6,6 +7,7 @@ import { accountPrompt } from '../features'
 import { callMediaChoices } from '../features/switches'
 import { hostedSwitches, offHere } from '../place/features'
 import { guestVoiceOff, voiceSelf } from '../guest_voice'
+import { guestStageOff, stageRestriction } from '../hosted_stage'
 
 import { JoinTracker } from '../negotiation'
 import { client } from '../client/client'
@@ -175,7 +177,8 @@ const without = <T>(map: Record<number, T>, gone: (channelId: number) => boolean
 // The voice rosters, their servers and marks without the rooms `gone` picks: only the maps that
 // change.
 export const withoutVoiceRooms = (
-  s: Pick<RChatState, 'voiceUsers' | 'voiceServers' | 'voiceMuted' | 'voiceHushed' | 'voiceAudio'>,
+  s: Pick<RChatState, 'voiceUsers' | 'voiceServers' | 'voiceMuted' | 'voiceHushed' | 'voiceAudio'> &
+    Partial<Pick<RChatState, 'voiceStage'>>,
   gone: (channelId: number) => boolean
 ): Partial<RChatState> => {
   const maps = {
@@ -184,6 +187,7 @@ export const withoutVoiceRooms = (
     voiceMuted: without(s.voiceMuted, gone),
     voiceHushed: without(s.voiceHushed, gone),
     voiceAudio: without(s.voiceAudio, gone),
+    voiceStage: without(s.voiceStage ?? {}, gone),
   }
   return Object.fromEntries(Object.entries(maps).filter(([, map]) => map !== null))
 }
@@ -204,6 +208,10 @@ export const applyVoiceState = (
   }
   const voiceMuted = keptFor(s.voiceMuted, ev.channel_id, ev.users)
   const voiceHushed = keptFor(s.voiceHushed, ev.channel_id, ev.users)
+  const voiceStage =
+    !ev.users.length && s.voiceStage?.[ev.channel_id]
+      ? without(s.voiceStage, id => id === ev.channel_id)
+      : null
   const seats = seatsOf(ev)
   const voiceAudio = seats
     ? withRoomAudio(s.voiceAudio, ev.channel_id, seats)
@@ -211,6 +219,7 @@ export const applyVoiceState = (
   return {
     voiceUsers,
     voiceServers,
+    ...(voiceStage ? { voiceStage } : {}),
     ...(voiceMuted ? { voiceMuted } : {}),
     ...(voiceHushed ? { voiceHushed } : {}),
     ...(voiceAudio ? { voiceAudio } : {}),
@@ -404,25 +413,20 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   // Muted in the voice channel you are in: by the server (a timeout, or no Speak there), by
   // your own clock, by a hosted stage audience gate, or by what you hold in the channel; in a
   // P2P room's voice channel, by the room's timeout of you.
-  const stageMuted = (s: RChatState) => {
-    if (!s.voice || !s.me) return false
-    const stage = s.voiceStage[s.voice.channelId]
-    return (
-      stage?.mode === 'stage' &&
-      stage.live &&
-      (stage.muted.includes(s.me.username) || !stage.speakers.includes(s.me.username))
-    )
+  const stageMuted = (s: RChatState, id = s.voice?.channelId, user = voiceSelf(s)) => {
+    if (id === undefined || user === null) return false
+    return stageRestriction(s.voiceStage[id], user) !== null
   }
   const forcedMute = () => {
     const s = get()
     const claim = client.calls.current()
     if (claim?.account === acct && claim.place.kind === 'p2pRoom')
       return claim.place.app.p2pVoice.timedOut()
+    if (stageMuted(s)) return true
     if (!s.voice || !s.me) return false
     return (
       voiceMutedIn(s, s.voice.channelId).includes(s.me.username) ||
       myTimeoutEnds(s, s.voice.server) !== null ||
-      stageMuted(s) ||
       !voiceCan().speak
     )
   }
@@ -648,6 +652,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   const caller = () => {
     const { me, guest, call, settings } = get()
     if (guest || !me) throw new Error(`${accountPrompt(settings)} to start calls`)
+    const line = callBlock(get())
+    if (line) throw new Error(line)
     if (call && !ownsCall(call)) throw new Error('Already in a call')
     return me
   }
@@ -670,8 +676,12 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       noteShown()
     }
     rtc.heardMuted = user => {
-      const { voice, voiceAudio } = get()
-      return !!voice && voiceAudio[voice.channelId]?.[user]?.muted === true
+      const s = get()
+      return (
+        !!s.voice &&
+        (stageMuted(s, s.voice.channelId, user) ||
+          s.voiceAudio[s.voice.channelId]?.[user]?.muted === true)
+      )
     }
     p2p.onChange = () => set(s => ({ rtcTick: s.rtcTick + 1 }))
     p2p.onError = message => fail(new Error(message))
@@ -710,6 +720,11 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       act(async () => {
         const { voice, settings } = get()
         const self = voiceSelf(get())
+        const off =
+          guestStageOff(get(), channelId) ??
+          callBlock(get()) ??
+          offHere(hostedSwitches(get(), server), 'calls')
+        if (off) throw new Error(off)
         if (self === null) throw new Error(`${accountPrompt(settings)} to join voice`)
         const ends = myTimeoutEnds(get(), server)
         if (ends !== null) throw new Error(timedOutLine(ends))
@@ -718,7 +733,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         if (view?.kind !== 'channel' || view.channelId !== channelId || view.server !== server)
           return
         home.ws.ensureConnected()
-        const shut = guestVoiceOff(get(), server)
+        const shut = guestStageOff(get(), channelId) ?? guestVoiceOff(get(), server)
         if (shut !== null) throw new Error(shut)
         if (voice?.channelId === channelId) return
         if (!channelCan(get(), server, channelId).connect) throw new Error(NO_CONNECT)
@@ -727,7 +742,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         const claim = await acquire(
           HostedServer.open(acct, server),
           undefined,
-          () => get().view === view && !full()
+          () => get().view === view && !guestStageOff(get(), channelId) && !full()
         )
         if (!claim?.current()) {
           if (get().view === view && full()) throw voiceChannelFull()
@@ -736,14 +751,18 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         const at = sessionMark()
         try {
           p2p.endMedia()
-          await rtc.join(self, { channelId }, get().selfAudio.muted)
+          await rtc.join(self, { channelId }, get().selfAudio.muted || stageMuted(get(), channelId))
           if (!claim.current()) return
           if (get().view !== view) {
             endVoiceMedia()
             return
           }
           if (full()) throw voiceChannelFull()
-          applyMic()
+          const nowClosed = guestStageOff(get(), channelId)
+          if (nowClosed) throw new Error(nowClosed)
+          if (stageMuted(get(), channelId)) {
+            set({ selfAudio: { ...get().selfAudio, muted: true, restoreMute: true } })
+          }
         } catch (e) {
           if (captureAborted(claim, e)) return
           if (at === sessionMark()) abandonMedia()
@@ -756,6 +775,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         joins.joined(channelId, (get().voiceUsers[channelId] ?? []).includes(self))
         voiceListed = false
         set({ voice: { server, channelId }, call: null })
+        applyMic()
       }),
 
     leaveVoice: () => {
@@ -763,7 +783,9 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       endVoiceMedia()
     },
 
-    toggleMute: () => setSelfAudio(toggleMicAudio(get().selfAudio)),
+    toggleMute: () => {
+      if (!stageMuted(get())) setSelfAudio(toggleMicAudio(get().selfAudio))
+    },
 
     toggleDeafen: () => setSelfAudio(toggleDeafenAudio(get().selfAudio)),
     applyMic,
@@ -776,7 +798,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         }
         if (attempt?.kind === 'p2p') return await p2p.toggleCamera()
         const on = rtc.videoTrack === null
-        if (on && !voiceCan().video) throw new Error(NO_VIDEO)
+        if (on && (stageMuted(get()) || !voiceCan().video)) throw new Error(NO_VIDEO)
         if (on && timedOutInVoice()) throw new Error(TIMED_OUT_CAMERA)
         await rtc.camera(on)
       }),
@@ -789,7 +811,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         }
         if (attempt?.kind === 'p2p') return await p2p.toggleShare()
         const on = !rtc.sharing
-        if (on && !voiceCan().video) throw new Error(NO_VIDEO)
+        if (on && (stageMuted(get()) || !voiceCan().video)) throw new Error(NO_VIDEO)
         if (on && timedOutInVoice()) throw new Error(TIMED_OUT_SHARE)
         await rtc.share(on)
       }),
@@ -805,6 +827,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       }),
 
     canStartCall: dmId => {
+      if (callBlock(get())) return false
       const { call } = get()
       return !call || (call.dmId !== dmId && ownsCall(call))
     },
@@ -908,6 +931,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       act(async () => {
         const { me, call } = get()
         if (!me || !call || call.state !== 'ringing') return
+        const off = callBlock(get())
+        if (off) throw new Error(off)
         let plan: Awaited<ReturnType<typeof relayBook.check>> | null = null
         if (call.kind === 'p2p') {
           const theirs = (call.relays ?? [])
@@ -1017,7 +1042,22 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
 
     voice_stage: ev => {
       if (rosterClosed(get(), ev.server, ev.channel_id, acct.viewing)) return
+      const before = get()
       set(s => ({ voiceStage: { ...s.voiceStage, [ev.channel_id]: ev.stage } }))
+      if (before.voice?.channelId !== ev.channel_id || before.voice.server !== ev.server) return
+      if (guestStageOff(get(), ev.channel_id)) {
+        get().leaveVoice()
+        return
+      }
+      // A promotion or the end of the stage must never open a listener's mic.
+      if (stageMuted(before) || stageMuted(get())) {
+        const audio = get().selfAudio
+        if (!audio.muted || (audio.deafened && !audio.restoreMute)) {
+          setSelfAudio({ ...audio, muted: true, restoreMute: true })
+          return
+        }
+      }
+      applyMic()
     },
 
     call_state: ev => {

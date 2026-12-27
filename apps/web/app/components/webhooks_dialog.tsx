@@ -1,4 +1,5 @@
 'use client'
+import { policyOf, siteDefaults } from '../lib/policy'
 import { tooltipText } from '../lib/controls'
 
 import { Covered } from './covered'
@@ -260,11 +261,15 @@ function Incoming({ server }: { server: string }) {
 // The incoming webhooks of a server or a room.
 export function WebhooksSection({ place }: { place: HostedServer | P2pRoom }) {
   const hooks = featureAt(webhooks, place)
+  const blocked = useStore(
+    s =>
+      policyOf(s)?.values.incoming_webhooks === false && siteDefaults(s).incoming_webhooks !== false
+  )
   if (isUnsupported(hooks)) return null
-  return <IncomingList hooks={hooks} />
+  return <IncomingList hooks={hooks} restricted={place.kind === 'hostedServer' && blocked} />
 }
 
-function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
+function IncomingList({ hooks, restricted }: { hooks: PlaceWebhooks; restricted: boolean }) {
   const say = useNameLabels()
   const facts = useLive(hooks.facts)
   const secret = useLive(hooks.url)
@@ -379,11 +384,16 @@ function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
           />
         )}
         <FieldError message={error} />
+        {restricted && (
+          <p className="text-sm text-on-surface-variant">
+            Creating and editing incoming webhooks is off for your account.
+          </p>
+        )}
         {!editable ? (
           <p className="text-xs text-on-surface-variant">
             Only members who manage webhooks can change these.
           </p>
-        ) : creating ? (
+        ) : creating && !restricted ? (
           <HookEditor
             initial={{ name: '', channel: first, kind: 'identicon', color: DEFAULT_COLOR }}
             channels={channels}
@@ -398,7 +408,7 @@ function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
             size="md"
             icon={Plus}
             onClick={() => setCreating(true)}
-            disabled={channels.length === 0}
+            disabled={restricted || channels.length === 0}
             place="self-start"
           >
             New webhook
@@ -478,6 +488,7 @@ function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
                             icon={Pencil}
                             label={labelWith`Edit ${say(personCalled(h.name, h.owner))}`}
                             tooltip="Edit"
+                            disabled={restricted}
                             onClick={() => setEditing(editing === h.key ? null : h.key)}
                           />
                           {h.mine ? (
@@ -485,6 +496,7 @@ function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
                               icon={KeyRound}
                               label={labelWith`New URL for ${say(personCalled(h.name, h.owner))}`}
                               tooltip="New URL"
+                              disabled={restricted}
                               onClick={() => resetUrl(h)}
                             />
                           ) : (
@@ -507,7 +519,7 @@ function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
                         </>
                       )}
                     </Row>
-                    {editing === h.key && (
+                    {!restricted && editing === h.key && (
                       <HookEditor
                         initial={{
                           name: h.name,
@@ -751,11 +763,15 @@ function Outgoing({ server }: { server: string }) {
 // The outgoing webhooks of a server or a room.
 export function OutgoingSection({ place }: { place: HostedServer | P2pRoom }) {
   const hooks = featureAt(outgoingWebhooks, place)
+  const blocked = useStore(
+    s =>
+      policyOf(s)?.values.outgoing_webhooks === false && siteDefaults(s).outgoing_webhooks !== false
+  )
   if (isUnsupported(hooks)) return null
-  return <OutgoingList hooks={hooks} />
+  return <OutgoingList hooks={hooks} restricted={place.kind === 'hostedServer' && blocked} />
 }
 
-function OutgoingList({ hooks }: { hooks: PlaceOutgoing }) {
+function OutgoingList({ hooks, restricted }: { hooks: PlaceOutgoing; restricted: boolean }) {
   const say = useNameLabels()
   const account = useAccount()
   const {
@@ -916,9 +932,14 @@ function OutgoingList({ hooks }: { hooks: PlaceOutgoing }) {
           />
         )}
         <FieldError message={error} />
+        {restricted && (
+          <p className="text-sm text-on-surface-variant">
+            Creating outgoing webhooks is off for your account.
+          </p>
+        )}
         {data.available &&
           facts.editable &&
-          (creating ? (
+          (creating && !restricted ? (
             <OutEditor
               choices={hooks.events}
               initial={{ name: '', url: '', events: ['message.created'] }}
@@ -933,7 +954,7 @@ function OutgoingList({ hooks }: { hooks: PlaceOutgoing }) {
               size="md"
               icon={Plus}
               onClick={() => setCreating(true)}
-              disabled={full}
+              disabled={restricted || full}
               place="self-start"
             >
               New outgoing webhook

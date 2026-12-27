@@ -28,6 +28,7 @@ pub struct ClientBuilder {
     token: Option<Secret<String>>,
     proxy: Option<Secret<String>>,
     data: Option<PathBuf>,
+    vault: storage::Protection,
     clock: Clock,
 }
 
@@ -39,6 +40,13 @@ impl ClientBuilder {
 
     pub fn data_dir(mut self, data: impl Into<PathBuf>) -> Self {
         self.data = Some(data.into());
+        self
+    }
+
+    /// Protect this client's private installation and device keys using the
+    /// supplied local vault. Existing private keys migrate on first use.
+    pub fn storage_vault(mut self, vault: Arc<dyn storage::StorageVault>) -> Self {
+        self.vault = Some(vault);
         self
     }
 
@@ -88,7 +96,7 @@ impl ClientBuilder {
         let storage = self
             .data
             .as_ref()
-            .map(|path| Storage::open(path, origin.as_str()))
+            .map(|path| Storage::open(path, origin.as_str())?.protect_instance(self.vault.clone()))
             .transpose()
             .map_err(|_| Error::Storage)?;
         let id = storage::client_id(storage.as_ref()).map_err(|_| Error::Storage)?;
@@ -104,6 +112,7 @@ impl ClientBuilder {
             via_proxy: self.proxy.is_some(),
             origin,
             data: self.data,
+            vault: self.vault,
             clock: self.clock,
             offsets: Mutex::default(),
         })))
@@ -132,6 +141,7 @@ struct Instance {
     pace: crate::pace::Pace,
     places: crate::places::Cache,
     data: Option<PathBuf>,
+    vault: storage::Protection,
     clock: Clock,
     offsets: Mutex<Vec<i64>>,
     trust: Trust,
@@ -151,6 +161,7 @@ impl Client {
             origin: origin.into(),
             token: None,
             data: None,
+            vault: None,
             proxy: None,
             clock: Arc::new(SystemTime::now),
         }
@@ -188,6 +199,7 @@ impl Client {
             via_proxy: self.0.via_proxy,
             clock: self.0.clock.clone(),
             data: self.0.data.clone(),
+            vault: self.0.vault.clone(),
             offsets: Mutex::new(offsets),
         })))
     }
@@ -243,6 +255,10 @@ impl Client {
             .as_ref()
             .and_then(|header| header.to_str().ok()?.strip_prefix("Bearer "))
             .map(|token| Secret::new(token.to_owned()))
+    }
+
+    pub(crate) fn storage_vault(&self) -> storage::Protection {
+        self.0.vault.clone()
     }
 
     pub fn data_dir(&self) -> Option<&Path> {

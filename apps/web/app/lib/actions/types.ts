@@ -95,6 +95,7 @@ export type Target =
   | { kind: 'rail_account'; origin: string; username: string | null }
   // A published P2P server this profile reads from outside.
   | { kind: 'visited_room'; id: string; name: string }
+  | { kind: 'fed_host'; host: string; kid?: string }
   // The device's check (the status chip) or the account's proof of work (its settings row).
   | { kind: 'trust'; where: 'chip' | 'account' }
   | { kind: 'network' }
@@ -326,6 +327,9 @@ export interface Action<A extends Args = Args> {
   icon?: LucideIcon
   scope: Scope
   available(ctx: ActionCtx): boolean
+  // A visible action that cannot run for this account. The same check is
+  // repeated with current state on invocation from menus, keys or the palette.
+  unavailable?(ctx: ActionCtx): string | null
   run(ctx: ActionCtx, args: A): void | Feedback | Promise<void | Feedback>
   // Keep only the command name and outcome in the local log.
   secret?: boolean

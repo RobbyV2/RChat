@@ -9,7 +9,7 @@ use super::{
     Direction, JobState, JobsQuery, NewSealJob, SealJob, Target, begin, get_job, list_jobs,
     start_job, step,
 };
-use crate::api::media::{Charge, save_within};
+use crate::api::media::{Charge, save_fixture};
 use crate::api::messages::{
     PageQuery, channel_messages, dm_messages, send_channel_message, send_dm_message,
 };
@@ -149,7 +149,7 @@ async fn earlier_messages_of_a_server_are_encrypted_and_back() {
         let db = &state.db;
         let cid = people(db).await;
         let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
-        let (file, _) = save_within(
+        let (file, _) = save_fixture(
             &state,
             &crate::api::access::switches::On::fixture(),
             "earlier.bin",
@@ -802,7 +802,7 @@ async fn sealed_file(db: &Db, id: &str) -> bool {
 }
 
 async fn upload(state: &AppState, data: &[u8]) -> String {
-    save_within(
+    save_fixture(
         state,
         &crate::api::access::switches::On::fixture(),
         "kept.bin",

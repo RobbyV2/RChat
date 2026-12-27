@@ -1,5 +1,5 @@
 // The stored form of P2P data: the layout of the database and the records of every store as two
-// members hold them after a conversation, a server, files, a scheduled message and a report,
+// members hold them after a conversation, a letter, servers, files, scheduled messages and a report,
 // with one server and the conversation stored sealed. The data is made once and kept: its keys
 // and nonces are fresh on every run.
 import {
@@ -11,6 +11,7 @@ import {
   type Member,
 } from '../../app/lib/__tests__/p2p_server_net'
 import { Hub, ManualClock, settle } from '../../app/lib/__tests__/p2p_net'
+import { queueLetter } from '../../app/lib/__tests__/helpers/queued_letter'
 import { b64u } from '../../app/lib/p2p/canonical'
 import { dbVersion, type P2pStore } from '../../app/lib/p2p/db'
 import { hashBytes } from '../../app/lib/p2p/hashing'
@@ -325,10 +326,27 @@ export const recordsVectors = async () => {
     await sch.add(`${vault}/${vch}`, { body: 'later and sealed', at: clock.now() + 7_200_000 })
     await sch.stop()
 
-    // A message that waits in the outbox: sent while the other side is away.
+    // Both a DM and a letter wait for the recipient to come back online.
     hub.crash(b.node.peerId)
     await settle()
     const waiting = await a.dms.send(aw, { body: 'are you there?' })
+    const letter = await queueLetter(a, b.node.ik, clock)
+    await a.store.putKept({
+      id: 'kept-garden',
+      identity: { local: 'main', ik: a.node.ik, name: a.name, epoch: 0 },
+      account: 'alice@chat.example',
+      room,
+      kind: 'server',
+      name: 'Garden',
+      owners: [a.node.ik],
+      generation: 1,
+      state: 'active',
+      keepAll: [],
+      started: clock.now(),
+      synced: null,
+      held: 0,
+      bytes: 0,
+    })
     await settle()
 
     const move = await moveOf(a, clock.now())
@@ -343,6 +361,7 @@ export const recordsVectors = async () => {
       },
       // What the scenario made, for readers to find.
       made: {
+        letter,
         dm: aw.id,
         dm_messages: {
           first: m1,

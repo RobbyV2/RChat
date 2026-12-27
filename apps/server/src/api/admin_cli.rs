@@ -1,5 +1,7 @@
 use crate::api::SettingsExt as _;
-use crate::api::auth::{NewAccount, add_account, hash_password, shaped_display_name, username_key};
+use crate::api::auth::{
+    NewAccount, add_admin_account, hash_password, shaped_display_name, username_key,
+};
 use crate::api::policy::Policy;
 use crate::api::temp_passwords::{self, Issued, Issuer};
 use crate::api::{ApiError, ProfanityTarget, Settings, check_profanity, instance_audit};
@@ -40,6 +42,9 @@ pub enum UserCommand {
         /// The name shown for the account; the username when left out.
         #[arg(long)]
         display_name: Option<String>,
+        /// Access profile key, name or numeric id. Omit for Default.
+        #[arg(long)]
+        profile: Option<String>,
     },
     /// Give an account a new temporary password and end its sessions.
     ResetPassword {
@@ -104,21 +109,33 @@ async fn act(
     let settings = Settings::load(db).await;
     let hours = settings.temp_password_hours;
     use accounts::{Change, change};
+    let minimum = limits.site_admins_min;
     match command {
         UserCommand::List { after } => accounts::list(db, after.as_deref()).await,
         UserCommand::Sessions {
             action: SessionsCommand::Revoke { name },
-        } => change(db, sso, &name, Change::SignOut).await,
-        UserCommand::Suspend { name } => change(db, sso, &name, Change::Suspend).await,
-        UserCommand::Unsuspend { name } => change(db, sso, &name, Change::Unsuspend).await,
-        UserCommand::Unlock { name } => change(db, sso, &name, Change::Unlock).await,
-        UserCommand::Delete { name } => change(db, sso, &name, Change::Delete).await,
-        UserCommand::Create { name, display_name } => {
+        } => change(db, sso, minimum, &name, Change::SignOut).await,
+        UserCommand::Suspend { name } => change(db, sso, minimum, &name, Change::Suspend).await,
+        UserCommand::Unsuspend { name } => change(db, sso, minimum, &name, Change::Unsuspend).await,
+        UserCommand::Unlock { name } => change(db, sso, minimum, &name, Change::Unlock).await,
+        UserCommand::Delete { name } => change(db, sso, minimum, &name, Change::Delete).await,
+        UserCommand::Create {
+            name,
+            display_name,
+            profile,
+        } => {
             let Created {
                 username,
                 first,
                 issued,
-            } = create_user(db, limits, &name, display_name.as_deref()).await?;
+            } = create_with_profile(
+                db,
+                limits,
+                &name,
+                display_name.as_deref(),
+                profile.as_deref(),
+            )
+            .await?;
             let role = match first {
                 true => "\nIt is the first account, so it administers this site.",
                 false => "",
@@ -182,6 +199,16 @@ pub async fn create_user(
     name: &str,
     display_name: Option<&str>,
 ) -> Result<Created, ApiError> {
+    create_with_profile(db, limits, name, display_name, None).await
+}
+
+async fn create_with_profile(
+    db: &Db,
+    limits: &Limits,
+    name: &str,
+    display_name: Option<&str>,
+    profile: Option<&str>,
+) -> Result<Created, ApiError> {
     let key = username_key(name)?;
     let display_name = match display_name.map(str::trim) {
         Some(shown) if !shown.is_empty() => shaped_display_name(db, shown).await?,
@@ -194,11 +221,16 @@ pub async fn create_user(
     let hours = Settings::load(db).await.temp_password_hours;
     let t = now();
     let expires_at = temp_passwords::expiry(hours, t);
-    let mut tx = db.begin().await?;
-    add_account(
+    let mut tx = crate::db::begin_write(db).await?;
+    super::two_factor::requirements::hold_site_admins(&mut tx).await?;
+    super::access_profiles::lock_profiles(&mut tx).await?;
+    let (_, exclusive) = super::site_admins::policy(&mut tx, limits.site_admins_min).await?;
+    let profile_id = super::registration::cli::active_profile(&mut tx, profile).await?;
+    add_admin_account(
         &mut tx,
         limits,
         &defaults,
+        profile_id,
         NewAccount {
             username: &key,
             display_name: &display_name,
@@ -206,20 +238,17 @@ pub async fn create_user(
             password_kind: "text",
             avatar_kind: AvatarKind::Identicon,
             avatar_color: None,
-            first_is_admin: true,
+            first_is_admin: !exclusive,
         },
         t,
     )
     .await?;
+    let mut detail = serde_json::json!({ "display_name": display_name, "servers": [] });
+    if let Some(id) = profile_id {
+        detail["profile_id"] = id.into();
+    }
     temp_passwords::mark(&mut tx, &key, None, expires_at, t).await?;
-    instance_audit::record_cli(
-        &mut tx,
-        "user.create",
-        Some(&key),
-        serde_json::json!({ "display_name": display_name, "servers": [] }),
-        t,
-    )
-    .await?;
+    instance_audit::record_cli(&mut tx, "user.create", Some(&key), detail, t).await?;
     tx.commit().await?;
     let first = get_user(db, &key)
         .await?
@@ -257,7 +286,8 @@ pub async fn announce_resets(state: &AppState) -> sqlx::Result<usize> {
         "SELECT username FROM (
             SELECT username, issued_at FROM temp_passwords WHERE issued_by IS NULL AND issued_at >= $1
             UNION ALL SELECT target, at FROM instance_audit WHERE actor IS NULL
-            AND action IN ('user.clear_protections', 'user.sign_out', 'user.suspend', 'user.request_deletion')
+            AND action IN ('user.clear_protections', 'user.sign_out', 'user.suspend', 'user.request_deletion',
+                           'site_admin.grant', 'site_admin.revoke')
             AND target IS NOT NULL AND at >= $1
         ) changes GROUP BY username ORDER BY MAX(issued_at) DESC, username LIMIT $2",
     )

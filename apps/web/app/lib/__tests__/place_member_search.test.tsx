@@ -39,6 +39,12 @@ const seat = (world: ContractWorld, asked: string[], count = 3) => {
             online: false,
             perms: 0n,
             role_ids: [],
+            joined_via:
+              n === 'm000'
+                ? { kind: 'permanent', id: 3, label: null }
+                : n === 'm001'
+                  ? { kind: 'instance', id: 0, label: null }
+                  : { kind: 'extra', id: 12, label: 'Spring' },
             joined_at: 1_700_000_000,
             created_at: 1_600_000_000,
           })),
@@ -108,7 +114,14 @@ placeContract(memberSearch, (kind, world) => {
       hosted ? ['m000', 'm001', 'm002'] : ['M000', 'M001', 'M002']
     )
     expect(rows[0].face.kind).toBe(hosted ? 'account' : 'key')
-    if (hosted) expect(asked).toEqual(['q=m00'])
+    if (hosted) {
+      expect(asked).toEqual(['q=m00'])
+      expect(rows.map(row => row.facts)).toEqual([
+        'Joined with Server password #3',
+        'Added by the instance',
+        'Joined with Spring #12',
+      ])
+    }
   })
 
   test('one section draws either side', () => {

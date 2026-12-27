@@ -3,7 +3,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { BinaryWriter, WireType } from '@bufbuild/protobuf/wire'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { AppsService } from '../fed/gen/rchat/fed/v1/apps_pb'
+import { AppsService, LinksService } from '../fed/gen/rchat/fed/v1/apps_pb'
 import { CallHeadSchema, RefusalReason, RefusalSchema } from '../fed/gen/rchat/fed/v1/call_pb'
 import {
   HelloAnswerSchema,
@@ -95,7 +95,7 @@ describe('the generated types on the shared vectors', () => {
     expect(answer.policy).toMatchObject([{ name: 'letters', policy: Policy.ACCEPTED }])
   })
 
-  test('the services and their methods, with the apps slot reserved and empty', () => {
+  test('the services and their methods keep app access separate from app links', () => {
     expect(Object.keys(InstanceService.method)).toEqual(['hello'])
     expect(Object.keys(LettersService.method)).toEqual([
       'deliver',
@@ -105,7 +105,27 @@ describe('the generated types on the shared vectors', () => {
       'getKey',
     ])
     expect(AppsService.typeName).toBe('rchat.fed.v1.AppsService')
-    expect(AppsService.methods).toEqual([])
+    expect(Object.keys(AppsService.method)).toEqual([
+      'open',
+      'page',
+      'write',
+      'run',
+      'signal',
+      'docState',
+      'docEdit',
+      'subscribe',
+      'push',
+      'revoked',
+    ])
+    expect(LinksService.typeName).toBe('rchat.fed.v1.LinksService')
+    expect(Object.keys(LinksService.method)).toEqual([
+      'offer',
+      'describe',
+      'accept',
+      'pause',
+      'send',
+      'end',
+    ])
   })
 
   test('a refusal carries its reason and the work of a stamp', () => {

@@ -1,7 +1,7 @@
 http:
   routers:
     rchat-api:
-      rule: 'Host(`chat.example.com`) && PathRegexp(`^/(?:(?:api|\.well-known|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)`) && !PathRegexp(`^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)`)'
+      rule: 'Host(`chat.example.com`) && PathRegexp(`^/(?:(?:api|\.well-known|brand|fed|ap|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)`) && !PathRegexp(`^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)`)'
       priority: 30
       middlewares: [strip-identity]
       service: rchat

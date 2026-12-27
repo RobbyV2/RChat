@@ -1,3 +1,4 @@
+import { dmWriteBlock, uploadLimit } from '../policy'
 import type { AccountSession } from './session'
 import type { P2pApp } from '../p2p/app/runtime'
 import { chatKey } from '../p2p/app/store'
@@ -72,7 +73,7 @@ export function shareRooms(
     rooms.push({ ...room, key: JSON.stringify(room), label, reason })
   }
   if (!identity) {
-    const maximum = limitsOf(s.instance).upload_bytes
+    const maximum = uploadLimit(s, limitsOf(s.instance).upload_bytes)
     const attach = (key: string, textOnly = false) => {
       if (!files.length) return null
       if (textOnly) return 'This channel allows text only.'
@@ -90,7 +91,7 @@ export function shareRooms(
             dm.is_self
               ? unnamed('Notes to yourself')
               : say(personCalled(dm.other.display_name, dm.other.username)),
-          attach('d' + dm.id)
+          (dm.is_self ? null : dmWriteBlock(s, dm.other.username)) ?? attach('d' + dm.id)
         )
     for (const member of s.me.servers) {
       const detail = s.servers[member.name]

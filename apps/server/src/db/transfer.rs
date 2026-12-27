@@ -78,6 +78,10 @@ async fn copy(
             .execute(&mut *target)
             .await?;
     }
+    // Revisions and update times are part of the copied data. Inserting each
+    // profile setting is not an edit. Suspend these triggers in the import
+    // transaction only; a rollback restores the destination automatically.
+    revision_triggers(target, !sqlite, false).await?;
     let mut checks = Vec::new();
     let mut rows = 0;
     for (name, identity) in tables {
@@ -95,6 +99,7 @@ async fn copy(
         table.set_sequence(source, target, sqlite).await?;
         checks.push((table, copied));
     }
+    revision_triggers(target, !sqlite, true).await?;
     if sqlite {
         sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
             .execute(&mut *target)
@@ -144,7 +149,30 @@ async fn copy(
     ))
 }
 
-fn tables() -> Vec<(&'static str, bool)> {
+async fn revision_triggers(conn: &mut AnyConnection, sqlite: bool, enabled: bool) -> Result<()> {
+    for table in ["profile_servers", "profile_values", "user_policy"] {
+        if sqlite && enabled {
+            let prefix = format!("CREATE TRIGGER IF NOT EXISTS {table}_rev_insert ");
+            let sql = schema::SQLITE_TRIGGERS
+                .iter()
+                .copied()
+                .find(|s| s.starts_with(&prefix))
+                .context("Missing policy revision trigger")?;
+            sqlx::query(sql).execute(&mut *conn).await?;
+        } else {
+            let sql = if sqlite {
+                format!("DROP TRIGGER {table}_rev_insert")
+            } else {
+                let mode = if enabled { "ENABLE" } else { "DISABLE" };
+                format!("ALTER TABLE {table} {mode} TRIGGER {table}_rev")
+            };
+            sqlx::query(AssertSqlSafe(sql)).execute(&mut *conn).await?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn tables() -> Vec<(&'static str, bool)> {
     schema::schema(true)
         .split(';')
         .filter_map(|stmt| {
@@ -454,6 +482,10 @@ mod tests {
         };
         let db = crate::db::open(Some(from)).await.unwrap();
         crate::db::NewUser::plain("alex").add(&db).await;
+        sqlx::query("INSERT INTO profile_values(profile_id,key,value) SELECT id,'letters','false' FROM profiles WHERE is_default=1")
+            .execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,'calls','false',1 FROM users WHERE username='alex'")
+            .execute(&db).await.unwrap();
         sqlx::query("INSERT INTO account_uids(uid,created_at) VALUES(700,1)")
             .execute(&db)
             .await

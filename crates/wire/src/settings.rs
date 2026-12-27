@@ -57,8 +57,7 @@ impl ProfileChoices {
     pub const ENV: &str = rchat_settings::items::PROFILE_CHOICES.env();
 }
 
-/// Who may create an account with a password: anyone (`open`), nobody because accounts come
-/// from single sign-on (`sso`), or nobody (`closed`).
+/// How people may register. Password sign-up can be open or require a registration code.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
@@ -66,17 +65,24 @@ impl ProfileChoices {
 pub enum Registration {
     #[default]
     Open,
+    Codes,
     Sso,
     Closed,
 }
 
 impl Registration {
-    pub const KEY: &str = "registration";
-    pub const ENV: &str = "AUTH_REGISTRATION";
+    pub const KEY: &str = rchat_settings::items::AUTH_REGISTRATION.key();
+    pub const ENV: &str = rchat_settings::items::AUTH_REGISTRATION.env();
+
+    /// A first provider login may create an account only in these modes.
+    pub fn provider_signup(self) -> bool {
+        matches!(self, Self::Open | Self::Sso)
+    }
 
     pub fn as_str(self) -> &'static str {
         match self {
             Registration::Open => "open",
+            Registration::Codes => "codes",
             Registration::Sso => "sso",
             Registration::Closed => "closed",
         }
@@ -85,6 +91,7 @@ impl Registration {
     pub fn parse(value: &str) -> Option<Registration> {
         match value.trim().to_ascii_lowercase().as_str() {
             "open" => Some(Registration::Open),
+            "codes" => Some(Registration::Codes),
             "sso" => Some(Registration::Sso),
             "closed" => Some(Registration::Closed),
             _ => None,
@@ -456,6 +463,18 @@ pub struct Settings {
     /// Whether servers' automations run.
     #[serde(default = "yes")]
     pub automations: bool,
+    /// Scheduled stages and opt-in notifications for room events.
+    #[serde(default = "yes")]
+    pub room_events: bool,
+    /// Allow members to open installed workspace apps and edit their records.
+    #[serde(default = "yes")]
+    pub workspace_apps: bool,
+    /// Owners can approve links between installed apps on this site.
+    #[serde(default)]
+    pub app_links: bool,
+    /// Explicitly approved remote members can access a shared app through their instance.
+    #[serde(default)]
+    pub apps_remote: bool,
     /// Whether people can set reminders this site holds for them.
     #[serde(default = "yes")]
     pub reminders: bool,
@@ -506,9 +525,9 @@ pub struct Settings {
     /// Find messages by their text, author, channel or date.
     #[serde(default = "yes")]
     pub message_search: bool,
-    /// Who may create an account with a password: `open`, `sso` (only through single
-    /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
-    /// `password_login` is on.
+    /// Password registration requires `password_login` and either `open` or `codes`.
+    /// In `codes` mode it also requires a live registration code. The other modes
+    /// are `sso` (single sign-on only) and `closed`.
     #[serde(default)]
     pub registration: Registration,
     /// Longest upload expiry a server may choose, in days: 1 to 365, or 0 for no cap (servers
@@ -548,6 +567,33 @@ pub struct Settings {
     /// gets the 404 of a wrong password.
     #[serde(default)]
     pub server_joining: ServerJoining,
+    /// Exchange calls with other instances. When off, queued items wait.
+    #[serde(default = "yes")]
+    pub fed: bool,
+    /// Only exchange calls with instances allowed for the service.
+    #[serde(default)]
+    pub fed_allowlist: bool,
+    /// Request and serve invite previews across instances.
+    #[serde(default = "yes")]
+    pub fed_invites: bool,
+    /// Request and serve profiles across instances, subject to each person's privacy settings.
+    #[serde(default = "yes")]
+    pub fed_profiles: bool,
+    /// Accept reports from other instances. Sending reports is independent.
+    #[serde(default = "yes")]
+    pub fed_reports: bool,
+    /// Search for and list public servers across instances.
+    #[serde(default = "yes")]
+    pub fed_directory: bool,
+    /// Which instances may send members to servers that opt in here.
+    #[serde(default)]
+    pub fed_servers_in: FedServerMode,
+    /// Which instances may host servers for accounts here.
+    #[serde(default)]
+    pub fed_servers_out: FedServerMode,
+    /// Which instances may share server copies with this instance.
+    #[serde(default)]
+    pub fed_servers_hold: FedServerMode,
     /// Server search. Off: `GET /api/v1/server_search` answers 404.
     #[serde(default = "yes")]
     pub server_search: bool,
@@ -633,6 +679,71 @@ pub struct Settings {
     /// default.
     #[serde(default = "three_days")]
     pub protection_backup_phrase_grace_hours: i64,
+    /// Whether the site hosts profile posts. Each post keeps its own audience.
+    #[serde(default = "yes")]
+    pub profile_posts: bool,
+    /// Guests may read public profile posts when guest access, the author and
+    /// profile visibility allow it. Guests cannot post or interact.
+    #[serde(default = "yes")]
+    pub guest_posts: bool,
+    /// Authors may choose a public audience for individual profile posts.
+    #[serde(default = "yes")]
+    pub public_posts: bool,
+    /// Whether profile posts support media attachments.
+    #[serde(default = "yes")]
+    pub post_media: bool,
+    /// Whether authors may offer RSS feeds of posts visible to signed-out readers.
+    #[serde(default = "yes")]
+    pub post_rss: bool,
+    /// Whether signed-in people may follow profiles for their posts.
+    #[serde(default = "yes")]
+    pub post_follows: bool,
+    /// Whether signed-in people may reply to profile posts they can read.
+    #[serde(default = "yes")]
+    pub post_replies: bool,
+    /// Whether signed-in people may boost posts within the original audience.
+    #[serde(default = "yes")]
+    pub post_boosts: bool,
+    /// Whether signed-in people may mark profile posts as favorites.
+    #[serde(default = "yes")]
+    pub post_favorites: bool,
+    /// Whether the site offers timelines of profile posts.
+    #[serde(default = "yes")]
+    pub social_feed: bool,
+    /// Whether viewers may choose personalized ordering for their timelines.
+    #[serde(default = "yes")]
+    pub social_ranking: bool,
+    /// Whether viewers may receive suggestions. Authors must opt in separately
+    /// before their eligible public posts can be recommended.
+    #[serde(default = "yes")]
+    pub recommendations: bool,
+    /// Whether the site supports ActivityPub. Off by default. Receiving remote
+    /// posts and publishing to other sites require separate account choices.
+    /// Publishing also requires explicit consent for the individual public post.
+    #[serde(default)]
+    pub activitypub: bool,
+    /// Whether profile posts support video when post media is enabled.
+    #[serde(default = "yes")]
+    pub post_video: bool,
+    /// Whether profile posts support audio when post media is enabled.
+    #[serde(default = "yes")]
+    pub post_audio: bool,
+    /// Whether profile posts support tags and topics.
+    #[serde(default = "yes")]
+    pub post_tags: bool,
+    /// Whether people may search posts visible to them. Topic discovery also
+    /// requires tags to be enabled.
+    #[serde(default = "yes")]
+    pub post_search: bool,
+    /// Whether profile posts support polls.
+    #[serde(default = "yes")]
+    pub post_polls: bool,
+    /// Whether people may receive notifications about profile post activity.
+    #[serde(default = "yes")]
+    pub post_notices: bool,
+    /// Whether signed-in people may keep private bookmarks of profile posts.
+    #[serde(default = "yes")]
+    pub post_bookmarks: bool,
 }
 
 impl Settings {
@@ -694,6 +805,10 @@ impl Settings {
         following: false,
         server_onboarding: false,
         automations: false,
+        room_events: false,
+        workspace_apps: false,
+        app_links: false,
+        apps_remote: false,
         reminders: false,
         fun_effects: false,
         device_move: false,
@@ -720,6 +835,15 @@ impl Settings {
         follow_queue_max: rchat_settings::items::FOLLOW_QUEUE_MAX.default(),
         server_creation: ServerCreation::Nobody,
         server_joining: ServerJoining::Nobody,
+        fed: false,
+        fed_allowlist: false,
+        fed_invites: false,
+        fed_profiles: false,
+        fed_reports: false,
+        fed_directory: false,
+        fed_servers_in: FedServerMode::Off,
+        fed_servers_out: FedServerMode::Off,
+        fed_servers_hold: FedServerMode::Off,
         server_search: false,
         dm_creation: DmCreation::Nobody,
         friend_requests: false,
@@ -737,6 +861,26 @@ impl Settings {
         protection_totp_grace_hours: 0,
         protection_backup_phrase: ProtectionScope::Off,
         protection_backup_phrase_grace_hours: 0,
+        profile_posts: false,
+        guest_posts: false,
+        public_posts: false,
+        post_media: false,
+        post_rss: false,
+        post_follows: false,
+        post_replies: false,
+        post_boosts: false,
+        post_favorites: false,
+        social_feed: false,
+        social_ranking: false,
+        recommendations: false,
+        activitypub: false,
+        post_video: false,
+        post_audio: false,
+        post_tags: false,
+        post_search: false,
+        post_polls: false,
+        post_notices: false,
+        post_bookmarks: false,
     };
     /// Neither uploads nor P2P attachments: messages are text and emoji only.
     pub fn text_only(&self) -> bool {
@@ -788,6 +932,12 @@ impl Settings {
             sfu,
             p2p,
             client_other_instances,
+            fed,
+            fed_allowlist,
+            fed_invites,
+            fed_profiles,
+            fed_reports,
+            fed_directory,
             server_profiles,
             docs,
             scheduled_messages,
@@ -805,6 +955,10 @@ impl Settings {
             following,
             server_onboarding,
             automations,
+            room_events,
+            workspace_apps,
+            app_links,
+            apps_remote,
             reminders,
             fun_effects,
             device_move,
@@ -824,13 +978,33 @@ impl Settings {
             public_reading,
             calls,
             incoming_webhooks,
+            profile_posts,
+            guest_posts,
+            public_posts,
+            post_media,
+            post_rss,
+            post_follows,
+            post_replies,
+            post_boosts,
+            post_favorites,
+            social_feed,
+            social_ranking,
+            recommendations,
+            activitypub,
+            post_video,
+            post_audio,
+            post_tags,
+            post_search,
+            post_polls,
+            post_notices,
+            post_bookmarks,
         ];
         None
     }
 
-    /// New accounts with a password: registration is open and password sign-in is on.
+    /// Whether password registration is available, subject to any code requirement.
     pub fn password_signup(&self) -> bool {
-        self.password_login && self.registration == Registration::Open
+        self.password_login && matches!(self.registration, Registration::Open | Registration::Codes)
     }
 }
 
@@ -989,6 +1163,19 @@ crate::text_enum! {
         Everyone = "everyone",
         Invites = "invites",
         Nobody = "nobody",
+    }
+}
+
+crate::text_enum! {
+    /// Site policy for joining or sharing servers across instances.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+    #[serde(rename_all = "lowercase")]
+    pub enum FedServerMode {
+        #[default]
+        Off = "off",
+        Listed = "listed",
+        Any = "any",
     }
 }
 

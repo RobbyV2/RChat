@@ -2,9 +2,11 @@
 // with the name of its setting in the server config. The rows come from the settings registry.
 
 import { securityControl } from './admin/security'
+import { socialKeywords } from './admin/social'
 import { ADMIN_GROUPS, ADMIN_ROWS } from './admin/rows.gen'
 import type { SearchRow } from './settings_search'
 import type { SiteSettings } from './types'
+import type { AdminSection } from './view'
 
 export { ADMIN_GROUPS, ADMIN_ROWS }
 
@@ -49,7 +51,7 @@ export type AdminRow =
   // A list of usernames and server:role entries.
   | (Base & { kind: 'names' })
   // A control another section edits.
-  | (Base & { kind: 'link'; to: string; action: string })
+  | (Base & { kind: 'link'; to: AdminSection; action: string })
   // A control only the server config or its own editor sets.
   | (Base & { kind: 'info' })
 
@@ -85,17 +87,19 @@ export const featureSearchRows = (): SearchRow[] =>
     id: r.key,
     label: r.label,
     line: [r.line, ...(r.kind === 'choice' ? r.options.map(o => o.label) : [])].join(' '),
-    keywords: r.keywords,
+    keywords: socialKeywords(r.key, r.keywords),
     env: r.env,
   }))
 
-// The options of the New accounts row: sign-on only shows only while it is the stored value,
-// since no sign-in provider can be set up.
-export const registrationOptions = (stored: SiteSettings['registration']): RowOption[] => {
+// Keep a stored sign-on-only setting visible even if its last provider was removed.
+export const registrationOptions = (
+  stored: SiteSettings['registration'],
+  providers = false
+): RowOption[] => {
   const row = adminRow('registration')
   const options = row?.kind === 'choice' ? row.options : []
   return options.flatMap(o => {
-    if (o.value !== 'sso') return [o]
+    if (o.value !== 'sso' || providers) return [o]
     return stored === 'sso'
       ? [{ ...o, line: 'No sign-in provider is set up, so nobody can sign up.' }]
       : []

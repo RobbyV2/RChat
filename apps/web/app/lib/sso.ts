@@ -1,3 +1,4 @@
+import { acceptsRegistration } from './registration'
 import { apiBaseOf } from './asks'
 import { watchProviderConfirmation } from './provider_confirmation'
 import type { AccountSession } from './client/session'
@@ -128,8 +129,7 @@ export function parseIntent(raw: string | null, now: number): SsoIntent | null {
 }
 export const showPasswordForm = (auth: AuthInfo | undefined, search: string) =>
   !auth?.providers.length || auth.password_login || new URLSearchParams(search).get('local') === '1'
-export const showRegister = (auth: AuthInfo = DEFAULT_AUTH) =>
-  auth.registration === 'open' && auth.password_login
+export const showRegister = (auth: AuthInfo = DEFAULT_AUTH) => acceptsRegistration(auth)
 // Shell callbacks arrive with an issuer host and a code, even after the OS recreates the
 // WebView. Keep a single outstanding native login and qualify its verifier by issuer and account.
 const activeLogin = 'rchat_sso_app_login'
@@ -202,7 +202,9 @@ export function forwardReturn(search: string, intent: SsoIntent | null) {
 
 type SignInProvider = string | { forward: string }
 export const canBegin = (origin: string) =>
-  allowsAccountOrigin(origin) && (authBrowser().returnTo === 'app' || location.origin === origin)
+  allowsAccountOrigin(origin) &&
+  (authBrowser().returnTo === 'app' ||
+    (typeof location !== 'undefined' && location.origin === origin))
 async function begin(
   owner: AccountSession,
   provider: SignInProvider,

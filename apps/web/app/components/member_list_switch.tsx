@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { HIDE_MEMBERS_LABEL, SITE_OFF_LINE, hideMembersLine } from '../lib/member_list'
 import { notAName } from '../lib/names'
 import { errorText, useStore } from '../lib/store'
@@ -10,15 +10,21 @@ import { SettingSwitch } from './settings_fields'
 export function useMemberListWrite() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const run = (work: () => Promise<unknown>) => {
-    if (busy) return
+  const pending = useRef(false)
+  const run = async (work: () => Promise<unknown>) => {
+    // A second activation can arrive before React paints the disabled switch.
+    if (pending.current) return
+    pending.current = true
+    setError(null)
     setBusy(true)
-    void work()
-      .then(
-        () => setError(null),
-        (err: unknown) => setError(errorText(err))
-      )
-      .finally(() => setBusy(false))
+    try {
+      await work()
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
   }
   return { error, busy, run }
 }
@@ -35,15 +41,17 @@ export function AllowMemberList({
   onChange: (allow: boolean) => void
 }) {
   const siteOn = useStore(s => s.settings.member_lists !== false)
+  const allowed = siteOn && !hide
+  const editable = siteOn && !disabled
   return (
     <SettingSwitch
       label={HIDE_MEMBERS_LABEL}
       hint={notAName(siteOn ? hideMembersLine(hide) : SITE_OFF_LINE)}
-      value={siteOn && !hide}
+      value={allowed}
       onChange={allow => {
-        if (allow !== !hide) onChange(allow)
+        if (editable && allow !== allowed) onChange(allow)
       }}
-      disabled={disabled || !siteOn}
+      disabled={!editable}
     />
   )
 }

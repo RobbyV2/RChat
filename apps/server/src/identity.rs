@@ -203,6 +203,7 @@ impl InstanceKey {
 
 pub struct Keyring {
     keys: Vec<InstanceKey>,
+    federation: std::sync::OnceLock<(String, Vec<rchat_fed::pb::KeyEndorsement>)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -226,7 +227,10 @@ impl Keyring {
         if let Some(dup) = keys.iter().find(|k| !seen.insert(k.kid.as_str())) {
             anyhow::bail!("the same signing key is listed twice (kid {})", dup.kid);
         }
-        Ok(Keyring { keys })
+        Ok(Keyring {
+            keys,
+            federation: std::sync::OnceLock::new(),
+        })
     }
 
     pub fn parse(spec: &str) -> anyhow::Result<Keyring> {
@@ -249,6 +253,38 @@ impl Keyring {
 
     pub fn active(&self) -> &InstanceKey {
         &self.keys[0]
+    }
+
+    pub(crate) fn call_kids(&self) -> Vec<String> {
+        self.keys.iter().map(|k| k.kid.clone()).collect()
+    }
+
+    /// Each configured key vouches for the next one, including the transition
+    /// back to the active key. A peer that remembers any one of them can follow
+    /// the chain during a rolling restart. Cache the statements for this origin.
+    pub(crate) fn endorsements(&self, origin: &str, now: i64) -> &[rchat_fed::pb::KeyEndorsement] {
+        if self.keys.len() < 2 {
+            return &[];
+        }
+        let (for_origin, statements) = self.federation.get_or_init(|| {
+            let statements = self
+                .keys
+                .iter()
+                .zip(self.keys.iter().cycle().skip(1))
+                .map(|(from, to)| rchat_fed::pb::KeyEndorsement {
+                    new_kid: to.kid.clone(),
+                    at: now,
+                    by_kid: from.kid.clone(),
+                    sig: rchat_fed::keys::endorse(&from.signing, &to.kid, now, origin),
+                })
+                .collect();
+            (origin.to_owned(), statements)
+        });
+        if for_origin == origin {
+            statements
+        } else {
+            &[]
+        }
     }
 
     pub fn jwks(&self) -> JwkSet {
@@ -656,6 +692,24 @@ fn signature_of(suite: Suite, part: &str) -> Result<sig::Signature, VerifyError>
     read.map_err(|_| VerifyError::Malformed)
 }
 
+/// Decode a P2P badge using only keys already accepted for a federation peer. The
+/// caller checks the claims against the authenticated origin and delivery time.
+pub(crate) fn peer_binding(token: &str, keys: &rchat_fed::keys::KeySet) -> Option<BindingClaims> {
+    let Parts {
+        input,
+        header,
+        payload,
+        signature,
+    } = split_token(token).ok()?;
+    let (kid, suite) = parse_header(header).ok()?;
+    if suite != rchat_fed::keys::SUITE {
+        return None;
+    }
+    let signature = signature_of(suite, signature).ok()?;
+    keys.get(&kid)?.verify(input.as_bytes(), &signature).ok()?;
+    serde_json::from_slice(&decode_part(payload).ok()?).ok()
+}
+
 pub fn verify_with(
     token: &str,
     keys: &JwkSet,
@@ -846,6 +900,16 @@ impl Verifier {
 
     pub async fn keys(&self, iss: &str) -> Result<JwkSet, VerifyError> {
         self.keys_of(&self.accept(iss)?).await
+    }
+
+    /// A Hello can announce a newly added key before the normal key cache
+    /// expires. A refresh still honors the per-issuer minimum fetch interval.
+    pub(crate) async fn federation_keys(&self, iss: &str) -> Result<JwkSet, VerifyError> {
+        let issuer = self.accept(iss)?;
+        match self.cached(&issuer, REFETCH_EVERY) {
+            Some(keys) => keys,
+            None => self.fetch(&issuer).await,
+        }
     }
 
     fn first_use(&self, claims: &Claims, now: i64) -> Result<(), VerifyError> {

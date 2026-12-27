@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package rchat.fed.v1;
+
+// Uses the profiles service's signed transport, host policy and limits. A
+// subscription lives on the reader's instance and never confers access.
+service PostsService {
+  rpc Read(PostsServiceReadRequest) returns (PostsServiceReadResponse);
+}
+
+message PostsServiceReadRequest {
+  // Local to the authenticated caller. Used only to apply qualified blocks.
+  string reader = 1;
+  // Local to the callee.
+  string username = 2;
+  // Exclusive post id, or zero for the newest page.
+  int64 before = 3;
+  // 1 through 20.
+  uint32 limit = 4;
+  // Check that the author accepts subscriptions.
+  bool follow = 5;
+}
+
+// An empty response covers unknown, hidden and blocked accounts alike.
+message PostsServiceReadResponse {
+  string username = 1;
+  string display_name = 2;
+  // Opaque account identifier. A replacement account receives a new one.
+  string account = 3;
+  repeated PublicProfilePost posts = 4;
+  int64 next_before = 5;
+  bool can_follow = 6;
+}
+
+// Only explicitly shared public text, newest first. Times are Unix seconds.
+message PublicProfilePost {
+  int64 id = 1;
+  string body = 2;
+  int64 created_at = 3;
+  int64 edited_at = 4;
+  string content_warning = 5;
+  bool sensitive = 6;
+}

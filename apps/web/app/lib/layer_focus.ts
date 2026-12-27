@@ -53,7 +53,9 @@ export function tabWrap(index: number, count: number, back: boolean): number | n
 type TabEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'defaultPrevented' | 'preventDefault'>
 
 export function keepTabInside(panel: HTMLElement, e: TabEvent) {
-  if (e.key !== 'Tab' || e.defaultPrevented) return
+  // A nested dialog can bubble a key through a profile sheet even when
+  // its portal is elsewhere in the document. The front layer owns Tab.
+  if (e.key !== 'Tab' || e.defaultPrevented || layerAbove(panel)) return
   const stops = tabStops(panel)
   const now = panel.ownerDocument.activeElement
   const index = stops.findIndex(el => el === now)

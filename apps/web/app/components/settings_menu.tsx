@@ -1,4 +1,5 @@
 'use client'
+import { policyOf, profileEditBlock } from '../lib/policy'
 import { CommandLogSettings } from './settings/command_log'
 import { hasAuthenticator } from '../lib/identity/protections'
 import { MoveSection } from './move/move_section'
@@ -14,6 +15,9 @@ import {
   unnamed,
 } from '../lib/names'
 import { asAccount, pictured } from '../lib/people'
+import { AccountLimits } from './settings/account_limits'
+import { SocialSettings } from './settings/social'
+import { socialAccount } from '../lib/social_preferences'
 import { SessionsSection } from './sessions'
 import { DeviceKeySection } from './p2p/device_key'
 import { useP2p } from '../lib/client/p2p_react'
@@ -40,6 +44,7 @@ import type { LinkedProvider, ReAuthBody } from '../lib/types'
 import { ManageAccounts, SettingsAccountPicker } from './account_switcher'
 import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
+import { canOpenLetters, openLetters } from '../lib/letters/navigation'
 
 import { AnnouncementSetting } from './announcements'
 import { ActionKeys, SystemShortcutSettings, VoiceInputSetting, useVoiceInput } from './voice_input'
@@ -62,7 +67,9 @@ import {
   History,
   Globe,
   Info as InfoIcon,
+  Mail,
   Network,
+  Newspaper,
   Blocks,
   CodeXml,
   Pencil,
@@ -71,6 +78,7 @@ import {
   Monitor,
   MonitorCog,
   SlidersHorizontal,
+  SquarePen,
   UserRound,
   type LucideIcon,
 } from 'lucide-react'
@@ -121,7 +129,7 @@ import { useFx } from './fx/fx_layer'
 import { useFunCommands } from './fx/fx_shell'
 import { StyleSettings } from './fx/style_settings'
 import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
-import { Button, ButtonLink, LinkButton, CheckRow, TextField } from './controls'
+import { Button, ButtonLink, LinkButton, CheckRow, ListRow, TextField } from './controls'
 import Link from 'next/link'
 import { Row, Stack, Surface, Grid, Lift } from './layout'
 import { AVATAR_MODE_CHOICES, AVATAR_MODE_NOTES } from '../lib/avatar_setting'
@@ -140,7 +148,14 @@ import { ReplyPreferenceChoice } from './reply_preference'
 import { keepsPhotoDetails, photoDetailsSetting } from '../lib/photo_details'
 import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
-import { PageHeading, PageRow, SettingsPage, type PageSection } from './settings_page'
+import {
+  PageHeading,
+  PageRow,
+  SettingsPage,
+  useSettingsGuard,
+  useSettingsLink,
+  type PageSection,
+} from './settings_page'
 import { SettingsSectionVisible } from './settings_section_visible'
 import { AccountTrustRow, DeviceCheckSettings } from './trust/trust_settings'
 import { Dialog, FieldError, sectionCls } from './ui'
@@ -411,16 +426,14 @@ function GuestAvatar({ size }: { size: number }) {
 }
 
 // The top of the nav: the account the settings belong to, and the other accounts to pick.
-function NavAccount({
-  section,
-  onProfile,
-}: {
-  section: SettingsSection | null
-  onProfile: () => void
-}) {
+function NavAccount({ section }: { section: SettingsSection | null }) {
   const me = useStore(s => s.me)
   const { label, host } = useInstanceLabel()
   const fun = useFunCommands()
+  const profile = useSettingsLink('profile', 'user_profile')
+  const letters = useSettingsLink('profile', 'user_letters')
+  const theme = useSettingsLink('general', 'user_theme')
+  const shortcuts = useSettingsLink('general', 'user_shortcuts')
   return (
     <Surface data-nav-account pad="2xs" gap="sm" tone="plain">
       <Row gap="md">
@@ -445,8 +458,8 @@ function NavAccount({
               look="truncate text-xs text-on-surface-variant"
             />
           )}
-          {me && (
-            <LinkButton onClick={onProfile} size="xs">
+          {me && profile && (
+            <LinkButton onClick={profile} size="sm">
               <Pencil size={12} />
               Edit your profile
             </LinkButton>
@@ -454,6 +467,23 @@ function NavAccount({
         </div>
       </Row>
       <SettingsAccountPicker section={section} />
+      <Row gap="xs" wrap role="group" aria-label="Quick settings">
+        {letters && (
+          <Button variant="tonal" icon={Mail} onClick={letters}>
+            Letters
+          </Button>
+        )}
+        {theme && (
+          <Button variant="tonal" onClick={theme}>
+            Theme
+          </Button>
+        )}
+        {shortcuts && (
+          <Button variant="tonal" onClick={shortcuts}>
+            Shortcuts
+          </Button>
+        )}
+      </Row>
     </Surface>
   )
 }
@@ -466,6 +496,8 @@ function ProfileFields() {
     s => s.activeDialog?.kind === 'settings' && s.activeDialog.focus === 'display_name'
   )
   const editName = useStore(canEditDisplayName)
+  const locked = useStore(profileEditBlock)
+  const noName = useStore(s => policyOf(s)?.values.display_names === false)
   const me = useStore(s => s.me)
   const patchMe = useStore(s => s.patchMe)
   const [draft] = useState(() => avatarDraft(me))
@@ -482,45 +514,57 @@ function ProfileFields() {
     <PageRow id="user_profile">
       <p className={sectionCls}>Your profile</p>
       <Stack gap="xl">
-        <Stack gap="lg">
-          {editName && <DisplayNameField focus={focusName} />}
-          <PictureField
-            avatar={<UserAvatar person={asAccount(me, 'own')} size={48} />}
-            source={{
-              off: pictures ? null : 'Profile pictures are turned off on this site',
-              maxBytes,
-              has: !!me.avatar_image,
-              upload: (file, crop) => uploadAvatar(file, crop),
-              remove: removeAvatar,
-            }}
-          />
-          <AvatarPicker
-            username={me.username}
-            kind={kind}
-            color={color}
-            onKind={setKind}
-            onColor={setColor}
-            background={background}
-            onBackground={setBackground}
-          />
-          <BannerPicker
-            username={me.username}
-            displayName={me.display_name}
-            kind={kind}
-            avatarColor={kind === 'color' ? color : background}
-            banner={banner}
-            onBanner={setBanner}
-          />
-          <Button
-            variant="filled"
-            size="md"
-            onClick={() => void patchMe(kind, avatarColorFor(kind, color, background), banner)}
-            place="self-start"
-          >
-            Save profile
-          </Button>
-        </Stack>
-        <AboutMe focus={focusBio} />
+        {editName && <DisplayNameField focus={focusName} />}
+        {noName && (
+          <p className="text-sm text-on-surface-variant">Display names are off for your account.</p>
+        )}
+        {locked && (
+          <p role="status" className="text-sm text-on-surface-variant">
+            {locked}
+          </p>
+        )}
+        <fieldset disabled={!!locked} className="min-w-0">
+          <Stack gap="xl">
+            <Stack gap="lg">
+              <PictureField
+                avatar={<UserAvatar person={asAccount(me, 'own')} size={48} />}
+                source={{
+                  off: pictures ? null : 'Profile pictures are turned off on this site',
+                  maxBytes,
+                  has: !!me.avatar_image,
+                  upload: (file, crop) => uploadAvatar(file, crop),
+                  remove: removeAvatar,
+                }}
+              />
+              <AvatarPicker
+                username={me.username}
+                kind={kind}
+                color={color}
+                onKind={setKind}
+                onColor={setColor}
+                background={background}
+                onBackground={setBackground}
+              />
+              <BannerPicker
+                username={me.username}
+                displayName={me.display_name}
+                kind={kind}
+                avatarColor={kind === 'color' ? color : background}
+                banner={banner}
+                onBanner={setBanner}
+              />
+              <Button
+                variant="filled"
+                size="md"
+                onClick={() => void patchMe(kind, avatarColorFor(kind, color, background), banner)}
+                place="self-start"
+              >
+                Save profile
+              </Button>
+            </Stack>
+            <AboutMe focus={focusBio && !locked} />
+          </Stack>
+        </fieldset>
         <ServerProfiles />
       </Stack>
     </PageRow>
@@ -563,8 +607,11 @@ export function PasswordSection({ links }: { links: LinkedProvider[] }) {
   const currentDialog = useConfirmation()
   const account = useAccount()
   const first = useStore(s => s.me?.has_password === false)
+  const disabled = useStore(s => policyOf(s)?.values.password_login === false)
   const allowed = useStore(
-    s => s.instance?.auth?.password_login === true && s.settings.password_login
+    s =>
+      s.settings.password_login &&
+      (s.instance?.auth?.password_login === true || policyOf(s)?.values.password_login === true)
   )
   const [confirming, setConfirming] = useState(false)
   const title = first ? 'Set a password' : 'Change password'
@@ -602,7 +649,12 @@ export function PasswordSection({ links }: { links: LinkedProvider[] }) {
     void refreshAccount()
   }, [refreshAccount])
 
-  if (!username || (first && !allowed)) return null
+  if (!username) return null
+  if (disabled)
+    return (
+      <p className="text-sm text-on-surface-variant">Password sign-in is off for your account.</p>
+    )
+  if (first && !allowed) return null
 
   const edit =
     <T,>(fn: (v: T) => void) =>
@@ -1189,23 +1241,73 @@ function ConnectionSection() {
   )
 }
 
+function LettersRow() {
+  const account = useAccount()
+  const allowed = useStore(canOpenLetters)
+  const guard = useSettingsGuard()
+  if (!allowed) return null
+  const open = (compose: boolean) =>
+    guard(() => {
+      const state = account.store.getState()
+      if (
+        state.activeDialog?.kind !== 'settings' ||
+        !client.canWritePage(account) ||
+        !canOpenLetters(state)
+      )
+        return
+      state.closeDialog()
+      openLetters(account, compose)
+    })
+  return (
+    <PageRow id="user_letters">
+      <section>
+        <PageHeading>Letters</PageHeading>
+        <SettingNotes gap="md">
+          <p className="text-sm text-on-surface-variant">
+            Read your inbox, search conversations or finish a draft for this account.
+          </p>
+          <Row gap="sm" wrap>
+            <Button size="md" variant="tonal" icon={Mail} onClick={() => open(false)}>
+              Open Letters
+            </Button>
+            <Button size="md" icon={SquarePen} onClick={() => open(true)}>
+              New letter
+            </Button>
+          </Row>
+        </SettingNotes>
+      </section>
+    </PageRow>
+  )
+}
+
 function ProfileSection() {
   const account = useAccount()
   const { label } = useInstanceLabel()
+  const sessions = useSettingsLink('security', 'user_sessions')
+  const privacy = useSettingsLink('privacy', 'user_privacy')
+  const guard = useSettingsGuard()
   return (
     <Stack gap="2xl">
       <PageRow id="user_account">
         <Stack gap="2xl">
           <AccountCard />
-          <Button
-            onClick={() => account.store.getState().openDialog({ kind: 'account_switcher' })}
-            place="self-start"
-          >
-            Switch account
-          </Button>
+          <Row gap="sm" wrap role="group" aria-label="Account options">
+            <Button
+              variant="tonal"
+              onClick={() =>
+                guard(() => account.store.getState().openDialog({ kind: 'account_switcher' }))
+              }
+            >
+              Switch account
+            </Button>
+            {sessions && <Button onClick={sessions}>Sessions</Button>}
+            {privacy && <Button onClick={privacy}>Privacy</Button>}
+          </Row>
           <ManageAccounts />
         </Stack>
       </PageRow>
+      <LettersRow />
+      <AccountLimits />
       <ProfileFields />
       <PageRow id="user_sign_in">
         <SignInSection />
@@ -1490,17 +1592,38 @@ function KeyboardShortcutsSection(recorder: KeyRecording) {
 }
 
 function InformationSection() {
+  const plugins = useStore(s => s.instance?.plugins)
   const uploadMib = useStore(s => Math.round(limitsOf(s.instance).upload_bytes / 1048576))
   return (
     <Stack gap="2xl">
       <Info id="user_info_about" title="About RChat">
         <p>
-          Anonymous chat with a Discord-style layout. Everything runs on the server you connect to;
-          no external APIs, no telemetry, no email.
+          RChat brings conversations, Letters and posts together. Your instance and account
+          determine which features you can use.
         </p>
       </Info>
       <Info id="user_info_docs" title="Docs">
         <DocsEntry />
+        {!!plugins?.length && (
+          <Stack gap="sm">
+            <h3 className="font-medium">Server plugins</h3>
+            <p>
+              The server operator built these plugins into this site. They can change how the server
+              handles messages.
+            </p>
+            {plugins.map(plugin => (
+              <details key={plugin.id}>
+                <summary>
+                  {plugin.name} · {plugin.version}
+                </summary>
+                <p className="break-words text-sm">
+                  {plugin.id} · {plugin.tier} · {plugin.kind}
+                </p>
+                <code className="break-all text-xs">{plugin.hash}</code>
+              </details>
+            ))}
+          </Stack>
+        )}
       </Info>
       <Info id="user_info_accounts" title="Accounts and passwords">
         <p>
@@ -1572,6 +1695,7 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   applications: Blocks,
   developer: CodeXml,
   privacy: ShieldCheck,
+  social: Newspaper,
   general: SlidersHorizontal,
   display: Monitor,
   notifications: Bell,
@@ -1595,6 +1719,7 @@ function useSecurityRows() {
 }
 function SecuritySection() {
   const { phrase, on, enrol, tokens } = useSecurityRows()
+  const noPhrase = useStore(s => policyOf(s)?.values.backup_phrase === false)
   const username = useStore(s => s.me?.username)
   return (
     <Stack as="section" gap="xl" key={username}>
@@ -1614,7 +1739,14 @@ function SecuritySection() {
                 <RememberedDevices />
               </PageRow>
             )}
-            {phrase && (
+            {noPhrase && (
+              <PageRow id="user_phrase">
+                <p className="text-sm text-on-surface-variant">
+                  Backup phrases are off for your account.
+                </p>
+              </PageRow>
+            )}
+            {phrase && !noPhrase && (
               <PageRow id="user_phrase">
                 <BackupPhrase links={links ?? NO_LINKS} />
               </PageRow>
@@ -1635,9 +1767,12 @@ function SecuritySection() {
 }
 
 function SectionBody({ section, funEffects }: { section: SettingsSection; funEffects: boolean }) {
+  const audience = useSettingsLink('social', 'user_social_audience')
   switch (section) {
     case 'profile':
       return <ProfileSection />
+    case 'social':
+      return <SocialSettings />
     case 'general':
       return <GeneralSection funEffects={funEffects} />
     case 'display':
@@ -1674,6 +1809,16 @@ function SectionBody({ section, funEffects }: { section: SettingsSection; funEff
         <Stack as="section" gap="lg">
           <PageRow id="user_privacy">
             <PrivacyChoices />
+            {audience && (
+              <ListRow
+                icon={Newspaper}
+                label="Post audience and discovery"
+                description="Review guest viewing and recommendations in Posts and feeds."
+                onClick={audience}
+                chevron
+                wrap
+              />
+            )}
           </PageRow>
           <PageRow id="user_links">
             <LinkSafetySection />
@@ -1710,11 +1855,7 @@ function SectionBody({ section, funEffects }: { section: SettingsSection; funEff
         </PageRow>
       )
     case 'palette':
-      return (
-        <PageRow id="user_palette">
-          <PaletteSettingsSection />
-        </PageRow>
-      )
+      return <PaletteSettingsSection />
     case 'information':
       return <InformationSection />
   }
@@ -1727,11 +1868,27 @@ function Menu() {
   const closeDialog = useStore(s => s.closeDialog)
   const signedIn = useStore(s => s.me !== null && !s.guest)
   const p2pOn = useP2p(s => s.account !== null)
-  const kept = useStore(s => !s.settings.p2p && account.identities.offlineData().length > 0)
+  const kept = useStore(
+    s =>
+      !s.settings.p2p &&
+      (policyOf(s)?.values.p2p === false || account.identities.offlineData().length > 0)
+  )
   const desktop = desktopInfo() !== null && inShell()
   const applications = useStore(s => s.settings.oauth_provider !== undefined)
   const developer = useStore(s => s.settings.oauth_provider === true)
-  const shown = settingsSections({ signedIn, p2p: p2pOn || kept, desktop, applications, developer })
+  const social = useStore(socialAccount)
+  const letters = useStore(canOpenLetters)
+  const profileVisibility = useStore(s => !!s.settings.profile_visibility)
+  const remoteProfiles = useStore(s => !!s.settings.fed && !!s.settings.fed_profiles)
+  const webPush = useStore(s => signedIn && !!s.instance?.features?.web_push)
+  const shown = settingsSections({
+    signedIn,
+    social,
+    p2p: p2pOn || kept,
+    desktop,
+    applications,
+    developer,
+  })
   const asked = useStore(s =>
     s.activeDialog?.kind === 'settings' ? (s.activeDialog.section ?? null) : null
   )
@@ -1743,21 +1900,25 @@ function Menu() {
   // Shortcut links open the General section directly at the row that contains their controls.
   // Other focus targets own their scrolling inside the section that renders them.
   const focusRow =
-    focus === 'network_check'
-      ? 'user_network_check'
-      : focus === 'proxy_exception'
-        ? 'user_proxy_rules'
-        : focus === 'shortcuts'
-          ? 'user_shortcuts'
-          : focus === 'backup_phrase'
-            ? 'user_phrase'
-            : focus === 'forget_devices'
-              ? 'user_devices'
-              : focus === 'create_token'
-                ? 'user_tokens'
-                : focus === 'approve_device_sign_in' || asked === 'sessions'
-                  ? 'user_sessions'
-                  : null
+    focus === 'account_limits'
+      ? 'user_limits'
+      : focus === 'network_check'
+        ? 'user_network_check'
+        : focus === 'proxy_exception'
+          ? 'user_proxy_rules'
+          : focus === 'shortcuts'
+            ? 'user_shortcuts'
+            : focus === 'backup_phrase'
+              ? 'user_phrase'
+              : focus === 'forget_devices'
+                ? 'user_devices'
+                : focus === 'create_token'
+                  ? 'user_tokens'
+                  : focus === 'activitypub'
+                    ? 'user_social_activitypub'
+                    : focus === 'approve_device_sign_in' || asked === 'sessions'
+                      ? 'user_sessions'
+                      : null
   const [row, setRow] = useState<string | null>(focusRow)
   const sso = useStore(s => s.activeDialog?.kind === 'settings' && s.activeDialog.sso)
   const askKey = sso || `${asked}|${focus}`
@@ -1778,6 +1939,10 @@ function Menu() {
     group: SECTION_GROUPS[id],
     rows: settingsRows(id, {
       signedIn,
+      letters,
+      profileVisibility,
+      remoteProfiles,
+      webPush,
       desktop,
       shell: inShell(),
       security,
@@ -1801,9 +1966,7 @@ function Menu() {
       sections={sections}
       active={picked === null ? null : section}
       row={row}
-      header={
-        <NavAccount section={picked === null ? null : section} onProfile={() => open('profile')} />
-      }
+      header={<NavAccount section={picked === null ? null : section} />}
       onSection={open}
       onClose={closeDialog}
     />

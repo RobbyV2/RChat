@@ -1,4 +1,4 @@
-import { P2P_INBOX, compareEntries, type InboxEntry } from '../inbox'
+import { FOLLOWS_INBOX, INSTANCE_INBOX, P2P_INBOX, compareEntries, type InboxEntry } from '../inbox'
 import { previewParts } from '../invite'
 import type { InboxFilter } from '../types'
 import type { Folder, Order, Preferences, Rule } from './prefs'
@@ -39,12 +39,14 @@ export const isPeer = (e: Pick<InboxEntry, 'adapter'>) =>
   e.adapter === P2P_INBOX || e.adapter.startsWith(P2P_INBOX + ':')
 export const direct = (e: InboxEntry) =>
   e.where.kind === 'dm' || (isPeer(e) && e.where.kind === 'other')
+// The two hosted feeds share one sender and server namespace.
+const identity = (e: InboxEntry) => (e.adapter === FOLLOWS_INBOX ? INSTANCE_INBOX : e.adapter)
 // An in-memory filter compares account identifiers, never display names.
 export const senderKey = (e: InboxEntry) =>
-  JSON.stringify([e.adapter, e.peerSender ?? e.actor.username])
+  JSON.stringify([identity(e), e.peerSender ?? e.actor.username])
 export const placeKey = (e: InboxEntry) =>
   e.where.kind === 'channel'
-    ? JSON.stringify([e.adapter, e.where.server])
+    ? JSON.stringify([identity(e), e.where.server])
     : direct(e)
       ? 'dm'
       : 'friends'
@@ -213,6 +215,8 @@ export function inBox(letter: Letter, box: Box) {
 
 function kindOf(e: InboxEntry): InboxFilter {
   if (e.kind === 'friend_request' || e.kind === 'friend_accept') return 'friends'
+  if (e.kind === 'following') return 'following'
+  if (e.kind.startsWith('event_')) return 'events'
   if (e.kind === 'reaction') return 'reactions'
   if (e.kind === 'reply') return 'replies'
   return 'mentions'

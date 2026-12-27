@@ -177,14 +177,15 @@ struct Health {
 
 pub struct Live {
     pub(crate) entries: Vec<Registered>,
+    by_point: HashMap<std::any::TypeId, Vec<usize>>,
     pub(crate) engines: Vec<Manifest>,
     pub(crate) seal: &'static Seal,
     ctxs: HashMap<&'static str, Ctx>,
     pub(crate) events: HashMap<&'static str, crate::events::Events>,
+    pub(crate) phase: Mutex<crate::events::Phase>,
     execs: Mutex<HashMap<&'static str, Exec>>,
     widens: HashMap<&'static str, Vec<SafeBit>>,
     fail_closed: HashSet<&'static str>,
-    has_view: bool,
     health: Mutex<Health>,
     generation: AtomicU64,
     calls: Mutex<HashMap<(&'static str, &'static str, Kind), usize>>,
@@ -441,14 +442,18 @@ impl Live {
             .filter(|e| matches!(e.on_fail, OnFail::Deny | OnFail::Refuse))
             .map(|e| e.plugin)
             .collect();
-        let has_view = entries
-            .iter()
-            .any(|e| e.marker == std::any::TypeId::of::<rchat_server_api::points::gate::View1>());
+        // Preserve priority and registration order while keeping unrelated
+        // handlers off the request path, including the availability checks.
+        let mut by_point = HashMap::<_, Vec<usize>>::new();
+        for (index, entry) in entries.iter().enumerate() {
+            by_point.entry(entry.marker).or_default().push(index);
+        }
         Ok(Live {
             entries,
+            by_point,
             engines,
-            has_view,
             seal,
+            phase: Mutex::new(crate::events::Phase::Starting),
             events: ctxs
                 .keys()
                 .map(|id| (*id, crate::events::Events::default()))
@@ -492,7 +497,8 @@ impl Live {
     }
 
     pub(crate) fn has_view_hooks(&self) -> bool {
-        self.has_view
+        self.by_point
+            .contains_key(&std::any::TypeId::of::<rchat_server_api::points::gate::View1>())
     }
 
     /// The capabilities a plugin declared it may add (perms.effective@1).
@@ -581,6 +587,19 @@ impl Live {
         self.ctxs.contains_key(plugin)
             && !h.switched_off.contains(plugin)
             && !h.auto_off.contains(plugin)
+    }
+
+    /// Skip the embedding server's extra gate and DTO preparation when this
+    /// point has no active handler. A failing closed check remains active.
+    pub fn handles<P: Point>(&self) -> bool {
+        let Some(indices) = self.by_point.get(&std::any::TypeId::of::<P>()) else {
+            return false;
+        };
+        let h = self.health.lock().expect("health");
+        indices.iter().any(|&index| {
+            let plugin = self.entries[index].plugin;
+            !h.switched_off.contains(plugin) && !h.auto_off.contains(plugin)
+        })
     }
 
     pub fn state(&self, plugin: &str) -> State {
@@ -799,10 +818,14 @@ impl Live {
     /// The handlers of one kind on point `P`, in call order: priority (higher first), then
     /// the plugins file order. Plugins that are off are left out.
     pub(crate) fn handlers<P: Point, F: Clone + 'static>(&self, kind: Kind) -> Vec<Handler<F>> {
+        let Some(indices) = self.by_point.get(&std::any::TypeId::of::<P>()) else {
+            return Vec::new();
+        };
         let health = self.health.lock().expect("health");
-        self.entries
+        indices
             .iter()
-            .filter(|e| e.marker == std::any::TypeId::of::<P>() && e.kind == kind)
+            .map(|&index| &self.entries[index])
+            .filter(|e| e.kind == kind)
             .filter(|e| {
                 !health.switched_off.contains(e.plugin) && !health.auto_off.contains(e.plugin)
             })

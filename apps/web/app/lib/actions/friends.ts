@@ -1,3 +1,4 @@
+import { friendBlock } from '../policy'
 import { Ban, ShieldOff, UserMinus, UserPlus, Users } from 'lucide-react'
 import { parseAddCommand, parseNames } from '../friends'
 import { userRefFor } from '../store'
@@ -30,6 +31,7 @@ export const friendActions: Action[] = [
   },
   {
     id: 'add_friends',
+    unavailable: ({ s }) => friendBlock(s),
     title: 'Add friends',
     scope: 'global',
     group: 'friends',

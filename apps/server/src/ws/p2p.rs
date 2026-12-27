@@ -195,7 +195,7 @@ pub(super) async fn p2p_visible(
         return None;
     }
     let ids = match Settings::cached(&db).await.p2p_attachments {
-        true if !p2p_blocked(state, me, hoster).await => {
+        true if !ids.is_empty() && !p2p_blocked(state, me, hoster).await => {
             readable_p2p_ids(&db, access, me, hoster, ids).await
         }
         true | false => Vec::new(),
@@ -203,13 +203,14 @@ pub(super) async fn p2p_visible(
     Some(ids)
 }
 
-// Whether either of the two blocked the other, read from the primary; errors count as blocked.
+// Read both accounts' file restrictions and blocks on the primary. Fail closed on errors.
 async fn p2p_blocked(state: &AppState, me: &str, hoster: &str) -> bool {
     let blocks = (
         crate::api::blocks::is_blocked(&state.db, me, hoster).await,
         crate::api::blocks::is_blocked(&state.db, hoster, me).await,
     );
     !matches!(blocks, (Ok(false), Ok(false)))
+        || !crate::api::access_profiles::p2p::transfer(&state.db, me, hoster).await
 }
 
 pub(super) const NOT_AVAILABLE: &str = "File not available";

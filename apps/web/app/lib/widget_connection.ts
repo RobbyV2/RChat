@@ -27,7 +27,7 @@ import { PLAIN_SHARE } from './screen'
 import type { PressAction } from './voice_input'
 import { readJson } from './api/masks'
 import type { QuickAnswers } from './onboarding_steps'
-import { decode, ops } from './api/gen'
+import { decode, ops, type WidgetForumPage } from './api/gen'
 import { arr, int, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
 import type { Cancel } from './clock'
 import { cleanServers } from './ice'
@@ -81,6 +81,7 @@ const activeWait = (until: number, now: number) =>
   until > now && until <= now + SLOWMODE_MAX * 1000 ? until : 0
 
 const OPEN = 1
+type ForumPosition = { post?: string; cursor?: string }
 
 export class WidgetConnection {
   private api = createApi(location.origin + '/api', 'omit')
@@ -143,6 +144,13 @@ export class WidgetConnection {
   readonly hideSend = new URLSearchParams(location.search).get('send') === 'off'
   metadata: WidgetRoomMetadata | null = null
   room: WidgetRoom | null = null
+  forum: WidgetForumPage | null = null
+  private forumHistory: ForumPosition[] = []
+  private forumDeadlines = deadlineList(time(), () => {
+    if (this.stopped || !this.forum) return
+    this.forum = this.liveForum(this.forum)
+    this.changed()
+  })
   linkCards = new Map<number, MessageLocation>()
   mode: WidgetMode | null = null
   name = ''
@@ -210,7 +218,7 @@ export class WidgetConnection {
     const api = this.api
     const result = await api.call(ops.join_server, {
       path: { name: server },
-      body: { onboarding },
+      body: { onboarding, widget: true },
     })
     if (this.stopped || api !== this.api || this.room?.server !== server)
       throw Error('Open this server again.')
@@ -223,6 +231,26 @@ export class WidgetConnection {
   // The frame of a published P2P server: an account holds nothing more in it than a guest.
   get ofRoom() {
     return this.id.startsWith('r')
+  }
+  private liveForum(page: WidgetForumPage) {
+    return this.forumDeadlines.scan(keep => {
+      const posts = page.posts.filter(p => keep(p.expires_at))
+      const messages = posts.length ? page.messages.filter(m => keep(m.expires_at)) : []
+      return { ...page, posts, messages }
+    })
+  }
+  get forumPosition(): ForumPosition {
+    return this.forumHistory.at(-1) ?? {}
+  }
+  async browseForum(next: ForumPosition | 'back' | 'list') {
+    if (this.stopped || this.room?.kind !== 'forum' || !this.forum) return
+    if (next === 'list') this.forumHistory = []
+    else if (next === 'back') this.forumHistory.pop()
+    else this.forumHistory.push(next)
+    this.forum = null
+    this.forumDeadlines.clear()
+    this.changed()
+    await this.refresh()
   }
   private changed() {
     if (!this.stopped) this.redraw()
@@ -294,6 +322,33 @@ export class WidgetConnection {
         return
       }
       const channel = frameChannelKey(room)
+      if (this.room && (this.room.kind !== room.kind || frameChannelKey(this.room) !== channel))
+        this.hideContent()
+      if (room.kind === 'forum') {
+        const query = this.forumPosition
+        let page: WidgetForumPage
+        try {
+          page = await this.api.call(ops.widget_forum_posts, {
+            path: { id: this.id, channel: String(channel) },
+            query,
+            headers: { ...this.headers, ...roomRevision(confirmed) },
+          })
+        } catch (error) {
+          // A selected post disappeared. Re-open the list through the same access checks.
+          if (!this.stopped && this.sequence === seq && query.post && statusOf(error) === 404) {
+            this.hideContent()
+            await this.refresh(reconnect, retryRevision)
+            return
+          }
+          throw error
+        }
+        if (this.stopped || this.sequence !== seq) return
+        if (!this.canView(confirmed, this.account)) {
+          this.hideContent()
+          return
+        }
+        this.forum = this.liveForum(page)
+      }
       if (this.draftChannel !== channel) this.draft = { text: '' }
       this.draftChannel = channel
       if (this.heldDraft && this.heldDraft.channel !== channel) this.heldDraft = null
@@ -397,6 +452,9 @@ export class WidgetConnection {
       this.draftChannel = null
     }
     this.deadlines.clear()
+    this.forumDeadlines.clear()
+    this.forumHistory = []
+    this.forum = null
     this.room = null
     this.linkCards = new Map()
     this.closeSocket()
@@ -874,6 +932,7 @@ export class WidgetConnection {
   destroy() {
     this.stopped = true
     this.deadlines.clear()
+    this.forumDeadlines.clear()
     this.interval?.()
     this.rtc.onChange = () => {}
     this.closeSocket()

@@ -1,3 +1,4 @@
+import { leaveBlock } from '../policy'
 import { SNIPPETS_ENABLED } from '../personal/availability'
 import { snippetWriter } from '../personal/requests'
 import { ask, sendTo } from '../asks'
@@ -919,6 +920,8 @@ export const placeActions: Action[] = [
   },
   {
     id: 'leave_server',
+    unavailable: ({ s, server, target }) =>
+      server && target.kind !== 'p2p_server' ? leaveBlock(s, server) : null,
     title: 'Leave this server',
     label: ({ via }) => unnamed(via === 'menu' ? 'Leave Server' : 'Leave this server'),
     scope: 'server',

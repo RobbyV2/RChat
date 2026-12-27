@@ -4,6 +4,7 @@ import { getsChain, hostedReply, replyDraft } from '../letters/compose'
 import { lettersService, threadView, type RemoteLetterThread } from '../letters/remote'
 import { deleteDraft, draftKey, loadDraft, saveDraft, type StorageLike } from '../letters/drafts'
 import { LetterMailbox } from '../letters/mailbox'
+import { recipientsVisibleTo } from '../letters/view'
 import type { LetterDraft } from '../letters/types'
 import { sendTo } from '../asks'
 import type { Api } from '../api'
@@ -180,6 +181,21 @@ describe('letter compose and visibility', () => {
     expect(mailbox.view('bob@a.test', sent.cid)!.nodes).toEqual([])
     expect(mailbox.view('alice@a.test', sent.cid)!.nodes).toHaveLength(1)
   })
+
+  test('hidden ancestors become gaps in the timeline, recipient changes and shared path', () => {
+    const box = new LetterMailbox()
+    const root = box.send('alice', { ...draft(['bob']), cc: ['carol'] })
+    const child = box.reply('bob', root.message.id, 'reply', { body: 'One branch' })
+    box.data.holdings.get('bob')!.get(root.message.id)!.hidden = true
+    const view = box.view('bob', root.cid)!
+    expect(view.roots).toEqual([child.message.id])
+    expect(view.nodes[0]).toMatchObject({ depth: 0, dropped: [], added: [] })
+    expect(recipientsVisibleTo(box.data, 'bob', root.message.id)).toEqual([])
+    expect(() => box.reply('bob', root.message.id)).toThrow('message')
+    const fork = box.reply('bob', child.message.id, 'reply', { to: ['dana'] })
+    expect(fork.shared).toEqual([child.message.id])
+    expect(box.view('dana', root.cid)?.participants).not.toContain('carol')
+  })
 })
 
 describe('letter drafts', () => {
@@ -219,11 +235,15 @@ describe('hosted Letters', () => {
     folder: 'archive',
     pinned: false,
     muted: false,
+    snooze_until: null,
+    follow_up_at: null,
     unread: 1,
     messages: [
       {
         id: 'm1',
         cid: 't1',
+        sealed: null,
+        mixed_salt: null,
         parent: null,
         author: 'alex@b.test',
         from: 'alex@b.test',
@@ -283,6 +303,31 @@ describe('hosted Letters', () => {
     expect(view.participants).not.toContain('carol')
   })
 
+  test('visible branches stop at a missing parent, even with out-of-order replies', () => {
+    const m = thread.messages[0]
+    const view = threadView({
+      ...thread,
+      messages: [
+        { ...m, id: 'a', parent: 'x' },
+        { ...m, id: 'x', parent: 'hidden' },
+        { ...m, id: 'hidden', hidden: true },
+        { ...m, id: 'b', parent: 'x' },
+        { ...m, id: 'c', parent: 'b' },
+      ],
+    })
+    expect(view.roots).toEqual(['x'])
+    expect(view.branches).toEqual([
+      ['x', 'a'],
+      ['x', 'b', 'c'],
+    ])
+    expect(view.nodes.map(n => [n.depth, n.branch])).toEqual([
+      [1, 0],
+      [0, 0],
+      [1, 1],
+      [2, 1],
+    ])
+  })
+
   test('pin and mute can be cleared and a subsequent page carries its offset and signal', async () => {
     const calls: unknown[][] = []
     const api = {
@@ -300,6 +345,22 @@ describe('hosted Letters', () => {
       [ops.letters_pin, { path: { cid: 't1' }, body: { value: false } }],
       [ops.letters_mute, { path: { cid: 't1' }, body: { value: false } }],
       [ops.letters_list, { query: { folder: 'sent', offset: 50, limit: 50 }, signal }],
+    ])
+  })
+  test('a Letter reminder updates just one deadline and cancels it with null', async () => {
+    const calls: unknown[][] = []
+    const api = {
+      call: (...args: unknown[]) => {
+        calls.push(args)
+        return Promise.resolve({ ok: true })
+      },
+    } as unknown as Api
+    const service = lettersService(request => sendTo({ api }, request))
+    await service.timer?.('mine', 'snooze_until', 1_800_000_000)
+    await service.timer?.('mine', 'follow_up_at', null)
+    expect(calls).toEqual([
+      [ops.letters_timer, { path: { cid: 'mine' }, body: { snooze_until: 1_800_000_000 } }],
+      [ops.letters_timer, { path: { cid: 'mine' }, body: { follow_up_at: null } }],
     ])
   })
 })

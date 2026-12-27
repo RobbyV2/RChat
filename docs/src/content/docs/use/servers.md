@@ -7,6 +7,8 @@ sidebar:
 
 A server is a group of channels with members and roles. Hosted servers live on an instance, and [P2P servers](/docs/use/p2p/) live on their members' devices. Every instance starts with a built-in server, `rchat`, that new accounts join unless the instance changed default servers.
 
+Use [Browse servers](/docs/use/community/) to find joined servers across accounts, organize cards and check upcoming events.
+
 ## Joining and creating
 
 Add a server in the server rail opens a dialog with Create and Join tabs. The server name doubles as an invite code: Join takes a server name or an invite link, plus a password if the server requires one. Site settings control who may create and join servers.

@@ -13,6 +13,84 @@ AcceptWake = TypedDict("AcceptWake", {
     "ts": int,
 })
 
+AccessOption = TypedDict("AccessOption", {
+    "choices": NotRequired[list[str] | None],
+    "class": str,
+    "default_value": Any,
+    "key": str,
+    "kind": str,
+    "label": str,
+    "locked": bool,
+    "max": NotRequired[int | None],
+    "min": NotRequired[int | None],
+    "site_value": Any,
+    "zero_unlimited": bool,
+})
+
+AccessProfile = TypedDict("AccessProfile", {
+    "archived": bool,
+    "auto_join": list[str],
+    "id": int,
+    "is_default": bool,
+    "label": NotRequired[str | None],
+    "listed": list[str],
+    "members": int,
+    "message": NotRequired[str | None],
+    "name": str,
+    "rev": int,
+    "source": str,
+    "values": dict[str, Any],
+})
+
+AccessProfileEdit = TypedDict("AccessProfileEdit", {
+    "apply": NotRequired[str | None],
+    "auto_join": NotRequired[list[str] | None],
+    "label": NotRequired[str | None],
+    "listed": NotRequired[list[str] | None],
+    "message": NotRequired[str | None],
+    "name": NotRequired[str | None],
+    "remove_from_servers": NotRequired[bool | None],
+    "rev": NotRequired[int | None],
+    "values": NotRequired[dict[str, Any]],
+})
+
+AccessProfileJob = TypedDict("AccessProfileJob", {
+    "done": int,
+    "id": int,
+    "note": NotRequired[str | None],
+    "skipped": int,
+    "status": str,
+    "total": int,
+})
+
+AccessProfileMember = TypedDict("AccessProfileMember", {
+    "uid": int,
+    "username": str,
+})
+
+AccessProfileMembers = TypedDict("AccessProfileMembers", {
+    "items": list[AccessProfileMember],
+    "next": NotRequired[str | None],
+})
+
+AccessProfileMove = TypedDict("AccessProfileMove", {
+    "from_code": NotRequired[int | None],
+    "from_profile": NotRequired[int | None],
+    "keep_current": NotRequired[bool],
+    "usernames": NotRequired[list[str] | None],
+})
+
+AccessServer = TypedDict("AccessServer", {
+    "key": str,
+    "name": str,
+})
+
+AccessServers = TypedDict("AccessServers", {
+    "count": int,
+    "items": list[AccessServer],
+    "more": bool,
+})
+
 Account = TypedDict("Account", {
     "account_at": int,
     "account_sig": str,
@@ -24,6 +102,17 @@ Account = TypedDict("Account", {
 AccountPassword = TypedDict("AccountPassword", {
     "password": NotRequired[str | None],
     "words": NotRequired[list[str] | None],
+})
+
+AccountPolicy = TypedDict("AccountPolicy", {
+    "auto_join": AccessServers,
+    "label": NotRequired[str | None],
+    "listed": AccessServers,
+    "message": NotRequired[str | None],
+    "restricted": list[str],
+    "rev": int,
+    "unenforceable": list[str],
+    "values": dict[str, Any],
 })
 
 AccountRecord = TypedDict("AccountRecord", {
@@ -64,6 +153,12 @@ AddToServerReq = TypedDict("AddToServerReq", {
     "server": str,
 })
 
+AddressConfig = TypedDict("AddressConfig", {
+    "arns": bool,
+    "enabled": bool,
+    "renew_days": int,
+})
+
 AddressPolicy = Literal["full", "truncated", "off"]
 
 AdminAccount = TypedDict("AdminAccount", {
@@ -78,6 +173,7 @@ AdminAccount = TypedDict("AdminAccount", {
     "temporary": NotRequired[TemporaryPassword | None],
     "two_factor": NotRequired[str],
     "two_factor_at": NotRequired[int | None],
+    "uid": NotRequired[int],
     "user": UserRef,
 })
 
@@ -98,9 +194,11 @@ AdminBanReq = TypedDict("AdminBanReq", {
 AdminConfig = TypedDict("AdminConfig", {
     "controls": list[ConfigControl],
     "database": DatabaseStatus,
+    "file": NotRequired[ConfigFileView],
     "limits": list[ConfigLimit],
     "mobile_push_applications": NotRequired[MobileApplications | None],
     "push_services_used": NotRequired[list[str]],
+    "sso_rules_enabled": NotRequired[bool],
 })
 
 AdminDataKey = TypedDict("AdminDataKey", {
@@ -111,6 +209,32 @@ AdminDataKey = TypedDict("AdminDataKey", {
     "mismatch": bool,
     "purpose": str,
     "state": str,
+})
+
+AdminDomain = TypedDict("AdminDomain", {
+    "accounts": int,
+    "cap_profile": NotRequired[str | None],
+    "cap_profile_id": NotRequired[int | None],
+    "checked_at": NotRequired[int | None],
+    "created_at": int,
+    "forced": bool,
+    "host": str,
+    "id": int,
+    "label": NotRequired[str | None],
+    "listed": bool,
+    "overrides": list[str],
+    "primary": bool,
+    "sessions": int,
+    "signin_rule": str,
+    "signup_profile": NotRequired[str | None],
+    "source": str,
+    "state": str,
+    "verified_at": NotRequired[int | None],
+})
+
+AdminDomains = TypedDict("AdminDomains", {
+    "domains": list[AdminDomain],
+    "next": NotRequired[int | None],
 })
 
 AdminEncryption = TypedDict("AdminEncryption", {
@@ -141,6 +265,8 @@ AdminListedAccount = TypedDict("AdminListedAccount", {
     "reply_preference": NotRequired[ReplyPreference],
     "username": str,
     "phrase": NotRequired[bool],
+    "profile_id": NotRequired[int | None],
+    "profile_name": NotRequired[str | None],
     "protections": NotRequired[list[RequiredProtection]],
     "temporary": NotRequired[bool],
     "two_factor": NotRequired[str],
@@ -184,6 +310,19 @@ AdminServerReq = TypedDict("AdminServerReq", {
     "name": str,
     "owner": str,
     "password": NotRequired[str | None],
+})
+
+AdminUserPolicy = TypedDict("AdminUserPolicy", {
+    "capped": list[str],
+    "exceptions": dict[str, Any],
+    "locked": bool,
+    "origins": dict[str, str],
+    "profile_id": NotRequired[int | None],
+    "registered_with": NotRequired[int | None],
+    "scim_profile": NotRequired[str | None],
+    "source": NotRequired[str | None],
+    "uid": int,
+    "values": dict[str, Any],
 })
 
 AdmitAllReq = TypedDict("AdmitAllReq", {
@@ -257,9 +396,104 @@ AnswerApplicationInvitation = TypedDict("AnswerApplicationInvitation", {
     "accept": bool,
 })
 
+AnswerReq = TypedDict("AnswerReq", {
+    "message_id": int,
+})
+
 AnswersReq = TypedDict("AnswersReq", {
     "answers": dict[str, list[str]],
     "application": NotRequired[dict[str, str] | None],
+})
+
+ApAccount = TypedDict("ApAccount", {
+    "blocked": bool,
+    "following": ApFollowing,
+    "host": str,
+    "id": str,
+    "muted": bool,
+    "name": str,
+    "username": str,
+})
+
+ApAccounts = TypedDict("ApAccounts", {
+    "accounts": list[ApAccount],
+    "next": NotRequired[str | None],
+})
+
+ApDiscover = TypedDict("ApDiscover", {
+    "handle": str,
+})
+
+ApFeed = TypedDict("ApFeed", {
+    "next": NotRequired[str | None],
+    "posts": list[ApPost],
+})
+
+ApFollow = TypedDict("ApFollow", {
+    "actor": str,
+    "follow": bool,
+})
+
+ApFollowing = Literal["none", "pending", "accepted"]
+
+ApInteraction = TypedDict("ApInteraction", {
+    "actor": str,
+    "created_at": int,
+    "id": str,
+    "kind": ApInteractionKind,
+    "post": str,
+})
+
+ApInteractionKind = Literal["like", "announce", "reply"]
+
+ApInteractions = TypedDict("ApInteractions", {
+    "interactions": list[ApInteraction],
+    "next": NotRequired[str | None],
+})
+
+ApModerate = TypedDict("ApModerate", {
+    "active": bool,
+    "actor": str,
+    "kind": ApModerationKind,
+})
+
+ApModerationKind = Literal["mute", "block"]
+
+ApPost = TypedDict("ApPost", {
+    "activity": str,
+    "announced": bool,
+    "announced_by": NotRequired[ApAccount | None],
+    "author": ApAccount,
+    "body": str,
+    "id": str,
+    "liked": bool,
+    "published_at": int,
+    "reply_to": NotRequired[str | None],
+    "url": str,
+})
+
+ApReaction = TypedDict("ApReaction", {
+    "active": bool,
+    "kind": ApReactionKind,
+    "post": str,
+})
+
+ApReactionKind = Literal["like", "announce"]
+
+ApRemoveReply = TypedDict("ApRemoveReply", {
+    "id": str,
+})
+
+ApReply = TypedDict("ApReply", {
+    "body": str,
+    "post": str,
+    "publish": bool,
+})
+
+ApReport = TypedDict("ApReport", {
+    "actor": str,
+    "note": str,
+    "post": NotRequired[str | None],
 })
 
 ApiErrorBody = TypedDict("ApiErrorBody", {
@@ -268,6 +502,327 @@ ApiErrorBody = TypedDict("ApiErrorBody", {
     "rule_message": NotRequired[str | None],
     "second_factor": NotRequired[SecondFactorStep | None],
     "setup": NotRequired[list[str] | None],
+})
+
+AppActionRequest = TypedDict("AppActionRequest", {
+    "args": Any,
+    "confirmed": NotRequired[bool],
+    "dry_run": NotRequired[bool],
+    "record": NotRequired[str | None],
+    "revision": NotRequired[int | None],
+    "version": NotRequired[int | None],
+})
+
+AppActionResult = TypedDict("AppActionResult", {
+    "confirmed": bool,
+    "result": Any,
+    "revision": int,
+    "writes": int,
+})
+
+AppCollectionSpace = TypedDict("AppCollectionSpace", {
+    "collection": str,
+    "prune": AppKeep,
+    "records": int,
+    "text_bytes": int,
+})
+
+AppDocEdit = TypedDict("AppDocEdit", {
+    "base": NotRequired[str | None],
+    "update": NotRequired[str | None],
+    "value": NotRequired[Any],
+    "version": int,
+})
+
+AppDocRestore = TypedDict("AppDocRestore", {
+    "version": int,
+})
+
+AppDocSave = TypedDict("AppDocSave", {
+    "name": NotRequired[str | None],
+    "version": int,
+})
+
+AppDocSnapshot = TypedDict("AppDocSnapshot", {
+    "n": int,
+    "value": Any,
+})
+
+AppDocState = TypedDict("AppDocState", {
+    "base": str | None,
+    "reset": bool,
+    "state": str,
+    "update": str,
+    "value": Any,
+    "vector": str,
+    "version": int,
+})
+
+AppDocVersion = TypedDict("AppDocVersion", {
+    "author": str,
+    "created_at": int,
+    "n": int,
+    "name": str,
+})
+
+AppExportPage = TypedDict("AppExportPage", {
+    "cursor": str | None,
+    "definition": Any,
+    "more": bool,
+    "records": list[AppRecord],
+    "revision": int,
+})
+
+AppGrant = TypedDict("AppGrant", {
+    "can_regrant": NotRequired[bool],
+    "depth": NotRequired[int],
+    "expires": NotRequired[int | None],
+    "id": int,
+    "priv": str,
+    "scope": str,
+    "who": str,
+})
+
+AppGrantList = TypedDict("AppGrantList", {
+    "grants": list[AppGrant],
+})
+
+AppImport = TypedDict("AppImport", {
+    "dry_run": NotRequired[bool],
+    "revision": int,
+    "rows": list[AppImportRow],
+})
+
+AppImportResult = TypedDict("AppImportResult", {
+    "dry_run": bool,
+    "ids": dict[str, str],
+    "imported": int,
+})
+
+AppImportRow = TypedDict("AppImportRow", {
+    "cid": NotRequired[str | None],
+    "collection": str,
+    "values": Any,
+})
+
+AppKeep = TypedDict("AppKeep", {
+    "after_days": NotRequired[int | None],
+    "days": NotRequired[int | None],
+    "field": NotRequired[str | None],
+    "hours": NotRequired[int | None],
+    "keep": str,
+    "n": NotRequired[int | None],
+})
+
+AppLink = TypedDict("AppLink", {
+    "approved": bool,
+    "generation": int,
+    "id": int,
+    "name": str,
+    "origin": NotRequired[str | None],
+    "peer": int,
+    "peer_approved": bool,
+    "peer_revision": int,
+    "receives": list[AppLinkRoute],
+    "revision": int,
+    "sends": list[AppLinkRoute],
+    "server": str,
+    "state": str,
+    "title": str,
+})
+
+AppLinkDecision = TypedDict("AppLinkDecision", {
+    "decision": str,
+    "generation": int,
+    "peer_revision": int,
+    "revision": int,
+})
+
+AppLinkOffer = TypedDict("AppLinkOffer", {
+    "name": str,
+    "peer": int,
+})
+
+AppLinkRemote = TypedDict("AppLinkRemote", {
+    "decision": str,
+    "generation": int,
+    "id": NotRequired[int | None],
+    "name": str,
+    "origin": str,
+    "peer": int,
+    "peer_revision": int,
+    "revision": int,
+})
+
+AppLinkRoute = TypedDict("AppLinkRoute", {
+    "collection": str,
+    "fields": list[str],
+    "into": str,
+    "members": int | None,
+    "readers": str,
+    "records": int | None,
+    "see": str,
+})
+
+AppLinks = TypedDict("AppLinks", {
+    "links": list[AppLink],
+    "owner": bool,
+    "remote": bool,
+    "remote_review": bool,
+    "shared_with": list[str],
+})
+
+AppMarks = TypedDict("AppMarks", {
+    "cursor": NotRequired[str | None],
+    "more": bool,
+    "records": list[AppRecord],
+})
+
+AppMigrationPreview = TypedDict("AppMigrationPreview", {
+    "changes": list[str],
+    "confirmation": NotRequired[str | None],
+    "default_records": int,
+    "new_indexes": int,
+    "revision": int,
+    "risks": list[str],
+})
+
+AppMigrationRequest = TypedDict("AppMigrationRequest", {
+    "definition": Any,
+    "revision": int,
+})
+
+AppRecord = TypedDict("AppRecord", {
+    "author": str,
+    "collection": str,
+    "created_at": int,
+    "id": str,
+    "updated_at": int,
+    "values": Any,
+    "version": int,
+})
+
+AppRecordPage = TypedDict("AppRecordPage", {
+    "cursor": str | None,
+    "more": bool,
+    "records": list[AppRecord],
+})
+
+AppRecordQuery = TypedDict("AppRecordQuery", {
+    "collection": str,
+    "cursor": NotRequired[str | None],
+    "limit": NotRequired[int | None],
+    "q": NotRequired[str | None],
+})
+
+AppRemoteAccess = TypedDict("AppRemoteAccess", {
+    "app_revision": int,
+    "enabled": bool,
+    "members": list[AppRemoteMember],
+    "pending": int,
+    "revision": int,
+})
+
+AppRemoteManage = TypedDict("AppRemoteManage", {
+    "app_revision": int,
+    "enabled": bool,
+    "members": list[AppRemoteMember],
+    "revision": int,
+})
+
+AppRemoteMember = TypedDict("AppRemoteMember", {
+    "member": str,
+    "roles": NotRequired[list[str]],
+})
+
+AppReplies = TypedDict("AppReplies", {
+    "cursor": NotRequired[str | None],
+    "more": bool,
+    "replies": list[AppReply],
+})
+
+AppReply = TypedDict("AppReply", {
+    "author": str,
+    "body": str,
+    "created_at": int,
+    "id": int,
+    "version": int,
+})
+
+AppRetention = TypedDict("AppRetention", {
+    "collection": str,
+    "confirmation": NotRequired[str | None],
+    "dry_run": bool,
+    "prune": AppKeep,
+    "revision": int,
+})
+
+AppRetentionResult = TypedDict("AppRetentionResult", {
+    "confirmation": NotRequired[str | None],
+    "matched": int,
+    "more": bool,
+    "removed": int,
+    "revision": int,
+})
+
+AppShareLink = TypedDict("AppShareLink", {
+    "expires": NotRequired[int | None],
+    "id": int,
+    "maker": str,
+    "max_uses": NotRequired[int | None],
+    "priv": str,
+    "scope": str,
+    "uses": int,
+})
+
+AppShareLinks = TypedDict("AppShareLinks", {
+    "links": list[AppShareLink],
+})
+
+AppSheetValues = TypedDict("AppSheetValues", {
+    "values": list[list[str]],
+    "version": int,
+})
+
+AppSignal = TypedDict("AppSignal", {
+    "from": str,
+    "id": str,
+    "name": str,
+    "values": Any,
+})
+
+AppUsage = TypedDict("AppUsage", {
+    "collections": list[AppCollectionSpace],
+    "revision": int,
+    "versions": int,
+})
+
+_AppWriteCase1 = TypedDict("_AppWriteCase1", {
+    "cid": NotRequired[str | None],
+    "collection": str,
+    "op": Literal["create"],
+    "values": Any,
+})
+_AppWriteCase2 = TypedDict("_AppWriteCase2", {
+    "id": str,
+    "op": Literal["update"],
+    "values": Any,
+    "version": int,
+})
+_AppWriteCase3 = TypedDict("_AppWriteCase3", {
+    "id": str,
+    "op": Literal["delete"],
+    "version": int,
+})
+AppWrite = _AppWriteCase1 | _AppWriteCase2 | _AppWriteCase3
+
+AppWriteRequest = TypedDict("AppWriteRequest", {
+    "writes": list[AppWrite],
+})
+
+AppWritten = TypedDict("AppWritten", {
+    "ids": dict[str, str],
+    "records": list[AppRecord],
 })
 
 ApplicationAdminRequest = TypedDict("ApplicationAdminRequest", {
@@ -776,6 +1331,19 @@ BulkDeleteResp = TypedDict("BulkDeleteResp", {
     "upto": NotRequired[int | None],
 })
 
+BulkForum = TypedDict("BulkForum", {
+    "config": ForumConfig,
+    "entries": list[BulkForumEntry],
+})
+
+BulkForumEntry = TypedDict("BulkForumEntry", {
+    "faq_question": NotRequired[str | None],
+    "follow": NotRequired[str | None],
+    "id": int,
+    "post": NotRequired[PostSummary | None],
+    "vote": NotRequired[int | None],
+})
+
 BulkJob = TypedDict("BulkJob", {
     "created_at": int,
     "deleted": int,
@@ -796,6 +1364,7 @@ BulkLimits = TypedDict("BulkLimits", {
 })
 
 BulkPage = TypedDict("BulkPage", {
+    "forum": NotRequired[BulkForum | None],
     "messages": list[Message],
     "next": int | None,
     "scope": str,
@@ -828,6 +1397,17 @@ CallPhase = Literal["ringing", "active", "ended"]
 CallRelays = TypedDict("CallRelays", {
     "hosts": list[str],
     "user": str,
+})
+
+CardInfo = TypedDict("CardInfo", {
+    "anchor": bool,
+    "cid": str,
+    "client_cid": str,
+    "expires": int,
+    "issued": int,
+    "kid": str,
+    "self_built": bool,
+    "seq": int,
 })
 
 Category = TypedDict("Category", {
@@ -985,9 +1565,21 @@ ChannelPicks = TypedDict("ChannelPicks", {
     "show": NotRequired[list[int]],
 })
 
+CheckRegistrationCode = TypedDict("CheckRegistrationCode", {
+    "code": str,
+})
+
 Choice = TypedDict("Choice", {
     "id": str,
     "label": str,
+})
+
+ClaimAppShareLink = TypedDict("ClaimAppShareLink", {
+    "code": str,
+})
+
+ClearDmApps = TypedDict("ClearDmApps", {
+    "confirm": bool,
 })
 
 _ClientMsgCase1 = TypedDict("_ClientMsgCase1", {
@@ -1002,36 +1594,42 @@ _ClientMsgCase2 = TypedDict("_ClientMsgCase2", {
     "type": Literal["trust"],
 })
 _ClientMsgCase3 = TypedDict("_ClientMsgCase3", {
+    "channel_id": int,
+    "host": str,
+    "msg": Any,
+    "type": Literal["remote"],
+})
+_ClientMsgCase4 = TypedDict("_ClientMsgCase4", {
     "server": NotRequired[str | None],
     "type": Literal["viewing"],
 })
-_ClientMsgCase4 = TypedDict("_ClientMsgCase4", {
+_ClientMsgCase5 = TypedDict("_ClientMsgCase5", {
     "grants": NotRequired[dict[str, str]],
     "servers": list[str],
     "type": Literal["subscribe"],
 })
-_ClientMsgCase5 = TypedDict("_ClientMsgCase5", {
+_ClientMsgCase6 = TypedDict("_ClientMsgCase6", {
     "channel_id": int,
     "deafened": NotRequired[bool],
     "muted": NotRequired[bool],
     "type": Literal["voice_join"],
 })
-_ClientMsgCase6 = TypedDict("_ClientMsgCase6", {
+_ClientMsgCase7 = TypedDict("_ClientMsgCase7", {
     "type": Literal["voice_leave"],
 })
-_ClientMsgCase7 = TypedDict("_ClientMsgCase7", {
+_ClientMsgCase8 = TypedDict("_ClientMsgCase8", {
     "camera": NotRequired[bool],
     "deafened": NotRequired[bool],
     "muted": NotRequired[bool],
     "screen": NotRequired[bool],
     "type": Literal["voice_audio"],
 })
-_ClientMsgCase8 = TypedDict("_ClientMsgCase8", {
+_ClientMsgCase9 = TypedDict("_ClientMsgCase9", {
     "action": VoiceStageAction,
     "channel_id": int,
     "type": Literal["voice_stage"],
 })
-_ClientMsgCase9 = TypedDict("_ClientMsgCase9", {
+_ClientMsgCase10 = TypedDict("_ClientMsgCase10", {
     "attempt_id": NotRequired[int | None],
     "dm_id": int,
     "p2p": NotRequired[bool],
@@ -1040,82 +1638,82 @@ _ClientMsgCase9 = TypedDict("_ClientMsgCase9", {
     "type": Literal["call_start"],
     "video": NotRequired[bool],
 })
-_ClientMsgCase10 = TypedDict("_ClientMsgCase10", {
+_ClientMsgCase11 = TypedDict("_ClientMsgCase11", {
     "ids": list[str],
     "peer_id": str,
     "relay_sets": NotRequired[list[RelaySet]],
     "relays": NotRequired[dict[str, list[str]]],
     "type": Literal["p2p_hosting"],
 })
-_ClientMsgCase11 = TypedDict("_ClientMsgCase11", {
+_ClientMsgCase12 = TypedDict("_ClientMsgCase12", {
     "hosters": list[str],
     "type": Literal["p2p_who"],
 })
-_ClientMsgCase12 = TypedDict("_ClientMsgCase12", {
+_ClientMsgCase13 = TypedDict("_ClientMsgCase13", {
     "message_id": int,
     "peer_id": str,
     "type": Literal["p2p_peer"],
 })
-_ClientMsgCase13 = TypedDict("_ClientMsgCase13", {
+_ClientMsgCase14 = TypedDict("_ClientMsgCase14", {
     "attempt_id": NotRequired[int | None],
     "dm_id": int,
     "peer_id": NotRequired[str | None],
     "relays": NotRequired[list[str]],
     "type": Literal["call_accept"],
 })
-_ClientMsgCase14 = TypedDict("_ClientMsgCase14", {
+_ClientMsgCase15 = TypedDict("_ClientMsgCase15", {
     "dm_id": int,
     "type": Literal["call_decline"],
 })
-_ClientMsgCase15 = TypedDict("_ClientMsgCase15", {
+_ClientMsgCase16 = TypedDict("_ClientMsgCase16", {
     "dm_id": int,
     "type": Literal["call_leave"],
 })
-_ClientMsgCase16 = TypedDict("_ClientMsgCase16", {
+_ClientMsgCase17 = TypedDict("_ClientMsgCase17", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "payload": Any,
     "to": str,
     "type": Literal["rtc_signal"],
 })
-_ClientMsgCase17 = TypedDict("_ClientMsgCase17", {
+_ClientMsgCase18 = TypedDict("_ClientMsgCase18", {
     "scope": str,
     "type": Literal["typing"],
 })
-_ClientMsgCase18 = TypedDict("_ClientMsgCase18", {
+_ClientMsgCase19 = TypedDict("_ClientMsgCase19", {
     "scope": str,
     "type": Literal["typing_stop"],
 })
-_ClientMsgCase19 = TypedDict("_ClientMsgCase19", {
+_ClientMsgCase20 = TypedDict("_ClientMsgCase20", {
     "publications": list[str],
     "type": Literal["room_follow"],
 })
-_ClientMsgCase20 = TypedDict("_ClientMsgCase20", {
+_ClientMsgCase21 = TypedDict("_ClientMsgCase21", {
     "channel": str,
     "publication": str,
     "type": Literal["room_voice_join"],
 })
-_ClientMsgCase21 = TypedDict("_ClientMsgCase21", {
+_ClientMsgCase22 = TypedDict("_ClientMsgCase22", {
     "type": Literal["room_voice_leave"],
 })
-_ClientMsgCase22 = TypedDict("_ClientMsgCase22", {
+_ClientMsgCase23 = TypedDict("_ClientMsgCase23", {
     "payload": Any,
     "to": str,
     "type": Literal["room_rtc"],
 })
-_ClientMsgCase23 = TypedDict("_ClientMsgCase23", {
+_ClientMsgCase24 = TypedDict("_ClientMsgCase24", {
     "device": NotRequired[str | None],
     "payload": Any,
     "to": str,
     "txn": str,
     "type": Literal["e2ee_verify"],
 })
-_ClientMsgCase24 = TypedDict("_ClientMsgCase24", {
+_ClientMsgCase25 = TypedDict("_ClientMsgCase25", {
     "payload": Any,
     "scope": str,
     "type": Literal["e2ee_call"],
 })
-ClientMsg = _ClientMsgCase1 | _ClientMsgCase2 | _ClientMsgCase3 | _ClientMsgCase4 | _ClientMsgCase5 | _ClientMsgCase6 | _ClientMsgCase7 | _ClientMsgCase8 | _ClientMsgCase9 | _ClientMsgCase10 | _ClientMsgCase11 | _ClientMsgCase12 | _ClientMsgCase13 | _ClientMsgCase14 | _ClientMsgCase15 | _ClientMsgCase16 | _ClientMsgCase17 | _ClientMsgCase18 | _ClientMsgCase19 | _ClientMsgCase20 | _ClientMsgCase21 | _ClientMsgCase22 | _ClientMsgCase23 | _ClientMsgCase24
+ClientMsg = _ClientMsgCase1 | _ClientMsgCase2 | _ClientMsgCase3 | _ClientMsgCase4 | _ClientMsgCase5 | _ClientMsgCase6 | _ClientMsgCase7 | _ClientMsgCase8 | _ClientMsgCase9 | _ClientMsgCase10 | _ClientMsgCase11 | _ClientMsgCase12 | _ClientMsgCase13 | _ClientMsgCase14 | _ClientMsgCase15 | _ClientMsgCase16 | _ClientMsgCase17 | _ClientMsgCase18 | _ClientMsgCase19 | _ClientMsgCase20 | _ClientMsgCase21 | _ClientMsgCase22 | _ClientMsgCase23 | _ClientMsgCase24 | _ClientMsgCase25
 
 CloseTicketReq = TypedDict("CloseTicketReq", {
     "reason": NotRequired[str | None],
@@ -1149,20 +1747,61 @@ CommitReq = TypedDict("CommitReq", {
     "welcome": NotRequired[str | None],
 })
 
+ConfigBinding = TypedDict("ConfigBinding", {
+    "created_at": int,
+    "uid": int,
+    "username": str,
+})
+
 ConfigControl = TypedDict("ConfigControl", {
     "config": NotRequired[str | None],
     "env": str,
     "key": str,
     "pinned": bool,
     "same": bool,
+    "source": NotRequired[str],
     "value": str,
+})
+
+ConfigFileLocks = TypedDict("ConfigFileLocks", {
+    "accounts": int,
+    "codes": int,
+    "profiles": int,
+    "settings": int,
+})
+
+ConfigFileView = TypedDict("ConfigFileView", {
+    "applied_at": NotRequired[int | None],
+    "applied_by": NotRequired[str | None],
+    "bindings": list[ConfigBinding],
+    "errors": list[str],
+    "locked": ConfigFileLocks,
+    "path": NotRequired[str | None],
+    "warnings": list[str],
 })
 
 ConfigLimit = TypedDict("ConfigLimit", {
     "default": NotRequired[int | None],
     "env": str,
+    "profiles": NotRequired[list[ConfigProfileLimit]],
     "range": str,
     "value": NotRequired[int | None],
+})
+
+ConfigProfileLimit = TypedDict("ConfigProfileLimit", {
+    "profile": str,
+    "value": int,
+})
+
+ConfigReload = TypedDict("ConfigReload", {
+    "bindings": NotRequired[list[ConfigBinding]],
+    "check": NotRequired[bool],
+})
+
+ConfigReloadResult = TypedDict("ConfigReloadResult", {
+    "applied": bool,
+    "bindings": list[ConfigBinding],
+    "warnings": list[str],
 })
 
 ConfigShare = TypedDict("ConfigShare", {
@@ -1214,12 +1853,19 @@ ConsentRequest = TypedDict("ConsentRequest", {
 ConsentResult = TypedDict("ConsentResult", {
     "challenge": str,
     "code": NotRequired[str | None],
+    "loopback_state": NotRequired[str | None],
     "origin": str,
 })
 
 CopiesReq = TypedDict("CopiesReq", {
     "confirmed": bool,
     "reauth": ReAuthBody,
+})
+
+CopyConfig = TypedDict("CopyConfig", {
+    "dedicated": bool,
+    "id": NotRequired[str | None],
+    "tags": list[str],
 })
 
 CreateApplication = TypedDict("CreateApplication", {
@@ -1253,7 +1899,11 @@ CreateChannelReq = TypedDict("CreateChannelReq", {
 })
 
 CreatePost = TypedDict("CreatePost", {
+    "allow_replies": NotRequired[bool | None],
     "content": str,
+    "media_id": NotRequired[str | None],
+    "media_spoiler": NotRequired[bool | None],
+    "poll": NotRequired[PollReq | None],
     "tags": NotRequired[list[int]],
     "title": NotRequired[str | None],
     "type": NotRequired[str | None],
@@ -1264,8 +1914,11 @@ CreateReport = TypedDict("CreateReport", {
     "context": NotRequired[int],
     "evidence": NotRequired[Evidence | None],
     "form": NotRequired[str | None],
+    "forward": NotRequired[bool],
+    "include_note": NotRequired[bool],
     "note": NotRequired[str | None],
     "reason": NotRequired[str | None],
+    "scope": NotRequired[ForwardScope],
     "target": Target,
     "to": ReportKind,
 })
@@ -1312,6 +1965,17 @@ CreatedAccount = TypedDict("CreatedAccount", {
     "servers": list[ServerResult],
     "temp_password": str,
     "user": UserRef,
+})
+
+CreatedAppShareLink = TypedDict("CreatedAppShareLink", {
+    "expires": NotRequired[int | None],
+    "id": int,
+    "maker": str,
+    "max_uses": NotRequired[int | None],
+    "priv": str,
+    "scope": str,
+    "uses": int,
+    "code": str,
 })
 
 CreatedLetter = TypedDict("CreatedLetter", {
@@ -1387,6 +2051,7 @@ CreatedServer = TypedDict("CreatedServer", {
 
 CustomCode = TypedDict("CustomCode", {
     "code": str,
+    "reuse_id": NotRequired[int | None],
 })
 
 DatabasePool = TypedDict("DatabasePool", {
@@ -1490,6 +2155,11 @@ DeviceOut = TypedDict("DeviceOut", {
     "device": Device,
 })
 
+DevicePinRequest = TypedDict("DevicePinRequest", {
+    "consent": bool,
+    "message": int,
+})
+
 DeviceProof = TypedDict("DeviceProof", {
     "challenge": NotRequired[str],
     "nonces": NotRequired[str],
@@ -1528,6 +2198,10 @@ Directory = TypedDict("Directory", {
     "rotations": list[RotationRecord],
 })
 
+DisconnectRequest = TypedDict("DisconnectRequest", {
+    "keep_out_minutes": NotRequired[int | None],
+})
+
 DismissSessionNotice = TypedDict("DismissSessionNotice", {
     "id": str,
 })
@@ -1564,6 +2238,78 @@ DmSummary = TypedDict("DmSummary", {
     "last_message_id": NotRequired[int | None],
     "other": UserRef,
     "seal": SealView,
+})
+
+DomainAdd = TypedDict("DomainAdd", {
+    "host": str,
+    "label": NotRequired[str | None],
+    "listed": NotRequired[bool | None],
+    "reauth": ReAuthBody,
+})
+
+DomainChange = TypedDict("DomainChange", {
+    "id": int,
+    "signed_out": int,
+    "state": str,
+})
+
+DomainCheck = TypedDict("DomainCheck", {
+    "addresses_at": int,
+    "id": int,
+    "verified_at": int,
+})
+
+DomainCheckRequest = TypedDict("DomainCheckRequest", {
+    "reauth": ReAuthBody,
+})
+
+DomainDisable = TypedDict("DomainDisable", {
+    "reauth": ReAuthBody,
+    "sessions": str,
+})
+
+DomainEdit = TypedDict("DomainEdit", {
+    "cap_profile": NotRequired[int | None],
+    "label": NotRequired[str | None],
+    "listed": NotRequired[bool | None],
+    "reauth": ReAuthBody,
+})
+
+DomainProvider = TypedDict("DomainProvider", {
+    "also_offered_on": list[str],
+    "backchannel_logout": str,
+    "callback": str,
+    "id": str,
+    "name": str,
+    "post_logout": str,
+})
+
+DomainSso = TypedDict("DomainSso", {
+    "providers": list[DomainProvider],
+})
+
+DraftReq = TypedDict("DraftReq", {
+    "bcc": NotRequired[list[str]],
+    "body": str,
+    "cc": NotRequired[list[str]],
+    "id": str,
+    "parent": NotRequired[str | None],
+    "send_at": NotRequired[int | None],
+    "subject": NotRequired[str],
+    "to": NotRequired[list[str]],
+    "updated_at": NotRequired[int | None],
+})
+
+DraftView = TypedDict("DraftView", {
+    "bcc": list[str],
+    "body": str,
+    "cc": list[str],
+    "id": str,
+    "parent": NotRequired[str | None],
+    "send_at": NotRequired[int | None],
+    "subject": str,
+    "to": list[str],
+    "updated_at": int,
 })
 
 DryAction = TypedDict("DryAction", {
@@ -1611,12 +2357,46 @@ E2eeSend = TypedDict("E2eeSend", {
     "frank": str,
 })
 
+EarlierPassword = TypedDict("EarlierPassword", {
+    "id": int,
+    "revoked_at": int,
+    "uses": int,
+})
+
+EditAppReply = TypedDict("EditAppReply", {
+    "body": str,
+    "version": int,
+})
+
+EditProfilePost = TypedDict("EditProfilePost", {
+    "activitypub": NotRequired[bool | None],
+    "audience": NotRequired[ProfilePostAudience | None],
+    "body": NotRequired[str | None],
+    "content_warning": NotRequired[str | None],
+    "image_upload": NotRequired[str | None],
+    "media_alt": NotRequired[str | None],
+    "media_captions": NotRequired[str | None],
+    "media_upload": NotRequired[str | None],
+    "poster_upload": NotRequired[str | None],
+    "recommend": NotRequired[bool | None],
+    "remote": NotRequired[bool | None],
+    "remove_image": NotRequired[bool],
+    "sensitive": NotRequired[bool | None],
+})
+
 EditReq = TypedDict("EditReq", {
     "content": NotRequired[str | None],
     "e2ee": NotRequired[SealedEdit | None],
     "embeds": NotRequired[list[RichEmbed] | None],
     "embeds_hidden": NotRequired[bool | None],
     "media_alt": NotRequired[str | None],
+})
+
+EditRoomEvent = TypedDict("EditRoomEvent", {
+    "description": NotRequired[str | None],
+    "ends_at": NotRequired[int | None],
+    "starts_at": NotRequired[int | None],
+    "title": NotRequired[str | None],
 })
 
 EditStub = TypedDict("EditStub", {
@@ -1687,6 +2467,13 @@ EncryptionRegistration = TypedDict("EncryptionRegistration", {
 EncryptionSignedChats = TypedDict("EncryptionSignedChats", {
     "list": EncryptionChatList,
     "sig": str,
+})
+
+EnsRecord = TypedDict("EnsRecord", {
+    "block": int,
+    "card": str,
+    "name": str,
+    "source": str,
 })
 
 EpochOut = TypedDict("EpochOut", {
@@ -1805,13 +2592,145 @@ Features = TypedDict("Features", {
     "previews": bool,
     "report_forms": bool,
     "reports": bool,
+    "room_events": NotRequired[bool],
     "sessions": NotRequired[bool],
+    "thread_follows": NotRequired[bool],
     "uploads": bool,
     "web_push": NotRequired[bool],
+    "workspace_apps": NotRequired[bool],
 })
 
 FeaturesPatch = TypedDict("FeaturesPatch", {
     "features": dict[str, bool],
+})
+
+FedAction = TypedDict("FedAction", {
+    "action": str,
+    "kid": NotRequired[str | None],
+    "reauth": NotRequired[ReAuthBody | None],
+})
+
+FedDirectory = TypedDict("FedDirectory", {
+    "next": NotRequired[str | None],
+    "servers": list[FedDirectoryEntry],
+})
+
+FedDirectoryEntry = TypedDict("FedDirectoryEntry", {
+    "description": str,
+    "icon": bool,
+    "members": int,
+    "name": str,
+    "online": int,
+    "server": str,
+})
+
+FedDiscovery = TypedDict("FedDiscovery", {
+    "endpoint": str,
+    "features": list[str],
+    "majors": list[int],
+})
+
+FedHost = TypedDict("FedHost", {
+    "allowed": bool,
+    "calls_in": int,
+    "calls_out": int,
+    "host": str,
+    "keys": list[FedHostKey],
+    "last_contact": NotRequired[int | None],
+    "name": NotRequired[str | None],
+    "notice": str,
+    "ours_old": bool,
+    "services": list[str],
+    "state": str,
+    "version": NotRequired[str | None],
+})
+
+FedHostKey = TypedDict("FedHostKey", {
+    "call_key": bool,
+    "first_seen": int,
+    "kid": str,
+    "last_seen": int,
+    "proven": bool,
+    "proven_hello_at": NotRequired[int | None],
+    "retired_at": NotRequired[int | None],
+    "state": str,
+    "was": NotRequired[str | None],
+})
+
+FedHosts = TypedDict("FedHosts", {
+    "items": list[FedHost],
+    "key_notice": NotRequired[str | None],
+    "next": NotRequired[str | None],
+})
+
+FedInvite = TypedDict("FedInvite", {
+    "card": NotRequired[InviteCard],
+    "channel": NotRequired[Landing | None],
+    "guests_only": NotRequired[bool],
+    "inviter": NotRequired[UserRef | None],
+    "member_count": int,
+    "online_count": int,
+    "password_expires_at": NotRequired[int | None],
+    "password_uses_left": NotRequired[int | None],
+    "preview": list[Message],
+    "preview_channel": NotRequired[str | None],
+    "preview_channel_id": NotRequired[int | None],
+    "preview_sensitive": bool,
+    "server": ServerSummaryLite,
+    "status": InviteStatus,
+    "host": str,
+    "icon": bool,
+})
+
+FedProfile = TypedDict("FedProfile", {
+    "avatar": bool,
+    "display_name": str,
+    "identicon_bg": NotRequired[str | None],
+    "username": str,
+})
+
+FedReport = TypedDict("FedReport", {
+    "action": NotRequired[str | None],
+    "assignee": NotRequired[str | None],
+    "created_at": int,
+    "evidence": list[FedReportItem],
+    "host": str,
+    "id": int,
+    "kind": str,
+    "note": NotRequired[str | None],
+    "reason": str,
+    "reference": str,
+    "resolved_at": NotRequired[int | None],
+    "status": str,
+    "subject": str,
+    "updated_at": int,
+    "username": str,
+})
+
+FedReportItem = TypedDict("FedReportItem", {
+    "content": NotRequired[str | None],
+    "id": str,
+    "kind": str,
+    "state": str,
+})
+
+FedReports = TypedDict("FedReports", {
+    "items": list[FedReport],
+    "next": NotRequired[int | None],
+})
+
+FedServerMode = Literal["off", "listed", "any"]
+
+FedStatus = TypedDict("FedStatus", {
+    "host": str,
+    "name": NotRequired[str | None],
+    "reachable": NotRequired[bool | None],
+    "services": dict[str, bool],
+})
+
+FederationCounts = TypedDict("FederationCounts", {
+    "hosts": int,
+    "remote_members": int,
 })
 
 Feed = TypedDict("Feed", {
@@ -1819,6 +2738,8 @@ Feed = TypedDict("Feed", {
     "next_change": NotRequired[int | None],
     "server_time": int,
 })
+
+FeedKind = Literal["local", "for_you", "media"]
 
 FeedbackBody = TypedDict("FeedbackBody", {
     "jump": NotRequired[FeedbackJump | None],
@@ -1862,6 +2783,39 @@ FilePlaceholder = TypedDict("FilePlaceholder", {
     "height": int,
     "thumbhash": str,
     "width": int,
+})
+
+FilecoinAvailability = Literal["off", "wallet_required", "unavailable"]
+
+FilecoinSchedule = TypedDict("FilecoinSchedule", {
+    "class": str,
+    "cold_read_by": NotRequired[int | None],
+    "excluded_temporary_pins": int,
+    "warm_read_by": int,
+})
+
+FilecoinStage = TypedDict("FilecoinStage", {
+    "car_bytes": int,
+    "piece_cid": str,
+    "verified_at": int,
+})
+
+FilecoinStageRequest = TypedDict("FilecoinStageRequest", {
+    "acknowledge_temporary": bool,
+    "consent": bool,
+    "receipt": str,
+})
+
+FilecoinStatus = TypedDict("FilecoinStatus", {
+    "cold": FilecoinAvailability,
+    "committed_month": NotRequired[str | None],
+    "enabled": bool,
+    "local_staging": bool,
+    "min_mib": int,
+    "minimum_exceeds_upload_limit": bool,
+    "schedules": list[FilecoinSchedule],
+    "spend_cap_month": int,
+    "warm": FilecoinAvailability,
 })
 
 FlagReq = TypedDict("FlagReq", {
@@ -1908,6 +2862,16 @@ FollowStateView = TypedDict("FollowStateView", {
 
 FollowStatus = Literal["live", "paused", "ended"]
 
+FollowUnread = TypedDict("FollowUnread", {
+    "count": int,
+    "latest_at": NotRequired[int | None],
+})
+
+FollowedAccounts = TypedDict("FollowedAccounts", {
+    "accounts": list[UserRef],
+    "next_before": NotRequired[str | None],
+})
+
 Follower = TypedDict("Follower", {
     "created_at": int,
     "icon": FollowerLook,
@@ -1927,6 +2891,11 @@ FollowerPage = TypedDict("FollowerPage", {
     "count": int,
     "items": list[Follower],
     "next": NotRequired[int | None],
+})
+
+FollowingPosts = TypedDict("FollowingPosts", {
+    "next_before": NotRequired[int | None],
+    "posts": list[ProfilePost],
 })
 
 Form = TypedDict("Form", {
@@ -1979,9 +2948,42 @@ ForumConfigPatch = TypedDict("ForumConfigPatch", {
     "votes": NotRequired[ForumVotes | None],
 })
 
+ForumFollow = TypedDict("ForumFollow", {
+    "level": str,
+})
+
 ForumLayout = Literal["list", "gallery"]
 
+ForumMove = TypedDict("ForumMove", {
+    "channel_id": int,
+})
+
+ForumPostEdit = TypedDict("ForumPostEdit", {
+    "slowmode_seconds": NotRequired[int | None],
+    "tags": NotRequired[list[int] | None],
+    "title": NotRequired[str | None],
+    "type": NotRequired[str | None],
+    "wiki": NotRequired[bool | None],
+})
+
 ForumPosting = Literal["members", "moderators", "roles"]
+
+ForumRevision = TypedDict("ForumRevision", {
+    "content": str,
+    "created_at": int,
+    "current_editor": NotRequired[str | None],
+    "editor": NotRequired[str | None],
+    "hidden": bool,
+    "id": int,
+    "title": NotRequired[str | None],
+})
+
+ForumShare = TypedDict("ForumShare", {
+    "channel_id": int,
+    "tags": NotRequired[list[int]],
+    "title": NotRequired[str | None],
+    "type": NotRequired[str | None],
+})
 
 ForumSort = Literal["activity", "new", "replies", "top", "hot"]
 
@@ -2002,18 +3004,51 @@ ForumTag = TypedDict("ForumTag", {
     "position": int,
 })
 
+ForumTally = TypedDict("ForumTally", {
+    "downs": int,
+    "id": int,
+    "mine": int,
+    "ups": int,
+})
+
 ForumType = TypedDict("ForumType", {
     "template": NotRequired[str | None],
     "type": str,
 })
 
+ForumVoteReq = TypedDict("ForumVoteReq", {
+    "value": int,
+})
+
 ForumVotes = Literal["off", "up", "updown"]
+
+ForumWikiEdit = TypedDict("ForumWikiEdit", {
+    "content": str,
+    "previous": NotRequired[str | None],
+})
+
+ForumWikiPost = TypedDict("ForumWikiPost", {
+    "opening": Message,
+    "post": PostSummary,
+})
+
+ForwardItem = TypedDict("ForwardItem", {
+    "cid": str,
+    "id": str,
+})
 
 ForwardPlain = TypedDict("ForwardPlain", {
     "fk": str,
     "inner": str,
     "media_id": NotRequired[str | None],
     "target": PlainTarget,
+})
+
+ForwardReceipt = TypedDict("ForwardReceipt", {
+    "finished_at": NotRequired[int | None],
+    "host": str,
+    "reference": str,
+    "state": str,
 })
 
 ForwardRef = TypedDict("ForwardRef", {
@@ -2027,7 +3062,44 @@ ForwardRef = TypedDict("ForwardRef", {
     "origin_sensitive": NotRequired[bool],
     "origin_server": NotRequired[str | None],
     "origin_server_channel": NotRequired[str | None],
+    "post_title": NotRequired[str | None],
     "source_id": int,
+})
+
+ForwardReq = TypedDict("ForwardReq", {
+    "bcc": NotRequired[list[str]],
+    "body": NotRequired[str],
+    "carrier": NotRequired[str | None],
+    "cc": NotRequired[list[str]],
+    "files": NotRequired[bool],
+    "history": NotRequired[bool],
+    "items": list[ForwardItem],
+    "salt": NotRequired[str | None],
+    "subject": NotRequired[str],
+    "to": list[str],
+})
+
+ForwardResult = TypedDict("ForwardResult", {
+    "cid": str,
+    "id": str,
+    "local": list[LocalDelivery],
+    "object": NotRequired[str],
+    "remote": list[RemoteDelivery],
+    "snapshots": NotRequired[list[str]],
+})
+
+ForwardScope = Literal["message", "earlier"]
+
+ForwardSnapshot = TypedDict("ForwardSnapshot", {
+    "author": str,
+    "body": str,
+    "file_start": int,
+    "files": list[MixedFile],
+    "forwarder": str,
+    "id": str,
+    "source": str,
+    "subject": str,
+    "ts": int,
 })
 
 FrameOnboarding = TypedDict("FrameOnboarding", {
@@ -2129,6 +3201,11 @@ GrantReadCount = TypedDict("GrantReadCount", {
     "scope": str,
 })
 
+GrantSiteAdmin = TypedDict("GrantSiteAdmin", {
+    "reauth": ReAuthBody,
+    "username": str,
+})
+
 GrantWrite = TypedDict("GrantWrite", {
     "action": str,
     "at": int,
@@ -2211,6 +3288,39 @@ GuestText = TypedDict("GuestText", {
     "thread_root_id": NotRequired[int | None],
 })
 
+HandoffCode = TypedDict("HandoffCode", {
+    "code": str,
+})
+
+HandoffExchange = TypedDict("HandoffExchange", {
+    "code": str,
+    "label": NotRequired[str | None],
+    "verifier": str,
+})
+
+HandoffMint = TypedDict("HandoffMint", {
+    "challenge": str,
+    "prompt": str,
+    "to": str,
+})
+
+HandoffPair = TypedDict("HandoffPair", {
+    "host": str,
+    "mode": str,
+    "name": str,
+})
+
+HandoffProof = TypedDict("HandoffProof", {
+    "at": int,
+    "kid": str,
+    "sig": str,
+})
+
+HandoffSource = TypedDict("HandoffSource", {
+    "mode": str,
+    "origin": str,
+})
+
 Handshake = TypedDict("Handshake", {
     "created_at": int,
     "data": str,
@@ -2228,6 +3338,35 @@ Head = TypedDict("Head", {
 
 Health = TypedDict("Health", {
     "ok": bool,
+})
+
+HeldRoom = TypedDict("HeldRoom", {
+    "hidden": int,
+    "home": str,
+    "original": str,
+    "room": str,
+    "server": str,
+    "state": str,
+})
+
+HeldRoomPage = TypedDict("HeldRoomPage", {
+    "items": list[HeldRoom],
+    "next": NotRequired[str | None],
+})
+
+HiddenApproval = TypedDict("HiddenApproval", {
+    "origin": str,
+    "publish": bool,
+})
+
+HiddenMirror = TypedDict("HiddenMirror", {
+    "network": str,
+    "origin": str,
+    "verified_until": NotRequired[int | None],
+})
+
+HiddenStatus = TypedDict("HiddenStatus", {
+    "mirrors": list[HiddenMirror],
 })
 
 HoldReq = TypedDict("HoldReq", {
@@ -2297,7 +3436,7 @@ IdpCode = TypedDict("IdpCode", {
     "provider": str,
 })
 
-InboxFilter = Literal["mentions", "replies", "reactions", "friends"]
+InboxFilter = Literal["mentions", "replies", "reactions", "friends", "events", "following"]
 
 InboxItem = TypedDict("InboxItem", {
     "actor": UserRef,
@@ -2312,6 +3451,7 @@ InboxItem = TypedDict("InboxItem", {
     "media_filename": NotRequired[str | None],
     "media_spoiler": NotRequired[bool],
     "message_id": NotRequired[int | None],
+    "new_replies": NotRequired[int | None],
     "role": NotRequired[str | None],
     "scope": NotRequired[str | None],
     "server": NotRequired[str | None],
@@ -2321,7 +3461,7 @@ InboxItem = TypedDict("InboxItem", {
     "unread": bool,
 })
 
-InboxKind = Literal["mention", "reply", "reaction", "everyone", "here", "role", "friend_request", "friend_accept"]
+InboxKind = Literal["mention", "reply", "reaction", "everyone", "here", "role", "friend_request", "friend_accept", "event_due", "event_moved", "event_cancelled", "event_started", "following"]
 
 InboxPage = TypedDict("InboxPage", {
     "items": list[InboxItem],
@@ -2341,9 +3481,10 @@ InboxRef = TypedDict("InboxRef", {
     "source": InboxSource,
 })
 
-InboxSource = Literal["ping", "group", "friend"]
+InboxSource = Literal["ping", "group", "friend", "event", "follow"]
 
 InboxUntil = TypedDict("InboxUntil", {
+    "events": NotRequired[int],
     "friends": int,
     "groups": int,
     "pings": int,
@@ -2354,6 +3495,34 @@ IndexStatus = TypedDict("IndexStatus", {
     "percent": NotRequired[int | None],
     "size_mib": int,
     "state": str,
+})
+
+Infrastructure = TypedDict("Infrastructure", {
+    "addresses": AddressConfig,
+    "card": NotRequired[CardInfo | None],
+    "copies": CopyConfig,
+    "domains": list[str],
+    "locked": list[str],
+    "mesh": MeshOptions,
+    "storage": StorageStatus,
+})
+
+InfrastructureEdit = TypedDict("InfrastructureEdit", {
+    "filecoin": NotRequired[bool | None],
+    "filecoin_min_mib": NotRequired[int | None],
+    "filecoin_spend_cap_month": NotRequired[int | None],
+    "mesh": NotRequired[bool | None],
+    "mesh_days_ahead": NotRequired[int | None],
+    "mesh_days_kept": NotRequired[int | None],
+    "mesh_held_per_hour": NotRequired[int | None],
+    "mesh_rate_secs": NotRequired[int | None],
+    "mesh_uplink": NotRequired[bool | None],
+    "mesh_uplink_per_min": NotRequired[int | None],
+    "storage_placement": NotRequired[str | None],
+})
+
+InstallWorkspace = TypedDict("InstallWorkspace", {
+    "definition": Any,
 })
 
 InstanceAuditEntry = TypedDict("InstanceAuditEntry", {
@@ -2374,9 +3543,11 @@ InstanceInfo = TypedDict("InstanceInfo", {
     "api_version": str,
     "api_versions": list[str],
     "auth": AuthInfo,
+    "card_uri": NotRequired[str | None],
     "e2ee": bool,
     "e2ee_ds_key": NotRequired[str | None],
     "features": Features,
+    "fed": NotRequired[FedDiscovery | None],
     "fx": NotRequired[InstanceFx],
     "host": str,
     "ice": Ice,
@@ -2388,8 +3559,10 @@ InstanceInfo = TypedDict("InstanceInfo", {
     "name": str,
     "oauth": NotRequired[OAuthInfo | None],
     "peerjs_url": NotRequired[str],
+    "plugins": NotRequired[list[ServerPlugin]],
     "public_url": str,
     "sfu": bool,
+    "site": NotRequired[Site | None],
     "software": str,
     "trust": NotRequired[TrustInfo],
     "version": str,
@@ -2414,6 +3587,11 @@ Invite = TypedDict("Invite", {
     "status": InviteStatus,
 })
 
+InviteAnswer = TypedDict("InviteAnswer", {
+    "accept": bool,
+    "by": NotRequired[str | None],
+})
+
 InviteApplicationMember = TypedDict("InviteApplicationMember", {
     "role": ApplicationRole,
     "username": str,
@@ -2424,10 +3602,29 @@ InviteCard = PreviewLayout
 InviteLinkInfo = TypedDict("InviteLinkInfo", {
     "code": str,
     "custom": NotRequired[bool],
+    "id": NotRequired[int | None],
     "path": str,
 })
 
 InviteStatus = Literal["member", "banned", "joinable", "readable"]
+
+IpfsPin = TypedDict("IpfsPin", {
+    "cid": str,
+    "expires_at": int,
+    "padded_size": int,
+    "pin": str,
+    "receipt": str,
+})
+
+IpfsPinRequest = TypedDict("IpfsPinRequest", {
+    "acknowledge_copies": bool,
+    "consent": bool,
+    "message": int,
+})
+
+IpfsRead = TypedDict("IpfsRead", {
+    "receipt": str,
+})
 
 IssuedApplicationSecret = TypedDict("IssuedApplicationSecret", {
     "id": str,
@@ -2437,6 +3634,11 @@ IssuedApplicationSecret = TypedDict("IssuedApplicationSecret", {
 IssuedPassword = TypedDict("IssuedPassword", {
     "expires_at": NotRequired[int | None],
     "temp_password": str,
+})
+
+IssuedRegistrationCode = TypedDict("IssuedRegistrationCode", {
+    "code": str,
+    "registration": RegistrationCode,
 })
 
 IssuedToken = TypedDict("IssuedToken", {
@@ -2493,10 +3695,12 @@ JoinPause = TypedDict("JoinPause", {
 JoinReq = TypedDict("JoinReq", {
     "onboarding": NotRequired[JoinOnboarding | None],
     "password": NotRequired[str | None],
+    "widget": NotRequired[bool],
 })
 
 JoinedVia = TypedDict("JoinedVia", {
     "id": int,
+    "kind": NotRequired[str],
     "label": NotRequired[str | None],
 })
 
@@ -2555,21 +3759,88 @@ LeaderboardHidden = TypedDict("LeaderboardHidden", {
     "hidden": bool,
 })
 
+LetterBackup = TypedDict("LetterBackup", {
+    "data": str,
+    "public": str,
+    "version": int,
+})
+
+LetterBlob = TypedDict("LetterBlob", {
+    "data": str,
+})
+
+LetterIssuerKey = TypedDict("LetterIssuerKey", {
+    "kid": str,
+    "public": str,
+})
+
+LetterIssuerKeys = TypedDict("LetterIssuerKeys", {
+    "issuer": str,
+    "keys": list[LetterIssuerKey],
+})
+
+LetterLookup = TypedDict("LetterLookup", {
+    "key": NotRequired[str | None],
+})
+
 LetterMessage = TypedDict("LetterMessage", {
     "author": str,
+    "bcc": NotRequired[list[str]],
     "body": NotRequired[str | None],
     "cc": list[str],
     "cid": str,
     "from": str,
     "hidden": bool,
     "id": str,
+    "mixed_files": NotRequired[list[MixedFile]],
+    "mixed_gap": NotRequired[str],
+    "mixed_salt": NotRequired[str | None],
     "parent": NotRequired[str | None],
     "read": bool,
     "reasons": str,
     "request": bool,
+    "sealed": NotRequired[SealedCopy | None],
+    "snapshots": NotRequired[list[ForwardSnapshot]],
     "subject": str,
     "to": list[str],
     "ts": int,
+})
+
+LetterPublication = TypedDict("LetterPublication", {
+    "backup": LetterBackup,
+    "key": str,
+})
+
+LetterRecipient = TypedDict("LetterRecipient", {
+    "address": str,
+    "wrap": str,
+})
+
+LetterReportReq = TypedDict("LetterReportReq", {
+    "core": str,
+    "forward": NotRequired[bool],
+    "include_note": NotRequired[bool],
+    "key": str,
+    "note": str,
+    "reason": NotRequired[str | None],
+    "scope": NotRequired[ForwardScope],
+})
+
+LetterRule = TypedDict("LetterRule", {
+    "action": LetterRuleAction,
+    "enabled": bool,
+    "field": LetterRuleField,
+    "label": NotRequired[str | None],
+    "pattern": str,
+    "stop": bool,
+})
+
+LetterRuleAction = Literal["archive", "mute", "pin", "mark_read", "label"]
+
+LetterRuleField = Literal["sender", "to", "domain", "remote", "has_files", "subject", "body"]
+
+LetterRules = TypedDict("LetterRules", {
+    "rules": list[LetterRule],
 })
 
 LetterSummary = TypedDict("LetterSummary", {
@@ -2577,10 +3848,14 @@ LetterSummary = TypedDict("LetterSummary", {
     "cid": str,
     "count": int,
     "folder": str,
+    "follow_up_at": NotRequired[int | None],
+    "has_files": NotRequired[bool],
+    "labels": NotRequired[list[str]],
     "last_at": int,
     "muted": NotRequired[bool],
     "pinned": NotRequired[bool],
     "snippet": str,
+    "snooze_until": NotRequired[int | None],
     "subject": str,
     "unread": bool,
 })
@@ -2588,12 +3863,19 @@ LetterSummary = TypedDict("LetterSummary", {
 LetterThread = TypedDict("LetterThread", {
     "cid": str,
     "folder": str,
+    "follow_up_at": NotRequired[int | None],
     "left": NotRequired[bool],
     "messages": list[LetterMessage],
     "muted": bool,
     "pinned": bool,
+    "snooze_until": NotRequired[int | None],
     "subject": str,
     "unread": int,
+})
+
+LetterTimerReq = TypedDict("LetterTimerReq", {
+    "follow_up_at": NotRequired[int | None],
+    "snooze_until": NotRequired[int | None],
 })
 
 Level = Literal["friends", "shared", "public_servers", "everyone"]
@@ -2685,6 +3967,7 @@ _LocatedRoomCase1 = TypedDict("_LocatedRoomCase1", {
 _LocatedRoomCase2 = TypedDict("_LocatedRoomCase2", {
     "channel_id": int,
     "channel_name": str,
+    "e2ee": NotRequired[bool],
     "kind": Literal["channel"],
     "sensitive": bool,
     "server": LocatedServer,
@@ -2798,6 +4081,15 @@ MediaCookie = TypedDict("MediaCookie", {
 
 MediaKind = Literal["server", "p2p"]
 
+MediaPlacement = TypedDict("MediaPlacement", {
+    "cid": NotRequired[str | None],
+    "class": str,
+    "exposure": str,
+    "padded_size": int,
+    "store": str,
+    "tier": NotRequired[str | None],
+})
+
 MediaRef = TypedDict("MediaRef", {
     "alt": NotRequired[str | None],
     "expires_at": NotRequired[int | None],
@@ -2807,6 +4099,7 @@ MediaRef = TypedDict("MediaRef", {
     "kind": MediaKind,
     "mime": NotRequired[str | None],
     "placeholder": NotRequired[FilePlaceholder | None],
+    "placement": NotRequired[MediaPlacement],
     "removed": bool,
     "removed_by_author": bool,
     "sha256": NotRequired[str | None],
@@ -2909,6 +4202,94 @@ MemberTimeout = TypedDict("MemberTimeout", {
 
 MentionKind = Literal["users", "roles", "everyone"]
 
+MeshDevice = TypedDict("MeshDevice", {
+    "device_id": str,
+    "id": int,
+    "node_num": int,
+    "scopes": list[str],
+})
+
+MeshDevices = TypedDict("MeshDevices", {
+    "days_kept": int,
+    "devices": list[MeshDevice],
+    "instance_id": str,
+    "kem_public": str,
+    "rate_secs": int,
+})
+
+MeshMember = TypedDict("MeshMember", {
+    "account": str,
+    "pairing": str,
+    "send": bool,
+})
+
+MeshMembers = TypedDict("MeshMembers", {
+    "next": NotRequired[int | None],
+    "pairings": list[MeshMember],
+})
+
+MeshOptions = TypedDict("MeshOptions", {
+    "mesh": bool,
+    "mesh_days_ahead": int,
+    "mesh_days_kept": int,
+    "mesh_held_per_hour": int,
+    "mesh_rate_secs": int,
+    "mesh_uplink": bool,
+    "mesh_uplink_per_min": int,
+})
+
+MeshPair = TypedDict("MeshPair", {
+    "ciphertext": str,
+    "device_id": str,
+    "node_num": int,
+    "scopes": list[str],
+})
+
+MeshPaired = TypedDict("MeshPaired", {
+    "id": int,
+    "scopes": list[MeshScope],
+})
+
+MeshResult = TypedDict("MeshResult", {
+    "message_id": NotRequired[int | None],
+    "status": str,
+})
+
+MeshResults = TypedDict("MeshResults", {
+    "results": list[MeshResult],
+})
+
+MeshRoot = TypedDict("MeshRoot", {
+    "day": int,
+    "floor": NotRequired[int | None],
+    "row": int,
+    "wire": str,
+})
+
+MeshScope = TypedDict("MeshScope", {
+    "members": MeshMembers,
+    "pairing": str,
+    "roots": list[MeshRoot],
+    "scope": str,
+    "send": bool,
+})
+
+MeshSetting = TypedDict("MeshSetting", {
+    "device": int,
+    "enabled": bool,
+    "scope": str,
+})
+
+MeshSettings = TypedDict("MeshSettings", {
+    "device": NotRequired[int | None],
+    "scopes": list[str],
+})
+
+MeshUpload = TypedDict("MeshUpload", {
+    "device": int,
+    "frames": list[str],
+})
+
 Message = TypedDict("Message", {
     "annotations": NotRequired[list[Annotation]],
     "annotations_more": NotRequired[bool],
@@ -3010,6 +4391,31 @@ Minute = TypedDict("Minute", {
     "refused": int,
     "tokens": int,
     "waits": int,
+})
+
+MixedFile = TypedDict("MixedFile", {
+    "name": str,
+    "root": str,
+    "size": int,
+})
+
+MixedLetterBlob = TypedDict("MixedLetterBlob", {
+    "data": str,
+})
+
+MixedLetterReq = TypedDict("MixedLetterReq", {
+    "bcc": NotRequired[list[str]],
+    "carrier": NotRequired[str | None],
+    "files": NotRequired[list[str]],
+    "object": str,
+    "path": NotRequired[list[str]],
+    "snapshots": NotRequired[list[str]],
+})
+
+MixedLetterResult = TypedDict("MixedLetterResult", {
+    "created": CreatedLetter,
+    "path": list[str],
+    "snapshots": NotRequired[list[str]],
 })
 
 MobileApplications = TypedDict("MobileApplications", {
@@ -3160,8 +4566,33 @@ NetworkTrust = TypedDict("NetworkTrust", {
 
 NewAccountReq = TypedDict("NewAccountReq", {
     "display_name": NotRequired[str | None],
+    "profile_id": NotRequired[int | None],
     "servers": NotRequired[list[ServerEntry]],
     "username": str,
+})
+
+NewAppGrant = TypedDict("NewAppGrant", {
+    "can_regrant": NotRequired[bool],
+    "expires": NotRequired[int | None],
+    "priv": str,
+    "scope": str,
+    "who": str,
+})
+
+NewAppReply = TypedDict("NewAppReply", {
+    "body": str,
+})
+
+NewAppShareLink = TypedDict("NewAppShareLink", {
+    "expires": NotRequired[int | None],
+    "max_uses": NotRequired[int | None],
+    "priv": str,
+    "scope": str,
+})
+
+NewAppSignal = TypedDict("NewAppSignal", {
+    "name": str,
+    "values": Any,
 })
 
 NewAutomation = TypedDict("NewAutomation", {
@@ -3211,12 +4642,37 @@ NewPassword = TypedDict("NewPassword", {
     "label": NotRequired[str | None],
     "max_uses": NotRequired[int | None],
     "password": NotRequired[str | None],
+    "reuse_id": NotRequired[int | None],
+})
+
+NewProfilePost = TypedDict("NewProfilePost", {
+    "activitypub": NotRequired[bool | None],
+    "audience": NotRequired[ProfilePostAudience],
+    "body": str,
+    "content_warning": NotRequired[str | None],
+    "image_upload": NotRequired[str | None],
+    "media_alt": NotRequired[str | None],
+    "media_captions": NotRequired[str | None],
+    "media_upload": NotRequired[str | None],
+    "poll": NotRequired[ProfilePollInput | None],
+    "poster_upload": NotRequired[str | None],
+    "recommend": NotRequired[bool | None],
+    "remote": NotRequired[bool | None],
+    "reply_to": NotRequired[int | None],
+    "sensitive": NotRequired[bool | None],
 })
 
 NewReminderReq = TypedDict("NewReminderReq", {
     "due_at": int,
     "message_id": NotRequired[int | None],
     "note": NotRequired[str],
+})
+
+NewRoomEvent = TypedDict("NewRoomEvent", {
+    "description": NotRequired[str],
+    "ends_at": NotRequired[int | None],
+    "starts_at": int,
+    "title": str,
 })
 
 NewSealJob = TypedDict("NewSealJob", {
@@ -3451,6 +4907,14 @@ OutgoingWebhook = TypedDict("OutgoingWebhook", {
     "url_hidden": NotRequired[bool],
 })
 
+OwnLetterKeys = TypedDict("OwnLetterKeys", {
+    "active": NotRequired[str | None],
+    "address": str,
+    "items": list[LetterBackup],
+    "now": int,
+    "uid": str,
+})
+
 OwnerKept = TypedDict("OwnerKept", {
     "bytes": NotRequired[int | None],
     "full": bool,
@@ -3612,6 +5076,18 @@ P2pPostQueued = TypedDict("P2pPostQueued", {
     "id": int,
 })
 
+Partner = TypedDict("Partner", {
+    "host": str,
+    "last_ok": NotRequired[int | None],
+    "reason": NotRequired[str | None],
+    "state": str,
+})
+
+Partners = TypedDict("Partners", {
+    "items": list[Partner],
+    "max_partners": int,
+})
+
 PassBody = TypedDict("PassBody", {
     "challenge": str,
     "nonces": str,
@@ -3765,10 +5241,121 @@ PlaceLocation = TypedDict("PlaceLocation", {
     "room": LocatedRoom,
 })
 
+PlacementCluster = TypedDict("PlacementCluster", {
+    "cluster": str,
+    "connections": int,
+    "copies": int,
+})
+
+PlacementCopies = TypedDict("PlacementCopies", {
+    "clusters": list[PlacementCluster],
+    "copies": list[PlacementCopy],
+    "cursor": NotRequired[str | None],
+    "pool_limit": NotRequired[int | None],
+    "pool_total": int,
+})
+
+PlacementCopy = TypedDict("PlacementCopy", {
+    "api_version": str,
+    "app_labels": NotRequired[list[str]],
+    "dedicated": bool,
+    "draining": bool,
+    "id": str,
+    "older": bool,
+    "origin": int,
+    "placement": int,
+    "pool": int,
+    "roles": list[str],
+    "schema_version": int,
+    "sockets": int,
+    "started_at": int,
+    "stores": NotRequired[list[str]],
+    "streams": list[str],
+    "tags": list[str],
+    "updated_at": int,
+    "version": str,
+    "views": NotRequired[dict[str, PlacementStreamView]],
+})
+
+PlacementEdit = TypedDict("PlacementEdit", {
+    "apps_db": NotRequired[str | None],
+    "name": NotRequired[str | None],
+    "note": NotRequired[str | None],
+    "prefer": NotRequired[list[str] | None],
+    "realtime": NotRequired[PlacementRealtime | None],
+    "require": NotRequired[list[str] | None],
+    "store": NotRequired[str | None],
+})
+
+PlacementEntry = TypedDict("PlacementEntry", {
+    "apps_db": NotRequired[str | None],
+    "key": str,
+    "name": str,
+    "note": NotRequired[str],
+    "prefer": NotRequired[list[str]],
+    "realtime": NotRequired[PlacementRealtime],
+    "require": NotRequired[list[str]],
+    "store": NotRequired[str | None],
+    "effective_realtime": PlacementRealtime,
+    "locked": NotRequired[bool],
+    "servers": int,
+    "servers_locked": NotRequired[bool],
+    "workers": list[PlacementWorkers],
+})
+
+PlacementGroup = TypedDict("PlacementGroup", {
+    "apps_db": NotRequired[str | None],
+    "key": str,
+    "name": str,
+    "note": NotRequired[str],
+    "prefer": NotRequired[list[str]],
+    "realtime": NotRequired[PlacementRealtime],
+    "require": NotRequired[list[str]],
+    "store": NotRequired[str | None],
+})
+
+PlacementGroups = TypedDict("PlacementGroups", {
+    "app_labels": NotRequired[list[str]],
+    "group_limit": int,
+    "groups": list[PlacementEntry],
+    "own_limit": int,
+    "stores": NotRequired[list[str]],
+})
+
+PlacementMove = TypedDict("PlacementMove", {
+    "group": str | None,
+})
+
+PlacementRealtime = Literal["shared", "own"]
+
+PlacementServers = TypedDict("PlacementServers", {
+    "cursor": NotRequired[str | None],
+    "servers": list[str],
+})
+
+PlacementStreamView = TypedDict("PlacementStreamView", {
+    "gate_good_since": NotRequired[int | None],
+    "pool_last_live": NotRequired[int | None],
+    "pool_live_since": NotRequired[int | None],
+})
+
+PlacementWorkers = TypedDict("PlacementWorkers", {
+    "eligible": list[str],
+    "fallback": bool,
+    "role": str,
+})
+
 PlainTarget = TypedDict("PlainTarget", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
 })
+
+PolicyChanges = TypedDict("PolicyChanges", {
+    "reauth": NotRequired[ReAuthBody | None],
+    "values": dict[str, Any],
+})
+
+PolicyScope = Literal["account", "profile", "all"]
 
 Poll = TypedDict("Poll", {
     "allow_add": bool,
@@ -3830,9 +5417,14 @@ PollVoter = TypedDict("PollVoter", {
 })
 
 PostPage = TypedDict("PostPage", {
+    "can_manage": NotRequired[bool],
+    "can_post": NotRequired[bool],
+    "can_vote": NotRequired[bool],
+    "moderator": NotRequired[bool],
     "next_cursor": NotRequired[str | None],
     "pinned": list[PostSummary],
     "posts": list[PostSummary],
+    "votes": NotRequired[ForumVotes],
 })
 
 PostSummary = TypedDict("PostSummary", {
@@ -3841,20 +5433,27 @@ PostSummary = TypedDict("PostSummary", {
     "author": str,
     "channel_id": int,
     "closed": bool,
+    "closed_by_author": NotRequired[bool],
     "created_at": int,
     "downs": int,
     "faq": NotRequired[int | None],
+    "faq_question": NotRequired[str | None],
+    "following": NotRequired[str | None],
     "id": int,
     "last_activity_at": int,
     "locked": bool,
+    "mine": NotRequired[int | None],
+    "new": NotRequired[bool | None],
     "op_deleted": bool,
     "pinned": NotRequired[int | None],
     "reply_count": int,
     "score": int,
+    "slowmode_seconds": NotRequired[int],
     "solved": bool,
     "tags": list[int],
     "title": str,
     "type": str,
+    "unread": NotRequired[bool | None],
     "ups": int,
     "wiki": bool,
 })
@@ -3914,35 +5513,54 @@ PreviewAudience = Literal["members", "invite"]
 _PreviewBlockCase1 = TypedDict("_PreviewBlockCase1", {
     "audience": PreviewAudience,
     "kind": Literal["about"],
+    "size": NotRequired[PreviewSize],
 })
 _PreviewBlockCase2 = TypedDict("_PreviewBlockCase2", {
     "audience": PreviewAudience,
     "kind": Literal["note"],
+    "size": NotRequired[PreviewSize],
     "text": str,
 })
 _PreviewBlockCase3 = TypedDict("_PreviewBlockCase3", {
     "audience": PreviewAudience,
     "kind": Literal["topics"],
+    "size": NotRequired[PreviewSize],
     "tags": list[str],
 })
 _PreviewBlockCase4 = TypedDict("_PreviewBlockCase4", {
     "audience": PreviewMembers,
     "kind": Literal["online"],
+    "size": NotRequired[PreviewSize],
 })
 _PreviewBlockCase5 = TypedDict("_PreviewBlockCase5", {
     "audience": PreviewMembers,
     "kind": Literal["members"],
+    "size": NotRequired[PreviewSize],
 })
 _PreviewBlockCase6 = TypedDict("_PreviewBlockCase6", {
     "audience": PreviewMembers,
     "kind": Literal["voice"],
+    "size": NotRequired[PreviewSize],
 })
 _PreviewBlockCase7 = TypedDict("_PreviewBlockCase7", {
     "audience": PreviewMembers,
     "id": str,
     "kind": Literal["channel"],
+    "size": NotRequired[PreviewSize],
+    "snippet": NotRequired[bool],
 })
-PreviewBlock = _PreviewBlockCase1 | _PreviewBlockCase2 | _PreviewBlockCase3 | _PreviewBlockCase4 | _PreviewBlockCase5 | _PreviewBlockCase6 | _PreviewBlockCase7
+_PreviewBlockCase8 = TypedDict("_PreviewBlockCase8", {
+    "audience": PreviewMembers,
+    "kind": Literal["events"],
+    "size": NotRequired[PreviewSize],
+})
+_PreviewBlockCase9 = TypedDict("_PreviewBlockCase9", {
+    "app": int,
+    "audience": PreviewMembers,
+    "kind": Literal["app"],
+    "size": NotRequired[PreviewSize],
+})
+PreviewBlock = _PreviewBlockCase1 | _PreviewBlockCase2 | _PreviewBlockCase3 | _PreviewBlockCase4 | _PreviewBlockCase5 | _PreviewBlockCase6 | _PreviewBlockCase7 | _PreviewBlockCase8 | _PreviewBlockCase9
 
 PreviewChange = TypedDict("PreviewChange", {
     "layout": PreviewLayout,
@@ -3958,6 +5576,8 @@ PreviewLayout = TypedDict("PreviewLayout", {
 
 PreviewMembers = Literal["members"]
 
+PreviewSize = Literal["small", "wide"]
+
 PreviewVideo = TypedDict("PreviewVideo", {
     "looping": bool,
     "url": str,
@@ -3967,12 +5587,14 @@ Privacy = TypedDict("Privacy", {
     "dms": DmPolicy,
     "friend_requests": RequestPolicy,
     "profile": NotRequired[ProfilePolicy],
+    "profile_remote": NotRequired[RemoteProfilePolicy],
 })
 
 PrivacyPatch = TypedDict("PrivacyPatch", {
     "dms": NotRequired[DmPolicy | None],
     "friend_requests": NotRequired[RequestPolicy | None],
     "profile": NotRequired[ProfilePolicy | None],
+    "profile_remote": NotRequired[RemoteProfilePolicy | None],
 })
 
 Problem = TypedDict("Problem", {
@@ -4029,6 +5651,13 @@ Profile = TypedDict("Profile", {
     "user": UserRef,
 })
 
+ProfileAssignment = TypedDict("ProfileAssignment", {
+    "keep_current": NotRequired[bool],
+    "profile_id": NotRequired[int | None],
+    "reauth": NotRequired[ReAuthBody | None],
+    "sign_on": NotRequired[bool],
+})
+
 ProfileChoices = Literal["any", "narrower", "site"]
 
 ProfileFacts = TypedDict("ProfileFacts", {
@@ -4056,10 +5685,136 @@ ProfileMember = TypedDict("ProfileMember", {
 
 ProfilePolicy = Literal["default", "shared", "friends", "everyone"]
 
+ProfilePoll = TypedDict("ProfilePoll", {
+    "choices": list[int],
+    "closed": bool,
+    "counts": NotRequired[list[int] | None],
+    "expires_at": int,
+    "multiple": bool,
+    "options": list[str],
+    "results": ShowResults,
+    "voters": NotRequired[int | None],
+})
+
+ProfilePollInput = TypedDict("ProfilePollInput", {
+    "expires_in": int,
+    "multiple": NotRequired[bool],
+    "options": list[str],
+    "results": NotRequired[ShowResults],
+})
+
+ProfilePollVote = TypedDict("ProfilePollVote", {
+    "choices": list[int],
+})
+
+ProfilePost = TypedDict("ProfilePost", {
+    "activitypub": NotRequired[bool],
+    "audience": ProfilePostAudience,
+    "author": UserRef,
+    "body": str,
+    "boosted_at": NotRequired[int | None],
+    "boosted_by": NotRequired[UserRef | None],
+    "content_warning": NotRequired[str | None],
+    "created_at": int,
+    "edited_at": NotRequired[int | None],
+    "id": int,
+    "image": NotRequired[ProfilePostImage | None],
+    "media": NotRequired[ProfilePostMedia | None],
+    "mentions": NotRequired[list[str]],
+    "parent_unavailable": NotRequired[bool],
+    "poll": NotRequired[ProfilePoll | None],
+    "recommend": NotRequired[bool],
+    "recommendation": NotRequired[str | None],
+    "remote": NotRequired[bool],
+    "reply_to": NotRequired[int | None],
+    "sensitive": NotRequired[bool],
+    "stats": NotRequired[ProfilePostStats],
+    "tags": NotRequired[list[str]],
+    "thread_root": NotRequired[int | None],
+})
+
+ProfilePostAudience = Literal["profile", "private", "public"]
+
+ProfilePostImage = TypedDict("ProfilePostImage", {
+    "alt": NotRequired[str | None],
+    "expires_at": int,
+    "height": int,
+    "mime": str,
+    "revision": str,
+    "width": int,
+})
+
+ProfilePostMedia = TypedDict("ProfilePostMedia", {
+    "alt": NotRequired[str | None],
+    "captions": NotRequired[str | None],
+    "duration_ms": int,
+    "expires_at": int,
+    "height": int,
+    "kind": str,
+    "mime": str,
+    "poster": NotRequired[ProfilePostImage | None],
+    "revision": str,
+    "size": int,
+    "width": int,
+})
+
+ProfilePostNotice = TypedDict("ProfilePostNotice", {
+    "actor": UserRef,
+    "created_at": int,
+    "id": int,
+    "kind": ProfilePostNoticeKind,
+    "post_author": NotRequired[str | None],
+    "post_id": NotRequired[int | None],
+    "read": bool,
+})
+
+ProfilePostNoticeKind = Literal["reply", "favourite", "boost", "mention", "follow", "poll_closed"]
+
+ProfilePostNoticeRead = TypedDict("ProfilePostNoticeRead", {
+    "ids": list[int],
+})
+
+ProfilePostNotices = TypedDict("ProfilePostNotices", {
+    "next_before": NotRequired[int | None],
+    "notices": list[ProfilePostNotice],
+})
+
+ProfilePostStats = TypedDict("ProfilePostStats", {
+    "bookmarked": bool,
+    "boosted": bool,
+    "boosts": int,
+    "favourited": bool,
+    "favourites": int,
+    "replies": int,
+})
+
+ProfilePostThread = TypedDict("ProfilePostThread", {
+    "ancestors": list[ProfilePost],
+    "next_before": NotRequired[int | None],
+    "post": ProfilePost,
+    "replies": list[ProfilePost],
+})
+
+ProfilePosts = TypedDict("ProfilePosts", {
+    "following": bool,
+    "next_before": NotRequired[int | None],
+    "posts": list[ProfilePost],
+})
+
 ProfileReset = TypedDict("ProfileReset", {
     "fields": list[ProfileField],
     "lock_secs": NotRequired[int | None],
     "reason": NotRequired[str | None],
+})
+
+ProfileTag = TypedDict("ProfileTag", {
+    "following": bool,
+    "name": str,
+})
+
+ProfileTags = TypedDict("ProfileTags", {
+    "next_before": NotRequired[str | None],
+    "tags": list[ProfileTag],
 })
 
 ProfilesMode = Literal["all", "no_names", "off"]
@@ -4139,11 +5894,14 @@ ProxySites = TypedDict("ProxySites", {
 })
 
 PublicSettings = TypedDict("PublicSettings", {
+    "activitypub": NotRequired[bool],
     "animated_profile_pictures": NotRequired[bool],
+    "app_links": NotRequired[bool],
     "application_admin_scope": NotRequired[bool],
     "application_encrypted_access": NotRequired[bool],
     "application_metadata_documents": NotRequired[bool],
     "application_registration": NotRequired[ServerCreation],
+    "apps_remote": NotRequired[bool],
     "asset_previews": bool,
     "asset_uploads": bool,
     "automations": NotRequired[bool],
@@ -4162,6 +5920,15 @@ PublicSettings = TypedDict("PublicSettings", {
     "e2ee": NotRequired[bool],
     "e2ee_compliance": NotRequired[bool],
     "edits": NotRequired[bool],
+    "fed": NotRequired[bool],
+    "fed_allowlist": NotRequired[bool],
+    "fed_directory": NotRequired[bool],
+    "fed_invites": NotRequired[bool],
+    "fed_profiles": NotRequired[bool],
+    "fed_reports": NotRequired[bool],
+    "fed_servers_hold": NotRequired[FedServerMode],
+    "fed_servers_in": NotRequired[FedServerMode],
+    "fed_servers_out": NotRequired[FedServerMode],
     "follow_deliveries_per_minute": NotRequired[int],
     "follow_publishes_per_minute": NotRequired[int],
     "follow_queue_max": NotRequired[int],
@@ -4174,6 +5941,7 @@ PublicSettings = TypedDict("PublicSettings", {
     "fun_effects": NotRequired[bool],
     "gifs": NotRequired[bool],
     "guest_chat_enabled": NotRequired[bool],
+    "guest_posts": NotRequired[bool],
     "guest_voice_enabled": NotRequired[bool],
     "guests_enabled": bool,
     "incoming_webhooks": NotRequired[bool],
@@ -4195,6 +5963,19 @@ PublicSettings = TypedDict("PublicSettings", {
     "personal_tokens_never_expire": NotRequired[bool],
     "pins": NotRequired[bool],
     "polls": NotRequired[bool],
+    "post_audio": NotRequired[bool],
+    "post_bookmarks": NotRequired[bool],
+    "post_boosts": NotRequired[bool],
+    "post_favorites": NotRequired[bool],
+    "post_follows": NotRequired[bool],
+    "post_media": NotRequired[bool],
+    "post_notices": NotRequired[bool],
+    "post_polls": NotRequired[bool],
+    "post_replies": NotRequired[bool],
+    "post_rss": NotRequired[bool],
+    "post_search": NotRequired[bool],
+    "post_tags": NotRequired[bool],
+    "post_video": NotRequired[bool],
     "pow": NotRequired[bool],
     "pow_pages": NotRequired[bool],
     "pow_signin": NotRequired[bool],
@@ -4204,19 +5985,23 @@ PublicSettings = TypedDict("PublicSettings", {
     "profanity_targets": NotRequired[ProfanityTargets],
     "profile_choices": NotRequired[ProfileChoices],
     "profile_pictures": NotRequired[bool],
+    "profile_posts": NotRequired[bool],
     "profile_visibility": NotRequired[Level],
     "protection_backup_phrase": NotRequired[ProtectionScope],
     "protection_backup_phrase_grace_hours": NotRequired[int],
     "protection_totp": NotRequired[ProtectionScope],
     "protection_totp_grace_hours": NotRequired[int],
     "proxy_apps": NotRequired[ProxyApps],
+    "public_posts": NotRequired[bool],
     "public_reading": NotRequired[bool],
     "push": NotRequired[bool],
     "push_peer_wakes": NotRequired[bool],
     "reactions": NotRequired[bool],
+    "recommendations": NotRequired[bool],
     "registration": NotRequired[Registration],
     "reminders": NotRequired[bool],
     "replies": NotRequired[bool],
+    "room_events": NotRequired[bool],
     "scheduled_messages": NotRequired[bool],
     "screen_share": NotRequired[bool],
     "server_creation": NotRequired[ServerCreation],
@@ -4227,6 +6012,8 @@ PublicSettings = TypedDict("PublicSettings", {
     "server_search": NotRequired[bool],
     "session_addresses": NotRequired[AddressPolicy],
     "sfu": NotRequired[bool],
+    "social_feed": NotRequired[bool],
+    "social_ranking": NotRequired[bool],
     "temp_password_hours": NotRequired[int],
     "threads": NotRequired[bool],
     "two_factor": NotRequired[bool],
@@ -4239,6 +6026,7 @@ PublicSettings = TypedDict("PublicSettings", {
     "widget_chat": NotRequired[bool],
     "widget_read_links": NotRequired[bool],
     "widgets": NotRequired[bool],
+    "workspace_apps": NotRequired[bool],
     "e2ee_compliance_key": NotRequired[str | None],
     "encryption_ready": NotRequired[str],
     "encryption_required": NotRequired[bool],
@@ -4362,9 +6150,10 @@ Reason = TypedDict("Reason", {
     "problems": NotRequired[list[Problem] | None],
     "retry_after": NotRequired[int | None],
     "until": NotRequired[int | None],
+    "value": NotRequired[int | None],
 })
 
-ReasonKind = Literal["off_site", "off_account", "off_server", "off_channel", "off_app", "app", "limit", "capacity", "invalid", "rate", "conflict", "sign_in", "ended", "unavailable", "perm", "locked", "confirm", "forced", "keys", "service", "blocked", "encryption", "trust_required"]
+ReasonKind = Literal["off_site", "off_account", "off_server", "off_channel", "off_app", "app", "limit", "capacity", "invalid", "rate", "conflict", "sign_in", "ended", "unavailable", "perm", "locked", "confirm", "forced", "keys", "service", "blocked", "encryption", "trust_required", "servers_out_off", "account_not_allowed", "host_not_allowed", "remote_server_cap", "servers_in_off", "host_refused", "server_closed", "server_lists_only", "host_banned", "banned", "name_taken_here", "remote_member_cap", "encrypted", "unreachable", "halted", "busy"]
 
 RecoverReq = TypedDict("RecoverReq", {
     "new": AccountPassword,
@@ -4431,6 +6220,7 @@ RegisterMobile = TypedDict("RegisterMobile", {
 RegisterReq = TypedDict("RegisterReq", {
     "avatar_color": NotRequired[str | None],
     "avatar_kind": AvatarKind,
+    "code": NotRequired[str | None],
     "password": NotRequired[str | None],
     "username": str,
     "words": NotRequired[list[str] | None],
@@ -4442,7 +6232,46 @@ RegisteredApplication = TypedDict("RegisteredApplication", {
     "client_secret": NotRequired[str | None],
 })
 
-Registration = Literal["open", "sso", "closed"]
+Registration = Literal["open", "codes", "sso", "closed"]
+
+RegistrationAccount = TypedDict("RegistrationAccount", {
+    "created_at": int,
+    "uid": int,
+    "username": str,
+})
+
+RegistrationAccounts = TypedDict("RegistrationAccounts", {
+    "items": list[RegistrationAccount],
+    "next": str | None,
+})
+
+RegistrationCode = TypedDict("RegistrationCode", {
+    "created_at": int,
+    "created_by": str | None,
+    "expires_at": int | None,
+    "grants_site_admin": bool,
+    "id": int,
+    "label": str | None,
+    "max_uses": int | None,
+    "profile_id": int | None,
+    "revoked_at": int | None,
+    "servers": list[str],
+    "source": str,
+    "status": str,
+    "uses": int,
+})
+
+RegistrationCodes = TypedDict("RegistrationCodes", {
+    "items": list[RegistrationCode],
+    "next": str | None,
+})
+
+RegistrationPreview = TypedDict("RegistrationPreview", {
+    "expires_at": int | None,
+    "label": str | None,
+    "ok": bool,
+    "servers": list[str],
+})
 
 RegistrationRequest = TypedDict("RegistrationRequest", {
     "backchannel_logout_session_required": NotRequired[bool],
@@ -4484,6 +6313,15 @@ RegistrationResponse = TypedDict("RegistrationResponse", {
     "tos_uri": NotRequired[str | None],
 })
 
+RegistrationTerms = TypedDict("RegistrationTerms", {
+    "code": NotRequired[str | None],
+    "expires_at": NotRequired[int | None],
+    "label": NotRequired[str | None],
+    "max_uses": NotRequired[int | None],
+    "profile_id": NotRequired[int | None],
+    "servers": NotRequired[list[str] | None],
+})
+
 Relation = Literal["none", "friend", "incoming", "outgoing"]
 
 RelaySet = TypedDict("RelaySet", {
@@ -4520,9 +6358,125 @@ ReminderPage = TypedDict("ReminderPage", {
     "reminders": list[Reminder],
 })
 
+RemoteAppCall = TypedDict("RemoteAppCall", {
+    "app": int,
+    "input": NotRequired[Any],
+    "origin": str,
+})
+
+RemoteAppPush = TypedDict("RemoteAppPush", {
+    "reload": bool,
+})
+
+RemoteAppReply = TypedDict("RemoteAppReply", {
+    "data": Any,
+    "expires_at": int,
+    "pushes": list[RemoteAppPush],
+})
+
+RemoteChannelActivity = TypedDict("RemoteChannelActivity", {
+    "channel": int,
+    "head": int,
+    "mentions": int,
+    "read": int,
+    "threads": NotRequired[list[RemoteThreadActivity]],
+    "unread": int,
+})
+
 RemoteDelivery = TypedDict("RemoteDelivery", {
     "host": str,
     "state": str,
+})
+
+RemoteFollowing = TypedDict("RemoteFollowing", {
+    "accounts": list[RemoteProfileAddress],
+})
+
+RemoteInstance = TypedDict("RemoteInstance", {
+    "api_version": str,
+    "features": list[str],
+    "host": str,
+    "name": NotRequired[str | None],
+    "state": str,
+})
+
+RemoteJoin = TypedDict("RemoteJoin", {
+    "code": NotRequired[str | None],
+    "password": NotRequired[str | None],
+})
+
+RemoteMembership = TypedDict("RemoteMembership", {
+    "channels": NotRequired[list[RemoteChannelActivity] | None],
+    "host": str,
+    "joined_at": int,
+    "mentions": NotRequired[int | None],
+    "reason": NotRequired[str | None],
+    "server": str,
+    "state": str,
+    "unread": NotRequired[int | None],
+})
+
+RemoteProfileAddress = TypedDict("RemoteProfileAddress", {
+    "host": str,
+    "username": str,
+})
+
+RemoteProfileFollow = TypedDict("RemoteProfileFollow", {
+    "account": str,
+})
+
+RemoteProfilePolicy = Literal["known", "everyone", "nobody"]
+
+RemoteProfilePost = TypedDict("RemoteProfilePost", {
+    "body": str,
+    "content_warning": NotRequired[str | None],
+    "created_at": int,
+    "edited_at": NotRequired[int | None],
+    "id": int,
+    "sensitive": bool,
+})
+
+RemoteProfilePosts = TypedDict("RemoteProfilePosts", {
+    "account": str,
+    "can_follow": bool,
+    "display_name": str,
+    "following": bool,
+    "host": str,
+    "next_before": NotRequired[int | None],
+    "posts": list[RemoteProfilePost],
+    "username": str,
+})
+
+RemoteRead = TypedDict("RemoteRead", {
+    "thread": NotRequired[int | None],
+    "through": int,
+})
+
+RemoteSearchPage = TypedDict("RemoteSearchPage", {
+    "items": list[SearchResult],
+    "next": NotRequired[str | None],
+})
+
+RemoteServers = TypedDict("RemoteServers", {
+    "items": list[RemoteMembership],
+    "next": NotRequired[str | None],
+})
+
+RemoteThreadActivity = TypedDict("RemoteThreadActivity", {
+    "head": int,
+    "mentions": int,
+    "read": int,
+    "root": int,
+    "unread": int,
+})
+
+RemoteUpload = TypedDict("RemoteUpload", {
+    "id": str,
+})
+
+RemoteVoters = TypedDict("RemoteVoters", {
+    "items": list[PollVoter],
+    "next": NotRequired[str | None],
 })
 
 _RemovedSettingCase1 = TypedDict("_RemovedSettingCase1", {
@@ -4685,6 +6639,19 @@ Resolved = TypedDict("Resolved", {
     "count": int,
 })
 
+ResolvedName = TypedDict("ResolvedName", {
+    "card": str,
+    "client": str,
+    "expires": int,
+    "instance_id": str,
+    "kid": str,
+    "name": str,
+    "primary": str,
+    "seq": int,
+    "transaction_id": str,
+    "verified_by": str,
+})
+
 RestoreApplication = TypedDict("RestoreApplication", {
     "reauth": NotRequired[ReAuthBody | None],
 })
@@ -4710,6 +6677,11 @@ RevokeReq = TypedDict("RevokeReq", {
 
 RevokeSession = TypedDict("RevokeSession", {
     "reauth": NotRequired[ReAuthBody | None],
+})
+
+RevokeSiteAdmin = TypedDict("RevokeSiteAdmin", {
+    "confirm_last": NotRequired[bool],
+    "reauth": ReAuthBody,
 })
 
 RevokedLinks = TypedDict("RevokedLinks", {
@@ -4812,6 +6784,19 @@ RoleReq = TypedDict("RoleReq", {
     "requires_totp": NotRequired[bool],
 })
 
+RoomAction = TypedDict("RoomAction", {
+    "action": str,
+    "kind": NotRequired[str | None],
+    "reason": NotRequired[str | None],
+    "reauth": NotRequired[ReAuthBody | None],
+    "target": NotRequired[str | None],
+})
+
+RoomActionResult = TypedDict("RoomActionResult", {
+    "changed": bool,
+    "target": NotRequired[str | None],
+})
+
 RoomAuthor = TypedDict("RoomAuthor", {
     "guest": NotRequired[bool],
     "hook": NotRequired[bool],
@@ -4829,9 +6814,54 @@ RoomChannel = TypedDict("RoomChannel", {
     "topic": str,
 })
 
+RoomEvent = TypedDict("RoomEvent", {
+    "can_manage": bool,
+    "channel_id": int,
+    "created_at": int,
+    "created_by": NotRequired[str | None],
+    "description": str,
+    "ends_at": NotRequired[int | None],
+    "id": int,
+    "interested": int,
+    "mine": bool,
+    "server": str,
+    "started_at": NotRequired[int | None],
+    "starts_at": int,
+    "status": str,
+    "title": str,
+})
+
+RoomEventInterest = TypedDict("RoomEventInterest", {
+    "interested": int,
+    "mine": bool,
+})
+
+RoomEventPage = TypedDict("RoomEventPage", {
+    "events": list[RoomEvent],
+    "manageable": list[int],
+    "next": NotRequired[str | None],
+})
+
+RoomEventPeople = TypedDict("RoomEventPeople", {
+    "next": NotRequired[str | None],
+    "users": list[UserRef],
+})
+
 RoomGuestText = TypedDict("RoomGuestText", {
     "content": str,
     "reply_to": NotRequired[str | None],
+})
+
+RoomHide = TypedDict("RoomHide", {
+    "at": int,
+    "kind": str,
+    "reason": NotRequired[str | None],
+    "target": str,
+})
+
+RoomHidePage = TypedDict("RoomHidePage", {
+    "items": list[RoomHide],
+    "next": NotRequired[str | None],
 })
 
 RoomMessage = TypedDict("RoomMessage", {
@@ -4852,6 +6882,10 @@ RoomMetadata = TypedDict("RoomMetadata", {
     "server": str,
 })
 
+RoomMuteRequest = TypedDict("RoomMuteRequest", {
+    "span": NotRequired[str | None],
+})
+
 RoomPage = TypedDict("RoomPage", {
     "messages": list[RoomMessage],
     "next": NotRequired[str | None],
@@ -4866,6 +6900,27 @@ RoomQuote = TypedDict("RoomQuote", {
     "author": NotRequired[str | None],
     "content": NotRequired[str | None],
     "id": str,
+})
+
+RoomSilence = TypedDict("RoomSilence", {
+    "until": NotRequired[int | None],
+    "username": str,
+})
+
+RoomStatus = TypedDict("RoomStatus", {
+    "can_announce": bool,
+    "can_manage": bool,
+    "channel_id": int,
+    "event_id": NotRequired[int | None],
+    "hands": list[str],
+    "invited": list[str],
+    "invited_by": NotRequired[str | None],
+    "live": bool,
+    "muted": list[RoomSilence],
+    "server": str,
+    "speakers": list[str],
+    "spotlight": list[str],
+    "topic": NotRequired[str | None],
 })
 
 RoomView = TypedDict("RoomView", {
@@ -5046,9 +7101,23 @@ SealView = TypedDict("SealView", {
     "server_forced": NotRequired[bool],
 })
 
+SealedCopy = TypedDict("SealedCopy", {
+    "core": str,
+    "snapshot": NotRequired[str | None],
+    "wrap": NotRequired[str | None],
+})
+
 SealedEdit = TypedDict("SealedEdit", {
     "env": str,
     "frank": str,
+})
+
+SealedLetterReq = TypedDict("SealedLetterReq", {
+    "bcc": NotRequired[list[str]],
+    "core": str,
+    "files": list[str],
+    "recipients": list[LetterRecipient],
+    "snapshot": NotRequired[str | None],
 })
 
 SealedPlaces = TypedDict("SealedPlaces", {
@@ -5258,6 +7327,40 @@ ServerEntry = TypedDict("ServerEntry", {
     "server": str,
 })
 
+ServerFederation = TypedDict("ServerFederation", {
+    "counts": FederationCounts,
+    "kind": str,
+    "members_in": str,
+    "remote_cap": NotRequired[int | None],
+})
+
+ServerFederationPatch = TypedDict("ServerFederationPatch", {
+    "members_in": NotRequired[str | None],
+    "remote_cap": NotRequired[int | None],
+})
+
+ServerHost = TypedDict("ServerHost", {
+    "created_at": int,
+    "host": str,
+    "reason": NotRequired[str | None],
+    "set_by": NotRequired[str | None],
+})
+
+ServerHostChange = TypedDict("ServerHostChange", {
+    "list": str,
+    "reason": NotRequired[str | None],
+})
+
+ServerHostResult = TypedDict("ServerHostResult", {
+    "banned": int,
+    "outranked": int,
+})
+
+ServerHosts = TypedDict("ServerHosts", {
+    "items": list[ServerHost],
+    "next": NotRequired[str | None],
+})
+
 ServerJoining = Literal["everyone", "invites", "nobody"]
 
 ServerMatch = TypedDict("ServerMatch", {
@@ -5268,6 +7371,10 @@ ServerMatch = TypedDict("ServerMatch", {
     "icon_image": NotRequired[str | None],
     "icon_kind": IconKind,
     "name": str,
+})
+
+ServerMesh = TypedDict("ServerMesh", {
+    "enabled": bool,
 })
 
 ServerOnboarding = TypedDict("ServerOnboarding", {
@@ -5311,9 +7418,12 @@ ServerPassword = TypedDict("ServerPassword", {
 
 ServerPasswords = TypedDict("ServerPasswords", {
     "closed": bool,
+    "earlier": NotRequired[list[EarlierPassword]],
+    "earlier_next": NotRequired[int | None],
     "next": NotRequired[int | None],
     "passwords": list[ServerPassword],
     "permanent": bool,
+    "permanent_id": NotRequired[int | None],
     "protected": bool,
 })
 
@@ -5338,7 +7448,61 @@ ServerPatch = TypedDict("ServerPatch", {
     "profiles_mode": NotRequired[ProfilesMode | None],
     "protected": NotRequired[bool | None],
     "public_read": NotRequired[bool | None],
+    "reuse_id": NotRequired[int | None],
     "seal": NotRequired[bool | None],
+})
+
+ServerPlugin = TypedDict("ServerPlugin", {
+    "hash": str,
+    "id": str,
+    "kind": str,
+    "name": str,
+    "tier": str,
+    "version": str,
+})
+
+ServerPluginStatus = TypedDict("ServerPluginStatus", {
+    "hash": str,
+    "id": str,
+    "kind": str,
+    "name": str,
+    "tier": str,
+    "version": str,
+    "alerting": bool,
+    "description": str,
+    "dropped_events": int,
+    "fails_closed": bool,
+    "late": int,
+    "leaked": int,
+    "on": bool,
+    "pinned": bool,
+    "rebuilds": int,
+    "restart_needed": bool,
+    "source": str,
+    "state": str,
+    "strikes": int,
+})
+
+ServerPluginSwitch = TypedDict("ServerPluginSwitch", {
+    "on": bool,
+})
+
+ServerPolicy = TypedDict("ServerPolicy", {
+    "kind": str,
+    "pattern": str,
+    "policy": str,
+    "service": str,
+})
+
+ServerPolicyChange = TypedDict("ServerPolicyChange", {
+    "kind": str,
+    "policy": NotRequired[str | None],
+    "service": str,
+})
+
+ServerPolicyPage = TypedDict("ServerPolicyPage", {
+    "items": list[ServerPolicy],
+    "next": NotRequired[str | None],
 })
 
 ServerPresence = TypedDict("ServerPresence", {
@@ -5371,6 +7535,19 @@ ServerResult = TypedDict("ServerResult", {
     "server": str,
 })
 
+ServerStorage = TypedDict("ServerStorage", {
+    "rows": list[ServerStorageRule],
+    "v": int,
+})
+
+ServerStorageRule = TypedDict("ServerStorageRule", {
+    "allowed": list[str],
+    "class": str,
+    "clear_when_public": NotRequired[bool],
+    "default": str,
+    "forced": NotRequired[str | None],
+})
+
 ServerSummary = TypedDict("ServerSummary", {
     "banner_color": NotRequired[str | None],
     "creator": NotRequired[str | None],
@@ -5379,6 +7556,7 @@ ServerSummary = TypedDict("ServerSummary", {
     "icon_image": NotRequired[str | None],
     "icon_kind": IconKind,
     "is_admin": bool,
+    "joined_at": NotRequired[int],
     "name": str,
     "name_color": NotRequired[str | None],
     "preview": NotRequired[MemberPreview],
@@ -5443,7 +7621,7 @@ Session = TypedDict("Session", {
     "ticket": str,
 })
 
-SessionMethod = Literal["password", "sso", "backup_phrase", "device_move", "device", "unknown"]
+SessionMethod = Literal["password", "sso", "backup_phrase", "device_move", "device", "handoff", "unknown"]
 
 SessionNotice = TypedDict("SessionNotice", {
     "client": str,
@@ -5459,11 +7637,14 @@ SessionPage = TypedDict("SessionPage", {
 })
 
 Settings = TypedDict("Settings", {
+    "activitypub": NotRequired[bool],
     "animated_profile_pictures": NotRequired[bool],
+    "app_links": NotRequired[bool],
     "application_admin_scope": NotRequired[bool],
     "application_encrypted_access": NotRequired[bool],
     "application_metadata_documents": NotRequired[bool],
     "application_registration": NotRequired[ServerCreation],
+    "apps_remote": NotRequired[bool],
     "asset_previews": bool,
     "asset_uploads": bool,
     "automations": NotRequired[bool],
@@ -5482,6 +7663,15 @@ Settings = TypedDict("Settings", {
     "e2ee": NotRequired[bool],
     "e2ee_compliance": NotRequired[bool],
     "edits": NotRequired[bool],
+    "fed": NotRequired[bool],
+    "fed_allowlist": NotRequired[bool],
+    "fed_directory": NotRequired[bool],
+    "fed_invites": NotRequired[bool],
+    "fed_profiles": NotRequired[bool],
+    "fed_reports": NotRequired[bool],
+    "fed_servers_hold": NotRequired[FedServerMode],
+    "fed_servers_in": NotRequired[FedServerMode],
+    "fed_servers_out": NotRequired[FedServerMode],
     "follow_deliveries_per_minute": NotRequired[int],
     "follow_publishes_per_minute": NotRequired[int],
     "follow_queue_max": NotRequired[int],
@@ -5494,6 +7684,7 @@ Settings = TypedDict("Settings", {
     "fun_effects": NotRequired[bool],
     "gifs": NotRequired[bool],
     "guest_chat_enabled": NotRequired[bool],
+    "guest_posts": NotRequired[bool],
     "guest_voice_enabled": NotRequired[bool],
     "guests_enabled": bool,
     "incoming_webhooks": NotRequired[bool],
@@ -5515,6 +7706,19 @@ Settings = TypedDict("Settings", {
     "personal_tokens_never_expire": NotRequired[bool],
     "pins": NotRequired[bool],
     "polls": NotRequired[bool],
+    "post_audio": NotRequired[bool],
+    "post_bookmarks": NotRequired[bool],
+    "post_boosts": NotRequired[bool],
+    "post_favorites": NotRequired[bool],
+    "post_follows": NotRequired[bool],
+    "post_media": NotRequired[bool],
+    "post_notices": NotRequired[bool],
+    "post_polls": NotRequired[bool],
+    "post_replies": NotRequired[bool],
+    "post_rss": NotRequired[bool],
+    "post_search": NotRequired[bool],
+    "post_tags": NotRequired[bool],
+    "post_video": NotRequired[bool],
     "pow": NotRequired[bool],
     "pow_pages": NotRequired[bool],
     "pow_signin": NotRequired[bool],
@@ -5524,19 +7728,23 @@ Settings = TypedDict("Settings", {
     "profanity_targets": NotRequired[ProfanityTargets],
     "profile_choices": NotRequired[ProfileChoices],
     "profile_pictures": NotRequired[bool],
+    "profile_posts": NotRequired[bool],
     "profile_visibility": NotRequired[Level],
     "protection_backup_phrase": NotRequired[ProtectionScope],
     "protection_backup_phrase_grace_hours": NotRequired[int],
     "protection_totp": NotRequired[ProtectionScope],
     "protection_totp_grace_hours": NotRequired[int],
     "proxy_apps": NotRequired[ProxyApps],
+    "public_posts": NotRequired[bool],
     "public_reading": NotRequired[bool],
     "push": NotRequired[bool],
     "push_peer_wakes": NotRequired[bool],
     "reactions": NotRequired[bool],
+    "recommendations": NotRequired[bool],
     "registration": NotRequired[Registration],
     "reminders": NotRequired[bool],
     "replies": NotRequired[bool],
+    "room_events": NotRequired[bool],
     "scheduled_messages": NotRequired[bool],
     "screen_share": NotRequired[bool],
     "server_creation": NotRequired[ServerCreation],
@@ -5547,6 +7755,8 @@ Settings = TypedDict("Settings", {
     "server_search": NotRequired[bool],
     "session_addresses": NotRequired[AddressPolicy],
     "sfu": NotRequired[bool],
+    "social_feed": NotRequired[bool],
+    "social_ranking": NotRequired[bool],
     "temp_password_hours": NotRequired[int],
     "threads": NotRequired[bool],
     "two_factor": NotRequired[bool],
@@ -5559,10 +7769,13 @@ Settings = TypedDict("Settings", {
     "widget_chat": NotRequired[bool],
     "widget_read_links": NotRequired[bool],
     "widgets": NotRequired[bool],
+    "workspace_apps": NotRequired[bool],
 })
 
 SettingsPatch = TypedDict("SettingsPatch", {
+    "activitypub": NotRequired[bool | None],
     "animated_profile_pictures": NotRequired[bool | None],
+    "app_links": NotRequired[bool | None],
     "app_name": NotRequired[str | None],
     "app_short_name": NotRequired[str | None],
     "application_admin_scope": NotRequired[bool | None],
@@ -5570,6 +7783,7 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "application_metadata_documents": NotRequired[bool | None],
     "application_registrants": NotRequired[list[str] | None],
     "application_registration": NotRequired[ServerCreation | None],
+    "apps_remote": NotRequired[bool | None],
     "asset_previews": NotRequired[bool | None],
     "asset_uploads": NotRequired[bool | None],
     "automations": NotRequired[bool | None],
@@ -5590,6 +7804,15 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "e2ee": NotRequired[bool | None],
     "e2ee_compliance": NotRequired[bool | None],
     "edits": NotRequired[bool | None],
+    "fed": NotRequired[bool | None],
+    "fed_allowlist": NotRequired[bool | None],
+    "fed_directory": NotRequired[bool | None],
+    "fed_invites": NotRequired[bool | None],
+    "fed_profiles": NotRequired[bool | None],
+    "fed_reports": NotRequired[bool | None],
+    "fed_servers_hold": NotRequired[FedServerMode | None],
+    "fed_servers_in": NotRequired[FedServerMode | None],
+    "fed_servers_out": NotRequired[FedServerMode | None],
     "follow_deliveries_per_minute": NotRequired[int | None],
     "follow_publishes_per_minute": NotRequired[int | None],
     "follow_queue_max": NotRequired[int | None],
@@ -5602,6 +7825,7 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "fun_effects": NotRequired[bool | None],
     "gifs": NotRequired[bool | None],
     "guest_chat_enabled": NotRequired[bool | None],
+    "guest_posts": NotRequired[bool | None],
     "guest_voice_enabled": NotRequired[bool | None],
     "guests_enabled": NotRequired[bool | None],
     "incoming_webhooks": NotRequired[bool | None],
@@ -5626,6 +7850,19 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "personal_tokens_never_expire": NotRequired[bool | None],
     "pins": NotRequired[bool | None],
     "polls": NotRequired[bool | None],
+    "post_audio": NotRequired[bool | None],
+    "post_bookmarks": NotRequired[bool | None],
+    "post_boosts": NotRequired[bool | None],
+    "post_favorites": NotRequired[bool | None],
+    "post_follows": NotRequired[bool | None],
+    "post_media": NotRequired[bool | None],
+    "post_notices": NotRequired[bool | None],
+    "post_polls": NotRequired[bool | None],
+    "post_replies": NotRequired[bool | None],
+    "post_rss": NotRequired[bool | None],
+    "post_search": NotRequired[bool | None],
+    "post_tags": NotRequired[bool | None],
+    "post_video": NotRequired[bool | None],
     "pow": NotRequired[bool | None],
     "pow_pages": NotRequired[bool | None],
     "profanity_filter": NotRequired[bool | None],
@@ -5633,12 +7870,14 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "profanity_targets": NotRequired[ProfanityTargetsPatch],
     "profile_choices": NotRequired[ProfileChoices | None],
     "profile_pictures": NotRequired[bool | None],
+    "profile_posts": NotRequired[bool | None],
     "profile_visibility": NotRequired[Level | None],
     "protection_backup_phrase": NotRequired[ProtectionScope | None],
     "protection_backup_phrase_grace_hours": NotRequired[int | None],
     "protection_totp": NotRequired[ProtectionScope | None],
     "protection_totp_grace_hours": NotRequired[int | None],
     "proxy_apps": NotRequired[ProxyApps | None],
+    "public_posts": NotRequired[bool | None],
     "public_reading": NotRequired[bool | None],
     "push": NotRequired[bool | None],
     "push_alert_ttl": NotRequired[int | None],
@@ -5654,9 +7893,11 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "push_services": NotRequired[str | None],
     "push_vapid_subject": NotRequired[str | None],
     "reactions": NotRequired[bool | None],
+    "recommendations": NotRequired[bool | None],
     "registration": NotRequired[Registration | None],
     "reminders": NotRequired[bool | None],
     "replies": NotRequired[bool | None],
+    "room_events": NotRequired[bool | None],
     "scheduled_messages": NotRequired[bool | None],
     "screen_share": NotRequired[bool | None],
     "server_creation": NotRequired[ServerCreation | None],
@@ -5668,6 +7909,8 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "server_search": NotRequired[bool | None],
     "session_addresses": NotRequired[AddressPolicy | None],
     "sfu": NotRequired[bool | None],
+    "social_feed": NotRequired[bool | None],
+    "social_ranking": NotRequired[bool | None],
     "temp_password_hours": NotRequired[int | None],
     "threads": NotRequired[bool | None],
     "two_factor": NotRequired[bool | None],
@@ -5681,10 +7924,16 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "widget_chat": NotRequired[bool | None],
     "widget_read_links": NotRequired[bool | None],
     "widgets": NotRequired[bool | None],
+    "workspace_apps": NotRequired[bool | None],
 })
 
 Share = TypedDict("Share", {
     "share": str,
+})
+
+ShareServer = TypedDict("ShareServer", {
+    "host": str,
+    "reauth": ReAuthBody,
 })
 
 SharedConfig = TypedDict("SharedConfig", {
@@ -5702,6 +7951,57 @@ ShownSource = TypedDict("ShownSource", {
 SignOutOthers = TypedDict("SignOutOthers", {
     "reauth": ReAuthBody,
     "remove_e2ee": NotRequired[bool],
+})
+
+Site = TypedDict("Site", {
+    "domain": str,
+    "domains": list[str],
+    "handoff": NotRequired[list[HandoffSource]],
+    "handoff_proof": NotRequired[HandoffProof | None],
+    "primary": str,
+})
+
+SiteAdminAction = TypedDict("SiteAdminAction", {
+    "action": SiteAdminOperation,
+    "reauth": ReAuthBody,
+})
+
+SiteAdminEntry = TypedDict("SiteAdminEntry", {
+    "added_by": NotRequired[str | None],
+    "display_name": str,
+    "locked": bool,
+    "since": int,
+    "source": str,
+    "uid": int,
+    "usable": bool,
+    "username": str,
+})
+
+SiteAdminOperation = Literal["temp_password", "sign_out", "delete", "ban"]
+
+SiteAdminResult = TypedDict("SiteAdminResult", {
+    "password": NotRequired[IssuedPassword | None],
+})
+
+SiteAdmins = TypedDict("SiteAdmins", {
+    "admins": list[SiteAdminEntry],
+    "exclusive": bool,
+    "minimum": int,
+})
+
+SiteStorage = TypedDict("SiteStorage", {
+    "rows": list[SiteStorageRule],
+    "v": int,
+})
+
+SiteStorageRule = TypedDict("SiteStorageRule", {
+    "allowed": list[str],
+    "class": str,
+    "clear_when_public": NotRequired[bool],
+    "default": str,
+    "forced": NotRequired[str | None],
+    "also_pin_remote": bool,
+    "tiers": NotRequired[StorageTiers | None],
 })
 
 Slot = TypedDict("Slot", {
@@ -5760,6 +8060,87 @@ SnoozeReq = TypedDict("SnoozeReq", {
     "due_at": int,
 })
 
+SocialPolicy = TypedDict("SocialPolicy", {
+    "activitypub": bool,
+    "activitypub_publish": bool,
+    "activitypub_receive": bool,
+    "allowed": SocialPreferences,
+    "chronological": bool,
+    "guest_posts": bool,
+    "post_audio": bool,
+    "post_bookmarks": bool,
+    "post_boosts": bool,
+    "post_favorites": bool,
+    "post_follows": bool,
+    "post_media": bool,
+    "post_notices": bool,
+    "post_polls": bool,
+    "post_replies": bool,
+    "post_rss": bool,
+    "post_search": bool,
+    "post_tags": bool,
+    "post_video": bool,
+    "preferences": SocialPreferences,
+    "profile_posts": bool,
+    "public_posts": bool,
+    "recommend_posts": bool,
+    "recommendations": bool,
+    "social_feed": bool,
+    "social_ranking": bool,
+})
+
+SocialPolicyPatch = TypedDict("SocialPolicyPatch", {
+    "activitypub": NotRequired[bool],
+    "activitypub_publish": NotRequired[bool],
+    "activitypub_receive": NotRequired[bool],
+    "chronological": NotRequired[bool],
+    "guest_posts": NotRequired[bool],
+    "post_audio": NotRequired[bool],
+    "post_bookmarks": NotRequired[bool],
+    "post_boosts": NotRequired[bool],
+    "post_favorites": NotRequired[bool],
+    "post_follows": NotRequired[bool],
+    "post_media": NotRequired[bool],
+    "post_notices": NotRequired[bool],
+    "post_polls": NotRequired[bool],
+    "post_replies": NotRequired[bool],
+    "post_rss": NotRequired[bool],
+    "post_search": NotRequired[bool],
+    "post_tags": NotRequired[bool],
+    "post_video": NotRequired[bool],
+    "public_posts": NotRequired[bool],
+    "recommend_posts": NotRequired[bool],
+    "recommendations": NotRequired[bool],
+    "social_feed": NotRequired[bool],
+    "social_ranking": NotRequired[bool],
+})
+
+SocialPreferences = TypedDict("SocialPreferences", {
+    "activitypub": bool,
+    "activitypub_publish": bool,
+    "activitypub_receive": bool,
+    "chronological": bool,
+    "guest_posts": bool,
+    "post_audio": bool,
+    "post_bookmarks": bool,
+    "post_boosts": bool,
+    "post_favorites": bool,
+    "post_follows": bool,
+    "post_media": bool,
+    "post_notices": bool,
+    "post_polls": bool,
+    "post_replies": bool,
+    "post_rss": bool,
+    "post_search": bool,
+    "post_tags": bool,
+    "post_video": bool,
+    "public_posts": bool,
+    "recommend_posts": bool,
+    "recommendations": bool,
+    "social_feed": bool,
+    "social_ranking": bool,
+})
+
 SolutionBody = TypedDict("SolutionBody", {
     "challenge": str,
     "elapsed_ms": NotRequired[int | None],
@@ -5786,6 +8167,49 @@ SpaceGroup = TypedDict("SpaceGroup", {
     "state": str,
 })
 
+SpeakerRequest = TypedDict("SpeakerRequest", {
+    "confirmed": NotRequired[bool | None],
+    "how": str,
+    "username": str,
+})
+
+SsoGroupProfile = TypedDict("SsoGroupProfile", {
+    "group": str,
+    "profile": str,
+})
+
+SsoGroupWarning = TypedDict("SsoGroupWarning", {
+    "profile": NotRequired[str | None],
+    "provider": str,
+    "username": str,
+})
+
+SsoPinnedProfile = TypedDict("SsoPinnedProfile", {
+    "file": bool,
+    "kept": str,
+    "requested": str,
+    "username": str,
+})
+
+SsoProfileChoice = TypedDict("SsoProfileChoice", {
+    "key": str,
+    "name": str,
+})
+
+SsoRules = TypedDict("SsoRules", {
+    "enabled": bool,
+    "group_profiles": list[SsoGroupProfile],
+    "pinned_profiles": list[SsoPinnedProfile],
+    "profiles": list[SsoProfileChoice],
+    "unmatched": str,
+    "warnings": list[SsoGroupWarning],
+})
+
+SsoRulesEdit = TypedDict("SsoRulesEdit", {
+    "group_profiles": NotRequired[list[SsoGroupProfile] | None],
+    "unmatched": NotRequired[str | None],
+})
+
 StaffView = TypedDict("StaffView", {
     "remaining": int,
     "until": int,
@@ -5797,7 +8221,45 @@ StaffViewReq = TypedDict("StaffViewReq", {
 
 StartChannels = Literal["text", "text_voice"]
 
+StartRoomEvent = TypedDict("StartRoomEvent", {
+    "event_id": int,
+    "notify": NotRequired[str | None],
+    "topic": NotRequired[str | None],
+})
+
+StartStage = TypedDict("StartStage", {
+    "notify": NotRequired[str | None],
+    "topic": str,
+})
+
 Status = Literal["open", "in_review", "resolved", "dismissed"]
+
+StorageOffer = TypedDict("StorageOffer", {
+    "filecoin_staging": NotRequired[bool | None],
+    "ipfs_pins": NotRequired[bool | None],
+    "reason": NotRequired[str | None],
+    "selected": NotRequired[str | None],
+    "stores": list[StoreOption],
+})
+
+StorageStatus = TypedDict("StorageStatus", {
+    "backend": str,
+    "filecoin": FilecoinStatus,
+    "overridden_servers": int,
+    "placement": SiteStorage,
+    "ready": list[str],
+})
+
+StorageTiers = TypedDict("StorageTiers", {
+    "cold_after_days": NotRequired[int | None],
+    "warm_after_days": int,
+})
+
+StoreOption = TypedDict("StoreOption", {
+    "available": bool,
+    "reason": NotRequired[str | None],
+    "store": str,
+})
 
 StoredAnswer = TypedDict("StoredAnswer", {
     "id": str,
@@ -5833,13 +8295,17 @@ SystemMessagesPatch = TypedDict("SystemMessagesPatch", {
 
 Target = TypedDict("Target", {
     "application": NotRequired[str | None],
+    "binding": NotRequired[str | None],
+    "cid": NotRequired[str | None],
     "id": NotRequired[int | None],
     "kind": TargetKind,
+    "message": NotRequired[str | None],
+    "p2p_events": NotRequired[list[str]],
     "server": NotRequired[str | None],
     "username": NotRequired[str | None],
 })
 
-TargetKind = Literal["message", "member", "account", "server", "application", "none"]
+TargetKind = Literal["message", "member", "account", "letter", "p2p_badge", "server", "application", "none"]
 
 TempChange = Literal["required", "encouraged"]
 
@@ -5852,6 +8318,14 @@ TemporaryPassword = TypedDict("TemporaryPassword", {
     "expired": bool,
     "expires_at": NotRequired[int | None],
     "issued_at": int,
+})
+
+ThreadFollow = TypedDict("ThreadFollow", {
+    "channel_id": int,
+    "level": str,
+    "root_id": int,
+    "server": str,
+    "unread": bool,
 })
 
 ThreadItem = TypedDict("ThreadItem", {
@@ -6040,6 +8514,10 @@ Unreads = TypedDict("Unreads", {
     "more": bool,
 })
 
+UnshareServer = TypedDict("UnshareServer", {
+    "reauth": ReAuthBody,
+})
+
 UpdateRules = TypedDict("UpdateRules", {
     "revision": int,
     "rules": PushDocument,
@@ -6128,6 +8606,7 @@ _VoiceStageActionCase7 = TypedDict("_VoiceStageActionCase7", {
 })
 _VoiceStageActionCase8 = TypedDict("_VoiceStageActionCase8", {
     "action": Literal["start"],
+    "event_id": NotRequired[int | None],
     "topic": str,
 })
 _VoiceStageActionCase9 = TypedDict("_VoiceStageActionCase9", {
@@ -6136,6 +8615,7 @@ _VoiceStageActionCase9 = TypedDict("_VoiceStageActionCase9", {
 VoiceStageAction = _VoiceStageActionCase1 | _VoiceStageActionCase2 | _VoiceStageActionCase3 | _VoiceStageActionCase4 | _VoiceStageActionCase5 | _VoiceStageActionCase6 | _VoiceStageActionCase7 | _VoiceStageActionCase8 | _VoiceStageActionCase9
 
 VoiceStageState = TypedDict("VoiceStageState", {
+    "event_id": NotRequired[int | None],
     "hands": list[str],
     "live": bool,
     "mode": str,
@@ -6171,6 +8651,35 @@ WaitingMember = TypedDict("WaitingMember", {
 WakeRoute = TypedDict("WakeRoute", {
     "site": str,
     "target": str,
+})
+
+WakuFrame = TypedDict("WakuFrame", {
+    "payload": str,
+    "topic": str,
+})
+
+WakuMeshRequest = TypedDict("WakuMeshRequest", {
+    "action": str,
+    "consent": bool,
+    "frame": NotRequired[WakuFrame | None],
+    "handle": str,
+    "node": WakuNodeInfo,
+    "topics": NotRequired[list[str]],
+})
+
+WakuMeshResponse = TypedDict("WakuMeshResponse", {
+    "frames": list[WakuFrame],
+})
+
+WakuNodeInfo = TypedDict("WakuNodeInfo", {
+    "cluster": int,
+    "name": str,
+    "selection": str,
+    "shard": int,
+})
+
+WakuNodes = TypedDict("WakuNodes", {
+    "nodes": list[WakuNodeInfo],
 })
 
 WarnMemberReq = TypedDict("WarnMemberReq", {
@@ -6260,6 +8769,30 @@ WidgetConfig = TypedDict("WidgetConfig", {
     "origins": list[str],
 })
 
+WidgetForumMessage = TypedDict("WidgetForumMessage", {
+    "author": str,
+    "content": str,
+    "created_at": int,
+    "expires_at": NotRequired[int | None],
+    "id": str,
+})
+
+WidgetForumPage = TypedDict("WidgetForumPage", {
+    "messages": list[WidgetForumMessage],
+    "next_cursor": NotRequired[str | None],
+    "posts": list[WidgetForumPost],
+    "room": NotRequired[str | None],
+})
+
+WidgetForumPost = TypedDict("WidgetForumPost", {
+    "author": str,
+    "expires_at": NotRequired[int | None],
+    "id": str,
+    "last_activity_at": int,
+    "reply_count": int,
+    "title": str,
+})
+
 WidgetOpen = TypedDict("WidgetOpen", {
     "parent": str,
     "read_key": NotRequired[str | None],
@@ -6274,7 +8807,37 @@ WordsResp = TypedDict("WordsResp", {
     "words": list[str],
 })
 
+WorkspaceApp = TypedDict("WorkspaceApp", {
+    "can_manage": bool,
+    "definition": Any,
+    "dm": NotRequired[int | None],
+    "id": int,
+    "revision": int,
+    "rollback": bool,
+    "server": str,
+    "state": str,
+})
+
+WorkspaceEdit = TypedDict("WorkspaceEdit", {
+    "confirmation": NotRequired[str | None],
+    "definition": NotRequired[Any | None],
+    "revision": int,
+    "rollback": NotRequired[bool | None],
+    "state": NotRequired[str | None],
+})
+
+WorkspaceList = TypedDict("WorkspaceList", {
+    "apps": list[WorkspaceApp],
+    "can_manage": bool,
+})
+
 _WsEventCase1 = TypedDict("_WsEventCase1", {
+    "channel_id": int,
+    "ev": Any,
+    "host": str,
+    "type": Literal["remote"],
+})
+_WsEventCase2 = TypedDict("_WsEventCase2", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6282,12 +8845,12 @@ _WsEventCase1 = TypedDict("_WsEventCase1", {
     "message": Message,
     "type": Literal["message"],
 })
-_WsEventCase2 = TypedDict("_WsEventCase2", {
+_WsEventCase3 = TypedDict("_WsEventCase3", {
     "channel_id": NotRequired[int | None],
     "server": NotRequired[str | None],
     "type": Literal["message_updated"],
 })
-_WsEventCase3 = TypedDict("_WsEventCase3", {
+_WsEventCase4 = TypedDict("_WsEventCase4", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6296,7 +8859,7 @@ _WsEventCase3 = TypedDict("_WsEventCase3", {
     "thread_root_id": NotRequired[int | None],
     "type": Literal["message_deleted"],
 })
-_WsEventCase4 = TypedDict("_WsEventCase4", {
+_WsEventCase5 = TypedDict("_WsEventCase5", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6305,7 +8868,7 @@ _WsEventCase4 = TypedDict("_WsEventCase4", {
     "thread_root_id": NotRequired[int | None],
     "type": Literal["messages_deleted"],
 })
-_WsEventCase5 = TypedDict("_WsEventCase5", {
+_WsEventCase6 = TypedDict("_WsEventCase6", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6314,7 +8877,7 @@ _WsEventCase5 = TypedDict("_WsEventCase5", {
     "removed_by_author": bool,
     "type": Literal["media_removed"],
 })
-_WsEventCase6 = TypedDict("_WsEventCase6", {
+_WsEventCase7 = TypedDict("_WsEventCase7", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6323,7 +8886,7 @@ _WsEventCase6 = TypedDict("_WsEventCase6", {
     "message_id": int,
     "type": Literal["embeds_resolved"],
 })
-_WsEventCase7 = TypedDict("_WsEventCase7", {
+_WsEventCase8 = TypedDict("_WsEventCase8", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6333,7 +8896,7 @@ _WsEventCase7 = TypedDict("_WsEventCase7", {
     "ord": int,
     "type": Literal["embeds_removed"],
 })
-_WsEventCase8 = TypedDict("_WsEventCase8", {
+_WsEventCase9 = TypedDict("_WsEventCase9", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6342,7 +8905,7 @@ _WsEventCase8 = TypedDict("_WsEventCase8", {
     "message_id": int,
     "type": Literal["e2ee_annotation"],
 })
-_WsEventCase9 = TypedDict("_WsEventCase9", {
+_WsEventCase10 = TypedDict("_WsEventCase10", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6350,18 +8913,6 @@ _WsEventCase9 = TypedDict("_WsEventCase9", {
     "id": int,
     "message_id": int,
     "type": Literal["e2ee_annotation_removed"],
-})
-_WsEventCase10 = TypedDict("_WsEventCase10", {
-    "channel_id": NotRequired[int | None],
-    "dm_id": NotRequired[int | None],
-    "dm_users": NotRequired[list[str] | None],
-    "server": NotRequired[str | None],
-    "count": int,
-    "emoji": str,
-    "message_id": int,
-    "thread_root_id": NotRequired[int | None],
-    "username": str,
-    "type": Literal["reaction_added"],
 })
 _WsEventCase11 = TypedDict("_WsEventCase11", {
     "channel_id": NotRequired[int | None],
@@ -6373,9 +8924,21 @@ _WsEventCase11 = TypedDict("_WsEventCase11", {
     "message_id": int,
     "thread_root_id": NotRequired[int | None],
     "username": str,
-    "type": Literal["reaction_removed"],
+    "type": Literal["reaction_added"],
 })
 _WsEventCase12 = TypedDict("_WsEventCase12", {
+    "channel_id": NotRequired[int | None],
+    "dm_id": NotRequired[int | None],
+    "dm_users": NotRequired[list[str] | None],
+    "server": NotRequired[str | None],
+    "count": int,
+    "emoji": str,
+    "message_id": int,
+    "thread_root_id": NotRequired[int | None],
+    "username": str,
+    "type": Literal["reaction_removed"],
+})
+_WsEventCase13 = TypedDict("_WsEventCase13", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6386,32 +8949,32 @@ _WsEventCase12 = TypedDict("_WsEventCase12", {
     "thread_root_id": NotRequired[int | None],
     "type": Literal["poll_updated"],
 })
-_WsEventCase13 = TypedDict("_WsEventCase13", {
+_WsEventCase14 = TypedDict("_WsEventCase14", {
     "channel_id": int,
     "counts": FollowCounts,
     "server": str,
     "type": Literal["follows_changed"],
 })
-_WsEventCase14 = TypedDict("_WsEventCase14", {
+_WsEventCase15 = TypedDict("_WsEventCase15", {
     "channel_id": int,
     "count": int,
     "server": str,
     "type": Literal["followers_changed"],
 })
-_WsEventCase15 = TypedDict("_WsEventCase15", {
+_WsEventCase16 = TypedDict("_WsEventCase16", {
     "channel_id": int,
     "id": int,
     "published_at": int,
     "server": str,
     "type": Literal["message_published"],
 })
-_WsEventCase16 = TypedDict("_WsEventCase16", {
+_WsEventCase17 = TypedDict("_WsEventCase17", {
     "channel_id": int,
     "id": int,
     "server": str,
     "type": Literal["message_unpublished"],
 })
-_WsEventCase17 = TypedDict("_WsEventCase17", {
+_WsEventCase18 = TypedDict("_WsEventCase18", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6421,7 +8984,7 @@ _WsEventCase17 = TypedDict("_WsEventCase17", {
     "pinned_by": str,
     "type": Literal["message_pinned"],
 })
-_WsEventCase18 = TypedDict("_WsEventCase18", {
+_WsEventCase19 = TypedDict("_WsEventCase19", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6429,172 +8992,176 @@ _WsEventCase18 = TypedDict("_WsEventCase18", {
     "message_id": int,
     "type": Literal["message_unpinned"],
 })
-_WsEventCase19 = TypedDict("_WsEventCase19", {
+_WsEventCase20 = TypedDict("_WsEventCase20", {
     "channel": Channel,
     "server": str,
     "type": Literal["channel_created"],
 })
-_WsEventCase20 = TypedDict("_WsEventCase20", {
+_WsEventCase21 = TypedDict("_WsEventCase21", {
     "channel": Channel,
     "server": str,
     "type": Literal["channel_renamed"],
 })
-_WsEventCase21 = TypedDict("_WsEventCase21", {
+_WsEventCase22 = TypedDict("_WsEventCase22", {
     "channel": Channel,
     "server": str,
     "type": Literal["channel_updated"],
 })
-_WsEventCase22 = TypedDict("_WsEventCase22", {
+_WsEventCase23 = TypedDict("_WsEventCase23", {
     "channel_id": int,
     "server": str,
     "type": Literal["channel_deleted"],
 })
-_WsEventCase23 = TypedDict("_WsEventCase23", {
+_WsEventCase24 = TypedDict("_WsEventCase24", {
     "server": ServerSummaryLite,
     "type": Literal["server_created"],
 })
-_WsEventCase24 = TypedDict("_WsEventCase24", {
+_WsEventCase25 = TypedDict("_WsEventCase25", {
     "old_name": str,
     "server": ServerSummaryLite,
     "type": Literal["server_renamed"],
 })
-_WsEventCase25 = TypedDict("_WsEventCase25", {
+_WsEventCase26 = TypedDict("_WsEventCase26", {
     "server": ServerSummaryLite,
     "type": Literal["server_updated"],
 })
-_WsEventCase26 = TypedDict("_WsEventCase26", {
+_WsEventCase27 = TypedDict("_WsEventCase27", {
     "name": str,
     "type": Literal["server_deleted"],
 })
-_WsEventCase27 = TypedDict("_WsEventCase27", {
+_WsEventCase28 = TypedDict("_WsEventCase28", {
     "member": Member,
     "server": str,
     "type": Literal["member_joined"],
 })
-_WsEventCase28 = TypedDict("_WsEventCase28", {
+_WsEventCase29 = TypedDict("_WsEventCase29", {
     "server": str,
     "type": Literal["member_left"],
     "username": str,
 })
-_WsEventCase29 = TypedDict("_WsEventCase29", {
+_WsEventCase30 = TypedDict("_WsEventCase30", {
+    "server": str,
+    "type": Literal["members_changed"],
+})
+_WsEventCase31 = TypedDict("_WsEventCase31", {
     "banned": bool,
     "server": str,
     "type": Literal["member_kicked"],
     "username": str,
 })
-_WsEventCase30 = TypedDict("_WsEventCase30", {
+_WsEventCase32 = TypedDict("_WsEventCase32", {
     "server": str,
     "type": Literal["members_purged"],
 })
-_WsEventCase31 = TypedDict("_WsEventCase31", {
+_WsEventCase33 = TypedDict("_WsEventCase33", {
     "is_admin": bool,
     "perms": int,
     "server": str,
     "type": Literal["admin_changed"],
     "username": str,
 })
-_WsEventCase32 = TypedDict("_WsEventCase32", {
+_WsEventCase34 = TypedDict("_WsEventCase34", {
     "server": str,
     "type": Literal["roles_changed"],
 })
-_WsEventCase33 = TypedDict("_WsEventCase33", {
+_WsEventCase35 = TypedDict("_WsEventCase35", {
     "role": Role,
     "server": str,
     "type": Literal["role_updated"],
 })
-_WsEventCase34 = TypedDict("_WsEventCase34", {
+_WsEventCase36 = TypedDict("_WsEventCase36", {
     "display": list[int],
     "order": list[int],
     "server": str,
     "type": Literal["roles_reordered"],
     "version": int,
 })
-_WsEventCase35 = TypedDict("_WsEventCase35", {
+_WsEventCase37 = TypedDict("_WsEventCase37", {
     "role_ids": list[int],
     "server": str,
     "type": Literal["member_roles_changed"],
     "username": str,
 })
-_WsEventCase36 = TypedDict("_WsEventCase36", {
+_WsEventCase38 = TypedDict("_WsEventCase38", {
     "server": str,
     "type": Literal["upload_expiry_changed"],
 })
-_WsEventCase37 = TypedDict("_WsEventCase37", {
+_WsEventCase39 = TypedDict("_WsEventCase39", {
     "server": str,
     "type": Literal["onboarding_changed"],
     "version": int,
 })
-_WsEventCase38 = TypedDict("_WsEventCase38", {
+_WsEventCase40 = TypedDict("_WsEventCase40", {
     "channel_id": int,
     "server": str,
     "type": Literal["channel_perms_changed"],
 })
-_WsEventCase39 = TypedDict("_WsEventCase39", {
+_WsEventCase41 = TypedDict("_WsEventCase41", {
     "channel_ids": list[int],
     "server": str,
     "type": Literal["channels_perms_changed"],
 })
-_WsEventCase40 = TypedDict("_WsEventCase40", {
+_WsEventCase42 = TypedDict("_WsEventCase42", {
     "layout": ChannelLayout,
     "server": str,
     "type": Literal["layout_changed"],
 })
-_WsEventCase41 = TypedDict("_WsEventCase41", {
+_WsEventCase43 = TypedDict("_WsEventCase43", {
     "type": Literal["user_updated"],
     "user": UserRef,
 })
-_WsEventCase42 = TypedDict("_WsEventCase42", {
+_WsEventCase44 = TypedDict("_WsEventCase44", {
     "type": Literal["user_registered"],
     "user": UserRef,
 })
-_WsEventCase43 = TypedDict("_WsEventCase43", {
+_WsEventCase45 = TypedDict("_WsEventCase45", {
     "online": bool,
     "online_count": int,
     "server": str,
     "type": Literal["presence_changed"],
     "username": str,
 })
-_WsEventCase44 = TypedDict("_WsEventCase44", {
+_WsEventCase46 = TypedDict("_WsEventCase46", {
     "appear_offline": bool,
     "type": Literal["presence_mode"],
     "username": str,
 })
-_WsEventCase45 = TypedDict("_WsEventCase45", {
+_WsEventCase47 = TypedDict("_WsEventCase47", {
     "choice": PresenceChoice,
     "server": str,
     "type": Literal["presence_choice"],
     "username": str,
 })
-_WsEventCase46 = TypedDict("_WsEventCase46", {
+_WsEventCase48 = TypedDict("_WsEventCase48", {
     "online": list[str],
     "online_count": int,
     "server": str,
     "type": Literal["presence_snapshot"],
 })
-_WsEventCase47 = TypedDict("_WsEventCase47", {
+_WsEventCase49 = TypedDict("_WsEventCase49", {
     "server": str,
     "type": Literal["server_banned"],
     "username": str,
 })
-_WsEventCase48 = TypedDict("_WsEventCase48", {
+_WsEventCase50 = TypedDict("_WsEventCase50", {
     "last_read": int,
     "pings_until": int,
     "scope": str,
     "type": Literal["read_updated"],
     "username": str,
 })
-_WsEventCase49 = TypedDict("_WsEventCase49", {
+_WsEventCase51 = TypedDict("_WsEventCase51", {
     "last_read": int,
     "scope": str,
     "type": Literal["read_marked_unread"],
     "username": str,
 })
-_WsEventCase50 = TypedDict("_WsEventCase50", {
+_WsEventCase52 = TypedDict("_WsEventCase52", {
     "ping": Ping,
     "type": Literal["ping"],
     "username": str,
 })
-_WsEventCase51 = TypedDict("_WsEventCase51", {
+_WsEventCase53 = TypedDict("_WsEventCase53", {
     "mention_until": NotRequired[int],
     "pings": int,
     "pings_until": int,
@@ -6603,14 +9170,14 @@ _WsEventCase51 = TypedDict("_WsEventCase51", {
     "type": Literal["ping_count"],
     "username": str,
 })
-_WsEventCase52 = TypedDict("_WsEventCase52", {
+_WsEventCase54 = TypedDict("_WsEventCase54", {
     "audio": NotRequired[list[SeatAudio] | None],
     "channel_id": int,
     "server": str,
     "type": Literal["voice_state"],
     "users": list[str],
 })
-_WsEventCase53 = TypedDict("_WsEventCase53", {
+_WsEventCase55 = TypedDict("_WsEventCase55", {
     "channel_id": int,
     "muted": bool,
     "server": str,
@@ -6618,7 +9185,7 @@ _WsEventCase53 = TypedDict("_WsEventCase53", {
     "type": Literal["voice_muted"],
     "username": str,
 })
-_WsEventCase54 = TypedDict("_WsEventCase54", {
+_WsEventCase56 = TypedDict("_WsEventCase56", {
     "camera": NotRequired[bool],
     "channel_id": int,
     "deafened": bool,
@@ -6628,13 +9195,29 @@ _WsEventCase54 = TypedDict("_WsEventCase54", {
     "type": Literal["voice_audio"],
     "username": str,
 })
-_WsEventCase55 = TypedDict("_WsEventCase55", {
+_WsEventCase57 = TypedDict("_WsEventCase57", {
+    "channel_id": int,
+    "event": NotRequired[RoomEvent | None],
+    "id": int,
+    "server": str,
+    "type": Literal["room_event"],
+})
+_WsEventCase58 = TypedDict("_WsEventCase58", {
+    "channel_id": int,
+    "id": int,
+    "server": str,
+    "title": str,
+    "type": Literal["inbox"],
+    "username": str,
+    "what": str,
+})
+_WsEventCase59 = TypedDict("_WsEventCase59", {
     "channel_id": int,
     "server": str,
     "stage": VoiceStageState,
     "type": Literal["voice_stage"],
 })
-_WsEventCase56 = TypedDict("_WsEventCase56", {
+_WsEventCase60 = TypedDict("_WsEventCase60", {
     "reason": NotRequired[str | None],
     "remaining": int,
     "server": str,
@@ -6642,33 +9225,33 @@ _WsEventCase56 = TypedDict("_WsEventCase56", {
     "until": NotRequired[int | None],
     "username": str,
 })
-_WsEventCase57 = TypedDict("_WsEventCase57", {
+_WsEventCase61 = TypedDict("_WsEventCase61", {
     "bio": bool,
     "profile": NotRequired[MemberLook | None],
     "server": str,
     "type": Literal["member_profile"],
     "username": str,
 })
-_WsEventCase58 = TypedDict("_WsEventCase58", {
+_WsEventCase62 = TypedDict("_WsEventCase62", {
     "count": int,
     "server": str,
     "type": Literal["pending_count"],
 })
-_WsEventCase59 = TypedDict("_WsEventCase59", {
+_WsEventCase63 = TypedDict("_WsEventCase63", {
     "server": str,
     "type": Literal["commands_changed"],
     "version": int,
 })
-_WsEventCase60 = TypedDict("_WsEventCase60", {
+_WsEventCase64 = TypedDict("_WsEventCase64", {
     "server": str,
     "type": Literal["automations_changed"],
     "version": int,
 })
-_WsEventCase61 = TypedDict("_WsEventCase61", {
+_WsEventCase65 = TypedDict("_WsEventCase65", {
     "server": NotRequired[str | None],
     "type": Literal["reports_changed"],
 })
-_WsEventCase62 = TypedDict("_WsEventCase62", {
+_WsEventCase66 = TypedDict("_WsEventCase66", {
     "answered_at": NotRequired[int | None],
     "call_id": NotRequired[str | None],
     "dm_id": int,
@@ -6681,14 +9264,14 @@ _WsEventCase62 = TypedDict("_WsEventCase62", {
     "type": Literal["call_state"],
     "video": NotRequired[bool],
 })
-_WsEventCase63 = TypedDict("_WsEventCase63", {
+_WsEventCase67 = TypedDict("_WsEventCase67", {
     "hoster": str,
     "ids": list[str],
     "online": bool,
     "peer_id": NotRequired[str | None],
     "type": Literal["p2p_availability"],
 })
-_WsEventCase64 = TypedDict("_WsEventCase64", {
+_WsEventCase68 = TypedDict("_WsEventCase68", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "from": str,
@@ -6696,7 +9279,7 @@ _WsEventCase64 = TypedDict("_WsEventCase64", {
     "to": str,
     "type": Literal["rtc_signal"],
 })
-_WsEventCase65 = TypedDict("_WsEventCase65", {
+_WsEventCase69 = TypedDict("_WsEventCase69", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -6704,75 +9287,75 @@ _WsEventCase65 = TypedDict("_WsEventCase65", {
     "reason": str,
     "type": Literal["voice_ended"],
 })
-_WsEventCase66 = TypedDict("_WsEventCase66", {
+_WsEventCase70 = TypedDict("_WsEventCase70", {
     "message": str,
     "reason": NotRequired[Reason | None],
     "request": NotRequired[RefusedRequest | None],
     "type": Literal["error"],
 })
-_WsEventCase67 = TypedDict("_WsEventCase67", {
+_WsEventCase71 = TypedDict("_WsEventCase71", {
     "name": str,
     "type": Literal["guest_name"],
 })
-_WsEventCase68 = TypedDict("_WsEventCase68", {
+_WsEventCase72 = TypedDict("_WsEventCase72", {
     "dm_id": int,
     "dm_users": list[str],
     "type": Literal["dm_created"],
 })
-_WsEventCase69 = TypedDict("_WsEventCase69", {
+_WsEventCase73 = TypedDict("_WsEventCase73", {
     "dm_id": int,
     "dm_users": list[str],
     "seal": SealView,
     "type": Literal["dm_updated"],
 })
-_WsEventCase70 = TypedDict("_WsEventCase70", {
+_WsEventCase74 = TypedDict("_WsEventCase74", {
     "dm_id": int,
     "type": Literal["dm_closed"],
     "username": str,
 })
-_WsEventCase71 = TypedDict("_WsEventCase71", {
+_WsEventCase75 = TypedDict("_WsEventCase75", {
     "dm_id": int,
     "type": Literal["dm_reopened"],
     "username": str,
 })
-_WsEventCase72 = TypedDict("_WsEventCase72", {
+_WsEventCase76 = TypedDict("_WsEventCase76", {
     "message_ids": list[int],
     "scope": str,
     "type": Literal["group_pings_seen"],
     "username": str,
 })
-_WsEventCase73 = TypedDict("_WsEventCase73", {
+_WsEventCase77 = TypedDict("_WsEventCase77", {
     "blocked": BlockedUser,
     "type": Literal["user_blocked"],
     "username": str,
 })
-_WsEventCase74 = TypedDict("_WsEventCase74", {
+_WsEventCase78 = TypedDict("_WsEventCase78", {
     "blocked": str,
     "type": Literal["user_unblocked"],
     "username": str,
 })
-_WsEventCase75 = TypedDict("_WsEventCase75", {
+_WsEventCase79 = TypedDict("_WsEventCase79", {
     "message_id": int,
     "type": Literal["poll_voted"],
     "username": str,
 })
-_WsEventCase76 = TypedDict("_WsEventCase76", {
+_WsEventCase80 = TypedDict("_WsEventCase80", {
     "hook_id": int,
     "pending": int,
     "type": Literal["p2p_hook_queued"],
     "username": str,
 })
-_WsEventCase77 = TypedDict("_WsEventCase77", {
+_WsEventCase81 = TypedDict("_WsEventCase81", {
     "channel": str,
     "message": NotRequired[RoomMessage | None],
     "publication": str,
     "type": Literal["room_content"],
 })
-_WsEventCase78 = TypedDict("_WsEventCase78", {
+_WsEventCase82 = TypedDict("_WsEventCase82", {
     "publication": str,
     "type": Literal["room_updated"],
 })
-_WsEventCase79 = TypedDict("_WsEventCase79", {
+_WsEventCase83 = TypedDict("_WsEventCase83", {
     "channel": str,
     "ended": NotRequired[str | None],
     "hushed": bool,
@@ -6781,7 +9364,7 @@ _WsEventCase79 = TypedDict("_WsEventCase79", {
     "type": Literal["room_voice"],
     "users": list[RoomVoiceUser],
 })
-_WsEventCase80 = TypedDict("_WsEventCase80", {
+_WsEventCase84 = TypedDict("_WsEventCase84", {
     "channel": str,
     "from": str,
     "payload": Any,
@@ -6789,137 +9372,146 @@ _WsEventCase80 = TypedDict("_WsEventCase80", {
     "to": str,
     "type": Literal["room_rtc"],
 })
-_WsEventCase81 = TypedDict("_WsEventCase81", {
+_WsEventCase85 = TypedDict("_WsEventCase85", {
     "job": BulkJob,
     "type": Literal["bulk_delete_progress"],
     "username": str,
 })
-_WsEventCase82 = TypedDict("_WsEventCase82", {
+_WsEventCase86 = TypedDict("_WsEventCase86", {
     "notice": Notice,
     "type": Literal["notice"],
     "username": str,
 })
-_WsEventCase83 = TypedDict("_WsEventCase83", {
+_WsEventCase87 = TypedDict("_WsEventCase87", {
     "kind": Alert,
     "type": Literal["security_notice"],
     "username": str,
 })
-_WsEventCase84 = TypedDict("_WsEventCase84", {
+_WsEventCase88 = TypedDict("_WsEventCase88", {
     "scheduled": ScheduledMessage,
     "type": Literal["scheduled_updated"],
     "username": str,
 })
-_WsEventCase85 = TypedDict("_WsEventCase85", {
+_WsEventCase89 = TypedDict("_WsEventCase89", {
     "id": int,
     "sent_message_id": NotRequired[int | None],
     "type": Literal["scheduled_removed"],
     "username": str,
 })
-_WsEventCase86 = TypedDict("_WsEventCase86", {
+_WsEventCase90 = TypedDict("_WsEventCase90", {
     "channel_id": int,
     "type": Literal["staff_view_opened"],
     "username": str,
 })
-_WsEventCase87 = TypedDict("_WsEventCase87", {
+_WsEventCase91 = TypedDict("_WsEventCase91", {
     "missing": list[str],
     "server": str,
     "state": GateState,
     "type": Literal["member_gate"],
     "username": str,
 })
-_WsEventCase88 = TypedDict("_WsEventCase88", {
+_WsEventCase92 = TypedDict("_WsEventCase92", {
     "job": SealJob,
     "type": Literal["seal_job_progress"],
     "username": str,
 })
-_WsEventCase89 = TypedDict("_WsEventCase89", {
+_WsEventCase93 = TypedDict("_WsEventCase93", {
     "request": FriendRequest,
     "type": Literal["friend_request_added"],
     "username": str,
 })
-_WsEventCase90 = TypedDict("_WsEventCase90", {
+_WsEventCase94 = TypedDict("_WsEventCase94", {
     "other": str,
     "type": Literal["friend_request_removed"],
     "username": str,
 })
-_WsEventCase91 = TypedDict("_WsEventCase91", {
+_WsEventCase95 = TypedDict("_WsEventCase95", {
     "friend": Friend,
     "type": Literal["friend_added"],
     "username": str,
 })
-_WsEventCase92 = TypedDict("_WsEventCase92", {
+_WsEventCase96 = TypedDict("_WsEventCase96", {
     "friend": str,
     "type": Literal["friend_removed"],
     "username": str,
 })
-_WsEventCase93 = TypedDict("_WsEventCase93", {
+_WsEventCase97 = TypedDict("_WsEventCase97", {
     "friend": str,
     "online": bool,
     "type": Literal["friend_presence"],
     "username": str,
 })
-_WsEventCase94 = TypedDict("_WsEventCase94", {
+_WsEventCase98 = TypedDict("_WsEventCase98", {
     "application": str,
     "type": Literal["application_changed"],
     "username": str,
 })
-_WsEventCase95 = TypedDict("_WsEventCase95", {
+_WsEventCase99 = TypedDict("_WsEventCase99", {
     "type": Literal["grants_changed"],
     "username": str,
 })
-_WsEventCase96 = TypedDict("_WsEventCase96", {
+_WsEventCase100 = TypedDict("_WsEventCase100", {
     "type": Literal["sessions_changed"],
     "username": str,
 })
-_WsEventCase97 = TypedDict("_WsEventCase97", {
+_WsEventCase101 = TypedDict("_WsEventCase101", {
     "next": NotRequired[str | None],
     "restricted": bool,
     "type": Literal["protections_changed"],
     "username": str,
 })
-_WsEventCase98 = TypedDict("_WsEventCase98", {
+_WsEventCase102 = TypedDict("_WsEventCase102", {
     "on": bool,
     "type": Literal["two_factor_changed"],
     "username": str,
 })
-_WsEventCase99 = TypedDict("_WsEventCase99", {
+_WsEventCase103 = TypedDict("_WsEventCase103", {
     "privacy": Privacy,
     "type": Literal["privacy_changed"],
     "username": str,
 })
-_WsEventCase100 = TypedDict("_WsEventCase100", {
+_WsEventCase104 = TypedDict("_WsEventCase104", {
     "online": bool,
     "type": Literal["user_shown"],
     "username": str,
 })
-_WsEventCase101 = TypedDict("_WsEventCase101", {
+_WsEventCase105 = TypedDict("_WsEventCase105", {
     "type": Literal["banned"],
     "username": str,
 })
-_WsEventCase102 = TypedDict("_WsEventCase102", {
+_WsEventCase106 = TypedDict("_WsEventCase106", {
     "settings": PublicSettings,
     "type": Literal["settings_changed"],
 })
-_WsEventCase103 = TypedDict("_WsEventCase103", {
+_WsEventCase107 = TypedDict("_WsEventCase107", {
+    "scope": PolicyScope,
+    "type": Literal["policy_changed"],
+})
+_WsEventCase108 = TypedDict("_WsEventCase108", {
+    "admin": bool,
+    "type": Literal["site_admin_changed"],
+    "username": NotRequired[str | None],
+})
+_WsEventCase109 = TypedDict("_WsEventCase109", {
     "brand": Brand,
     "type": Literal["brand_changed"],
 })
-_WsEventCase104 = TypedDict("_WsEventCase104", {
+_WsEventCase110 = TypedDict("_WsEventCase110", {
     "type": Literal["tokens_revoked"],
     "username": str,
 })
-_WsEventCase105 = TypedDict("_WsEventCase105", {
+_WsEventCase111 = TypedDict("_WsEventCase111", {
     "device_id": str,
     "state": str,
     "type": Literal["e2ee_device"],
     "username": str,
 })
-_WsEventCase106 = TypedDict("_WsEventCase106", {
+_WsEventCase112 = TypedDict("_WsEventCase112", {
     "identity_seq": int,
     "type": Literal["e2ee_identity"],
     "username": str,
 })
-_WsEventCase107 = TypedDict("_WsEventCase107", {
+_WsEventCase113 = TypedDict("_WsEventCase113", {
     "bytes": int,
     "data": NotRequired[str | None],
     "epoch": int,
@@ -6928,14 +9520,14 @@ _WsEventCase107 = TypedDict("_WsEventCase107", {
     "kind": str,
     "type": Literal["e2ee_handshake"],
 })
-_WsEventCase108 = TypedDict("_WsEventCase108", {
+_WsEventCase114 = TypedDict("_WsEventCase114", {
     "device_id": str,
     "epoch": int,
     "group": str,
     "id": int,
     "type": Literal["e2ee_welcome"],
 })
-_WsEventCase109 = TypedDict("_WsEventCase109", {
+_WsEventCase115 = TypedDict("_WsEventCase115", {
     "after": int,
     "deadline": int,
     "device_id": str,
@@ -6945,7 +9537,7 @@ _WsEventCase109 = TypedDict("_WsEventCase109", {
     "refs": list[str],
     "type": Literal["e2ee_commit_request"],
 })
-_WsEventCase110 = TypedDict("_WsEventCase110", {
+_WsEventCase116 = TypedDict("_WsEventCase116", {
     "audience": str,
     "compliance": bool,
     "deadline": int,
@@ -6955,11 +9547,11 @@ _WsEventCase110 = TypedDict("_WsEventCase110", {
     "space": str,
     "type": Literal["e2ee_create_request"],
 })
-_WsEventCase111 = TypedDict("_WsEventCase111", {
+_WsEventCase117 = TypedDict("_WsEventCase117", {
     "device_id": str,
     "type": Literal["e2ee_approval"],
 })
-_WsEventCase112 = TypedDict("_WsEventCase112", {
+_WsEventCase118 = TypedDict("_WsEventCase118", {
     "device": str,
     "from": str,
     "payload": Any,
@@ -6967,19 +9559,19 @@ _WsEventCase112 = TypedDict("_WsEventCase112", {
     "txn": str,
     "type": Literal["e2ee_verify"],
 })
-_WsEventCase113 = TypedDict("_WsEventCase113", {
+_WsEventCase119 = TypedDict("_WsEventCase119", {
     "device": str,
     "from": str,
     "payload": Any,
     "scope": str,
     "type": Literal["e2ee_call"],
 })
-_WsEventCase114 = TypedDict("_WsEventCase114", {
+_WsEventCase120 = TypedDict("_WsEventCase120", {
     "count": int,
     "device_id": str,
     "type": Literal["e2ee_keypackages_low"],
 })
-_WsEventCase115 = TypedDict("_WsEventCase115", {
+_WsEventCase121 = TypedDict("_WsEventCase121", {
     "checked": list[str],
     "key": str,
     "live": list[str],
@@ -6987,7 +9579,7 @@ _WsEventCase115 = TypedDict("_WsEventCase115", {
     "peer_id": str,
     "type": Literal["p2p_hosted"],
 })
-_WsEventCase116 = TypedDict("_WsEventCase116", {
+_WsEventCase122 = TypedDict("_WsEventCase122", {
     "error": NotRequired[str | None],
     "expires_at": NotRequired[int | None],
     "message_id": int,
@@ -6996,10 +9588,10 @@ _WsEventCase116 = TypedDict("_WsEventCase116", {
     "token": NotRequired[str | None],
     "type": Literal["p2p_peer"],
 })
-_WsEventCase117 = TypedDict("_WsEventCase117", {
+_WsEventCase123 = TypedDict("_WsEventCase123", {
     "type": Literal["resync"],
 })
-_WsEventCase118 = TypedDict("_WsEventCase118", {
+_WsEventCase124 = TypedDict("_WsEventCase124", {
     "channel_id": NotRequired[int | None],
     "dm_id": NotRequired[int | None],
     "dm_users": NotRequired[list[str] | None],
@@ -7010,9 +9602,19 @@ _WsEventCase118 = TypedDict("_WsEventCase118", {
     "username": str,
     "type": Literal["typing"],
 })
-WsEvent = _WsEventCase1 | _WsEventCase2 | _WsEventCase3 | _WsEventCase4 | _WsEventCase5 | _WsEventCase6 | _WsEventCase7 | _WsEventCase8 | _WsEventCase9 | _WsEventCase10 | _WsEventCase11 | _WsEventCase12 | _WsEventCase13 | _WsEventCase14 | _WsEventCase15 | _WsEventCase16 | _WsEventCase17 | _WsEventCase18 | _WsEventCase19 | _WsEventCase20 | _WsEventCase21 | _WsEventCase22 | _WsEventCase23 | _WsEventCase24 | _WsEventCase25 | _WsEventCase26 | _WsEventCase27 | _WsEventCase28 | _WsEventCase29 | _WsEventCase30 | _WsEventCase31 | _WsEventCase32 | _WsEventCase33 | _WsEventCase34 | _WsEventCase35 | _WsEventCase36 | _WsEventCase37 | _WsEventCase38 | _WsEventCase39 | _WsEventCase40 | _WsEventCase41 | _WsEventCase42 | _WsEventCase43 | _WsEventCase44 | _WsEventCase45 | _WsEventCase46 | _WsEventCase47 | _WsEventCase48 | _WsEventCase49 | _WsEventCase50 | _WsEventCase51 | _WsEventCase52 | _WsEventCase53 | _WsEventCase54 | _WsEventCase55 | _WsEventCase56 | _WsEventCase57 | _WsEventCase58 | _WsEventCase59 | _WsEventCase60 | _WsEventCase61 | _WsEventCase62 | _WsEventCase63 | _WsEventCase64 | _WsEventCase65 | _WsEventCase66 | _WsEventCase67 | _WsEventCase68 | _WsEventCase69 | _WsEventCase70 | _WsEventCase71 | _WsEventCase72 | _WsEventCase73 | _WsEventCase74 | _WsEventCase75 | _WsEventCase76 | _WsEventCase77 | _WsEventCase78 | _WsEventCase79 | _WsEventCase80 | _WsEventCase81 | _WsEventCase82 | _WsEventCase83 | _WsEventCase84 | _WsEventCase85 | _WsEventCase86 | _WsEventCase87 | _WsEventCase88 | _WsEventCase89 | _WsEventCase90 | _WsEventCase91 | _WsEventCase92 | _WsEventCase93 | _WsEventCase94 | _WsEventCase95 | _WsEventCase96 | _WsEventCase97 | _WsEventCase98 | _WsEventCase99 | _WsEventCase100 | _WsEventCase101 | _WsEventCase102 | _WsEventCase103 | _WsEventCase104 | _WsEventCase105 | _WsEventCase106 | _WsEventCase107 | _WsEventCase108 | _WsEventCase109 | _WsEventCase110 | _WsEventCase111 | _WsEventCase112 | _WsEventCase113 | _WsEventCase114 | _WsEventCase115 | _WsEventCase116 | _WsEventCase117 | _WsEventCase118
+WsEvent = _WsEventCase1 | _WsEventCase2 | _WsEventCase3 | _WsEventCase4 | _WsEventCase5 | _WsEventCase6 | _WsEventCase7 | _WsEventCase8 | _WsEventCase9 | _WsEventCase10 | _WsEventCase11 | _WsEventCase12 | _WsEventCase13 | _WsEventCase14 | _WsEventCase15 | _WsEventCase16 | _WsEventCase17 | _WsEventCase18 | _WsEventCase19 | _WsEventCase20 | _WsEventCase21 | _WsEventCase22 | _WsEventCase23 | _WsEventCase24 | _WsEventCase25 | _WsEventCase26 | _WsEventCase27 | _WsEventCase28 | _WsEventCase29 | _WsEventCase30 | _WsEventCase31 | _WsEventCase32 | _WsEventCase33 | _WsEventCase34 | _WsEventCase35 | _WsEventCase36 | _WsEventCase37 | _WsEventCase38 | _WsEventCase39 | _WsEventCase40 | _WsEventCase41 | _WsEventCase42 | _WsEventCase43 | _WsEventCase44 | _WsEventCase45 | _WsEventCase46 | _WsEventCase47 | _WsEventCase48 | _WsEventCase49 | _WsEventCase50 | _WsEventCase51 | _WsEventCase52 | _WsEventCase53 | _WsEventCase54 | _WsEventCase55 | _WsEventCase56 | _WsEventCase57 | _WsEventCase58 | _WsEventCase59 | _WsEventCase60 | _WsEventCase61 | _WsEventCase62 | _WsEventCase63 | _WsEventCase64 | _WsEventCase65 | _WsEventCase66 | _WsEventCase67 | _WsEventCase68 | _WsEventCase69 | _WsEventCase70 | _WsEventCase71 | _WsEventCase72 | _WsEventCase73 | _WsEventCase74 | _WsEventCase75 | _WsEventCase76 | _WsEventCase77 | _WsEventCase78 | _WsEventCase79 | _WsEventCase80 | _WsEventCase81 | _WsEventCase82 | _WsEventCase83 | _WsEventCase84 | _WsEventCase85 | _WsEventCase86 | _WsEventCase87 | _WsEventCase88 | _WsEventCase89 | _WsEventCase90 | _WsEventCase91 | _WsEventCase92 | _WsEventCase93 | _WsEventCase94 | _WsEventCase95 | _WsEventCase96 | _WsEventCase97 | _WsEventCase98 | _WsEventCase99 | _WsEventCase100 | _WsEventCase101 | _WsEventCase102 | _WsEventCase103 | _WsEventCase104 | _WsEventCase105 | _WsEventCase106 | _WsEventCase107 | _WsEventCase108 | _WsEventCase109 | _WsEventCase110 | _WsEventCase111 | _WsEventCase112 | _WsEventCase113 | _WsEventCase114 | _WsEventCase115 | _WsEventCase116 | _WsEventCase117 | _WsEventCase118 | _WsEventCase119 | _WsEventCase120 | _WsEventCase121 | _WsEventCase122 | _WsEventCase123 | _WsEventCase124
 
 OperationId = Literal[
+    "activitypub_accounts",
+    "activitypub_discover",
+    "activitypub_feed",
+    "activitypub_follow",
+    "activitypub_interactions",
+    "activitypub_moderate",
+    "activitypub_reaction",
+    "activitypub_remove_reply",
+    "activitypub_reply",
+    "activitypub_report",
     "admin_list_announcements",
     "admin_schedule_announcement",
     "admin_remove_announcement",
@@ -7027,6 +9629,17 @@ OperationId = Literal[
     "admin_delete_brand_asset",
     "admin_staff_view",
     "admin_config",
+    "admin_config_export",
+    "admin_config_reload",
+    "list_copies",
+    "get_copy",
+    "admin_domains",
+    "admin_add_domain",
+    "admin_domain",
+    "admin_edit_domain",
+    "admin_check_domain",
+    "admin_disable_domain",
+    "admin_domain_sso",
     "admin_e2ee_compliance_export",
     "admin_e2ee_problems",
     "admin_encryption",
@@ -7034,15 +9647,57 @@ OperationId = Literal[
     "admin_confirm_copies",
     "admin_require_encryption",
     "admin_rotate_keys",
+    "fed_hosts",
+    "fed_action",
+    "server_policies",
+    "put_server_policy",
+    "delete_server_policy",
+    "fed_reports",
+    "fed_report",
+    "patch_fed_report",
+    "admin_fed_rooms",
+    "admin_fed_room_action",
+    "admin_fed_room_hides",
+    "admin_infrastructure",
+    "admin_update_infrastructure",
     "admin_delete_message",
     "admin_network",
+    "admin_renew_address_card",
+    "admin_resolve_ens",
+    "admin_hidden_mirrors",
+    "admin_verify_hidden",
     "rotate_provider_keys",
     "gated_counts",
     "admin_overview",
+    "placement_groups",
+    "create_placement_group",
+    "placement_group",
+    "patch_placement_group",
+    "delete_placement_group",
+    "placement_servers",
+    "place_server",
+    "admin_plugins",
+    "admin_plugins_switch",
     "admin_pow",
     "admin_pow_patch",
     "admin_pow_rotate",
     "admin_pow_stats",
+    "admin_profiles",
+    "admin_profile_create",
+    "admin_profile_catalog",
+    "admin_profile_jobs",
+    "admin_profile_job",
+    "admin_profile_pause",
+    "admin_profile_resume",
+    "admin_sso_rules",
+    "admin_sso_rules_update",
+    "admin_profile",
+    "admin_profile_update",
+    "admin_profile_delete",
+    "admin_profile_archive",
+    "admin_profile_members",
+    "admin_profile_move",
+    "admin_profile_unarchive",
     "admin_protections",
     "admin_proxy_applications",
     "admin_create_proxy_application",
@@ -7051,6 +9706,12 @@ OperationId = Literal[
     "admin_test_proxy_application",
     "admin_list_publications",
     "admin_remove_publication",
+    "registration_codes",
+    "create_registration_code",
+    "get_registration_code",
+    "edit_registration_code",
+    "registration_accounts",
+    "revoke_registration_code",
     "admin_get_report_forms",
     "admin_put_report_forms",
     "admin_list_report_mutes",
@@ -7067,10 +9728,17 @@ OperationId = Literal[
     "admin_set_invite_code",
     "admin_require_server_encryption",
     "admin_patch_settings",
+    "site_admins",
+    "grant_site_admin",
+    "admin_site_action",
+    "revoke_site_admin",
     "admin_list_users",
     "admin_create_account",
     "admin_get_account",
     "admin_delete_user",
+    "admin_user_policy",
+    "admin_user_policy_update",
+    "admin_user_profile",
     "admin_more_time",
     "admin_remove_phrase",
     "admin_user_servers",
@@ -7110,7 +9778,56 @@ OperationId = Literal[
     "issue_application_secret",
     "revoke_application_secret",
     "application_servers",
+    "remote_app_call",
+    "workspace_app",
+    "update_workspace",
+    "remove_workspace",
+    "app_action",
+    "doc_state",
+    "doc_edit",
+    "doc_versions",
+    "doc_save",
+    "doc_version",
+    "doc_restore",
+    "app_export",
+    "app_grants",
+    "app_grant",
+    "app_revoke",
+    "app_import",
+    "app_links",
+    "app_link_offer",
+    "app_link_remote",
+    "app_link_decide",
+    "app_marks",
+    "app_migration",
+    "open_workspace",
+    "app_query",
+    "app_record",
+    "app_mark",
+    "app_unmark",
+    "app_replies",
+    "app_reply",
+    "app_edit_reply",
+    "app_delete_reply",
+    "app_remote_access",
+    "app_remote_manage",
+    "app_retention",
+    "app_share_links",
+    "app_share_link",
+    "app_end_share_link",
+    "app_claim_share_link",
+    "sheet_export",
+    "sheet_import",
+    "sheet_values",
+    "app_signals",
+    "send_app_signal",
+    "app_usage",
+    "app_shrink",
+    "app_write",
     "forward_exchange",
+    "handoff_mint",
+    "handoff_exchange",
+    "handoff_pair",
     "login",
     "logout",
     "redeem_move_grant",
@@ -7123,6 +9840,7 @@ OperationId = Literal[
     "recover",
     "challenge",
     "register",
+    "check_registration_code",
     "finish",
     "words",
     "provider_avatar",
@@ -7144,6 +9862,8 @@ OperationId = Literal[
     "clear_category_perm",
     "update_channel",
     "delete_channel",
+    "channel_events",
+    "create_event",
     "update_channel_features",
     "create_follow",
     "list_followers",
@@ -7159,6 +9879,7 @@ OperationId = Literal[
     "channel_location",
     "channel_messages",
     "send_channel_message",
+    "channel_messages_rss",
     "forum_moderators_list",
     "forum_moderators_add",
     "forum_moderators_remove",
@@ -7169,6 +9890,16 @@ OperationId = Literal[
     "channel_pins",
     "forum_posts_list",
     "forum_posts_create",
+    "room_status",
+    "disconnect_member",
+    "mute_member",
+    "unmute_member",
+    "start_stage",
+    "start_event",
+    "end_event",
+    "lower_hands",
+    "answer_invite",
+    "offer_speaker",
     "channel_threads",
     "get_ticket",
     "claim_ticket",
@@ -7182,6 +9913,9 @@ OperationId = Literal[
     "delete_share",
     "list_dms",
     "open_dm",
+    "dm_apps",
+    "install_dm_app",
+    "clear_dm_apps",
     "close_dm",
     "e2ee_dm_group",
     "dm_messages",
@@ -7225,6 +9959,19 @@ OperationId = Literal[
     "e2ee_user_devices",
     "e2ee_welcomes",
     "e2ee_delete_welcome",
+    "edit_event",
+    "cancel_event",
+    "notify_me",
+    "stop_notifying",
+    "interested",
+    "fed_directory",
+    "fed_status",
+    "fed_invite",
+    "fed_icon",
+    "fed_letter_keys",
+    "fed_profile",
+    "fed_avatar",
+    "social_feed",
     "update_follow",
     "delete_follow",
     "list_friends",
@@ -7251,12 +9998,25 @@ OperationId = Literal[
     "letters_list",
     "letters_create",
     "letters_counts",
+    "letters_drafts_list",
+    "letters_draft_save",
+    "letters_draft_delete",
+    "letters_forward",
+    "letters_lookup_key",
+    "letters_mixed_send",
+    "letters_rules",
+    "letters_rules_save",
+    "letters_send_sealed",
     "letters_get",
+    "letters_timer",
     "letters_accept",
     "letters_archive",
     "letters_ignore",
     "letters_leave",
     "letters_reply",
+    "letters_sealed_file",
+    "letters_mixed_file",
+    "letters_report_sealed",
     "letters_mute",
     "letters_pin",
     "letters_mark_read",
@@ -7271,11 +10031,20 @@ OperationId = Literal[
     "delete_my_avatar",
     "request",
     "cancel",
+    "upcoming_events",
+    "profile_posts_followed_accounts",
+    "profile_posts_following",
+    "profile_posts_follow_tag",
+    "profile_posts_unfollow_tag",
+    "forum_follows",
+    "forum_follows_unread",
     "connected_applications",
     "narrow_grant",
     "remove_connection",
     "application_activity",
     "sign_out_application",
+    "letters_own_keys",
+    "letters_put_key",
     "media_cookie",
     "list_notices",
     "mark_notices_seen",
@@ -7291,6 +10060,15 @@ OperationId = Literal[
     "put_identity",
     "delete_identity",
     "change_password",
+    "account_policy",
+    "account_policy_servers",
+    "profile_posts_create",
+    "profile_posts_muted",
+    "profile_posts_mute",
+    "profile_posts_unmute",
+    "profile_posts_saved",
+    "profile_posts_edit",
+    "profile_posts_delete_post",
     "my_presence",
     "get_privacy",
     "patch_privacy",
@@ -7321,6 +10099,8 @@ OperationId = Literal[
     "dismiss_session_notice",
     "sign_out_others",
     "revoke_session",
+    "social_policy",
+    "update_social_policy",
     "sso_list",
     "ticket",
     "unlink_ticket_provider",
@@ -7341,6 +10121,21 @@ OperationId = Literal[
     "two_factor_confirm",
     "upload_media",
     "download_media",
+    "pin_device_media",
+    "remove_device_media",
+    "open_device_media",
+    "pin_ipfs_media",
+    "unpin_ipfs_media",
+    "stage_filecoin_piece",
+    "open_ipfs_media",
+    "media_where",
+    "mesh_devices",
+    "pair_mesh_device",
+    "unpair_mesh_device",
+    "mesh_pairings",
+    "mesh_settings",
+    "set_mesh_settings",
+    "mesh_uplink",
     "bulk_delete",
     "list_jobs",
     "cancel_job",
@@ -7353,6 +10148,8 @@ OperationId = Literal[
     "press_component",
     "delete_embed",
     "preview_image",
+    "forum_follow",
+    "forum_unfollow",
     "e2ee_forward_plain",
     "get_giveaway",
     "end_giveaway",
@@ -7370,11 +10167,16 @@ OperationId = Literal[
     "delete_rich_embed",
     "thread_messages",
     "send_thread_message",
+    "forum_vote",
+    "forum_clear_vote",
     "claim_move_slot",
     "create_move_grant",
     "revoke_move_grant",
     "relay_socket",
     "create_move_slot",
+    "resolve_network_name",
+    "waku_mesh",
+    "waku_nodes",
     "network_self",
     "review_device",
     "decide_device",
@@ -7415,11 +10217,34 @@ OperationId = Literal[
     "vote",
     "retract_vote",
     "list_voters",
+    "forum_post_edit",
+    "forum_answer",
+    "forum_clear_answer",
+    "forum_engagement",
+    "forum_post_move",
+    "forum_revisions",
+    "forum_revision_hide",
+    "forum_revision_restore",
+    "forum_post_share",
     "forum_post_state",
+    "forum_wiki_edit",
     "pow_challenge",
     "pow_pass",
     "pow_status",
     "pow_token",
+    "profile_posts_notices",
+    "profile_posts_notices_read",
+    "profile_posts_remote_following",
+    "profile_posts_remote_read",
+    "profile_posts_remote_follow",
+    "profile_posts_remote_unfollow",
+    "profile_posts_search",
+    "profile_posts_tags",
+    "profile_posts_context",
+    "profile_posts_poll_close",
+    "profile_posts_poll_vote",
+    "profile_posts_put_reaction",
+    "profile_posts_delete_reaction",
     "push_config",
     "request_peer_wake",
     "mark_read",
@@ -7428,6 +10253,34 @@ OperationId = Literal[
     "ready",
     "relay_stream",
     "relay_ticket",
+    "remote_servers",
+    "remote_messages",
+    "remote_send",
+    "remote_pins",
+    "remote_read",
+    "remote_search",
+    "remote_instance",
+    "remote_upload",
+    "remote_media",
+    "remote_edit",
+    "remote_delete",
+    "remote_pin",
+    "remote_unpin",
+    "remote_react",
+    "remote_unreact",
+    "remote_thread",
+    "remote_reply",
+    "remote_poll",
+    "remote_close_poll",
+    "remote_add_option",
+    "remote_reopen_poll",
+    "remote_vote",
+    "remote_retract_vote",
+    "remote_voters",
+    "remote_server",
+    "remote_join",
+    "remote_members",
+    "remote_leave",
     "get_forms",
     "create_report",
     "my_open",
@@ -7436,10 +10289,12 @@ OperationId = Literal[
     "escalate",
     "list_events",
     "add_note",
+    "report_receipt",
     "room_view",
     "room_guest_status",
     "room_guest_post",
     "room_messages",
+    "room_messages_rss",
     "list_seal_jobs",
     "start_job",
     "get_job",
@@ -7459,6 +10314,8 @@ OperationId = Literal[
     "seat_proposals",
     "vote_seat",
     "server_applications",
+    "workspace_apps",
+    "install_workspace",
     "list_audit",
     "list_automations",
     "create_automation",
@@ -7480,8 +10337,17 @@ OperationId = Literal[
     "run_command",
     "accept_endorsement",
     "withdraw_server_endorsement",
+    "server_events",
     "set_everyone_perms",
     "update_server_features",
+    "server_federation",
+    "update_server_federation",
+    "server_federation_hosts",
+    "put_server_federation_host",
+    "delete_server_federation_host",
+    "list_partners",
+    "add_partner",
+    "remove_partner",
     "server_guest_access",
     "put_server_icon",
     "delete_server_icon",
@@ -7510,6 +10376,8 @@ OperationId = Literal[
     "reset_member_profile",
     "warn_member",
     "mentions",
+    "server_mesh",
+    "set_server_mesh",
     "moderators_without_two_factor",
     "get_onboarding",
     "put_onboarding",
@@ -7581,19 +10449,29 @@ OperationId = Literal[
     "widget_list",
     "widget_create",
     "update",
+    "server_storage",
+    "put_server_storage",
     "get_settings",
     "sfu_socket",
+    "storage_offer",
     "unreads",
     "unread_count",
     "search_users",
     "card",
+    "profile_posts_follow",
+    "profile_posts_unfollow",
     "friendship",
     "remove_friend",
+    "profile_posts_list",
+    "profile_posts_rss",
+    "profile_posts_get_post",
+    "profile_posts_media",
     "profile",
     "webhook_info",
     "execute",
     "edit_hook_message",
     "delete_hook_message",
+    "widget_forum_posts",
     "framing",
     "widget_guest_access",
     "locations",
@@ -7602,6 +10480,7 @@ OperationId = Literal[
     "open",
     "view",
     "handler",
+    "group_handler",
 ]
 
 class _PageOptions(TypedDict, total=False):
@@ -7619,11 +10498,19 @@ class _Operations:
     @overload  # type: ignore[performance-limit]
     async def call(self, operation: OperationId, *, raw: Literal[True], **kwargs: Unpack[_CallOptions]) -> bytes: ...
     @overload
+    async def call(self, operation: Literal["activitypub_accounts"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ApAccounts: ...
+    @overload
+    async def call(self, operation: Literal["activitypub_discover", "activitypub_follow", "activitypub_moderate"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ApAccount: ...
+    @overload
+    async def call(self, operation: Literal["activitypub_feed"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ApFeed: ...
+    @overload
+    async def call(self, operation: Literal["activitypub_interactions"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ApInteractions: ...
+    @overload
+    async def call(self, operation: Literal["activitypub_reaction", "activitypub_remove_reply", "activitypub_reply", "activitypub_report", "admin_remove_announcement", "admin_allow_admin_scope", "admin_disallow_admin_scope", "admin_moderate_application", "admin_ban_user", "admin_delete_brand_asset", "admin_confirm_copies", "put_server_policy", "delete_server_policy", "admin_delete_message", "rotate_provider_keys", "delete_placement_group", "place_server", "admin_profile_delete", "admin_delete_proxy_application", "admin_test_proxy_application", "admin_remove_publication", "revoke_registration_code", "admin_mute_reporter", "admin_unmute_reporter", "admin_delete_server", "grant_site_admin", "revoke_site_admin", "admin_delete_user", "admin_more_time", "admin_add_to_server", "admin_sign_out", "admin_reset_two_factor", "dismiss", "answer_application_invitation", "revoke_application_secret", "remove_workspace", "app_revoke", "app_link_offer", "app_link_remote", "app_link_decide", "app_mark", "app_unmark", "app_delete_reply", "app_end_share_link", "unblock_user", "delete_category", "set_category_perm", "clear_category_perm", "delete_channel", "remove_follower", "forum_tag_delete", "forum_moderators_add", "forum_moderators_remove", "set_channel_perm", "sync_channel_perms", "clear_channel_perm", "disconnect_member", "mute_member", "unmute_member", "start_stage", "end_event", "lower_hands", "answer_invite", "offer_speaker", "claim_ticket", "close_ticket", "add_ticket_person", "remove_ticket_person", "reopen_ticket", "delete_share", "clear_dm_apps", "close_dm", "put_dm_seal", "e2ee_delete_backup", "e2ee_revoke", "e2ee_leave", "e2ee_problem", "e2ee_rejoin", "e2ee_delete_welcome", "cancel_event", "delete_follow", "cancel_request", "deny_request", "mark_seen", "read_item", "read_all", "cancel", "profile_posts_follow_tag", "profile_posts_unfollow_tag", "remove_connection", "sign_out_application", "mark_notices_seen", "delete_backup", "delete_version", "delete_identity", "change_password", "profile_posts_mute", "profile_posts_unmute", "profile_posts_delete_post", "delete_push_subscription", "end_peer_wakes", "delete_reminder", "delete_scheduled", "dismiss_session_notice", "sign_out_others", "revoke_session", "unlink_ticket_provider", "unlink", "revoke_tokens", "revoke_token", "forget_every", "forget_one", "remove_device_media", "unpin_ipfs_media", "unpair_mesh_device", "delete_message", "e2ee_remove_annotation", "delete_embed", "forum_unfollow", "end_giveaway", "reroll_giveaway", "delete_media", "pause", "pin_message", "unpin_message", "unpublish_message", "add_reaction", "remove_reaction", "delete_rich_embed", "revoke_move_grant", "decide_device", "delete_hook", "ack_posts", "put_listing", "delete_listing", "delete_out_hook", "test_out_hook", "forum_revision_hide", "profile_posts_notices_read", "profile_posts_remote_follow", "profile_posts_remote_unfollow", "profile_posts_put_reaction", "profile_posts_delete_reaction", "mark_read_batch", "remote_read", "remote_delete", "remote_pin", "remote_unpin", "remote_react", "remote_unreact", "remote_leave", "delete_separator", "delete_server", "grant_admin", "revoke_admin", "set_admin_perms", "accept_seat", "remove_seat", "delete_automation", "post_role_panel", "unban_member", "accept_endorsement", "withdraw_server_endorsement", "delete_standing_invite", "resume_invites", "kick_member", "set_leaderboard_hidden", "leave_server", "delete_member_note", "unlock_member_profile", "reset_member_profile", "warn_member", "delete_outgoing", "test_outgoing", "revoke_password", "mute_reporter", "unmute_reporter", "delete_role", "assign_role", "unassign_role", "remove_timeout", "transfer_admin", "disconnect_guest", "mute_guest", "unmute_guest", "delete_webhook", "profile_posts_follow", "profile_posts_unfollow", "remove_friend"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> OkResp: ...
+    @overload
     async def call(self, operation: Literal["admin_list_announcements"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[Announcement]: ...
     @overload
     async def call(self, operation: Literal["admin_schedule_announcement"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Announcement: ...
-    @overload
-    async def call(self, operation: Literal["admin_remove_announcement", "admin_allow_admin_scope", "admin_disallow_admin_scope", "admin_moderate_application", "admin_ban_user", "admin_delete_brand_asset", "admin_confirm_copies", "admin_delete_message", "rotate_provider_keys", "admin_delete_proxy_application", "admin_test_proxy_application", "admin_remove_publication", "admin_mute_reporter", "admin_unmute_reporter", "admin_delete_server", "admin_delete_user", "admin_more_time", "admin_add_to_server", "admin_sign_out", "admin_reset_two_factor", "dismiss", "answer_application_invitation", "revoke_application_secret", "unblock_user", "delete_category", "set_category_perm", "clear_category_perm", "delete_channel", "remove_follower", "forum_tag_delete", "forum_moderators_add", "forum_moderators_remove", "set_channel_perm", "sync_channel_perms", "clear_channel_perm", "claim_ticket", "close_ticket", "add_ticket_person", "remove_ticket_person", "reopen_ticket", "delete_share", "close_dm", "put_dm_seal", "e2ee_delete_backup", "e2ee_revoke", "e2ee_leave", "e2ee_problem", "e2ee_rejoin", "e2ee_delete_welcome", "delete_follow", "cancel_request", "deny_request", "mark_seen", "read_item", "read_all", "cancel", "remove_connection", "sign_out_application", "mark_notices_seen", "delete_backup", "delete_version", "delete_identity", "change_password", "delete_push_subscription", "end_peer_wakes", "delete_reminder", "delete_scheduled", "dismiss_session_notice", "sign_out_others", "revoke_session", "unlink_ticket_provider", "unlink", "revoke_tokens", "revoke_token", "forget_every", "forget_one", "delete_message", "e2ee_remove_annotation", "delete_embed", "end_giveaway", "reroll_giveaway", "delete_media", "pause", "pin_message", "unpin_message", "unpublish_message", "add_reaction", "remove_reaction", "delete_rich_embed", "revoke_move_grant", "decide_device", "delete_hook", "ack_posts", "put_listing", "delete_listing", "delete_out_hook", "test_out_hook", "mark_read_batch", "delete_separator", "delete_server", "grant_admin", "revoke_admin", "set_admin_perms", "accept_seat", "remove_seat", "delete_automation", "post_role_panel", "unban_member", "accept_endorsement", "withdraw_server_endorsement", "delete_standing_invite", "resume_invites", "kick_member", "set_leaderboard_hidden", "leave_server", "delete_member_note", "unlock_member_profile", "reset_member_profile", "warn_member", "delete_outgoing", "test_outgoing", "revoke_password", "mute_reporter", "unmute_reporter", "delete_role", "assign_role", "unassign_role", "remove_timeout", "transfer_admin", "disconnect_guest", "mute_guest", "unmute_guest", "delete_webhook", "remove_friend"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> OkResp: ...
     @overload
     async def call(self, operation: Literal["admin_list_applications"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AdminApplication]: ...
     @overload
@@ -7637,7 +10524,23 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["admin_config"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AdminConfig: ...
     @overload
-    async def call(self, operation: Literal["admin_e2ee_compliance_export", "admin_pow_rotate", "admin_export_reports", "application_icon", "backchannel_logout", "callback", "start", "provider_avatar", "get_avatar", "get_animated", "e2ee_tree", "gif_file", "letters_counts", "link_preview_image", "get_backup", "get_version", "download_media", "preview_image", "relay_socket", "execute_hook", "pipe", "pow_pass", "request_peer_wake", "relay_stream", "export_reports", "sfu_socket", "delete_hook_message", "framing", "handler"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Any: ...
+    async def call(self, operation: Literal["admin_config_export", "admin_e2ee_compliance_export", "admin_pow_rotate", "admin_export_reports", "application_icon", "sheet_export", "send_app_signal", "backchannel_logout", "callback", "start", "provider_avatar", "get_avatar", "get_animated", "channel_messages_rss", "e2ee_tree", "fed_icon", "fed_avatar", "gif_file", "letters_counts", "link_preview_image", "get_backup", "get_version", "download_media", "pin_device_media", "open_device_media", "open_ipfs_media", "preview_image", "relay_socket", "execute_hook", "pipe", "pow_pass", "request_peer_wake", "relay_stream", "remote_media", "room_messages_rss", "export_reports", "sfu_socket", "profile_posts_rss", "profile_posts_media", "delete_hook_message", "framing", "handler", "group_handler"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Any: ...
+    @overload
+    async def call(self, operation: Literal["admin_config_reload"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ConfigReloadResult: ...
+    @overload
+    async def call(self, operation: Literal["list_copies"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PlacementCopies: ...
+    @overload
+    async def call(self, operation: Literal["get_copy"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PlacementCopy: ...
+    @overload
+    async def call(self, operation: Literal["admin_domains"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AdminDomains: ...
+    @overload
+    async def call(self, operation: Literal["admin_add_domain", "admin_edit_domain", "admin_disable_domain"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DomainChange: ...
+    @overload
+    async def call(self, operation: Literal["admin_domain"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AdminDomain: ...
+    @overload
+    async def call(self, operation: Literal["admin_check_domain"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DomainCheck: ...
+    @overload
+    async def call(self, operation: Literal["admin_domain_sso"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DomainSso: ...
     @overload
     async def call(self, operation: Literal["admin_e2ee_problems"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ProblemCount]: ...
     @overload
@@ -7649,15 +10552,65 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["admin_rotate_keys"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Rotation: ...
     @overload
+    async def call(self, operation: Literal["fed_hosts"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FedHosts: ...
+    @overload
+    async def call(self, operation: Literal["fed_action"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FedHost: ...
+    @overload
+    async def call(self, operation: Literal["server_policies"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerPolicyPage: ...
+    @overload
+    async def call(self, operation: Literal["fed_reports"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FedReports: ...
+    @overload
+    async def call(self, operation: Literal["fed_report", "patch_fed_report"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FedReport: ...
+    @overload
+    async def call(self, operation: Literal["admin_fed_rooms"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> HeldRoomPage: ...
+    @overload
+    async def call(self, operation: Literal["admin_fed_room_action"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RoomActionResult: ...
+    @overload
+    async def call(self, operation: Literal["admin_fed_room_hides"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RoomHidePage: ...
+    @overload
+    async def call(self, operation: Literal["admin_infrastructure", "admin_update_infrastructure"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Infrastructure: ...
+    @overload
     async def call(self, operation: Literal["admin_network"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> NetworkCheck: ...
+    @overload
+    async def call(self, operation: Literal["admin_renew_address_card"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> CardInfo: ...
+    @overload
+    async def call(self, operation: Literal["admin_resolve_ens"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> EnsRecord: ...
+    @overload
+    async def call(self, operation: Literal["admin_hidden_mirrors"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> HiddenStatus: ...
+    @overload
+    async def call(self, operation: Literal["admin_verify_hidden"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> HiddenMirror: ...
     @overload
     async def call(self, operation: Literal["gated_counts"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> GatedCounts: ...
     @overload
     async def call(self, operation: Literal["admin_overview"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AdminOverview: ...
     @overload
+    async def call(self, operation: Literal["placement_groups"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PlacementGroups: ...
+    @overload
+    async def call(self, operation: Literal["create_placement_group", "placement_group", "patch_placement_group"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PlacementEntry: ...
+    @overload
+    async def call(self, operation: Literal["placement_servers"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PlacementServers: ...
+    @overload
+    async def call(self, operation: Literal["admin_plugins"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ServerPluginStatus]: ...
+    @overload
+    async def call(self, operation: Literal["admin_plugins_switch"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerPluginStatus: ...
+    @overload
     async def call(self, operation: Literal["admin_pow", "admin_pow_patch"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PowAdmin: ...
     @overload
     async def call(self, operation: Literal["admin_pow_stats"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PowStats: ...
+    @overload
+    async def call(self, operation: Literal["admin_profiles"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AccessProfile]: ...
+    @overload
+    async def call(self, operation: Literal["admin_profile_create", "admin_profile", "admin_profile_update", "admin_profile_archive", "admin_profile_unarchive"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AccessProfile: ...
+    @overload
+    async def call(self, operation: Literal["admin_profile_catalog"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AccessOption]: ...
+    @overload
+    async def call(self, operation: Literal["admin_profile_jobs"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AccessProfileJob]: ...
+    @overload
+    async def call(self, operation: Literal["admin_profile_job", "admin_profile_pause", "admin_profile_resume", "admin_profile_move"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AccessProfileJob: ...
+    @overload
+    async def call(self, operation: Literal["admin_sso_rules", "admin_sso_rules_update"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> SsoRules: ...
+    @overload
+    async def call(self, operation: Literal["admin_profile_members"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AccessProfileMembers: ...
     @overload
     async def call(self, operation: Literal["admin_protections"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AdminProtections: ...
     @overload
@@ -7666,6 +10619,14 @@ class _Operations:
     async def call(self, operation: Literal["admin_create_proxy_application", "admin_update_proxy_application"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ProxySite: ...
     @overload
     async def call(self, operation: Literal["admin_list_publications"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AdminPublication]: ...
+    @overload
+    async def call(self, operation: Literal["registration_codes"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RegistrationCodes: ...
+    @overload
+    async def call(self, operation: Literal["create_registration_code"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> IssuedRegistrationCode: ...
+    @overload
+    async def call(self, operation: Literal["get_registration_code", "edit_registration_code"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RegistrationCode: ...
+    @overload
+    async def call(self, operation: Literal["registration_accounts"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RegistrationAccounts: ...
     @overload
     async def call(self, operation: Literal["admin_get_report_forms", "admin_put_report_forms", "get_forms"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ReportForms: ...
     @overload
@@ -7689,11 +10650,17 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["admin_patch_settings", "get_settings"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PublicSettings: ...
     @overload
+    async def call(self, operation: Literal["site_admins"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> SiteAdmins: ...
+    @overload
+    async def call(self, operation: Literal["admin_site_action"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> SiteAdminResult: ...
+    @overload
     async def call(self, operation: Literal["admin_list_users"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AdminListedAccount]: ...
     @overload
     async def call(self, operation: Literal["admin_create_account"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> CreatedAccount: ...
     @overload
     async def call(self, operation: Literal["admin_get_account"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AdminAccount: ...
+    @overload
+    async def call(self, operation: Literal["admin_user_policy", "admin_user_policy_update", "admin_user_profile"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AdminUserPolicy: ...
     @overload
     async def call(self, operation: Literal["admin_remove_phrase"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PhraseRemoved: ...
     @overload
@@ -7733,9 +10700,65 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["application_servers", "server_applications"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ServerApplication]: ...
     @overload
+    async def call(self, operation: Literal["remote_app_call"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RemoteAppReply: ...
+    @overload
+    async def call(self, operation: Literal["workspace_app", "update_workspace", "open_workspace", "install_dm_app", "install_workspace"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> WorkspaceApp: ...
+    @overload
+    async def call(self, operation: Literal["app_action"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppActionResult: ...
+    @overload
+    async def call(self, operation: Literal["doc_state", "doc_edit", "doc_restore", "sheet_import"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppDocState: ...
+    @overload
+    async def call(self, operation: Literal["doc_versions"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AppDocVersion]: ...
+    @overload
+    async def call(self, operation: Literal["doc_save"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppDocVersion: ...
+    @overload
+    async def call(self, operation: Literal["doc_version"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppDocSnapshot: ...
+    @overload
+    async def call(self, operation: Literal["app_export"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppExportPage: ...
+    @overload
+    async def call(self, operation: Literal["app_grants"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppGrantList: ...
+    @overload
+    async def call(self, operation: Literal["app_grant", "app_claim_share_link"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppGrant: ...
+    @overload
+    async def call(self, operation: Literal["app_import"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppImportResult: ...
+    @overload
+    async def call(self, operation: Literal["app_links"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppLinks: ...
+    @overload
+    async def call(self, operation: Literal["app_marks"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppMarks: ...
+    @overload
+    async def call(self, operation: Literal["app_migration"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppMigrationPreview: ...
+    @overload
+    async def call(self, operation: Literal["app_query"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppRecordPage: ...
+    @overload
+    async def call(self, operation: Literal["app_record"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppRecord: ...
+    @overload
+    async def call(self, operation: Literal["app_replies"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppReplies: ...
+    @overload
+    async def call(self, operation: Literal["app_reply", "app_edit_reply"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppReply: ...
+    @overload
+    async def call(self, operation: Literal["app_remote_access", "app_remote_manage"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppRemoteAccess: ...
+    @overload
+    async def call(self, operation: Literal["app_retention", "app_shrink"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppRetentionResult: ...
+    @overload
+    async def call(self, operation: Literal["app_share_links"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppShareLinks: ...
+    @overload
+    async def call(self, operation: Literal["app_share_link"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> CreatedAppShareLink: ...
+    @overload
+    async def call(self, operation: Literal["sheet_values"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppSheetValues: ...
+    @overload
+    async def call(self, operation: Literal["app_signals"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AppSignal]: ...
+    @overload
+    async def call(self, operation: Literal["app_usage"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppUsage: ...
+    @overload
+    async def call(self, operation: Literal["app_write"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AppWritten: ...
+    @overload
     async def call(self, operation: Literal["forward_exchange", "exchange", "exchange_confirmation"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ExchangeResp: ...
     @overload
-    async def call(self, operation: Literal["login", "redeem_move_grant", "recover", "register", "finish"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AuthResp: ...
+    async def call(self, operation: Literal["handoff_mint"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> HandoffCode: ...
+    @overload
+    async def call(self, operation: Literal["handoff_exchange", "login", "redeem_move_grant", "recover", "register", "finish"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AuthResp: ...
+    @overload
+    async def call(self, operation: Literal["handoff_pair"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> HandoffPair: ...
     @overload
     async def call(self, operation: Literal["logout"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> LogoutResp: ...
     @overload
@@ -7743,13 +10766,15 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["challenge"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Challenge: ...
     @overload
+    async def call(self, operation: Literal["check_registration_code"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RegistrationPreview: ...
+    @overload
     async def call(self, operation: Literal["words"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> WordsResp: ...
     @overload
     async def call(self, operation: Literal["list_blocks"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[BlockedUser]: ...
     @overload
     async def call(self, operation: Literal["block_user"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> BlockedUser: ...
     @overload
-    async def call(self, operation: Literal["blocked_usernames", "moderators_without_two_factor"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[str]: ...
+    async def call(self, operation: Literal["blocked_usernames", "profile_posts_muted", "moderators_without_two_factor"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[str]: ...
     @overload
     async def call(self, operation: Literal["bridge_card"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> BridgeCard: ...
     @overload
@@ -7762,6 +10787,10 @@ class _Operations:
     async def call(self, operation: Literal["list_category_perms", "list_channel_perms"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ChannelPerm]: ...
     @overload
     async def call(self, operation: Literal["update_channel", "create_channel"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Channel: ...
+    @overload
+    async def call(self, operation: Literal["channel_events", "server_events"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RoomEventPage: ...
+    @overload
+    async def call(self, operation: Literal["create_event", "start_event", "edit_event"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RoomEvent: ...
     @overload
     async def call(self, operation: Literal["update_channel_features", "update_server_features"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PlaceFeatures: ...
     @overload
@@ -7781,15 +10810,17 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["channel_location", "server_location"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> LocatedRoom: ...
     @overload
-    async def call(self, operation: Literal["channel_messages", "channel_pins", "dm_messages", "dm_pins", "thread_messages"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[Message]: ...
+    async def call(self, operation: Literal["channel_messages", "channel_pins", "dm_messages", "dm_pins", "thread_messages", "remote_messages", "remote_pins", "remote_thread"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[Message]: ...
     @overload
-    async def call(self, operation: Literal["send_channel_message", "send_dm_message", "send_scheduled_now", "edit_message", "e2ee_forward_plain", "send_thread_message", "execute", "edit_hook_message"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Message: ...
+    async def call(self, operation: Literal["send_channel_message", "send_dm_message", "send_scheduled_now", "edit_message", "e2ee_forward_plain", "send_thread_message", "remote_send", "remote_edit", "remote_reply", "execute", "edit_hook_message"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Message: ...
     @overload
     async def call(self, operation: Literal["forum_moderators_list"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ModeratorEntry]: ...
     @overload
     async def call(self, operation: Literal["forum_posts_list"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PostPage: ...
     @overload
-    async def call(self, operation: Literal["forum_posts_create", "forum_post_state"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PostSummary: ...
+    async def call(self, operation: Literal["forum_posts_create", "forum_post_edit", "forum_answer", "forum_clear_answer", "forum_post_move", "forum_post_share", "forum_post_state"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PostSummary: ...
+    @overload
+    async def call(self, operation: Literal["room_status"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RoomStatus: ...
     @overload
     async def call(self, operation: Literal["channel_threads", "dm_threads"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ThreadItem]: ...
     @overload
@@ -7804,6 +10835,8 @@ class _Operations:
     async def call(self, operation: Literal["list_dms"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[DmSummary]: ...
     @overload
     async def call(self, operation: Literal["open_dm"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DmSummary: ...
+    @overload
+    async def call(self, operation: Literal["dm_apps", "workspace_apps"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> WorkspaceList: ...
     @overload
     async def call(self, operation: Literal["e2ee_dm_group"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DmGroup: ...
     @overload
@@ -7851,6 +10884,22 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["e2ee_welcomes"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[Welcome]: ...
     @overload
+    async def call(self, operation: Literal["notify_me", "stop_notifying"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RoomEventInterest: ...
+    @overload
+    async def call(self, operation: Literal["interested"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RoomEventPeople: ...
+    @overload
+    async def call(self, operation: Literal["fed_directory"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FedDirectory: ...
+    @overload
+    async def call(self, operation: Literal["fed_status"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FedStatus: ...
+    @overload
+    async def call(self, operation: Literal["fed_invite"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FedInvite: ...
+    @overload
+    async def call(self, operation: Literal["fed_letter_keys"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> LetterIssuerKeys: ...
+    @overload
+    async def call(self, operation: Literal["fed_profile"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FedProfile: ...
+    @overload
+    async def call(self, operation: Literal["social_feed", "profile_posts_following", "profile_posts_saved", "profile_posts_search"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FollowingPosts: ...
+    @overload
     async def call(self, operation: Literal["list_friends"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[Friend]: ...
     @overload
     async def call(self, operation: Literal["list_requests"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[FriendRequest]: ...
@@ -7877,11 +10926,29 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["letters_list"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[LetterSummary]: ...
     @overload
-    async def call(self, operation: Literal["letters_create", "letters_reply"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> CreatedLetter: ...
+    async def call(self, operation: Literal["letters_create", "letters_send_sealed", "letters_reply"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> CreatedLetter: ...
+    @overload
+    async def call(self, operation: Literal["letters_drafts_list"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[DraftView]: ...
+    @overload
+    async def call(self, operation: Literal["letters_draft_save"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DraftView: ...
+    @overload
+    async def call(self, operation: Literal["letters_draft_delete", "letters_timer", "letters_accept", "letters_archive", "letters_ignore", "letters_leave", "letters_mute", "letters_pin", "letters_mark_read", "letters_rejoin", "letters_restore", "letters_trash", "letters_put_key"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ActionResult: ...
+    @overload
+    async def call(self, operation: Literal["letters_forward"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ForwardResult: ...
+    @overload
+    async def call(self, operation: Literal["letters_lookup_key"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> LetterLookup: ...
+    @overload
+    async def call(self, operation: Literal["letters_mixed_send"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MixedLetterResult: ...
+    @overload
+    async def call(self, operation: Literal["letters_rules", "letters_rules_save"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> LetterRules: ...
     @overload
     async def call(self, operation: Literal["letters_get"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> LetterThread: ...
     @overload
-    async def call(self, operation: Literal["letters_accept", "letters_archive", "letters_ignore", "letters_leave", "letters_mute", "letters_pin", "letters_mark_read", "letters_rejoin", "letters_restore", "letters_trash"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ActionResult: ...
+    async def call(self, operation: Literal["letters_sealed_file"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> LetterBlob: ...
+    @overload
+    async def call(self, operation: Literal["letters_mixed_file"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MixedLetterBlob: ...
+    @overload
+    async def call(self, operation: Literal["letters_report_sealed", "create_report"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Created: ...
     @overload
     async def call(self, operation: Literal["link_previews"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[LinkPreview]: ...
     @overload
@@ -7891,11 +10958,21 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["request"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DeletionPending: ...
     @overload
+    async def call(self, operation: Literal["upcoming_events"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[RoomEvent]: ...
+    @overload
+    async def call(self, operation: Literal["profile_posts_followed_accounts"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FollowedAccounts: ...
+    @overload
+    async def call(self, operation: Literal["forum_follows"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ThreadFollow]: ...
+    @overload
+    async def call(self, operation: Literal["forum_follows_unread"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FollowUnread: ...
+    @overload
     async def call(self, operation: Literal["connected_applications"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ConnectedApplication]: ...
     @overload
     async def call(self, operation: Literal["narrow_grant"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ConnectedApplication: ...
     @overload
     async def call(self, operation: Literal["application_activity"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> GrantActivity: ...
+    @overload
+    async def call(self, operation: Literal["letters_own_keys"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> OwnLetterKeys: ...
     @overload
     async def call(self, operation: Literal["media_cookie"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MediaCookie: ...
     @overload
@@ -7910,6 +10987,12 @@ class _Operations:
     async def call(self, operation: Literal["list_identities"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[IdentityRecord]: ...
     @overload
     async def call(self, operation: Literal["get_identity", "put_identity"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> IdentityRecord: ...
+    @overload
+    async def call(self, operation: Literal["account_policy"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AccountPolicy: ...
+    @overload
+    async def call(self, operation: Literal["account_policy_servers"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> AccessServers: ...
+    @overload
+    async def call(self, operation: Literal["profile_posts_create", "profile_posts_edit", "profile_posts_get_post"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ProfilePost: ...
     @overload
     async def call(self, operation: Literal["my_presence"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PresenceChoices: ...
     @overload
@@ -7941,6 +11024,8 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["session_notice"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> NoticeResponse: ...
     @overload
+    async def call(self, operation: Literal["social_policy", "update_social_policy"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> SocialPolicy: ...
+    @overload
     async def call(self, operation: Literal["sso_list"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[LinkedProvider]: ...
     @overload
     async def call(self, operation: Literal["ticket"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> TicketResp: ...
@@ -7961,6 +11046,22 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["upload_media"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MediaRef: ...
     @overload
+    async def call(self, operation: Literal["pin_ipfs_media"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> IpfsPin: ...
+    @overload
+    async def call(self, operation: Literal["stage_filecoin_piece"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FilecoinStage: ...
+    @overload
+    async def call(self, operation: Literal["media_where"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MediaPlacement: ...
+    @overload
+    async def call(self, operation: Literal["mesh_devices"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MeshDevices: ...
+    @overload
+    async def call(self, operation: Literal["pair_mesh_device"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MeshPaired: ...
+    @overload
+    async def call(self, operation: Literal["mesh_pairings"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MeshMembers: ...
+    @overload
+    async def call(self, operation: Literal["mesh_settings", "set_mesh_settings"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MeshSettings: ...
+    @overload
+    async def call(self, operation: Literal["mesh_uplink"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MeshResults: ...
+    @overload
     async def call(self, operation: Literal["bulk_delete"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> BulkDeleteResp: ...
     @overload
     async def call(self, operation: Literal["list_jobs"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[BulkJob]: ...
@@ -7975,6 +11076,8 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["press_component", "run_command"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> FeedbackBody: ...
     @overload
+    async def call(self, operation: Literal["forum_follow"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ForumFollow: ...
+    @overload
     async def call(self, operation: Literal["get_giveaway"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> GiveawayState: ...
     @overload
     async def call(self, operation: Literal["message_lookup"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> LocationResult: ...
@@ -7983,11 +11086,19 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["list_reactors", "list_interacted", "mentions", "search_users"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[UserRef]: ...
     @overload
+    async def call(self, operation: Literal["forum_vote", "forum_clear_vote"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ForumTally: ...
+    @overload
     async def call(self, operation: Literal["claim_move_slot"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MoveClaim: ...
     @overload
     async def call(self, operation: Literal["create_move_grant"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MoveGrant: ...
     @overload
     async def call(self, operation: Literal["create_move_slot"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MoveSlot: ...
+    @overload
+    async def call(self, operation: Literal["resolve_network_name"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ResolvedName: ...
+    @overload
+    async def call(self, operation: Literal["waku_mesh"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> WakuMeshResponse: ...
+    @overload
+    async def call(self, operation: Literal["waku_nodes"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> WakuNodes: ...
     @overload
     async def call(self, operation: Literal["network_self"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> NetworkSelf: ...
     @overload
@@ -8033,15 +11144,33 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["place_locations"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[PlaceLocation]: ...
     @overload
-    async def call(self, operation: Literal["get_poll", "close_poll", "add_option", "reopen_poll", "vote", "retract_vote"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Poll: ...
+    async def call(self, operation: Literal["get_poll", "close_poll", "add_option", "reopen_poll", "vote", "retract_vote", "remote_poll", "remote_close_poll", "remote_add_option", "remote_reopen_poll", "remote_vote", "remote_retract_vote"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Poll: ...
     @overload
     async def call(self, operation: Literal["list_voters"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[PollVoter]: ...
+    @overload
+    async def call(self, operation: Literal["forum_engagement"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ForumTally]: ...
+    @overload
+    async def call(self, operation: Literal["forum_revisions"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ForumRevision]: ...
+    @overload
+    async def call(self, operation: Literal["forum_revision_restore", "forum_wiki_edit"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ForumWikiPost: ...
     @overload
     async def call(self, operation: Literal["pow_challenge"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ChallengeAnswer: ...
     @overload
     async def call(self, operation: Literal["pow_status"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> TrustStatus: ...
     @overload
     async def call(self, operation: Literal["pow_token"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> TokenAnswer: ...
+    @overload
+    async def call(self, operation: Literal["profile_posts_notices"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ProfilePostNotices: ...
+    @overload
+    async def call(self, operation: Literal["profile_posts_remote_following"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RemoteFollowing: ...
+    @overload
+    async def call(self, operation: Literal["profile_posts_remote_read"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RemoteProfilePosts: ...
+    @overload
+    async def call(self, operation: Literal["profile_posts_tags"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ProfileTags: ...
+    @overload
+    async def call(self, operation: Literal["profile_posts_context"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ProfilePostThread: ...
+    @overload
+    async def call(self, operation: Literal["profile_posts_poll_close", "profile_posts_poll_vote"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ProfilePoll: ...
     @overload
     async def call(self, operation: Literal["push_config"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> PushConfig: ...
     @overload
@@ -8051,7 +11180,19 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["relay_ticket"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RelayTicket: ...
     @overload
-    async def call(self, operation: Literal["create_report"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Created: ...
+    async def call(self, operation: Literal["remote_servers"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RemoteServers: ...
+    @overload
+    async def call(self, operation: Literal["remote_search"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RemoteSearchPage: ...
+    @overload
+    async def call(self, operation: Literal["remote_instance"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RemoteInstance: ...
+    @overload
+    async def call(self, operation: Literal["remote_upload"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RemoteUpload: ...
+    @overload
+    async def call(self, operation: Literal["remote_voters"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RemoteVoters: ...
+    @overload
+    async def call(self, operation: Literal["remote_server", "remote_join", "get_server", "join_server"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerDetail: ...
+    @overload
+    async def call(self, operation: Literal["remote_members", "list_members"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[Member]: ...
     @overload
     async def call(self, operation: Literal["my_open"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[OpenCount]: ...
     @overload
@@ -8060,6 +11201,8 @@ class _Operations:
     async def call(self, operation: Literal["patch_report"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ReportRow: ...
     @overload
     async def call(self, operation: Literal["list_events"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ReportEvent]: ...
+    @overload
+    async def call(self, operation: Literal["report_receipt"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ForwardReceipt: ...
     @overload
     async def call(self, operation: Literal["room_view"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> RoomView: ...
     @overload
@@ -8076,8 +11219,6 @@ class _Operations:
     async def call(self, operation: Literal["update_separator", "create_separator"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Separator: ...
     @overload
     async def call(self, operation: Literal["search_servers"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ServerMatch]: ...
-    @overload
-    async def call(self, operation: Literal["get_server", "join_server"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerDetail: ...
     @overload
     async def call(self, operation: Literal["update_server"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerUpdated: ...
     @overload
@@ -8101,6 +11242,14 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["set_everyone_perms"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> EveryonePerms: ...
     @overload
+    async def call(self, operation: Literal["server_federation", "update_server_federation"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerFederation: ...
+    @overload
+    async def call(self, operation: Literal["server_federation_hosts"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerHosts: ...
+    @overload
+    async def call(self, operation: Literal["put_server_federation_host", "delete_server_federation_host"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerHostResult: ...
+    @overload
+    async def call(self, operation: Literal["list_partners", "add_partner", "remove_partner"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Partners: ...
+    @overload
     async def call(self, operation: Literal["server_guest_access", "widget_guest_access"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> GuestGrant: ...
     @overload
     async def call(self, operation: Literal["put_server_icon", "delete_server_icon"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerSummaryLite: ...
@@ -8113,8 +11262,6 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["get_leaderboard"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Leaderboard: ...
     @overload
-    async def call(self, operation: Literal["list_members"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[Member]: ...
-    @overload
     async def call(self, operation: Literal["search_members"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[MemberHit]: ...
     @overload
     async def call(self, operation: Literal["member_counters"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[MemberCounter]: ...
@@ -8122,6 +11269,8 @@ class _Operations:
     async def call(self, operation: Literal["list_member_notes"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[MemberNote]: ...
     @overload
     async def call(self, operation: Literal["add_member_note"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MemberNote: ...
+    @overload
+    async def call(self, operation: Literal["server_mesh", "set_server_mesh"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerMesh: ...
     @overload
     async def call(self, operation: Literal["get_onboarding", "put_onboarding", "reprompt"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerOnboarding: ...
     @overload
@@ -8173,6 +11322,10 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["widget_create", "update"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Widget: ...
     @overload
+    async def call(self, operation: Literal["server_storage", "put_server_storage"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerStorage: ...
+    @overload
+    async def call(self, operation: Literal["storage_offer"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> StorageOffer: ...
+    @overload
     async def call(self, operation: Literal["unreads"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Unreads: ...
     @overload
     async def call(self, operation: Literal["unread_count"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> UnreadCount: ...
@@ -8181,9 +11334,13 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["friendship"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Friendship: ...
     @overload
+    async def call(self, operation: Literal["profile_posts_list"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ProfilePosts: ...
+    @overload
     async def call(self, operation: Literal["profile"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Profile: ...
     @overload
     async def call(self, operation: Literal["webhook_info"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> WebhookInfo: ...
+    @overload
+    async def call(self, operation: Literal["widget_forum_posts"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> WidgetForumPage: ...
     @overload
     async def call(self, operation: Literal["widget_post"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> WidgetPost: ...
     @overload
@@ -8222,6 +11379,8 @@ class _Operations:
     def pages(self, operation: Literal["list_friends"], **kwargs: Unpack[_PageOptions]) -> AsyncIterator[list[Friend]]: ...
     @overload
     def pages(self, operation: Literal["list_requests"], **kwargs: Unpack[_PageOptions]) -> AsyncIterator[list[FriendRequest]]: ...
+    @overload
+    def pages(self, operation: Literal["forum_follows"], **kwargs: Unpack[_PageOptions]) -> AsyncIterator[list[ThreadFollow]]: ...
     @overload
     def pages(self, operation: Literal["list_my_servers"], **kwargs: Unpack[_PageOptions]) -> AsyncIterator[list[ServerSummary]]: ...
     @overload

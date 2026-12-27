@@ -40,16 +40,24 @@ export const REQUEST_POLICIES = [
 export type DmPolicy = (typeof DM_POLICIES)[number]['value']
 export type RequestPolicy = (typeof REQUEST_POLICIES)[number]['value']
 
+export const REMOTE_PROFILE_POLICIES = [
+  { value: 'known', label: "People I've written to" },
+  { value: 'everyone', label: 'Everyone' },
+  { value: 'nobody', label: 'Nobody' },
+] as const
+
 export interface Privacy {
   dms: DmPolicy
   friend_requests: RequestPolicy
   profile: ProfileChoice
+  profile_remote?: (typeof REMOTE_PROFILE_POLICIES)[number]['value']
 }
 
 export const DEFAULT_PRIVACY: Privacy = {
   dms: 'everyone',
   friend_requests: 'everyone',
   profile: 'default',
+  profile_remote: 'known',
 }
 
 export const parsePrivacy = (raw: unknown): Privacy => {
@@ -58,7 +66,9 @@ export const parsePrivacy = (raw: unknown): Privacy => {
   const friend_requests =
     REQUEST_POLICIES.find(p => p.value === r.friend_requests)?.value ??
     DEFAULT_PRIVACY.friend_requests
-  return { dms, friend_requests, profile: parseProfileChoice(r.profile) }
+  const profile_remote =
+    REMOTE_PROFILE_POLICIES.find(p => p.value === r.profile_remote)?.value ?? 'known'
+  return { dms, friend_requests, profile: parseProfileChoice(r.profile), profile_remote }
 }
 
 const NAME = /^[^\s@,]{1,64}$/

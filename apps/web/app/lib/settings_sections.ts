@@ -6,6 +6,7 @@ import { SNIPPETS_ENABLED } from './personal/availability'
 import { SLOTS } from './motion/slots'
 import type { SearchRow } from './settings_search'
 import { HIDE_FLAGGED } from './guard_text'
+import { socialRows } from './social_preferences'
 
 // What the Customize rows of the Animations setting are called, so search finds them.
 const SLOT_WORDS = SLOTS.map(s => s.label.toLowerCase())
@@ -21,6 +22,7 @@ export type SettingsSection =
   | 'network'
   | 'desktop'
   | 'privacy'
+  | 'social'
   | 'p2p'
   | 'sync'
   | 'palette'
@@ -31,6 +33,8 @@ export type SettingsSection =
 export type SettingsAsk = SettingsSection | 'settings' | 'sessions'
 
 export type SettingsFocus =
+  | 'account_limits'
+  | 'activitypub'
   | 'bio'
   | 'display_name'
   | 'p2p_limits'
@@ -56,6 +60,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   network: 'Network',
   desktop: 'Desktop app',
   privacy: 'Privacy',
+  social: 'Posts and feeds',
   p2p: 'P2P',
   sync: 'Sync config',
   palette: 'Command palette',
@@ -70,6 +75,7 @@ export const SECTION_GROUPS: Record<SettingsSection, string> = {
   applications: 'Your account',
   developer: 'Your account',
   privacy: 'Your account',
+  social: 'Your account',
   general: 'App settings',
   display: 'App settings',
   notifications: 'App settings',
@@ -89,15 +95,18 @@ export const settingsSections = ({
   desktop = false,
   applications = false,
   developer = false,
+  social = true,
 }: {
   signedIn: boolean
   p2p: boolean
   desktop?: boolean
   applications?: boolean
   developer?: boolean
+  social?: boolean
 }): SettingsSection[] => [
   'profile',
   ...(signedIn ? (['security', 'privacy'] as const) : []),
+  ...(signedIn && social ? (['social'] as const) : []),
   ...(signedIn && applications ? (['applications'] as const) : []),
   ...(signedIn && developer ? (['developer'] as const) : []),
   'general',
@@ -119,26 +128,125 @@ interface SettingsRow extends Omit<SearchRow, 'section'> {
   guest?: Pick<SearchRow, 'label' | 'line' | 'keywords'>
 }
 
+// The social controls supply their own labels. Include the terms people use
+// to find them, keeping reader preferences separate from publishing consent.
+const socialAliases: Record<(typeof socialRows)[number]['id'], string[]> = {
+  user_social_feed: [
+    'feed order',
+    'feed preferences',
+    'timeline preferences',
+    'for you',
+    'ranked feed',
+    'personalised',
+    'suggested posts',
+    'recommendations',
+  ],
+  user_social_audience: [
+    'post privacy',
+    'guest access',
+    'guest posts',
+    'guests',
+    'public profile posts',
+    'read only',
+    'recommend my posts',
+    'RSS feed',
+  ],
+  user_social_activitypub: [
+    'activity pub',
+    'publish posts',
+    'remote accounts',
+    'muted accounts',
+    'unmute remote accounts',
+    'blocked remote accounts',
+    'unblock remote accounts',
+  ],
+  user_social_content: ['post media', 'photos', 'post video', 'post audio', 'topics', 'voting'],
+  user_social_interactions: [
+    'follow',
+    'following',
+    'reply',
+    'reposts',
+    'favourites',
+    'read later',
+    'post alerts',
+    'post notices',
+  ],
+}
+
 const ROWS: Record<SettingsSection, SettingsRow[]> = {
+  social: socialRows.map(row => ({
+    ...row,
+    keywords: ['social settings', ...row.keywords, ...socialAliases[row.id]],
+  })),
   profile: [
     {
       id: 'user_account',
       label: 'Account',
       line: 'Who is signed in, on which instance, and the accounts on this device.',
-      keywords: ['switch account', 'accounts on this device', 'instance'],
+      keywords: [
+        'personal settings',
+        'switch account',
+        'manage accounts',
+        'accounts on this device',
+        'instance',
+      ],
+    },
+    {
+      id: 'user_letters',
+      label: 'Letters',
+      line: 'Open your mailbox, search conversations or write a new letter.',
+      keywords: [
+        'mail',
+        'email',
+        'e-mail',
+        'mailbox',
+        'inbox',
+        'compose',
+        'compose mail',
+        'new letter',
+        'write letter',
+        'send mail',
+        'drafts',
+        'sent',
+        'folders',
+        'search mail',
+      ],
+      account: true,
+    },
+    {
+      id: 'user_limits',
+      label: 'Limits on this account',
+      keywords: [
+        'permissions',
+        'access',
+        'restrictions',
+        'account policy',
+        'upload limits',
+        'storage limits',
+      ],
+      account: true,
     },
     {
       id: 'user_profile',
       label: 'Your profile',
       line: 'Display name, avatar, banner and about me.',
-      keywords: ['display name', 'avatar', 'banner', 'about me', 'bio', 'server profiles'],
+      keywords: [
+        'my profile',
+        'edit profile',
+        'display name',
+        'avatar',
+        'banner',
+        'about me',
+        'bio',
+        'server profiles',
+      ],
       account: true,
     },
     {
       id: 'user_sign_in',
       label: 'Sign-in',
       line: 'Password, sign-in methods and logging out.',
-      keywords: ['password', 'log out', 'sign out', 'sign-in methods'],
+      keywords: ['password', 'login', 'logout', 'log out', 'sign out', 'sign-in methods'],
       guest: {
         label: 'Exit guest mode',
         line: 'Leave guest mode on this device.',
@@ -163,14 +271,14 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       id: 'user_two_factor',
       label: 'Two-factor authentication',
       line: 'Authenticator app and recovery codes.',
-      keywords: ['2fa', 'totp', 'setup key', 'QR code', 'two-step'],
+      keywords: ['2fa', 'mfa', 'totp', 'setup key', 'QR code', 'two-step', 'recovery codes'],
     },
     {
       id: 'user_devices',
       label: 'Devices that skip the code',
-      keywords: ['remembered devices', 'forget', 'trusted'],
+      keywords: ['remembered devices', 'forget', 'trusted devices'],
     },
-    { id: 'user_phrase', label: 'Backup phrase', keywords: ['recovery', 'words'] },
+    { id: 'user_phrase', label: 'Backup phrase', keywords: ['recovery phrase', 'words'] },
     {
       id: 'user_tokens',
       label: 'Personal tokens',
@@ -183,6 +291,8 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       line: 'See your sessions and sign out a device.',
       keywords: [
         'sessions',
+        'active sessions',
+        'where am I signed in',
         'devices',
         'last active',
         'IP address',
@@ -200,7 +310,18 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       id: 'user_applications',
       label: 'Connected applications',
       line: 'Review access, see activity or remove an application from this account.',
-      keywords: ['apps', 'oauth', 'grants', 'activity', 'permissions', 'revoke access', 'sign out'],
+      keywords: [
+        'apps',
+        'connected apps',
+        'app permissions',
+        'manage apps',
+        'oauth',
+        'grants',
+        'activity',
+        'permissions',
+        'revoke access',
+        'sign out',
+      ],
       account: true,
     },
   ],
@@ -209,7 +330,14 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       id: 'user_developer',
       label: 'Developer',
       line: 'Register and manage applications, invitations, permissions and sign-in links.',
-      keywords: ['oauth', 'developer', 'apps', 'adopt', 'metadata', 'client id'],
+      keywords: ['oauth', 'developer', 'apps', 'register an app', 'adopt', 'metadata', 'client id'],
+      account: true,
+    },
+    {
+      id: 'user_plugins',
+      label: 'Plugins',
+      line: 'Review, disable or remove plugins on this device.',
+      keywords: ['installed plugins', 'manage plugins', 'plugin permissions', 'extensions'],
       account: true,
     },
   ],
@@ -218,7 +346,13 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       id: 'user_privacy',
       label: 'Who can contact you',
       line: 'Who can DM you and who can send you friend requests.',
-      keywords: ['direct messages', 'dm', 'friend requests'],
+      keywords: [
+        'direct messages',
+        'dm',
+        'friend requests',
+        'who can message me',
+        'contact permissions',
+      ],
     },
     {
       id: 'user_links',
@@ -238,12 +372,28 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       id: 'user_photo_details',
       label: 'Photo details',
       line: 'Whether the location, camera and other details stay in the photos you send.',
-      keywords: ['metadata', 'exif', 'gps', 'location', 'camera', 'pictures', 'images'],
+      keywords: [
+        'metadata',
+        'exif',
+        'gps',
+        'location',
+        'camera',
+        'pictures',
+        'images',
+        'photo privacy',
+      ],
     },
     {
       id: 'user_blocked',
       label: 'Blocked users',
-      keywords: ['block', 'unblock'],
+      keywords: [
+        'block',
+        'unblock',
+        'block list',
+        'blocklist',
+        'blocked people',
+        'blocked accounts',
+      ],
     },
   ],
   general: [
@@ -544,7 +694,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_display_muted_unread',
       label: 'Show unread on muted channels, faded',
-      keywords: ['channel list', 'unread dot', 'mute', 'accessibility'],
+      keywords: ['channel list', 'unread dot', 'muted channel badge', 'accessibility'],
     },
     {
       id: 'user_display_saturation',
@@ -591,13 +741,38 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       line: 'Check your visible IP address.',
       keywords: ['network', 'ip address', 'check'],
     },
+    {
+      id: 'user_address_card',
+      label: 'Signed address cards',
+      line: 'Check an anchor file against a CID on this device.',
+      keywords: ['address', 'network', 'instance', 'anchor', 'signature', 'CID'],
+    },
+    {
+      id: 'user_mesh',
+      label: 'Mesh',
+      line: 'Manage paired Meshtastic nodes and check how much text fits in a packet.',
+      keywords: ['mesh', 'LoRa', 'Meshtastic', 'radio', 'pairing'],
+      guest: { label: 'Mesh', line: 'Mesh needs an account.', keywords: ['LoRa', 'Meshtastic'] },
+    },
   ],
   notifications: [
     {
       id: 'user_notifications',
       label: 'Notifications',
       line: 'Desktop notifications and custom settings for servers and DMs.',
-      keywords: ['desktop notifications', 'sound', 'mute'],
+      keywords: [
+        'desktop notifications',
+        'sound',
+        'alerts',
+        'mute',
+        'unmute',
+        'muting',
+        'muted channels',
+        'muted servers',
+        'muted DMs',
+        'mentions',
+        'notification level',
+      ],
     },
   ],
   command_log: [
@@ -619,8 +794,35 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
   palette: [
     {
       id: 'user_palette',
-      label: 'Command palette',
-      keywords: ['search index', 'history'],
+      label: 'Find a command or place',
+      keywords: [
+        'command palette',
+        'open command palette',
+        'open palette',
+        'quick search',
+        'shortcut',
+        'prefixes',
+        'find commands',
+      ],
+    },
+    {
+      id: 'user_palette_index',
+      label: 'Search index',
+      keywords: ['indexing', 'clear index', 'message search', 'member search', 'loaded only'],
+    },
+    {
+      id: 'user_palette_history',
+      label: 'History',
+      keywords: [
+        'recent commands',
+        'forget recent commands',
+        'clear history',
+        'API request history',
+      ],
+      guest: {
+        label: 'History',
+        keywords: ['recent commands', 'forget recent commands', 'clear history'],
+      },
     },
   ],
   sync: [
@@ -692,6 +894,10 @@ export const settingsRows = (
     security,
     funEffects = true,
     p2p = false,
+    letters = false,
+    profileVisibility = false,
+    remoteProfiles = false,
+    webPush = false,
   }: {
     signedIn: boolean
     desktop: boolean
@@ -699,6 +905,10 @@ export const settingsRows = (
     security?: { on: boolean; enrol: boolean; phrase: boolean; tokens?: boolean }
     funEffects?: boolean
     p2p?: boolean
+    letters?: boolean
+    profileVisibility?: boolean
+    remoteProfiles?: boolean
+    webPush?: boolean
   }
 ): SearchRow[] =>
   (section === 'desktop' && !desktop ? [] : ROWS[section])
@@ -708,6 +918,7 @@ export const settingsRows = (
         : row.id !== 'user_device_proxy' && row.id !== 'user_proxy_rules'
     )
     .filter(r => signedIn || !r.account)
+    .filter(r => letters || r.id !== 'user_letters')
     .filter(r => p2p || r.id !== 'user_p2p_storage')
     .filter(r => funEffects || (r.id !== 'user_fun' && r.id !== 'user_style'))
     .filter(r => {
@@ -718,13 +929,34 @@ export const settingsRows = (
       if (r.id === 'user_phrase') return security.phrase
       return true
     })
-    .map(({ account: _account, guest, ...row }) => ({
-      section,
-      ...row,
-      ...(signedIn ? {} : guest),
-    }))
+    .map(({ account: _account, guest, ...row }) => {
+      if (!signedIn) return { section, ...row, ...guest }
+      // Search terms for optional controls follow the same gates as their
+      // host rows. Do not change the shared catalog when switching accounts.
+      if (row.id === 'user_privacy') {
+        row.keywords = [
+          ...(row.keywords ?? []),
+          ...(profileVisibility
+            ? [
+                'profile visibility',
+                'who can see my profile',
+                'find me by name',
+                'who can see your profile and find you by name',
+              ]
+            : []),
+          ...(remoteProfiles
+            ? ['profile on other instances', 'remote profile', 'profile federation']
+            : []),
+        ]
+      }
+      if (row.id === 'user_notifications' && webPush)
+        row.keywords = [...(row.keywords ?? []), 'push notifications', 'quiet hours', 'time zone']
+      return { section, ...row }
+    })
 
 const FOCUS_SECTION: Record<SettingsFocus, SettingsSection> = {
+  account_limits: 'profile',
+  activitypub: 'social',
   bio: 'profile',
   display_name: 'profile',
   p2p_limits: 'p2p',

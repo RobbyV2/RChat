@@ -65,6 +65,7 @@ fn every_client_frame_keeps_its_fields() {
         json!({"type":"rtc_signal","to":"p","channel_id":42,"dm_id":null,"payload":{"s":"x"}}),
         json!({"type":"typing","scope":"server"}),
         json!({"type":"typing_stop","scope":"server"}),
+        json!({"type":"remote","host":"holder.example","channel_id":4,"msg":{"type":"subscribe"}}),
         json!({"type":"room_follow","publications":["room"]}),
         json!({"type":"room_voice_join","publication":"room","channel":"ch"}),
         json!({"type":"room_voice_leave"}),

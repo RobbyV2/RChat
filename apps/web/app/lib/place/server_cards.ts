@@ -1,14 +1,20 @@
 import { currentServer } from '../current_server'
+import { validColor } from '../hex_color'
 import type { Target } from '../actions/types'
 import { hostedMembersHidden, p2pMembersHidden } from '../member_list'
 import { roomName, serverName, type ServerName } from '../names'
 import { railItems, type RailEntry } from '../nav_layout'
 import { mutedOf } from '../notify'
 import { serverPings, serverUnread as peerUnread } from '../p2p/alerts'
-import { roomBanner } from '../p2p/roles'
+import { roomBanner, viewCan } from '../p2p/roles'
 import { ownsP2pServer } from '../p2p/server/types'
+import { P } from '../p2p/state'
 import { loaded as rulesLoaded } from '../perms'
-import { scopeMuted, serverPingCount, serverUnread } from '../selectors'
+import { scopeMuted, serverAdminPerms, serverPingCount, serverUnread } from '../selectors'
+import { hasPerm, Perm } from '../types'
+import { scheduleFor } from '../server_browser/events'
+import { appTiles } from '../server_browser/apps'
+import { hostedActivity, peerActivity, snippetsFor, voiceFaces } from '../server_browser/content'
 import {
   initialPreview,
   savedPreview,
@@ -28,9 +34,13 @@ export interface ServerCard {
   id: string
   name: ServerName
   glyph: AboutGlyph
+  banner: string | null
   facts: PreviewFacts
   preview: SavedPreview | null
   detailed: boolean
+  manage: boolean
+  joinedAt: number | null
+  activity(): number | null
   unread: boolean
   pings: number
   muted: boolean
@@ -42,13 +52,14 @@ export interface ServerCard {
 
 interface Page {
   owner: string | null
+  peerKey: string | null
   cards: ServerCard[]
   more: (() => Promise<void>) | null
 }
 
 export type ServerCards = Live<Page>
 
-const empty: Page = { owner: null, cards: [], more: null }
+const empty: Page = { owner: null, peerKey: null, cards: [], more: null }
 
 type Position = { at: number; folder: string | null }
 const order = <T>(
@@ -83,9 +94,22 @@ function hosted({ account }: HostedAccount): ServerCards {
         s.groupPings,
         s.notifyPrefs,
         s.voiceUsers,
+        s.members,
+        s.memberInfo,
         s.channelLabelEpoch,
         s.channelLabelEpochs,
         s.settings.member_lists,
+        s.settings.room_events,
+        s.settings.workspace_apps,
+        s.applicationsRevision,
+        s.messages,
+        s.blocked,
+        s.staffOpen,
+        s.stale,
+        s.e2ee.shown,
+        s.streamer,
+        s.token,
+        account.lifetime.sessionMark(),
         viewing.useViewing.getState().revision,
         rulesLoaded(),
       ] as const
@@ -99,10 +123,15 @@ function hosted({ account }: HostedAccount): ServerCards {
         entries,
         (summary, position) => {
           const { name: id } = summary
+          const place = HostedServer.open(account, id)
           const detail = currentServer(s, id)
+          const banner = (detail ?? summary).banner_color
           const channels = new Map<string, { name: string; kind: 'text' | 'forum' | 'voice' }>()
           for (const ch of detail?.channels ?? []) {
-            if (viewing.canView(channelTarget(me.username, 'instance', id, ch, conn)))
+            if (
+              !s.staffOpen.includes(ch.id) &&
+              viewing.canView(channelTarget(me.username, 'instance', id, ch, conn))
+            )
               channels.set(String(ch.id), { name: ch.name, kind: ch.kind })
           }
           const counts =
@@ -119,11 +148,23 @@ function hosted({ account }: HostedAccount): ServerCards {
           return {
             id,
             name: serverName(summary, summary.creator === me.username),
-            place: HostedServer.open(account, id),
+            place,
+            joinedAt:
+              'joined_at' in summary && typeof summary.joined_at === 'number'
+                ? summary.joined_at
+                : null,
+            activity: () => hostedActivity(place, channels.keys()),
             glyph: { kind: 'hosted', server: id, displayName: summary.display_name },
+            banner: validColor(banner) ? banner : null,
             target: { kind: 'server', server: id, ...position },
             facts: {
               description: detail ? detail.description : (summary.description ?? null),
+              get apps() {
+                return detail ? appTiles(place) : undefined
+              },
+              snippet: snippetsFor(place),
+              speakers: () => voiceFaces(place, channels),
+              schedule: scheduleFor(place),
               channels,
               counts,
               voice: listedVoiceCount(detail?.channels, s.voiceUsers, ch =>
@@ -132,6 +173,10 @@ function hosted({ account }: HostedAccount): ServerCards {
             },
             preview: savedPreview((detail ?? summary).preview ?? undefined),
             detailed: detail !== undefined,
+            manage:
+              !!detail &&
+              (detail.my_perms == null || hasPerm(detail.my_perms, Perm.ManageServer)) &&
+              hasPerm(serverAdminPerms(s, id), Perm.ManageServer),
             unread: serverUnread(s, id),
             pings: serverPingCount(s, id),
             muted: scopeMuted(s, { kind: 'server', name: id }),
@@ -140,7 +185,7 @@ function hosted({ account }: HostedAccount): ServerCards {
           }
         }
       )
-      return { owner: me.username, cards, more: more ? s.loadMoreServers : null }
+      return { owner: me.username, peerKey: null, cards, more: more ? s.loadMoreServers : null }
     }
   )
   return {
@@ -172,6 +217,13 @@ function peer({ account, app }: P2pIdentity): ServerCards {
         viewing.useViewing.getState().revision,
         rulesLoaded(),
         account.identities.get(app.localId),
+        p.reader,
+        p.elsewhere,
+        p.contacts,
+        p.chat?.messages,
+        account.indexer.useIndexStatus.getState(),
+        s.token,
+        account.lifetime.sessionMark(),
       ] as const
     },
     ([enabled, owner, me, servers, entries, username, guest, allowed, lists, prefs]): Page => {
@@ -195,9 +247,12 @@ function peer({ account, app }: P2pIdentity): ServerCards {
         entries,
         (v, position) => {
           const { id } = v
+          const place = P2pRoom.open(app, id)
+          const banner = roomBanner(v)
           const channels = new Map<string, { name: string; kind: 'text' | 'forum' | 'voice' }>()
           for (const ch of v.channels) {
-            if (ch.gone || (ch.kind !== 'text' && ch.kind !== 'voice')) continue
+            if (ch.gone || (ch.kind !== 'text' && ch.kind !== 'voice' && ch.kind !== 'forum'))
+              continue
             if (viewing.canView(app.listedChannelTarget(owner, id, ch)))
               channels.set(ch.id, { name: ch.name, kind: ch.kind })
           }
@@ -208,24 +263,31 @@ function peer({ account, app }: P2pIdentity): ServerCards {
           return {
             id,
             name: roomName(v.name, ownsP2pServer(v, me)),
-            place: P2pRoom.open(app, id),
+            place,
+            joinedAt: Math.floor((v.members.find(m => m.ik === me)?.joinedAt ?? 0) / 1000) || null,
+            activity: () => peerActivity(place, v, channels.keys()),
             glyph: {
               kind: 'room',
               seed: id,
               name: v.name,
               icon: v.about.icon,
-              color: roomBanner(v) ?? null,
+              color: banner ?? null,
               pic: v.about.pic,
             },
+            banner: validColor(banner) ? banner : null,
             target: { kind: 'p2p_server', v, ...position },
             facts: {
               description: v.about.text,
+              snippet: snippetsFor(place),
+              speakers: () => voiceFaces(place, channels),
+              schedule: scheduleFor(place),
               channels,
               counts,
               voice: listedVoiceCount(v.channels, v.voice, ch => channels.has(ch.id)),
             },
             preview: v.about.preview === undefined ? initialPreview : v.about.preview,
             detailed: !v.about.partial,
+            manage: !v.readOnly && viewCan(v, P.ManageServer),
             unread: peerUnread(v, prefs, now),
             pings: serverPings(v, prefs),
             muted: mutedOf(prefs, { kind: 'p2ps', room: id }, now),
@@ -233,7 +295,7 @@ function peer({ account, app }: P2pIdentity): ServerCards {
           }
         }
       )
-      return { owner, cards, more: null }
+      return { owner, peerKey: me, cards, more: null }
     }
   )
   return {
@@ -242,6 +304,7 @@ function peer({ account, app }: P2pIdentity): ServerCards {
       const off = [
         store.subscribe(changed),
         app.useP2p.subscribe(changed),
+        account.indexer.useIndexStatus.subscribe(changed),
         viewing.useViewing.subscribe(changed),
         account.identities.subscribe(changed),
       ]

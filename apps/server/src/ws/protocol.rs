@@ -171,6 +171,7 @@ pub use rchat_wire::E2EE_CAP;
 /// The first frame's session token, what the app supports, its trust token and client id.
 pub(super) struct First {
     pub token: Option<String>,
+    pub tab: Option<String>,
     pub caps: Caps,
     pub trust: Option<String>,
     pub client: Option<String>,
@@ -188,12 +189,14 @@ pub(super) async fn first_frame(socket: &mut WebSocket) -> Option<First> {
                         client,
                     }) => First {
                         token,
+                        tab: crate::infrastructure::placement::sockets::tab(&text, &caps),
                         caps: Caps::of(&caps),
                         trust,
                         client,
                     },
                     Ok(_) | Err(_) => First {
                         token: None,
+                        tab: None,
                         caps: Caps::default(),
                         trust: None,
                         client: None,

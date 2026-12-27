@@ -1,4 +1,6 @@
 pub(crate) mod codes;
+mod identity;
+pub(crate) use identity::Identity;
 
 use crate::api::SettingsExt as _;
 use std::collections::HashMap;
@@ -64,6 +66,10 @@ pub enum PasswordKind {
 /// An invite link: its code and the path of the link on this instance.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct InviteLinkInfo {
+    /// Stable id of a standing invite link, visible only to its managers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub id: Option<i64>,
     /// The invite code, or the server name for its name link.
     #[schema(example = "k7m2p9xq4tzr")]
     pub code: String,
@@ -78,6 +84,7 @@ pub struct InviteLinkInfo {
 impl InviteLinkInfo {
     pub fn of(code: String) -> InviteLinkInfo {
         InviteLinkInfo {
+            id: None,
             custom: false,
             path: format!("/i/{code}/"),
             code,
@@ -174,6 +181,17 @@ pub enum LinkStop {
     MakerCantInvite,
 }
 
+/// A previous permanent password. The password itself is never sent.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct EarlierPassword {
+    /// Stable password id, kept if the same password is set again.
+    pub id: i64,
+    /// Total recorded uses of this password, including earlier periods of use.
+    pub uses: i64,
+    /// When the server stopped accepting this password, in Unix seconds.
+    pub revoked_at: i64,
+}
+
 /// The access settings of a server.
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct ServerPasswords {
@@ -181,11 +199,22 @@ pub struct ServerPasswords {
     pub protected: bool,
     /// Whether the server has a permanent password.
     pub permanent: bool,
+    /// The current permanent password id, for managers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub permanent_id: Option<i64>,
+    /// Earlier permanent passwords, for managers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub earlier: Vec<EarlierPassword>,
+    /// Pass as `earlier_before` for more earlier permanent passwords.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub earlier_next: Option<i64>,
     /// Whether the server is closed: protected, without a permanent password and without a
     /// live extra password, so nobody new can join.
     pub closed: bool,
-    /// Extra passwords, newest first, 50 a page. Dead passwords are purged 30 days after they
-    /// stopped working.
+    /// Extra passwords, newest id first, 50 a page. The normal list includes 30 days of history.
     pub passwords: Vec<ServerPassword>,
     /// The `before` of the next page; `null` on the last one.
     #[serde(default)]
@@ -199,9 +228,10 @@ pub struct NewPassword {
     /// blank or omitted means none; at most 100 characters.
     label: Option<String>,
     /// The password. Trimmed; blank or omitted generates four random words joined by `-`. At
-    /// most 200 characters, and different from the permanent password and from every other
-    /// password of the server (also dead ones that are still listed).
+    /// most 200 characters. An ended password reuses its original id and use count.
     password: Option<String>,
+    /// Send zero to ask for confirmation before reuse, then the id to confirm it.
+    reuse_id: Option<i64>,
     /// Seconds until it expires, 60 to 31536000 (one year). Use either this or `expires_at`;
     /// omit both for no expiry.
     expires_in: Option<i64>,
@@ -350,7 +380,10 @@ async fn listed(
         }
         let plain: String = r.try_get(10)?;
         let sealed: Option<Vec<u8>> = r.try_get(11)?;
-        if p.kind == PasswordKind::Link && (!plain.is_empty() || sealed.is_some()) {
+        if p.status == PasswordStatus::Live
+            && p.kind == PasswordKind::Link
+            && (!plain.is_empty() || sealed.is_some())
+        {
             // A code that no longer opens (its key is gone) is listed without it.
             let opened = crate::crypt::secrets::open_or(
                 db,
@@ -408,6 +441,12 @@ pub struct PasswordQuery {
     created_by: Option<String>,
     /// Only rows older than this id, for the next page.
     before: Option<i64>,
+    /// Set to 1 to list only ended passwords, including those older than 30 days.
+    ended: Option<i64>,
+    /// Exclusive id for the next page of ended passwords.
+    cursor: Option<i64>,
+    /// Exclusive id for the next page of earlier permanent passwords.
+    earlier_before: Option<i64>,
     /// Rows per page, 1 to 50 (default 50).
     limit: Option<i64>,
 }
@@ -417,7 +456,10 @@ pub struct PasswordQuery {
 /// Returns the access settings of the server: whether it is protected, whether it has a
 /// permanent password, whether it is closed, and its extra passwords (temporary passwords,
 /// tickets and invite links) with their status, newest first, 50 at a time (`next` is the
-/// `before` of the next page). Hashes and passwords are never returned; a link's code comes back
+/// `before` of the next page). The ordinary window contains live passwords and up to 30 days
+/// of history. Use `ended=1` with `cursor` set to the previous page's `next` to read all ended
+/// passwords. Managers also see the current `permanent_id` and an `earlier` page of previous
+/// permanent passwords. Hashes and passwords are never returned; a link's code comes back
 /// only to whoever made it (`link`, for links made since codes are kept), anyone else sees its
 /// last 4 characters (`tail`). Requires Manage invites, Create invites (17179869184) or Manage
 /// server settings. Manage invites lists every extra password, `created_by` narrows it to one
@@ -446,6 +488,9 @@ pub(crate) async fn list_passwords(
     let PasswordQuery {
         created_by,
         before,
+        ended,
+        cursor,
+        earlier_before,
         limit,
     } = query;
     guard_rchat(&state.db, &name.to_lowercase()).await?;
@@ -465,11 +510,44 @@ pub(crate) async fn list_passwords(
         let _may_manage_server = access.grant::<grants::ManageServer>(db).await?;
     }
     let permanent = access.has_permanent_password(db).await?;
+    let manager = invites || access.has_perm(db, Perm::ManageServer).await;
+    let permanent_id = if manager && permanent {
+        stored::permanent_id(db, access.key()).await?
+    } else {
+        None
+    };
+    let mut earlier = Vec::new();
+    let mut earlier_next = None;
+    if manager && created_by.is_none() && ended != Some(1) && before.is_none() {
+        let rows = stored::earlier(
+            db,
+            access.key(),
+            earlier_before.unwrap_or(i64::MAX),
+            PAGE + 1,
+        )
+        .await?;
+        let more = rows.len() > PAGE as usize;
+        earlier.extend(
+            rows.into_iter()
+                .take(PAGE as usize)
+                .map(|(id, uses, revoked_at)| EarlierPassword {
+                    id,
+                    uses,
+                    revoked_at,
+                }),
+        );
+        if more {
+            earlier_next = earlier.last().map(|row| row.id);
+        }
+    }
     let closed = protected && !permanent && stored::live_count(db, access.key(), t).await? == 0;
     if !invites && !own {
         return Ok(Json(ServerPasswords {
             protected,
             permanent,
+            permanent_id,
+            earlier,
+            earlier_next,
             closed,
             passwords: Vec::new(),
             next: None,
@@ -485,9 +563,17 @@ pub(crate) async fn list_passwords(
     let rows = stored::page(
         db,
         access.key(),
-        before.unwrap_or(i64::MAX),
-        maker.as_deref().unwrap_or(""),
-        size + 1,
+        stored::Page {
+            before: cursor.or(before).unwrap_or(i64::MAX),
+            maker: maker.as_deref().unwrap_or(""),
+            limit: size + 1,
+            window: state
+                .limits
+                .server_invites_stored
+                .max(state.limits.server_invites_live),
+            ended: ended == Some(1),
+            at: t,
+        },
     )
     .await?;
     let more = rows.len() as i64 > size;
@@ -509,6 +595,9 @@ pub(crate) async fn list_passwords(
     Ok(Json(ServerPasswords {
         protected,
         permanent,
+        permanent_id,
+        earlier,
+        earlier_next,
         closed,
         passwords,
         next,
@@ -554,8 +643,8 @@ fn expiry(
 /// maker is a member who may make links (a timeout stops it while it runs, leaving ends it). A
 /// blank `password` generates four random words. The response is the only time the password is
 /// returned. A chosen password needs at least 8 characters. A server has at most
-/// `SERVER_INVITES_LIVE` (1000) live extra passwords and keeps at most `SERVER_INVITES_STORED`
-/// (5000) in all (dead ones are purged 30 days after they stop working). Requires the Manage
+/// `SERVER_INVITES_LIVE` live extra passwords. Ended passwords retain their id and uses.
+/// A spent ticket cannot be issued again. Requires the Manage
 /// invites permission, or for a link Create invites (17179869184, which @everyone holds by
 /// default). A link made with Create invites alone can't open a closed server (`This server is
 /// closed to new members`), counts against the `MEMBER_INVITES_LIVE` (10) working links one
@@ -574,10 +663,11 @@ fn expiry(
     request_body = NewPassword,
     responses(
         (status = 200, description = "The new password, with the password itself", body = CreatedPassword),
-        (status = 400, description = "A password for a server without one, a server with as many live extra passwords or stored ones as the limits allow, a member link while the server is closed, an invalid label, password (shorter than 8 characters or longer than 200), expiry or use limit, or a password the server already uses or used. Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
+        (status = 400, description = "A password for a server without one, a server with as many live extra passwords as the limit allows, a member link while the server is closed, an invalid label, password (shorter than 8 characters or longer than 200), expiry or use limit, or a live password or a spent ticket. Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage invites permission (Create invites for a link), or the rchat server", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
+        (status = 409, description = "An ended password needs confirmation when reuse_id was supplied. Retry with its id to confirm.", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict or the general bucket, or `Too many attempts. Try again later` (JSON) while the server is busy checking passwords", body = ApiErrorBody)
     ),
@@ -592,6 +682,7 @@ pub(crate) async fn create_password(
     let NewPassword {
         label,
         password,
+        reuse_id,
         expires_in,
         expires_at,
         max_uses,
@@ -710,19 +801,11 @@ pub(crate) async fn create_password(
             "That password is already in use",
         ));
     }
-    let lookup = password_lookup(db, access.name(), &secret).await?;
-    let taken = stored::lookup_taken(db, access.key(), &lookup).await?;
-    if taken {
-        return Err(ApiError::conflict(
-            StatusCode::BAD_REQUEST,
-            "That password was already used here. Pick another one",
-        ));
-    }
+    let identity = Identity::prepare(db, access.key(), access.name(), &secret).await?;
     let found_by = match link {
         true => Some(code_lookup(db, &secret).await?),
         false => None,
     };
-    rare::take(&state, Rare::ServerPassword, Some(&user))?;
     let sealer = crate::crypt::secrets::Sealer::of(db)
         .await
         .map_err(ApiError::internal)?;
@@ -730,18 +813,28 @@ pub(crate) async fn create_password(
     let created_by = actor.named().map(str::to_string);
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
+    identity
+        .restore(
+            &mut tx,
+            access.key(),
+            identity::Purpose::Extra(max_uses),
+            reuse_id,
+            t,
+        )
+        .await?;
+    rare::take(&state, Rare::ServerPassword, Some(&user))?;
     let row = stored::add(
         &mut tx,
         access.key(),
         &stored::NewExtra {
             label: label.as_deref(),
-            lookup: &lookup,
+            lookup: &identity.lookup,
             created_by: created_by.as_deref(),
             at: t,
             expires_at,
             max_uses,
             room,
-            stored_max: state.limits.server_invites_stored,
+            original: identity.original.as_deref(),
             found_by: found_by.as_deref(),
             own_only: right.own_only(),
             own_max: state.limits.member_invites_live,
@@ -751,10 +844,9 @@ pub(crate) async fn create_password(
     )
     .await
     .map_err(|e| match &e {
-        sqlx::Error::Database(d) if d.is_unique_violation() => ApiError::conflict(
-            StatusCode::BAD_REQUEST,
-            "That password was already used here. Pick another one",
-        ),
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            ApiError::conflict(StatusCode::BAD_REQUEST, "That password is already in use")
+        }
         _ => ApiError::from(e),
     })?;
     let Some((held, row)) = row else {
@@ -769,12 +861,7 @@ pub(crate) async fn create_password(
             {
                 member_full()
             }
-            () if stored::live_count(db, access.key(), t).await? >= room => full(own, live_max),
-            () => ApiError::limit(
-                StatusCode::BAD_REQUEST,
-                "Too many old passwords. They are removed 30 days after they stop working",
-                &rchat_settings::items::SERVER_INVITES_STORED,
-            ),
+            () => full(own, live_max),
         });
     };
     let info = password_row(&row, t)?;
@@ -840,15 +927,36 @@ pub(crate) fn kind_word(kind: PasswordKind) -> &'static str {
     }
 }
 
-/// The kind of the extra password that opened the server for `access`, its label and who made
-/// it, for `member.join` audit entries.
+/// The id and attribution used by the member list, audit and join automations.
 pub(crate) async fn joined_with(
     conn: &mut sqlx::AnyConnection,
-    access: &ServerAccess,
-) -> sqlx::Result<Option<(PasswordKind, Option<String>, Option<String>)>> {
-    let row = stored::opened_with(conn, access).await?;
-    row.map(|r| password_row(&r, 0).map(|p| (p.kind, p.label, p.created_by)))
-        .transpose()
+    pass: &crate::api::access::JoinPass<'_>,
+) -> Result<Option<audit::JoinCode>, ApiError> {
+    let Some(id) = pass.joined_via(conn).await? else {
+        return Ok(None);
+    };
+    if pass.cause() == rchat_access_policy::decide::JoinCause::Password {
+        return Ok(Some(audit::JoinCode {
+            id,
+            kind: "permanent",
+            label: None,
+            invited_by: None,
+        }));
+    }
+    let row = stored::opened_with(conn, pass.access())
+        .await?
+        .ok_or_else(|| pass.access().gone())?;
+    let p = password_row(&row, 0)?;
+    Ok(Some(audit::JoinCode {
+        id,
+        kind: kind_word(p.kind),
+        label: p.label,
+        invited_by: if p.kind == PasswordKind::Link {
+            p.created_by
+        } else {
+            None
+        },
+    }))
 }
 
 const CUSTOM_LABEL: &str = "Custom code";
@@ -860,6 +968,7 @@ fn name_link(name: &str) -> InviteLinkInfo {
         .remove(b'_');
     let encoded = percent_encoding::utf8_percent_encode(name, PATH_NAME);
     InviteLinkInfo {
+        id: None,
         code: name.to_owned(),
         custom: false,
         path: format!("/invite/{encoded}/"),
@@ -880,7 +989,8 @@ async fn standing_link_on(
     }
     let row = stored::standing(conn, server).await?;
     Ok(match row {
-        Some((code, label)) => Some(InviteLinkInfo {
+        Some((id, code, label)) => Some(InviteLinkInfo {
+            id: Some(id),
             custom: label.as_deref() == Some(CUSTOM_LABEL),
             ..InviteLinkInfo::of(code)
         }),
@@ -891,26 +1001,30 @@ async fn standing_link_on(
 
 /// A new invite link for a server, with its two lookup keys.
 pub(crate) struct NewLink {
+    id: Option<i64>,
     code: String,
-    lookup: String,
+    identity: Identity,
     found_by: String,
     custom: bool,
 }
 
 impl NewLink {
     pub(crate) async fn make(db: &Db, server: &str) -> Result<NewLink, ApiError> {
-        Self::with_code(db, server, new_code(), false).await
+        let code = new_code();
+        Ok(NewLink {
+            id: None,
+            custom: false,
+            identity: Identity::fresh(password_lookup(db, server, &code).await?),
+            found_by: code_lookup(db, &code).await?,
+            code,
+        })
     }
 
-    async fn with_code(
-        db: &Db,
-        server: &str,
-        code: String,
-        custom: bool,
-    ) -> Result<Self, ApiError> {
+    async fn custom(db: &Db, server: ServerKey<'_>, code: String) -> Result<Self, ApiError> {
         Ok(NewLink {
-            custom,
-            lookup: password_lookup(db, server, &code).await?,
+            id: None,
+            custom: true,
+            identity: Identity::prepare(db, server, server.name(), &code).await?,
             found_by: code_lookup(db, &code).await?,
             code,
         })
@@ -918,13 +1032,14 @@ impl NewLink {
 
     pub(crate) fn info(&self) -> InviteLinkInfo {
         InviteLinkInfo {
+            id: self.id,
             custom: self.custom,
             ..InviteLinkInfo::of(self.code.clone())
         }
     }
 
-    /// Stores it as the invite link of `server`, within the caps of live and stored passwords.
-    /// `None` when they are reached.
+    /// Stores the server link within the live limit. Never assign a generated link
+    /// the text of another password, including a retired one.
     pub(crate) async fn insert(
         &mut self,
         db: &Db,
@@ -934,45 +1049,49 @@ impl NewLink {
         created_by: Option<&str>,
         t: i64,
     ) -> Result<Option<i64>, ApiError> {
-        for attempt in 0..2 {
-            if let Some(id) = self.try_insert(conn, limits, server, created_by, t).await? {
-                return Ok(Some(id));
+        if !self.custom {
+            let scope = stored::scope_on(&mut *conn, server).await?;
+            for attempt in 0..2 {
+                if let Some(name) = scope.as_deref().filter(|name| *name != server.name()) {
+                    self.identity.original = Some(password_lookup(db, name, &self.code).await?);
+                }
+                if !stored::collides(
+                    conn,
+                    server,
+                    &self.found_by,
+                    &self.identity.lookup,
+                    self.identity.original.as_deref(),
+                )
+                .await?
+                {
+                    break;
+                }
+                if attempt == 1 {
+                    return Err(code_taken());
+                }
+                *self = Self::make(db, server.name()).await?;
             }
-            let collided = stored::collides(conn, server, &self.found_by, &self.lookup).await?;
-            if !collided {
-                return Ok(None);
-            }
-            if self.custom || attempt == 1 {
-                return Err(code_taken());
-            }
-            *self = Self::make(db, server.name()).await?;
         }
-        unreachable!("both insert attempts return")
-    }
-
-    async fn try_insert(
-        &self,
-        conn: &mut sqlx::AnyConnection,
-        limits: &crate::limits::Limits,
-        server: ServerKey<'_>,
-        created_by: Option<&str>,
-        t: i64,
-    ) -> Result<Option<i64>, ApiError> {
-        Ok(stored::add_standing(
+        self.id = stored::add_standing(
             conn,
             server,
             &stored::NewStanding {
-                lookup: &self.lookup,
+                lookup: &self.identity.lookup,
+                original: self.identity.original.as_deref(),
                 created_by,
                 at: t,
                 code: &self.code,
                 found_by: &self.found_by,
                 live_max: limits.server_invites_live,
-                stored_max: limits.server_invites_stored,
                 label: self.custom.then_some(CUSTOM_LABEL),
             },
         )
-        .await?)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(d) if d.is_unique_violation() => code_taken(),
+            _ => ApiError::from(e),
+        })?;
+        Ok(self.id)
     }
 }
 
@@ -983,9 +1102,11 @@ async fn end_standing(
     server: ServerKey<'_>,
     actor: &Actor,
     t: i64,
-) -> Result<(), ApiError> {
+) -> Result<Option<i64>, ApiError> {
+    let mut ended = None;
     for link in stored::standing_links(tx, server).await? {
         let id = link.id();
+        ended = Some(id);
         stored::end(tx, &link, t).await?;
         stored::end_grants(tx, &link).await?;
         audit::record(
@@ -996,7 +1117,7 @@ async fn end_standing(
         )
         .await?;
     }
-    Ok(())
+    Ok(ended)
 }
 
 /// Get the invite link
@@ -1030,10 +1151,14 @@ pub(crate) async fn get_standing_invite(
     if super::servers::is_builtin(&state.db, access.name()).await {
         return Ok(Json(None));
     }
+    let manager = access.has_perm(&state.db, Perm::ManageInvites).await
+        || access.has_perm(&state.db, Perm::ManageServer).await;
     let mut conn = state.db.acquire().await?;
-    Ok(Json(
-        standing_link_on(&mut conn, access.key(), access.lite().join_mode).await?,
-    ))
+    let mut info = standing_link_on(&mut conn, access.key(), access.lite().join_mode).await?;
+    if !manager && let Some(link) = &mut info {
+        link.id = None;
+    }
+    Ok(Json(info))
 }
 
 /// Make a new invite link
@@ -1051,7 +1176,7 @@ pub(crate) async fn get_standing_invite(
     params(("name" = String, Path, description = "Server name, case-insensitive")),
     responses(
         (status = 200, description = "The new invite link", body = InviteLinkInfo),
-        (status = 400, description = "`Anyone can join this server by its name` with reason `invalid` and field `join_mode`: a server without a password needs no link. Or the server already has 50 live extra passwords or 500 stored ones", body = ApiErrorBody),
+        (status = 400, description = "`Anyone can join this server by its name` with reason `invalid` and field `join_mode`: a server without a password needs no link. Or the server has reached its live password limit", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage invites permission, or the rchat server", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
@@ -1158,8 +1283,8 @@ pub(crate) async fn delete_standing_invite(
 /// Revoke a server password
 ///
 /// Stops an extra password from letting anyone new join. Members who joined with it stay;
-/// guest grants issued through it end now. The password stays listed as `revoked` until it is
-/// purged 30 days later. Revoking a revoked password does nothing. Your own invite links take
+/// guest grants issued through it end now. The default list shows it as `revoked` for 30 days.
+/// Use `ended=1` to read older history. Revoking a revoked password does nothing. Your own invite links take
 /// Create invites; anyone else's take Manage invites and, once the role order is confirmed, a rank
 /// above whoever made it. Not available on the rchat server. Emits `server_updated` to the server, so
 /// guests whose grant ended lose the server. General rate-limit bucket.
@@ -1187,14 +1312,15 @@ pub(crate) async fn revoke_password(
 ) -> Result<Json<OkResp>, ApiError> {
     guard_rchat(&state.db, &name.to_lowercase()).await?;
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
-    let made_by = stored::maker(&state.db, access.key(), id).await?;
-    let right = access
-        .revoke_right(&state.db, made_by.flatten().as_deref())
-        .await?;
+    let made_by = stored::maker(&state.db, access.key(), id).await?.flatten();
+    let right = access.revoke_right(&state.db, made_by.as_deref()).await?;
     let actor = right.actor().clone();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
-    let Some((held, label)) = stored::find(&mut tx, access.key(), id).await? else {
+    // A revived row can have a new maker. Recheck the identity used by the rank
+    // decision while holding the same lock as the write.
+    let Some((held, label)) = stored::find(&mut tx, access.key(), id, made_by.as_deref()).await?
+    else {
         return Err(crate::api::access::missing(
             crate::api::access::Missing::Password,
         ));
@@ -1299,91 +1425,13 @@ pub(crate) async fn revoke_for_mode(
     stored::revoke_for_mode(conn, server, keep_custom, CUSTOM_LABEL, at).await
 }
 
-/// Compute Argon2 keys before taking the server write lock. Rows created concurrently are
-/// picked up under the lock; revocation between reading a row and renaming never restores it.
-pub(crate) struct RenameLinks {
-    known: HashMap<i64, String>,
-    salt: [u8; 16],
-}
-
-async fn renamed_lookup(
-    db: &Db,
-    conn: &mut sqlx::AnyConnection,
-    salt: [u8; 16],
-    row: &sqlx::any::AnyRow,
-) -> Result<String, ApiError> {
-    let code: Option<String> = row.try_get(1)?;
-    let id: i64 = row.try_get(0)?;
-    let member_code;
-    let source = match code.as_deref() {
-        Some(value) => value,
-        None => {
-            member_code = crate::crypt::secrets::open_or_on(
-                &crate::db::ring(db),
-                conn,
-                crate::crypt::secrets::LINK_TABLE,
-                crate::crypt::secrets::LINK_COLUMN,
-                &id.to_string(),
-                row.try_get(3)?,
-                row.try_get(2)?,
-            )
-            .await
-            .map_err(ApiError::internal)?;
-            &member_code
-        }
-    };
-    crate::api::auth::derive_key(source, salt).await
-}
-
-impl RenameLinks {
-    pub(crate) async fn prepare(
-        db: &Db,
-        old: ServerKey<'_>,
-        new_name: &str,
-    ) -> Result<Self, ApiError> {
-        let salt = super::access::password_salt(db, new_name).await?;
-        let mut known = HashMap::new();
-        let mut conn = db.acquire().await?;
-        for row in stored::stored_codes(&mut conn, old).await? {
-            known.insert(
-                row.try_get(0)?,
-                renamed_lookup(db, &mut conn, salt, &row).await?,
-            );
-        }
-        Ok(Self { known, salt })
-    }
-
-    pub(crate) async fn apply(
-        mut self,
-        db: &Db,
-        conn: &mut sqlx::AnyConnection,
-        name: ServerKey<'_>,
-        at: i64,
-    ) -> Result<(), ApiError> {
-        stored::revoke_codeless(conn, name, at).await?;
-        for row in stored::stored_codes(conn, name).await? {
-            let id: i64 = row.try_get(0)?;
-            let lookup = match self.known.remove(&id) {
-                Some(value) => value,
-                None => renamed_lookup(db, conn, self.salt, &row).await?,
-            };
-            stored::set_lookup(conn, name, id, &lookup).await?;
-        }
-        Ok(stored::clear_revoked_grants(conn, name).await?)
-    }
-}
-
-/// The extra password each of `names` joined the server with, when it is still listed.
+/// Manager-visible membership attribution, including ended passwords.
 pub(crate) async fn joined_via(
     db: &Db,
     server: ServerKey<'_>,
     names: &[String],
 ) -> Result<HashMap<String, JoinedVia>, ApiError> {
-    Ok(stored::joined_via(db, server, names)
-        .await?
-        .into_iter()
-        .map(|(name, (id, label))| (name, JoinedVia { id, label }))
-        .collect())
+    Ok(stored::joined_via(db, server, names).await?)
 }
 
 #[cfg(test)]

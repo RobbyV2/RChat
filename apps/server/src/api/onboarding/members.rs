@@ -342,9 +342,12 @@ async fn apply_roles(
     owner: Option<&str>,
     answers: &Answers,
     before: &[i64],
-) -> sqlx::Result<(Vec<i64>, Vec<i64>, Vec<i64>)> {
+) -> Result<(Vec<i64>, Vec<i64>, Vec<i64>), ApiError> {
     let before_ids: Vec<Id> = before.iter().map(|id| Id::Num(*id)).collect();
     let (give, take) = onb::role_change(c, answers, &before_ids);
+    if !give.is_empty() || !take.is_empty() {
+        crate::fed::rooms::require_mutable(conn, server).await?;
+    }
     let owner_bits = match owner {
         Some(owner) => plain_member_perms_in(&mut *conn, server, owner).await?,
         None => 0,

@@ -10,10 +10,13 @@
 {{- $peer := eq $u.role "peerjs" -}}
 {{- $deny := eq $u.role "deny" -}}
 {{- $app := not (or $peer $deny) -}}
-{{- $roll := and (not $site.single) $app -}}
+{{- $relay := eq $u.role "relay" -}}
+{{- $sfu := eq $u.role "sfu" -}}
+{{- $roll := and (not $site.single) $app (not $relay) (not $sfu) -}}
 {{- $tags := include "rchat.selector" (dict "name" $u.name "release" $r.Release.Name) -}}
 {{- $pool := default dict $u.pool -}}
 {{- $port := ternary 9001 3000 $peer -}}
+{{- $target := ternary 3270 $port $relay -}}
 {{ printf "\n---" }}
 apiVersion: apps/v1
 kind: Deployment
@@ -51,9 +54,19 @@ spec:
       {{- if $u.identity }}
       serviceAccountName: {{ $r.Release.Name }}-media
       {{- end }}
-      terminationGracePeriodSeconds: {{ add $v.drain.seconds 20 }}
-      {{- with $pool.nodeSelector }}
-      nodeSelector: {{ . | toYaml | nindent 8 }}
+      terminationGracePeriodSeconds: {{ add $site.drain 20 }}
+      {{- if $relay }}
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector: {{ $v.relay.nodeSelector | toYaml | nindent 8 }}
+      {{- end }}
+      {{- with $pool.affinity }}
+      affinity: {{ . | toYaml | nindent 8 }}
+      {{- end }}
+      {{- if and $sfu $v.sfu.nodeSelector }}
+      nodeSelector: {{ $v.sfu.nodeSelector | toYaml | nindent 8 }}
+      {{- else if $pool.nodeSelector }}
+      nodeSelector: {{ $pool.nodeSelector | toYaml | nindent 8 }}
       {{- end }}
       {{- with $pool.tolerations }}
       tolerations: {{ . | toYaml | nindent 8 }}
@@ -70,7 +83,13 @@ spec:
           imagePullPolicy: {{ $v.image.pullPolicy }}
           securityContext: {{ include "rchat.restricted" $r | nindent 12 }}
           ports:
-            - { name: http, containerPort: {{ $port }}, protocol: TCP }
+            - { name: http, containerPort: {{ $target }}, protocol: TCP }
+            {{- if $sfu }}
+            {{- $udp := default 10000 $v.env.SFU_PORT | int }}
+            - { name: sfu, containerPort: {{ $udp }}, hostPort: {{ $udp }}, protocol: UDP }
+            {{- else if $relay }}
+            - { name: stun, containerPort: {{ default 3478 $v.env.RELAY_PORT | int }}, protocol: UDP }
+            {{- end }}
           {{- if $app }}
           {{- include "rchat.env" $ctx | nindent 10 }}
           resources: {{ $u.resources | toYaml | nindent 12 }}

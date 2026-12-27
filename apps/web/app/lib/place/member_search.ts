@@ -19,6 +19,7 @@ import type { MemberView } from '../p2p/server/types'
 import { ownsP2pServer } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { PAGE } from '../paging'
+import { joinedWithText, passwordName, passwordWindow } from '../passwords'
 import { shownUser, type Person } from '../people'
 import { time } from '../platform/time'
 import { memberState, roleColor, serverAdminPerms } from '../selectors'
@@ -27,7 +28,6 @@ import { maskOf } from '../store'
 import { Perm, hasPerm, type MemberHit } from '../types'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
-import { ops } from '../api/gen'
 
 // Someone the members section of a server's settings lists.
 export interface SearchRow {
@@ -77,7 +77,6 @@ export interface MemberSearch {
 }
 
 const DEBOUNCE = 250
-const UNTITLED = 'Untitled password'
 
 const hosted = (account: AccountSession, server: string): MemberSearch => {
   const { store } = account
@@ -117,7 +116,7 @@ const hosted = (account: AccountSession, server: string): MemberSearch => {
     const names = roles.filter(r => m.role_ids.includes(r.id)).map(r => r.name)
     const facts = [
       names.join(', '),
-      m.joined_via ? `Joined with: ${m.joined_via.label ?? UNTITLED}` : '',
+      hit.joined_via && invites() ? joinedWithText(hit.joined_via) : '',
     ]
       .filter(Boolean)
       .join(' · ')
@@ -212,10 +211,17 @@ const hosted = (account: AccountSession, server: string): MemberSearch => {
     watch: () => {
       let live = true
       if (invites())
-        void sendTo(account, ask.call(ops.list_passwords, { path: { name: server } })).then(
+        void passwordWindow(account, server).then(
           found => {
             if (!live) return
-            via = found.passwords.map(p => ({ id: String(p.id), label: p.label ?? UNTITLED }))
+            via = found.passwords.map(p => ({
+              id: String(p.id),
+              label: passwordName(p.label, p.id),
+            }))
+            const permanentIds = [found.permanent_id, ...(found.earlier ?? []).map(p => p.id)]
+            for (const id of permanentIds) {
+              if (id) via.push({ id: String(id), label: passwordName('Server password', id) })
+            }
             for (const changed of heard) changed()
           },
           () => {}

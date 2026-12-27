@@ -3,6 +3,7 @@ pub mod call;
 pub mod connect;
 pub mod guard;
 pub mod health;
+pub mod hello;
 pub mod ids;
 pub mod invites;
 pub mod keys;

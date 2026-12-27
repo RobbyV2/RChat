@@ -137,11 +137,11 @@ async fn put(storage: &IdentityStorage, id: &str, payload: &impl Serialize) -> R
 }
 
 impl Device {
-    pub async fn start(path: PathBuf, mode: Start, limits: limits::Local) -> Result<Self> {
+    pub async fn start(slot: Slot, mode: Start, limits: limits::Local) -> Result<Self> {
         let rotate = matches!(&mode, Start::Import(..) | Start::Paired(..));
         let mut storage = None;
         let mut rows: Vec<Row> = if matches!(mode, Start::Open) {
-            let data = IdentityStorage::open(&path).await.map_err(storage_error)?;
+            let data = slot.load(false).await?;
             let rows = read(&data, "device").await?;
             storage = Some(data);
             rows
@@ -182,7 +182,7 @@ impl Device {
         let storage = if let Some(data) = storage {
             data
         } else {
-            let data = IdentityStorage::create(path).await.map_err(storage_error)?;
+            let data = slot.load(true).await?;
             data.store
                 .write(vec![
                     put(&data, "device", &rows).await?,

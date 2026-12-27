@@ -9,6 +9,11 @@ const WORDS: Record<InboxKind, string> = {
   role: 'mentioned your role',
   friend_request: 'sent you a friend request',
   friend_accept: 'accepted your friend request',
+  following: 'in a thread you follow',
+  event_due: 'scheduled an event for now',
+  event_started: 'scheduled a stage that started',
+  event_moved: 'has a rescheduled event',
+  event_cancelled: 'has a cancelled event',
 }
 
 // What someone did that notifies you, as the words after their name: in the inbox, a toast or a

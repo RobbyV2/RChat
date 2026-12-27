@@ -20,10 +20,13 @@ import { openActionMenu } from '../../lib/actions/menu'
 import { longPress } from '../context_menu'
 import { UserAvatar } from '../user_avatar'
 import { PageGroups } from '../settings_page'
-import { Button, ListRow, Pill, Select } from '../controls'
+import { Button, CheckRow, ListRow, Pill, Select } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Chips } from '../ui'
 import { AccountProtections } from './security'
+import { UserAccessSection } from './user_access'
+import { MoveAccounts } from './profile_moves'
+import { Covered } from '../covered'
 import { useAccountChanges } from './account_state'
 import type { Pages } from '../../lib/load'
 import {
@@ -78,6 +81,7 @@ export function AccountFacts({ account }: { account: AdminAccount }) {
   const since = (label: string, at?: number | null) =>
     at == null ? label : `${label} since ${new Date(at * 1000).toLocaleDateString()}`
   const facts: [string, string][] = [
+    ...(account.uid ? [['Account ID', String(account.uid)] as [string, string]] : []),
     ['Created', new Date(account.created_at * 1000).toLocaleDateString()],
     ['Sign-in', signInLine(account, Math.floor(time().now() / 1000))],
     ['Sessions', account.sessions.toLocaleString()],
@@ -218,6 +222,7 @@ export function UserPage({ username }: { username: string }) {
               facts={
                 <>
                   <AccountFacts account={account} />
+                  <UserAccessSection username={account.user.username} />
                   <AccountProtections account={account} mine={mine} />
                 </>
               }
@@ -233,12 +238,47 @@ export function UserPage({ username }: { username: string }) {
 
 // A page of accounts, each opening its page, and the way to the next one.
 export function AccountRows({ pages }: { pages: Pages<AdminListedAccount> }) {
+  const [selected, setSelected] = useState<string[] | null>(null)
+  const [moving, setMoving] = useState<string[] | null>(null)
+  const names = selected?.filter(name => pages.items.some(u => u.username === name)) ?? []
   return (
     <Stack gap="2xs">
-      {pages.items.map(u => (
-        <AccountRow key={u.username} user={u} />
-      ))}
+      <Row gap="xs" wrap>
+        <Button onClick={() => setSelected(selected ? null : [])}>
+          {selected ? 'Cancel selection' : 'Select accounts'}
+        </Button>
+        {selected && (
+          <Button disabled={!names.length} variant="tonal" onClick={() => setMoving(names)}>
+            Move selected ({names.length})
+          </Button>
+        )}
+      </Row>
+      {pages.items.map(u =>
+        selected ? (
+          <CheckRow
+            key={u.username}
+            checked={names.includes(u.username)}
+            disabled={names.length >= 500 && !names.includes(u.username)}
+            onChange={on =>
+              setSelected(on ? [...names, u.username] : names.filter(n => n !== u.username))
+            }
+            label={<Name of={personCalled(u.display_name, u.username)} withUsername fit />}
+            line={u.uid ? '#' + u.uid : undefined}
+          />
+        ) : (
+          <AccountRow key={u.username} user={u} />
+        )
+      )}
       <More pages={pages} auto />
+      {moving && (
+        <MoveAccounts
+          from={{ usernames: moving }}
+          close={() => {
+            setMoving(null)
+            setSelected(null)
+          }}
+        />
+      )}
     </Stack>
   )
 }
@@ -265,6 +305,11 @@ function AccountRow({ user }: { user: AdminListedAccount }) {
       description={
         user.two_factor !== undefined && (
           <Stack as="span" gap="2xs">
+            {!!user.uid && (
+              <span>
+                #{user.uid} · <Covered what="value">{user.profile_name ?? 'Default'}</Covered>
+              </span>
+            )}
             <span>
               Two-factor {factorLabel(user.two_factor).toLowerCase()} · Backup phrase{' '}
               {user.phrase ? 'set' : 'off'}

@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { plugin } from 'bun'
 import { setDeviceKeys, setDeviceStore } from '../../platform'
 import { shellDeviceKeys } from '../../platform/device_keys'
 import { ready as cryptoReady } from '../../crypto/load'
@@ -18,6 +17,18 @@ interface Shim {
   (target: typeof globalThis, config: Record<string, unknown>): unknown
 }
 
+interface BunPluginHost {
+  plugin(config: {
+    name: string
+    setup(build: {
+      module(
+        name: string,
+        loader: () => { exports: { default: typeof BunSqlite }; loader: string }
+      ): void
+    }): void
+  }): void
+}
+
 let installed: string | null = null
 
 export const installRuntime = async (opts: { dataDir: string }) => {
@@ -28,7 +39,8 @@ export const installRuntime = async (opts: { dataDir: string }) => {
   installed = opts.dataDir
   const dbs = join(opts.dataDir, 'db')
   mkdirSync(dbs, { recursive: true, mode: 0o700 })
-  plugin({
+  const bun = (globalThis as typeof globalThis & { Bun?: BunPluginHost }).Bun
+  bun?.plugin({
     name: 'bridge-sqlite',
     setup(build) {
       build.module('better-sqlite3', () => ({ exports: { default: BunSqlite }, loader: 'object' }))

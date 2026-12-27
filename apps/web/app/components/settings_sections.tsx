@@ -1,12 +1,14 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import { KeyRound, Ticket } from 'lucide-react'
 import { isHosted, type HostedServer, type P2pRoom } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import { joining } from '../lib/place/joining'
 import { copyText } from '../lib/clipboard'
-import { Button, TextField } from './controls'
+import { Button, ListRow, TextField } from './controls'
+import { useSettingsLink } from './settings_page'
 import { BanList } from './ban_list'
 import { RolesSection } from './roles_section'
 import { ChannelsSection } from './channels_section'
@@ -24,17 +26,29 @@ import { FileExpirySection } from './upload_expiry'
 import { OnboardingSection } from './onboarding_settings'
 import { AutomationsSection } from './automations/section'
 import { TicketsSection } from './tickets/section'
+import { ServerPreviewEditor } from './server_browser/editor'
 
 export type SettingsPlace = HostedServer | P2pRoom
 
 // Who joins and how: the join mode, what new members read of earlier messages, then what a
 // hosted server adds of its own (passwords, public reading, member privacy and guests).
 function AccessSection({ place }: { place: SettingsPlace }) {
+  const invites = useSettingsLink('invites')
   return (
-    <Stack gap="xl" data-access-section>
+    <Stack as="section" aria-label="Joining and access" gap="xl" data-access-section>
       <JoinModeField place={place} />
       <HistoryChoice place={place} />
       {isHosted(place) && <HostedAccess server={place.server} />}
+      {invites && (
+        <ListRow
+          icon={Ticket}
+          label="Invites"
+          description="Review links and invitations."
+          chevron
+          wrap
+          onClick={invites}
+        />
+      )}
     </Stack>
   )
 }
@@ -53,15 +67,14 @@ function RoomLink({
   state: import('../lib/place/joining').Joining
 }) {
   const view = useLive(state.state)
+  if (!view.ready) return null
   return (
-    <Stack gap="xs">
-      {view.link && (
+    <Stack gap="sm">
+      {view.link ? (
         <>
-          <label>
-            Server link
-            <TextField label="Server link" labelShown={false} readOnly value={view.link} />
-          </label>
+          <TextField label="Server link" readOnly value={view.link} />
           <Button
+            place="self-start"
             onClick={() => {
               if (view.link) void copyText(view.link, 'Copied', place.account)
             }}
@@ -69,11 +82,15 @@ function RoomLink({
             Copy link
           </Button>
         </>
+      ) : (
+        <p className="text-sm text-on-surface-variant">
+          {view.mode === 'invite'
+            ? 'This room is invite only. People can join with a code or an invitation from a contact.'
+            : view.mode === 'closed'
+              ? 'This room is closed to new members. Invite codes will not work.'
+              : 'No server link is available right now.'}
+        </p>
       )}
-      <label>
-        Custom code
-        <TextField label="Custom code" labelShown={false} disabled />
-      </label>
       <p className="text-xs text-on-surface-variant">Custom codes need a hosted server.</p>
     </Stack>
   )
@@ -81,14 +98,25 @@ function RoomLink({
 
 // The invites of a place, and on a hosted server its standing link or code.
 function InvitesSection({ place }: { place: SettingsPlace }) {
+  const access = useSettingsLink('access')
   return (
-    <Stack gap="xl" data-invites-section>
+    <Stack as="section" aria-label="Invitation links and codes" gap="xl" data-invites-section>
       {isHosted(place) ? (
         <HostedInviteLinks server={place.server} />
       ) : (
         <RoomServerLink place={place} />
       )}
       <InviteList place={place} />
+      {access && (
+        <ListRow
+          icon={KeyRound}
+          label="Access"
+          description="Check who can join and what new members can read."
+          chevron
+          wrap
+          onClick={access}
+        />
+      )}
     </Stack>
   )
 }
@@ -96,6 +124,7 @@ function InvitesSection({ place }: { place: SettingsPlace }) {
 // The section bodies both settings pages draw the same way, by section id. A section added to
 // both sides' section lists adds its body here.
 const SHARED: Record<string, (place: SettingsPlace) => ReactNode> = {
+  preview: () => <ServerPreviewEditor />,
   invites: place => <InvitesSection place={place} />,
   access: place => <AccessSection place={place} />,
   onboarding: place => <OnboardingSection place={place} />,

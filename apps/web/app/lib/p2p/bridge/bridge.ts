@@ -64,6 +64,8 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
       if (ask.what === 'page' && ask.ch) return visits.page(ask.room, ask.ch, ask.before)
       if (ask.what === 'frame' && ask.frame) return visits.frameWithJoining(ask.room, ask.frame)
       if (ask.what === 'frame_page' && ask.frame) return visits.framePage(ask.room, ask.frame)
+      if (ask.what === 'frame_forum' && ask.frame && ask.ch)
+        return visits.frameForum(ask.room, ask.frame, ask.ch, ask.post, ask.before)
       if (ask.what === 'post' && ask.ch && ask.body !== undefined && ask.g)
         return visits.post(ask.room, ask.ch, ask.body, ask.reply, ask.g)
       if (ask.what === 'voice' && ask.ch && ask.g && made.voice)

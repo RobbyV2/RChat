@@ -1,3 +1,4 @@
+import { callBlock, encryptionBlock } from '../policy'
 import {
   Ban,
   BadgeCheck,
@@ -303,6 +304,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_dm_encrypt_next',
+    unavailable: ({ s }) => encryptionBlock(s),
     title: 'Encrypt messages',
     keywords: ['encryption', 'lock', 'encrypted'],
     icon: Lock,
@@ -321,6 +323,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_call_encrypted',
+    unavailable: ({ s }) => callBlock(s),
     title: 'Encrypted call',
     keywords: ['encryption', 'call', 'voice', 'encrypted'],
     icon: PhoneCall,
@@ -338,6 +341,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_call_plain',
+    unavailable: ({ s }) => callBlock(s),
     title: 'Plain call',
     keywords: ['call', 'voice', 'unencrypted', 'plain'],
     icon: Phone,
@@ -444,6 +448,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_dm_default',
+    unavailable: ({ s }) => encryptionBlock(s),
     title: 'Encrypt new messages by default',
     keywords: ['encryption', 'dm', 'lock'],
     icon: LockKeyhole,

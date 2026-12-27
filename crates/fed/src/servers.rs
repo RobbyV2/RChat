@@ -12,6 +12,7 @@ use crate::policy::{Incoming, Mode};
 
 pub const JOIN: &str = "/rchat.fed.v1.ServersService/Join";
 pub const LEAVE: &str = "/rchat.fed.v1.ServersService/Leave";
+pub const CALL: &str = "/rchat.fed.v1.ServersService/Call";
 pub const PUSH: &str = "/rchat.fed.v1.ServerEventsService/Push";
 pub const NOTICE: &str = "/rchat.fed.v1.ServerEventsService/Notice";
 pub const REALTIME: &str = "/rchat.fed.v1.ServersService/Realtime";
@@ -168,38 +169,54 @@ impl Join {
         {
             return Err(Refusal::Hidden);
         }
-        let rules = facts.rules;
-        if rules.banned.len() > 1000 || rules.allow.len() > 200 || facts.site_cap > 10_000_000 {
-            return Err(Refusal::Unavailable);
-        }
-        if rules.end_to_end {
-            return Err(Refusal::Encrypted);
-        }
-        if rules.banned.contains(self.caller.host()) {
-            return Err(Refusal::HostBanned);
-        }
-        match rules.mode {
-            Mode::Off => return Err(Refusal::Closed),
-            Mode::Listed if !rules.allow.contains(self.caller.host()) => {
-                return Err(Refusal::ListsOnly);
-            }
-            Mode::Listed | Mode::Any => {}
-        }
-        let cap = rules
-            .remote_cap
-            .unwrap_or(facts.site_cap)
-            .min(facts.site_cap);
-        match facts.status {
-            Status::MemberBanned => return Err(Refusal::Banned),
-            Status::LocalName => return Err(Refusal::NameTaken),
-            Status::New if facts.remote_members >= cap => return Err(Refusal::MemberCap),
-            Status::New | Status::Member => {}
-        }
+        facts.rules.check(
+            self.caller.host(),
+            facts.site_cap,
+            facts.remote_members,
+            facts.status,
+        )?;
         Ok(AdmittedMember {
             server: self.server,
             caller: self.caller,
             person: self.person,
         })
+    }
+}
+
+impl Membership {
+    /// Apply the same holder rules to a join or an existing membership. The
+    /// caller passes the authenticated issuer after checking hosted access.
+    pub fn check(
+        &self,
+        host: &Origin,
+        site_cap: u32,
+        remote_members: u32,
+        status: Status,
+    ) -> Result<(), Refusal> {
+        if self.banned.len() > 1000 || self.allow.len() > 200 || site_cap > 10_000_000 {
+            return Err(Refusal::Unavailable);
+        }
+        if self.end_to_end {
+            return Err(Refusal::Encrypted);
+        }
+        if self.banned.contains(host) {
+            return Err(Refusal::HostBanned);
+        }
+        match self.mode {
+            Mode::Off => return Err(Refusal::Closed),
+            Mode::Listed if !self.allow.contains(host) => {
+                return Err(Refusal::ListsOnly);
+            }
+            Mode::Listed | Mode::Any => {}
+        }
+        let cap = self.remote_cap.unwrap_or(site_cap).min(site_cap);
+        match status {
+            Status::MemberBanned => return Err(Refusal::Banned),
+            Status::LocalName => return Err(Refusal::NameTaken),
+            Status::New if remote_members >= cap => return Err(Refusal::MemberCap),
+            Status::New | Status::Member => {}
+        }
+        Ok(())
     }
 }
 

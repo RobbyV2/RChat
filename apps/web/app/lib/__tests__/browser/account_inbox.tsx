@@ -14,7 +14,12 @@ const shown = client.shown()
 const owner = new AccountSession(new InstanceConnection(endpointsFrom('https://owner.test', null)))
 
 registerAppActions()
-for (const account of [owner, shown]) account.store.setState({ me: reader, guest: false })
+for (const account of [owner, shown])
+  account.store.setState(state => ({
+    me: reader,
+    guest: false,
+    settings: { ...state.settings, scheduled_messages: true },
+  }))
 
 function Fixture() {
   const [session, setSession] = useState(owner)

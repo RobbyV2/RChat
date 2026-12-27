@@ -13,6 +13,8 @@ use crate::ws::WsEvent;
 use rchat_avatar::samples::{halves, png, read};
 
 const WHOLE: CropQuery = CropQuery {
+    store: None,
+    saved: None,
     x: None,
     y: None,
     size: None,
@@ -83,6 +85,29 @@ async fn stored(state: &AppState) -> i64 {
         .fetch_one(&state.db)
         .await
         .expect("count")
+}
+
+#[tokio::test]
+async fn an_account_with_profile_edits_off_keeps_its_existing_picture() {
+    let (state, path) = temp_state("picture_profile_edits").await;
+    account(&state, "alice").await;
+    let id = upload(&state, "alice").await;
+    sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,'profile_edits','false',1 FROM users WHERE username='alice'")
+        .execute(&state.db).await.unwrap();
+    for answer in [
+        refusal(put(&state, "alice", WHOLE, HeaderMap::new(), vec![]).await),
+        refusal(delete_my_avatar(State(state.clone()), Authed(mem_user("alice", false))).await),
+    ] {
+        assert_eq!(answer.0, 403);
+        assert_eq!(answer.2, Some(ReasonKind::OffAccount));
+        assert_eq!(answer.3.as_deref(), Some("profile_edits"));
+    }
+    let user = crate::db::get_user(&state.db, "alice")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(user.avatar_image, Some(id));
+    done(state, path).await;
 }
 
 #[tokio::test]
@@ -256,6 +281,8 @@ async fn the_crop_chooses_the_square_and_a_bad_crop_or_file_is_refused() {
     account(&state, "alice").await;
     let source = png(&halves(200, 100));
     let left = CropQuery {
+        store: None,
+        saved: None,
         x: Some(0),
         y: Some(0),
         size: Some(100),
@@ -274,11 +301,15 @@ async fn the_crop_chooses_the_square_and_a_bad_crop_or_file_is_refused() {
         "only the red half"
     );
     let outside = CropQuery {
+        store: None,
+        saved: None,
         x: Some(150),
         y: Some(0),
         size: Some(100),
     };
     let partial = CropQuery {
+        store: None,
+        saved: None,
         x: Some(1),
         y: None,
         size: Some(50),
@@ -392,14 +423,15 @@ async fn the_sweep_removes_only_old_pictures_nothing_names() {
     account(&state, "alice").await;
     let used = upload(&state, "alice").await;
     let picture = Picture {
+        choice: Choice::default(),
         still: rchat_avatar::encode(&png(&halves(64, 64)), None).expect("picture"),
         animated: None,
     };
     let mut conn = state.db.acquire().await.expect("conn");
-    let old = store(&state.db, &mut conn, "alice", None, &picture)
+    let old = store(&state.db, &mut conn, "alice", PictureUse::Account, &picture)
         .await
         .expect("old");
-    let fresh = store(&state.db, &mut conn, "alice", None, &picture)
+    let fresh = store(&state.db, &mut conn, "alice", PictureUse::Account, &picture)
         .await
         .expect("fresh");
     drop(conn);

@@ -11,7 +11,7 @@ FROM chef AS planner
 COPY . .
 RUN cargo chef prepare --bin server --recipe-path recipe.json
 
-# Stage 3: Build dependencies + server + WASM
+# Stage 3: Build dependencies and WASM
 FROM chef AS rust-builder
 COPY --from=planner /app/recipe.json recipe.json
 RUN CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo chef cook --release --recipe-path recipe.json --bin server
@@ -23,11 +23,10 @@ COPY apps/desktop/ apps/desktop/
 COPY crates/ crates/
 COPY proto/ proto/
 COPY assets/ assets/
-ARG RCHAT_BUILD_COMMIT
-RUN CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo build --release --locked --bin server
 # no-install: the wasm-bindgen above, and no unchecked wasm-opt download (the module is ~6% larger).
 RUN wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
+RUN wasm-pack build crates/network-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/media-strip-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/automation-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/crypto-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
@@ -66,6 +65,18 @@ RUN mkdir -p docs/dist && if [ "$DOCS_BUILD" != off ]; then bun run build:docs; 
 COPY deploy/peer/package.json deploy/peer/bun.lock deploy/peer/server.mjs /peer/
 RUN cd /peer && bun install --frozen-lockfile --production
 
+# Keep the hosted Next.js output in js-builder and reuse its optimized WASM for
+# the CLI's portable frontend. Host-specific public addresses do not belong in it.
+FROM js-builder AS cli-web
+RUN unset NEXT_PUBLIC_API_URL NEXT_PUBLIC_WS_URL NEXT_PUBLIC_PEERJS_HOST NEXT_PUBLIC_PEERJS_PORT \
+    && bun run build:desktop && bun scripts/bundle_docs.ts --built \
+    && cp apps/web/out/index.html apps/web/out/404.html
+
+FROM rust-builder AS server-builder
+COPY --from=cli-web /app/apps/web/out /cli-web
+ARG RCHAT_BUILD_COMMIT
+RUN RCHAT_CLI_WEB_DIR=/cli-web CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo build --locked --release -p rchat-server --bin server -p rchat-cli-core --bin rchat-cli --features rchat-cli-core/serve
+
 # Stage 5: Runtime
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad
 WORKDIR /app
@@ -95,6 +106,7 @@ RUN printf '%s\n' /data/rchat.db > /etc/rchat-database \
     && groupadd --system rchat \
     && useradd --uid 10001 --gid rchat --home-dir /app --no-create-home --no-log-init rchat \
     && mkdir -p /data /app/.next/cache \
+    && install -d -m 0700 -o rchat -g rchat /app/.rchat-cli \
     && chown rchat:rchat /data /app/.next/cache
 VOLUME /data
 
@@ -104,10 +116,15 @@ COPY --from=js-builder /app/apps/web/.next/static ./.next/static
 COPY --from=js-builder /app/apps/web/public ./public
 COPY --from=js-builder /app/docs/dist ./docs/dist
 COPY --from=js-builder /peer /app/peer
-COPY --from=rust-builder /app/target/release/server /app/server
+COPY --from=server-builder /app/target/release/server /app/server
+COPY --from=server-builder /app/target/release/rchat-cli /usr/local/bin/rchat-cli
 COPY --chmod=755 deploy/start.sh /app/start.sh
 
 USER rchat
+RUN rchat-cli --help > /dev/null && rchat-cli serve --help > /dev/null \
+    && rchat-cli version --verbose | grep -Fx 'Embedded web client: on' \
+    && rchat-cli web --help > /dev/null \
+    && test -w /app/.rchat-cli
 
 EXPOSE 3000 3478/udp 49160-49415/udp
 

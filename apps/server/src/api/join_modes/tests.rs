@@ -184,6 +184,7 @@ fn invalid(text: &str, field: &str) -> (StatusCode, String, Option<Reason>) {
         Some(Reason {
             kind: ReasonKind::Invalid,
             control: None,
+            value: None,
             retry_after: None,
             field: Some(field.to_string()),
             until: None,
@@ -206,6 +207,7 @@ fn off_site(status: StatusCode, text: &str, control: &str) -> (StatusCode, Strin
         Some(Reason {
             kind: ReasonKind::OffSite,
             control: Some(control.to_string()),
+            value: None,
             retry_after: None,
             field: None,
             until: None,

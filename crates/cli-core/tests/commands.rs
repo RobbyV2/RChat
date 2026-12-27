@@ -161,3 +161,34 @@ fn no_plaintext_when_protection_is_unknown_or_enabled() {
     assert_eq!(exit_for(403, Some("off_server")), Exit::Disabled);
     assert_eq!(exit_for(429, Some("rate")), Exit::Busy);
 }
+
+#[test]
+fn site_administration_binds_the_action_and_protects_temporary_passwords() {
+    let action = |kind| operation("admin_site_action").site_action(kind, "alice");
+    assert!(action("unknown").is_err());
+    let (reset, target) = action("temp_password").unwrap();
+    assert!(reset.shown_once());
+    assert_eq!(
+        reset.invoke(Request::default(), no_send).unwrap_err(),
+        Stop::Once
+    );
+    assert_eq!(target, "temp_password/alice");
+    let (ban, target) = action("ban").unwrap();
+    assert!(!ban.shown_once());
+    let request = |value| Request {
+        target: Some(&target),
+        consent: Consent::Flag {
+            verb: "admin",
+            value,
+        },
+        ..Request::default()
+    };
+    assert_eq!(
+        ban.invoke(request("delete/alice"), no_send).unwrap_err(),
+        Stop::Declined
+    );
+    assert!(
+        ban.invoke(request("ban/alice"), |_| Ok(b"{}".to_vec()))
+            .is_ok()
+    );
+}

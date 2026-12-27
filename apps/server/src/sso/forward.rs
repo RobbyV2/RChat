@@ -242,6 +242,7 @@ impl Forward {
     pub async fn identity(
         &self,
         sso: &Sso,
+        profile_groups: &std::collections::BTreeSet<String>,
         peer: IpAddr,
         headers: &HeaderMap,
         now: i64,
@@ -249,7 +250,7 @@ impl Forward {
         if !self.peers.iter().any(|cidr| cidr.contains(peer)) {
             return None;
         }
-        let (subject, user, display, groups, amr) = match &self.source {
+        let (subject, user, display, groups, groups_missing, amr) = match &self.source {
             Source::Headers(p) => {
                 let secret = one(headers, &p.secret_header)??;
                 if !bool::from(p.secret.expose()[..].ct_eq(&Sha256::digest(secret.as_bytes())[..]))
@@ -265,17 +266,25 @@ impl Forward {
                     Some(key) => one(headers, key)?.map(str::to_owned),
                     None => None,
                 };
-                let groups = match &p.groups {
-                    Some(key) => one(headers, key)?
-                        .unwrap_or_default()
-                        .split(&p.separator)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                        .collect(),
-                    None => vec![],
+                let group_header = match &p.groups {
+                    Some(key) => one(headers, key)?,
+                    None => None,
                 };
-                (subject.to_owned(), user.to_owned(), display, groups, vec![])
+                let groups = group_header
+                    .unwrap_or_default()
+                    .split(&p.separator)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                (
+                    subject.to_owned(),
+                    user.to_owned(),
+                    display,
+                    groups,
+                    group_header.is_none(),
+                    vec![],
+                )
             }
             Source::Assertion(p) => {
                 let token = one(headers, &p.header)??;
@@ -326,6 +335,11 @@ impl Forward {
                     user.to_owned(),
                     display,
                     groups,
+                    claims.get("groups").is_none()
+                        || claims
+                            .get("_claim_names")
+                            .and_then(|v| v.get("groups"))
+                            .is_some(),
                     super::flow::registered_amr(claims.get("amr")),
                 )
             }
@@ -340,9 +354,12 @@ impl Forward {
                 subject: oidc_key(&subject),
                 username_claim: super::accounts::clean_username(&user),
                 display,
+                groups_missing,
                 groups: groups
                     .into_iter()
-                    .filter(|g| sso.config.group_map.0.contains_key(g))
+                    .filter(|g| {
+                        sso.config.group_map.0.contains_key(g) || profile_groups.contains(g)
+                    })
                     .collect(),
                 sid: None,
             },

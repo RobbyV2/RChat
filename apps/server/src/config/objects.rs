@@ -1,6 +1,7 @@
 //! The configured media store has exactly one credential source. A request takes
 //! one bucket snapshot. Renewal swaps the entire signer without interrupting a read.
 mod identity;
+pub(super) mod named;
 
 use std::sync::Arc;
 use std::time::Duration;

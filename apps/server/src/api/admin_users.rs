@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::access::not_found;
 use crate::api::admin::SiteAdmin;
 use crate::api::auth::{
-    NewAccount, add_account, announce_account, shaped_display_name, username_key,
+    NewAccount, add_admin_account, announce_account, shaped_display_name, username_key,
 };
 use crate::api::features::Feature;
 use crate::api::policy::Policy;
@@ -62,7 +62,7 @@ pub(crate) async fn reset_password(
     if key == user.username {
         return Err(ApiError::invalid(OWN_PASSWORD, "username"));
     }
-    let settings = passwords_on(&state).await?;
+    let settings = Settings::cached(&state.db).await;
     let issued = temp_passwords::reset(
         &state.db,
         &key,
@@ -90,7 +90,10 @@ pub(crate) async fn sign_out(
     let Some(target) = get_user(&state.db, &username).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    if target.username != user.username {
+        super::site_admins::ordinary_target(&mut tx, &target.username).await?;
+    }
     let ended =
         crate::api::auth::end_sessions(&mut tx, &target.username, None, state.clock.unix()).await?;
     crate::api::instance_audit::record_in(
@@ -125,6 +128,9 @@ pub struct Temporary {
 #[derive(Serialize, utoipa::ToSchema)]
 #[schema(as = AdminAccount)]
 pub struct AdminUser {
+    /// Stable target for confirming changes to this account.
+    #[schema(required = false)]
+    pub uid: i64,
     /// The account.
     pub user: UserRef,
     /// Unix seconds.
@@ -192,6 +198,7 @@ pub(crate) async fn get_account(
     });
     let (sessions, servers) = crate::db::accounts::footprint(db, &target.username).await?;
     Ok(Json(AdminUser {
+        uid: target.uid,
         user: UserRef::from(&target),
         created_at: target.created_at,
         sign_in: target.password_kind.clone(),
@@ -225,6 +232,9 @@ pub struct ServerEntry {
 /// Request body of `POST /api/v1/admin/users`.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct NewAccountReq {
+    /// Optional access profile, or null for Default.
+    #[serde(default)]
+    profile_id: Option<i64>,
     /// The rules of `POST /api/v1/auth/register`.
     username: String,
     /// 1 to 32 characters; the username as written when left out or blank.
@@ -322,11 +332,15 @@ pub(crate) async fn create_account(
     let admin = SiteAdmin::of(user)?;
     let user = admin.user();
     let NewAccountReq {
+        profile_id,
         username,
         display_name,
         servers,
     } = req;
-    let settings = passwords_on(&state).await?;
+    let settings = match profile_id {
+        None => passwords_on(&state).await?,
+        Some(_) => Settings::cached(&state.db).await,
+    };
     let key = username_key(&username)?;
     entries_fit(&servers)?;
     let display_name = match display_name.as_deref().map(str::trim) {
@@ -339,11 +353,15 @@ pub(crate) async fn create_account(
     let defaults = Policy::cached(&state.db).await.default_servers.clone();
     let t = state.clock.unix();
     let expires_at = temp_passwords::expiry(settings.temp_password_hours, t);
-    let mut tx = state.db.begin().await?;
-    let joined = add_account(
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    requirements::hold_site_admins(&mut tx).await?;
+    super::access_profiles::lock_profiles(&mut tx).await?;
+    let profile_id = super::access_profiles::assignable(&mut tx, profile_id).await?;
+    let joined = add_admin_account(
         &mut tx,
         &state.limits,
         &defaults,
+        profile_id,
         NewAccount {
             username: &key,
             display_name: &display_name,
@@ -358,12 +376,16 @@ pub(crate) async fn create_account(
     .await?;
     temp_passwords::mark(&mut tx, &key, Some(&user.username), expires_at, t).await?;
     let asked: Vec<&str> = servers.iter().map(|entry| entry.server.as_str()).collect();
+    let mut detail = serde_json::json!({ "display_name": display_name, "servers": asked });
+    if let Some(id) = profile_id {
+        detail["profile_id"] = id.into();
+    }
     crate::api::instance_audit::record_in(
         &mut tx,
         &user.username,
         "user.create",
         Some(&key),
-        serde_json::json!({ "display_name": display_name, "servers": asked }),
+        detail,
         t,
     )
     .await?;

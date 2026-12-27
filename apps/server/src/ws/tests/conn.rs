@@ -763,6 +763,50 @@ async fn frames_until(
 }
 
 #[tokio::test]
+async fn policy_events_on_connected_sockets_follow_moves_and_settings() {
+    use crate::api::PublicSettingsExt as _;
+    use crate::api::access_profiles::events;
+    use serde_json::json;
+    let (state, path, addr) = live("ws_policy_updates").await;
+    socket_account(&state, "alice", 0).await;
+    socket_account(&state, "bob", 0).await;
+    let mut alice = viewing_socket(addr, "alice").await;
+    let mut bob = viewing_socket(addr, "bob").await;
+    let profile = insert_id(&state.db, "INSERT INTO profiles(name,name_key,created_at,updated_at) VALUES('Class','class',1,1) RETURNING id").await;
+    let uid = sqlx::query_scalar::<_, i64>(
+        "UPDATE users SET profile_id=$1,policy_rev=policy_rev+1 WHERE username='alice' RETURNING uid",
+    )
+    .bind(profile)
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    state.hub.broadcast(events::account(uid, "alice"));
+    state.hub.broadcast(events::profile(profile, false));
+    state.hub.broadcast(WsEvent::SettingsChanged {
+        settings: crate::api::PublicSettings::load(&state.db).await,
+    });
+    let all = json!({"type":"policy_changed","scope":"all"});
+    let hints = |frames: Vec<serde_json::Value>| {
+        frames
+            .into_iter()
+            .filter(|f| f["type"] == "policy_changed")
+            .collect::<Vec<_>>()
+    };
+    let own = frames_until(&mut alice, |frame| frame == &all).await;
+    let other = frames_until(&mut bob, |frame| frame == &all).await;
+    assert_eq!(
+        hints(own),
+        [
+            json!({"type":"policy_changed","scope":"account"}),
+            json!({"type":"policy_changed","scope":"profile"}),
+            all.clone()
+        ]
+    );
+    assert_eq!(hints(other), [all]);
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
 async fn deletion_frames_use_the_evidence_available_to_each_socket() {
     use serde_json::{Value, json};
 

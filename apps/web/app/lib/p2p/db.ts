@@ -16,6 +16,7 @@ import type { Cert, KeyPair, Profile, Revocation, Succession } from './keys'
 import { deviceKeys } from '../platform'
 import { Sealing, sealedDb, sealingOf, vaultOf } from './sealed_db'
 import type { KeptLimits, KeptStatus } from './kept'
+import type { PeerCopy, PeerObject, PeerThread, DeliveryJob } from './letters/store'
 
 // P2P data lives only in this browser, in one IndexedDB database per instance and account. Each
 // schema version adds its stores and indexes in rchat_p2p::store::SCHEMA.
@@ -479,6 +480,18 @@ export interface P2pSchema extends DBSchema {
   scheduled: { key: string; value: StoredScheduled; indexes: { key: string; next: number } }
   reports: { key: string; value: ReportRecord; indexes: { room: string; from: string } }
   kept: { key: string; value: KeptRecord; indexes: { room: string } }
+  letters_objects: { key: [string, string]; value: PeerObject }
+  letters_box: {
+    key: [string, string]
+    value: PeerCopy
+    indexes: { thread: [string, string]; file: string }
+  }
+  letters_threads: { key: [string, string]; value: PeerThread; indexes: { owner: string } }
+  letters_outbox: {
+    key: [string, string, string]
+    value: DeliveryJob
+    indexes: { peer: [string, string, string]; thread: [string, string]; file: string }
+  }
 }
 
 export type P2pDatabase = IDBPDatabase<P2pSchema>
@@ -516,6 +529,10 @@ export type StoreName =
   | 'scheduled'
   | 'reports'
   | 'kept'
+  | 'letters_objects'
+  | 'letters_box'
+  | 'letters_threads'
+  | 'letters_outbox'
 
 // Where the search index rebuild stands (search.ts): `at` is the last event id indexed; the index
 // is complete once `done`.

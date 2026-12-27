@@ -392,6 +392,37 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                 banned,
             }),
         },
+        WsEvent::MembersChanged {
+            server,
+            joined,
+            left,
+        } => {
+            // A later move may have reversed some of the batch while the bus
+            // was unavailable. Never grant a stale voice or presence scope.
+            let mut present = Vec::new();
+            let mut gone = Vec::new();
+            for name in joined {
+                if matches!(
+                    ws_is_member(&crate::ws::LAYER, &state.db, &server, &name).await,
+                    Ok(true)
+                ) {
+                    present.push(name);
+                }
+            }
+            for name in left {
+                if !matches!(
+                    ws_is_member(&crate::ws::LAYER, &state.db, &server, &name).await,
+                    Ok(true)
+                ) {
+                    gone.push(name);
+                }
+            }
+            Some(WsEvent::MembersChanged {
+                server,
+                joined: crate::bounded::Bounded::cut(present),
+                left: crate::bounded::Bounded::cut(gone),
+            })
+        }
         WsEvent::MembersPurged { server, usernames } => {
             let mut gone = Vec::new();
             let mut stayed = false;
@@ -518,6 +549,16 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             Ok(Some(_)) => None,
             Ok(None) | Err(_) => Some(WsEvent::Banned { username }),
         },
+        WsEvent::SiteAdminChanged {
+            username: Some(name),
+            uid: Some(uid),
+            ..
+        } => {
+            let user = get_user(&state.db, &name).await.ok().flatten()?;
+            (user.uid == uid).then(|| {
+                crate::api::access_profiles::events::admin(uid, &name, user.staff().is_some())
+            })
+        }
         WsEvent::SettingsChanged { settings: _ } => Some(WsEvent::SettingsChanged {
             settings: PublicSettings::load(db).await,
         }),

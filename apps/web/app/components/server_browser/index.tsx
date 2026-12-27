@@ -1,25 +1,22 @@
 'use client'
 
 import { ArrowLeft, SlidersHorizontal } from 'lucide-react'
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../../lib/client/react'
 import { accountLabel } from '../../lib/names'
-import { useLive } from '../../lib/place/react'
-import {
-  clearFilter,
-  nextCard,
-  type Filter,
-  type Focus,
-  type Order,
-} from '../../lib/server_browser/catalog'
-import { browserSource, type MoreServers } from '../../lib/server_browser/source'
+import { useLive, useWatch } from '../../lib/place/react'
+import { unloadedAccounts, type UnloadedAccount } from '../../lib/server_browser/accounts'
+import { connected, watchConnection } from '../../lib/server_browser/offline'
+import { clearFilter, type Filter, type Focus, type Order } from '../../lib/server_browser/catalog'
+import { browserSource, type BrowserCard, type MoreServers } from '../../lib/server_browser/source'
 import { Button, Chip, IconButton } from '../controls'
-import { ActorScope, useHomeActors } from '../home_actors'
+import { useHomeActors } from '../home_actors'
 import { Grid, Inset, Row, Stack, Surface } from '../layout'
 import { Name, NameInput, NameSelect } from '../name'
 import { Notice } from '../notices'
 import { FieldError } from '../ui'
-import { Card } from './card'
+import { CardGrid } from './grid'
+import { RemoteServers } from './remote'
 
 const focusNames: Record<Focus, string> = {
   all: 'All',
@@ -35,6 +32,9 @@ const orders: Record<Order, string> = {
   unread: 'Unread first',
   name: 'Name',
   recent: 'Recently visited',
+  activity: 'Recent activity',
+  joined: 'Recently joined',
+  custom: 'Custom order',
 }
 
 function Choice({
@@ -77,7 +77,7 @@ function Choice({
   )
 }
 
-function More({ page }: { page: MoreServers }) {
+function More({ page }: { page: MoreServers | UnloadedAccount }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   async function next() {
@@ -95,60 +95,100 @@ function More({ page }: { page: MoreServers }) {
   return (
     <Stack gap="sm">
       <Button busy={busy} disabled={busy} variant="tonal" onClick={() => void next()}>
-        Load more from <Name of={accountLabel(page.name)} />
+        {'unloaded' in page ? 'Load servers from ' : 'Load more from '}
+        <Name of={accountLabel(page.name)} />
       </Button>
-      <FieldError message={failed ? 'Could not load more servers. Try again.' : null} />
+      <FieldError message={failed ? 'Could not load servers. Try again.' : null} />
     </Stack>
+  )
+}
+
+// Membership pages omit channel references. Start with a small group and let
+// people include the rest in local searches without opening each server.
+function Details({ missing }: { missing: BrowserCard[] }) {
+  const [batch, start] = useState<BrowserCard[]>([])
+  const [failed, fail] = useState(false)
+  useEffect(() => {
+    if (!batch.length) return
+    let stopped = false
+    const load = async () => {
+      let error = false
+      for (let i = 0; !stopped && i < batch.length; i += 4) {
+        const results = await Promise.allSettled(
+          batch.slice(i, i + 4).map(card => card.loadDetails?.())
+        )
+        if (results.some(result => result.status === 'rejected')) error = true
+      }
+      if (!stopped) {
+        fail(error)
+        start([])
+      }
+    }
+    void load()
+    return () => {
+      stopped = true
+    }
+  }, [batch])
+  return (
+    <Row gap="sm" wrap text="xs" ink="muted">
+      {batch.length ? (
+        <span role="status">Loading channels and counts…</span>
+      ) : (
+        <>
+          <Button variant="text" onClick={() => start(missing)}>
+            Load channels and counts ({missing.length})
+          </Button>
+          {failed && <span role="status">Some servers couldn’t be refreshed.</span>}
+        </>
+      )}
+    </Row>
   )
 }
 
 const origins = new Map([
   ['hosted', 'Hosted'],
   ['peer', 'P2P'],
+  ['remote', 'Remote'],
 ])
 const cardSelector = 'button[data-server-card]'
 
-function navigate(e: KeyboardEvent<HTMLButtonElement>) {
-  if (
-    e.altKey ||
-    e.ctrlKey ||
-    e.metaKey ||
-    e.shiftKey ||
-    !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)
-  )
-    return
-  const grid = e.currentTarget.closest('ul')
-  if (!grid) return
-  const buttons = Array.from(grid.querySelectorAll<HTMLButtonElement>(cardSelector))
-  const style = getComputedStyle(grid)
-  const next = nextCard(
-    e.key,
-    buttons.indexOf(e.currentTarget),
-    style.gridTemplateColumns.split(/\s+/).length,
-    buttons.length,
-    style.direction === 'rtl'
-  )
-  if (next === null) return
-  e.preventDefault()
-  e.stopPropagation()
-  buttons[next].focus()
-}
-
 export function ServerBrowser({ back }: { back(): void }) {
   const actors = useHomeActors()
+  const online = useSyncExternalStore(watchConnection, connected, connected)
   const streamer = useStore(s => s.streamer)
   const byKey = useMemo(() => new Map(actors.map(actor => [actor.key, actor])), [actors])
-  const source = useMemo(() => browserSource(actors, streamer), [actors, streamer])
+  // Re-project optional network-backed blocks when connectivity changes.
+  const source = useMemo(() => browserSource(actors, streamer), [actors, streamer, online])
   const data = useLive(source)
+  const unloaded = useWatch(() => unloadedAccounts(streamer), [streamer])
   const [filter, set] = useState<Filter>(clearFilter)
   const [expanded, expand] = useState(false)
   const [failure, fail] = useState<string | null>(null)
   const search = useRef<HTMLInputElement>(null)
   const grid = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (window.matchMedia('(pointer: fine)').matches) search.current?.focus()
+  }, [])
   const extra = useId()
   const result = useMemo(() => data.search(filter), [filter, data])
   const { items } = result
-  const filters = [filter.source, filter.actor, filter.folder, filter.topic].filter(Boolean).length
+  const missing = result.scope.filter(card => card.loadDetails)
+  const available = unloaded.filter(
+    page => filter.source !== 'peer' && (!filter.actor || filter.actor === page.key)
+  )
+  const more = data.more.filter(
+    page =>
+      filter.source !== 'peer' &&
+      filter.source !== 'remote' &&
+      (!filter.actor || filter.actor === page.key)
+  )
+  const filters = [
+    filter.source,
+    filter.instance,
+    filter.actor,
+    filter.folder,
+    filter.topic,
+  ].filter(Boolean).length
   const reset = () => {
     set(clearFilter)
     search.current?.focus()
@@ -161,10 +201,30 @@ export function ServerBrowser({ back }: { back(): void }) {
   return (
     <Inset
       as="section"
+      data-browser-scroll=""
       aria-label="Server browser"
       pad="lg"
       gap="lg"
       place="min-w-0 flex-1 overflow-y-auto"
+      onKeyDown={e => {
+        if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+        if (
+          e.target instanceof HTMLSelectElement ||
+          (e.target instanceof HTMLInputElement && e.target !== search.current)
+        )
+          return
+        if (e.key === '/' && e.target !== search.current) {
+          e.preventDefault()
+          e.stopPropagation()
+          search.current?.focus()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          if (expanded) expand(false)
+          else if (filter.text || filters || filter.focus !== 'all') reset()
+          else back()
+        }
+      }}
     >
       <Stack as="header" gap="sm">
         <Row gap="sm">
@@ -242,12 +302,22 @@ export function ServerBrowser({ back }: { back(): void }) {
                 current={filter.source}
                 change={source =>
                   update({
-                    source: source === 'peer' || source === 'hosted' ? source : null,
+                    source:
+                      source === 'peer' || source === 'hosted' || source === 'remote'
+                        ? source
+                        : null,
+                    instance: null,
                     actor: null,
                     folder: null,
                     topic: null,
                   })
                 }
+              />
+              <Choice
+                options={result.instances}
+                label="Instance"
+                current={filter.instance ?? null}
+                change={instance => update({ instance, actor: null, folder: null, topic: null })}
               />
               <Choice
                 options={result.actors}
@@ -274,18 +344,35 @@ export function ServerBrowser({ back }: { back(): void }) {
           </Surface>
         </div>
       </Stack>
+      {online && data.feeds.map(feed => <RemoteServers key={feed.actor.key} feed={feed} />)}
+      {filter.order === 'custom' && (
+        <p className="text-sm text-on-surface-variant">
+          Use the arrows to reorder cards within an account. Pinned servers stay on top.
+        </p>
+      )}
+      {!online && (
+        <Notice icon="none" line="Offline. Showing servers already loaded on this device." />
+      )}
+      {online && available.length > 0 && (
+        <Row gap="sm" wrap>
+          {available.map(page => (
+            <More key={page.key} page={page} />
+          ))}
+        </Row>
+      )}
+      {online && missing.length > 0 && (
+        <Details key={filter.focus === 'hidden' ? 'hidden' : 'shown'} missing={missing} />
+      )}
       {failure && <Notice line={failure} tone="error" />}
       {items.length ? (
-        <Grid as="ul" ref={grid} cols="cards" gap="md" aria-label="Joined servers">
-          {items.map(card => {
-            const actor = byKey.get(card.actor)
-            return actor ? (
-              <ActorScope key={card.key} actor={actor}>
-                <Card card={card} failure={fail} keyDown={navigate} />
-              </ActorScope>
-            ) : null
-          })}
-        </Grid>
+        <CardGrid
+          items={items}
+          byKey={byKey}
+          grid={grid}
+          failure={fail}
+          online={online}
+          custom={filter.order === 'custom'}
+        />
       ) : data.count ? (
         <Notice
           icon="none"
@@ -302,9 +389,9 @@ export function ServerBrowser({ back }: { back(): void }) {
       ) : (
         <Notice icon="none" line="Servers you join on connected accounts will appear here." />
       )}
-      {data.more.length > 0 && (
+      {online && more.length > 0 && (
         <Row gap="sm" wrap>
-          {data.more.map(page => (
+          {more.map(page => (
             <More key={page.key} page={page} />
           ))}
         </Row>

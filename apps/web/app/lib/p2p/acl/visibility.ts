@@ -47,6 +47,7 @@ import {
   minR,
   quantumRules,
   rank,
+  schedulesStage,
   skipsSlowMode,
   textOnlyChannel,
   visitorSends,
@@ -1044,6 +1045,29 @@ export class ContentView {
       removed.add(key)
     }
     return [...removed].sort()
+  }
+
+  schedulesStage(m: ContentEv) {
+    const ch = chOf(m)
+    const f = this.stateOf(m).facts
+    const room = f.channels.get(ch)
+    if (
+      room?.kind !== 'voice' ||
+      room.gone ||
+      !f.mem.has(m.a) ||
+      (f.timeouts.get(m.a) ?? 0) > m.ts ||
+      !canView(f, m.a, ch) ||
+      !schedulesStage(f, m.a, ch)
+    )
+      return false
+    if (f.owners.has(m.a)) return true
+    const after = afterRoleDenies(
+      this.ix,
+      f,
+      m.a,
+      d => this.fe.inS(d) && this.fe.isEffI(d) && this.frontier(m, d)
+    )
+    return schedulesStage(after.facts, m.a, ch)
   }
 
   private forumActor(m: ContentEv): ForumActor {

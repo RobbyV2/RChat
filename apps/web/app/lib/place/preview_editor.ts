@@ -1,9 +1,5 @@
 import { loaded, sharedRules } from '../perms'
 import { loadPermissionRules } from '../perms_load'
-import { Perm, hasPerm } from '../types'
-import { myPerms } from '../selectors'
-import { viewCan } from '../p2p/roles'
-import { P } from '../p2p/state'
 import {
   parseLayout,
   samePreview,
@@ -16,9 +12,9 @@ import { defineFeature, featureAt, isUnsupported, notInDms, type Unsupported } f
 import { featureOf, HostedAccount, P2pIdentity } from './holder'
 import { built, type Live } from './live'
 import type { HostedServer, P2pRoom } from './place'
-import { serverCards } from './server_cards'
+import { serverCards, type ServerCard } from './server_cards'
 
-export interface PreviewEditor {
+export interface PreviewEditor extends Pick<ServerCard, 'name' | 'banner' | 'glyph'> {
   key: string
   saved: SavedPreview
   facts: PreviewFacts
@@ -32,7 +28,6 @@ const changed = () => new Error('The server preview changed. Reload it before sa
 
 function editor(
   place: HostedServer | P2pRoom,
-  canEdit: () => boolean,
   reload?: () => Promise<void>
 ): Live<EditState> | Unsupported {
   const { account } = place
@@ -45,12 +40,13 @@ function editor(
   )
   if (isUnsupported(cards)) return cards
   const id = hosted ? place.server : place.room
-  const read = () => cards.get().cards.find(card => card.id === id)
+  const selected = (items: ServerCard[]) => items.find(card => card.id === id)
   const get = built(
-    () => [read(), canEdit(), account.lifetime.sessionMark()] as const,
-    ([card, allowed, session]): EditState => {
+    () => [cards.get(), account.lifetime.sessionMark()] as const,
+    ([page, session]): EditState => {
+      const card = selected(page.cards)
       if (!card || !card.detailed) return inaccessible
-      if (!allowed) return locked
+      if (!card.manage) return locked
       const saved = card.preview
       if (!saved) return { reason: 'This preview uses a format this device cannot edit.' }
       const { facts } = card
@@ -61,19 +57,26 @@ function editor(
           account.renderKey,
           hosted ? null : place.app.localId,
           id,
-          cards.get().owner,
+          page.owner,
+          page.peerKey,
         ]),
         saved,
         facts,
+        name: card.name,
+        banner: card.banner,
+        glyph: card.glyph,
         async commit(input) {
           if (!loaded()) await loadPermissionRules()
           const layout = parseLayout(input)
           if (!layout || !sharedRules().place_preview(JSON.stringify(layout), false))
             throw new Error('Check the preview text, topics and channel choices.')
-          const now = read()
+          const current = cards.get()
+          const now = selected(current.cards)
           if (
             account.lifetime.sessionMark() !== session ||
-            !canEdit() ||
+            current.owner !== page.owner ||
+            current.peerKey !== page.peerKey ||
+            !now?.manage ||
             !now?.detailed ||
             !now.preview ||
             !samePreview(now.preview, saved)
@@ -92,19 +95,9 @@ function editor(
 }
 
 export const previewEditor = defineFeature<Live<EditState>>('server preview', {
-  hostedServer: place => {
-    const state = place.account.store.getState
-    return editor(
-      place,
-      () => hasPerm(myPerms(state(), place.server), Perm.ManageServer),
-      () => state().discoverChannels(place.server, true)
-    )
-  },
-  p2pRoom: place =>
-    editor(place, () => {
-      const room = place.app.useP2p.getState().servers[place.room]
-      return !!room && !room.readOnly && viewCan(room, P.ManageServer)
-    }),
+  hostedServer: place =>
+    editor(place, () => place.account.store.getState().discoverChannels(place.server, true)),
+  p2pRoom: place => editor(place),
   hostedDm: () => notInDms(),
   p2pDm: () => notInDms(),
 })

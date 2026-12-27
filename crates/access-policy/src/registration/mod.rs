@@ -72,7 +72,7 @@ impl Code {
         self.0
     }
 
-    pub fn lookup(&self, pepper: &[u8; 32]) -> Result<Lookup, Error> {
+    pub fn lookup(&self, pepper: &[u8]) -> Result<Lookup, Error> {
         let salt = Zeroizing::new(hash::hmac(
             hash::Hash::Sha256,
             pepper,
@@ -125,6 +125,23 @@ pub struct Submitted {
     lookup: Lookup,
 }
 
+impl Submitted {
+    /// Only the derived lookup belongs in a durable code row.
+    pub fn stored(&self) -> &[u8; 32] {
+        self.lookup.stored()
+    }
+
+    /// Charge a failed lookup to its originating peer.
+    pub fn fail(&self, throttle: &mut Throttle, now: u64) {
+        throttle.fail(self.peer, now);
+    }
+
+    /// Refund the allowance after a successful registration transaction.
+    pub fn registered(&self, throttle: &mut Throttle, now: u64) {
+        throttle.registered(self.peer, now);
+    }
+}
+
 impl Attempt {
     pub fn start(
         throttle: &mut Throttle,
@@ -148,7 +165,7 @@ impl Attempt {
         Ok(Some(Self { peer, code }))
     }
 
-    pub fn derive(self, pepper: &[u8; 32]) -> Result<Submitted, Error> {
+    pub fn derive(self, pepper: &[u8]) -> Result<Submitted, Error> {
         Ok(Submitted {
             peer: self.peer,
             lookup: self.code.lookup(pepper)?,
@@ -345,7 +362,7 @@ impl Book {
         match self.rows.get(&code.lookup) {
             Some(r) if r.status(now) == Status::Live => Ok(r),
             _ => {
-                throttle.fail(code.peer, now);
+                code.fail(throttle, now);
                 Err(Rejection::InvalidCode)
             }
         }
@@ -408,7 +425,7 @@ impl Book {
             .get_mut(&code.lookup)
             .expect("serialized spend")
             .uses = uses_after;
-        throttle.registered(code.peer, now);
+        code.registered(throttle, now);
         Ok(())
     }
 }
@@ -441,6 +458,19 @@ mod tests {
             peer,
             lookup: lookup.clone(),
         }
+    }
+
+    #[test]
+    fn the_short_word_code_dictionary_matches_the_browser() {
+        let words_source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../apps/web/app/lib/code_words.json"),
+        )
+        .unwrap();
+        let words: Vec<&str> = serde_json::from_str(&words_source).unwrap();
+        // Four words and three separators leave five letters at most for any
+        // one word when a generated code is shorter than twelve characters.
+        assert!(WORDS.iter().copied().filter(|w| w.len() <= 5).eq(words));
     }
 
     #[test]

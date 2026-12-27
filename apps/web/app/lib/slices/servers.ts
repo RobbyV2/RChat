@@ -1,3 +1,4 @@
+import { withSiteSettings } from '../policy'
 import { currentServer } from '../current_server'
 import { ownWork, persistently } from '../own_loads'
 import { acceptHostedPolicy } from '../client/hosted_policy'
@@ -529,6 +530,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
   }
 
   const dropServer = (name: string) => {
+    home.ws.leaveGroupServer(name)
     if (get().voice?.server === name) get().leaveVoice()
     serverGen += 1
     droppedAt.set(name, serverGen)
@@ -1011,6 +1013,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     serverGen += 1
     const renamed = old_name !== server.name
     if (renamed) {
+      home.ws.leaveGroupServer(old_name)
       droppedAt.set(old_name, serverGen)
       memberGen[old_name] = (memberGen[old_name] ?? 0) + 1
       memberGen[server.name] = (memberGen[server.name] ?? 0) + 1
@@ -1927,7 +1930,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         const origin = home.origin
         const settings = siteSettings(await api.call(ops.admin_patch_settings, { body: patch }))
         if (mark !== sessionMark() || origin !== home.origin) return
-        set({ settings })
+        set(s => withSiteSettings(s, settings))
         acceptHostedPolicy(home.origin, settings.client_other_instances)
       }),
   }
@@ -2141,6 +2144,14 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     upload_expiry_changed: ev => {
       if (get().servers[ev.server]) refetchServer(ev.server)
+    },
+    members_changed: ev => {
+      const { view } = get()
+      if (view?.kind !== 'channel' || view.server !== ev.server) return
+      refetchServer(ev.server)
+      void get().loadMembers(ev.server, true)
+      if (get().hoisted[ev.server]) get().clearGroups(ev.server)
+      refreshMemberInfo(ev.server)
     },
     roles_changed: ev => {
       dropLinkCards()
@@ -2362,9 +2373,15 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       if (get().me?.protections) void get().checkSession()
       const settings = siteSettings(ev.settings)
       acceptHostedPolicy(home.origin, settings.client_other_instances)
-      const p2pFlip = settings.p2p_attachments !== get().settings.p2p_attachments
+      const patch = withSiteSettings(get(), settings)
+      const p2pFlip = patch.settings.p2p_attachments !== get().settings.p2p_attachments
       const looksBefore = get()
-      set({ settings, settingsLoaded: true, ...(p2pFlip ? { p2pAvailability: {} } : {}) })
+      set({
+        ...patch,
+        settingsLoaded: true,
+        policyHint: { scope: 'all' },
+        ...(p2pFlip ? { p2pAvailability: {} } : {}),
+      })
       deps.refreshTypingFeatures()
       for (const server of new Set([
         ...Object.keys(looksBefore.members),

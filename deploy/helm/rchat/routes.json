@@ -65,6 +65,30 @@
     "socket": true
   },
   {
+    "path": "/api/move/relay",
+    "match": "Exact",
+    "role": "api",
+    "socket": true
+  },
+  {
+    "path": "/api/v1/move/relay",
+    "match": "Exact",
+    "role": "api",
+    "socket": true
+  },
+  {
+    "path": "/api/sfu/ws",
+    "match": "Exact",
+    "role": "api",
+    "socket": true
+  },
+  {
+    "path": "/api/v1/sfu/ws",
+    "match": "Exact",
+    "role": "api",
+    "socket": true
+  },
+  {
     "path": "/api/media",
     "match": "Prefix",
     "role": "media",
@@ -155,6 +179,21 @@
     "role": "api"
   },
   {
+    "path": "/.well-known/rchat-card",
+    "match": "Exact",
+    "role": "api"
+  },
+  {
+    "path": "/.well-known/rchat-domain",
+    "match": "Prefix",
+    "role": "api"
+  },
+  {
+    "path": "/.well-known/webfinger",
+    "match": "Exact",
+    "role": "api"
+  },
+  {
     "path": "/.well-known/jwks.json",
     "match": "Exact",
     "role": "api"
@@ -171,6 +210,21 @@
   },
   {
     "path": "/oauth",
+    "match": "Prefix",
+    "role": "api"
+  },
+  {
+    "path": "/brand",
+    "match": "Prefix",
+    "role": "api"
+  },
+  {
+    "path": "/fed",
+    "match": "Prefix",
+    "role": "api"
+  },
+  {
+    "path": "/ap",
     "match": "Prefix",
     "role": "api"
   },

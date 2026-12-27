@@ -67,24 +67,25 @@ export interface PluginStore {
 }
 
 export function createPluginStore(device: DeviceStore, key: string): PluginStore {
-  let state = parse(device.read(key))
+  // A settings panel can stay open while a second tab, a different row or an
+  // app changes the registry. Never write back an old copy of other grants.
+  const read = () => parse(device.read(key)).plugins
   const listeners = new Set<() => void>()
-  const save = () => {
-    device.write(key, JSON.stringify(state))
+  const save = (plugins: InstalledPlugin[]) => {
+    if (!device.write(key, JSON.stringify({ version: VERSION, plugins }))) return false
     listeners.forEach(listener => listener())
-  }
-  const replace = (id: string, update: (plugin: InstalledPlugin) => InstalledPlugin) => {
-    const index = state.plugins.findIndex(plugin => plugin.id === id)
-    if (index < 0) return false
-    const plugins = state.plugins.slice()
-    plugins[index] = update(plugins[index])
-    state = { ...state, plugins }
-    save()
     return true
   }
+  const replace = (id: string, update: (plugin: InstalledPlugin) => InstalledPlugin) => {
+    const plugins = read()
+    const index = plugins.findIndex(plugin => plugin.id === id)
+    if (index < 0) return false
+    plugins[index] = update(plugins[index])
+    return save(plugins)
+  }
   return {
-    list: () => state.plugins,
-    get: id => state.plugins.find(plugin => plugin.id === id) ?? null,
+    list: read,
+    get: id => read().find(plugin => plugin.id === id) ?? null,
     install(plugin, now) {
       const next: InstalledPlugin = Object.freeze({
         ...plugin,
@@ -92,22 +93,18 @@ export function createPluginStore(device: DeviceStore, key: string): PluginStore
         grants: Object.freeze([...new Set(plugin.grants)].slice(0, MAX_GRANTS)),
         installedAt: now(),
       })
-      const index = state.plugins.findIndex(item => item.id === next.id)
-      if (index < 0 && state.plugins.length >= MAX_PLUGINS)
-        throw new Error('plugin storage is full')
-      const plugins = state.plugins.slice()
+      const plugins = read()
+      const index = plugins.findIndex(item => item.id === next.id)
+      if (index < 0 && plugins.length >= MAX_PLUGINS) throw new Error('plugin storage is full')
       if (index < 0) plugins.push(next)
       else plugins[index] = next
-      state = { ...state, plugins }
-      save()
+      if (!save(plugins)) throw new Error('Could not save this plugin on the device.')
       return next
     },
     remove(id) {
-      const plugins = state.plugins.filter(plugin => plugin.id !== id)
-      if (plugins.length === state.plugins.length) return false
-      state = { ...state, plugins }
-      save()
-      return true
+      const current = read()
+      const plugins = current.filter(plugin => plugin.id !== id)
+      return plugins.length !== current.length && save(plugins)
     },
     setEnabled(id, enabled) {
       return replace(id, plugin => ({ ...plugin, enabled }))
@@ -120,7 +117,11 @@ export function createPluginStore(device: DeviceStore, key: string): PluginStore
     },
     subscribe(listener) {
       listeners.add(listener)
-      return () => listeners.delete(listener)
+      const unwatch = device.watch?.(key, listener)
+      return () => {
+        listeners.delete(listener)
+        unwatch?.()
+      }
     },
   }
 }

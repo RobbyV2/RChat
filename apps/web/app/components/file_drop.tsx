@@ -22,9 +22,10 @@ export function useFileDrop({
   const around = usePlace()
   const own = useCompose(list)
   const compose = place ? composeAt(place, list) : own
-  const takes = useLive(compose.files).add !== null
+  const { add, disabledReason } = useLive(compose.files)
+  const takes = add !== null
   const { shut } = useGate(compose)
-  const open = takes && !shut && !off
+  const open = (takes || !!disabledReason) && !shut && !off
   const [dragging, setDragging] = useState(false)
   const depth = useRef(0)
   const here = place ?? around
@@ -56,7 +57,7 @@ export function useFileDrop({
           peer ? 'border-tertiary text-tertiary' : 'border-primary text-primary'
         }`}
       >
-        {peer ? 'Drop files to send peer-to-peer' : 'Drop file to attach'}
+        {disabledReason ?? (peer ? 'Drop files to send peer-to-peer' : 'Drop file to attach')}
       </div>
     ),
   }

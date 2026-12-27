@@ -128,11 +128,13 @@ describe('friend helpers', () => {
       dms: 'friends',
       friend_requests: 'servers',
       profile: 'default',
+      profile_remote: 'known',
     })
     expect(parsePrivacy({ dms: 'nobody', profile: 'public' })).toEqual({
       dms: 'everyone',
       friend_requests: 'everyone',
       profile: 'default',
+      profile_remote: 'known',
     })
     expect(parsePrivacy({ profile: 'everyone' }).profile).toBe('everyone')
     expect(parsePrivacy({ profile: 'friends' }).profile).toBe('friends')
@@ -209,7 +211,12 @@ describe('friends in the store', () => {
       username: 'alice',
       privacy: { dms: 'friends', friend_requests: 'nobody', profile: 'everyone' },
     })
-    expect(st().privacy).toEqual({ dms: 'friends', friend_requests: 'nobody', profile: 'everyone' })
+    expect(st().privacy).toEqual({
+      dms: 'friends',
+      friend_requests: 'nobody',
+      profile: 'everyone',
+      profile_remote: 'known',
+    })
   })
 
   test('a friend request pings, toasts and counts on the DM button', () => {
@@ -265,6 +272,7 @@ describe('friends in the store', () => {
       dms: 'everyone',
       friend_requests: 'everyone',
       profile: 'default',
+      profile_remote: 'known',
     })
     routes = [[/\/api\/me\/privacy$/, { dms: 'friends', friend_requests: 'everyone' }]]
     await st().setPrivacy({ dms: 'friends' })
@@ -280,6 +288,7 @@ describe('friends in the store', () => {
       dms: 'friends',
       friend_requests: 'everyone',
       profile: 'default',
+      profile_remote: 'known',
     })
     routes = [
       [/\/api\/me\/privacy$/, { dms: 'friends', friend_requests: 'everyone', profile: 'everyone' }],
@@ -287,6 +296,20 @@ describe('friends in the store', () => {
     await st().setPrivacy({ profile: 'everyone' })
     expect(calls.at(-1)?.body).toBe('{"profile":"everyone"}')
     expect(st().privacy?.profile).toBe('everyone')
+    routes = [
+      [
+        /\/api\/me\/privacy$/,
+        {
+          dms: 'friends',
+          friend_requests: 'everyone',
+          profile: 'everyone',
+          profile_remote: 'nobody',
+        },
+      ],
+    ]
+    await st().setPrivacy({ profile_remote: 'nobody' })
+    expect(calls.at(-1)?.body).toBe('{"profile_remote":"nobody"}')
+    expect(st().privacy?.profile_remote).toBe('nobody')
   })
 
   test('"Add friend" is offered only when no relation is known', () => {

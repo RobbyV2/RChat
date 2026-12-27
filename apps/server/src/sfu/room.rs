@@ -107,6 +107,9 @@ impl Core {
         out: mpsc::Sender<Signal>,
         now: Instant,
     ) -> Result<(Sid, String), Refusal> {
+        if !admitted.current_seat() {
+            return Err(Refusal::NotFound);
+        }
         let offer = SdpOffer::from_sdp_string(offer).map_err(|_| Refusal::BadOffer)?;
         let same: Vec<Sid> = self
             .peers
@@ -636,11 +639,15 @@ impl Core {
         let Some(track) = peer.tracks_in.iter_mut().find(|t| t.mid == data.mid) else {
             return;
         };
-        let allowed = match &track.media {
-            InMedia::Audio => true,
-            InMedia::ScreenAudio => peer.admitted.sends(Role::Screen),
-            InMedia::Video { role, source: _ } => peer.admitted.sends(*role),
-        };
+        let allowed = peer.admitted.current_seat()
+            && peer.admitted.may_publish()
+            && match &track.media {
+                InMedia::Audio => peer.admitted.may_speak(),
+                InMedia::ScreenAudio => {
+                    peer.admitted.may_speak() && peer.admitted.sends(Role::Screen)
+                }
+                InMedia::Video { role, source: _ } => peer.admitted.sends(*role),
+            };
         let goes = allowed
             && peer
                 .budget
@@ -709,6 +716,9 @@ impl Core {
             let Some(mid) = o.out_mid(from) else {
                 continue;
             };
+            if !o.admitted.current_seat() {
+                continue;
+            }
             let Some(writer) = o.rtc.writer(mid) else {
                 continue;
             };
@@ -770,6 +780,9 @@ impl Core {
             let Some(o) = peers.get_mut(&other) else {
                 continue;
             };
+            if !o.admitted.current_seat() {
+                continue;
+            }
             let share = o.share(&room.recency, now);
             let in_last = room.recency.within(o.sub.asks.last, other, sid);
             let wish = o.sub.asks.wish(sid, role);

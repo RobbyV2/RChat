@@ -19,14 +19,19 @@ export function bundleDocs(
 ) {
   const out = join(rootDir, 'apps/web/out')
   const site = join(rootDir, 'docs/dist')
-  if (skipped(env)) return 'skipped'
+  const target = join(out, 'docs')
+  if (skipped(env)) {
+    rmSync(target, { recursive: true, force: true })
+    return 'skipped'
+  }
   if (!existsSync(out)) throw new Error('apps/web/out is missing: build the static app first')
   const scratch = mkdtempSync(join(out, '.docs-'))
   const stage = join(scratch, 'site')
   try {
     if (args.includes('--built')) {
       if (!existsSync(join(site, 'index.html'))) throw new Error('docs/dist holds no built site')
-      cpSync(site, stage, { recursive: true, filter: bundled })
+      // docs/dist can point at a disposable build directory outside the checkout.
+      cpSync(site, stage, { recursive: true, dereference: true, filter: bundled })
     } else {
       const built = spawnSync('bun', ['run', 'build:docs'], {
         cwd: rootDir,
@@ -36,7 +41,6 @@ export function bundleDocs(
       if (built.status !== 0 || !existsSync(join(stage, 'index.html')))
         throw new Error('bun run build:docs failed')
     }
-    const target = join(out, 'docs')
     rmSync(target, { recursive: true, force: true })
     renameSync(stage, target)
     return 'bundled'

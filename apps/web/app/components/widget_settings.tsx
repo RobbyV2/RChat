@@ -107,8 +107,12 @@ function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFa
   )
 }
 
-const modesFor = (modes: readonly WidgetMode[], voice: boolean) =>
-  modes.filter(m => (voice ? m === 'voice' || m === 'members' : m !== 'voice'))
+const modesFor = (modes: readonly WidgetMode[], channel?: FrameChannel) =>
+  modes.filter(m =>
+    channel?.voice
+      ? m === 'voice' || m === 'members'
+      : m !== 'voice' && !(channel?.forum && m === 'public_chat')
+  )
 
 function WidgetForm({
   widget,
@@ -128,9 +132,12 @@ function WidgetForm({
   remove: ((row: FrameRow) => Promise<void>) | null
 }) {
   const [channel, setChannel] = useState(widget?.channel ?? channels[0]?.key ?? '')
-  const isVoice = (key: string) => channels.find(c => c.key === key)?.voice === true
-  const voice = isVoice(channel)
-  const [mode, setMode] = useState<WidgetMode>(widget?.mode ?? modesFor(modes, voice)[0])
+  const find = (key: string) => channels.find(c => c.key === key)
+  const selected = find(channel)
+  const choices = modesFor(modes, selected)
+  const [mode, setMode] = useState<WidgetMode>(
+    widget && choices.includes(widget.mode) ? widget.mode : choices[0]
+  )
   const [origins, setOrigins] = useState(widget?.origins.join('\n') ?? '')
   const [composer, setComposer] = useState(widget?.composer ?? true)
   const [enabled, setEnabled] = useState(widget?.enabled ?? true)
@@ -138,7 +145,7 @@ function WidgetForm({
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState(false)
   const streamer = useStore(s => s.streamer)
-  const savedVoice = widget ? isVoice(widget.channel) : false
+  const savedVoice = widget ? find(widget.channel)?.voice === true : false
   const url = widget?.url ?? ''
   const code = embedCode(url, savedVoice)
   const act = async (run: () => Promise<void>, done: string) => {
@@ -167,7 +174,7 @@ function WidgetForm({
           onChange={e => {
             const key = e.target.value
             setChannel(key)
-            setMode(modesFor(modes, isVoice(key))[0])
+            setMode(modesFor(modes, find(key))[0])
           }}
         >
           {channels.map(c => (
@@ -187,7 +194,7 @@ function WidgetForm({
           disabled={locked !== null}
           onChange={e => setMode(e.target.value as WidgetMode)}
         >
-          {modesFor(modes, voice).map(m => (
+          {choices.map(m => (
             <option key={m} value={m}>
               {FRAME_MODE_LABELS[m]}
             </option>
@@ -213,7 +220,10 @@ function WidgetForm({
           label="Enabled"
           place="w-fit"
         />
-        {!voice && ['public_chat', 'members'].includes(mode) && (
+        {selected?.forum && (
+          <Note>Forum widgets are read-only. Open the app to post or reply.</Note>
+        )}
+        {!selected?.voice && !selected?.forum && ['public_chat', 'members'].includes(mode) && (
           <CheckRow
             checked={composer}
             disabled={locked !== null}
@@ -235,7 +245,7 @@ function WidgetForm({
                   channel,
                   mode,
                   enabled,
-                  composer,
+                  composer: !selected?.forum && composer,
                   origins: origins
                     .split('\n')
                     .map(s => s.trim())

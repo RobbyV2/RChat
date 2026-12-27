@@ -450,6 +450,14 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       }>('rotateTo', username, oldPub, newSeq, issuedAt, devices),
     signAccount: (approvedOnly: boolean, at: number) =>
       call<{ approved_only: boolean; at: number; sig: string }>('signAccount', approvedOnly, at),
+    newLetterKey: () => call<{ public: string; version: number; data: string }>('newLetterKey'),
+    signLetterKey: (binding: Uint8Array) => call<[string, string]>('signLetterKey', binding),
+    openLetter: (
+      item: { public: string; version: number; data: string },
+      recipient: string,
+      object: string,
+      wrap: Uint8Array
+    ) => call<string | null>('openLetter', item, recipient, object, wrap),
     keepIdentity: (seq: number) => call<void>('keepIdentity', seq),
     dropIdentity: () => call<void>('dropIdentity'),
     signRevoke: (deviceId: string, at: number) =>

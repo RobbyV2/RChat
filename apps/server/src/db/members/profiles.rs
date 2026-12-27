@@ -28,7 +28,7 @@ impl Stored {
         self.locked_until.filter(|until| *until > at)
     }
 
-    fn without(mut self, field: ProfileField) -> Stored {
+    pub(crate) fn without(mut self, field: ProfileField) -> Stored {
         match field {
             ProfileField::Name => self.look.name = None,
             ProfileField::Bio => self.bio = None,
@@ -137,7 +137,7 @@ pub(crate) async fn stored(db: &Db, server: &str, username: &str) -> Result<Stor
 }
 
 /// `stored` on the connection of a transaction.
-async fn stored_on(
+pub(crate) async fn stored_on(
     ring: Arc<Ring>,
     conn: &mut sqlx::AnyConnection,
     server: &str,
@@ -184,7 +184,11 @@ impl<'a> Locked<'a> {
         username: &'a str,
     ) -> Result<Option<(Self, Stored)>, ApiError> {
         let ring = crate::db::ring(db);
-        let mut tx = db.begin().await?;
+        let mut tx = crate::db::begin_write(db).await?;
+        // A first sharing offer takes the same server lock before snapshotting
+        // profiles. No hosted-only edit may slip past that snapshot.
+        crate::db::lock_server(&mut tx, server).await?;
+        crate::fed::rooms::require_mutable(&mut tx, server).await?;
         let sql = match tx.backend_name() {
             "PostgreSQL" => crate::api::access::stored::LOCK_MEMBER,
             _ => crate::api::access::stored::MEMBER,
@@ -216,51 +220,73 @@ impl<'a> Locked<'a> {
     async fn commit(self) -> sqlx::Result<()> {
         self.tx.commit().await
     }
-    /// Writes the profile of `username` in `server`. Its description follows what seals the server
-    /// at this write: a record in `bio_sealed` with the plain column empty, or the plain column.
+
     async fn store(
         &mut self,
-        _profiles: &On<'_, ServerProfiles>,
+        profiles: &On<'_, ServerProfiles>,
         profile: &Stored,
         at: i64,
     ) -> Result<(), ApiError> {
-        let (server, username, conn) = (self.server, self.username, &mut *self.tx);
-        if profile.is_empty() {
-            sqlx::query("DELETE FROM member_profiles WHERE server = $1 AND username = $2")
-                .bind(server)
-                .bind(username)
-                .execute(conn)
-                .await?;
-            return Ok(());
-        }
-        let Stored {
-            look:
-                MemberLook {
-                    name,
-                    avatar_kind,
-                    avatar_color,
-                    avatar_image,
-                },
-            bio,
-            banner_color,
-            locked_until,
-        } = profile;
-        let sealer = match bio {
-            Some(_) => seal::copy_sealer_of(&self.ring, conn, seal::Source::Server(server)).await?,
-            None => None,
-        };
-        let (plain, record) = match (bio, &sealer) {
-            (Some(text), Some(sealer)) => (
-                None,
-                Some(sealer.seal(
-                    SERVER_BIOS,
-                    &server_bio_binding(server, username),
-                    text.as_bytes(),
-                )),
-            ),
-            (text, _) => (text.as_deref(), None),
-        };
-        sqlx::query(
+        write_on(
+            &self.ring,
+            &mut self.tx,
+            self.server,
+            self.username,
+            profiles,
+            profile,
+            at,
+        )
+        .await
+    }
+}
+
+/// The hosted writer and the verified room projection use the same storage
+/// and sealing rules. The caller holds the server and membership locks.
+pub(crate) async fn write_on(
+    ring: &Ring,
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    _profiles: &On<'_, ServerProfiles>,
+    profile: &Stored,
+    at: i64,
+) -> Result<(), ApiError> {
+    if profile.is_empty() {
+        sqlx::query("DELETE FROM member_profiles WHERE server = $1 AND username = $2")
+            .bind(server)
+            .bind(username)
+            .execute(conn)
+            .await?;
+        return Ok(());
+    }
+    let Stored {
+        look:
+            MemberLook {
+                name,
+                avatar_kind,
+                avatar_color,
+                avatar_image,
+            },
+        bio,
+        banner_color,
+        locked_until,
+    } = profile;
+    let sealer = match bio {
+        Some(_) => seal::copy_sealer_of(ring, conn, seal::Source::Server(server)).await?,
+        None => None,
+    };
+    let (plain, record) = match (bio, &sealer) {
+        (Some(text), Some(sealer)) => (
+            None,
+            Some(sealer.seal(
+                SERVER_BIOS,
+                &server_bio_binding(server, username),
+                text.as_bytes(),
+            )),
+        ),
+        (text, _) => (text.as_deref(), None),
+    };
+    sqlx::query(
         "INSERT INTO member_profiles(server, username, name, bio, avatar_kind, avatar_color, banner_color, locked_until, updated_at, avatar_image, bio_sealed) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT(server, username) DO UPDATE SET name = excluded.name, bio = excluded.bio, avatar_kind = excluded.avatar_kind, avatar_color = excluded.avatar_color, banner_color = excluded.banner_color, locked_until = excluded.locked_until, updated_at = excluded.updated_at, avatar_image = excluded.avatar_image, bio_sealed = excluded.bio_sealed",
     )
     .bind(server)
@@ -276,8 +302,7 @@ impl<'a> Locked<'a> {
     .bind(record)
     .execute(&mut *conn)
     .await?;
-        Ok(())
-    }
+    Ok(())
 }
 
 pub(crate) async fn edit(

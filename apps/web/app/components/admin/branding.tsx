@@ -16,7 +16,8 @@ import {
   textError,
   type BrandRow,
 } from '../../lib/admin_brand'
-import { patchFor, sourceOf } from '../../lib/admin_config'
+import { locked, patchFor, sourceOf } from '../../lib/admin_config'
+import { FileLock } from './source'
 import { assetUrl } from '../../lib/brand'
 import {
   MARK_SIZES,
@@ -68,6 +69,14 @@ function Source({ rowKey }: { rowKey: string }) {
   const apply = useApplyConfig()
   if (!control) return null
   switch (sourceOf(control)) {
+    case 'file':
+      return (
+        <p data-source="file" className={noteCls}>
+          <Row as="span" gap="sm">
+            <FileLock />
+          </Row>
+        </p>
+      )
     case 'none':
       return null
     case 'pinned':
@@ -112,7 +121,7 @@ function TextControl({ row }: { row: TextRow }) {
   const [error, setError] = useState<string | null>(null)
   const id = useId()
   const text = draft ?? stored
-  const pinned = control?.pinned ?? false
+  const pinned = locked(control)
   const off = control === null || pinned
   const field = `${fieldCls} disabled:opacity-50`
   return (
@@ -204,7 +213,7 @@ function ListFrame({
 }) {
   const row = brandRow(rowKey)
   const control = useControl(rowKey)
-  const off = control === null || control.pinned
+  const off = control === null || locked(control)
   return (
     <Surface
       as="form"

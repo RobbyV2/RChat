@@ -8,6 +8,7 @@ import type { LetIn } from '../p2p/server'
 import { EVERYONE } from '../p2p/acl/rules'
 import { P } from '../p2p/state'
 import { myPerms } from '../selectors'
+import { confirmReuse } from '../passwords'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
@@ -106,14 +107,16 @@ const hosted = (account: AccountSession, server: string): Joining => {
     },
     set: async (mode, password) => {
       try {
-        await sendTo(
-          account,
-          ask.call(ops.update_server, {
-            path: { name: server },
-            body: { join: mode, ...(password ? { password } : {}) },
-          })
+        const updated = await confirmReuse(store.getState().askConfirm, reuse_id =>
+          sendTo(
+            account,
+            ask.call(ops.update_server, {
+              path: { name: server },
+              body: { join: mode, ...(password ? { password, reuse_id } : {}) },
+            })
+          )
         )
-        return null
+        return updated === null ? 'The password was left unchanged.' : null
       } catch (e) {
         return errorOf(e)
       }

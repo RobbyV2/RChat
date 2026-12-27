@@ -5,6 +5,9 @@ import { ask, operation, sendTo } from '../../asks'
 import { ops } from '../../api/gen'
 import { publicPeerWake } from '../../api/public'
 import { PeerWakeRoutes } from '../wake_routes'
+import { PeerLetters } from '../letters/adapter'
+import { accountBridge } from '../../letters/mixed_auth'
+import { PeerProfilePosts } from '../profile_posts/adapter'
 import { pictureGate } from '../picture_gate'
 import { samePic, type P2pPic } from '../pictures'
 import type { ReplyPreference } from '../../reply_preference'
@@ -19,7 +22,7 @@ import { VOICE_CHANNEL_FULL } from '../../voice_capacity'
 import { sessionStore, shareOrigin } from '../../instances'
 import { probeAddress } from '../../ice'
 import { keepAsker } from '../keep'
-import { dbName, dmRootOf, P2pStore } from '../db'
+import { dbName, dmRootOf, P2pStore, type RoomRecord } from '../db'
 import { dropSealed } from '../sealed_drop'
 import { resumeEarlier } from '../seal_earlier'
 import { replacing, resumeRekey } from '../device_rekey'
@@ -216,7 +219,13 @@ export function createAccountPart(
   }
 
   let activeWakes: PeerWakeRoutes | undefined
+  let letters: PeerLetters | null = null
+  let profilePosts: PeerProfilePosts | null = null
   const stopNode = () => {
+    profilePosts?.stop()
+    profilePosts = null
+    letters?.stop()
+    letters = null
     activeWakes?.dispose()
     activeWakes = undefined
     void parts.scheduled.stopScheduled()
@@ -650,8 +659,14 @@ export function createAccountPart(
     n: P2pNode,
     Servers: typeof import('../server').Servers
   ) => {
-    const d = new Dms({
+    const continueHistory = async (room: RoomRecord): Promise<boolean> => {
+      const { continuePeerHistory } = await import('../../offline/peer_history')
+      const app = deps.account.identities.get(scope.localId)
+      return app?.store === s && state.node === n && continuePeerHistory(app, room)
+    }
+    const d: Dms = new Dms({
       ...deps.dms,
+      continueHistory,
       node: n,
       store: s,
       onOwnMessage: peer => {
@@ -661,6 +676,7 @@ export function createAccountPart(
     const { account } = deps
     const sv: import('../server').Servers = new Servers({
       ...deps.servers,
+      continueHistory,
       node: n,
       store: s,
       dms: d,
@@ -744,7 +760,7 @@ export function createAccountPart(
     }
     sv.voice.consent = (hosts, ik) => account.relays.consent(hosts, ik)
     sv.voice.claim = (room, leave, valid) => claim('voice', room, leave, valid)
-    const calls = new Calls({
+    const calls: Calls = new Calls({
       me: () => n.ik,
       sessions: ik => n.readySessions(ik),
       mutual: ik => n.contact(ik)?.state === 'mutual',
@@ -838,6 +854,11 @@ export function createAccountPart(
           if (now.settings.encryption_required !== was.settings.encryption_required)
             void followSite(s)
           if (
+            now.settings.asset_uploads !== was.settings.asset_uploads ||
+            now.settings.p2p_attachments !== was.settings.p2p_attachments
+          )
+            profilePosts?.imagesChanged()
+          if (
             now.settings.video !== was.settings.video ||
             now.settings.screen_share !== was.settings.screen_share ||
             now.settings.sfu !== was.settings.sfu ||
@@ -882,9 +903,36 @@ export function createAccountPart(
         wakes,
       } = startParts(deps, s, n, Servers)
       activeWakes = wakes
+      profilePosts = new PeerProfilePosts({
+        node: n,
+        store: s,
+        enabled: deps.dms.attachments,
+        files: deps.limits.files,
+        current: () => state.node === n && scope.current(username),
+        follow: deps.limits.follow,
+      })
+      letters = new PeerLetters({
+        node: n,
+        store: s,
+        mixed: accountBridge(deps.account, username),
+        current: () => state.node === n && scope.current(username),
+        perMinute: deps.limits.sync.pushPerMin,
+        files: {
+          dms: d,
+          enabled: deps.dms.attachments,
+          keepDetails: () => p2pHost.keepsPhotoDetails(),
+          autoMax: deps.dms.autoMax,
+        },
+      })
       put.dms(d)
       put.servers(sv)
       sv.voice.media = parts.calls.callRtc
+      sv.voice.holdMuted = () => {
+        if (state.servers !== sv || !scope.current(username)) return
+        const audio = owner.store.getState().selfAudio
+        if (!audio.muted)
+          owner.store.setState({ selfAudio: { ...audio, muted: true, restoreMute: true } })
+      }
       parts.calls.callRtc.heardMuted = ik => sv.voice.heardMuted(ik)
       sv.voice.denied = ik => {
         const at = sv.voice.current()
@@ -894,6 +942,7 @@ export function createAccountPart(
         const cur = sv.voice.current()
         const was = useP2p.getState().voice
         if (cur?.room !== was?.room || cur?.ch !== was?.ch) useP2p.setState({ voice: cur })
+        else if (cur) p2pHost.micChanged()
       })
       put.pingLog(pl)
       sv.onChange(room => {
@@ -1168,6 +1217,8 @@ export function createAccountPart(
   const onlineHere = () => !!state.servers && state.node?.status === 'online'
 
   const p2p = {
+    profilePosts: () => (scope.current() ? profilePosts : null),
+    letters: () => (scope.current() ? letters : null),
     // The limits P2P started with in this tab (the defaults before it starts).
     limits: () => state.limits,
 

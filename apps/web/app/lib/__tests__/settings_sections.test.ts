@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { searchRows } from '../settings_search'
 import {
   SECTION_GROUPS,
+  SECTION_LABELS,
   sectionFor,
   settingsRows,
   settingsSections,
@@ -26,6 +27,7 @@ describe('settingsSections', () => {
       'profile',
       'security',
       'privacy',
+      'social',
       'general',
       'display',
       'notifications',
@@ -56,6 +58,7 @@ describe('settingsSections', () => {
       'profile',
       'security',
       'privacy',
+      'social',
       'general',
       'display',
       'notifications',
@@ -124,6 +127,7 @@ describe('nav groups', () => {
       'Your account',
       'Your account',
       'Your account',
+      'Your account',
       'App settings',
       'App settings',
       'App settings',
@@ -143,8 +147,19 @@ test('desktop preferences are available to guests and accounts only in the deskt
     expect(desktop[desktop.indexOf('network') + 1]).toBe('desktop')
     const rows = (shell: boolean) =>
       settingsRows('network', { signedIn: user.signedIn, desktop: shell }).map(row => row.id)
-    expect(rows(false)).toEqual(['user_web_proxy', 'user_network_check'])
-    expect(rows(true)).toEqual(['user_device_proxy', 'user_proxy_rules', 'user_network_check'])
+    expect(rows(false)).toEqual([
+      'user_web_proxy',
+      'user_network_check',
+      'user_address_card',
+      'user_mesh',
+    ])
+    expect(rows(true)).toEqual([
+      'user_device_proxy',
+      'user_proxy_rules',
+      'user_network_check',
+      'user_address_card',
+      'user_mesh',
+    ])
     const mobile = settingsRows('network', { signedIn: user.signedIn, desktop: false, shell: true })
     expect(mobile.map(row => row.id)).toEqual(rows(true))
     expect(sectionFor('desktop', undefined, desktop)).toBe('desktop')
@@ -192,15 +207,94 @@ describe('settingsRows', () => {
 })
 
 describe('search over the settings', () => {
-  const found = (signedIn: boolean, query: string) => {
-    const at = { signedIn, desktop: false }
-    const sections = settingsSections({ signedIn, p2p: true }).map(id => ({
+  const found = (
+    signedIn: boolean,
+    query: string,
+    options: Partial<Parameters<typeof settingsRows>[1]> = {}
+  ) => {
+    const at = { desktop: false, ...options, signedIn }
+    const sections = settingsSections({
+      signedIn,
+      p2p: true,
+      applications: true,
+      developer: true,
+    }).map(id => ({
       id,
-      label: id,
+      label: SECTION_LABELS[id],
+      group: SECTION_GROUPS[id],
       rows: settingsRows(id, at),
     }))
     return searchRows(sections, query).map(hit => hit.row.id)
   }
+
+  test('mail and compose searches require the Letters row for this account', () => {
+    for (const query of ['mail', 'inbox', 'e-mail', 'compose', 'new letter', 'search letters']) {
+      expect(found(true, query, { letters: true })[0]).toBe('user_letters')
+      expect(found(true, query)).not.toContain('user_letters')
+      expect(found(false, query, { letters: true })).not.toContain('user_letters')
+    }
+  })
+
+  test('feed, posting and interaction terms find their own account controls', () => {
+    expect(SECTION_GROUPS.social).toBe('Your account')
+    expect(settingsSections({ ...SIGNED_IN, social: false })).not.toContain('social')
+    for (const [row, ...queries] of [
+      [
+        'user_social_feed',
+        'timeline preferences',
+        'feed order',
+        'newest first',
+        'for you',
+        'recommendations',
+      ],
+      ['user_social_audience', 'guest viewing', 'post privacy', 'recommend my posts', 'RSS'],
+      ['user_social_activitypub', 'activity pub', 'fediverse', 'muted accounts', 'withdraw'],
+      ['user_social_content', 'post media', 'hashtags', 'post video'],
+      ['user_social_interactions', 'post notifications', 'read later', 'likes'],
+    ]) {
+      for (const query of queries) {
+        expect(found(true, query)[0]).toBe(row)
+        expect(found(false, query)).not.toContain(row)
+      }
+    }
+  })
+
+  test('account, privacy, app access, channel mutes and palette tools stay distinct', () => {
+    for (const [query, id] of [
+      ['blocked accounts', 'user_blocked'],
+      ['muted channels', 'user_notifications'],
+      ['unmute', 'user_notifications'],
+      ['muted channel badge', 'user_display_muted_unread'],
+      ['app permissions', 'user_applications'],
+      ['manage plugins', 'user_plugins'],
+      ['MFA', 'user_two_factor'],
+      ['active sessions', 'user_sessions'],
+      ['account policy', 'user_limits'],
+      ['personal settings', 'user_account'],
+      ['open command palette', 'user_palette'],
+      ['clear index', 'user_palette_index'],
+      ['recent commands', 'user_palette_history'],
+    ])
+      expect(found(true, query)[0]).toBe(id)
+    expect(found(false, 'recent commands')[0]).toBe('user_palette_history')
+    expect(found(false, 'request history')).not.toContain('user_palette_history')
+    expect(found(true, 'request history')[0]).toBe('user_palette_history')
+  })
+
+  test('optional control aliases do not follow an account switch', () => {
+    for (const [query, id, options] of [
+      ['profile visibility', 'user_privacy', { profileVisibility: true }],
+      ['remote profile', 'user_privacy', { remoteProfiles: true }],
+      ['quiet hours', 'user_notifications', { webPush: true }],
+    ] as const) {
+      expect(found(true, query, options)[0]).toBe(id)
+      expect(found(true, query)).not.toContain(id)
+      expect(found(false, query, options)).not.toContain(id)
+    }
+    const security = { on: false, enrol: false, phrase: false, tokens: false }
+    expect(found(true, 'MFA', { security })).not.toContain('user_two_factor')
+    expect(found(true, 'access tokens', { security })).not.toContain('user_tokens')
+  })
 
   test('finds call devices by role, hardware and input mode', () => {
     for (const query of ['output device', 'headphones', 'microphone', 'webcam', 'input mode'])

@@ -7,6 +7,7 @@ import { FILE_KEEP_TEXT } from '../file_expiry'
 import { CANT_TEXT } from '../flows'
 import { GUEST_MOD_CANT_KICK, GUEST_MOD_CANT_TEXT } from '../guest_mod'
 import { permsOf } from '../state'
+import { preserveApps } from '../workspace/model'
 import { VISITORS_FULL_TEXT } from '../visitors'
 import type { ServerCtx } from './context'
 import { ServerError } from './types'
@@ -36,7 +37,9 @@ export async function commitWrites(cx: ServerCtx, room: string, writes: Write[])
   for (const { kind, body } of writes) {
     if (cx.stopped) throw new ServerError('The session ended')
     if (!isRecord(body)) throw new ServerError(CANT_TEXT)
-    last = await cx.emitNow(room, kind, () => body)
+    last = await cx.emitNow(room, kind, () =>
+      kind === 'settings' ? preserveApps(cx.sumOf(room).settings, body) : body
+    )
   }
   return last
 }

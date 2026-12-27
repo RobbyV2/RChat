@@ -1,4 +1,6 @@
 'use client'
+import { joinBlock } from '../lib/policy'
+import { JoinHere } from './remote/servers'
 import { tooltipText } from '../lib/controls'
 
 import { shallow } from 'zustand/shallow'
@@ -72,6 +74,7 @@ import type { Invite, InviteStatus, Message } from '../lib/types'
 import { ServerGlyph } from './server_rail'
 import { openMessageLink } from '../lib/link_open'
 import { AboutLine } from './server_about'
+import { InviteBlocks } from './server_browser/blocks'
 import { aboutText } from '../lib/server_about'
 import { Button, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
@@ -79,6 +82,9 @@ import { Dialog, FieldError, LinkPage, useOwn, DialogActions } from './ui'
 import { SpoilerLine } from './replies'
 import { PreviewFilename, RevealChannelPreview } from './preview_reveal'
 import { InstanceChip } from './instance_badge'
+import { HostNotice, useHostStatus } from './host_chip'
+import { supportsLookup, viaHome } from '../lib/fed/lookup'
+import { FedPicture } from './fed_picture'
 import { UserAvatar } from './user_avatar'
 import { ProfileButton } from './profile_card'
 import { time } from '../lib/platform/time'
@@ -102,8 +108,10 @@ import { FUNCTIONAL } from '../lib/motion/functional'
 
 type InviteVariant = 'embed' | 'page'
 
-function useVisible(ref: RefObject<HTMLElement | null>, always: boolean) {
-  const [visible, setVisible] = useState(true)
+function useVisible(ref: RefObject<HTMLElement | null>, always: boolean, waitForView = false) {
+  const [visible, setVisible] = useState(
+    () => always || !waitForView || typeof IntersectionObserver === 'undefined'
+  )
   useEffect(() => {
     const el = ref.current
     if (always || !el || typeof IntersectionObserver === 'undefined') return
@@ -361,6 +369,18 @@ function ServerTile({
   )
 }
 
+function InviteSummary({ invite, center = false }: { invite: Invite; center?: boolean }) {
+  const description = aboutText(invite.server.description)
+  if (invite.card !== undefined)
+    return <InviteBlocks layout={invite.card} description={description} />
+  return (
+    <>
+      <AboutLine text={description} center={center} />
+      <Counts invite={invite} center={center} />
+    </>
+  )
+}
+
 function Counts({ invite, center }: { invite: Invite; center: boolean }) {
   const { online_count, member_count } = invite
   return (
@@ -458,7 +478,7 @@ export function PreviewLine({
           <Name
             of={personName(asAccount(author, 'invite'))}
             withUsername
-            titled={labelWith`${say(handleName(author.username))}@${say(instanceAddress(normalizeHost(host)))}`}
+            titled={labelWith`${say(handleName(author.username.endsWith('@' + host) ? author.username.slice(0, -host.length - 1) : author.username))}@${say(instanceAddress(normalizeHost(host)))}`}
             look="font-medium text-on-surface"
           />
         ) : (
@@ -858,6 +878,7 @@ export function InviteBody({
   const hasGrant = useStore(s => server !== '' && s.guestGrants[server] !== undefined)
   const guestsEnabled = useStore(s => s.settings.guests_enabled)
   const joining = useStore(s => s.settings.server_joining)
+  const blocked = useStore(joinBlock)
   const consume = useStore(s => s.consumeInviteJoin)
   const joined = useStore(
     s =>
@@ -896,6 +917,7 @@ export function InviteBody({
 
   const attempt = async (pw: string | null, asGuest: boolean): Promise<Outcome> => {
     if (!data) return { ok: true }
+    if (!asGuest && blocked) return { ok: false, password: false, banned: false, message: blocked }
     const { name, has_password } = data.server
     // A link's code goes along on any server, so the join records the link and lands.
     const sent =
@@ -1004,7 +1026,7 @@ export function InviteBody({
     }
     const step = autoStep(status, guest)
     if (step === 'open') go()
-    else if (step === 'stop' || pauseBlocksJoin) consume()
+    else if (step === 'stop' || pauseBlocksJoin || blocked) consume()
     else void join(guest)
   })
 
@@ -1106,8 +1128,7 @@ export function InviteBody({
       ),
       sub: (
         <Stack gap={big ? '2xs' : '3xs'}>
-          <AboutLine text={aboutText(data.server.description)} center={big} />
-          <Counts invite={data} center={big} />
+          <InviteSummary invite={data} center={big} />
           <Invited invite={data} center={big} />
           <TicketNote invite={data} now={now} center={big} />
         </Stack>
@@ -1166,7 +1187,7 @@ export function InviteBody({
           <Button
             variant="filled"
             size="md"
-            disabled={busy}
+            disabled={busy || !!blocked}
             onClick={() => void join(guest)}
             place={btn}
           >
@@ -1192,6 +1213,17 @@ export function InviteBody({
               You are banned from this server
             </p>
           )}
+          {blocked &&
+            me &&
+            !guestLink &&
+            !pauseBlocksJoin &&
+            status !== 'member' &&
+            status !== 'banned' &&
+            status !== 'readable' && (
+              <p role="status" className="text-sm text-on-surface-variant">
+                {blocked}
+              </p>
+            )}
           {needs && (
             <p className={`text-xs text-on-surface-variant ${big ? 'text-center' : ''}`}>{needs}</p>
           )}
@@ -1298,7 +1330,7 @@ function RemoteOrigin({ host, name }: { host: string; name?: string }) {
 const remoteHost = (invite: RemoteInvite) => hostOf(invite.origin) ?? new URL(invite.origin).host
 
 // The way to the invite on its own site: inside the app for one of these sites, else a new tab.
-function OpenRemote({
+export function OpenRemote({
   invite,
   site,
   account,
@@ -1491,7 +1523,12 @@ export function RemoteBody({
             </p>
           </Stack>
         ),
-        actions: openBtn,
+        actions: (
+          <>
+            <JoinHere invite={invite} />
+            {openBtn}
+          </>
+        ),
       }
     if (view.kind === 'gone')
       return {
@@ -1555,11 +1592,15 @@ export function RemoteBody({
       sub: (
         <Stack gap="2xs" align="start">
           {where}
-          <AboutLine text={aboutText(view.invite.server.description)} />
-          <Counts invite={view.invite} center={false} />
+          <InviteSummary invite={view.invite} />
         </Stack>
       ),
-      actions: openBtn,
+      actions: (
+        <>
+          {!view.invite.guests_only && <JoinHere invite={{ ...invite, server: name }} />}
+          {openBtn}
+        </>
+      ),
       extra: (
         <Preview
           invite={view.invite}
@@ -1609,6 +1650,91 @@ function RemoteLoaded({
   return (
     <Loaded load={load} what="this invite" hold={false} skeleton={<Skeleton big={false} />}>
       {view => <RemoteBody view={view} invite={invite} access={access} account={account} />}
+    </Loaded>
+  )
+}
+
+// A signed preview already includes the guest-safe messages. Loading them
+// through the direct preview path would contact the other site a second time.
+function HomePreview({
+  invite,
+  host,
+  onResolved,
+}: {
+  invite: RemoteInvite
+  host: string
+  onResolved?: (key: string, ok: boolean) => void
+}) {
+  const owner = useAccount()
+  const { server, password } = invite
+  const key = remoteKey(invite)
+  const [load] = useAccountWork(
+    (account, signal) => account.invites.homePreview(host, server, password, signal),
+    [host, server, password]
+  )
+  useEffect(() => {
+    if (load.status === 'ready') onResolved?.(key, true)
+  }, [load.status, key, onResolved])
+  const open = <OpenRemote invite={invite} site />
+  if (load.status === 'failed')
+    return (
+      <Row gap="sm" wrap>
+        <span className="text-xs text-on-surface-variant">Preview not available from here.</span>
+        {open}
+      </Row>
+    )
+  return (
+    <Loaded load={load} what="this invite" hold={false} skeleton={<Skeleton big={false} />}>
+      {card => (
+        <Layout
+          big={false}
+          invalid={false}
+          stack
+          icon={
+            <FedPicture picture={card.icon ? { host, server, password } : null} size={44}>
+              <ServerTile
+                name={server}
+                displayName={card.server.display_name}
+                big={false}
+                look={card.server}
+              />
+            </FedPicture>
+          }
+          title={<Name of={serverCalled(card.server.display_name)} look="min-w-0 truncate" />}
+          sub={
+            <Stack gap="2xs" align="start">
+              <RemoteOrigin host={host} />
+              <InviteSummary invite={card} />
+            </Stack>
+          }
+          actions={
+            <>
+              <JoinHere invite={invite} />
+              {open}
+            </>
+          }
+          extra={
+            card.preview_channel &&
+            card.preview.length > 0 && (
+              <Surface tone="high" radius="lg" pad="sm" gap="xs">
+                <span className="text-xs font-medium text-on-surface-variant">
+                  #{card.preview_channel}
+                </span>
+                {card.preview.map(message => (
+                  <PreviewLine
+                    key={message.id}
+                    message={message}
+                    big={false}
+                    remote={owner.conn}
+                    host={host}
+                    server={server}
+                  />
+                ))}
+              </Surface>
+            )
+          }
+        />
+      )}
     </Loaded>
   )
 }
@@ -1679,6 +1805,7 @@ export function RemoteInviteCard({
   onResolved?: (key: string, ok: boolean) => void
 }) {
   const previews = useStore(s => s.settings.asset_previews)
+  const relayed = useStore(s => supportsLookup(s, 'invites'))
   const say = useNameLabels()
   const key = remoteKey(invite)
   const owner = useAccount()
@@ -1702,22 +1829,48 @@ export function RemoteInviteCard({
   }, [owner, invite.origin])
   const users = useSyncExternalStore(watch, snapshot, () => noAccounts)
   const cache = owner.invites
-  const [, refreshRequest] = useState(0)
-  const wanted = previews && cache.previewRequested(key)
+  // The shared preview key identifies a server. A password needs a click on
+  // this particular link in the current session, even for a known server.
+  const [approved, approve] = useState<{
+    invite: RemoteInvite
+    session: AbortSignal
+    throughHome: boolean
+  } | null>(null)
   const root = useRef<HTMLDivElement>(null)
-  useKeepBottom(root, wanted)
-  if (!previews) return null
+  const visible = useVisible(root, false, true)
   const host = remoteHost(invite)
+  const status = useHostStatus(previews ? host : null)
+  const throughHome = viaHome(invite, status, relayed, owner.conn.origin)
+  const wanted =
+    previews &&
+    (invite.password
+      ? approved?.invite.url === invite.url &&
+        approved.invite.password === invite.password &&
+        approved.throughHome === throughHome &&
+        approved.session === owner.lifetime.sessionMark()
+      : cache.previewRequested(key))
+  const show = visible && throughHome && (!invite.password || wanted)
+  useKeepBottom(root, wanted || show)
+  if (!previews) return null
   const load = () => {
-    cache.requestPreview(key)
-    refreshRequest(n => n + 1)
+    if (!invite.password) cache.requestPreview(key)
+    approve({ invite, session: owner.lifetime.sessionMark(), throughHome })
   }
   return (
     <Frame ref={root} big={false}>
       <Heading>
         Invite on <Name of={instanceAddress(host)} look="normal-case" />
       </Heading>
-      {users.length ? (
+      {status?.reachable === false ? (
+        <Row gap="sm" wrap>
+          <HostNotice status={status} context="invite" />
+          <OpenRemote invite={invite} site={false} />
+        </Row>
+      ) : show ? (
+        <HomePreview invite={invite} host={host} onResolved={onResolved} />
+      ) : throughHome && (!invite.password || wanted) ? (
+        <Skeleton big={false} />
+      ) : users.length && (wanted || !invite.password) && (!relayed || status) ? (
         <HeldRemoteCard
           key={JSON.stringify([key, users])}
           invite={invite}
@@ -1725,7 +1878,7 @@ export function RemoteInviteCard({
           users={users}
           onResolved={onResolved}
         />
-      ) : wanted ? (
+      ) : wanted && (!relayed || status) ? (
         <RemoteLoaded invite={invite} onResolved={onResolved} />
       ) : (
         <Layout
@@ -1739,12 +1892,14 @@ export function RemoteInviteCard({
           title={<span className="min-w-0 truncate">Server invite</span>}
           sub={
             <p className="text-xs text-on-surface-variant">
+              {invite.password && 'This link has a password. '}
               Loading the preview contacts <Name of={instanceAddress(host)} />.
             </p>
           }
           actions={
             <>
               {knownLinkOrigin(invite.origin) && <OpenRemote invite={invite} site={false} />}
+              <JoinHere invite={invite} />
               <Button
                 variant="filled"
                 size="md"

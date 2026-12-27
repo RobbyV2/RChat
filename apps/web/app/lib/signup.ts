@@ -12,7 +12,7 @@ export interface SignupFailure {
 }
 
 const NAMES = /\busernames?\b/i
-const OTHER = /\b(passwords?|words?|avatar|colou?r)\b/i
+const OTHER = /\b(passwords?|words?|avatar|colou?r|codes?)\b/i
 
 export const signupField = (status: number, message: string): SignupField =>
   status === 400 && (NAMES.test(message) || !OTHER.test(message)) ? 'username' : 'form'

@@ -120,6 +120,7 @@ export interface ViewEnv {
   readOnly(): ServerView['readOnly']
   frozen(): boolean
   voice(): ServerView['voice']
+  stages?(): ServerView['stages']
   syncing(): boolean
   // A checkpoint shown while it is verified, or refuted (checkpoints.ts).
   checkpoint?(): ServerView['checkpoint']
@@ -158,6 +159,7 @@ export function view(cx: ServerCtx, room: string): ServerView | null {
     readOnly: () => cx.readOnly(room),
     frozen: () => cx.frozen(room),
     voice: () => cx.voice.channels(room),
+    stages: () => cx.voice.stages?.views(room),
     syncing: () => !!cx.sync.pullingState(room),
     checkpoint: () => checkpointNote(verifyState(cx, room)),
     now: () => cx.clock.now(),
@@ -336,6 +338,7 @@ export function serverView(
     full: r.full,
     readOnly,
     voice: projected.voice(env.frozen() || me !== 'join' ? {} : env.voice()),
+    stages: env.frozen() || readOnly || me !== 'join' ? undefined : env.stages?.(),
     mods: (rt?.mods ?? []).map(x => ({ id: x.id, act: x.act, who: x.who })),
     reached: (rt?.reached ?? []).map(x => ({ by: x.by, lost: [...x.lost] })),
     reapply: readOnly ? [] : (rt?.reapply ?? []),
@@ -479,6 +482,52 @@ export function pulling(cx: ServerCtx, room: string) {
   return cx.sync.pulling(room)
 }
 
+// Forum posts and their replies can stop counting when their signed records are
+// resolved, even after a restart. A whole raw page may disappear and leave no row
+// to use as the next cursor. Keep walking in the original direction until a visible
+// page and a lookahead are found. Each batch gets a fresh IndexedDB transaction
+// because projecting the ACL can outlive the transaction that read the records.
+async function pageRecords(
+  cx: ServerCtx,
+  room: string,
+  ch: string,
+  opts: PageOpts,
+  read: (range: PageOpts, take: number) => Promise<EventRecord[]>
+) {
+  const take = (opts.limit ?? 100) + 1
+  if (!FORUMS_ENABLED || cx.sumOf(room).channels[ch]?.kind !== 'forum') return read(opts, take)
+  const result: EventRecord[] = []
+  let range = opts
+  let batch = take
+  for (;;) {
+    const raw = await read(range, batch)
+    if (!raw.length) break
+    const shown = await cx.host.display(
+      room,
+      raw.map(r => r.id),
+      cx.me
+    )
+    for (let i = 0; i < raw.length; i++) {
+      const r = raw[i]
+      const sh = shown[i]
+      // Preserve the ordinary timeline placeholders for unavailable and removed messages.
+      if (
+        !r.redacted &&
+        ((!sh?.hidden && (sh || r.unreadable)) ||
+          sh?.hidden?.why === 'removed' ||
+          (sh?.hidden?.why === 'slow' && r.sender === cx.me))
+      )
+        result.push(r)
+      if (result.length === take) return result
+    }
+    if (raw.length < batch) break
+    const edge = raw[raw.length - 1].sortKey
+    range = opts.newer ? { ...opts, after: edge } : { ...opts, before: edge }
+    batch = Math.max(50, take)
+  }
+  return result
+}
+
 // Messages of a channel, oldest first, with join, leave and storage lines in the system channel
 // (the page bounds as in dm.ts loadMessages).
 export async function loadChannel(
@@ -496,36 +545,39 @@ export async function loadChannel(
     if (keep) opts = { ...opts, keep }
   }
   const up = opts.newer === true
-  const range = IDBKeyRange.bound(
-    [room, ch, opts.after ?? opts.from ?? ''],
-    [room, ch, opts.before ?? '￿'],
-    !!opts.after,
-    !!opts.before
-  )
-  const recs: EventRecord[] = []
   const pins: EventRecord[] = []
-  const store = cx.db.transaction('events').store
-  const roots = new Map<string, Promise<EventRecord | undefined>>()
-  const get = (id: string) => {
-    let r = roots.get(id)
-    if (!r) roots.set(id, (r = store.get(id)))
-    return r
-  }
-  let cursor = await store.index('room_chan_sort').openCursor(range, up ? 'next' : 'prev')
-  while (cursor && recs.length < limit + 1) {
-    const r = cursor.value
-    // Thread replies show in their thread only; an archive only what `keep` keeps,
-    // without its pin lines.
-    if (
-      !expired(r, cx.clock.now()) &&
-      (r.type === 'msg' || r.type === 'fcopy') &&
-      !(await cx.rootOf(r, get)) &&
-      (!opts.keep || opts.keep(r))
+  const recs = await pageRecords(cx, room, ch, opts, async (bounds, take) => {
+    const range = IDBKeyRange.bound(
+      [room, ch, bounds.after ?? bounds.from ?? ''],
+      [room, ch, bounds.before ?? '￿'],
+      !!bounds.after,
+      !!bounds.before
     )
-      recs.push(r)
-    else if (r.type === 'pin' && !opts.keep) pins.push(r)
-    cursor = await cursor.continue()
-  }
+    const recs: EventRecord[] = []
+    const store = cx.db.transaction('events').store
+    const roots = new Map<string, Promise<EventRecord | undefined>>()
+    const get = (id: string) => {
+      let r = roots.get(id)
+      if (!r) roots.set(id, (r = store.get(id)))
+      return r
+    }
+    let cursor = await store.index('room_chan_sort').openCursor(range, up ? 'next' : 'prev')
+    while (cursor && recs.length < take) {
+      const r = cursor.value
+      // Thread replies show in their thread only; an archive only what `keep` keeps,
+      // without its pin lines.
+      if (
+        !expired(r, cx.clock.now()) &&
+        (r.type === 'msg' || r.type === 'fcopy') &&
+        !(await cx.rootOf(r, get)) &&
+        (!opts.keep || opts.keep(r))
+      )
+        recs.push(r)
+      else if (r.type === 'pin' && !opts.keep) pins.push(r)
+      cursor = await cursor.continue()
+    }
+    return recs
+  })
   const more = recs.length > limit
   const page = up ? recs.slice(0, limit) : recs.slice(0, limit).reverse()
   const list = await withReplies(cx, room, ch, await rows(cx, room, page))
@@ -715,28 +767,36 @@ export async function loadThread(
   if (cx.readOnly(room) || !r || r.room !== room || r.type !== 'msg' || !r.chan) return null
   if (expired(r, cx.clock.now()) || !canViewCh(cx, room, r.chan) || (await cx.rootOf(r)))
     return null
-  const range = IDBKeyRange.bound(
-    [room, root, opts.after ?? ''],
-    [room, root, opts.before ?? '￿'],
-    !!opts.after,
-    !!opts.before
-  )
   // A transferred copy: its archive only.
   const keep = cx.sumOf(room).upgraded
     ? await archiveKeep(cx, room, cx.rooms.get(room)?.next)
     : null
   if (keep && !keep(r)) return null
-  const recs: EventRecord[] = []
-  let cursor = await cx.db
-    .transaction('events')
-    .store.index('room_thread_sort')
-    .openCursor(range, 'prev')
-  while (cursor && recs.length < limit + 1) {
-    const x = cursor.value
-    if (x.type === 'msg' && x.chan === r.chan && !expired(x, cx.clock.now()) && (!keep || keep(x)))
-      recs.push(x)
-    cursor = await cursor.continue()
-  }
+  const recs = await pageRecords(cx, room, r.chan, opts, async (bounds, take) => {
+    const range = IDBKeyRange.bound(
+      [room, root, bounds.after ?? ''],
+      [room, root, bounds.before ?? '￿'],
+      !!bounds.after,
+      !!bounds.before
+    )
+    const recs: EventRecord[] = []
+    let cursor = await cx.db
+      .transaction('events')
+      .store.index('room_thread_sort')
+      .openCursor(range, 'prev')
+    while (cursor && recs.length < take) {
+      const x = cursor.value
+      if (
+        x.type === 'msg' &&
+        x.chan === r.chan &&
+        !expired(x, cx.clock.now()) &&
+        (!keep || keep(x))
+      )
+        recs.push(x)
+      cursor = await cursor.continue()
+    }
+    return recs
+  })
   const more = recs.length > limit
   const page = recs.slice(0, limit).reverse()
   const [head] = await withReplies(cx, room, r.chan, await rows(cx, room, [r]))

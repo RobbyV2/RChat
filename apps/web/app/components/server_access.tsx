@@ -10,7 +10,7 @@ import { useEffect, useId, useState } from 'react'
 import { Check, Copy, Plus } from 'lucide-react'
 import { readLocal, writeLocal } from '../lib/instances'
 import { errorText, useStore } from '../lib/store'
-import { Loaded, useAccountSource } from './loaded'
+import { Loaded, useAccountSource, useAccountWork } from './loaded'
 import { useAccount } from '../lib/client/react'
 import { inviteUrl, shareLink } from '../lib/invite'
 import { customCode } from '../lib/invite_rules'
@@ -35,6 +35,9 @@ import {
   STATUS_LABEL,
   USE_PRESETS,
   absoluteTime,
+  confirmReuse,
+  passwordName,
+  passwordWindow,
   countdown,
   customExpiry,
   isClosed,
@@ -72,10 +75,6 @@ import { copyText } from '../lib/clipboard'
 import { useCopied } from '../lib/use_copied'
 import { ops } from '../lib/asks'
 import { useAction } from './loaded'
-
-const UNTITLED = 'Untitled password'
-
-export const passwordName = (label: string | null) => label ?? UNTITLED
 
 const nowSeconds = () => Math.floor(time().now() / 1000)
 
@@ -165,7 +164,15 @@ function PasswordRow({
           <span
             className={`min-w-0 flex-1 truncate text-sm ${label ? 'text-on-surface' : 'text-on-surface-variant italic'}`}
           >
-            {passwordName(label)}
+            {passwordName(
+              label ??
+                (password.kind === 'standing'
+                  ? 'Server link'
+                  : password.kind === 'link'
+                    ? 'Invite link'
+                    : null),
+              password.id
+            )}
           </span>
           <Chip status={status} />
           {live && (
@@ -207,11 +214,13 @@ function PasswordRow({
 
 function PermanentPassword({
   server,
+  id,
   has,
   canRemove,
   refresh,
 }: {
   server: string
+  id?: number | null
   has: boolean
   canRemove: boolean
   refresh: () => void
@@ -224,7 +233,9 @@ function PermanentPassword({
   const [done, setDone] = useState<string | null>(null)
   return (
     <Stack gap="xs">
-      <p className="text-sm font-medium text-on-surface">Permanent password</p>
+      <p className="text-sm font-medium text-on-surface">
+        {id ? passwordName('Server password', id) : 'Permanent password'}
+      </p>
       <Row
         as="form"
         gap="sm"
@@ -243,19 +254,23 @@ function PermanentPassword({
             action: choice => {
               const members = choice.startsWith('remove') ? 'remove' : 'keep'
               const keepGuests = choice === `keep${WITH_OPTION}`
-              sendTo(
-                account,
-                ask.call(ops.update_server, {
-                  path: { name: server },
-                  body: {
-                    password: next,
-                    protected: true,
-                    members,
-                    keep_guests: keepGuests,
-                  },
-                })
+              confirmReuse(askConfirm, reuse_id =>
+                sendTo(
+                  account,
+                  ask.call(ops.update_server, {
+                    path: { name: server },
+                    body: {
+                      password: next,
+                      reuse_id,
+                      protected: true,
+                      members,
+                      keep_guests: keepGuests,
+                    },
+                  })
+                )
               ).then(
                 res => {
+                  if (!res) return
                   setPassword('')
                   const guests =
                     changed && members === 'keep'
@@ -317,6 +332,7 @@ function NewPasswordDialog({
 }) {
   const account = useAccount()
   const { shareOrigin } = account
+  const askConfirm = useStore(s => s.askConfirm)
   const ids = useId()
   const streamer = useStore(s => s.streamer)
   const [label, setLabel] = useState('')
@@ -332,13 +348,13 @@ function NewPasswordDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
+      if (e.key !== 'Escape' || e.isComposing || account.store.getState().confirm) return
       e.stopPropagation()
       onClose()
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [account, onClose])
 
   const submit = () => {
     setError(null)
@@ -360,9 +376,15 @@ function NewPasswordDialog({
       body.max_uses = n
     } else if (uses !== 'unlimited') body.max_uses = Number(uses)
     setBusy(true)
-    sendTo(account, ask.call(ops.create_password, { path: { name: server }, body })).then(
+    confirmReuse(askConfirm, reuse_id =>
+      sendTo(
+        account,
+        ask.call(ops.create_password, { path: { name: server }, body: { ...body, reuse_id } })
+      )
+    ).then(
       res => {
         setBusy(false)
+        if (!res) return
         setCreated(res)
         onCreated(res)
       },
@@ -376,7 +398,11 @@ function NewPasswordDialog({
   const nowMs = time().now()
 
   return (
-    <Dialog title={created ? 'Password Created' : 'New Password'} onClose={onClose} layer="confirm">
+    <Dialog
+      title={created ? `Password #${created.id} created` : 'New Password'}
+      onClose={onClose}
+      layer="confirm"
+    >
       {created ? (
         <Stack gap="xl">
           <Stack gap="md">
@@ -670,14 +696,52 @@ interface AccessProps {
 
 export function ServerAccessSection(props: AccessProps) {
   const { server, hasPassword, canSettings, canInvites } = props
-  const [load, source] = useAccountSource(
-    () => ask.call(ops.list_passwords, { path: { name: server } }),
+  const [load, source] = useAccountWork(
+    (account, signal) => passwordWindow(account, server, signal),
     [server, hasPassword, canSettings, canInvites]
   )
   return (
     <Loaded load={load} what="who can join">
       {data => <AccessBody {...props} data={data} refresh={source.refresh} />}
     </Loaded>
+  )
+}
+
+function EarlierPasswords({ server, data }: { server: string; data: ServerPasswords }) {
+  const account = useAccount()
+  const [rows, setRows] = useState(data.earlier ?? [])
+  const [before, setBefore] = useState(data.earlier_next)
+  const { busy, error, run } = useAction()
+  const more = () =>
+    void run(async () => {
+      const page = await sendTo(
+        account,
+        ask.call(ops.list_passwords, {
+          path: { name: server },
+          query: { earlier_before: before },
+        })
+      )
+      setRows(previous => [...previous, ...(page.earlier ?? [])])
+      setBefore(page.earlier_next)
+    })
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-medium">Earlier passwords</summary>
+      <Stack gap="xs">
+        {rows.map(row => (
+          <p key={row.id} className="text-xs text-on-surface-variant">
+            Server password #{row.id} · {usesText(row.uses, null)} · Ended{' '}
+            {absoluteTime(row.revoked_at)}
+          </p>
+        ))}
+        {before && (
+          <Button disabled={busy} onClick={more}>
+            Show more
+          </Button>
+        )}
+        <FieldError message={error} />
+      </Stack>
+    </details>
   )
 }
 
@@ -720,7 +784,7 @@ function AccessBody({
   const revoke = (p: ServerPassword) =>
     askConfirm({
       title: 'Revoke Password',
-      body: `Revoke "${passwordName(p.label)}"? Nobody new can join with it and guests who used it lose access. Members stay.`,
+      body: `Revoke "${passwordName(p.label, p.id)}"? Nobody new can join with it and guests who used it lose access. Members stay.`,
       confirm: 'Revoke',
       action: () =>
         void sendTo(
@@ -749,6 +813,7 @@ function AccessBody({
               <PermanentPassword
                 server={server}
                 has={data.permanent}
+                id={data.permanent_id}
                 canRemove={canRemove}
                 refresh={refresh}
               />
@@ -791,11 +856,21 @@ function AccessBody({
                   </Surface>
                 )}
                 <p className="text-xs text-on-surface-variant">
-                  Renaming the server revokes these passwords.
+                  Changing the server key revokes extra passwords and invite links.
                 </p>
               </Stack>
             )}
           </>
+        )}
+        {data.permanent_id && !canSettings && (
+          <p className="text-sm">Server password #{data.permanent_id}</p>
+        )}
+        {!!data.earlier?.length && (
+          <EarlierPasswords
+            key={`${server}-${data.earlier.map(p => p.id).join('-')}`}
+            server={server}
+            data={data}
+          />
         )}
         {canSettings && (
           <>
@@ -838,6 +913,7 @@ export function CustomCodeField({
   onChange?: (link: InviteLinkInfo) => void
 }) {
   const owner = useAccount()
+  const askConfirm = useStore(s => s.askConfirm)
   const [text, setText] = useState(current ?? '')
   const { busy, error, run: act, fail } = useAction()
   const checked = text.trim() ? customCode(text) : null
@@ -846,15 +922,21 @@ export function CustomCodeField({
     await act(async () => {
       const result = remove
         ? await sendTo(owner, ask.call(ops.remove_invite_code, { path: { name: server } }))
-        : await sendTo(
-            owner,
-            admin
-              ? ask.call(ops.admin_set_invite_code, {
-                  path: { name: server },
-                  body: { code: text },
-                })
-              : ask.call(ops.set_invite_code, { path: { name: server }, body: { code: text } })
+        : await confirmReuse(askConfirm, reuse_id =>
+            sendTo(
+              owner,
+              admin
+                ? ask.call(ops.admin_set_invite_code, {
+                    path: { name: server },
+                    body: { code: text, reuse_id },
+                  })
+                : ask.call(ops.set_invite_code, {
+                    path: { name: server },
+                    body: { code: text, reuse_id },
+                  })
+            )
           )
+      if (!result) return
       setText(result.custom ? result.code : '')
       onChange?.(result)
     })
@@ -981,6 +1063,9 @@ function StandingLink({
   }
   return (
     <Stack gap="xs">
+      {info?.id && (manage || custom) && (
+        <p className="text-sm font-medium">Server link #{info.id}</p>
+      )}
       {link && <TextField readOnly value={link} label="Invite link" labelShown={false} />}
       <Row gap="sm" wrap>
         {link && (

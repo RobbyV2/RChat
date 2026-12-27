@@ -2,6 +2,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { CAN_ALL, canOf, p2pMask } from '../channel_perms'
 import { accountPrompt } from '../features'
 import { guestVoiceOff, voiceSelf } from '../guest_voice'
+import { guestStageOff, stageRestriction } from '../hosted_stage'
 import { handleName, personName, type NameValue } from '../names'
 import type { P2pManager } from '../p2p'
 import { displayName } from '../p2p/contacts'
@@ -95,6 +96,8 @@ export interface StageState {
   live?: boolean
   speakers?: readonly string[]
   hands?: readonly string[]
+  hostedSpotlight?: readonly string[]
+  peerStage?: import('../p2p/stage_floor').StageView
 }
 
 interface StageMedia {
@@ -233,13 +236,12 @@ const hostedVoice = (place: HostedServer, channel: string | null): StageMedia =>
       ([users, audio, voice, , selfAudio, , , stage]): StageState => {
         const s = initial ? store.getInitialState() : store.getState()
         const mine = voiceSelf(s)
-        const guestOff = guestVoiceOff(s, server)
+        const stageClosed = guestStageOff(s, id)
+        const guestOff = stageClosed ?? guestVoiceOff(s, server)
         const listed = muted(voiceMutedIn(s, id))
-        const audience =
-          stage?.mode === 'stage' && stage.live
-            ? (users ?? NONE).filter(user => !(stage.speakers ?? NONE).includes(user))
-            : NONE
-        const forced = stage?.muted?.length ? [...stage.muted, ...audience] : audience
+        const forced = stage
+          ? (users ?? NONE).filter(user => stageRestriction(stage, user) !== null)
+          : NONE
         const can = id === null ? CAN_ALL : channelCan(s, server, id)
         const shut =
           guestOff ??
@@ -247,7 +249,7 @@ const hostedVoice = (place: HostedServer, channel: string | null): StageMedia =>
         return {
           joined: id !== null && voice?.channelId === id,
           self: mine ?? undefined,
-          users: users ?? NONE,
+          users: stageClosed ? NONE : (users ?? NONE),
           pending: null,
           local: false,
           server,
@@ -277,6 +279,7 @@ const hostedVoice = (place: HostedServer, channel: string | null): StageMedia =>
           live: stage?.live ?? false,
           speakers: stage?.speakers ?? NONE,
           hands: stage?.hands ?? NONE,
+          hostedSpotlight: stage?.live ? stage.spotlight : NONE,
         }
       }
     )
@@ -430,6 +433,11 @@ const roomVoice = (place: P2pRoom, channel: string | null): StageMedia => {
       },
       ([v, mine, me, elsewhere, voice, call, , selfAudio]): StageState => {
         const users = v?.voice[ch] ?? []
+        const peerStage =
+          !elsewhere && v?.me === 'join' && !v.readOnly && !v.awaitingAcl
+            ? v.stages?.[ch]
+            : undefined
+        const keptOut = me && peerStage?.keptOut.includes(me)
         const mask = v ? p2pMask(v, ch) : null
         const can = mask === null ? CAN_ALL : canOf(mask)
         const full = can.connect && peerVoiceFull(v, ch, me)
@@ -449,14 +457,25 @@ const roomVoice = (place: P2pRoom, channel: string | null): StageMedia => {
           empty: elsewhere ? 'P2P is open in another tab.' : JOIN_LINE,
           join: elsewhere
             ? { kind: 'none' }
-            : full
-              ? { kind: 'shut', line: VOICE_CHANNEL_FULL }
-              : { kind: 'join', can: can.connect },
+            : keptOut
+              ? { kind: 'shut', line: "You can't join this room right now." }
+              : full
+                ? { kind: 'shut', line: VOICE_CHANNEL_FULL }
+                : { kind: 'join', can: can.connect },
           clear: true,
           selfAudio,
-          silenced: unheard(users.filter(u => u.silenced).map(u => u.ik)),
+          peerStage,
+          mode: peerStage?.sid ? 'stage' : 'open',
+          live: peerStage?.status === 'live' && peerStage.on,
+          speakers: peerStage?.speakers ?? NONE,
+          hands: peerStage?.hands ?? NONE,
+          silenced: unheard(
+            users
+              .filter(u => u.silenced && (u.unseen || !peerStage?.muted.includes(u.ik)))
+              .map(u => u.ik)
+          ),
           timeouts: timeouts.length ? timeouts : NO_TIMEOUTS,
-          hushed: NONE,
+          hushed: peerStage?.muted ?? NONE,
           unseen: unseen(users.filter(u => u.unseen).map(u => u.ik)),
           roster: who => users.find(u => u.ik === who) ?? null,
         }
@@ -482,6 +501,11 @@ const roomVoice = (place: P2pRoom, channel: string | null): StageMedia => {
     share: (who, self, hidden) => rtcShare(app.callRtc, who, self, hidden),
     show: (view, cameras) => app.callRtc.show(view, cameras),
     join: () => void app.p2pVoice.join(room, ch),
+    stageAction: action => {
+      const state = get()
+      if (state.joined && state.self && state.peerStage)
+        void app.p2pVoice.stageAction(room, ch, state.self, state.peerStage.sid, action)
+    },
   }
 }
 

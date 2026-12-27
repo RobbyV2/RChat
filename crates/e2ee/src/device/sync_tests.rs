@@ -1078,3 +1078,52 @@ fn an_application_checks_its_owner_without_receiving_the_account_key() {
     w.alice.borrow_mut().devices[1].state = "revoked".into();
     assert!(selection(&again, &directory()).is_none());
 }
+
+#[test]
+fn sealed_letter_recovers_with_the_phrase_and_checks_the_recipient_and_object() {
+    use rchat_crypto::{hpke, kem::EncapsulationKey};
+    let w = World::new();
+    let first = w.device(&w.alice, "a1", 1);
+    let phrase = [8; 32];
+    let public = codec::b64u(&super::core::kem_pub_of(&phrase));
+    let (_, header) = run(first.core().seal_backup("alice", 1, &public)).unwrap();
+    run(first.core().keep_backup(1, &public)).unwrap();
+    let item = run(first.core().new_letter_key()).unwrap();
+    let to = EncapsulationKey::decode(&codec::unb64u(&item.public).unwrap()).unwrap();
+    let address = "alice@example.org";
+    let wrap = hpke::seal(
+        &to,
+        b"rchat-letter-wrap1\0id\0alice@example.org",
+        &[],
+        &[41; 32],
+    )
+    .unwrap();
+    let (aek, sig) = run(first.core().sign_letter_key(b"binding")).unwrap();
+    assert!(crate::profile::verify(
+        &codec::unb64u(&aek).unwrap(),
+        b"rchat-letter-key2\0binding",
+        &codec::unb64u(&sig).unwrap()
+    ));
+    let other = w.device(&w.alice, "a2", 3);
+    assert!(run(other.core().open_letter(&item, address, "id", &wrap)).is_err());
+    run(other
+        .core()
+        .open_header("alice", 1, &codec::b64u(&phrase), &header))
+    .unwrap()
+    .unwrap();
+    run(other.core().keep_backup(1, &public)).unwrap();
+    assert_eq!(
+        run(other.core().open_letter(&item, address, "id", &wrap)).unwrap(),
+        Some(codec::b64u(&[41; 32]))
+    );
+    assert!(run(other.core().open_letter(&item, address, "other", &wrap)).is_err());
+    assert!(
+        run(other
+            .core()
+            .open_letter(&item, "alice@other.example", "id", &wrap))
+        .is_err()
+    );
+    let mut substituted = item.clone();
+    substituted.public = run(first.core().new_letter_key()).unwrap().public;
+    assert!(run(other.core().open_letter(&substituted, address, "id", &wrap)).is_err());
+}

@@ -1,7 +1,7 @@
 import { REPORT_NOTE_MAX, REPORT_STATUSES, type ReportStatus } from '../../reports'
 import { isRecord } from '../../bytes'
 import { gatherCard } from '../../automation'
-import { b64u, bytesOf, canonicalBytes, randomBytes } from '../canonical'
+import { b64u, bytesOf, canonicalBytes, fromB64u, randomBytes } from '../canonical'
 import { digest } from '../hashing'
 import { viaField, viaOf } from '../automation_via'
 import { autoPaused, lockedDoc, type AutoDoc, type Held } from '../automation_docs'
@@ -10,14 +10,16 @@ import { roomDocs } from './docs'
 import { managesHere, type Carried } from './runner'
 import { answer as decode, core } from '../core_load'
 import { serverWire, type ReportRecord } from '../db'
-import type { WireV2 } from '../event_v2'
+import { validate2, type WireV2 } from '../event_v2'
+import { FollowEvidence } from './follow_evidence'
 import type { Message } from '../frames'
 import { isKeyId, liveCerts, peerId } from '../keys'
 import type { Session } from '../session'
-import { chanFactsOf, managesAutomationsIn, managesReports, membershipOf } from '../state'
+import { chanFactsOf, managesAutomationsIn, managesReports, memberOf, membershipOf } from '../state'
 import { canView } from '../acl/rules'
 import { malformed, readWith, unentitled, volume } from '../strike'
-import { guarded, obj, str, tagged } from '../../schema'
+import { guarded, jsonObject, obj, parseJson, str, tagged } from '../../schema'
+import { parseQualified } from '../../qualified'
 import type { ServerCtx } from './context'
 import { reportEvent, runEvents } from './triggers'
 import { ServerError } from './types'
@@ -30,6 +32,64 @@ import { ServerError } from './types'
 
 export type ReportAbout =
   { kind: 'message'; id: string; ch: string } | { kind: 'member'; ik: string } | { kind: 'server' }
+
+// Prepare a separate, voluntary report to the badge issuer. The proposed
+// destination is only a hint until the local instance verifies the JWT. No
+// request to the issuer and no disclosure of evidence happen at this step.
+export async function badgeEvidence(cx: ServerCtx, room: string, about: ReportAbout) {
+  if (about.kind === 'server' || cx.myMembership(room) !== 'join') return null
+  const summary = cx.sumOf(room)
+  const row = about.kind === 'message' ? await cx.db.get('events', about.id) : null
+  const actor = about.kind === 'member' ? about.ik : row?.sender
+  if (!actor || actor === cx.me) return null
+  const binding = memberOf(summary, actor)?.binding
+  if (!binding || binding.length > 16384) return null
+  const parts = binding.split('.')
+  if (parts.length !== 3) return null
+  let payload
+  try {
+    payload = parseJson(
+      new TextDecoder('utf-8', { fatal: true }).decode(fromB64u(parts[1])),
+      jsonObject
+    )
+  } catch {
+    return null
+  }
+  if (!payload.ok) return null
+  const { sub, iss, aud, ik, exp } = payload.value
+  if (
+    aud !== 'rchat-p2p-bind' ||
+    ik !== actor ||
+    typeof sub !== 'string' ||
+    typeof exp !== 'number' ||
+    exp * 1000 <= cx.clock.now()
+  )
+    return null
+  const { host } = parseQualified(sub)
+  if (!host || iss !== 'https://' + host) return null
+  const events: string[] = []
+  if (about.kind === 'message') {
+    if (
+      !row ||
+      row.room !== room ||
+      row.chan !== about.ch ||
+      row.disappearAt !== undefined ||
+      row.redacted ||
+      !canView(chanFactsOf(summary), cx.me, about.ch)
+    )
+      return null
+    const event = validate2(serverWire(row), room)
+    if (!event.ok || event.id !== about.id || event.wire.ev.L !== 'c' || event.wire.ev.a !== actor)
+      return null
+    const proof = await new FollowEvidence().forDevice(cx, room, event.wire)
+    if (!proof) return null
+    events.push(b64u(canonicalBytes({ wire: event.wire, proof })))
+  }
+  return {
+    host,
+    target: { kind: 'p2p_badge' as const, username: sub, binding, p2p_events: events },
+  }
+}
 
 const REASON_MAX = 32
 const PER_SESSION = 20

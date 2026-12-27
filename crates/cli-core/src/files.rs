@@ -1,6 +1,73 @@
-//! A received name is a suggestion for one component inside a directory the client chose.
+//! Local inputs and received files. A received name is a suggestion for one
+//! component inside a directory the client chose.
 
-use crate::clean::odd;
+use crate::{Exit, clean::odd};
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    path::Path,
+};
+use zeroize::Zeroizing;
+
+/// Open a user-selected file once. Streaming uploads and editor drafts use
+/// this same handle so a later path change cannot switch the input.
+pub fn open_regular(path: &Path, limit: u64) -> Result<(File, u64), Exit> {
+    let before = path.symlink_metadata().map_err(|_| Exit::Usage)?;
+    if !before.is_file() {
+        return Err(Exit::Usage);
+    }
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        // A replacement FIFO must not block while we check the opened handle.
+        options.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY).bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let file = options.open(path).map_err(|_| Exit::Usage)?;
+    let meta = file.metadata().map_err(|_| Exit::Usage)?;
+    if !meta.is_file() {
+        return Err(Exit::Usage);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (meta.dev(), meta.ino()) != (before.dev(), before.ino()) {
+            return Err(Exit::Conflict);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(Exit::Usage); // FILE_ATTRIBUTE_REPARSE_POINT
+        }
+    }
+    if meta.len() > limit {
+        return Err(Exit::Limit);
+    }
+    Ok((file, meta.len()))
+}
+
+/// Imports must still match the checked size when the read finishes.
+pub fn read_regular(path: &Path, limit: u64) -> Result<Zeroizing<Vec<u8>>, Exit> {
+    let (file, len) = open_regular(path, limit)?;
+    let mut bytes = Zeroizing::new(Vec::new());
+    bytes
+        .try_reserve_exact(usize::try_from(len).map_err(|_| Exit::Limit)?)
+        .map_err(|_| Exit::Limit)?;
+    copy_exact(file, &mut *bytes, len).map_err(|err| match err.kind() {
+        io::ErrorKind::InvalidData => Exit::Conflict,
+        _ => Exit::Error,
+    })?;
+    Ok(bytes)
+}
 
 const MAX_NAME: usize = 200;
 
@@ -148,7 +215,23 @@ impl Saved {
 }
 
 #[cfg(unix)]
+pub(crate) use unix::mark;
+#[cfg(unix)]
 pub use unix::receive;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::{receive_in, save_export};
+
+/// A short transfer or an extra byte must never publish a partial download.
+fn copy_exact(mut input: impl Read, output: &mut impl Write, bytes: u64) -> io::Result<()> {
+    if io::copy(&mut input.by_ref().take(bytes), output)? != bytes
+        || io::copy(&mut input.take(1), &mut io::sink())? != 0
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
 
 #[cfg(unix)]
 mod unix {
@@ -175,14 +258,14 @@ mod unix {
     }
 
     #[cfg(target_os = "macos")]
-    fn mark(file: &File, unix: u64, id: u128) -> bool {
+    pub(crate) fn mark(file: &File, unix: u64, id: u128) -> bool {
         let data = format!("0081;{unix:x};rchat-cli;{id:032x}");
         file.set_xattr("com.apple.quarantine", data.as_bytes())
             .is_ok()
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn mark(file: &File, _unix: u64, _id: u128) -> bool {
+    pub(crate) fn mark(file: &File, _unix: u64, _id: u128) -> bool {
         file.set_xattr("user.xdg.origin.url", b"rchat-cli").is_ok()
     }
 
@@ -218,9 +301,7 @@ mod unix {
             name: staging,
         };
         let mut file = File::from(fd);
-        if io::copy(&mut input.take(bytes + 1), &mut file)? != bytes {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        super::copy_exact(input, &mut file, bytes)?;
         let marked = mark(&file, unix, id);
         file.sync_all()?;
         for candidate in name.candidates() {
@@ -248,6 +329,37 @@ mod unix {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_imports_and_streams_share_type_and_size_checks() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("notes.txt");
+        std::fs::write(&path, b"note").unwrap();
+        assert_eq!(read_regular(&path, 4).unwrap().as_slice(), b"note");
+        for (input, limit, exit) in [
+            (folder.path(), 20, Exit::Usage),
+            (path.as_path(), 3, Exit::Limit),
+        ] {
+            assert_eq!(open_regular(input, limit).err(), Some(exit));
+            assert_eq!(read_regular(input, limit).err(), Some(exit));
+        }
+        #[cfg(unix)]
+        {
+            let alias = folder.path().join("alias");
+            std::os::unix::fs::symlink(path, &alias).unwrap();
+            assert_eq!(read_regular(&alias, 4).err(), Some(Exit::Usage));
+        }
+    }
+
+    #[test]
+    fn exact_size_is_checked_without_writing_past_the_budget() {
+        for (body, size, ok) in [("ok", 2, true), ("short", 6, false), ("extra", 3, false)] {
+            let mut bytes = Vec::new();
+            assert_eq!(copy_exact(body.as_bytes(), &mut bytes, size).is_ok(), ok);
+            assert!(bytes.len() as u64 <= size);
+            assert_eq!(bytes, &body.as_bytes()[..body.len().min(size as usize)]);
+        }
+    }
 
     #[test]
     fn extension_magic_and_download_mark_all_matter() {

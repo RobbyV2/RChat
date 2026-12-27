@@ -17,6 +17,7 @@ import { useLive } from '../lib/place/react'
 import { notAName } from '../lib/names'
 import { Stack, Surface } from './layout'
 import { ChannelPostingPanel } from './channel_intake'
+import { MeshServerSetting } from './mesh_server'
 import { PageGroups, PageRow } from './settings_page'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Dialog, FieldError, PanelHeader, Sheet } from './ui'
@@ -85,7 +86,12 @@ function Page({ here }: { here: PlaceFeatures & { page: NonNullable<PlaceFeature
 export function FeaturesSection({ place }: { place: Place }) {
   const here = featureAt(featuresFeature, place)
   if (isUnsupported(here) || here.page === null) return null
-  return <Page here={{ ...here, page: here.page }} />
+  return (
+    <>
+      <Page here={{ ...here, page: here.page }} />
+      {place.kind === 'hostedServer' && <MeshServerSetting key={place.id} place={place} />}
+    </>
+  )
 }
 
 function ChannelSheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {

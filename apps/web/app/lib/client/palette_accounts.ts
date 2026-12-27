@@ -23,6 +23,8 @@ import { sameSecret } from '../secret'
 import { hereRequests } from '../here_requests'
 import type { HereFocus } from '../here_request'
 import { openHereRequest } from '../palette_store'
+import { feedAvailable } from '../feed_navigation'
+import { socialAccess } from '../profile_posts/social_access'
 
 interface Target {
   account: AccountSession
@@ -363,7 +365,7 @@ function searchSections(actor: AccountSession, text: string, actorCtx: ResultCtx
   })
 }
 
-// The palette observes in-memory sources only while open. Registry notifications may run while
+// The palette observes live sources only while open. Registry notifications may run while
 // those registries are iterating their listeners, so rebind after the current dispatch.
 export function createPaletteChanges(actor: AccountSession) {
   let revision = 0
@@ -377,6 +379,18 @@ export function createPaletteChanges(actor: AccountSession) {
         revision++
         notify()
       }
+      // Only the invoking account offers hosted social commands. Keep this
+      // subscription across account-list changes so they never restart a read.
+      let offSocial: (() => void) | undefined
+      const updateSocial = () => {
+        const s = actor.store.getState()
+        if (actor === client.shown() && !s.guest && feedAvailable(s))
+          offSocial ??= socialAccess(actor).subscribe(change)
+        else if (offSocial) {
+          offSocial()
+          offSocial = undefined
+        }
+      }
       const schedule = () => {
         if (!queued) {
           queued = true
@@ -387,11 +401,13 @@ export function createPaletteChanges(actor: AccountSession) {
         }
       }
       const bind = () => {
+        updateSocial()
         for (const off of detach) off()
         detach = []
         for (const a of client.live()) {
           detach.push(
             a.store.subscribe((s, p) => {
+              if (a === actor) updateSocial()
               if (s.me !== p.me || s.token !== p.token || s.settings !== p.settings) schedule()
               else if (
                 a !== actor &&
@@ -448,6 +464,7 @@ export function createPaletteChanges(actor: AccountSession) {
         active = false
         offClient()
         offBook()
+        offSocial?.()
         for (const off of detach) off()
       }
     },

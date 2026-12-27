@@ -207,6 +207,36 @@ describe('opening a message link', () => {
   })
 })
 
+describe('links to profile posts', () => {
+  test('a hosted post opens over the current view and closing restores its address', async () => {
+    const view = st().view
+    path = '/users/alice/posts/42/'
+    await st().syncFromUrl('replace')
+    expect(st().profilePostLink).toEqual({ kind: 'hosted', author: 'alice', id: '42' })
+    expect(st().view).toEqual(view)
+    expect(path).toBe('/users/alice/posts/42/')
+    st().closeProfilePost()
+    expect(st().profilePostLink).toBeNull()
+    expect(path).toBe('/s/s/77/')
+    expect(lookups).toEqual([])
+  })
+
+  test('peer post navigation reads the fragment locally and Back drops the dialog', async () => {
+    const author = 'A'.repeat(43)
+    const id = '0123456789ab' + 'A'.repeat(22)
+    path = '/p/'
+    window.location.hash = '#post/' + author + '/' + id
+    await st().syncFromUrl('none')
+    expect(st().profilePostLink).toEqual({ kind: 'peer', author, id })
+    expect(path).toBe('/p/')
+    window.location.hash = ''
+    path = '/s/s/77/'
+    await st().syncFromUrl('none')
+    expect(st().profilePostLink).toBeNull()
+    expect(lookups).toEqual([])
+  })
+})
+
 describe('link cards', () => {
   beforeEach(() => {
     jest.useFakeTimers()
@@ -294,7 +324,7 @@ describe('link cards', () => {
     expect(41 in st().linkCards).toBe(true)
     const g = globalThis as { document?: unknown }
     const realDocument = g.document
-    g.document = { cookie: '', visibilityState: 'visible', addEventListener: () => {} }
+    g.document = Object.assign(new EventTarget(), { cookie: '', visibilityState: 'visible' })
     try {
       await st().login({ username: 'bob', password: 'x' } as never)
       expect(st().error).toBeNull()

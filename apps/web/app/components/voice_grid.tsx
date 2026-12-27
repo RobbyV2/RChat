@@ -6,6 +6,9 @@ import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
 import { useDeviceMenu } from './voice_devices'
 import { CallPlayback } from './voice_playback'
 import { CallCameraPreview } from './camera_preview'
+import { RoomEventHeader } from './room/room_event_card'
+import { HostedStageBar } from './room/hosted_stage_controls'
+import { PeerStageBar } from './room/peer_stage'
 import { useStageBox, VoicePages } from './voice_pages'
 import dynamic from 'next/dynamic'
 import type { Anchor } from './ui'
@@ -758,6 +761,8 @@ function StageAudienceControl({
     state.mode !== 'stage' ||
     !state.live ||
     !state.self ||
+    state.peerStage?.invited ||
+    state.peerStage?.lowered.includes(state.self) ||
     !stage.stageAction ||
     state.speakers?.includes(state.self)
   )
@@ -1397,7 +1402,9 @@ function Stage({
     p => p.key === self
   )
   const shown = new Set(picked.shown)
-  const live = stageTiles(seats, screenOf).filter(t => t.screen || shown.has(t))
+  const live = stageTiles(seats, screenOf).filter(
+    t => t.screen || shown.has(t) || st.hostedSpotlight?.includes(t.key)
+  )
   // Shares that ended while the reader watched them keep a tile that says so.
   const [ended, setEnded] = useState<readonly string[]>([])
   const sharingNow = useStable(live.filter(t => t.screen).map(t => t.user.username))
@@ -1474,10 +1481,15 @@ function Stage({
     setPins(next)
     writeLocal(pinStorageKey, writePins(next))
   }, [pinStorageKey, pins, tileKeyStamp])
-  const arrangedTiles = pins.length
+  const promoted = st.hostedSpotlight?.length
+    ? [...pins, ...st.hostedSpotlight]
+    : st.peerStage?.spotlight.length
+      ? [...pins, ...st.peerStage.spotlight]
+      : pins
+  const arrangedTiles = promoted.length
     ? [...tiles].sort((a, b) => {
-        const ai = pins.indexOf(a.key)
-        const bi = pins.indexOf(b.key)
+        const ai = promoted.indexOf(a.key)
+        const bi = promoted.indexOf(b.key)
         return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi)
       })
     : tiles
@@ -1646,6 +1658,27 @@ function Stage({
         idle ? 'cursor-none' : ''
       }`}
     >
+      {channel && (place.kind === 'hostedServer' || place.kind === 'p2pRoom') && (
+        <RoomEventHeader place={place} channel={channel} />
+      )}
+      {channel && place.kind === 'hostedServer' && joined && me && (
+        <HostedStageBar
+          key={pinScope + '/' + me.username}
+          place={place}
+          channel={channel}
+          users={users}
+          shares={sharingNow}
+        />
+      )}
+      {channel && place.kind === 'p2pRoom' && st.peerStage && (
+        <PeerStageBar
+          key={pinScope + '/' + self}
+          place={place}
+          ch={channel}
+          state={st}
+          stage={stage}
+        />
+      )}
       {head?.kind === 'contact' && (
         <StageHeader
           active={head.active}

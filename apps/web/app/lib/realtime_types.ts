@@ -45,7 +45,7 @@ export type VoiceStageAction =
   | { action: 'invite' | 'move_up' | 'move_down'; username: string }
   | { action: 'mute'; username: string; muted: boolean }
   | { action: 'spotlight'; users: string[] }
-  | { action: 'start'; topic: string }
+  | { action: 'start'; topic: string; event_id?: number }
 
 export type VoiceMsg =
   | { type: 'voice_join'; channel_id: number; muted?: boolean; deafened?: boolean }

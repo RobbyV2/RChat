@@ -266,6 +266,10 @@ const roomVoice = (place: P2pRoom): Call => {
       ([voice, v, , self, settings]): CallState => {
         if (!voice) return idle(true)
         const mask = v ? p2pMask(v, voice.ch) : null
+        const stage = v?.stages?.[voice.ch]
+        const me = useP2p.getState().me
+        const listener = stage?.sid && me && !stage.speakers.includes(me)
+        const can = mask === null ? CAN_ALL : canOf(mask)
         const timeouts = (v?.members ?? []).flatMap(m =>
           m.timeoutUntil === undefined ? [] : [{ who: m.ik, until: m.timeoutUntil }]
         )
@@ -277,7 +281,9 @@ const roomVoice = (place: P2pRoom): Call => {
           muted: self.muted,
           deafened: self.deafened,
           timeoutEnds: v?.timedOutUntil ?? null,
-          can: mask === null ? CAN_ALL : canOf(mask),
+          can: listener ? { ...can, speak: false, video: false } : can,
+          hushed: !!me && !!stage?.muted.includes(me),
+          hushedOthers: stage?.muted ?? NONE,
           silenced: unheard((v?.voice[voice.ch] ?? []).filter(u => u.silenced).map(u => u.ik)),
           timeouts: timeouts.length ? timeouts : NO_TIMEOUTS,
         }

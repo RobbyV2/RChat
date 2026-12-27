@@ -603,7 +603,7 @@ mod tests {
     };
     use crate::api::access::perms::ALL_PERMS;
     use crate::api::media::{
-        Charge, MEDIA_TTL_SECS, check_budget, save_upload, save_within, store_media, sweep,
+        Charge, MEDIA_TTL_SECS, check_budget, save_fixture, save_upload, store_media, sweep,
     };
     use crate::api::messages::{
         Quotes, SendReq, insert_message, load_message, send_channel_message, send_dm_message,
@@ -1479,7 +1479,7 @@ mod tests {
             .await
             .expect("stored");
         let again = || {
-            save_within(
+            save_fixture(
                 &state,
                 &on,
                 "b.bin",

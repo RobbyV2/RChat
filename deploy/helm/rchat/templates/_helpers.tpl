@@ -61,7 +61,7 @@ web: { replicas: 2, autoscale: { min: 2, max: 6, cpu: 70 } }
 {{- $owned := list "PORT" "SERVER_PORT" "HOST" "APP_MODE" "RCHAT_ROLES" "PUBLIC_URL" "ALLOWED_HOSTS" "PEERJS_BUILTIN" "PEERJS_PORT" "RCHAT_PEERJS" "TRUSTED_PROXIES" "TRUST_PROXY" "DATABASE_MAX_CONNECTIONS" "SQLITE_BACKUP_HOURS" "SQLITE_BACKUP_KEEP" "WS_DRAIN_SECS" "METRICS" "METRICS_PEERS" "TLS_CERT_FILE" "TLS_KEY_FILE" "RCHAT_TAGS" "RCHAT_DEDICATED" "RCHAT_REMOTE" "DATABASE_CA_FILE" "REDIS_CA_FILE" -}}
 {{- range $name, $value := . -}}
   {{- if has $name $owned -}}{{ fail (printf "The chart sets %s. Remove it from env." $name) }}{{- end -}}
-  {{- if regexMatch "(PASSWORD|PASSWORD_PEPPER|SECRET|TOKEN|CREDENTIALS|_KEYS?|ICE_SERVERS|DATABASE_URL|DATABASE_REPLICA_URLS|REDIS_URL)$" $name -}}
+  {{- if regexMatch "(PASSWORD|PASSWORD_PEPPER|SECRET|TOKEN|CREDENTIALS|_KEYS?|ICE_SERVERS|DATABASE_URL|DATABASE_REPLICA_URLS|REDIS_URL|RCHAT_CONFIG_TOML|MESH_MQTT_BROKERS|WAKU_NODES)$" $name -}}
     {{- fail (printf "Keep %s in a Secret. env is stored in a public ConfigMap." $name) -}}
   {{- end -}}
 {{- end -}}

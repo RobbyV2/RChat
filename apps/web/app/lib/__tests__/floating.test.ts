@@ -43,6 +43,32 @@ describe('floating panels', () => {
     })
   })
 
+  test('a profile stays reachable at each corner after zoom and a keyboard resize', () => {
+    for (const width of [320, 360, 768, 1280]) {
+      for (const scale of [1, 2]) {
+        for (const height of [220, 480, 810]) {
+          const view = { offsetLeft: 24, offsetTop: 64, width: width / scale, height }
+          const bounds = visibleArea({ ...app, width: width + 32, height: 940 }, view)
+          // The same eight-pixel edge used by .app-anchored after measuring
+          // the visual viewport, including a pan to the right at 200%.
+          const card = {
+            width: Math.min(352, bounds.width - 16),
+            height: Math.min(650, bounds.height - 16),
+          }
+          for (const x of [0, width]) {
+            for (const y of [0, 920]) {
+              const position = placeAnchored({ point: { x, y } }, card, bounds)
+              expect(position.left >= bounds.left + 8).toBe(true)
+              expect(position.top >= bounds.top + 8).toBe(true)
+              expect(position.left + card.width <= bounds.left + bounds.width - 8).toBe(true)
+              expect(position.top + card.height <= bounds.top + bounds.height - 8).toBe(true)
+            }
+          }
+        }
+      }
+    }
+  })
+
   test('clamps an offscreen press and centers an unmounted trigger in the visible area', () => {
     expect(placeAnchored({ point: { x: 0, y: 0 } }, size, area)).toEqual({
       left: 128,

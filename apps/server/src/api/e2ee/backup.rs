@@ -283,6 +283,10 @@ async fn remove(state: &AppState, session: &Session, items: bool) -> Result<(), 
     let mut tx = state.db.begin().await?;
     drop_header(&mut tx, username).await?;
     if items {
+        sqlx::query("DELETE FROM letter_keys WHERE username = $1")
+            .bind(username)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM e2ee_backup_items WHERE username = $1")
             .bind(username)
             .execute(&mut *tx)

@@ -131,6 +131,11 @@ pub enum LocatedRoom {
         channel_name: String,
         /// The channel requires a viewing choice on the device.
         sensitive: bool,
+        /// End-to-end encryption for this channel, as returned by the channel location
+        /// endpoint. Link previews and older instances omit it, which means unknown.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schema(value_type = bool, required = false)]
+        e2ee: Option<bool>,
     },
     /// The other participant in a private conversation.
     Dm {
@@ -148,6 +153,7 @@ impl LocatedRoom {
             channel_id: c.id(),
             channel_name: c.name().to_owned(),
             sensitive: c.sensitive(),
+            e2ee: None,
         }
     }
     fn dm(id: i64, users: &[String], viewer: Option<&User>) -> Result<Self, ApiError> {
@@ -455,7 +461,16 @@ pub(crate) async fn channel_location(
     )
     .await
     .map_err(hide_refusal)?;
-    Ok(Json(LocatedRoom::channel(&ch)))
+    let mut location = LocatedRoom::channel(&ch);
+    if let LocatedRoom::Channel { e2ee, .. } = &mut location {
+        let encrypted = sqlx::query("SELECT 1 FROM e2ee_spaces WHERE server=$1 AND state='on'")
+            .bind(ch.server().name())
+            .fetch_optional(db)
+            .await?
+            .is_some();
+        *e2ee = Some(encrypted);
+    }
+    Ok(Json(location))
 }
 
 /// Locate a readable server
@@ -639,6 +654,23 @@ mod tests {
                     ]
                 );
                 if allowed {
+                    for encrypted in [false, true] {
+                        if encrypted {
+                            sqlx::query("INSERT INTO e2ee_spaces(id,server,generation,state,created_by,created_at,updated_at) VALUES('club-space','club',1,'on','alice',0,0)")
+                                .execute(db).await.expect("encrypted server");
+                        }
+                        let Json(channel) = channel_location(
+                            State(state.clone()),
+                            MaybeAuthed(Some(user.clone())),
+                            HeaderMap::new(),
+                            Path(ch),
+                        )
+                        .await
+                        .expect("readable channel");
+                        assert!(
+                            matches!(channel, LocatedRoom::Channel { e2ee: Some(on), .. } if on == encrypted)
+                        );
+                    }
                     assert!(rows[2].as_ref().expect("thread").message.is_none());
                     let item = rows[3].as_ref().expect("readable message");
                     assert!(

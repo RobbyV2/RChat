@@ -588,6 +588,8 @@ pub(crate) async fn finish_at(
     let mut tx = state.db.begin().await?;
     // Match the provider exchange lock order before applying a possible profile update.
     if provider_sealer.is_some() {
+        crate::sso::groups::lock_assignments(&mut tx).await?;
+        crate::infrastructure::domains::providers::lock_selection(&mut tx).await?;
         db::lock_new_usernames(&mut tx).await?;
     }
     let Some(user) = hold(&mut tx, uid, &account.password_hash).await? else {
@@ -595,6 +597,9 @@ pub(crate) async fn finish_at(
     };
     let taken = pending::take(&mut tx, &ring, Kind::SecondFactor, uid, &handle, t).await?;
     let waiting: Waiting = serde_json::from_str(&taken.data).map_err(|_| pending::expired())?;
+    if let First::Provider(login) = &waiting.first {
+        login.check_domain(state, &mut tx).await?;
+    }
     if waiting.password != secret_key(&user.password_hash) || user.totp_at.is_none() {
         return Err(pending::expired());
     }

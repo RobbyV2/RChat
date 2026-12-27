@@ -23,6 +23,8 @@ use crate::state::AppState;
 use rchat_settings::features::{Calls, P2pFeature, ScreenShare, Video};
 use rchat_wire::VoiceStageAction;
 
+pub(super) mod stage;
+
 /// The refusal of a voice join without Connect in the channel.
 pub(crate) const NO_CONNECT: &str = "You can't join this voice channel";
 /// The refusal of a camera or a screen share without Video in the channel.
@@ -120,6 +122,24 @@ pub(super) async fn finalize_call_log(state: &AppState, end: CallEnd, declined: 
     if matches!(res, Ok(r) if r.rows_affected() > 0) {
         broadcast_call_update(state, dm_users, log_id).await;
     }
+}
+
+/// Initial mute state for a signed remote member joining a voice room.
+pub(crate) async fn remote_silenced(
+    state: &AppState,
+    server: &str,
+    channel: i64,
+    users: &[String],
+) -> Result<std::collections::HashSet<String>, crate::api::ApiError> {
+    ws_voice_silenced(
+        &crate::ws::LAYER,
+        &state.db,
+        server,
+        channel,
+        users,
+        state.clock.unix(),
+    )
+    .await
 }
 
 /// Whether `user` is in voice channel `channel` of `server` now.
@@ -222,6 +242,18 @@ pub(super) async fn still_on(state: &AppState, kind: CallKind) -> Result<(), Ref
     }
 }
 
+async fn call_settings(state: &AppState, user: &str) -> Result<Settings, Refused> {
+    use rchat_access_policy::Switch;
+    let mut settings = Settings::cached(&state.db).await;
+    let mut conn = state.db.acquire().await?;
+    settings.calls =
+        crate::api::access_profiles::enabled_in(&mut conn, user, Switch::Calls, settings.calls)
+            .await?;
+    settings.p2p =
+        crate::api::access_profiles::enabled_in(&mut conn, user, Switch::P2p, settings.p2p).await?;
+    Ok(settings)
+}
+
 pub(super) async fn voice_msg(
     state: &AppState,
     user: &str,
@@ -234,7 +266,7 @@ pub(super) async fn voice_msg(
             muted,
             deafened,
         } => {
-            let settings = Settings::cached(&state.db).await;
+            let settings = call_settings(state, user).await?;
             voice_on(&settings)?;
             let channel = ws_voice_channel(&crate::ws::LAYER, &state.db, user, channel_id).await?;
             if channel.kind() != ChannelKind::Voice {
@@ -251,6 +283,7 @@ pub(super) async fn voice_msg(
             let switches = channel.switches(&settings);
             let on = switches.on::<Calls>()?;
             let server = channel.server().name().to_string();
+            let room_muted = crate::api::rooms::controls::admit(state, channel_id, user).await?;
             let was = state.hub.voice_rooms_of(user);
             let ends = state
                 .hub
@@ -263,7 +296,7 @@ pub(super) async fn voice_msg(
                         state.limits.voice_room_max,
                         rights.holds(held::MOVE_MEMBERS),
                     ),
-                    Audio::sound(muted, deafened),
+                    Audio::sound(muted || room_muted, deafened),
                 )
                 .await?;
             for end in ends {
@@ -276,6 +309,10 @@ pub(super) async fn voice_msg(
                 .and_then(|current| current.switches(&settings).on::<Calls>().map(|_| ()));
             if let Err(refusal) = allowed {
                 state.hub.end_voice(user, channel_id, refusal.error());
+                return Err(Refused::AfterJoin(Box::new(refusal.into())));
+            }
+            if let Err(refusal) = crate::api::rooms::controls::joined(state, channel_id, user).await
+            {
                 return Err(Refused::AfterJoin(Box::new(refusal.into())));
             }
             let now = state.hub.voice_rooms_of(user);
@@ -324,47 +361,74 @@ pub(super) async fn voice_msg(
             Ok(())
         }
         ClientMsg::VoiceStage { channel_id, action } => {
-            let settings = Settings::cached(&state.db).await;
+            let settings = call_settings(state, user).await?;
             voice_on(&settings)?;
             let channel = ws_voice_channel(&crate::ws::LAYER, &state.db, user, channel_id).await?;
             if channel.kind() != ChannelKind::Voice {
                 return Err(Refused::invalid("Not a voice channel", "channel_id"));
             }
+            channel.switches(&settings).on::<Calls>()?;
+            channel.timeout_gate(&state.db).await?;
             let rights = channel.member_rights(&state.db).await?;
-            if !rights.holds(held::CONNECT)
-                || !state.hub.in_room(channel.server().name(), channel_id, user)
-            {
+            if !rights.holds(held::CONNECT) || !state.hub.owns_voice(user, channel_id, conn) {
                 return Err(Refused::state("Join this voice room first"));
             }
-            let needs_moderator = matches!(
-                action,
-                VoiceStageAction::Invite { .. }
-                    | VoiceStageAction::MoveUp { .. }
-                    | VoiceStageAction::MoveDown { .. }
-                    | VoiceStageAction::Mute { .. }
-                    | VoiceStageAction::Spotlight { .. }
-                    | VoiceStageAction::Start { .. }
-                    | VoiceStageAction::End
-            );
-            if needs_moderator && !rights.holds(held::MOVE_MEMBERS) {
-                return Err(Refused::perm(
-                    "Only room moderators can do that",
-                    "MoveMembers",
-                ));
+            if let VoiceStageAction::Start {
+                topic,
+                event_id: Some(event_id),
+            } = &action
+            {
+                use crate::api::rooms::events::{StartRoomEvent, start_event};
+                let actor = channel
+                    .server()
+                    .viewer()
+                    .ok_or_else(|| Refused::state("Join this room first"))?;
+                let _ = start_event(
+                    axum::extract::State(state.clone()),
+                    crate::api::Authed(actor.clone()),
+                    axum::extract::Path(channel_id),
+                    axum::Json(StartRoomEvent {
+                        event_id: *event_id,
+                        topic: Some(topic.clone()),
+                        notify: None,
+                    }),
+                )
+                .await?;
+                return Ok(());
             }
-            if let VoiceStageAction::Start { topic } = &action {
+            let needs_moderator = match &action {
+                VoiceStageAction::LowerHand | VoiceStageAction::RaiseHand => false,
+                VoiceStageAction::MoveDown { username } if username == user => false,
+                _ => true,
+            };
+            let event = state.hub.live_event(channel_id);
+            if needs_moderator && (event.is_some() || !rights.holds(held::MOVE_MEMBERS)) {
+                crate::api::rooms::events::moderator(&state.db, &channel, user).await?;
+            }
+            if !matches!(
+                action,
+                VoiceStageAction::Start { .. } | VoiceStageAction::Mute { .. }
+            ) && !state.hub.stage_live(channel_id)
+            {
+                return Err(Refused::state("This stage is no longer live"));
+            }
+            if crate::api::rooms::controls::intercept(state, &channel, user, &action).await? {
+                return Ok(());
+            }
+            if let VoiceStageAction::Start { topic, .. } = &action {
                 let chars = topic.trim().chars().count();
-                if !(1..=120).contains(&chars) {
+                if !(1..=120).contains(&chars) || topic.chars().any(char::is_control) {
                     return Err(Refused::invalid(
                         "Topic must be 1 to 120 characters",
                         "topic",
                     ));
                 }
             }
-            if let VoiceStageAction::Spotlight { users } = &action
-                && users.len() > 4
+            if matches!(action, VoiceStageAction::End)
+                && let Some(id) = event
+                && !crate::api::rooms::events::finish(state, channel_id, id).await?
             {
-                return Err(Refused::invalid("Spotlight takes up to 4 people", "users"));
+                return Err(Refused::state("This stage has already ended"));
             }
             state.hub.voice_stage(user, channel_id, action);
             Ok(())
@@ -381,7 +445,7 @@ pub(super) async fn voice_msg(
                 true => CallKind::P2p,
                 false => CallKind::Rtc,
             };
-            let settings = Settings::cached(&state.db).await;
+            let settings = call_settings(state, user).await?;
             let on = switched_on(&settings, kind)?;
             let peer_id = call_peer_id(peer_id)?;
             let relays = match p2p {
@@ -453,7 +517,7 @@ pub(super) async fn voice_msg(
                 .await?
                 .ok_or_else(|| Refused::state("No incoming call"))?;
             let ringing = state.hub.call_kind(dm_id);
-            let settings = Settings::cached(&state.db).await;
+            let settings = call_settings(state, user).await?;
             let on = ringing
                 .map(|kind| switched_on(&settings, kind))
                 .transpose()?;
@@ -524,6 +588,7 @@ pub(super) async fn voice_msg(
         | ClientMsg::P2pWho { hosters: _ }
         | ClientMsg::Typing { scope: _ }
         | ClientMsg::TypingStop { scope: _ }
+        | ClientMsg::Remote { .. }
         | ClientMsg::RoomFollow { publications: _ }
         | ClientMsg::RoomVoiceJoin {
             publication: _,
@@ -558,6 +623,12 @@ async fn video_switches(
         return Ok(Switches::site(&settings));
     };
     let server = state.hub.room_server(cid).ok_or(Refused::NoSharedVoice)?;
+    if !state.hub.stage_can_send_audio(cid, user) {
+        return Err(Refused::perm(
+            "Only unmuted speakers can share on stage",
+            "Speak",
+        ));
+    }
     if let Some(refused) = crate::api::access::acting_refusal(&state.db, &server, user).await? {
         return Err(refused.into());
     }
@@ -590,23 +661,22 @@ pub(super) async fn shown(
         camera,
         screen,
     } = said;
-    let room = match camera || screen {
-        true => state.hub.seat_of(user, conn),
-        false => None,
-    };
-    let switches = match room {
+    let room = state.hub.seat_of(user, conn);
+    let switches = match room.filter(|_| camera || screen) {
         Some(cid) => video_switches(state, user, Some(cid), guest).await.ok(),
         None => None,
     };
-    let stage_muted = room.is_some_and(|cid| !state.hub.stage_can_send_audio(cid, user));
+    if room.is_some_and(|cid| !state.hub.stage_can_send_audio(cid, user)) {
+        return Audio::sound(true, deafened);
+    }
     match switches {
         Some(switches) => Audio {
-            muted: muted || stage_muted,
+            muted,
             deafened,
             camera: camera && switches.on::<Video>().is_ok(),
             screen: screen && switches.on::<ScreenShare>().is_ok(),
         },
-        None => Audio::sound(muted || stage_muted, deafened),
+        None => Audio::sound(muted, deafened),
     }
 }
 
@@ -701,6 +771,10 @@ pub(super) async fn send_voice_snapshot(state: &AppState, out: &Out, access: &mu
                 None => return false,
             }
         }
+        if stage::private_roster(state, access, &ev) {
+            continue;
+        }
+        let ev = stage::for_viewer(state, access, &ev).await.unwrap_or(ev);
         if !sent(access, out.event(&ev)) {
             return false;
         }

@@ -32,6 +32,10 @@ export function withAudience(block: Block, audience: Audience): Block {
 
 export function candidate(draft: PreviewLayout): PreviewLayout | null {
   const blocks = draft.blocks.map((block): Block => {
+    if (block.kind === 'channel' && !block.snippet) {
+      const { snippet: _, ...channel } = block
+      return channel
+    }
     if (block.kind === 'topics') return { ...block, tags: block.tags.map(tag => tag.trim()) }
     if (block.kind === 'note') return { ...block, text: block.text.trim() }
     return block
@@ -43,7 +47,12 @@ export function move(draft: PreviewLayout, block: Block, by: -1 | 1) {
   return moveBlock(draft, blockKey(block), by)
 }
 
-export function add(draft: PreviewLayout, kind: BlockKind, ids: readonly string[]): PreviewLayout {
+export function add(
+  draft: PreviewLayout,
+  kind: BlockKind,
+  ids: readonly string[],
+  app?: number
+): PreviewLayout {
   if (draft.blocks.length >= MAX_BLOCKS) return draft
   const existing = new Set(draft.blocks.map(blockKey))
   const next = (): Block | null => {
@@ -56,6 +65,8 @@ export function add(draft: PreviewLayout, kind: BlockKind, ids: readonly string[
         return { kind, text: '', audience: 'members' }
       case 'topics':
         return { kind, tags: [''], audience: 'members' }
+      case 'app':
+        return app ? { kind, app, audience: 'members' } : null
       default:
         return { kind, audience: 'members' }
     }

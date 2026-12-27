@@ -1,3 +1,4 @@
+import { dmWriteBlock, messageLimit, policyOf, uploadLimit } from '../policy'
 import { textPost } from '../place/text_post'
 import { onDeadline } from '../deadline_list'
 import { VIEWED_HISTORY_ENABLED } from '../offline/availability'
@@ -368,6 +369,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           const e = pendingEmbeds.get(m.id)
           return e && !m.embeds_hidden && e !== m.embeds ? { ...m, embeds: e } : m
         })
+  const historyRows = (list: Message[]) => applyEmbeds(home.ws.groupEvents.history(list))
 
   const {
     act,
@@ -625,9 +627,10 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     void read().then(
       list => {
         if (!current()) return
-        const fresh = list.filter(remember)
-        askP2p(fresh)
+        const fresh = home.ws.groupEvents.history(list.filter(remember))
         set({ pins: { key, list: fresh, failed: false } })
+        home.ws.groupEvents.loadedPage(fresh)
+        askP2p(fresh)
       },
       (e: unknown) => {
         if (!current()) return
@@ -940,7 +943,10 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const groupPings = dropGroupMessage(s.groupPings, id)
       return groupPings === s.groupPings ? {} : { groupPings }
     })
-    if (server !== null) acct.inviteUpdates.staleInvites(server)
+    if (server !== null) {
+      acct.inviteUpdates.staleInvites(server)
+      acct.inbox.follows.removed(server, threadRootId, id)
+    }
     const rootOf = counted && recent.get(id) !== null ? threadRootId : null
     if (deadlines.has(id) || recent.has(id)) noteRecent(id, null)
     unhost(id)
@@ -1292,7 +1298,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       throw e
     }
     if (!current()) return
-    const bounded = trimWindow(merge(get().messages[key] ?? [], applyEmbeds(older)), 'oldest')
+    const bounded = trimWindow(merge(get().messages[key] ?? [], historyRows(older)), 'oldest')
     if (bounded.trimmed) {
       newHistory(key)
       tails.delete(key)
@@ -1302,6 +1308,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       older: { ...s.older, [key]: { more: older.length === PAGE, loading: false } },
       ...(bounded.trimmed ? { newer: { ...s.newer, [key]: { more: true, loading: false } } } : {}),
     }))
+    home.ws.groupEvents.loadedPage(bounded.list)
     askP2p(older)
   }
 
@@ -1327,7 +1334,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     const more = newer.length === PAGE
     const caught = more ? [] : takeTail(key, Math.max(last.id, ...newer.map(m => m.id)))
     const bounded = trimWindow(
-      merge(get().messages[key] ?? [], applyEmbeds([...newer, ...caught])),
+      merge(get().messages[key] ?? [], historyRows([...newer, ...caught])),
       'newest'
     )
     if (bounded.trimmed) newHistory(key)
@@ -1336,6 +1343,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       newer: keyed(s.newer, key, more ? { more: true, loading: false } : null),
       ...(bounded.trimmed ? { older: { ...s.older, [key]: { more: true, loading: false } } } : {}),
     }))
+    home.ws.groupEvents.loadedPage(bounded.list)
     askP2p(newer)
   }
 
@@ -1344,13 +1352,15 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     touchView(key)
     const sorted = [...msgs].sort(byId)
     const caught = takeTail(key, (sorted[0]?.id ?? 1) - 1)
+    const list = historyRows(merge(caught, sorted))
     set(s => ({
-      messages: { ...s.messages, [key]: applyEmbeds(merge(caught, sorted)) },
+      messages: { ...s.messages, [key]: list },
       older: { ...s.older, [key]: { more: msgs.length === PAGE, loading: false } },
       newer: keyed(s.newer, key, null),
       stale: keyed(s.stale, key, null),
       ...(focus ? { focus: { ...s.focus, [key]: focus } } : {}),
     }))
+    home.ws.groupEvents.loadedPage(list)
   }
 
   const windowPage = (
@@ -1374,13 +1384,15 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (held.length) tails.set(key, held)
       else tails.delete(key)
     }
+    const list = historyRows(merge(caught, sorted))
     set(s => ({
-      messages: { ...s.messages, [key]: applyEmbeds(merge(caught, sorted)) },
+      messages: { ...s.messages, [key]: list },
       older: { ...s.older, [key]: { more: edges.older, loading: false } },
       newer: keyed(s.newer, key, edges.newer ? { more: true, loading: false } : null),
       stale: keyed(s.stale, key, null),
-      focus: keyed(s.focus, key, focus(sorted)),
+      focus: keyed(s.focus, key, focus(list)),
     }))
+    home.ws.groupEvents.loadedPage(list)
   }
 
   const loadAround = async (
@@ -1606,7 +1618,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   // message.
   const sealedUpload = async (pending: PendingUpload, place: string, watch?: UploadWatch) => {
     if (pending.mode !== 'server') throw new Error("P2P files can't be encrypted yet")
-    const max = limitsOf(get().instance).upload_bytes
+    if (!get().settings.asset_uploads) throw new Error('File uploads are off for your account.')
+    const max = uploadLimit(get(), limitsOf(get().instance).upload_bytes)
     const sent = await cleanOf(pending.file)
     const facts = await imageFacts(sent)
     const { sealed, key } = await sealFile(sent, facts ?? {})
@@ -1623,6 +1636,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   ): Promise<{ opts: SendOpts; p2pId: string | null }> => {
     if (!pending) return { opts: {}, p2pId: null }
     const { file, spoiler, mode } = pending
+    if (!attachModes(get().settings).includes(mode))
+      throw new Error('This attachment method is off for your account.')
     const media_alt = altToSend(pending.alt)
     if (mode === 'p2p') {
       const relay = pending.relay ?? relayBook.prefs.choice
@@ -1647,7 +1662,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         p2pId: id,
       }
     }
-    const max = limitsOf(get().instance).upload_bytes
+    const max = uploadLimit(get(), limitsOf(get().instance).upload_bytes)
     if (file.size > max) throw new Error(tooLargeText(max))
     const place = uploadPlace(pending.scope, root => {
       const panel = get().panel
@@ -2147,6 +2162,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       act(async () => {
         const { me, settings } = get()
         if (!me) throw new Error(`${accountPrompt(settings)} to send messages`)
+        const line = content.trim() && dmWriteBlock(get(), username)
+        if (line) throw new Error(line)
         const at = sessionMark()
         const dm = await api.call(ops.open_dm, { body: { username } })
         if (at !== sessionMark()) return
@@ -2572,6 +2589,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
             origin_channel_id: null,
             origin_server: null,
             origin_server_channel: null,
+            post_title: null,
           },
           edited_at: null,
           pin_message_id: null,
@@ -2677,7 +2695,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           confirmDeleteMessage(m.id)
           return
         }
-        if (charCount(text) > limitsOf(get().instance).message_chars) return
+        if (charCount(text) > messageLimit(get(), limitsOf(get().instance).message_chars)) return
         get().cancelEdit(refocus)
         if (text === before) return
         get()
@@ -2693,7 +2711,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         confirmDeleteMessage(m.id)
         return
       }
-      if (text !== m.content && charCount(text) > limitsOf(get().instance).message_chars) return
+      if (
+        text !== m.content &&
+        charCount(text) > messageLimit(get(), limitsOf(get().instance).message_chars)
+      )
+        return
       if (ed.alt !== undefined && altError(ed.alt)) return
       const alt =
         ed.alt !== undefined && altText(ed.alt) !== (m.media?.alt ?? null)
@@ -2929,9 +2951,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     uploadFile: (key, file) => {
       if (file && refusesFiles(key)) return
-      const max = limitsOf(get().instance).upload_bytes
+      const max = uploadLimit(get(), limitsOf(get().instance).upload_bytes)
       const mode = file ? startMode(get().settings, file.size, max) : null
-      if (file && mode === null) return
+      if (file && mode === null) {
+        if (policyOf(get())) toast('File attachments are off for your account.')
+        return
+      }
       if (file && mode === 'server' && file.size > max) {
         fail(new Error(tooLargeText(max)))
         return
@@ -2963,7 +2988,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         if (!cur) return {}
         const mode: UploadMode = cur.mode === 'server' ? 'p2p' : 'server'
         if (!attachModes(s.settings).includes(mode)) return {}
-        if (mode === 'server' && cur.file.size > limitsOf(s.instance).upload_bytes) return {}
+        if (mode === 'server' && cur.file.size > uploadLimit(s, limitsOf(s.instance).upload_bytes))
+          return {}
         if (mode === 'p2p') warmHash(cur.file)
         return { pending: { ...s.pending, [key]: { ...cur, mode } } }
       }),
@@ -3283,6 +3309,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           if (watched) get().markRead(scope, m.id)
         }
       }
+      if (ev.server && m.channel_id)
+        acct.inbox.follows.message(ev.server, m.channel_id, rootId, m.author.username)
       if (rootId === null && ev.server !== null && groupAlert(m, ev.server)) return
       const me = get().me
       const view = shownView(acct, get().view)
@@ -3302,10 +3330,14 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           : view !== null && viewKey(view) === scope
       const watched =
         open && get().atBottom[shownIn] === true && !detached(shownIn) && inForeground()
+      const level =
+        ev.server && rootId !== null ? acct.inbox.follows.level(ev.server, rootId) : undefined
       const follows =
-        rootId !== null
-          ? followsThread(get().notifyPrefs, threadKey(rootId), m.dm_id !== null)
-          : undefined
+        rootId === null
+          ? undefined
+          : level === undefined
+            ? followsThread(get().notifyPrefs, threadKey(rootId), m.dm_id !== null)
+            : level === 'all'
       if (
         !messageAlert(scopeRule(get(), target), watched, follows) ||
         !allowsAlert(get().notifyPrefs, m.dm_id !== null ? 'dms' : null, acct.time.now())
@@ -3344,7 +3376,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         go: () => {
           if (dm_id !== null) return openDmAt(dm_id, rootId, m.id)
           else if (ev.server !== null && channel_id !== null)
-            return get().openChannel(ev.server, channel_id, 'push', m.id)
+            return openChannelAt(ev.server, channel_id, rootId, m.id)
         },
       })
       const body =
@@ -3488,7 +3520,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   } satisfies Handlers
 
   return {
-    applyEmbeds,
+    historyRows,
     handlers,
     actions,
     askP2p,

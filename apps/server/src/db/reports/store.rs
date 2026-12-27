@@ -25,6 +25,7 @@ const FORGET_BATCH: i64 = 200;
 /// A report about to be stored.
 pub(crate) struct NewReport<'a> {
     pub dest: Destination<'a>,
+    pub forward: Option<crate::fed::reports::Forward>,
     pub placed: &'a Placed,
     pub reporter: Reporter<'a>,
     pub form: &'a str,
@@ -88,6 +89,7 @@ pub(crate) async fn insert(
 ) -> Result<Option<i64>, ApiError> {
     let NewReport {
         dest,
+        forward,
         placed,
         reporter,
         form,
@@ -188,6 +190,9 @@ pub(crate) async fn insert(
         text::store_record(&mut tx, id, kept.seal(sealer, id)).await?;
     }
     event(&mut tx, id, None, "created", json!({}), t).await?;
+    if let Some(forward) = forward {
+        forward.enqueue(&mut tx, id, t).await?;
+    }
     if let Reporter::Automation { by, slot, .. } = reporter {
         sqlx::query("UPDATE automation_cards SET report_id=$2 WHERE id=$1")
             .bind(slot.id)

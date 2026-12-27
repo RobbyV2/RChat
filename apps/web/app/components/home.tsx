@@ -1,6 +1,13 @@
 'use client'
+import { dmOpenBlock, p2pBlock } from '../lib/policy'
 import { FxLayer } from './fx/fx_layer'
+import { UpcomingEvents } from './room/room_event_card'
 import { HomeGreeting } from './fx/fun_moments'
+import { ProfileButton } from './profile_card'
+import { NewsButton, NewsPage } from './profile_posts/news'
+import { LettersPage } from './letters/letters_page'
+import { feedAvailable } from '../lib/feed_navigation'
+import { canOpenLetters, openLetters, useLettersUnread } from '../lib/letters/navigation'
 import { Covered } from './covered'
 import { Name, NameSelect, useNameLabel, useNameLabels } from './name'
 import {
@@ -33,8 +40,11 @@ import {
   Compass,
   Hash,
   House,
+  LayoutGrid,
   Lightbulb,
   LogIn,
+  Mail,
+  MailPlus,
   Menu,
   MessageCircle,
   Pin,
@@ -76,6 +86,7 @@ import { FriendsSection } from './friends'
 import { PingBadge, pingLabel } from './ping_badge'
 import { RowTyping } from './typing_indicator'
 import { ServerGlyph } from './server_rail'
+import { ServerBrowser } from './server_browser'
 import StatusClock from './status_clock'
 import { UserAvatar } from './user_avatar'
 import {
@@ -223,6 +234,23 @@ function UnreadMark({ unread, pings }: { unread: boolean; pings: number }) {
   )
 }
 
+function MailActions() {
+  const account = useAccount()
+  const enabled = useStore(canOpenLetters)
+  const unread = useLettersUnread()
+  if (!enabled) return null
+  return (
+    <Row gap="xs" wrap>
+      <Button icon={Mail} variant="tonal" onClick={() => openLetters(account)}>
+        {unread ? `Letters · ${unread} unread` : 'Letters'}
+      </Button>
+      <Button icon={MailPlus} variant="filled" onClick={() => openLetters(account, true)}>
+        New letter
+      </Button>
+    </Row>
+  )
+}
+
 function Greeting({ total, accounts = 1 }: { total?: number; accounts?: number } = {}) {
   const me = useStore(s => s.me)
   const streamer = useStore(s => s.streamer)
@@ -241,6 +269,17 @@ function Greeting({ total, accounts = 1 }: { total?: number; accounts?: number }
           )}
         </h1>
         <HomeGreeting />
+        {me && (
+          <Row gap="sm" wrap>
+            <MailActions />
+            <NewsButton />
+            <ProfileButton user={me} server={null}>
+              <span className="text-sm font-medium text-primary hover:underline">
+                My profile and posts
+              </span>
+            </ProfileButton>
+          </Row>
+        )}
         <p className="text-sm text-on-surface-variant">
           {accounts > 1
             ? `You have ${pingLabel(total ?? pings)} across ${accounts} accounts.`
@@ -351,10 +390,12 @@ function QuickActions({
 
   const acct = useAccount()
   const openDialog = useStore(s => s.openDialog)
+  const goHome = useStore(s => s.goHome)
   const canAdd = useAddingAllowed()
   const palette = usePalette(s => s.open)
   const paletteKey = usePaletteKey()
   const p2pOn = useStore(s => s.settings.p2p)
+  const p2pBlocked = useStore(p2pBlock)
   const p2pState = useP2pCard().state
   const [asking, setAsking] = useState(false)
   const [name, setName] = useState('')
@@ -389,6 +430,11 @@ function QuickActions({
       setProblem(routed)
       return
     }
+    const line = dmOpenBlock(routed.account.store.getState(), routed.name)
+    if (line) {
+      setProblem({ error: line })
+      return
+    }
     setProblem(null)
     setAsking(false)
     setName('')
@@ -399,6 +445,17 @@ function QuickActions({
     <Stack as="section" gap="sm" aria-label="Quick actions">
       {as}
       <Grid cols={palette && !p2pOn ? { base: 2, lg: 4 } : { base: 2, lg: 3 }} gap="sm">
+        <CardButton
+          onClick={() => {
+            showOwner(acct)
+            goHome('servers')
+          }}
+          tone="low"
+          pad="lg"
+        >
+          <LayoutGrid size={18} className="shrink-0 text-primary" />
+          <span className="min-w-0 leading-tight">Browse servers</span>
+        </CardButton>
         <CardButton
           onClick={() => {
             showOwner(acct)
@@ -449,10 +506,11 @@ function QuickActions({
             )}
           </CardButton>
         )}
-        {p2pOn && (
+        {(p2pOn || p2pBlocked) && (
           <>
             <CardButton
               data-p2p-action="contact"
+              disabled={!!p2pBlocked}
               onClick={() => openCode('contact')}
               tone="p2p"
               pad="lg"
@@ -462,6 +520,7 @@ function QuickActions({
             </CardButton>
             <CardButton
               data-p2p-action="join"
+              disabled={!!p2pBlocked}
               onClick={() => openCode('invite')}
               tone="p2p"
               pad="lg"
@@ -472,6 +531,7 @@ function QuickActions({
           </>
         )}
       </Grid>
+      {p2pBlocked && <p className="text-sm text-on-surface-variant">{p2pBlocked}</p>}
       {asking && problem && (
         <p role="alert">
           {problem.error}{' '}
@@ -1118,7 +1178,7 @@ function P2pCard({ actor }: { actor?: HomeActor } = {}) {
     >
       <Surface tone="plain" radius="none" pad="lg" gap="2xs">
         <Line>
-          <Row gap="sm">
+          <Row gap="sm" wrap>
             <Waypoints size={18} className="shrink-0 text-tertiary" />
             <h2 id={heading} className="flex min-w-0 font-medium text-on-surface">
               {actor ? (
@@ -1128,7 +1188,7 @@ function P2pCard({ actor }: { actor?: HomeActor } = {}) {
               )}
             </h2>
             <P2pBadge />
-            <Button onClick={() => p2p?.openHome()} place="ml-auto shrink-0">
+            <Button onClick={() => p2p?.openHome()} place="ml-auto max-w-full">
               Open
             </Button>
           </Row>
@@ -1514,6 +1574,7 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
         {actor.row.username ? (
           <P2pProvider identity={identity}>
             <QuickActions as={picker} accounts={accounts} actor={actor.peer} />
+            <UpcomingEvents only={actor.peer ? 'peer' : 'hosted'} />
           </P2pProvider>
         ) : (
           <>
@@ -1605,6 +1666,7 @@ function MemberHome() {
       <Greeting />
       <Tips />
       <QuickActions />
+      <UpcomingEvents />
       {p2pOn ? (
         <>
           {fresh && <GetStarted />}
@@ -1638,15 +1700,19 @@ function MemberHome() {
 export function HomePage({ onMenu }: { onMenu: () => void }) {
   const guest = useStore(s => s.guest)
   const signedIn = useStore(s => s.me !== null)
+  const browsing = useStore(s => s.serverBrowser) && signedIn && !guest
+  const feed = useStore(s => s.feedOpen && feedAvailable(s))
+  const letters = useStore(s => s.lettersOpen && canOpenLetters(s))
+  const goHome = useStore(s => s.goHome)
   const menuPings = useStore(allPings)
   return (
     <main data-home className="vt-desktop relative flex h-full min-w-0 flex-1 flex-col bg-surface">
       <Inset
         as="header"
         row
-        pad="lg"
+        pad="sm"
         inset="sides"
-        gap="md"
+        gap="xs"
         border="bottom"
         look="h-14"
         place="shrink-0"
@@ -1663,25 +1729,37 @@ export function HomePage({ onMenu }: { onMenu: () => void }) {
             className="absolute -top-1 -right-1.5 border-2 border-surface"
           />
         </IconButton>
-        <Row as="span" gap="sm">
-          <House size={18} className="text-on-surface-variant" />
-          <span className="font-medium">Home</span>
-        </Row>
-        <ViewActorTag header />
-        <Row gap="sm" place="ml-auto shrink-0">
-          <StatusClock />
+        <span className="hidden sm:inline-flex">
+          <Row as="span" gap="sm">
+            <House size={18} className="text-on-surface-variant" />
+            <span className="font-medium">Home</span>
+          </Row>
+        </span>
+        <ViewActorTag />
+        <Row gap="xs" place="ml-auto shrink-0">
+          <span className="hidden sm:inline-flex">
+            <StatusClock />
+          </span>
           {signedIn && !guest && <InboxButton />}
           <PaletteButton />
         </Row>
       </Inset>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <Inset pad="lg" safe place="mx-auto w-full max-w-5xl">
-          <Stack gap="lg">
-            {signedIn && !guest && <TourCard />}
-            <HomeContent member={signedIn && !guest} />
-          </Stack>
-        </Inset>
-      </div>
+      {letters ? (
+        <LettersPage />
+      ) : feed ? (
+        <NewsPage back={() => goHome()} />
+      ) : browsing ? (
+        <ServerBrowser back={() => goHome()} />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <Inset pad="lg" safe place="mx-auto w-full max-w-5xl">
+            <Stack gap="lg">
+              {signedIn && !guest && <TourCard />}
+              <HomeContent member={signedIn && !guest} />
+            </Stack>
+          </Inset>
+        </div>
+      )}
     </main>
   )
 }

@@ -53,7 +53,7 @@ impl View {
         let mut channels = vec![];
         for (id, c) in sum["channels"].as_object()? {
             let kind = c["kind"].as_str().unwrap_or("text");
-            if !matches!(kind, "text" | "voice")
+            if !matches!(kind, "text" | "forum" | "voice")
                 || bytes_of::<8>(id).is_none()
                 || c["gone"] == true
                 || !rules::can_view(&*facts, me, id, None)
@@ -76,7 +76,8 @@ impl View {
                         && rules::reads_history(&*facts, me, id, history, None)
                 );
                 shown["send"] = json!(
-                    visitors["chat"] == true
+                    kind == "text"
+                        && visitors["chat"] == true
                         && rules::visitor_sends(&*facts, id)
                         && rules::can_send(&*facts, me, id, None)
                 );
@@ -88,7 +89,7 @@ impl View {
                 }
             }
             let visible =
-                rules::visitor_sees(&*facts, id) && (kind == "text" || visitors["voice"] == true);
+                rules::visitor_sees(&*facts, id) && (kind != "voice" || visitors["voice"] == true);
             channels.push(Channel { shown, visible });
         }
         channels.sort_by_key(|c| {
@@ -169,7 +170,7 @@ impl View {
         let channels: Vec<_> = self
             .channels
             .iter()
-            .filter(|c| c.visible)
+            .filter(|c| c.visible && c.shown["kind"] != "forum")
             .map(|c| &c.shown)
             .collect();
         Some(json!({"name":self.name(),"color":color,"members":members,"channels":channels}))
@@ -178,7 +179,7 @@ impl View {
     pub fn channel(&self, ch: &str) -> Option<&Value> {
         self.channels
             .iter()
-            .find(|c| c.visible && c.shown["id"] == ch && self.open())
+            .find(|c| c.visible && c.shown["id"] == ch && c.shown["kind"] != "forum" && self.open())
             .map(|c| &c.shown)
     }
 
@@ -188,19 +189,34 @@ impl View {
             .iter()
             .find(|f| f["id"] == id && f["on"] == true)?;
         let c = self.channels.iter().find(|c| c.shown["id"] == f["ch"])?;
-        let text = c.shown["kind"] == "text";
+        let voice = c.shown["kind"] == "voice";
+        let forum = c.shown["kind"] == "forum";
         let seen = self.open() && c.visible;
         let allowed = match f["mode"].as_str()? {
-            "read_link" => text,
-            "voice" => !text && seen,
-            "public_read" | "public_chat" => text && seen,
+            "read_link" => !voice,
+            "voice" => voice && seen,
+            "public_read" | "public_chat" => !voice && seen,
             _ => false,
         };
         allowed.then(|| {
             json!({"ch":f["ch"],"name":c.shown["name"],"kind":c.shown["kind"],
-            "sensitive":c.shown["sensitive"],"mode":f["mode"],"composer":f["composer"],
-            "send":if text {&c.shown["send"]} else {&c.shown["connect"]}})
+            "sensitive":c.shown["sensitive"],"mode":f["mode"],"composer":!forum && f["composer"] == true,
+            "send":if voice {&c.shown["connect"]} else {&c.shown["send"]}})
         })
+    }
+
+    /// The bridge member whose history bounds a forum frame, and whether the viewer
+    /// may read it. A read link never grants access to another channel or plain chat.
+    pub fn forum(&self, id: &str, ch: &str) -> Option<(&str, bool)> {
+        let frame = self.frame(id)?;
+        if frame["ch"] != ch || frame["kind"] != "forum" {
+            return None;
+        }
+        let channel = self.channels.iter().find(|c| c.shown["id"] == ch)?;
+        Some((
+            &self.me,
+            frame["mode"] == "read_link" || channel.shown["history"] == true,
+        ))
     }
 
     /// None denies the request. A live-only channel gives a successful empty page.
@@ -353,10 +369,15 @@ pub(super) fn fixture(me: &str, listed: bool, read: bool) -> View {
         "members":{(me):{"m":"join","code":"issuer","joinTs":25},"issuer":{"m":"join","perms":super::SERVER}},
         "settings":{"name":"Book club","color":42},
         "channels":{"chat":{"slow":10}},
-        "frames":{"private":frame("private","secret","read_link"),"bad":frame("bad","secret","public_chat"),"public":frame("public","chat","public_read")},
+        "frames":{"private":frame("private","secret","read_link"),"bad":frame("bad","secret","public_chat"),"public":frame("public","chat","public_read"),
+            "forum":frame("forum","questions","public_read"),"faq":frame("faq","questions","read_link")},
         "visitors":{"bridges":bridges,"read":read,"chat":true,"voice":true}
     });
     let channels = vec![
+        Channel {
+            shown: json!({"id":"questions","kind":"forum","send":false,"history":false}),
+            visible: true,
+        },
         Channel {
             shown: json!({"id":"chat","kind":"text","send":true,"history":false}),
             visible: true,

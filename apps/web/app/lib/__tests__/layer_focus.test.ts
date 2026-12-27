@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import {
   anyLayerOpen,
+  keepTabInside,
   layerAbove,
   markLayer,
   markTopDialog,
@@ -42,6 +43,29 @@ test('Tab wraps at the ends of the page and brings focus in from outside it', ()
   expect(tabWrap(1, 4, false)).toBeNull()
   expect(tabWrap(2, 4, true)).toBeNull()
   expect(tabWrap(-1, 0, false)).toBeNull()
+})
+
+test('a profile sheet leaves Tab and Shift+Tab to its child dialog', () => {
+  const sheet = { contains: () => true } as unknown as HTMLElement
+  const dialog = { contains: (el: Element) => el === dialog } as Element
+  const leaveSheet = markLayer(sheet)
+  const leaveDialog = markLayer(dialog)
+  try {
+    let used = false
+    for (const shiftKey of [false, true])
+      keepTabInside(sheet, {
+        key: 'Tab',
+        shiftKey,
+        defaultPrevented: false,
+        preventDefault: () => {
+          used = true
+        },
+      })
+    expect(used).toBe(false)
+  } finally {
+    leaveDialog()
+    leaveSheet()
+  }
 })
 
 test('a nested panel owns its keys until it leaves, including when the outer panel unmounts first', () => {

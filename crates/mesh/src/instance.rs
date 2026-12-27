@@ -7,7 +7,7 @@ use crate::frame::{Head, Kind, split};
 use crate::ids::IdsPosts;
 use crate::keys::{Address, Reader, Scope};
 use crate::roots::{DayRoots, EndToEnd, Paired, Roster};
-use crate::seal::{FrameHash, check_uplink, frame_hash};
+use crate::seal::{FrameHash, frame_hash};
 use std::collections::{BTreeSet, HashMap};
 
 pub const FASTEST: u32 = 10;
@@ -161,7 +161,7 @@ impl<'a, P> Index<'a, P> {
             if !days
                 .into_iter()
                 .flatten()
-                .any(|d| check_uplink(bytes, &entry.p.key.uplink(d)))
+                .any(|d| entry.p.key.check_uplink(bytes, d))
             {
                 continue;
             }

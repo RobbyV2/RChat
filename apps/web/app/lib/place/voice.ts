@@ -1,6 +1,8 @@
+import { callBlock } from '../policy'
 import { openActionMenu } from '../actions/menu'
 import type { AccountSession } from '../client/session'
 import { guestLabel, voiceSelf } from '../guest_voice'
+import { guestStageOff, stageRestriction } from '../hosted_stage'
 import { guestIdOf } from '../p2p/voice_guests'
 import type { P2pApp } from '../p2p/app/runtime'
 import { peerVoiceFull } from '../p2p/roles'
@@ -102,29 +104,47 @@ const hosted = (account: AccountSession, server: string): Voice => {
       built(
         () => {
           const s = initial ? store.getInitialState() : store.getState()
+          const stageClosed = guestStageOff(s, id)
           return [
             s.servers[server]?.channels,
-            s.voiceUsers[id],
+            stageClosed ? undefined : s.voiceUsers[id],
             s.voice?.channelId === id,
             voiceSelf(s),
             s.me?.username ?? null,
             s.selfAudio,
             s.rtcTick,
-            s.voiceMuted,
-            s.voiceHushed,
+            s.voiceMuted[id],
+            s.voiceHushed[id],
             s.voiceAudio[id],
             viewing.useViewing.getState().revision,
-            offHere(hostedSwitches(s, server), 'calls'),
+            stageClosed ?? callBlock(s) ?? offHere(hostedSwitches(s, server), 'calls'),
             hostedVoiceFull(s, server, id),
+            s.voiceStage[id],
           ] as const
         },
-        ([channels, users, inRoom, mine, me, selfAudio, , muted, hushedBy, audio, , off, full]) => {
+        ([
+          channels,
+          users,
+          inRoom,
+          mine,
+          me,
+          selfAudio,
+          ,
+          muted,
+          hushedBy,
+          audio,
+          ,
+          off,
+          full,
+          stage,
+        ]) => {
           const c = channels?.find(x => x.id === id)
           const shown = maySeeRoster(account, me, server, c)
           const seats = (shown && users ? users : NOBODY).map((username): VoiceSeat => {
             const self = mine === username
-            const silenced = Object.values(muted).some(l => l.includes(username))
-            const hushed = Object.values(hushedBy).some(l => l.includes(username))
+            const restriction = stageRestriction(stage, username)
+            const silenced = restriction !== null || !!muted?.includes(username)
+            const hushed = !!hushedBy?.includes(username)
             const peer = inRoom && !self ? rtc.peer(username) : undefined
             const media = shownMedia(peer, silenced)
             // Outside the room, what they said about themselves in its roster.
@@ -136,10 +156,14 @@ const hosted = (account: AccountSession, server: string): Voice => {
               speaking: inRoom && rtc.isSpeaking(username) && !silenced && !hushed,
               status: voiceStatus({
                 self: self && inRoom,
-                selfAudio,
-                live: peer ? { muted: peer.muted } : null,
+                selfAudio: restriction ? { ...selfAudio, muted: true } : selfAudio,
+                live: restriction || peer ? { muted: !!restriction || !!peer?.muted } : null,
                 roster: audio?.[username] ?? null,
-                forced: hushed ? 'staff' : silenced ? 'timeout' : null,
+                forced: hushed
+                  ? 'staff'
+                  : muted?.includes(username) || (!self && restriction === 'moderator')
+                    ? 'timeout'
+                    : null,
               }),
               camera: inRoom
                 ? self

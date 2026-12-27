@@ -14,6 +14,20 @@ use crate::state::AppState;
 
 pub(super) fn client_frame(fanned: &crate::fanout::Fanned, me: Option<&str>) -> Option<Utf8Bytes> {
     match (&fanned.ev, me) {
+        (
+            WsEvent::SiteAdminChanged {
+                username: Some(name),
+                admin,
+                ..
+            },
+            Some(me),
+        ) if name == me => serde_json::to_string(&WsEvent::SiteAdminChanged {
+            username: None,
+            uid: None,
+            admin: *admin,
+        })
+        .ok()
+        .map(Utf8Bytes::from),
         (WsEvent::MembersPurged { server, usernames }, Some(me))
             if usernames.iter().any(|u| u == me) =>
         {
@@ -158,6 +172,24 @@ pub(super) async fn event_frame(
     fanned: &crate::fanout::Fanned,
 ) -> Option<Utf8Bytes> {
     let ev = &fanned.ev;
+    if super::calls::stage::private_roster(state, access, ev) {
+        return None;
+    }
+    if let Some(stage) = super::calls::stage::for_viewer(state, access, ev).await {
+        return serde_json::to_string(&stage).ok().map(Utf8Bytes::from);
+    }
+    if matches!(
+        ev,
+        WsEvent::SettingsChanged { .. } | WsEvent::BrandChanged { .. }
+    ) {
+        state.domains.refresh(state).await.ok()?;
+        if !crate::infrastructure::domains::socket_active() {
+            return None;
+        }
+        if let Some(view) = crate::infrastructure::domains::socket_event(state, ev).await {
+            return serde_json::to_string(&view).ok().map(Utf8Bytes::from);
+        }
+    }
     if let Some(poll) = poll_for(state, access, ev).await {
         return serde_json::to_string(&poll).ok().map(Utf8Bytes::from);
     }

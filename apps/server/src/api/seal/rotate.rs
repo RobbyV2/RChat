@@ -11,10 +11,11 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::api::ApiError;
+use crate::api::forum::wiki::SEALED as WIKI_REVISIONS;
 use crate::crypt::body::{OPTIONS, Opener, POLLS, Parts, SNAPSHOTS, Scope, Writer};
 use crate::crypt::copies::{
-    self, BACKUPS, BIOS, Column, DELIVERIES, HOOK_POSTS, OUT_DELIVERIES, REPORT_EVENTS, REPORTS,
-    SERVER_BIOS,
+    self, BACKUPS, BIOS, Column, DELIVERIES, HOOK_POSTS, OUT_DELIVERIES, PROFILE_POSTS,
+    REPORT_EVENTS, REPORTS, SERVER_BIOS,
 };
 use crate::crypt::{Purpose, header};
 use crate::db::{Db, is_sqlite, now, pool_key};
@@ -61,9 +62,14 @@ enum Step {
     Factors,
     OAuthKeys,
     PairwiseKeys,
+    ProfilePosts,
+    Mesh,
+    WikiRevisions,
+    ProfileMedia,
+    ActivityPubKeys,
 }
 
-const STEPS: [Step; 23] = [
+const STEPS: [Step; 28] = [
     Step::Messages,
     Step::Polls,
     Step::Options,
@@ -87,6 +93,11 @@ const STEPS: [Step; 23] = [
     Step::Factors,
     Step::OAuthKeys,
     Step::PairwiseKeys,
+    Step::ProfilePosts,
+    Step::Mesh,
+    Step::WikiRevisions,
+    Step::ProfileMedia,
+    Step::ActivityPubKeys,
 ];
 
 impl Step {
@@ -102,6 +113,9 @@ impl Step {
             | Step::Bios
             | Step::ServerBios
             | Step::Pictures
+            | Step::ProfilePosts
+            | Step::WikiRevisions
+            | Step::ProfileMedia
             | Step::HookPosts
             | Step::OutDeliveries
             | Step::Backups => Purpose::Content,
@@ -113,7 +127,9 @@ impl Step {
             | Step::Pending
             | Step::Factors
             | Step::OAuthKeys
-            | Step::PairwiseKeys => Purpose::Secrets,
+            | Step::PairwiseKeys
+            | Step::ActivityPubKeys
+            | Step::Mesh => Purpose::Secrets,
             Step::Grams => Purpose::Search,
         }
     }
@@ -505,6 +521,9 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
             ("member_profiles", "bio_sealed"),
             ("member_onboarding", "sealed"),
             ("p2p_backups", "data_sealed"),
+            ("profile_posts", "body_sealed"),
+            (copies::PROFILE_MEDIA.table, copies::PROFILE_MEDIA.column),
+            (WIKI_REVISIONS.table, WIKI_REVISIONS.column),
             ("p2p_hook_posts", "body_sealed"),
             ("p2p_out_deliveries", "payload_sealed"),
         ],
@@ -516,6 +535,10 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
             ("account_factors", "secret_sealed"),
             ("oauth_keys", "private_sealed"),
             ("pairwise_keys", "key_sealed"),
+            ("ap_keys", "secret"),
+            ("mesh_devices", "key_wrapped"),
+            ("mesh_day_roots", "root_wrapped"),
+            ("mesh_instance_key", "seed_wrapped"),
         ],
         Purpose::Media => {
             let files: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media WHERE seal_key = $1")
@@ -613,6 +636,8 @@ pub(crate) enum Outcome {
 async fn one(state: &AppState, step: Step, retiring: &[u32], at: &str) -> Result<Tally, ApiError> {
     let db = &state.db;
     match step {
+        Step::Mesh => crate::infrastructure::mesh::reseal(db, retiring, at).await,
+        Step::ActivityPubKeys => crate::activitypub::signatures::reseal(db, retiring, at).await,
         Step::Messages => messages(db, retiring, at).await,
         Step::Polls => texts(db, retiring, at, POLLS, "polls", "message_id", "message_id").await,
         Step::Options => {
@@ -642,6 +667,11 @@ async fn one(state: &AppState, step: Step, retiring: &[u32], at: &str) -> Result
         Step::Reports => numbered_copies(db, retiring, at, REPORTS, "id").await,
         Step::ReportLines => numbered_copies(db, retiring, at, REPORT_EVENTS, "id").await,
         Step::Deliveries => numbered_copies(db, retiring, at, DELIVERIES, "id").await,
+        Step::ProfileMedia => numbered_copies(db, retiring, at, copies::PROFILE_MEDIA, "id").await,
+        Step::ProfilePosts => numbered_copies(db, retiring, at, PROFILE_POSTS, "id").await,
+        Step::WikiRevisions => {
+            numbered_copies(db, retiring, at, WIKI_REVISIONS, "revision_id").await
+        }
         Step::HookPosts => numbered_copies(db, retiring, at, HOOK_POSTS, "id").await,
         Step::OutDeliveries => numbered_copies(db, retiring, at, OUT_DELIVERIES, "id").await,
         Step::OutHooks => crate::crypt::secrets::reseal_out_hooks(db, retiring, at)

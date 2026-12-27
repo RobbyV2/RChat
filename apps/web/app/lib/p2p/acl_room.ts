@@ -192,6 +192,7 @@ export interface Shown {
   everyone: boolean
   // A pin: its author held Manage messages where it was posted (it counts).
   pins?: boolean
+  roomEvent?: boolean
   // A `store` write that counts (acl/facts.ts storeOf).
   store?: boolean
 }
@@ -1347,6 +1348,7 @@ export class AclRoom {
       if (removed.length) out.removedCards = removed
       if (edits.cards && edits.cards.id !== out.edit) out.cardEdit = edits.cards.id
       if (edits.alts && edits.alts.id !== out.edit) out.altEdit = edits.alts.id
+      if (m.t === 'revent') out.roomEvent = v.schedulesStage(m)
       if (m.t === 'pin')
         out.pins = mayPin(v.stateOf(m).facts, m.a, typeof m.c?.ch === 'string' ? m.c.ch : '')
       return out

@@ -1,8 +1,9 @@
 // The menus of a server icon on the rail and of the previewed server's icon.
 // Marking read, muting and leaving a server are the server's palette commands (place.ts).
 
+import { reportBlock } from '../policy'
 import { ask, sendTo } from '../asks'
-import { Flag, Inbox, UserPlus } from 'lucide-react'
+import { CalendarDays, Flag, Inbox, UserPlus } from 'lucide-react'
 import { inviteUrl, shareLink } from '../invite'
 import { isBuiltin } from '../admin_servers'
 import { copyText } from '../clipboard'
@@ -91,6 +92,22 @@ const onTile = { scope: 'server', targets: ['server', 'p2p_server'] } as const
 export const serverActions: Action[] = [
   ...pauseActions('server', 'server', onTile.targets, ctx => tileOf(ctx)?.place ?? null),
   {
+    id: 'apps.workspace',
+    title: 'Workspace apps',
+    keywords: ['forms', 'sheets', 'documents', 'board'],
+    ...onServer,
+    available: ({ s, server }) =>
+      s.settings.workspace_apps === true &&
+      !!s.me &&
+      !s.guest &&
+      s.view?.kind === 'channel' &&
+      s.view.server === server &&
+      s.me.servers.some(x => x.name === server),
+    run: ({ s, server }) => {
+      if (server) s.openDialog({ kind: 'app_preview', server, workspace: true })
+    },
+  },
+  {
     id: 'apps.preview',
     title: 'App previews',
     ...onServer,
@@ -152,6 +169,23 @@ export const serverActions: Action[] = [
     },
   },
   {
+    id: 'server_events',
+    title: 'Events',
+    icon: CalendarDays,
+    ...onTile,
+    order: 210,
+    available: ctx => {
+      const place = tileOf(ctx)?.place
+      return place?.kind === 'p2pRoom'
+        ? place.app.useP2p.getState().servers[place.room]?.me === 'join'
+        : !!place && !!ctx.s.me && !!ctx.s.settings.room_events
+    },
+    run: ctx => {
+      const place = tileOf(ctx)?.place
+      if (place) ctx.acct.store.getState().openDialog({ kind: 'room_events', place })
+    },
+  },
+  {
     id: 'reports_open',
     title: 'Reports',
     icon: Inbox,
@@ -162,6 +196,7 @@ export const serverActions: Action[] = [
   },
   {
     id: 'server_report',
+    unavailable: ({ s }) => reportBlock(s, 'instance_reports'),
     title: 'Report Server',
     icon: Flag,
     ...onServer,
@@ -172,7 +207,7 @@ export const serverActions: Action[] = [
         server !== null &&
         signedIn(ctx.s) &&
         !ctx.s.guest &&
-        ctx.s.settings.instance_reports &&
+        (ctx.s.settings.instance_reports || !!reportBlock(ctx.s, 'instance_reports')) &&
         ctx.s.servers[server]?.creator !== ctx.s.me?.username
       )
     },

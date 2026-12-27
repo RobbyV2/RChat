@@ -1,5 +1,6 @@
 'use client'
 
+import { siteDefaults } from '../../lib/policy'
 import { useState } from 'react'
 import type {
   AdminAccount,
@@ -88,7 +89,7 @@ export function ProtectionOverview({ summary }: { summary: AdminProtections }) {
 }
 
 export function SecuritySection() {
-  const settings = useStore(s => s.settings)
+  const settings = useStore(siteDefaults)
   const restricted = useStore(s => setupRequired(s.me))
   const rev = useAccountChanges(s => s.rev)
   const [load, source] = useAccountSource(

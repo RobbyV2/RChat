@@ -80,11 +80,24 @@ const FIRST_VERSION: Record<string, string> = {
 }
 
 const SERVICES: Record<string, string[]> = {
-  AppsService: [],
+  AppsService: [
+    'Open',
+    'Page',
+    'Write',
+    'Run',
+    'Signal',
+    'DocState',
+    'DocEdit',
+    'Subscribe',
+    'Push',
+    'Revoked',
+  ],
+  LinksService: ['Offer', 'Describe', 'Accept', 'Pause', 'Send', 'End'],
   DirectoryService: ['Search'],
   InstanceService: ['Hello'],
   InvitesService: ['Preview', 'Icon'],
   LettersService: ['Deliver', 'PutObjects', 'Pull', 'PullFile', 'GetKey'],
+  PostsService: ['Read'],
   ProfilesService: ['Get', 'Avatar'],
   ReportsService: ['Forward'],
   ServersService: ['Join', 'Leave', 'Call', 'Upload', 'Media', 'Realtime', 'People', 'Bind'],
@@ -126,7 +139,13 @@ describe('instance protocol schema', () => {
       [...(existsSync(baselines) ? ['baseline'] : []), 'buf.gen.yaml', 'buf.yaml', 'rchat'].sort()
     )
     expect(readdirSync(pkg).sort()).toEqual(
-      ['apps.proto', 'servers.proto', 'rooms.proto', ...Object.keys(FIRST_VERSION)].sort()
+      [
+        'apps.proto',
+        'posts.proto',
+        'servers.proto',
+        'rooms.proto',
+        ...Object.keys(FIRST_VERSION),
+      ].sort()
     )
   })
 

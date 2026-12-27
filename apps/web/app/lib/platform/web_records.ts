@@ -1,3 +1,4 @@
+import { cliRecords, privateRecords } from './web_storage'
 import { memoryRecords } from './memory_records'
 import { PAGE, type RecordStore, type RecordTable, type Stored } from './records'
 
@@ -246,6 +247,7 @@ export const webRecordsOn = (factory: () => IDBFactory | undefined): RecordStore
   }
 }
 
-export const webRecords: RecordStore = webRecordsOn(() =>
-  typeof indexedDB === 'undefined' ? undefined : indexedDB
-)
+const profile = cliRecords()
+export const webRecords: RecordStore = profile
+  ? privateRecords(profile)
+  : webRecordsOn(() => (typeof indexedDB === 'undefined' ? undefined : indexedDB))

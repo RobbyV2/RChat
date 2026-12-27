@@ -50,6 +50,16 @@ export type View =
 
 export type Nav = 'push' | 'replace' | 'none'
 
+// These are pages within Home. They never identify a conversation, message or post.
+export type HomePage = 'feed' | 'letters'
+
+export function parseHomePath(href: string): HomePage | null {
+  const pathname = parseAccountPath(href)?.path.split(/[?#]/, 1)[0]
+  if (pathname === '/feed/' || pathname === '/feed') return 'feed'
+  if (pathname === '/letters/' || pathname === '/letters') return 'letters'
+  return null
+}
+
 export interface MessageTarget {
   kind: 'message'
   place: View
@@ -63,9 +73,18 @@ export const ADMIN_SECTIONS = [
   'features',
   'branding',
   'users',
+  'registration_codes',
+  'profiles',
+  'site_admins',
   'security',
   'pow',
   'servers',
+  'domains',
+  'placement',
+  'copies',
+  'networks',
+  'storage',
+  'fed',
   'applications',
   'audit',
   'reports',
@@ -84,7 +103,16 @@ export interface AdminTarget {
   item: string | null
 }
 
-const ADMIN_ITEMS: readonly AdminSection[] = ['users', 'servers', 'applications', 'reports']
+const ADMIN_ITEMS: readonly AdminSection[] = [
+  'users',
+  'servers',
+  'domains',
+  'placement',
+  'copies',
+  'fed',
+  'applications',
+  'reports',
+]
 
 export const adminPath = (
   section: AdminSection | null,
@@ -126,8 +154,13 @@ export const messagePath = (
   owner?: RouteOwner | null
 ) => `${viewPath(place, owner)}${thread === null ? '' : `t/${thread}/`}${id}/`
 
-export const viewPath = (view: View | null, owner?: RouteOwner | null) => {
-  if (view === null) return accountPath('/', owner)
+export const viewPath = (
+  view: View | null,
+  owner?: RouteOwner | null,
+  home?: { feedOpen?: boolean; lettersOpen?: boolean }
+) => {
+  if (view === null)
+    return accountPath(home?.lettersOpen ? '/letters/' : home?.feedOpen ? '/feed/' : '/', owner)
   return view.kind === 'channel'
     ? `${serverPath(view.server, owner)}${view.channelId}/`
     : accountPath(`/dm/${view.dmId}/`, owner)

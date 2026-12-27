@@ -6,6 +6,7 @@ import { useAccount } from '../../lib/client/react'
 import { openActionMenu } from '../../lib/actions/menu'
 import {
   INSTANCE_INBOX,
+  FOLLOWS_INBOX,
   inboxAction,
   inboxPreview,
   type InboxAdapter,
@@ -54,7 +55,10 @@ export function InboxAction({ entry }: { entry: Pick<InboxEntry, 'kind' | 'emoji
 
 // The hosted server an entry's actor acted in; null for DMs, friends and P2P entries.
 const entryServer = (entry: InboxEntry) =>
-  entry.adapter === INSTANCE_INBOX && entry.where.kind === 'channel' ? entry.where.server : null
+  (entry.adapter === INSTANCE_INBOX || entry.adapter === FOLLOWS_INBOX) &&
+  entry.where.kind === 'channel'
+    ? entry.where.server
+    : null
 
 // Asks once per server for the member rows of the actors listed, so rows show server names.
 function EntryLooks({ letters }: { letters: readonly Letter[] }) {
@@ -210,7 +214,13 @@ function EntryRow({
               />
             </Row>
             <Row as="span" gap="xs" wrap lineGap="3xs" look="text-xs text-on-surface-variant">
-              <InboxAction entry={entry} />
+              {entry.kind === 'following' && entry.unread && entry.newReplies ? (
+                <span>
+                  {entry.newReplies} {entry.newReplies === 1 ? 'new reply' : 'new replies'}
+                </span>
+              ) : (
+                <InboxAction entry={entry} />
+              )}
               <Place entry={entry} />
             </Row>
             {snippet && (

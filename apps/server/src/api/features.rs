@@ -51,6 +51,12 @@ site_features! {
     Sfu => SFU,
     P2p => P2P,
     ClientOtherInstances => CLIENT_OTHER_INSTANCES,
+    Fed => FED,
+    FedAllowlist => FED_ALLOWLIST,
+    FedInvites => FED_INVITES,
+    FedProfiles => FED_PROFILES,
+    FedReports => FED_REPORTS,
+    FedDirectory => FED_DIRECTORY,
     ServerProfiles => SERVER_PROFILES,
     Docs => DOCS,
     Bulk => BULK,
@@ -68,6 +74,10 @@ site_features! {
     Following => FOLLOWING,
     ServerOnboarding => SERVER_ONBOARDING,
     Automations => AUTOMATIONS,
+    WorkspaceApps => WORKSPACE_APPS,
+    AppLinks => APP_LINKS,
+    AppsRemote => APPS_REMOTE,
+    RoomEvents => ROOM_EVENTS,
     Reminders => REMINDERS,
     FunEffects => FUN_EFFECTS,
     DeviceMove => DEVICE_MOVE,
@@ -83,6 +93,26 @@ site_features! {
     ScreenShare => SCREEN_SHARE,
     MessageSearch => MESSAGE_SEARCH,
     Push => PUSH,
+    ProfilePosts => PROFILE_POSTS,
+    GuestPosts => GUEST_POSTS,
+    PublicPosts => PUBLIC_POSTS,
+    PostMedia => POST_MEDIA,
+    PostRss => POST_RSS,
+    PostFollows => POST_FOLLOWS,
+    PostReplies => POST_REPLIES,
+    PostBoosts => POST_BOOSTS,
+    PostFavorites => POST_FAVORITES,
+    SocialFeed => SOCIAL_FEED,
+    SocialRanking => SOCIAL_RANKING,
+    Recommendations => RECOMMENDATIONS,
+    Activitypub => ACTIVITYPUB,
+    PostVideo => POST_VIDEO,
+    PostAudio => POST_AUDIO,
+    PostTags => POST_TAGS,
+    PostSearch => POST_SEARCH,
+    PostPolls => POST_POLLS,
+    PostNotices => POST_NOTICES,
+    PostBookmarks => POST_BOOKMARKS,
 }
 
 impl Feature {
@@ -125,6 +155,58 @@ mod tests {
         assert_eq!(keys.len(), Feature::ALL.len());
     }
 
+    #[tokio::test]
+    async fn social_switches_round_trip_independently_of_personal_consent() {
+        use crate::api::{
+            PublicSettings, PublicSettingsExt as _, Settings, SettingsExt as _,
+            test_util::{done, temp_state_env},
+        };
+
+        let (state, path) = temp_state_env(
+            "social_site_switches",
+            &[
+                ("FEATURE_GUEST_POSTS", "off"),
+                ("FEATURE_POST_VIDEO", "off"),
+                ("FEATURE_RECOMMENDATIONS", "off"),
+                ("FEATURE_ACTIVITYPUB", "on"),
+            ],
+        )
+        .await;
+        let public = PublicSettings::load(&state.db).await;
+        assert!(public.profile_posts && public.public_posts && !public.guest_posts);
+        assert!(public.post_media && public.post_audio && !public.post_video);
+        assert!(public.social_feed && public.social_ranking && !public.recommendations);
+        assert!(public.activitypub);
+
+        let mut wire = serde_json::to_value(&public).unwrap();
+        for key in [
+            "activitypub_publish",
+            "activitypub_receive",
+            "recommend_posts",
+            "chronological",
+        ] {
+            assert!(wire.get(key).is_none(), "{key} belongs to the account");
+        }
+        let received: PublicSettings = serde_json::from_value(wire.clone()).unwrap();
+        for feature in Feature::ALL {
+            assert_eq!(
+                received.on(feature),
+                public.settings.on(feature),
+                "{feature:?}"
+            );
+        }
+        // Missing keys in a legacy frame follow the compatibility defaults.
+        // Settings::DENY, used on an initial read failure, grants nothing.
+        let fields = wire.as_object_mut().unwrap();
+        fields.remove("guest_posts");
+        fields.remove("activitypub");
+        let legacy: PublicSettings = serde_json::from_value(wire).unwrap();
+        assert!(legacy.guest_posts && !legacy.activitypub);
+        assert!(!Settings::DENY.on(Feature::GuestPosts));
+        assert!(!Settings::DENY.on(Feature::Activitypub));
+        done(state, path).await;
+    }
+
     #[test]
     fn registration_words() {
         assert_eq!(
@@ -133,6 +215,7 @@ mod tests {
         );
         for (r, word) in [
             (Registration::Open, "open"),
+            (Registration::Codes, "codes"),
             (Registration::Sso, "sso"),
             (Registration::Closed, "closed"),
         ] {
@@ -146,5 +229,25 @@ mod tests {
         assert_eq!(Registration::parse(" SSO "), Some(Registration::Sso));
         assert_eq!(Registration::parse("invite"), None);
         assert_eq!(Registration::default(), Registration::Open);
+    }
+
+    #[test]
+    fn registration_modes_choose_the_account_creation_paths() {
+        use crate::api::Settings;
+        for word in rchat_settings::items::AUTH_REGISTRATION.words() {
+            let mode = Registration::parse(word).expect("registered mode");
+            assert_eq!(mode.provider_signup(), matches!(*word, "open" | "sso"));
+            for password_login in [false, true] {
+                let settings = Settings {
+                    registration: mode,
+                    password_login,
+                    ..Settings::DENY
+                };
+                assert_eq!(
+                    settings.password_signup(),
+                    password_login && matches!(*word, "open" | "codes")
+                );
+            }
+        }
     }
 }

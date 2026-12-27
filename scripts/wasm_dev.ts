@@ -18,6 +18,7 @@ export async function buildDevBindings(root: string, output: string) {
       'crates/wasm',
       'crates/picture-wasm',
       'crates/media-strip-wasm',
+      'crates/network-wasm',
       'crates/automation-wasm',
       'crates/crypto-wasm',
       'crates/e2ee-wasm',

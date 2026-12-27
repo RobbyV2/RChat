@@ -146,6 +146,14 @@ pub(crate) async fn put_listing(
 ) -> Result<Json<OkResp>, ApiError> {
     let db = &state.db;
     listings_on(db).await?;
+    super::access_profiles::for_caller(
+        db,
+        &user.username,
+        rchat_access_policy::Switch::P2p,
+        true,
+        &rchat_settings::items::FEATURE_P2P,
+    )
+    .await?;
     listing::check(&Listing {
         room: &room,
         name: &put.name,
@@ -267,9 +275,27 @@ pub(crate) async fn search_listings(
 ) -> Result<Json<Vec<P2pMatch>>, ApiError> {
     let db = &state.read();
     listings_on(db).await?;
-    let switches = super::access::switches::Switches::site(&Settings::cached(db).await);
+    let mut settings = Settings::cached(db).await;
+    super::access_profiles::for_caller(
+        &state.db,
+        &user.username,
+        rchat_access_policy::Switch::P2p,
+        true,
+        &rchat_settings::items::FEATURE_P2P,
+    )
+    .await?;
+    settings.server_search = super::access_profiles::for_caller(
+        &state.db,
+        &user.username,
+        rchat_access_policy::Switch::ServerSearch,
+        settings.server_search,
+        &rchat_settings::items::SERVER_SEARCH,
+    )
+    .await?;
+    let switches = super::access::switches::Switches::site(&settings);
     let on = switches.server_search()?;
-    crate::api::lookup::take(&state, crate::api::lookup::LookupClass::Search, Some(&user))?;
+    crate::api::lookup::take_for(&state, crate::api::lookup::LookupClass::Search, Some(&user))
+        .await?;
     find_listings(&on, db, q.as_deref().unwrap_or_default()).await
 }
 

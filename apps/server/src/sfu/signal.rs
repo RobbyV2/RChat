@@ -1,5 +1,6 @@
+pub(crate) mod placement;
+
 use crate::api::SettingsExt as _;
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
@@ -10,21 +11,26 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::StreamExt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use tokio::sync::mpsc;
 use tokio::time::Instant;
 use utoipa::ToSchema;
 
 use super::video::Role;
-use super::{Layers, Refusal, Sfu, Sid, Signal};
+use super::{Refusal, Sid, Signal};
 use crate::api::access::perms::held;
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, acting_refusal, not_found, resolve_channel, resolve_dm};
 use crate::api::error::Reason;
 use crate::api::{ApiError, Settings, user_for_token};
 use crate::db::{ChannelKind, User};
+use crate::infrastructure::domains::{SocketDomain, caps};
 use crate::limits::bucket::{Policy, Single};
 use crate::state::AppState;
+use placement::{Control, Peer};
+use rchat_access_policy::Switch;
 use rchat_settings::features::{Calls, P2pFeature, ScreenShare, Sfu as SfuFeature, Video};
+
+pub(crate) mod relay;
+mod stage;
 
 /// What a call through the media server belongs to.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
@@ -78,6 +84,8 @@ impl Sends {
 #[derive(Debug)]
 pub(crate) struct Admitted {
     user: String,
+    floor: Option<stage::Floor>,
+    relay: Option<relay::Grant>,
     target: SfuTarget,
     shown: bool,
     sends: Sends,
@@ -110,6 +118,8 @@ impl Admitted {
     pub(crate) fn fixture(user: &str, target: SfuTarget) -> Admitted {
         Admitted {
             user: user.to_string(),
+            floor: None,
+            relay: None,
             shown: !matches!(target, SfuTarget::P2p { .. }),
             target,
             sends: Sends {
@@ -140,9 +150,29 @@ pub(crate) async fn admit(
     let user = user.ok_or_else(not_found)?;
     let settings = Settings::cached(&state.read()).await;
     On::<SfuFeature>::at_site(&settings).ok_or_else(not_found)?;
+    let flag = match &target {
+        SfuTarget::Voice { .. } | SfuTarget::Dm { .. } => {
+            On::<Calls>::at_site(&settings).ok_or_else(not_found)?;
+            Switch::Calls
+        }
+        SfuTarget::P2p { .. } => {
+            On::<P2pFeature>::at_site(&settings).ok_or_else(not_found)?;
+            Switch::P2p
+        }
+    };
+    // A federated seat has no local account. Its signed grant and voice
+    // ownership are checked by relay::authorize. For local sessions repeat
+    // the account and address checks on the writer at join and every renewal.
+    if user.uid != 0
+        && (!caps::select_media_session(state, user)
+            || !crate::api::access_profiles::enabled(&state.db, &user.username, flag, true)
+                .await
+                .map_err(|_| not_found())?)
+    {
+        return Err(not_found());
+    }
     let (shown, sends) = match &target {
         SfuTarget::Voice { channel_id } => {
-            On::<Calls>::at_site(&settings).ok_or_else(not_found)?;
             let channel = resolve_channel(&state.read(), *channel_id, Some(user), &Proof::none())
                 .await
                 .map_err(|_| not_found())?;
@@ -164,7 +194,6 @@ pub(crate) async fn admit(
             (true, Sends::at(&channel.switches(&settings), video))
         }
         SfuTarget::Dm { dm_id } => {
-            On::<Calls>::at_site(&settings).ok_or_else(not_found)?;
             resolve_dm(&state.read(), *dm_id, user)
                 .await
                 .map_err(|_| not_found())?;
@@ -173,13 +202,12 @@ pub(crate) async fn admit(
             }
             (true, Sends::at(&Switches::site(&settings), true))
         }
-        SfuTarget::P2p { rid: _ } => {
-            On::<P2pFeature>::at_site(&settings).ok_or_else(not_found)?;
-            (false, Sends::at(&Switches::site(&settings), true))
-        }
+        SfuTarget::P2p { rid: _ } => (false, Sends::at(&Switches::site(&settings), true)),
     };
     Ok(Admitted {
         user: user.username.clone(),
+        floor: stage::Floor::for_target(&state.hub, &target),
+        relay: None,
         target,
         shown,
         sends,
@@ -190,7 +218,7 @@ pub(crate) async fn admit(
 /// longer let it in.
 async fn still(state: &AppState, token: &str, joined: &Joined) -> Option<Admitted> {
     match user_for_token(state, token).await {
-        Ok(Some(user)) if user.username == joined.user => {
+        Ok(Some(user)) if user.uid == joined.uid && user.username == joined.user => {
             admit(state, Some(&user), joined.target.clone()).await.ok()
         }
         Ok(_) | Err(_) => None,
@@ -316,7 +344,8 @@ const FRAMES_PER_SEC: f64 = 10.0;
 
 /// Signaling for calls through the media server.
 ///
-/// Off (404) unless `SFU_ENABLED` is on and this process has the `sfu` role. Frames are JSON
+/// Off (404) unless a local media worker or sealed signaling to the site's
+/// SFU workers is available. Frames are JSON
 /// objects tagged by `type`; unknown types and fields are ignored. The client sends `auth`
 /// `{token}` first, then `join` `{target, sdp}` with its SDP offer (`target` is
 /// `{"kind": "voice", "channel_id": n}`, `{"kind": "dm", "dm_id": n}` or
@@ -347,23 +376,28 @@ pub async fn sfu_socket(
     State(state): State<AppState>,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let Some(sfu) = state.sfu.clone() else {
+    let Some(capacity) = placement::capacity(&state) else {
         return not_found().into_response();
     };
     let ws = match ws {
         Ok(ws) => ws,
         Err(rejection) => return rejection.into_response(),
     };
-    let longest = frame_max(sfu.max_participants);
+    let longest = frame_max(capacity);
+    let domain = SocketDomain::capture(&state);
     ws.max_message_size(longest)
         .max_frame_size(longest)
-        .on_upgrade(move |socket| Box::pin(session(state, sfu, socket)))
+        .on_upgrade(move |socket| Box::pin(domain.run(session(state, socket))))
 }
 
 async fn send(socket: &mut WebSocket, frame: &ServerFrame<'_>) -> bool {
     let Ok(text) = serde_json::to_string(frame) else {
         return false;
     };
+    send_text(socket, text).await
+}
+
+async fn send_text(socket: &mut WebSocket, text: String) -> bool {
     matches!(
         tokio::time::timeout(SEND_WAIT, socket.send(Frame::Text(text.into()))).await,
         Ok(Ok(()))
@@ -386,20 +420,20 @@ async fn first_token(socket: &mut WebSocket) -> Option<Option<String>> {
 }
 
 struct Joined {
-    sid: Sid,
+    peer: Peer,
+    uid: i64,
     user: String,
     target: SfuTarget,
-    signals: mpsc::Receiver<Signal>,
 }
 
-async fn next_signal(joined: &mut Option<Joined>) -> Option<Signal> {
+async fn next_signal(joined: &mut Option<Joined>) -> Option<String> {
     match joined {
-        Some(j) => j.signals.recv().await,
+        Some(j) => j.peer.next().await,
         None => std::future::pending().await,
     }
 }
 
-async fn session(state: AppState, sfu: Arc<Sfu>, mut socket: WebSocket) {
+async fn session(state: AppState, mut socket: WebSocket) {
     let Ok(Some(token)) = tokio::time::timeout(AUTH_WAIT, first_token(&mut socket)).await else {
         return;
     };
@@ -439,7 +473,7 @@ async fn session(state: AppState, sfu: Arc<Sfu>, mut socket: WebSocket) {
                     continue;
                 };
                 let go_on = Box::pin(client_frame(
-                    &state, &sfu, &mut socket, user.as_ref(), &mut joined, frame,
+                    &state, token.as_deref(), &mut socket, user.as_ref(), &mut joined, frame,
                 ))
                 .await;
                 if !go_on {
@@ -447,38 +481,43 @@ async fn session(state: AppState, sfu: Arc<Sfu>, mut socket: WebSocket) {
                 }
             }
             signal = next_signal(&mut joined) => {
-                let signal = signal.unwrap_or(Signal::Left);
-                if signal == Signal::Left {
-                    joined = None;
-                }
-                let mut refused = None;
-                if !send(&mut socket, &ServerFrame::of(&signal, &mut refused)).await {
-                    break;
+                if let Some(text) = signal {
+                    if !send_text(&mut socket, text).await {
+                        break;
+                    }
+                } else {
+                    if let Some(j) = joined.take() {
+                        j.peer.leave(&state).await;
+                    }
+                    if !send(&mut socket, &ServerFrame::Left).await {
+                        break;
+                    }
                 }
             }
             _ = recheck.tick(), if joined.is_some() => {
-                let (Some(j), Some(token)) = (&joined, &token) else { continue };
-                match Box::pin(still(&state, token, j)).await {
-                    Some(admitted) => sfu.readmit(j.sid, admitted).await,
-                    None => {
-                        sfu.leave(j.sid).await;
-                        joined = None;
-                        if !send(&mut socket, &ServerFrame::Left).await {
-                            break;
-                        }
-                    }
+                let (Some(j), Some(token)) = (joined.as_mut(), &token) else { continue };
+                let checked = Box::pin(still(&state, token, j)).await;
+                if let Some(admitted) = checked && j.peer.renew(&state, admitted).await
+                {
+                    continue;
+                }
+                if let Some(j) = joined.take() {
+                    j.peer.leave(&state).await;
+                }
+                if !send(&mut socket, &ServerFrame::Left).await {
+                    break;
                 }
             }
         }
     }
     if let Some(j) = joined {
-        sfu.leave(j.sid).await;
+        j.peer.leave(&state).await;
     }
 }
 
 async fn client_frame(
     state: &AppState,
-    sfu: &Sfu,
+    token: Option<&str>,
     socket: &mut WebSocket,
     user: Option<&User>,
     joined: &mut Option<Joined>,
@@ -491,11 +530,20 @@ async fn client_frame(
             subscriptions,
         } => {
             if let Some(j) = joined.take() {
-                sfu.leave(j.sid).await;
+                j.peer.leave(state).await;
             }
+            // An authenticated signaling socket may have been idle for a
+            // long time. Check the bearer again before assigning any work.
+            let (Some(token), Some(original)) = (token, user) else {
+                return send(socket, &ServerFrame::error(&not_found())).await;
+            };
+            let Ok(Some(user)) = user_for_token(state, token).await else {
+                return send(socket, &ServerFrame::error(&not_found())).await;
+            };
+            let uid = user.uid;
             let admitted = match serde_json::from_value::<SfuTarget>(target) {
-                Ok(target) => admit(state, user, target).await,
-                Err(_) => Err(not_found()),
+                Ok(target) if uid == original.uid => admit(state, Some(&user), target).await,
+                _ => Err(not_found()),
             };
             let admitted = match admitted {
                 Ok(a) => a,
@@ -505,14 +553,14 @@ async fn client_frame(
                 }
             };
             let (user, target) = (admitted.user.clone(), admitted.target.clone());
-            let (out, signals) = mpsc::channel::<Signal>(sfu.signal_room());
-            match sfu.join(admitted, sdp, subscriptions, out).await {
-                Ok((sid, answer)) => {
+            match Peer::join(state, token, uid, admitted, sdp, subscriptions).await {
+                Ok((peer, answer)) => {
+                    let sid = peer.sid;
                     *joined = Some(Joined {
-                        sid,
+                        peer,
+                        uid,
                         user,
                         target,
-                        signals,
                     });
                     send(
                         socket,
@@ -529,27 +577,29 @@ async fn client_frame(
         }
         ClientFrame::Answer { sdp } => {
             if let Some(j) = joined {
-                sfu.answer(j.sid, sdp).await;
+                return j.peer.command(state, Control::Answer(sdp)).await;
             }
             true
         }
         ClientFrame::Offer { sdp, bindings } => {
             if let Some(j) = joined {
-                sfu.offer(j.sid, sdp, bindings).await;
+                return j.peer.command(state, Control::Offer(sdp, bindings)).await;
             }
             true
         }
         ClientFrame::Leave => {
             if let Some(j) = joined.take() {
-                sfu.leave(j.sid).await;
+                j.peer.leave(state).await;
                 return send(socket, &ServerFrame::Left).await;
             }
             true
         }
         ClientFrame::Layers { last, rest, want } => {
             if let Some(j) = joined {
-                let layers = Layers::parse(last.as_ref(), rest.as_ref(), want.as_ref());
-                sfu.layers(j.sid, layers).await;
+                return j
+                    .peer
+                    .command(state, Control::Layers { last, rest, want })
+                    .await;
             }
             true
         }

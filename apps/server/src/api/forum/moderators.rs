@@ -100,9 +100,11 @@ pub async fn add(
         ));
     }
     let account_since = if let Some(username) = subject.strip_prefix("u:") {
-        let row = sqlx::query("SELECT u.created_at FROM users u JOIN members m ON m.username = u.username AND m.server = $2 WHERE u.username = $1")
+        if !channel.server().member_in(&state.db, username).await? {
+            return Err(not_found());
+        }
+        let row = sqlx::query("SELECT created_at FROM users WHERE username = $1")
             .bind(username)
-            .bind(channel.server().name())
             .fetch_optional(&state.db)
             .await?
             .ok_or_else(not_found)?;

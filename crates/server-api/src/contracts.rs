@@ -114,7 +114,7 @@ pub fn unsafe_bit() {}
 ///     }
 ///
 ///     fn register(&self, r: &mut Registrar) -> Result<(), Setup> {
-///         r.before::<reaction::Add1, _, _>(|_c, m: MessageDto| async move { Step::Go(m) });
+///         r.replace::<reaction::Add1, _, _>(|_c, m: MessageDto| async move { Ok(m) });
 ///         Ok(())
 ///     }
 /// }

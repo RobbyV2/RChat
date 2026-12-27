@@ -4,6 +4,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sqlx::Row;
 use tokio::time::Instant;
 use tracing::{debug, warn};
 
@@ -364,7 +365,13 @@ impl RoomFollows {
 }
 
 pub(super) struct Access {
+    /// A group transport never owns a presence, voice or viewing identity.
+    pub(super) group: Option<String>,
+    pub(super) remote: crate::fed::servers::stream::Links,
     pub(super) user: Option<String>,
+    pub(super) uid: Option<i64>,
+    pub(super) profile_id: Option<i64>,
+    pub(super) admin_checked: Instant,
     /// The name a guest connection has in voice rooms (`guests::guest_name`).
     pub(super) guest: Option<String>,
     /// Where a guest connection came from (`budget::group`), which a block from voice covers.
@@ -448,8 +455,13 @@ impl Access {
     ) -> Access {
         let sub = SubPace::new(user.is_some());
         Access {
+            group: None,
+            remote: Default::default(),
             user,
             guest: None,
+            uid: None,
+            profile_id: None,
+            admin_checked: Instant::now(),
             addr: None,
             since: None,
             token: None,
@@ -511,7 +523,9 @@ impl Access {
         conn: u64,
         settings: &Settings,
     ) -> bool {
-        if self.user.is_none() && !settings.guests_enabled {
+        if self.user.is_none()
+            && (!settings.guests_enabled || !crate::infrastructure::domains::guests_allowed())
+        {
             return false;
         }
         let controls = requirements::controls(settings);
@@ -546,7 +560,7 @@ impl Access {
 
     pub(super) fn topics(&self) -> HashSet<Topic> {
         let mut topics = HashSet::new();
-        if self.site_admin {
+        if self.site_admin && self.group.is_none() {
             topics.insert(Topic::Admin);
         }
         if let Some(name) = self.user.as_ref().or(self.guest.as_ref()) {
@@ -555,9 +569,13 @@ impl Access {
         for server in self.member_servers.iter().chain(self.subs.iter()) {
             topics.insert(Topic::Server(server.clone()));
         }
+        if self.group.is_some() {
+            return topics;
+        }
         for server in self.subs.iter().chain(self.viewing.iter()) {
             topics.insert(Topic::View(server.clone()));
         }
+        topics.extend(self.remote.topics());
         for publication in self.rooms.ids() {
             topics.insert(Topic::Room(publication.clone()));
         }
@@ -710,6 +728,9 @@ impl Access {
     // The first call announces the connection with the user's full scope. Later membership
     // or appear-offline changes go out as a delta of the servers they touched.
     pub(super) fn sync(&mut self, hub: &Hub, conn: u64) {
+        if self.group.is_some() {
+            return;
+        }
         let Some(user) = &self.user else {
             return;
         };
@@ -793,6 +814,9 @@ impl Access {
     // While the database retry is pending the connection is dark: open, but it shows nobody
     // and leaves the scope alone, since its membership may be stale.
     fn reshow(&mut self, hub: &Hub, conn: u64) {
+        if self.group.is_some() {
+            return;
+        }
         if let Some(user) = &self.user {
             let lit = !self.retry.pending();
             hub.announce(user, conn, lit, lit.then(|| self.scope()));
@@ -1073,7 +1097,8 @@ impl Access {
                 server,
                 online: _,
                 online_count: _,
-            } => (server, None),
+            }
+            | WsEvent::MembersChanged { server, .. } => (server, None),
             WsEvent::RoleUpdated { server: _, role: _ }
             | WsEvent::RolesReordered {
                 server: _,
@@ -1103,13 +1128,48 @@ impl Access {
             return false;
         }
         let me = self.user.as_deref();
-        match self.retry.pending() {
-            false => {
+        if self.retry.pending() {
+            return wants(ev, None, false, &HashSet::new(), &HashSet::new());
+        }
+        use rchat_wire::event::PolicyScope;
+        match ev {
+            WsEvent::PolicyChanged {
+                scope,
+                uid,
+                username,
+                profile_id,
+            } => {
+                me.is_some()
+                    && self.uid.is_some()
+                    && match scope {
+                        PolicyScope::Account => self.uid == *uid && me == username.as_deref(),
+                        PolicyScope::Profile => {
+                            profile_id.is_some() && self.profile_id == *profile_id
+                        }
+                        PolicyScope::All => true,
+                    }
+            }
+            WsEvent::SiteAdminChanged {
+                username: Some(name),
+                uid: Some(uid),
+                ..
+            } => {
+                if me == Some(name.as_str()) {
+                    self.uid == Some(*uid)
+                } else {
+                    self.site_admin && self.uid.is_some()
+                }
+            }
+            WsEvent::MembersChanged { server, .. } => {
+                self.held(server)
+                    && (self.viewing.as_ref() == Some(server) || self.peek.as_ref() == Some(server))
+            }
+            _ => {
                 wants(ev, me, self.site_admin, &self.member_servers, &self.subs)
                     || self.guest_voice_wants(ev)
                     || self.rooms.wants(ev)
+                    || self.remote.wants(ev)
             }
-            true => wants(ev, None, false, &HashSet::new(), &HashSet::new()),
         }
     }
 
@@ -1174,10 +1234,21 @@ impl Access {
         };
         match socket_account(db, limits, &self.clock, token).await? {
             SocketAccount::Open {
+                uid,
+                profile_id,
+                is_site_admin,
                 setup_deadline,
                 session_ends,
                 ..
             } => {
+                if self.uid.is_some_and(|old| old != uid) {
+                    return Ok(false);
+                }
+                self.uid = Some(uid);
+                self.profile_id = profile_id;
+                self.topics_dirty |= self.site_admin != is_site_admin;
+                self.site_admin = is_site_admin;
+                self.admin_checked = Instant::now();
                 self.setup_deadline = setup_deadline;
                 self.session_ends = session_ends;
                 Ok(true)
@@ -1188,6 +1259,18 @@ impl Access {
             }
             SocketAccount::Missing => Ok(false),
         }
+    }
+
+    /// A missing revocation on the bus must not leave an admin feed open.
+    /// Only sockets using site privileges pay for this primary read.
+    pub(super) async fn admin_live(&mut self, state: &AppState) -> bool {
+        if !self.site_admin || self.admin_checked.elapsed() < Duration::from_secs(5) {
+            return true;
+        }
+        self.token_live(&state.db, &state.limits)
+            .await
+            .unwrap_or(false)
+            && self.site_admin
     }
 
     pub(super) async fn check_token(&mut self, db: &Db, limits: &Limits) -> bool {
@@ -1214,9 +1297,13 @@ impl Access {
     }
 
     pub(super) async fn refresh(&mut self, state: &AppState, conn: u64) -> bool {
+        self.refresh_on(state, conn, &state.read()).await
+    }
+
+    pub(super) async fn refresh_on(&mut self, state: &AppState, conn: u64, db: &Db) -> bool {
         self.retry.at = None;
         let started = Instant::now();
-        let res = reauthorize(state, self).await;
+        let res = reauthorize_on(state, self, db).await;
         if !self.settle(res, started) {
             return false;
         }
@@ -1261,6 +1348,8 @@ impl Access {
 pub(super) enum SocketAccount {
     Open {
         username: String,
+        uid: i64,
+        profile_id: Option<i64>,
         is_site_admin: bool,
         since: i64,
         setup_deadline: Option<i64>,
@@ -1280,10 +1369,7 @@ pub(super) async fn socket_account(
     else {
         return Ok(SocketAccount::Missing);
     };
-    let session_ends = limits.session_ends(
-        sqlx::Row::try_get(&row, "session_created_at")?,
-        sqlx::Row::try_get(&row, "session_used_at")?,
-    );
+    let session_ends = crate::api::access_profiles::session_ends(&row, limits)?;
     let user = User::from_row(&row)?;
     let evaluation = requirements::access(db, &user, clock.unix()).await?;
     if let Some(why) = evaluation.reason {
@@ -1292,6 +1378,8 @@ pub(super) async fn socket_account(
         let is_site_admin = user.staff().is_some();
         Ok(SocketAccount::Open {
             username: user.username,
+            uid: user.uid,
+            profile_id: row.try_get("profile_id")?,
             is_site_admin,
             since: user.created_at,
             setup_deadline: evaluation
@@ -1308,7 +1396,10 @@ pub(super) async fn socket_account(
 }
 
 pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::Result<bool> {
-    let db = &state.read();
+    reauthorize_on(state, access, &state.read()).await
+}
+
+async fn reauthorize_on(state: &AppState, access: &mut Access, db: &Db) -> sqlx::Result<bool> {
     // The appear-offline setting comes from the primary: a replica behind it would announce a
     // stale value, and only a newer one replaces what the presence replica holds.
     if access.user.is_some()
@@ -1318,6 +1409,16 @@ pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::
         return Ok(false);
     }
     let (servers, mode, rules) = match &access.user {
+        Some(user) if access.group.is_some() => {
+            let mut servers = ws_member_servers(&crate::ws::LAYER, &state.db, user).await?;
+            if let Some(group) = &access.group {
+                state
+                    .hub
+                    .placement()
+                    .restrict_tracking(group, &mut servers, |s| access.member_servers.contains(s));
+            }
+            (servers, None, Vec::new())
+        }
         Some(user) => {
             let Some(mode) = presence_mode(&state.db, user).await? else {
                 return Ok(false);
@@ -1329,7 +1430,9 @@ pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::
             )
         }
         None => {
-            if !setting_on(db, "guests_enabled").await? {
+            if !crate::infrastructure::domains::guests_allowed()
+                || !setting_on(db, "guests_enabled").await?
+            {
                 return Ok(false);
             }
             (HashSet::new(), None, Vec::new())
@@ -1366,7 +1469,9 @@ pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::
     access.grants.retain(|server, _| kept.contains(server));
     access.deadlines = grant_deadlines(db, &access.grants).await?;
     access.subs = kept;
-    leave_closed_voice(&state.hub, access);
+    if access.group.is_none() {
+        leave_closed_voice(&state.hub, access);
+    }
     access.tidy_peek();
     if let (Some(user), Some(server), None) = (&access.user, &access.looking, &access.peek)
         && !access.member_servers.contains(server)

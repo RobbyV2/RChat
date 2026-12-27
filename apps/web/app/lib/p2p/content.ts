@@ -21,6 +21,7 @@ export type EvType =
   | 'react'
   | 'line_react'
   | 'pin'
+  | 'revent'
   | 'move'
   | 'call'
   | 'unembed'

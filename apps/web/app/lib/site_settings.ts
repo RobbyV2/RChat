@@ -12,6 +12,7 @@ import type {
 import type { ProfileChoices, ProfileLevel } from './profile_choice'
 
 export type ProfanityTarget = keyof ProfanityTargets
+type FedServerMode = 'off' | 'listed' | 'any'
 
 export interface SiteSettings {
   profanity_filter: boolean
@@ -94,6 +95,16 @@ export interface SiteSettings {
   upload_expiry_max_days?: number
   // How people get into servers by themselves. Absent on older servers: everyone.
   server_joining?: ServerJoining
+  // Older instances do not advertise the instance protocol or its services.
+  fed?: boolean
+  fed_allowlist?: boolean
+  fed_invites?: boolean
+  fed_profiles?: boolean
+  fed_reports?: boolean
+  fed_directory?: boolean
+  fed_servers_in?: FedServerMode
+  fed_servers_out?: FedServerMode
+  fed_servers_hold?: FedServerMode
   // Whether server owners can make servers publicly readable. Absent on older servers: on.
   public_reading?: boolean
   // Who can create servers. `some` is a list only the site admin reads. Absent on older
@@ -112,6 +123,32 @@ export interface SiteSettings {
   automations?: boolean
   // Reminders the site holds for people.
   reminders?: boolean
+  room_events?: boolean
+  // Hosted social permissions. An older site's missing capabilities never
+  // authorize a post or remote publication. Personal choices are separate.
+  profile_posts?: boolean
+  guest_posts?: boolean
+  public_posts?: boolean
+  post_media?: boolean
+  post_rss?: boolean
+  post_follows?: boolean
+  post_replies?: boolean
+  post_boosts?: boolean
+  post_favorites?: boolean
+  social_feed?: boolean
+  social_ranking?: boolean
+  recommendations?: boolean
+  activitypub?: boolean
+  post_video?: boolean
+  post_audio?: boolean
+  post_tags?: boolean
+  post_search?: boolean
+  post_polls?: boolean
+  post_notices?: boolean
+  post_bookmarks?: boolean
+  workspace_apps?: boolean
+  app_links?: boolean
+  apps_remote?: boolean
   // The app's fun effects. Absent on older servers: on.
   fun_effects?: boolean
   device_move?: boolean

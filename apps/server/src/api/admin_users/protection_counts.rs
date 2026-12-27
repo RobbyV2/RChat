@@ -263,7 +263,9 @@ pub(crate) fn list_sql<'a>(
             CAST(CASE WHEN users.recovery_pub IS NULL THEN 0 ELSE 1 END AS BIGINT) AS has_phrase,
             CAST(CASE WHEN {managed} THEN 1 ELSE 0 END AS BIGINT) AS managed_factor,
             tp.issued_at, tp.expires_at, ga.required_since AS totp_since, ga.grace_until AS totp_until,
-            gp.required_since AS phrase_since, gp.grace_until AS phrase_until
+            gp.required_since AS phrase_since, gp.grace_until AS phrase_until,
+            users.profile_id, (SELECT p.name FROM profiles p WHERE p.id=users.profile_id OR
+                (users.profile_id IS NULL AND p.is_default=1)) AS profile_name
          FROM users {TEMP} {TOTP} {PHRASE}
          WHERE (lower(users.username) LIKE $1 ESCAPE '\\' OR lower(users.display_name) LIKE $1 ESCAPE '\\')
          AND users.password_hash <> '!purging'"
@@ -300,6 +302,10 @@ pub struct AdminListedAccount {
     /// Stable account number for selecting access rules.
     #[serde(default)]
     pub uid: i64,
+    /// Null for Default.
+    pub profile_id: Option<i64>,
+    /// The internal name, available to site administrators only.
+    pub profile_name: Option<String>,
     /// Public account details.
     #[serde(flatten)]
     pub user: UserRef,
@@ -369,6 +375,8 @@ pub(crate) fn listed(
     let evaluation = protections::evaluate(c, &account, &session, t, &grace, &[]);
     Ok(AdminListedAccount {
         uid: account.uid,
+        profile_id: row.try_get("profile_id")?,
+        profile_name: row.try_get("profile_name")?,
         user,
         two_factor: factor_name(account.totp_on, managed),
         phrase: account.phrase_set,

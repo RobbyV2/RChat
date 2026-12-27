@@ -738,6 +738,7 @@
     "letters_remote": "open",
     "letters_files": true,
     "fed_directory": true,
+    "join_remote_servers": true,
     "profile_visibility": "shared",
     "require_new_password": true,
     "require_totp": false,

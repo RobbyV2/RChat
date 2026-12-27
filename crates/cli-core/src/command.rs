@@ -137,7 +137,15 @@ impl Operation {
         }
         let session = matches!(
             id.as_str(),
-            "login" | "register" | "recover" | "create_session"
+            "login"
+                | "register"
+                | "recover"
+                | "create_session"
+                | "finish"
+                | "exchange_confirmation"
+                | "exchange"
+                | "forward_exchange"
+                | "redeem_move_grant"
         );
         let once = marks.once
             || once.ops.contains_key(&id)
@@ -167,6 +175,24 @@ impl Operation {
         })
     }
 
+    /// Some endpoints combine several management actions. Bind the chosen action
+    /// to its username before accepting a confirmation and reserve private output
+    /// only when the response can contain a one-time password.
+    pub fn site_action(mut self, action: &str, target: &str) -> Result<(Self, String), Exit> {
+        if self.id != "admin_site_action" || !safe_target(target) {
+            return Err(Exit::Usage);
+        }
+        match action {
+            "temp_password" => {
+                self.once = true;
+                self.fields = Fields::secret();
+            }
+            "sign_out" | "delete" | "ban" => {}
+            _ => return Err(Exit::Usage),
+        }
+        Ok((self, format!("{action}/{target}")))
+    }
+
     pub fn once_command(path: &str) -> Result<bool, Exit> {
         Ok(ONCE.as_ref().ok_or(Exit::Error)?.commands.contains(path))
     }
@@ -179,6 +205,18 @@ impl Operation {
         &self.tier
     }
 
+    pub fn carries_content(&self) -> bool {
+        self.content
+    }
+
+    pub fn creates_session(&self) -> bool {
+        self.session
+    }
+
+    pub fn shown_once(&self) -> bool {
+        self.once
+    }
+
     /// The caller resolves these facts for this exact destination and account. Only this
     /// callback can run the operation. A prompt or refused disclosure never reaches it.
     pub fn invoke(
@@ -186,6 +224,12 @@ impl Operation {
         request: Request<'_>,
         send: impl FnOnce(&str) -> Result<Vec<u8>, Exit>,
     ) -> Result<Output, Stop> {
+        let permitted = self.authorize(&request)?;
+        permitted.render(send(&self.id).map_err(Stop::Failed)?)
+    }
+
+    /// Reserve the same output policy for a command that must await the server.
+    pub fn authorize(&self, request: &Request<'_>) -> Result<Authorized<'_>, Stop> {
         if self.once && request.reveal == Reveal::Withhold {
             return Err(Stop::Once);
         }
@@ -203,10 +247,24 @@ impl Operation {
             Tier::None if request.always_confirm => &Tier::Ordinary,
             tier => tier,
         };
-        confirm(tier, &request)?;
-        let bytes = Zeroizing::new(send(&self.id).map_err(Stop::Failed)?);
+        confirm(tier, request)?;
+        Ok(Authorized {
+            fields: &self.fields,
+            reveal: request.reveal,
+        })
+    }
+}
+
+pub struct Authorized<'a> {
+    fields: &'a Fields,
+    reveal: Reveal,
+}
+
+impl Authorized<'_> {
+    pub fn render(self, response: Vec<u8>) -> Result<Output, Stop> {
+        let bytes = Zeroizing::new(response);
         self.fields
-            .render(&bytes, request.reveal)
+            .render(&bytes, self.reveal)
             .map_err(Stop::Failed)
     }
 }

@@ -138,6 +138,10 @@ export const canRetry = (r: Refusal): boolean =>
   r.kind === 'rate' ||
   r.kind === 'capacity' ||
   r.kind === 'unavailable' ||
+  r.kind === 'unreachable' ||
+  r.kind === 'halted' ||
+  r.kind === 'busy' ||
+  (r.kind === 'limit' && r.retryAfter !== null) ||
   r.kind === 'offline' ||
   r.kind === 'unknown'
 
@@ -183,6 +187,46 @@ const OFF: Record<'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'o
   off_app: 'for this app',
 }
 
+// Some older handlers intentionally send a plain 404 message even when
+// the structured reason explains the caller's own switch. Only a typed
+// refusal can change that line. A denial with no reason stays anonymous.
+const accessLine = (kind: string, control: string | null) => {
+  if (kind !== 'off_site' && kind !== 'off_account') return null
+  const where = kind === 'off_site' ? 'here' : 'for your account'
+  switch (control) {
+    case 'server_creation':
+      return `Creating servers is off ${where}.`
+    case 'server_joining':
+      return `Joining servers is off ${where}.`
+    case 'server_search':
+      return `Server search is off ${where}.`
+    case 'server_leave':
+      return "You can't leave this server."
+    case 'dm_creation':
+      return `New conversations are off ${where}.`
+    case 'dm_writes':
+      return `DMs are off ${where}.`
+    case 'friend_requests':
+      return `Friend requests are off ${where}.`
+    case 'letters':
+      return `Letters are off ${where}.`
+    case 'letters_remote':
+      return `Letters to other instances are off ${where}.`
+    case 'letters_files':
+      return `Files in Letters are off ${where}.`
+    case 'display_names':
+      return `Display names are off ${where}.`
+    case 'profile_edits':
+      return "Your account can't change its profile here."
+    case 'asset_uploads':
+      return `File uploads are off ${where}.`
+    case 'p2p_attachments':
+      return `P2P attachments are off ${where}.`
+    default:
+      return null
+  }
+}
+
 // What to show for a refusal, and where.
 export const refusalView = (r: Refusal): RefusalView => {
   const base = { retry: canRetry(r), wait: r.retryAfter, fields: r.fields }
@@ -197,6 +241,14 @@ export const refusalView = (r: Refusal): RefusalView => {
         line: `You are doing that too fast. ${again(r.retryAfter)}`,
       }
     case 'capacity':
+      if (r.control === 'server_members_max')
+        return { ...base, where: 'notice', line: 'This server is full.' }
+      if (r.control === 'profile_jobs')
+        return {
+          ...base,
+          where: 'notice',
+          line: `Too many moves are running. ${again(r.retryAfter)}`,
+        }
       return {
         ...base,
         where: 'notice',
@@ -208,6 +260,31 @@ export const refusalView = (r: Refusal): RefusalView => {
         where: 'notice',
         line: `The server cannot do that right now. ${again(r.retryAfter)}`,
       }
+    // The home server maps these to public, local messages. Keep its
+    // distinction between a temporary outage and a denied membership.
+    case 'busy':
+      return {
+        ...base,
+        where: 'notice',
+        line: r.retryAfter ? `That instance is busy. ${again(r.retryAfter)}` : r.message,
+      }
+    case 'unreachable':
+    case 'halted':
+      return { ...base, where: 'connection', line: r.message }
+    case 'servers_out_off':
+    case 'account_not_allowed':
+    case 'host_not_allowed':
+    case 'remote_server_cap':
+    case 'servers_in_off':
+    case 'host_refused':
+    case 'server_closed':
+    case 'server_lists_only':
+    case 'host_banned':
+    case 'banned':
+    case 'name_taken_here':
+    case 'remote_member_cap':
+    case 'encrypted':
+      return { ...base, where: 'control', line: r.message }
     case 'off_site':
     case 'off_account':
     case 'off_server':
@@ -216,9 +293,11 @@ export const refusalView = (r: Refusal): RefusalView => {
       return {
         ...base,
         where: 'control',
-        line: featureItem(r.control ?? '')
-          ? `${r.message.replace(/\.$/, '')}.`
-          : `${thing ?? 'This'} is turned off ${OFF[r.kind]}.`,
+        line:
+          accessLine(r.kind, r.control) ??
+          (featureItem(r.control ?? '')
+            ? `${r.message.replace(/\.$/, '')}.`
+            : `${thing ?? 'This'} is turned off ${OFF[r.kind]}.`),
       }
     case 'perm':
       return { ...base, where: 'control', line: 'You do not have permission to do that here.' }
@@ -228,8 +307,18 @@ export const refusalView = (r: Refusal): RefusalView => {
       return { ...base, where: 'control', line: r.message }
     case 'trust_required':
       return { ...base, where: 'notice', line: "This device's check did not finish. Try again." }
-    case 'locked':
     case 'limit':
+      if (r.retryAfter !== null) {
+        const lead =
+          r.control === 'registration_codes'
+            ? 'Too many tries from this network.'
+            : r.control?.startsWith('lookup_')
+              ? 'Too many searches.'
+              : 'This limit has been reached.'
+        return { ...base, where: 'notice', line: `${lead} ${again(r.retryAfter)}` }
+      }
+      return { ...base, where: 'notice', line: r.message }
+    case 'locked':
     case 'conflict':
     case 'confirm':
     case 'keys':
@@ -335,14 +424,21 @@ export const show = (b: Body): Show => {
     case 'capacity':
     case 'unavailable':
       return { at: 'notice', text: b.error, retryIn: r.retry_after }
-    case 'conflict':
     case 'limit':
+      return r.retry_after
+        ? { at: 'notice', text: b.error, retryIn: r.retry_after }
+        : { at: 'form', text: b.error }
+    case 'conflict':
       return { at: 'form', text: b.error }
     case 'off_site':
     case 'off_account':
     case 'off_server':
     case 'off_channel':
-      return { at: 'off', control: r.control ?? '', text: b.error }
+      return {
+        at: 'off',
+        control: r.control ?? '',
+        text: accessLine(r.kind, r.control ?? null) ?? b.error,
+      }
     case 'sign_in':
       return { at: 'signed_out' }
   }
@@ -430,5 +526,7 @@ export const refusalLine = (b: Body): string => {
   const r = b.reason
   if (!r) return b.error
   const key = `${r.kind}:${r.control ?? r.field ?? ''}`
-  return own(REFUSALS, key) ? REFUSALS[key](r.value ?? 0) : b.error
+  return own(REFUSALS, key)
+    ? REFUSALS[key](r.value ?? 0)
+    : (accessLine(r.kind, r.control ?? null) ?? b.error)
 }

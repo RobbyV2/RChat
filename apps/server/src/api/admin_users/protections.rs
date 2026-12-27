@@ -40,7 +40,10 @@ pub(crate) async fn hold(conn: &mut AnyConnection, name: &str) -> Result<User, A
     account(conn, name).await
 }
 
-async fn check_admin(conn: &mut AnyConnection, session: &Session) -> Result<(), ApiError> {
+pub(crate) async fn check_admin(
+    conn: &mut AnyConnection,
+    session: &Session,
+) -> Result<(), ApiError> {
     let user = &session.user;
     let active = sqlx::query_scalar::<_, i64>(
         "SELECT uid FROM users WHERE username = $1 AND is_site_admin <> 0 AND suspended_at IS NULL AND password_hash <> '!purging'",
@@ -50,28 +53,6 @@ async fn check_admin(conn: &mut AnyConnection, session: &Session) -> Result<(), 
             .await?
     {
         return Err(not_found());
-    }
-    Ok(())
-}
-
-/// The console is the escape hatch even if the last admin has lost their authenticator.
-/// An admin acting through the API must keep a usable admin if there was one.
-async fn keep_admin(
-    conn: &mut AnyConnection,
-    sso: &crate::sso::config::SsoConfig,
-    settings: &Settings,
-    target: &User,
-) -> Result<(), ApiError> {
-    if target.staff().is_none() || !requirements::requires(settings, Key::Totp, target) {
-        return Ok(());
-    }
-    let rules = requirements::controls(settings);
-    let admins = requirements::admin_facts(conn, settings.password_login, sso).await?;
-    let mut usable = admins
-        .iter()
-        .filter(|f| protections::usable_admin(&rules, f, &[]));
-    if usable.next().is_some_and(|a| a.account.uid == target.uid) && usable.next().is_none() {
-        return Err(ApiError::invalid(protections::NO_ADMIN_LEFT, "username"));
     }
     Ok(())
 }
@@ -235,8 +216,15 @@ pub(crate) async fn reset_two_factor(
     let mut tx = state.db.begin().await?;
     let user = hold(&mut tx, &name).await?;
     check_admin(&mut tx, &session).await?;
-    keep_admin(&mut tx, &state.sso.config, &settings, &user).await?;
+    let had_admin = user.staff().is_some()
+        && crate::api::site_admins::guard_requirement_change(&mut tx, &state.sso.config).await?;
+    let settings = crate::api::access_profiles::protections(&mut tx, &settings, &user).await?;
     let change = clear(&mut tx, &settings, &user, false, t).await?;
+    if had_admin
+        && !crate::api::site_admins::guard_requirement_change(&mut tx, &state.sso.config).await?
+    {
+        return Err(ApiError::invalid(protections::NO_ADMIN_LEFT, "username"));
+    }
     if !change.cleared.is_empty() {
         crate::automations::members::rights_of_account(&mut tx, &user.username).await?;
     }

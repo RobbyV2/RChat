@@ -8,6 +8,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
   type RefObject,
@@ -28,6 +29,8 @@ import { ListReactPicker } from './list_picker'
 import { useStore } from '../lib/store'
 import type { Message } from '../lib/types'
 import { followsThread } from '../lib/notify'
+import { supportsFollows } from '../lib/follows'
+import { ask, ops, sendTo } from '../lib/asks'
 import { inForeground } from '../lib/platform/notifications'
 import { newSince } from '../lib/lists'
 import { Composer } from './composer'
@@ -125,11 +128,15 @@ export function useThreadScroll(
 }
 
 function ThreadFollow({ scope }: { scope: string }) {
-  const { store } = useAccount()
+  const account = useAccount()
+  const { store } = account
   const place = usePlace()
+  const remote = useStore(supportsFollows)
   const byDefault = place?.kind !== 'hostedServer'
   const following = useStore(s => (s.me ? followsThread(s.notifyPrefs, scope, byDefault) : null))
   if (!place || following === null) return null
+  if (remote && place.kind === 'hostedServer' && /^t[1-9]\d*$/.test(scope))
+    return <HostedThreadFollow key={scope} server={place.server} scope={scope} />
   return (
     <IconButton
       icon={following ? Bell : BellOff}
@@ -137,6 +144,61 @@ function ThreadFollow({ scope }: { scope: string }) {
       pressed={following}
       onClick={() => store.getState().setThreadFollow(scope, !following, byDefault)}
     />
+  )
+}
+
+function HostedThreadFollow({ server, scope }: { server: string; scope: string }) {
+  const account = useAccount()
+  const { follows } = account.inbox
+  const id = Number(scope.slice(1))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    void follows.load(server)
+  }, [follows, server])
+  const level = useSyncExternalStore(
+    follows.subscribe,
+    () => follows.level(server, id),
+    () => undefined
+  )
+  const update = async (value: string) => {
+    if (busy) return
+    const signal = account.lifetime.sessionMark()
+    setBusy(true)
+    setError(false)
+    try {
+      const path = { id }
+      if (value)
+        await sendTo(account, ask.call(ops.forum_follow, { path, body: { level: value }, signal }))
+      else await sendTo(account, ask.call(ops.forum_unfollow, { path, signal }))
+      if (signal.aborted) return
+      follows.changed(server, id, value || null)
+      account.store.getState().setThreadFollow(scope, value === 'all', false)
+    } catch {
+      if (!signal.aborted) setError(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Row gap="xs">
+      <select
+        aria-label="Follow thread"
+        className="rounded-lg bg-surface-container-high text-sm"
+        value={level ?? ''}
+        disabled={busy}
+        onChange={e => void update(e.currentTarget.value)}
+      >
+        <option value="">Follow thread</option>
+        <option value="all">All replies</option>
+        <option value="mentions">Mentions only</option>
+      </select>
+      {error && (
+        <span role="alert" className="text-xs text-error">
+          Couldn’t update follow.
+        </span>
+      )}
+    </Row>
   )
 }
 
@@ -170,6 +232,7 @@ export function ThreadPanelView({
   root,
   children,
   composer,
+  follow,
 }: {
   thread: OpenThread
   state: ThreadState
@@ -179,6 +242,7 @@ export function ThreadPanelView({
   root: ReactNode
   children: ReactNode
   composer?: ReactNode
+  follow?: (scope: string) => ReactNode
 }) {
   const { older, newer, pagesOnSight, count } = state
   const { listRef, contentRef, scroll, beforePage, fresh, first } = at
@@ -204,7 +268,13 @@ export function ThreadPanelView({
       <PanelHeader
         actor={peer ? <PeerActorTag header /> : <ViewActorTag header />}
         actions={
-          state.scope && state.root === 'shown' ? <ThreadFollow scope={state.scope} /> : undefined
+          state.scope && state.root === 'shown' ? (
+            follow ? (
+              follow(state.scope)
+            ) : (
+              <ThreadFollow scope={state.scope} />
+            )
+          ) : undefined
         }
         icon={MessageSquareText}
         title="Thread"
@@ -322,9 +392,11 @@ function PickBars({ scope, wide, peer }: { scope: string; wide: boolean; peer: b
 export default function ThreadPanel({
   decorate,
   composer,
+  follow,
 }: {
   decorate?: (id: string, head: boolean, content: ReactNode) => ReactNode
   composer?: ReactNode
+  follow?: (scope: string) => ReactNode
 } = {}) {
   const { store } = useAccount()
   const place = usePlace()
@@ -373,7 +445,7 @@ export default function ThreadPanel({
         on={head ? onRoot : on}
       />
     )
-    return decorate && of.event ? decorate(of.event, head, content) : content
+    return decorate ? decorate(of.event ?? String(m.id), head, content) : content
   }
 
   return (
@@ -382,6 +454,7 @@ export default function ThreadPanel({
         thread={thread}
         state={state}
         at={at}
+        follow={follow}
         peer={place !== null && !isHosted(place)}
         bars={
           picks !== null && (

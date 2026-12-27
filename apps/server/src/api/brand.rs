@@ -398,7 +398,11 @@ pub(crate) async fn announce(state: &AppState) -> Brand {
 /// seconds per server process. General rate-limit bucket.
 #[utoipa::path(get, path = "/api/v1/brand", tag = "Instance", responses((status = 200, description = "The instance's name, the app's name and short name, the about text, links, the sign-in note, the suggested instances and the paths of the uploaded images", body = Brand), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(()))]
 pub(crate) async fn get_brand(State(state): State<AppState>) -> Json<Brand> {
-    Json(Policy::cached(&state.read()).await.brand.view())
+    Json(
+        crate::infrastructure::domains::brand_for(&state)
+            .await
+            .view(),
+    )
 }
 
 fn asset_of(kind: &str) -> Result<Asset, ApiError> {
@@ -500,7 +504,7 @@ fn image_headers(headers: &mut HeaderMap) {
 
 /// The stored image `kind` as (bytes, version).
 pub(crate) async fn stored_asset(db: &Db, kind: Asset) -> sqlx::Result<Option<(Vec<u8>, String)>> {
-    crate::db::instance::brand(db, kind.as_str()).await
+    crate::infrastructure::domains::asset(db, kind).await
 }
 
 /// The answer that serves the image `bytes` at version `etag` to a request that asked for the

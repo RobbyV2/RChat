@@ -131,13 +131,13 @@ async fn token_role_discovery_and_limits() {
         assert_eq!(cfg["patch"]["supported"], true);
         assert_eq!(cfg["bulk"]["supported"], false);
     }
-    for path in ["Schemas", "ResourceTypes"] {
+    for (path, count) in [("Schemas", 3), ("ResourceTypes", 2)] {
         assert_eq!(
             server.ask(Method::GET, path, Value::Null, 200).await["Resources"]
                 .as_array()
                 .unwrap()
                 .len(),
-            2
+            count
         )
     }
     let r = server
@@ -150,6 +150,169 @@ async fn token_role_discovery_and_limits() {
     assert_eq!(r.status(), 413);
     drop(server);
     done(state, path).await;
+}
+
+#[tokio::test]
+async fn provisioning_grants_the_first_account_administration_only_in_open_mode() {
+    for mode in ["open", "codes", "sso", "closed"] {
+        for (state, db) in each_db("scim_registration").await {
+            let state = configured(state, ScimDelete::Deactivate);
+            crate::api::test_util::site_sets(&state, json!({"registration": mode})).await;
+            sqlx::query("INSERT INTO profiles(name,name_key,created_at,updated_at) VALUES('New staff','new staff',1,1)")
+                .execute(&state.db).await.unwrap();
+            let server = Server::start(state.clone(), true).await;
+            let mut events = state.hub.subscribe();
+            server
+                .ask(
+                    Method::POST,
+                    "Users",
+                    json!({"userName":"alice",(PROFILE_SCHEMA):{"profile":"New staff"}}),
+                    201,
+                )
+                .await;
+            let user = db::get_user(&state.db, "alice").await.unwrap().unwrap();
+            assert_eq!(user.is_site_admin, mode == "open", "{mode}");
+            assert!(
+                std::iter::from_fn(|| events.try_recv().ok()).any(|event| matches!(event,
+                    WsEvent::PolicyChanged { uid: Some(uid), username: Some(name), .. }
+                        if uid == user.uid && name == "alice"
+                ))
+            );
+            let detail: String = sqlx::query_scalar(
+                "SELECT detail FROM instance_audit WHERE actor IS NULL AND target='alice' AND action='profile.assign'",
+            ).fetch_one(&state.db).await.unwrap();
+            let detail: Value = serde_json::from_str(&detail).unwrap();
+            assert_eq!(detail["via"], "scim");
+            assert_eq!(detail["source"], "scim_attr");
+            drop(server);
+            db.done(state).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_scim_account_preserves_the_last_usable_site_admin() {
+    for (state, db) in each_db("scim_delete_admin").await {
+        let state = configured(state, ScimDelete::Delete);
+        db::NewUser::plain("admin")
+            .admin(true)
+            .hash("fixture-hash")
+            .add(&state.db)
+            .await;
+        sqlx::query("INSERT INTO scim_users(id,username,user_name_key,created_at,updated_at) VALUES('a','admin','admin',0,0)")
+            .execute(&state.db).await.unwrap();
+        let server = Server::start(state.clone(), true).await;
+        server
+            .ask(Method::DELETE, "Users/a", Value::Null, 409)
+            .await;
+        assert!(
+            db::get_user(&state.db, "admin")
+                .await
+                .unwrap()
+                .unwrap()
+                .is_site_admin
+        );
+        server.ask(Method::GET, "Users/a", Value::Null, 200).await;
+        drop(server);
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn scim_assignment_cannot_disable_the_last_administrators_password() {
+    for (state, db) in each_db("scim_guard_profile").await {
+        let state = configured(state, ScimDelete::Deactivate);
+        db::NewUser::plain("admin")
+            .admin(true)
+            .hash("fixture-hash")
+            .add(&state.db)
+            .await;
+        for statement in [
+            "INSERT INTO scim_users(id,username,user_name_key,created_at,updated_at) VALUES('a','admin','admin',1,1)",
+            "INSERT INTO profiles(name,name_key,created_at,updated_at) VALUES('Managed','managed',1,1)",
+            "INSERT INTO profile_values(profile_id,key,value) SELECT id,'password_login','false' FROM profiles WHERE name_key='managed'",
+            "INSERT INTO settings(key,value,source) VALUES('site_admins_min','0','file') ON CONFLICT(key) DO UPDATE SET value='0',source='file'",
+        ] {
+            sqlx::query(statement).execute(&state.db).await.unwrap();
+        }
+        let server = Server::start(state.clone(), true).await;
+        let mut events = state.hub.subscribe();
+        let edit = json!({"Operations":[{"op":"replace","value":{
+            "displayName":"Renamed", (PROFILE_SCHEMA):{"profile":"Managed"}
+        }}]});
+        server
+            .ask(Method::PATCH, "Users/a", edit.clone(), 400)
+            .await;
+        let current = server.ask(Method::GET, "Users/a", Value::Null, 200).await;
+        assert_eq!(current["displayName"], "admin");
+        assert!(current.get(PROFILE_SCHEMA).is_none());
+        assert!(events.try_recv().is_err());
+        db::NewUser::plain("other")
+            .admin(true)
+            .hash("fixture-hash")
+            .add(&state.db)
+            .await;
+        let applied = server.ask(Method::PATCH, "Users/a", edit, 200).await;
+        assert_eq!(applied[PROFILE_SCHEMA]["profile"], "Managed");
+        drop(server);
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn scim_no_match_defers_inactive_accounts_until_group_assignment() {
+    for (state, db) in each_db("scim_deferred").await {
+        let state = configured(state, ScimDelete::Deactivate);
+        let rules = json!([{"group":"staff","profile":"Default"}]);
+        sqlx::query("INSERT INTO settings(key,value) VALUES('sso_group_profiles',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(rules.to_string()).execute(&state.db).await.unwrap();
+        let server = Server::start(state.clone(), true).await;
+        server
+            .ask(Method::POST, "Users", json!({"userName":"alice"}), 403)
+            .await;
+        assert!(db::get_user(&state.db, "alice").await.unwrap().is_none());
+        let user = server
+            .ask(
+                Method::POST,
+                "Users",
+                json!({"userName":"alice","active":false}),
+                201,
+            )
+            .await;
+        let path = format!("Users/{}", user["id"].as_str().unwrap());
+        let activate = json!({"Operations":[{"op":"replace","path":"active","value":true}]});
+        server
+            .ask(Method::PATCH, &path, activate.clone(), 403)
+            .await;
+        assert_eq!(
+            server.ask(Method::GET, &path, Value::Null, 200).await["active"],
+            false
+        );
+        server
+            .ask(
+                Method::POST,
+                "Groups",
+                json!({
+                    "displayName":"staff","members":[{"value":user["id"]}]
+                }),
+                201,
+            )
+            .await;
+        crate::sso::groups::reconcile_all(&state).await.unwrap();
+        let assignments = || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM users WHERE username='alice' AND profile_source='scim_rule'",
+            )
+            .fetch_one(&state.db)
+            .await
+            .unwrap()
+        };
+        assert_eq!(assignments().await, 0);
+        server.ask(Method::PATCH, &path, activate, 200).await;
+        assert_eq!(assignments().await, 1);
+        drop(server);
+        db.done(state).await;
+    }
 }
 
 #[tokio::test]
@@ -636,11 +799,26 @@ async fn scim_group_push_drives_the_map() {
         }
         sqlx::query("INSERT INTO servers(name,display_name,password_hash,created_at) VALUES('eng','Engineering','protected',1)").execute(&state.db).await.unwrap();
         sqlx::query("INSERT INTO roles(server,name,color) VALUES('eng','Dev','blue'),('eng','Support','red')").execute(&state.db).await.unwrap();
+        let staff: i64 = sqlx::query_scalar(
+            "INSERT INTO profiles(name,name_key,created_at,updated_at) VALUES('Staff','staff',1,1) RETURNING id",
+        ).fetch_one(&state.db).await.unwrap();
+        let rules = json!([{"group":"Engineering","profile":"Staff"},{"group":"6F1C-guid","profile":"Staff"}]);
+        sqlx::query("INSERT INTO settings(key,value) VALUES('sso_group_profiles',$1),('sso_unmatched','Default') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(rules.to_string()).execute(&state.db).await.unwrap();
+        let assignment = || async {
+            sqlx::query_as::<_, (Option<i64>, String)>(
+                "SELECT profile_id,profile_source FROM users WHERE username='alice'",
+            )
+            .fetch_one(&state.db)
+            .await
+            .unwrap()
+        };
         let server = Server::start(state.clone(), true).await;
         let user = server
             .ask(Method::POST, "Users", json!({"userName":"alice"}), 201)
             .await;
         let user_path = format!("Users/{}", user["id"].as_str().unwrap());
+        assert_eq!(assignment().await, (None, "scim_rule".into()));
         let member = json!({"value":user["id"]});
         let group = server
             .ask(
@@ -652,6 +830,7 @@ async fn scim_group_push_drives_the_map() {
             .await;
         let path = format!("Groups/{}", group["id"].as_str().unwrap());
         expect_dev_role(&state, true).await;
+        assert_eq!(assignment().await, (Some(staff), "scim_rule".into()));
         sqlx::query("INSERT INTO user_roles(server,username,role_id) SELECT server,'alice',id FROM roles WHERE name='Support'").execute(&state.db).await.unwrap();
         for (attrs, expected) in [
             (json!({"displayName":"engineering"}), false),
@@ -667,6 +846,10 @@ async fn scim_group_push_drives_the_map() {
                 )
                 .await;
             expect_dev_role(&state, expected).await;
+            assert_eq!(
+                assignment().await,
+                (expected.then_some(staff), "scim_rule".into())
+            );
         }
         server
             .ask(
@@ -686,6 +869,7 @@ async fn scim_group_push_drives_the_map() {
             .await
             .unwrap();
         expect_dev_role(&state, false).await;
+        assert_eq!(assignment().await, (None, "scim_rule".into()));
         server
             .ask(
                 Method::PUT,
@@ -695,6 +879,7 @@ async fn scim_group_push_drives_the_map() {
             )
             .await;
         expect_dev_role(&state, true).await;
+        assert_eq!(assignment().await, (Some(staff), "scim_rule".into()));
         server
             .ask(
                 Method::DELETE,
@@ -705,9 +890,121 @@ async fn scim_group_push_drives_the_map() {
             .await;
         server.ask(Method::DELETE, &path, Value::Null, 204).await;
         expect_dev_role(&state, false).await;
+        assert_eq!(assignment().await, (None, "scim_rule".into()));
         let manual: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_roles u JOIN roles r ON r.id=u.role_id WHERE u.server='eng' AND u.username='alice' AND r.name='Support'").fetch_one(&state.db).await.unwrap();
         assert_eq!(manual, 1);
         drop(server);
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn directory_delete_withdraws_only_directory_grants_and_does_not_revive_them() {
+    use crate::sso::config::GroupGrant;
+    use crate::sso::groups::reconcile;
+    for (state, db) in each_db("scim_delete_grants").await {
+        let mut state = configured(state, ScimDelete::Deactivate);
+        let map = &mut Arc::get_mut(&mut state.sso).unwrap().config.group_map.0;
+        for (group, server, role) in [
+            ("Directory", "eng", "Dev"),
+            ("Independent", "rchat", "Ops"),
+            ("Later", "eng", "New"),
+        ] {
+            map.insert(
+                group.into(),
+                vec![GroupGrant {
+                    server: server.into(),
+                    role: Some(role.into()),
+                }],
+            );
+        }
+        let create = || {
+            write(
+                state.clone(),
+                WriteTarget::Create,
+                replacement(&json!({
+                    "userName":"alice","externalId":"known"
+                }))
+                .unwrap(),
+            )
+        };
+        let _ = create().await.unwrap();
+        let id: String = sqlx::query_scalar("SELECT id FROM scim_users WHERE username='alice'")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        for sql in [
+            "INSERT INTO servers(name,display_name,password_hash,created_at) VALUES('eng','Engineering','protected',1)",
+            "INSERT INTO roles(server,name,color) VALUES('eng','Dev','blue'),('eng','Manual','red'),('eng','New','blue'),('rchat','Ops','blue')",
+            "INSERT INTO scim_groups(id,display_name,created_at,updated_at) VALUES('dir','Directory',1,1)",
+            "INSERT INTO scim_group_members(group_id,username) VALUES('dir','alice')",
+            "INSERT INTO sso_user_groups(username,source,grp) VALUES('alice','other','Independent')",
+        ] {
+            sqlx::query(sql).execute(&state.db).await.unwrap();
+        }
+        reconcile(&state, "alice").await.unwrap();
+        sqlx::query("INSERT INTO user_roles(server,username,role_id) SELECT server,'alice',id FROM roles WHERE name='Manual'")
+            .execute(&state.db).await.unwrap();
+        let roles = || async {
+            sqlx::query_scalar::<_,String>("SELECT r.name FROM user_roles a JOIN roles r ON a.role_id=r.id WHERE a.username='alice' ORDER BY r.name")
+            .fetch_all(&state.db).await.unwrap()
+        };
+        assert_eq!(roles().await, ["Dev", "Manual", "Ops"]);
+        let _ = delete(State(state.clone()), Path(id.clone()))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO sso_user_groups(username,source,grp) VALUES('alice','other','Later')",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        reconcile(&state, "alice").await.unwrap();
+        assert_eq!(roles().await, ["Manual", "Ops"]);
+        let detail:String = sqlx::query_scalar(
+            "SELECT detail FROM instance_audit WHERE target='alice' AND actor IS NULL AND action='scim.user_delete'",
+        ).fetch_one(&state.db).await.unwrap();
+        let audit: Value = serde_json::from_str(&detail).unwrap();
+        assert_eq!(audit["via"], "scim");
+        assert!(audit["warning"].is_string());
+        sqlx::query("DELETE FROM sso_user_groups WHERE grp='Later'")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let _ = create().await.unwrap();
+        reconcile(&state, "alice").await.unwrap();
+        assert_eq!(roles().await, ["Manual", "Ops"]);
+        let group = group_get_in(&mut state.db.acquire().await.unwrap(), "dir", true)
+            .await
+            .unwrap();
+        assert_eq!(group["members"], json!([]));
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn directory_group_edits_keep_the_provider_that_owned_the_original_alias() {
+    for (state, db) in each_db("scim_alias_owner").await {
+        sqlx::query("INSERT INTO scim_groups(id,display_name,alias_source,created_at,updated_at) VALUES('g','Staff','first',1,1)")
+            .execute(&state.db).await.unwrap();
+        let mut tx = db::begin_write(&state.db).await.unwrap();
+        record_group_aliases(&mut tx, "g", Some("second"), None)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE scim_groups SET display_name='New staff' WHERE id='g'")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        record_group_aliases(&mut tx, "g", Some("second"), None)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let sources: Vec<String> =
+            sqlx::query_scalar("SELECT source FROM scim_owned_aliases ORDER BY grp")
+                .fetch_all(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(sources, ["first", "first"]);
         db.done(state).await;
     }
 }
@@ -751,6 +1048,7 @@ async fn scim_withdrawal_supersedes_only_its_own_claims() {
             subject: oidc_key("one"),
             username_claim: Some("alice".into()),
             display: None,
+            groups_missing: false,
             groups: vec!["Engineering".into(), "guid".into(), "extra".into()],
             sid: None,
         };
@@ -944,6 +1242,212 @@ async fn scim_startup_reconciles_claimants_before_their_first_grant() {
                 .unwrap(),
             std::collections::BTreeSet::from(["extra".into()])
         );
+        drop(server);
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn scim_profile_assignment_round_trips_and_obeys_a_site_pin() {
+    for (state, db) in each_db("scim_profiles").await {
+        let state = configured(state, ScimDelete::Deactivate);
+        crate::api::test_util::site_sets(&state, json!({"registration":"closed"})).await;
+        let id:i64=sqlx::query_scalar("INSERT INTO profiles(name,name_key,config_key,created_at,updated_at) VALUES('Guests','guests','visitor',1,1) RETURNING id")
+            .fetch_one(&state.db).await.unwrap();
+        let server = Server::start(state.clone(), true).await;
+        let created = server
+            .ask(
+                Method::POST,
+                "Users",
+                json!({"userName":"alice",(PROFILE_SCHEMA):{"profile":"Guests"}}),
+                201,
+            )
+            .await;
+        let path = format!("Users/{}", created["id"].as_str().unwrap());
+        assert_eq!(created[PROFILE_SCHEMA]["profile"], "visitor");
+        let assignment = || async {
+            sqlx::query_as::<_, (Option<i64>, Option<String>)>(
+                "SELECT profile_id,profile_source FROM users WHERE username='alice'",
+            )
+            .fetch_one(&state.db)
+            .await
+            .unwrap()
+        };
+        assert_eq!(assignment().await, (Some(id), Some("scim_attr".into())));
+        let patch = |op: &str, name: &str| json!({"Operations":[{"op":op,"path":format!("{PROFILE_SCHEMA}:profile"),"value":name}]});
+        let bad = server
+            .ask(
+                Method::PATCH,
+                &path,
+                json!({"Operations":[
+                    {"op":"replace","path":"active","value":false},
+                    {"op":"replace","path":"displayName","value":"Other name"},
+                    {"op":"replace","path":format!("{PROFILE_SCHEMA}:profile"),"value":"missing"}
+                ]}),
+                400,
+            )
+            .await;
+        assert_eq!(bad["scimType"], "invalidValue");
+        assert_eq!(assignment().await.0, Some(id));
+        assert_eq!(
+            server.ask(Method::GET, &path, Value::Null, 200).await,
+            created
+        );
+        server
+            .ask(Method::PATCH, &path, patch("remove", ""), 200)
+            .await;
+        assert_eq!(assignment().await, (None, None));
+        for pin in ["site", "file"] {
+            sqlx::query("UPDATE users SET profile_source=$1 WHERE username='alice'")
+                .bind(pin)
+                .execute(&state.db)
+                .await
+                .unwrap();
+            let requested = server
+                .ask(Method::PATCH, &path, patch("replace", "visitor"), 200)
+                .await;
+            assert_eq!(requested[PROFILE_SCHEMA]["profile"], "visitor");
+            assert_eq!(assignment().await, (None, Some(pin.into())));
+        }
+        let mut conn = state.db.acquire().await.unwrap();
+        assert_eq!(
+            crate::sso::groups::release_profile_pin(&mut conn, "alice")
+                .await
+                .unwrap_err()
+                .error(),
+            "Set in the config file",
+        );
+        // Removing the file binding leaves the original assignment as a site
+        // pin until an administrator explicitly hands it back to sign-on.
+        sqlx::query("UPDATE users SET profile_source='site' WHERE username='alice'")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(
+            crate::sso::groups::release_profile_pin(&mut conn, "alice")
+                .await
+                .unwrap(),
+            (Some(id), Some("scim_attr"))
+        );
+        drop(conn);
+        drop(server);
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn a_scim_resource_round_trip_cannot_switch_to_a_shadowing_file_key() {
+    for (state, db) in each_db("scim_shadow").await {
+        let state = configured(state, ScimDelete::Deactivate);
+        sqlx::query(
+            "INSERT INTO profiles(name,name_key,config_key,created_at,updated_at)
+             VALUES('staff','staff',NULL,1,1),('Staff from file','staff from file','staff',1,1)",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let input =
+            replacement(&json!({"userName":"alice",(PROFILE_SCHEMA):{"profile":"STAFF"}})).unwrap();
+        let _ = write(state.clone(), WriteTarget::Create, input)
+            .await
+            .unwrap();
+        let id: String = sqlx::query_scalar("SELECT id FROM scim_users WHERE username='alice'")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        let resource = get_in(&mut state.db.acquire().await.unwrap(), &id)
+            .await
+            .unwrap();
+        assert_eq!(resource[PROFILE_SCHEMA]["profile"], "STAFF");
+        let _ = write(
+            state.clone(),
+            WriteTarget::Replace(id),
+            replacement(&resource).unwrap(),
+        )
+        .await
+        .unwrap();
+        let chosen: (String, i64) = sqlx::query_as(
+            "SELECT p.name,u.policy_rev FROM users u JOIN profiles p ON p.id=u.profile_id
+             WHERE u.username='alice'",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(chosen, ("staff".into(), 1));
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn scim_attribute_wins_over_rules_and_removal_reconciles_the_current_group() {
+    for (state, db) in each_db("scim_attr_precedence").await {
+        let state = configured(state, ScimDelete::Deactivate);
+        let profile: i64 = sqlx::query_scalar(
+            "INSERT INTO profiles(name,name_key,config_key,created_at,updated_at)
+             VALUES('Class','class','class-key',1,1) RETURNING id",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO servers(name,display_name,password_hash,created_at) VALUES('school','School','protected',1)")
+            .execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO profile_values(profile_id,key,value) VALUES($1,'servers_scope','\"listed\"'),($1,'password_login','false')")
+            .bind(profile).execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO profile_servers(profile_id,server,listed,auto_join) VALUES($1,'school',1,1)")
+            .bind(profile).execute(&state.db).await.unwrap();
+        let rules = json!([{"group":"room-1","profile":"Default"}]);
+        sqlx::query("INSERT INTO settings(key,value) VALUES('sso_group_profiles',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(rules.to_string()).execute(&state.db).await.unwrap();
+        let server = Server::start(state.clone(), true).await;
+        let user = server
+            .ask(
+                Method::POST,
+                "Users",
+                json!({
+                    "userName":"alice", (PROFILE_SCHEMA):{"profile":"class-key"}
+                }),
+                201,
+            )
+            .await;
+        let path = format!("Users/{}", user["id"].as_str().unwrap());
+        let joined: Vec<String> =
+            sqlx::query_scalar("SELECT server FROM members WHERE username='alice'")
+                .fetch_all(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(joined, ["school"]);
+        server
+            .ask(
+                Method::POST,
+                "Groups",
+                json!({
+                    "displayName":"Course","externalId":"room-1","members":[{"value":user["id"]}]
+                }),
+                201,
+            )
+            .await;
+        crate::sso::groups::reconcile_all(&state).await.unwrap();
+        let assignment = || async {
+            sqlx::query_as::<_, (Option<i64>, String, i64)>(
+                "SELECT profile_id,profile_source,policy_rev FROM users WHERE username='alice'",
+            )
+            .fetch_one(&state.db)
+            .await
+            .unwrap()
+        };
+        assert_eq!(assignment().await, (Some(profile), "scim_attr".into(), 1));
+        let edited = server
+            .ask(
+                Method::PATCH,
+                &path,
+                json!({"Operations":[{
+                    "op":"Remove","path":format!("{PROFILE_SCHEMA}:profile")
+                }]}),
+                200,
+            )
+            .await;
+        assert!(edited.get(PROFILE_SCHEMA).is_none());
+        assert_eq!(assignment().await, (None, "scim_rule".into(), 2));
         drop(server);
         db.done(state).await;
     }

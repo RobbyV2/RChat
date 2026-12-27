@@ -723,6 +723,7 @@ async fn a_reset_replaces_the_password_and_ends_every_session() {
             plain, missing,
             "anyone else gets the answer of a missing page"
         );
+        crate::api::test_util::allow_password(&state, "root").await;
         site_sets(&state, json!({"password_login": false})).await;
         let Err(ApiError(status, error, reason)) =
             reset_password(State(state.clone()), root(), Path("dana".to_string())).await

@@ -442,7 +442,9 @@ const tookOver = (entry: AuditEntry): Part[] =>
 // The readable sentence of an entry, e.g. "alice banned bob".
 export function sentence(entry: AuditEntry): Part[] {
   const actor = actorParts(entry)
-  const via = str(entry.details.via_name) ?? str(entry.details.via)
+  const membership = entry.action === 'member.join' || entry.action === 'member.leave'
+  const via =
+    str(entry.details.via_name) ?? str(membership ? entry.details.via_app : entry.details.via)
   if (via) actor.push(t(' (through '), { text: via, name: true }, t(')'))
   const user = userParts(entry)
   const ch = () => channelText(entry)
@@ -500,7 +502,33 @@ export function sentence(entry: AuditEntry): Part[] {
     case 'member.hold':
       return [...actor, t(' sent '), ...user, t(' to the waiting room')]
     case 'member.join':
-      return [...actor, t(joinedWith(str(entry.details.kind), label, entry.target?.id ?? null))]
+    case 'member.leave': {
+      const how = str(entry.details.via)
+      const count = entry.details.count
+      if (entry.action === 'member.leave') {
+        if (typeof count === 'number')
+          return [t(`Instance staff removed ${count} ${count === 1 ? 'member' : 'members'}`)]
+        return [t('Instance staff removed '), ...user]
+      }
+      if (how && ['instance', 'default', 'profile', 'registration', 'sso', 'admin'].includes(how)) {
+        const whom =
+          typeof count === 'number'
+            ? [t(`${count} ${count === 1 ? 'member' : 'members'}`)]
+            : entry.target
+              ? user
+              : actor
+        return [...whom, t(' · Added by the instance')]
+      }
+      if (how === 'owner') return [...actor, t(' joined as owner')]
+      if (how === 'public') return [...actor, t(' joined by name')]
+      if (how === 'widget') return [...actor, t(' joined through a widget')]
+      const id =
+        typeof entry.details.code === 'number' ? entry.details.code : (entry.target?.id ?? null)
+      if (how === 'password')
+        return [...actor, t(` joined with the server password${id ? ` (#${id})` : ''}`)]
+      const name = quoted(str(entry.details.code_label), label)
+      return [...actor, t(joinedWith(str(entry.details.kind), name, id))]
+    }
     case 'member.voice_disconnect':
       return [...actor, t(' disconnected '), ...user, t(` from voice in ${ch()}`)]
     case 'member.voice_mute':
@@ -570,6 +598,12 @@ export function sentence(entry: AuditEntry): Part[] {
       ]
     case 'role.order_init':
       return [t('Roles were put in order by their permissions')]
+    case 'channel.event_create':
+      return [...actor, t(` scheduled an event in ${ch()}`)]
+    case 'channel.event_update':
+      return [...actor, t(` edited an event in ${ch()}`)]
+    case 'channel.event_cancel':
+      return [...actor, t(` cancelled an event in ${ch()}`)]
     case 'channel.create':
       return [...actor, t(` created ${ch()}`)]
     case 'channel.update':
@@ -700,8 +734,13 @@ export function sentence(entry: AuditEntry): Part[] {
       return serverFeatures(entry, actor)
     case 'access.mode':
       return accessMode(entry, actor)
-    case 'access.invite_code':
-      return [...actor, t(' changed the server invite code')]
+    case 'access.invite_code': {
+      const id = entry.details.after
+      return [
+        ...actor,
+        t(` changed the server invite code${typeof id === 'number' ? ` (#${id})` : ''}`),
+      ]
+    }
     case 'access.invites_pause':
       return [...actor, t(' paused invites')]
     case 'access.invites_resume':
@@ -723,6 +762,7 @@ export function sentence(entry: AuditEntry): Part[] {
         t(
           entry.target?.name ? ` created the extra password ${label}` : ' created an extra password'
         ),
+        ...(entry.target?.id ? [t(` (#${entry.target.id})`)] : []),
       ]
     case 'access.password_revoke':
       return [
@@ -730,6 +770,7 @@ export function sentence(entry: AuditEntry): Part[] {
         t(
           entry.target?.name ? ` revoked the extra password ${label}` : ' revoked an extra password'
         ),
+        ...(entry.target?.id ? [t(` (#${entry.target.id})`)] : []),
       ]
     case 'message.delete':
       return [...actor, t(' deleted a message by '), ...user, t(` in ${ch()}`)]
@@ -749,6 +790,12 @@ export function sentence(entry: AuditEntry): Part[] {
       return [...actor, t(' pinned a message by '), ...user, t(` in ${ch()}`)]
     case 'message.unpin':
       return [...actor, t(' unpinned a message by '), ...user, t(` in ${ch()}`)]
+    case 'message.post_revision_hide': {
+      const id = entry.details.revision_id
+      const what =
+        !entry.hidden && typeof id === 'number' ? `wiki revision #${id}` : 'a wiki revision'
+      return [...actor, t(` hid ${what} in ${ch()}`)]
+    }
     case 'message.poll_close':
       return [...actor, t(' closed a poll by '), ...user, t(` in ${ch()}`)]
     case 'message.poll_reopen':

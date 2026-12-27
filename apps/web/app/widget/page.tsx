@@ -42,6 +42,7 @@ import { SignInCheck } from '../components/trust/solve_progress'
 import { errorText } from '../lib/store'
 import { WidgetConnection } from '../lib/widget_connection'
 import { WidgetJoin } from './quick_join'
+import { WidgetForum } from './forum'
 import { ViewingPrompt } from '../components/viewing_prompt'
 import ExternalLinkDialog from '../components/external_link_dialog'
 import { TalkButton, VoiceKeys } from '../components/voice_input'
@@ -531,7 +532,9 @@ export default function WidgetPage() {
             client={client}
             room={room}
           />
-          {room.kind === 'text' ? (
+          {room.kind === 'forum' ? (
+            <WidgetForum client={client} room={room} />
+          ) : room.kind === 'text' ? (
             <WidgetChat key={target?.key} client={client} rows={room.messages} />
           ) : client.ofRoom ? (
             <Surface

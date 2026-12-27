@@ -33,6 +33,7 @@ const BAN_RIGHTS: i64 = Perm::BanMembers as i64;
 const CREATE_RIGHTS: i64 = Perm::CreateInvites as i64;
 /// What every holder of Manage server settings gets on upgrade: Manage automations.
 const AUTOMATION_RIGHTS: i64 = Perm::ManageAutomations as i64;
+const APP_RIGHTS: i64 = Perm::ManageApps as i64;
 
 /// A server start with nothing set in the env, which is what these tests mean by opening a
 /// database. `super::open` is the tool's way in.
@@ -1260,8 +1261,8 @@ async fn the_reset_profiles_permission_reaches_kick_holders_once() {
             assert_eq!(count(&db, &member("every")).await, 0);
             assert_eq!(count(&db, &member("explicit")).await, ALL_PERMS | CREATE_RIGHTS);
             let bypass = Perm::BypassSlowmode as i64;
-            assert_eq!(count(&db, &member("kicker")).await, kick | 1 | bit | bypass | BAN_RIGHTS);
-            assert_eq!(count(&db, &member("channels")).await, 1 | bypass);
+            assert_eq!(count(&db, &member("kicker")).await, kick | 1 | bit | bypass | BAN_RIGHTS | APP_RIGHTS);
+            assert_eq!(count(&db, &member("channels")).await, 1 | bypass | APP_RIGHTS);
             assert_eq!(count(&db, &member("plain")).await, kick);
             assert_eq!(count(&db, &role("helpers")).await, 2 | SPLIT_RIGHTS);
             assert_eq!(count(&db, &role("all")).await, ALL_PERMS | CREATE_RIGHTS);
@@ -1634,6 +1635,7 @@ async fn sso_tables_migrate_onto_an_old_database() {
     }
     for stmt in [
         "DROP INDEX idx_tokens_sso",
+        "DROP TRIGGER app_link_account",
         "ALTER TABLE tokens DROP COLUMN sso_sid",
         "ALTER TABLE tokens DROP COLUMN sso_provider",
         "ALTER TABLE users DROP COLUMN suspended_at",
@@ -1755,6 +1757,40 @@ async fn call_log_kinds_migrate_onto_an_old_database() {
         2
     );
     close(&db).await;
+}
+
+#[tokio::test]
+async fn server_code_ids_migrate() {
+    on_each_database("server_code_ids", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP INDEX idx_server_passwords_permanent",
+            "DROP INDEX idx_server_passwords_identity",
+            "DROP INDEX idx_server_passwords_page",
+            "ALTER TABLE server_passwords DROP COLUMN kind",
+            "ALTER TABLE server_passwords DROP COLUMN identity_lookup",
+            "ALTER TABLE server_passwords DROP COLUMN standing",
+            "ALTER TABLE servers DROP COLUMN password_scope",
+            "ALTER TABLE members DROP COLUMN joined_kind",
+            "UPDATE settings SET value = '158' WHERE key = 'schema_version'",
+            "INSERT INTO servers(name,display_name,creator,password_hash,created_at) VALUES('vault','Vault','alice','real',8),('shut','Shut',NULL,'!none',9),('gone','Gone',NULL,'!purging',10),('open','Open',NULL,NULL,11)",
+            "INSERT INTO server_passwords(server,hash,lookup,created_at) VALUES('vault','!lookup','old',2)",
+            "INSERT INTO members(server,username,joined_at,joined_via) SELECT 'vault','bob',3,id FROM server_passwords WHERE lookup='old'",
+            "INSERT INTO members(server,username,joined_at,joined_via) SELECT 'vault','carol',4,id FROM server_passwords WHERE lookup='old'",
+            "DELETE FROM server_passwords WHERE lookup='old'",
+            "INSERT INTO server_passwords(server,hash,lookup,created_at,revoked_at,code,code_lookup) VALUES('vault','!lookup','kept',2,5,'no-longer-live','code-key')",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        reopen_twice(Some(&url), async |db: Db| {
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM server_passwords").await, 3);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM server_passwords WHERE kind='permanent' AND server='vault' AND lookup='legacy:' AND created_at=8 AND created_by='alice' AND revoked_at IS NULL").await, 1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM members m JOIN server_passwords p ON p.id=m.joined_via AND p.server=m.server WHERE p.kind='extra' AND p.lookup='removed:' || CAST(p.id AS TEXT) AND p.uses=2 AND p.label IS NULL AND p.created_at=0 AND p.revoked_at IS NOT NULL").await, 2);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM server_passwords WHERE lookup='kept' AND code IS NULL AND standing=1 AND code_lookup='code-key'").await, 1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM audit_log WHERE action='member.join'").await, 0);
+        }).await;
+    }).await;
 }
 
 #[tokio::test]
@@ -1931,7 +1967,7 @@ async fn group_mentions_are_added_to_an_old_database() {
         assert_eq!(
             count(
                 &db,
-                &format!("SELECT COUNT(*) FROM roles WHERE name = 'old' AND perms = {} AND mentionable = 0", 543 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS | AUTOMATION_RIGHTS)
+                &format!("SELECT COUNT(*) FROM roles WHERE name = 'old' AND perms = {} AND mentionable = 0", 543 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | APP_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS | AUTOMATION_RIGHTS)
             )
             .await,
             1
@@ -2091,6 +2127,7 @@ async fn audit_log_is_added_to_an_old_database() {
             575 | DELEGATED_RIGHTS
                 | RESET_PROFILES
                 | SPLIT_RIGHTS
+                | APP_RIGHTS
                 | BAN_RIGHTS
                 | CREATE_RIGHTS
                 | AUTOMATION_RIGHTS
@@ -2183,6 +2220,7 @@ async fn timeouts_are_added_to_an_old_database() {
             639 | DELEGATED_RIGHTS
                 | RESET_PROFILES
                 | SPLIT_RIGHTS
+                | APP_RIGHTS
                 | BAN_RIGHTS
                 | CREATE_RIGHTS
                 | AUTOMATION_RIGHTS
@@ -2269,6 +2307,7 @@ async fn webhooks_are_added_to_an_old_database() {
             767 | DELEGATED_RIGHTS
                 | RESET_PROFILES
                 | SPLIT_RIGHTS
+                | APP_RIGHTS
                 | BAN_RIGHTS
                 | CREATE_RIGHTS
                 | AUTOMATION_RIGHTS
@@ -3171,7 +3210,7 @@ async fn reactions_table_is_added_to_an_old_database() {
 }
 
 #[tokio::test]
-async fn dead_server_passwords_are_purged_after_30_days() {
+async fn ended_passwords_keep_their_ids_but_lose_their_codes() {
     let (state, path) = temp_state("sweep_passwords").await;
     let db = &state.db;
     sqlx::query("UPDATE servers SET password_hash = '!none' WHERE name = 'rchat'")
@@ -3190,7 +3229,7 @@ async fn dead_server_passwords_are_purged_after_30_days() {
         (None, Some(recent), None),
         (None, None, None),
     ] {
-        let id: i64 = sqlx::query("INSERT INTO server_passwords(server, hash, lookup, created_at, expires_at, revoked_at, used_up_at) VALUES('rchat', 'h', $1, 0, $2, $3, $4) RETURNING id")
+        let id: i64 = sqlx::query("INSERT INTO server_passwords(server, hash, lookup, created_at, expires_at, revoked_at, used_up_at, code, link_code) VALUES('rchat', 'h', $1, 0, $2, $3, $4, 'standing', 'member') RETURNING id")
             .bind(format!("l{}", ids.len()))
             .bind(expires)
             .bind(revoked)
@@ -3212,8 +3251,23 @@ async fn dead_server_passwords_are_purged_after_30_days() {
             .expect("grant");
     }
     let swept = sweep_stale(db, &state.limits).await.expect("sweep");
-    assert_eq!((swept.server_passwords, swept.guest_grants), (3, 1));
-    assert_eq!(count(db, "SELECT COUNT(*) FROM server_passwords").await, 3);
+    assert_eq!((swept.server_passwords, swept.guest_grants), (5, 1));
+    assert_eq!(count(db, "SELECT COUNT(*) FROM server_passwords").await, 6);
+    assert_eq!(
+        count(
+            db,
+            "SELECT COUNT(*) FROM server_passwords WHERE code IS NULL AND link_code = ''"
+        )
+        .await,
+        5
+    );
+    assert_eq!(
+        sweep_stale(db, &state.limits)
+            .await
+            .expect("again")
+            .server_passwords,
+        0
+    );
     assert_eq!(
         count(
             db,
@@ -3730,7 +3784,7 @@ async fn upgraded_report_perms(db: &Db, mod_perms: i64) {
         ("all", ALL_PERMS | CREATE_RIGHTS),
         ("zero", 0),
         ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
-        ("chan", 1 | Perm::BypassSlowmode as i64),
+        ("chan", 1 | Perm::BypassSlowmode as i64 | APP_RIGHTS),
         ("plain", 511),
     ] {
         assert_eq!(
@@ -3745,7 +3799,7 @@ async fn upgraded_report_perms(db: &Db, mod_perms: i64) {
     }
     for (name, perms) in [
         ("mod", mod_perms),
-        ("chanrole", 1 | Perm::BypassSlowmode as i64),
+        ("chanrole", 1 | Perm::BypassSlowmode as i64 | APP_RIGHTS),
         ("full", ALL_PERMS | CREATE_RIGHTS),
         (
             "settingsrole",
@@ -4839,6 +4893,8 @@ async fn open_with_uses_the_configured_options() {
             ..Default::default()
         },
         pepper: Some(crate::secret::Secret::new("configured".into())),
+        config_file: Default::default(),
+        sso: Default::default(),
         ring: None,
         signing_key_set: false,
         controls: Some(
@@ -7412,6 +7468,7 @@ async fn upgraded_privacy_db(db: &Db, choice: Option<&str>) {
             "dms": "friends",
             "friend_requests": "servers",
             "profile": choice.unwrap_or("default"),
+            "profile_remote": "known",
         })
     );
 }
@@ -8285,7 +8342,7 @@ async fn pin_and_slow_mode_bits_are_granted_to_an_old_database() {
         let sets = [
             ("full", old_full, ALL_PERMS | CREATE_RIGHTS),
             ("zero", 0, 0),
-            ("chan", channels, channels | bypass),
+            ("chan", channels, channels | bypass | APP_RIGHTS),
             ("msgs", messages | kick, messages | kick | pin | bypass | BAN_RIGHTS),
             ("kick", kick, kick | BAN_RIGHTS),
         ];
@@ -8747,7 +8804,7 @@ async fn join_rows_before(db: &Db) -> (Vec<JoinRowBefore>, Vec<(String, String, 
         })
         .collect();
     let passwords =
-        sqlx::query("SELECT server, lookup, revoked_at FROM server_passwords ORDER BY lookup")
+        sqlx::query("SELECT server, lookup, revoked_at FROM server_passwords WHERE kind = 'extra' ORDER BY lookup")
             .fetch_all(db)
             .await
             .expect("passwords")
@@ -8788,7 +8845,7 @@ async fn join_modes_are_added_to_an_old_database() {
             assert_eq!(
                 count(
                     &db,
-                    "SELECT COUNT(*) FROM server_passwords WHERE code IS NULL AND code_lookup IS NULL"
+                    "SELECT COUNT(*) FROM server_passwords WHERE kind = 'extra' AND code IS NULL AND code_lookup IS NULL"
                 )
                 .await,
                 3,
@@ -10952,6 +11009,7 @@ async fn move_members_upgrades_only_full_v90_administration_masks() {
                 let grant = if held_all && (name != "explicit" || round == 0) { move_members } else { 0 };
                 let server = bits & Perm::ManageServer as i64 != 0;
                 let grant = grant | if server && (name != "explicit" || round == 0) { AUTOMATION_RIGHTS } else { 0 };
+                let grant = grant | if bits & Perm::ManageChannels as i64 != 0 && (name != "explicit" || round == 0) { APP_RIGHTS } else { 0 };
                 let member = if admin == 1 { bits | grant } else { bits };
                 assert_eq!(stored, (member, bits | grant), "{name}, start {round}");
             }
@@ -11375,6 +11433,7 @@ async fn onboarding_is_added_to_an_old_database_and_every_member_stays_in() {
             "DROP TABLE member_onboarding",
             "DROP TABLE server_onboarding",
             "DROP INDEX idx_members_gated",
+            "DROP TRIGGER app_link_member_change",
             "ALTER TABLE members DROP COLUMN gate",
             "ALTER TABLE servers DROP COLUMN raid_until",
             "INSERT INTO servers(name, display_name, creator, created_at, joins_paused_until) VALUES('club', 'Club', 'alice', 7, 99)",
@@ -12404,11 +12463,7 @@ async fn schema_columns(db: &Db) -> Vec<(String, Vec<String>)> {
         }
     };
     let mut out = Vec::new();
-    for table in schema(true)
-        .split(';')
-        .filter_map(|stmt| stmt.trim().strip_prefix("CREATE TABLE IF NOT EXISTS "))
-        .filter_map(|rest| rest.split('(').next())
-    {
+    for (table, _) in transfer::tables() {
         let columns: Vec<String> = sqlx::query_scalar(sql)
             .bind(table)
             .fetch_all(db)
@@ -12416,6 +12471,24 @@ async fn schema_columns(db: &Db) -> Vec<(String, Vec<String>)> {
             .expect("columns");
         assert!(!columns.is_empty(), "{table} exists");
         out.push((table.to_string(), columns));
+    }
+    if is_sqlite(db) {
+        // A table omitted by the transfer parser would otherwise be absent
+        // from both sides of the comparison and silently lost during a move.
+        // SQLite rebuilds its FTS and channel_index projections on startup.
+        let catalog: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'
+             AND name NOT LIKE 'messages_fts%'
+             AND name NOT IN ('search_postings','search_merge','search_positions',
+                              'search_streams','search_documents')
+             ORDER BY name",
+        )
+        .fetch_all(db)
+        .await
+        .expect("application tables");
+        let mut copied: Vec<_> = out.iter().map(|(table, _)| table.as_str()).collect();
+        copied.sort_unstable();
+        assert_eq!(catalog, copied, "all application tables must transfer");
     }
     out
 }
@@ -12567,7 +12640,12 @@ async fn account_numbers_are_given_to_an_old_database_and_never_reused() {
     on_each_database("account_uids_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         let triggers: &[&str] = match is_sqlite(&db) {
-            true => &["DROP TRIGGER users_uid", "DROP TRIGGER users_keep_uid"],
+            true => &[
+                "DROP TRIGGER users_uid",
+                "DROP TRIGGER users_keep_uid",
+                "DROP TRIGGER app_link_account",
+                "DROP TRIGGER app_link_purge",
+            ],
             false => &[
                 "DROP TRIGGER users_uid ON users",
                 "DROP FUNCTION rchat_users_uid()",
@@ -12575,6 +12653,7 @@ async fn account_numbers_are_given_to_an_old_database_and_never_reused() {
             ],
         };
         for sql in triggers.iter().copied().chain([
+            "DROP TABLE user_policy",
             "DROP INDEX idx_users_uid",
             "ALTER TABLE users DROP COLUMN uid",
             "DROP TABLE account_uids",
@@ -12748,6 +12827,7 @@ async fn authenticator_tables_are_added_to_an_old_database_and_keep_its_accounts
             "DROP TABLE account_factors",
             "DROP TABLE recovery_codes",
             "DROP INDEX idx_users_totp",
+            "DROP TRIGGER app_link_account",
             "ALTER TABLE users DROP COLUMN totp_at",
             "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 5)",
         ] {
@@ -13443,4 +13523,133 @@ async fn giveaway_tables_upgrade_from_153_twice() {
         }
     })
     .await;
+}
+
+#[tokio::test]
+async fn access_and_remote_profiles_upgrade_from_157_twice() {
+    on_each_database("access_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        // Restore the old columns used by accounts, provisioning and Letters.
+        for sql in [
+            "DROP TABLE user_policy",
+            "DROP INDEX idx_users_profile",
+            "DROP INDEX idx_users_registered_with",
+            "ALTER TABLE users DROP COLUMN site_admin_at",
+            "ALTER TABLE users DROP COLUMN site_admin_by",
+            "ALTER TABLE users DROP COLUMN site_admin_source",
+            "ALTER TABLE users DROP COLUMN site_admin_locked",
+            "ALTER TABLE users DROP COLUMN profile_id",
+            "ALTER TABLE users DROP COLUMN profile_source",
+            "ALTER TABLE users DROP COLUMN policy_rev",
+            "ALTER TABLE users DROP COLUMN policy_locked",
+            "ALTER TABLE users DROP COLUMN registered_with",
+            "DROP INDEX idx_scim_users_profile",
+            "ALTER TABLE scim_users DROP COLUMN profile_id",
+            "ALTER TABLE settings DROP COLUMN source",
+            "ALTER TABLE privacy DROP COLUMN profile_remote",
+            "DROP TABLE fed_known_hosts",
+            "DELETE FROM profiles",
+            "UPDATE settings SET value='157' WHERE key='schema_version'",
+            "UPDATE settings SET value='closed' WHERE key='registration'",
+            "INSERT INTO users(username,display_name,password_hash,password_kind,avatar_kind,is_site_admin,created_at)
+             VALUES('alice','Alice','fixture','text','identicon',1,11),('bob','Bob','fixture','text','identicon',0,12)",
+            "INSERT INTO scim_users(id,username,user_name_key,created_at,updated_at) VALUES('directory','bob','key',12,13)",
+            "INSERT INTO privacy(username,dms,letters_remote) VALUES('bob','friends','off')",
+            "INSERT INTO letter_known(username,address,since) VALUES
+             ('bob','a@Peer.example:7777',14),('bob','b@peer.example:7777',16),
+             ('bob','previous@old.example',11),('bob','local',23),('gone','other@unused.example',99)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        let uid = count(&db, "SELECT uid FROM users WHERE username='bob'").await;
+        sqlx::query(
+            "INSERT INTO letter_objects(id,cid,author,core,seal,size,ts,received_at) VALUES
+             ('a','one','a@accepted.example',$1,$1,1,18,18),('b','two','b@pending.example',$1,$1,1,19,19)",
+        )
+        .bind(vec![1_u8])
+        .execute(&db)
+        .await
+        .expect("old Letters");
+        sqlx::query(
+            "INSERT INTO letter_box(username,cid,id,reasons,from_addr,at,request) VALUES
+             ('bob','one','a','to','a@accepted.example',18,0),('bob','two','b','to','b@pending.example',19,1)",
+        )
+        .execute(&db)
+        .await
+        .expect("old mailbox");
+        close(&db).await;
+
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM profiles WHERE is_default=1").await, 1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM settings WHERE key='registration' AND value='closed' AND source IS NULL").await, 1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM users WHERE username='alice' AND is_site_admin=1 AND site_admin_at=11 AND site_admin_source='first'").await, 1);
+            assert_eq!(count(&db, "SELECT uid FROM users WHERE username='bob' AND profile_id IS NULL AND registered_with IS NULL AND site_admin_at IS NULL").await, uid);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM scim_users WHERE id='directory' AND username='bob' AND profile_id IS NULL").await, 1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM letter_box WHERE username='bob'").await, 2);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM fed_known_hosts WHERE username='bob' AND host='peer.example:7777' AND since=14 AND last_local=16").await, 1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM fed_known_hosts").await, 2 - round);
+            assert_eq!(count(&db, "SELECT policy_rev FROM users WHERE username='bob'").await, round);
+            if round == 0 {
+                assert_eq!(count(&db, "SELECT COUNT(*) FROM fed_known_hosts WHERE username='bob' AND host='accepted.example'").await, 1);
+                assert_eq!(count(&db, "SELECT COUNT(*) FROM privacy WHERE username='bob' AND profile_remote='known'").await, 1);
+                // A restart must not restore a forgotten host or overwrite later privacy choices.
+                for sql in [
+                    "DELETE FROM fed_known_hosts WHERE host='accepted.example'",
+                    "UPDATE privacy SET profile_remote='nobody' WHERE username='bob'",
+                    "INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,'letters','false',30 FROM users WHERE username='bob'",
+                ] {
+                    sqlx::query(sql).execute(&db).await.expect(sql);
+                }
+            }
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM privacy WHERE username='bob' AND dms='friends' AND letters_remote='off' AND profile_remote='nobody'").await, 1);
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn manage_apps_inherits_only_admin_and_role_channel_management_once() {
+    on_each_database("manage_apps_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let channels = Perm::ManageChannels as i64;
+        let server = Perm::ManageServer as i64;
+        let sets = [
+            ("everything", 1i64, 0, 0),
+            ("explicit", 1, ALL_PERMS & !APP_RIGHTS, APP_RIGHTS),
+            ("channels", 1, channels, APP_RIGHTS),
+            ("custom", 1, channels | server, APP_RIGHTS),
+            ("unrelated", 1, server, 0),
+            ("plain", 0, channels, 0),
+        ];
+        for (name, admin, bits, _) in sets {
+            sqlx::query("INSERT INTO members(server,username,is_admin,perms,joined_at) VALUES('rchat',$1,$2,$3,1)")
+                .bind(name).bind(admin).bind(bits).execute(&db).await.unwrap();
+            sqlx::query("INSERT INTO roles(server,name,color,perms) VALUES('rchat',$1,'#ffffff',$2)")
+                .bind(name).bind(bits).execute(&db).await.unwrap();
+        }
+        sqlx::query("UPDATE settings SET value=$1 WHERE key='schema_version'")
+            .bind((MANAGE_APPS_VERSION - 1).to_string()).execute(&db).await.unwrap();
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            for (name, _, bits, grant) in sets {
+                let stored: (i64, i64) = sqlx::query_as(
+                    "SELECT m.perms, r.perms FROM members m JOIN roles r ON m.server=r.server AND m.username=r.name WHERE m.server='rchat' AND m.username=$1",
+                ).bind(name).fetch_one(&db).await.unwrap();
+                let role = if bits & channels != 0 { APP_RIGHTS } else { 0 };
+                let expected = if round == 0 { (bits | grant, bits | role) } else { (bits, bits) };
+                assert_eq!(stored, expected, "{name}, round {round}");
+                for sql in [
+                    "UPDATE members SET perms=$1 WHERE server='rchat' AND username=$2",
+                    "UPDATE roles SET perms=$1 WHERE server='rchat' AND name=$2",
+                ] {
+                    sqlx::query(sql).bind(bits).bind(name).execute(&db).await.unwrap();
+                }
+            }
+            close(&db).await;
+        }
+    }).await;
 }

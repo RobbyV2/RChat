@@ -43,6 +43,8 @@ function signInMethod(session: SignedInDevice) {
       return 'Backup phrase'
     case 'device':
       return 'Approved on another device'
+    case 'handoff':
+      return 'Approved on another domain of this site'
     case 'device_move':
       return 'Moved from another device'
     case 'unknown':

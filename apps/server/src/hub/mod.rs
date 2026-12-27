@@ -13,6 +13,9 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tracing::warn;
 
 use crate::fanout::{Channels, Inbox, Router, Topic};
+use crate::infrastructure::placement::sockets::{
+    Id as GroupPosition, Position, Registry as GroupRegistry,
+};
 use crate::limits::bucket::{Keyed, Policy};
 use crate::ws::{CallKind, WsEvent};
 
@@ -43,8 +46,8 @@ pub enum SlotRefused {
 }
 
 pub use replica::{
-    Aftermath, Applied, Audio, CallEnd, CopyNote, Envelope, Op, Outcome, P2pDrop, Purge, Replica,
-    Scope,
+    Aftermath, Applied, Audio, CallEnd, CopyNote, Envelope, Op, Outcome, P2pDrop, PlacementChange,
+    Purge, Replica, RoomControl, Scope,
 };
 
 pub const DEAD_AFTER_MS: i64 = 30_000;
@@ -141,6 +144,8 @@ struct Inner {
     protections: crate::api::two_factor::requirements::SessionCache,
     conns: AtomicU64,
     oauth_generation: AtomicU64,
+    placement: crate::infrastructure::placement::Runtime,
+    group_sockets: Arc<GroupRegistry>,
     link: Option<Link>,
     epoch: watch::Sender<Epoch>,
     settings: watch::Sender<u64>,
@@ -199,6 +204,8 @@ impl Hub {
                 protections: Default::default(),
                 conns: AtomicU64::new(0),
                 oauth_generation: AtomicU64::new(0),
+                placement: Default::default(),
+                group_sockets: Default::default(),
                 link,
                 epoch: watch::channel(Epoch::default()).0,
                 settings: watch::channel(0).0,
@@ -262,6 +269,43 @@ impl Hub {
 
     pub fn open(&self, conn: u64, topics: &HashSet<Topic>) -> Inbox {
         self.inner.router.open(conn, topics)
+    }
+
+    pub(crate) fn open_group(&self, conn: u64) -> Inbox {
+        self.inner.router.open_for(conn, &HashSet::new(), true)
+    }
+
+    pub(crate) fn group_sockets(&self) -> &Arc<GroupRegistry> {
+        &self.inner.group_sockets
+    }
+
+    /// Only the dispatcher, never a client-supplied id, sets this watermark.
+    pub(crate) fn group_position(&self, key: &str) -> Option<GroupPosition> {
+        let _order = self.inner.order.lock().unwrap();
+        self.placement().streams.position(key)
+    }
+
+    pub(crate) fn attach_group(
+        &self,
+        conn: u64,
+        key: &str,
+        topics: &HashSet<Topic>,
+        added: Vec<String>,
+    ) -> Option<GroupPosition> {
+        let _order = self.inner.order.lock().unwrap();
+        let from = self.placement().streams.position(key)?;
+        self.inner.router.reconcile(conn, topics, u64::MAX);
+        if !added.is_empty() {
+            self.inner.router.group_marker(conn, from, added);
+        }
+        Some(from)
+    }
+
+    pub(crate) fn group_ping(&self, conn: u64, key: &str) -> Option<()> {
+        let _order = self.inner.order.lock().unwrap();
+        let at = self.placement().streams.position(key)?;
+        self.inner.router.group_marker(conn, at, Vec::new());
+        Some(())
     }
 
     pub fn close(&self, conn: u64) {
@@ -385,6 +429,9 @@ impl Hub {
     }
 
     pub fn resync(&self, lossy: bool) {
+        if lossy {
+            self.placement().changed();
+        }
         self.protections().clear();
         self.inner.channels.clear();
         self.inner.epoch.send_modify(|e| {
@@ -404,12 +451,17 @@ impl Hub {
     }
 
     fn dispatch(&self, events: Vec<WsEvent>, live: bool) {
+        self.dispatch_at(events, live, None);
+    }
+
+    fn dispatch_at(&self, events: Vec<WsEvent>, live: bool, source: Option<(Option<&str>, &str)>) {
         for ev in events {
             self.protections().observe(&ev);
             self.inner.channels.observe(&ev);
             if !live {
                 continue;
             }
+            self.placement().observe(&ev);
             if let WsEvent::UserShown { username, online } = ev {
                 self.inner.shown.send((username, online));
                 continue;
@@ -422,7 +474,8 @@ impl Hub {
             if self.inner.tx.receiver_count() > 0 {
                 let _ = self.inner.tx.send(ev.clone());
             }
-            self.inner.router.deliver(ev);
+            let position = source.and_then(|(key, id)| Position::event(&ev, key, id));
+            self.inner.router.deliver_at(ev, position);
         }
     }
 
@@ -459,6 +512,32 @@ impl Hub {
     }
 
     fn send(&self, link: &Link, seq: &mut u64, op: Op, reply: Reply) {
+        if let Op::Broadcast { event } = &op
+            && let Some((group, maxlen)) = self.placement().publish_to(event)
+            && let Op::Broadcast { event } = op
+        {
+            let waiter = match reply {
+                Reply::Forget => None,
+                Reply::Waiter(tx) => Some(tx),
+            };
+            let gseq = self.placement().streams.next(&group, waiter);
+            let env = Envelope {
+                origin: self.instance(),
+                seq: gseq,
+                op: Op::GroupBroadcast {
+                    group: group.clone(),
+                    maxlen,
+                    event,
+                },
+            };
+            if link.out.try_send(env).is_err() {
+                self.placement()
+                    .streams
+                    .confirm(&group, gseq, Outcome::Lost);
+                link.overflow.store(true, Ordering::Relaxed);
+            }
+            return;
+        }
         *seq += 1;
         let keep = match reply {
             Reply::Forget => op.repostable(),
@@ -611,6 +690,13 @@ impl Hub {
         if !store.replica.admit(origin, seq) {
             return;
         }
+        if !mine && (live || t_ms as i64 >= now_ms().saturating_sub(120_000)) {
+            self.placement()
+                .note_origin(origin, &op, (t_ms / 1000) as i64);
+        }
+        if let Op::Placement { change } = &op {
+            self.placement().notice(change, (t_ms / 1000) as i64);
+        }
         let skipped = mine && seq > store.own + 1;
         if mine {
             store.own = store.own.max(seq);
@@ -630,7 +716,7 @@ impl Hub {
         store.dirty |= !beat || !events.is_empty() || !purged.is_empty();
         let order = self.inner.order.lock().unwrap();
         drop(store);
-        self.dispatch(events, live);
+        self.dispatch_at(events, live, Some((None, id)));
         drop(order);
         self.evict(&evicted);
         if reannounce && live {
@@ -759,6 +845,7 @@ impl Hub {
                 bus,
                 keks,
                 identity: crate::api::two_factor::IDENTITY_LEVEL,
+                placement: self.placement().level(),
             });
         }
     }
@@ -767,6 +854,27 @@ impl Hub {
     pub fn other_copies(&self) -> Vec<Option<CopyNote>> {
         let store = self.inner.store.lock().unwrap();
         store.replica.copies(self.inner.instance)
+    }
+
+    pub(crate) fn placement(&self) -> &crate::infrastructure::placement::Runtime {
+        &self.inner.placement
+    }
+
+    pub(crate) fn placement_changed(&self, change: PlacementChange) {
+        self.post(Op::Placement { change });
+    }
+
+    /// Group events have no replica effects and never advance its clock.
+    pub(crate) fn deliver_group(&self, key: &str, id: &str, event: WsEvent) {
+        let _order = self.inner.order.lock().unwrap();
+        self.dispatch_at(vec![event], true, Some((Some(key), id)));
+        self.placement().streams.advance(key, id.to_owned());
+    }
+
+    pub(crate) fn group_gap(&self, key: &str) {
+        let servers = self.placement().affected_servers(key);
+        let _order = self.inner.order.lock().unwrap();
+        self.inner.router.lag_servers(&servers);
     }
 
     pub(crate) fn oauth_generation(&self) -> u64 {
@@ -877,6 +985,13 @@ impl Hub {
     pub fn broadcast(&self, ev: WsEvent) {
         if self.inner.link.is_some() {
             self.protections().observe(&ev);
+            if let WsEvent::SiteAdminChanged {
+                username: Some(name),
+                ..
+            } = &ev
+            {
+                self.inner.router.notify_local_user(name, &ev);
+            }
         }
         self.tapped(&ev);
         if let (
@@ -1055,6 +1170,14 @@ impl Hub {
             camera,
             screen,
         });
+    }
+
+    pub(crate) fn stage_live(&self, channel: i64) -> bool {
+        self.replica(|r| r.rooms.get(&channel).is_some_and(|room| room.stage.live))
+    }
+
+    pub(crate) fn live_event(&self, channel: i64) -> Option<i64> {
+        self.replica(|r| r.rooms.get(&channel).and_then(|room| room.stage.event_id))
     }
 
     /// Apply a hosted stage command for a user already seated in `channel_id`.

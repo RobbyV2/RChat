@@ -4,6 +4,7 @@ import { Secret, TO_REQUEST } from '../secret'
 import { getBasePath } from '../basePath'
 import { engineUrl } from '../engines/address'
 import { time } from '../platform/time'
+import { accountUsername } from '../qualified'
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
 
@@ -33,7 +34,7 @@ export interface ConsentDecision {
 
 interface Plan {
   url: string
-  method: 'GET' | 'POST'
+  method: 'GET' | 'POST' | 'HEAD'
   redirect: RequestRedirect
   json?: boolean
   body?: string
@@ -132,6 +133,52 @@ export const publicSettings = (apiRoot: string, timeoutMs: number) =>
     noStore: true,
     timeoutMs,
   })
+
+// Check the same public address that a subscriber receives. No bearer, guest
+// grant, widget ticket, cookie or referrer can widen a visitor's access.
+export function publicFeedCheck(
+  origin: string,
+  target: number | { publication: string; channel: string } | { author: string },
+  signal: AbortSignal
+) {
+  const base = new URL(origin)
+  if (origin !== base.origin || !['https:', 'http:'].includes(base.protocol))
+    throw new TypeError('Invalid feed origin')
+  const part = (value: string) => {
+    if (
+      !value ||
+      value === '.' ||
+      value === '..' ||
+      value.length > 128 ||
+      !value.isWellFormed() ||
+      /\p{Cc}/u.test(value)
+    )
+      throw new TypeError('Invalid feed channel')
+    return encodeURIComponent(value)
+  }
+  let path: string
+  if (typeof target === 'number') {
+    if (!Number.isSafeInteger(target) || target <= 0) throw new TypeError('Invalid feed channel')
+    path = '/channels/' + target + '/messages.rss'
+  } else if ('author' in target) {
+    const name = accountUsername(target.author)
+    if (!name || name === '.' || name === '..' || /[\\/]/.test(name))
+      throw new TypeError('Invalid feed author')
+    path = '/users/' + encodeURIComponent(name) + '/posts.rss'
+  } else {
+    path =
+      '/rooms/' + part(target.publication) + '/channels/' + part(target.channel) + '/messages.rss'
+  }
+  return new PublicRequest(made, {
+    url: origin + '/api/v1' + path,
+    method: 'HEAD',
+    redirect: 'error',
+    hideReferrer: true,
+    noStore: true,
+    timeoutMs: 10000,
+    signal,
+  })
+}
 
 // The sign-in consent page's question to the site that serves it.
 export const clientConsent = ({ receipt, action }: ConsentDecision) =>

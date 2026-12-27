@@ -2,11 +2,18 @@
 
 import { useState, type ReactNode } from 'react'
 import { featureAt, isUnsupported } from '../lib/place/feature'
-import { reports as reportsFeature, type ReportPlace, type Sent } from '../lib/place/reports'
+import {
+  reports as reportsFeature,
+  type ReportPlace,
+  type Reports,
+  type Sent,
+} from '../lib/place/reports'
+import { ask, ops, sendTo } from '../lib/asks'
 import { REPORT_NOTE_MAX, formFor, reasonsOf, type ReportAbout } from '../lib/reports'
-import type { ReportForms } from '../lib/api/gen'
+import type { ReportForms, Target } from '../lib/api/gen'
 import { useStore } from '../lib/store'
-import { useSource, Loaded } from './loaded'
+import { useAccountWork, useSource, Loaded } from './loaded'
+import { useForwardOptions } from './reports/forwarding'
 import { Button, CheckRow, TextArea } from './controls'
 import { Stack } from './layout'
 import { Chips, Dialog, DialogActions, FieldError } from './ui'
@@ -45,13 +52,70 @@ export function ReportDialog({
 }) {
   const here = featureAt(reportsFeature, place)
   if (isUnsupported(here)) return null
+  if (here.badge && about.kind !== 'server') {
+    return <RoomReport place={place} about={about} here={here} onClose={onClose} />
+  }
+  return <PlaceReport place={place} about={about} here={here} onClose={onClose} />
+}
+
+type PlaceProps = { place: ReportPlace; about: ReportAbout; here: Reports; onClose: () => void }
+type Candidate = { host: string; target: Target }
+
+function RoomReport(props: PlaceProps) {
+  const { place, about, here } = props
+  const [load] = useAccountWork(
+    async account => {
+      if (!account.store.getState().settings.instance_reports) return null
+      return (await here.badge?.(about).catch(() => null)) ?? null
+    },
+    [place, about]
+  )
+  return (
+    <Loaded load={load} what="the report form">
+      {badge => <PlaceReport {...props} badge={badge} />}
+    </Loaded>
+  )
+}
+
+function PlaceReport({
+  place,
+  about,
+  here,
+  onClose,
+  badge,
+}: PlaceProps & { badge?: Candidate | null }) {
+  const options = useForwardOptions(badge?.host ?? null, undefined, !!badge)
   return (
     <ReportForm
       title={TITLE[about.kind]}
       kind={about.kind}
       notice={here.notice(about)}
       forms={here.forms}
-      submit={(reason, note, context) => here.send(about, reason, note, context)}
+      forwarding={options.fields}
+      submit={async (reason, note, context) => {
+        const signal = place.account.lifetime.sessionMark()
+        const sent = await here.send(about, reason, note, context)
+        const choice = options.selected
+        if (!sent.ok || !badge || !choice || signal.aborted) return sent
+        try {
+          await sendTo(
+            place.account,
+            ask.call(ops.create_report, {
+              signal,
+              body: {
+                to: 'instance',
+                target: badge.target,
+                reason,
+                note: choice.include_note ? note.trim() : null,
+                ...choice,
+              },
+            })
+          )
+          return { ok: true, line: sent.line + ' The badge report is queued for its instance.' }
+        } catch {
+          return { ok: true, line: sent.line + ' The badge report could not be forwarded.' }
+        }
+      }}
       context={place.kind === 'hostedServer' || place.kind === 'hostedDm'}
       onSent={line => {
         place.account.store.getState().showToast(line)
@@ -67,6 +131,7 @@ export function ReportForm({
   layer,
   kind,
   notice,
+  forwarding,
   forms,
   submit,
   context: offersContext,
@@ -77,6 +142,7 @@ export function ReportForm({
   layer?: 'dialog' | 'confirm'
   kind: ReportAbout['kind']
   notice: ReactNode
+  forwarding?: ReactNode
   forms: () => Promise<ReportForms>
   submit: (reason: string, note: string, context: boolean) => Promise<Sent>
   context: boolean
@@ -144,6 +210,7 @@ export function ReportForm({
                 />
               )}
               {notice && <p className="text-sm text-on-surface-variant">{notice}</p>}
+              {forwarding}
               <FieldError message={error} />
               <DialogActions onCancel={onClose} size="md">
                 <Button

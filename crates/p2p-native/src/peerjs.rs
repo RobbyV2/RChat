@@ -7,8 +7,8 @@ mod register;
 mod tests;
 
 use crate::{rtc, socket::Socket};
-pub use config::Config;
 use config::Plan;
+pub use config::{Config, MediaPlan};
 use futures_util::{SinkExt, StreamExt};
 use rchat_p2p::{
     host::{Channel, LinkId, LinkInput, Links, Local, Signal},
@@ -118,6 +118,17 @@ impl Peer {
 
     pub fn id(&self) -> String {
         self.state.borrow().local.clone()
+    }
+
+    /// Relay names to declare on the encrypted call, never their credentials.
+    pub fn call_relays(&self) -> Vec<String> {
+        self.state.borrow().plan.declared.clone()
+    }
+
+    /// Direct calls use the exact interface, permission list and resolved ICE
+    /// helpers of this identity. Never substitute a direct plan if TURN fails.
+    pub fn call_media(&self, relays: &[String]) -> Result<MediaPlan, Local> {
+        self.state.borrow().plan.call_media(relays)
     }
 
     /// Hosted attachments use a random per-transfer id, unrelated to any

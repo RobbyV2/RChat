@@ -4,6 +4,7 @@ mod envelope;
 mod fleet_property;
 mod guard;
 mod health;
+mod hello;
 mod invites;
 mod keys;
 mod limits;

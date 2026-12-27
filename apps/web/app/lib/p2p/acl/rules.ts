@@ -1003,6 +1003,20 @@ export function channelPerms(
   const every = rules < RULES_NEXT && (F.owners.has(P) || (permsQ(F, P) & CHANNELS) !== 0)
   return every ? ALL : toWire(mask, rules)
 }
+// A room-specific Manage messages allow is a moderation grant. A server-wide
+// message cleanup role alone does not confer control of voice rooms.
+export function schedulesStage(f: ChanFacts, who: string, ch: string) {
+  if (f.owners.has(who) || (permsQ(f, who) & (CHANNELS | KICK)) !== 0) return true
+  if (!(channelPerms(f, who, ch) & MESSAGES)) return false
+  const rows = f.overwrites.get(ch)
+  const allows = (key: string) => ((rows?.get(key)?.allow ?? 0) & MESSAGES) !== 0
+  return (
+    allows(`u:${who}`) ||
+    allows(`r:${EVERYONE}`) ||
+    [...(f.holds.get(who) ?? [])].some(role => allows(`r:${role}`))
+  )
+}
+
 // Whether P is sent everything of channel `ch`, also what was said before they joined. Up to
 // rules 5 the room's history setting decides for everyone (`joined`: nobody is). From
 // RULES_HISTORY on it is Read history in the channel, which @everyone holds only while the

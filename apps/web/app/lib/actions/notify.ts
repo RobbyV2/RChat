@@ -3,6 +3,7 @@ import { client } from '../client/client'
 
 import {
   LEVELS,
+  FORUM_LEVELS,
   MUTE_CHOICES,
   SUPPRESS_LABELS,
   inheritedLevel,
@@ -39,10 +40,10 @@ export const muteUntil = (value: string): MuteUntil =>
 // A channel inherits its server's level until it has its own.
 const inherits = (scope: NotifyScope) => scope.kind === 'channel' || scope.kind === 'p2pc'
 
-const levelChoices = (p: NotifyPrefs, scope: NotifyScope): ArgChoice[] => {
+const levelChoices = (p: NotifyPrefs, scope: NotifyScope, forum: boolean): ArgChoice[] => {
   const own = ownRule(p, scope)?.level
   const level = levelOf(p, scope)
-  const radios = LEVELS.map(l => ({
+  const radios = (forum ? FORUM_LEVELS : LEVELS).map(l => ({
     value: l.level,
     label: notAName(l.label),
     radio: true,
@@ -78,7 +79,7 @@ const applyLevel = (scope: NotifyScope, value: string, acct = client.shown()) =>
     s.setNotifySuppress(server, which, !suppressedOf(s.notifyPrefs, server, which))
   } else if (value === 'default' && inherits(scope)) s.setNotifyLevel(scope, null)
   else {
-    const level = LEVELS.find(l => l.level === value)?.level
+    const level = FORUM_LEVELS.find(l => l.level === value)?.level
     if (level) s.setNotifyLevel(scope, level)
   }
 }
@@ -110,7 +111,8 @@ export const notifySettings = (
       prompt: 'Notify me about',
       choices: ctx => {
         const at = of(ctx)
-        return at ? levelChoices(ctx.s.notifyPrefs, at) : []
+        const forum = ctx.target.kind === 'channel' && ctx.target.channel.kind === 'forum'
+        return at ? levelChoices(ctx.s.notifyPrefs, at, forum) : []
       },
     },
   ],

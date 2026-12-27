@@ -1,5 +1,9 @@
+mod activitypub;
+pub(crate) use activitypub::activitypub_report;
 pub mod export;
 pub mod forms;
+pub(crate) mod letters;
+mod remote;
 #[cfg(test)]
 mod tests;
 
@@ -32,6 +36,7 @@ use crate::api::{
     decode_cursor, encode_cursor, lookup, ok,
 };
 use crate::db::{Db, User};
+use crate::fed::reports::{ForwardScope, Source};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use forms::{Answer, Base, FieldKind, Form, OTHER, StoredAnswer, validate_answers};
@@ -77,6 +82,19 @@ crate::stored::text_enum! {
 }
 
 impl ReportKind {
+    async fn switches(self, db: &Db, name: &str) -> Result<Switches, ApiError> {
+        use rchat_access_policy::Switch;
+        let mut settings = Settings::cached(db).await;
+        let (flag, current) = match self {
+            Self::Server => (Switch::ServerReports, &mut settings.server_reports),
+            Self::Instance => (Switch::InstanceReports, &mut settings.instance_reports),
+        };
+        *current =
+            super::access_profiles::for_caller(db, name, flag, *current, self.feature().item())
+                .await?;
+        Ok(Switches::site(&settings))
+    }
+
     fn feature(self) -> Feature {
         match self {
             ReportKind::Server => Feature::ServerReports,
@@ -122,6 +140,10 @@ pub enum TargetKind {
     Member,
     /// An account you can see (`username`). Goes to the instance only.
     Account,
+    /// A plain message in your own Letter (`cid`, `message`).
+    Letter,
+    /// A remote account badge with its signed P2P server events.
+    P2pBadge,
     /// A server you can open (`server`). Goes to the instance only.
     Server,
     /// A registered application. Goes to the instance only.
@@ -142,21 +164,50 @@ pub struct Target {
     /// `member` and `server`: the server name, case-insensitive.
     #[serde(default)]
     pub server: Option<String>,
-    /// `member` and `account`: the username, case-insensitive.
+    /// Username for a member or account. Use the full address for a remote account or P2P badge.
     #[serde(default)]
     pub username: Option<String>,
     /// Client identifier of a registered application.
     #[serde(default)]
     pub application: Option<String>,
+    /// For `letter`, the conversation id in the reporter's mailbox.
+    pub cid: Option<String>,
+    /// For `letter`, the id of the reported message in that conversation.
+    pub message: Option<String>,
+    /// For `p2p_badge`, the signed binding between the remote account and the P2P identity.
+    pub binding: Option<String>,
+    /// Base64url encoded signed server events with their device proofs.
+    #[serde(default)]
+    pub p2p_events: Vec<String>,
 }
 
 /// A target with the values its kind takes.
 enum Aim {
-    Message { id: i64 },
-    Member { server: String, username: String },
-    Account { username: String },
-    Server { server: String },
-    Application { id: String },
+    Message {
+        id: i64,
+    },
+    Member {
+        server: String,
+        username: String,
+    },
+    Account {
+        username: String,
+    },
+    Letter {
+        cid: String,
+        message: String,
+    },
+    P2pBadge {
+        username: String,
+        binding: String,
+        events: Vec<String>,
+    },
+    Server {
+        server: String,
+    },
+    Application {
+        id: String,
+    },
     None,
 }
 
@@ -168,6 +219,10 @@ impl Target {
             server,
             username,
             application,
+            cid,
+            message,
+            binding,
+            p2p_events,
         } = self;
         let incomplete = || invalid("target", "Incomplete target");
         Ok(match kind {
@@ -180,6 +235,15 @@ impl Target {
             },
             TargetKind::Account => Aim::Account {
                 username: username.ok_or_else(incomplete)?,
+            },
+            TargetKind::Letter => Aim::Letter {
+                cid: cid.ok_or_else(incomplete)?,
+                message: message.ok_or_else(incomplete)?,
+            },
+            TargetKind::P2pBadge => Aim::P2pBadge {
+                username: username.ok_or_else(incomplete)?,
+                binding: binding.ok_or_else(incomplete)?,
+                events: p2p_events,
             },
             TargetKind::Server => Aim::Server {
                 server: server.ok_or_else(incomplete)?,
@@ -223,6 +287,15 @@ pub struct CreateReport {
     /// messages, which moderators then see as checked against what the author sent.
     #[serde(default)]
     pub evidence: Option<snapshot::Evidence>,
+    /// Also tell the remote author's instance. Defaults to local only.
+    #[serde(default)]
+    pub forward: bool,
+    /// Only this message by default, or this author's earlier messages in this Letter.
+    #[serde(default)]
+    pub scope: ForwardScope,
+    /// Share the note with that instance. Defaults to false.
+    #[serde(default)]
+    pub include_note: bool,
 }
 
 /// The new report.
@@ -251,6 +324,7 @@ pub(crate) struct Placed {
     pub(crate) snapshot: Snapshot,
     /// The reveal behind an encrypted message's snapshot.
     pub(crate) franking: Option<String>,
+    source: Option<Source>,
 }
 
 /// Who must not learn that a report changed: the account it is about, and for a server's report
@@ -319,6 +393,7 @@ async fn place(
                 role: None,
                 snapshot: Snapshot::default(),
                 franking: None,
+                source: None,
             };
             match (resolved.channel(), scope.dm_id()) {
                 (Some(channel), _) => {
@@ -385,7 +460,29 @@ async fn place(
             }
             member_snapshot(db, access, name).await
         }
+        Aim::Letter { cid, message } => {
+            if to != ReportKind::Instance {
+                return Err(instance_only());
+            }
+            remote::letter(state, user, cid, message).await
+        }
+        Aim::P2pBadge {
+            username,
+            binding,
+            events,
+        } => {
+            if to != ReportKind::Instance {
+                return Err(instance_only());
+            }
+            remote::badge(state, username, binding, events).await
+        }
         Aim::Account { username } => {
+            if username.contains('@')
+                && to == ReportKind::Instance
+                && let Some(profile) = remote::profile(state, user, &username).await?
+            {
+                return Ok(profile);
+            }
             let caller = Caller {
                 user: Some(user),
                 proof: &Proof::none(),
@@ -416,6 +513,7 @@ async fn place(
                     ..Snapshot::default()
                 },
                 franking: None,
+                source: None,
             })
         }
         Aim::Application { id } => {
@@ -447,6 +545,7 @@ async fn place(
                     ..Snapshot::default()
                 },
                 franking: None,
+                source: None,
             })
         }
         Aim::Server { server } => {
@@ -474,6 +573,7 @@ async fn place(
                     ..Snapshot::default()
                 },
                 franking: None,
+                source: None,
             })
         }
         Aim::None => {
@@ -494,6 +594,7 @@ async fn place(
                 role: None,
                 snapshot: Snapshot::default(),
                 franking: None,
+                source: None,
             })
         }
     }
@@ -529,18 +630,20 @@ async fn member_snapshot(
             ..Snapshot::default()
         },
         franking: None,
+        source: None,
     })
 }
 
 /// The form a target takes when the request names none.
 fn form_of(target: &Aim) -> Option<&'static str> {
     match target {
-        Aim::Message { id: _ } => Some("message"),
+        Aim::Message { .. } | Aim::Letter { .. } => Some("message"),
         Aim::Member {
             server: _,
             username: _,
         }
-        | Aim::Account { username: _ } => Some("user"),
+        | Aim::Account { .. }
+        | Aim::P2pBadge { .. } => Some("user"),
         Aim::Server { server: _ } | Aim::Application { .. } => Some("server"),
         Aim::None => None,
     }
@@ -707,7 +810,7 @@ pub(crate) async fn create_report(
     Authed(user): Authed,
     Json(req): Json<CreateReport>,
 ) -> Result<Json<Created>, ApiError> {
-    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let switches = req.to.switches(&state.db, &user.username).await?;
     let dest = req.to.destination(&switches)?;
     let held = lookup::unmissed(&state, Some(&user))?;
     lookup::counted(
@@ -725,7 +828,7 @@ pub(crate) async fn create_at(
     req: CreateReport,
     t: i64,
 ) -> Result<Created, ApiError> {
-    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let switches = req.to.switches(&state.db, &user.username).await?;
     let dest = req.to.destination(&switches)?;
     submit(state, user, req, dest, t).await
 }
@@ -747,6 +850,9 @@ async fn submit(
         form,
         answers,
         evidence,
+        forward,
+        scope,
+        include_note,
     } = req;
     let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
     if note.is_some_and(|n| n.chars().count() > NOTE_MAX) {
@@ -793,6 +899,25 @@ async fn submit(
     let (reason, reason_label) = reason_of(form, reason.as_deref(), &answers)?;
     let server = placed.server.as_ref().map(|(name, _)| name.as_str());
     resolve_references(state, user, server, &mut answers).await?;
+    let forward = if forward {
+        let source = placed
+            .source
+            .take()
+            .ok_or_else(|| invalid("forward", "This target is local."))?;
+        Some(
+            source
+                .prepare(
+                    state,
+                    &user.username,
+                    scope,
+                    &reason,
+                    note.filter(|_| include_note),
+                )
+                .await?,
+        )
+    } else {
+        None
+    };
     let note = match note_answered {
         true => None,
         false => note,
@@ -806,6 +931,7 @@ async fn submit(
     let row = store::NewReport {
         dest,
         placed: &placed,
+        forward,
         reporter: store::Reporter::User(&user.username),
         form: if placed.target_kind == "application" {
             "application"
@@ -980,6 +1106,7 @@ pub(crate) async fn automated(state: &AppState, report: Automated<'_>) -> Result
     let row = store::NewReport {
         dest,
         placed: &placed,
+        forward: None,
         reporter: store::Reporter::Automation {
             by: report.by,
             effect: report.effect,

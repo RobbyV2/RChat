@@ -7,6 +7,7 @@ import { placeLinkActions } from './place_links'
 import { ctxFor } from './ctx'
 import { dmActions, dmListActions } from './dm'
 import { e2eeActions } from './e2ee'
+import { fedActions } from './fed'
 import { reminderActions } from './reminders'
 import { fileActions } from './file'
 import { pictureActions } from './picture'
@@ -55,6 +56,7 @@ export const registerAppActions = () => {
     trustActions,
     memberActions,
     adminActions,
+    fedActions,
     dmActions,
     dmListActions,
     messageActions,

@@ -6,7 +6,7 @@ use serde_json::json;
 use sqlx::Row;
 
 use super::super::s3_stub::Stub;
-use super::super::{Charge, MEDIA_CHUNK, NEUTRAL_MIME, download_media, s3_key, save_within};
+use super::super::{Charge, MEDIA_CHUNK, NEUTRAL_MIME, download_media, s3_key, save_fixture};
 use super::{Place, sealed_key, sweep, upload_key};
 use crate::api::messages::{send_channel_message, send_dm_message};
 use crate::api::test_util::{add_member, each_db_keyed, mem_user};
@@ -77,7 +77,7 @@ async fn upload(state: &AppState, place: Option<Place>, name: &str, data: &[u8])
         None => None,
     };
     let charge = Charge::own("alice");
-    save_within(
+    save_fixture(
         state,
         &crate::api::access::switches::On::fixture(),
         name,
@@ -697,6 +697,122 @@ async fn a_file_that_does_not_open_is_refused_or_cut() {
                 StatusCode::INTERNAL_SERVER_ERROR,
                 super::UNREADABLE.to_string()
             ))
+        );
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn named_store_survives_reassignment_and_cleanup() {
+    use crate::api::media::{delete_stored, retry_deletes, save_within, stored::Details};
+    use crate::infrastructure::{placement::buckets, stores};
+    for (mut state, temp) in each_db_keyed("named_store_retained").await {
+        let (default, bucket) = Stub::start().await;
+        let (east, other) = Stub::start().await;
+        state.s3 = Some(bucket.into());
+        state.named_stores =
+            std::sync::Arc::new(buckets::Stores::from([("east".into(), other.into())]));
+        let db = &state.db;
+        let cid = setup(db).await;
+        sqlx::query("INSERT INTO placement_groups(key,name,realtime,required_tags,preferred_tags,store,note,stream_start) VALUES ('g','Test','shared','','','east','','0-0')")
+            .execute(db).await.unwrap();
+        sqlx::query("INSERT INTO placement_servers(server,group_key) VALUES ('rchat','g')")
+            .execute(db)
+            .await
+            .unwrap();
+        let server = Some("rchat");
+        let stale = buckets::Target::choose(&state, server).await.unwrap();
+        let data = bytes(200);
+        let body = Details::Keep.stored_bytes(&data).await.unwrap();
+        let (policy, body) = stores::prepare(
+            db,
+            server,
+            rchat_placement::Class::Attachment,
+            Default::default(),
+            false,
+            1000,
+            body,
+        )
+        .await
+        .unwrap();
+        let (id, _) = save_within(
+            &state,
+            &crate::api::access::switches::On::fixture(),
+            &policy,
+            server,
+            "photo.png",
+            "image/png",
+            &body,
+            "alice",
+            Charge::own("alice"),
+            0,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(east.object(&s3_key(&id)).is_some());
+        assert!(default.object(&s3_key(&id)).is_none());
+        sqlx::query("DELETE FROM placement_servers WHERE server='rchat'")
+            .execute(db)
+            .await
+            .unwrap();
+        assert!(
+            stale
+                .record(&mut db.acquire().await.unwrap(), "other", now())
+                .await
+                .is_err()
+        );
+        assert!(
+            buckets::check_retained(db, &Default::default())
+                .await
+                .is_err()
+        );
+        let mut missing = state.clone();
+        missing.named_stores = Default::default();
+        assert!(missing.bucket_for(&id).await.is_err());
+        drop(missing);
+        post(&state, cid, &id).await;
+        opens_as(&state, &id, &data).await;
+        // A keyed fixture supplies the root. A plain post has not yet
+        // needed its media key, so initialize it before forcing a reseal.
+        crate::db::ring(db)
+            .data_key(db, crate::crypt::Purpose::Media)
+            .await
+            .unwrap()
+            .expect("active media key");
+        assert!(super::seal_now(&state, &id).await.unwrap());
+        assert!(east.object(&sealed_key(&id)).is_some());
+        assert!(east.object(&s3_key(&id)).is_none());
+        assert!(default.object(&sealed_key(&id)).is_none());
+        let got = download(&state, &id, Some("token-alice")).await.unwrap();
+        assert_eq!(got.3.unwrap(), data);
+        // A previous cleanup failed after losing its store. A later sweep
+        // removes only the recorded object, even with a matching default key.
+        let orphan = "a".repeat(32);
+        let key = s3_key(&orphan);
+        for node in [&default, &east] {
+            node.put(&key, ("image/png".into(), data.clone()));
+        }
+        sqlx::query("INSERT INTO media_store_refs(media_id,store,recorded_at) VALUES($1,'east',1)")
+            .bind(&orphan)
+            .execute(db)
+            .await
+            .unwrap();
+        assert!(
+            !delete_stored(db, state.bucket().as_deref(), &Default::default(), &orphan)
+                .await
+                .unwrap()
+        );
+        assert!(!buckets::available(db, &orphan).await.unwrap());
+        retry_deletes(db, &state.named_stores).await.unwrap();
+        assert!(buckets::available(db, &orphan).await.unwrap());
+        assert!(default.object(&key).is_some());
+        assert!(east.object(&key).is_none());
+        assert!(
+            buckets::label(&mut db.acquire().await.unwrap(), &orphan)
+                .await
+                .unwrap()
+                .is_none()
         );
         temp.done(state).await;
     }

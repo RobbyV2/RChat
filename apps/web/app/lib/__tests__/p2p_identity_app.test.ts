@@ -19,6 +19,7 @@ import { webLeaderDeps, type ChannelLike, type LeaderDeps } from '../p2p/leader'
 import { drain, memoryStorage } from './fixtures'
 import { bus, FakeLocks, Hub, makeNode, SlowLink, waitFor } from './p2p_net'
 import { testAccount } from './test_account'
+import { waitUntil } from './helpers/test_clock'
 
 test('the main identity reads historical storage and a sibling writes its own settings', async () => {
   const user = 'sam'
@@ -223,8 +224,24 @@ test('two factories exchange a DM and disposing the sender releases only its res
       'Bob to receive Alice’s signed message'
     )
 
+    // The identity runs its mailbox with the inbox closed and another account shown.
+    const letters = a.p2p.letters()!
+    const sent = await letters.send({
+      to: ['p2p:' + recipient.ik],
+      cc: [],
+      bcc: [],
+      subject: 'Itinerary',
+      body: 'Letters stay out of the DM timeline.',
+    })
+    await waitUntil(async () => !!(await b.p2p.letters()?.list())?.length, 'peer mailbox')
+    const copy = await b.p2p.letters()!.get(sent.cid)
+    expect(copy.conversation.nodes[0].body).toBe('Letters stay out of the DM timeline.')
+    expect(b.useP2p.getState().chat?.messages.some(m => m.body.includes('Letters'))).toBe(false)
+
     await a.dispose()
     senderDisposed = true
+    expect(a.p2p.letters()).toBeNull()
+    await expect(letters.list()).rejects.toThrow('identity changed')
     await waitFor(() => !held.has(aDb), 'sender lock release')
     expect(a.node).toBeNull()
     expect(hub.online(sender.peerId)).toBe(false)

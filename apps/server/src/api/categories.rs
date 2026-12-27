@@ -540,6 +540,10 @@ pub(crate) async fn create_category(
     let server = access.name().to_string();
     let actor = may_manage_channels.actor().clone();
     let mut tx = state.db.begin().await?;
+    let room_layout = Box::pin(crate::fed::rooms::categories::begin(
+        &state, &mut tx, &server, &user,
+    ))
+    .await?;
     bump(&mut tx, &server, None).await?;
     let before = load_layout(&mut tx, &server).await?;
     let count: i64 = sqlx::query("SELECT COUNT(*) FROM channel_categories WHERE server = $1")
@@ -584,6 +588,7 @@ pub(crate) async fn create_category(
     )
     .await?;
     let layout = load_layout(&mut tx, &server).await?;
+    Box::pin(room_layout.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     if let Some(layout) = layout {
         announce(&state, &server, layout, None, before);
@@ -627,6 +632,10 @@ pub(crate) async fn rename_category(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
+    let room_layout = Box::pin(crate::fed::rooms::categories::begin(
+        &state, &mut tx, &server, &user,
+    ))
+    .await?;
     bump(&mut tx, &server, None).await?;
     let before = load_layout(&mut tx, &server).await?;
     let was =
@@ -668,6 +677,7 @@ pub(crate) async fn rename_category(
         .await?;
     }
     let layout = load_layout(&mut tx, &server).await?;
+    Box::pin(room_layout.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     if let Some(layout) = layout {
         announce(&state, &server, layout, None, before);
@@ -708,6 +718,10 @@ pub(crate) async fn delete_category(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
+    let room_layout = Box::pin(crate::fed::rooms::categories::begin(
+        &state, &mut tx, &server, &user,
+    ))
+    .await?;
     bump(&mut tx, &server, None).await?;
     let mut layout = load_layout(&mut tx, &server)
         .await?
@@ -737,6 +751,7 @@ pub(crate) async fn delete_category(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    Box::pin(room_layout.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     announce(&state, &server, layout, None, Some(before));
     Ok(ok())
@@ -895,6 +910,10 @@ pub(crate) async fn reorder_layout(
     let server = access.name().to_string();
     let actor = may_manage_channels.actor().clone();
     let mut tx = state.db.begin().await?;
+    let room_layout = Box::pin(crate::fed::rooms::categories::begin(
+        &state, &mut tx, &server, &user,
+    ))
+    .await?;
     if !bump(&mut tx, &server, Some(req.version)).await? {
         return Err(conflict());
     }
@@ -972,6 +991,7 @@ pub(crate) async fn reorder_layout(
     if shape(&layout) != was {
         audit::record(&mut tx, Entry::new(&server, &actor, Action::ChannelReorder)).await?;
     }
+    Box::pin(room_layout.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     announce(&state, &server, layout.clone(), None, Some(before));
     Ok(Json(layout))

@@ -57,6 +57,15 @@ impl Outbound {
     pub fn post(&self, url: impl reqwest::IntoUrl) -> Request {
         Request(self.0.post(url), self.1.clone())
     }
+
+    #[cfg(not(test))]
+    pub(crate) fn put(&self, url: impl reqwest::IntoUrl) -> Request {
+        Request(self.0.put(url), self.1.clone())
+    }
+
+    pub(crate) fn delete(&self, url: impl reqwest::IntoUrl) -> Request {
+        Request(self.0.delete(url), self.1.clone())
+    }
 }
 
 /// A request being built for another party.

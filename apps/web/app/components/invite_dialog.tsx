@@ -67,7 +67,17 @@ const MadeBox = ({ made }: { made: Made }) =>
     <LinkBox url={made.url} />
   )
 
-function InviteLine({ row, now, onRevoke }: { row: InviteRow; now: number; onRevoke: () => void }) {
+function InviteLine({
+  row,
+  now,
+  hosted,
+  onRevoke,
+}: {
+  row: InviteRow
+  now: number
+  hosted: boolean
+  onRevoke: () => void
+}) {
   const [open, setOpen] = useState(false)
   const shown = row.state === 'live' ? row.made : null
   return (
@@ -83,6 +93,7 @@ function InviteLine({ row, now, onRevoke }: { row: InviteRow; now: number; onRev
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">
             {row.label || 'Invite'}
+            {hosted ? ` #${row.id}` : ''}
             {row.guestsOnly ? ' · Guest link' : ''}
             {row.tail ? ` · …${row.tail}` : ''}
           </p>
@@ -140,7 +151,13 @@ function InviteRows({ invites }: { invites: Invites }) {
   const lines = (rows: InviteRow[]) => (
     <Stack as="ul" gap="sm" data-invites>
       {rows.map(r => (
-        <InviteLine key={r.id} row={r} now={now} onRevoke={() => onRevoke(r)} />
+        <InviteLine
+          key={r.id}
+          row={r}
+          now={now}
+          hosted={state.side === 'hosted'}
+          onRevoke={() => onRevoke(r)}
+        />
       ))}
     </Stack>
   )

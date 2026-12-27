@@ -9,12 +9,14 @@ import { FEATURES } from './features/registry.gen'
 export type ServerSettingsSection =
   | 'invites'
   | 'overview'
+  | 'preview'
   | 'widgets'
   | 'messages'
   | 'uploads'
   | 'features'
   | 'profiles'
   | 'access'
+  | 'federation'
   | 'safety'
   | 'onboarding'
   | 'automations'
@@ -25,18 +27,21 @@ export type ServerSettingsSection =
   | 'bans'
   | 'integrations'
   | 'applications'
+  | 'workspace_apps'
   | 'audit'
   | 'delete'
 
 export const SERVER_SECTION_LABELS: Record<ServerSettingsSection, string> = {
   invites: 'Invites',
   overview: 'Overview',
+  preview: 'Preview',
   widgets: 'Widgets',
   messages: 'System messages',
   uploads: 'Uploads',
   features: 'Features',
   profiles: 'Server profiles',
   access: 'Access',
+  federation: 'Other instances',
   safety: 'Safety',
   onboarding: 'Onboarding',
   automations: 'Automations',
@@ -47,6 +52,7 @@ export const SERVER_SECTION_LABELS: Record<ServerSettingsSection, string> = {
   bans: 'Bans',
   integrations: 'Integrations',
   applications: 'Applications',
+  workspace_apps: 'Workspace apps',
   audit: 'Audit log',
   delete: 'Delete server',
 }
@@ -63,6 +69,8 @@ export interface ServerSettingsViewer {
   // The site has automations on.
   automations?: boolean
   applications?: boolean
+  workspaceApps?: boolean
+  federation?: boolean
   supportsTwoFactor?: boolean
   canRemoveRequirement?: boolean
 }
@@ -75,6 +83,8 @@ export const serverSettingsSections = ({
   onboarding = true,
   automations = true,
   applications = false,
+  workspaceApps = false,
+  federation = false,
   supportsTwoFactor = true,
   canRemoveRequirement = false,
 }: ServerSettingsViewer): ServerSettingsSection[] => {
@@ -84,12 +94,14 @@ export const serverSettingsSections = ({
     invites: perms !== 0n || !canRemoveRequirement,
     safety: supportsTwoFactor && (manage || can(Perm.ManageAdmins) || canRemoveRequirement),
     overview: manage,
+    preview: manage,
     widgets: manage,
     messages: manage,
     uploads: manage,
     features: manage,
     profiles: manage && profiles,
     access: manage || (!builtin && can(Perm.ManageInvites)),
+    federation: federation && (manage || can(Perm.BanMembers)),
     onboarding: onboarding && !builtin && (can(Perm.ManageAutomations) || can(Perm.Kick)),
     automations: automations && !builtin && can(Perm.ManageAutomations),
     tickets: automations && !builtin && (can(Perm.ManageChannels) || can(Perm.ManageAutomations)),
@@ -99,6 +111,7 @@ export const serverSettingsSections = ({
     bans: can(Perm.BanMembers),
     integrations: can(Perm.ManageWebhooks) || can(Perm.ManageChannels),
     applications: applications && can(Perm.DeleteServer),
+    workspace_apps: workspaceApps && can(Perm.ManageApps),
     audit: can(Perm.ViewAuditLog),
     delete: !builtin && can(Perm.DeleteServer),
   }
@@ -121,7 +134,22 @@ const JOIN_KEYWORDS = [
   'welcome',
 ]
 
+const PREVIEW = {
+  label: 'Preview',
+  line: 'Choose what members and invitees see on the server card.',
+  keywords: [
+    'server browser',
+    'card',
+    'description',
+    'topics',
+    'note',
+    'featured channel',
+    'invites',
+  ],
+}
+
 const ROWS: Record<ServerSettingsSection, RowText> = {
+  preview: PREVIEW,
   invites: {
     label: 'Invite link',
     line: 'The link or code people join with.',
@@ -163,6 +191,11 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
     line: 'Choose who needs an authenticator to use moderator tools.',
     keywords: ['security', '2fa', 'totp', 'admins'],
   },
+  federation: {
+    label: 'Other instances',
+    line: 'Choose which instances can send members and manage instance bans.',
+    keywords: ['federation', 'remote', 'allow list', 'member limit'],
+  },
   onboarding: {
     label: 'Onboarding',
     line: 'Join applications, rules, questions and the waiting list for new members.',
@@ -189,6 +222,11 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
   },
   bans: { label: 'Bans', keywords: ['banned', 'unban'] },
   integrations: { label: 'Webhooks', keywords: ['integrations', 'bots', 'events'] },
+  workspace_apps: {
+    label: 'Workspace apps',
+    line: 'Install, build and manage shared apps for this server.',
+    keywords: ['apps', 'forms', 'sheets', 'templates', 'documents', 'board'],
+  },
   applications: {
     label: 'Application seats and endorsements',
     keywords: ['oauth', 'applications', 'owner', 'vote'],
@@ -247,6 +285,7 @@ export const featureSearchRows = (section: string, rooms: boolean): SearchRow[] 
 // change shows read-only inside.
 export const ROOM_SECTIONS = [
   'overview',
+  'preview',
   'roles',
   'channels',
   'invites',
@@ -268,6 +307,7 @@ export type RoomSettingsSection = (typeof ROOM_SECTIONS)[number]
 
 export const ROOM_SECTION_TEXT: Record<RoomSettingsSection, { label: string; keywords: string[] }> =
   {
+    preview: PREVIEW,
     overview: {
       label: 'Overview',
       keywords: ['rename', 'server name', 'server profiles', 'encrypt'],

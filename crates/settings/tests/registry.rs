@@ -248,6 +248,28 @@ fn every_live_setting_has_one_row_that_fits_its_kind() {
             (View::Number { unit: _ }, Kind::Number { min: _, max: _ }) => true,
             (View::Targets, Kind::Targets) | (View::Names, Kind::Names) => true,
             (View::Link { to: _, action: _ }, Kind::Servers) | (View::Info, Kind::Forms) => true,
+            (View::Link { to: "storage", .. }, Kind::Text { .. }) => {
+                s.key == Some("storage_placement") && !s.public && s.security
+            }
+            (View::Link { to: "storage", .. }, Kind::Switch) => {
+                s.key == Some("filecoin") && !s.public && s.security
+            }
+            (View::Link { to: "storage", .. }, Kind::Number { .. }) => {
+                matches!(s.key, Some("filecoin_min_mib" | "filecoin_spend_cap_month"))
+                    && !s.public
+                    && s.security
+            }
+            (View::Link { to: "networks", .. }, Kind::Switch | Kind::Number { .. }) => {
+                s.key
+                    .is_some_and(|key| key == "mesh" || key.starts_with("mesh_"))
+                    && !s.public
+                    && s.security
+            }
+            (View::Link { to: "profiles", .. }, Kind::Text { .. }) => {
+                matches!(s.key, Some("sso_group_profiles" | "sso_unmatched"))
+                    && !s.public
+                    && s.security
+            }
             (
                 View::Text { placeholder: _ },
                 Kind::Text {

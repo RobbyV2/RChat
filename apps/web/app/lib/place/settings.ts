@@ -42,6 +42,8 @@ const hosted = (account: AccountSession, server: string): PlaceSettings => {
           s.settings.server_onboarding !== false,
           s.settings.automations !== false,
           s.settings.oauth_provider === true,
+          s.settings.workspace_apps === true,
+          s.settings.fed_servers_in !== undefined,
         ] as const
       },
       ([
@@ -53,6 +55,8 @@ const hosted = (account: AccountSession, server: string): PlaceSettings => {
         onboarding,
         automations,
         applications,
+        workspaceApps,
+        federation,
       ]) => {
         if (!here || (perms === 0n && !recover)) return null
         const viewer = {
@@ -64,6 +68,8 @@ const hosted = (account: AccountSession, server: string): PlaceSettings => {
           onboarding,
           automations,
           applications,
+          workspaceApps,
+          federation,
         }
         return serverSettingsSections(viewer).map((id): SettingsSection => ({
           id,

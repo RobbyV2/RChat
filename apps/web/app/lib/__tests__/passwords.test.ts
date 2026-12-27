@@ -3,6 +3,9 @@ import {
   EXPIRY_PRESETS,
   USE_PRESETS,
   countdown,
+  confirmReuse,
+  joinedWithText,
+  passwordName,
   customExpiry,
   emptySecrets,
   isClosed,
@@ -106,6 +109,8 @@ describe('status', () => {
   test('closed means protected without a permanent or live password', () => {
     const s = (over: Partial<ServerPasswords>): ServerPasswords => ({
       next: null,
+      earlier_next: null,
+      permanent_id: null,
       protected: true,
       permanent: false,
       closed: false,
@@ -177,5 +182,44 @@ describe('tooShort', () => {
     expect(tooShort('12345678')).toBe(false)
     expect(tooShort('ééééééé')).toBe(true)
     expect(tooShort('😀😀😀😀😀😀😀😀')).toBe(false)
+  })
+})
+
+describe('password history', () => {
+  test('list rows and member attribution include the stable number', () => {
+    expect(passwordName('Spring', 12)).toBe('Spring #12')
+    expect(joinedWithText({ kind: 'extra', id: 12, label: 'Spring' })).toBe(
+      'Joined with Spring #12'
+    )
+    expect(joinedWithText({ kind: 'permanent', id: 3, label: null })).toBe(
+      'Joined with Server password #3'
+    )
+    expect(joinedWithText({ kind: 'removed', id: 7, label: null })).toBe(
+      'Joined with Removed password #7'
+    )
+    expect(joinedWithText({ kind: 'instance', id: 0, label: null })).toBe('Added by the instance')
+  })
+
+  test('reuse requires a second write for the prompted id, cancellation changes nothing', async () => {
+    const attempts: number[] = []
+    const write = async (id: number) => {
+      attempts.push(id)
+      if (!id) throw Error('This password was used here before (#42). Use it again?')
+      return 'saved'
+    }
+    expect(await confirmReuse(req => req.onCancel?.(), write)).toBeNull()
+    expect(attempts).toEqual([0])
+    expect(await confirmReuse(req => req.action(''), write)).toBe('saved')
+    expect(attempts).toEqual([0, 0, 42])
+    await expect(
+      confirmReuse(
+        () => {
+          throw Error('unexpected prompt')
+        },
+        async () => {
+          throw Error('That password was used up. Pick another one.')
+        }
+      )
+    ).rejects.toThrow('used up')
   })
 })

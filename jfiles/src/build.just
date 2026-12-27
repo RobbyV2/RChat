@@ -48,12 +48,12 @@ build-frontend: deps build-wasm
 # Usage: just src build-static https://api.example.com
 [doc("Build the static frontend baked with a remote API URL (for an api-only server)")]
 build-static api_url: deps build-wasm
-  cd {{ROOT}} && {{STAMP}} static {{WEB_IN}} --in docs assets scripts/bundle_docs.ts --out apps/web/out/index.html apps/web/out/404.html -- 'STATIC_EXPORT=true NEXT_PUBLIC_API_URL={{api_url}} bun run build && cp apps/web/out/index.html apps/web/out/404.html && {{DOTENVX}} bun scripts/bundle_docs.ts'
+  cd {{ROOT}} && {{STAMP}} static {{WEB_IN}} --in docs assets scripts/bundle_docs.ts --env DOCS_BUILD --out apps/web/out -- 'STATIC_EXPORT=true NEXT_PUBLIC_API_URL={{api_url}} bun run build && cp apps/web/out/index.html apps/web/out/404.html && {{DOTENVX}} bun scripts/bundle_docs.ts'
   @echo "Static site in {{WEB}}/out (API: {{api_url}}); serve it on any static host."
 
 # Build the client-only app for a static host
 build-client: deps build-wasm
-  cd {{ROOT}} && {{STAMP}} client {{WEB_IN}} --in docs assets scripts/bundle_docs.ts --out apps/web/out/index.html apps/web/out/404.html -- 'STATIC_EXPORT=true NEXT_PUBLIC_CLIENT_ONLY=true bun run build && cp apps/web/out/index.html apps/web/out/404.html && {{DOTENVX}} bun scripts/bundle_docs.ts'
+  cd {{ROOT}} && {{STAMP}} client {{WEB_IN}} --in docs assets scripts/bundle_docs.ts --env DOCS_BUILD --out apps/web/out -- 'STATIC_EXPORT=true NEXT_PUBLIC_CLIENT_ONLY=true bun run build && cp apps/web/out/index.html apps/web/out/404.html && {{DOTENVX}} bun scripts/bundle_docs.ts'
 
 # Build everything for production (full mode); DOCS_BUILD=off skips the docs
 build-all: build-wasm build-api build-frontend

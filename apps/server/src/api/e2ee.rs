@@ -75,8 +75,10 @@ impl E2eeOn {
 impl FromRequestParts<AppState> for E2eeOn {
     type Rejection = ApiError;
 
-    async fn from_request_parts(_: &mut Parts, state: &AppState) -> Result<E2eeOn, ApiError> {
-        E2eeOn::of(&state.db).await
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<E2eeOn, ApiError> {
+        let on = E2eeOn::of(&state.db).await?;
+        crate::infrastructure::domains::caps::encryption_request(state, &parts.headers).await?;
+        Ok(on)
     }
 }
 
@@ -112,6 +114,7 @@ impl E2eeDevice {
         token: &str,
     ) -> Result<Self, ApiError> {
         let on = E2eeOn::of(db).await?;
+        crate::infrastructure::domains::caps::encryption(db, &user.username).await?;
         if let Some(grant) = user.principal.grant() {
             if !grant.scopes.contains("encrypted.send") {
                 return Err(ApiError::insufficient_scope("encrypted.send"));
@@ -150,6 +153,7 @@ impl FromRequestParts<AppState> for E2eeDevice {
     ) -> Result<E2eeDevice, ApiError> {
         let on = E2eeOn::of(&state.db).await?;
         let Authed(user) = Authed::from_request_parts(parts, state).await?;
+        crate::infrastructure::domains::caps::encryption(&state.db, &user.username).await?;
         if user.principal.grant().is_some() {
             let device = Self::from_grant(&user, on)?;
             let axum::extract::Path(params) = axum::extract::Path::<

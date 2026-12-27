@@ -39,11 +39,23 @@ const call = (text: string) => {
   return text
 }
 
+// Include routers mounted by federation and infrastructure. Their other
+// endpoints use separate protocols outside the versioned API.
+const sources = () => {
+  const paths = new Set(rustFiles(api))
+  const registry = readFileSync(join(api, 'openapi.rs'), 'utf8')
+  for (const [, file] of registry.matchAll(/"\/api\/v1",\s*include_str!\("([^"]+\.rs)"\)/g))
+    paths.add(join(api, file))
+  return paths
+}
+
 // Every `.route("path", method(...))` under the API sources, as `METHOD path`.
 const scanned = () => {
   const found = new Set<string>()
-  for (const file of rustFiles(api)) {
-    const code = readFileSync(file, 'utf8').split('#[cfg(test)]')[0]
+  for (const file of sources()) {
+    const code = readFileSync(file, 'utf8')
+      .replace(/#\[cfg\(test\)]\s*mod \w+;/g, '')
+      .split('#[cfg(test)]')[0]
     for (const chunk of code.split('.route(').slice(1)) {
       const body = call(chunk)
       const path = /^\s*"([^"]+)"/.exec(body)?.[1]
@@ -88,6 +100,19 @@ describe('trust classes', () => {
     })
     for (const rate of Object.values(table.costs))
       expect([rate.accounts, rate.guests]).toEqual([true, true])
+  })
+
+  test('workspace operations use the server classes including read-only POST queries', () => {
+    expect(table.routes.read).toEqual(['POST /apps/{app}/query'])
+    expect(table.routes.write ?? []).toEqual([])
+    expect(table.routes.create).toContain('POST /servers/{name}/apps')
+    expect(table.routes.create).toContain('POST /dms/{dm}/apps')
+    expect(table.routes.upload).toContain('POST /apps/{app}/sheets/{book}/import')
+    for (const [kind, rows] of Object.entries(table.routes))
+      for (const line of rows) {
+        const method = line.split(' ')[0]
+        expect(kind).not.toBe(table.default[method] ?? table.default.other)
+      }
   })
 
   test('every listed route is a route in the sources', () => {

@@ -60,8 +60,10 @@ pub const PINNED_ENV: &str = st::SETTINGS_PINNED.env();
 static CONTROLS: LazyLock<Vec<Control>> = LazyLock::new(|| {
     rchat_settings::ALL
         .iter()
+        .copied()
         .filter(|setting| setting.scope == Scope::Live)
-        .map(|setting| Control::of(setting))
+        .chain(crate::server_plugins::switches())
+        .map(Control::of)
         .collect()
 });
 
@@ -82,7 +84,7 @@ pub(crate) static ROWS_SQL: LazyLock<String> = LazyLock::new(|| {
 
 impl Control {
     /// The control of a setting the admin page changes.
-    fn of(setting: &'static Setting) -> Control {
+    pub(crate) fn of(setting: &'static Setting) -> Control {
         let Setting {
             env,
             key,
@@ -181,6 +183,14 @@ impl Control {
                 _ => parse_servers(raw)
                     .ok_or_else(|| format!("expected none or up to {SERVERS_MAX} server names")),
             },
+            Kind::Text { min, max, lines } if self.key == st::STORAGE_PLACEMENT.key() => {
+                let text = brand::clean_text(raw, min, max, lines)?;
+                crate::infrastructure::stores::validate_site(&text)?;
+                Ok(text)
+            }
+            Kind::Text { .. } if self.key == st::SSO_GROUP_PROFILES.key() => {
+                super::sso_rules::parse_rules(raw)
+            }
             Kind::Text { min, max, lines } => {
                 let text = brand::clean_text(raw, min, max, lines)?;
                 use super::trust::settings as pow;
@@ -612,11 +622,18 @@ pub(crate) fn number(key: &str, stored: Option<&str>) -> Option<i64> {
 /// What a start that changed stored controls from the server config still owes: files re-timed
 /// under a changed upload expiry cap, and the settings told to every client, once.
 pub async fn config_applied(state: &AppState) {
+    announce(state, crate::db::take_config_start(&state.db)).await;
+}
+
+pub(crate) async fn announce(state: &AppState, result: ConfigStart) {
     let ConfigStart {
         changes,
         forgotten: _,
-    } = crate::db::take_config_start(&state.db);
-    if changes.is_empty() {
+        access,
+    } = result;
+    let domains = access.domains;
+    access.notify(state);
+    if changes.is_empty() && !domains {
         return;
     }
     if let Some(cap) = changes.iter().find(|c| c.key == upload_expiry::CAP_KEY)
@@ -626,7 +643,7 @@ pub async fn config_applied(state: &AppState) {
     }
     let settings = PublicSettings::load(&state.db).await;
     state.hub.broadcast(WsEvent::SettingsChanged { settings });
-    if changes.iter().any(|c| brand::KEYS.contains(&c.key)) {
+    if domains || changes.iter().any(|c| brand::KEYS.contains(&c.key)) {
         brand::announce(state).await;
     }
 }
@@ -639,9 +656,53 @@ pub(crate) struct ConfigRecords {
 
 impl ConfigRecords {
     pub(crate) async fn load(db: &Db) -> sqlx::Result<ConfigRecords> {
+        Self::load_on(&mut *db.acquire().await?).await
+    }
+
+    pub(crate) async fn load_on(conn: &mut sqlx::AnyConnection) -> sqlx::Result<ConfigRecords> {
         Ok(ConfigRecords {
-            rows: crate::db::instance::config_records(db).await?,
+            rows: crate::db::instance::config_records(conn).await?,
         })
+    }
+
+    pub(crate) fn file(&self, control: &Control) -> bool {
+        control
+            .keys()
+            .iter()
+            .any(|key| self.rows.contains_key(*key))
+    }
+
+    pub(crate) fn editable(&self, control: &Control) -> Result<(), super::ApiError> {
+        if self.file(control) {
+            return Err(super::ApiError::invalid(
+                "Set in the config file",
+                control.key,
+            ));
+        }
+        if self.pins(control) {
+            return Err(super::ApiError::invalid(
+                format!("Set in the server config: {}", control.env),
+                control.key,
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn source(&self, control: &Control, value: &str) -> &'static str {
+        if self.file(control) {
+            "file"
+        } else if self.pins(control) {
+            "pinned"
+        } else if self
+            .config(control)
+            .is_some_and(|env| control.same(value, env))
+        {
+            "env"
+        } else if self.config(control).is_none() && control.same(value, control.default) {
+            "default"
+        } else {
+            "page"
+        }
     }
 
     /// The stored form of what the env said for `control` at the last start that set it.
@@ -794,7 +855,10 @@ mod tests {
         assert_eq!(control("server_creators").kind, Kind::Names);
         let registration = control(Registration::KEY);
         assert_eq!(registration.env, Registration::ENV);
-        assert_eq!(registration.kind, Kind::Choice(&["open", "sso", "closed"]));
+        assert_eq!(
+            registration.kind,
+            Kind::Choice(&["open", "codes", "sso", "closed"])
+        );
         assert_eq!(registration.default, Registration::default().as_str());
         assert_eq!(control("profanity_targets").kind, Kind::Targets);
         assert_eq!(control("profanity_strict_file_names").kind, Kind::Switch);
@@ -977,7 +1041,9 @@ mod tests {
             let want = match c.kind {
                 Kind::Switch => "expected on or off".to_string(),
                 Kind::Choice(words) => match words {
-                    ["open", "sso", "closed"] => "expected open, sso or closed".to_string(),
+                    ["open", "codes", "sso", "closed"] => {
+                        "expected open, codes, sso or closed".to_string()
+                    }
                     ["everyone", "nobody", "some"] => {
                         "expected everyone, nobody or some".to_string()
                     }
@@ -996,6 +1062,7 @@ mod tests {
                     ["admins", "off"] => "expected admins or off".to_string(),
                     ["on", "not_admins", "off"] => "expected on, not_admins or off".to_string(),
                     ["off", "admins", "everyone"] => "expected off, admins or everyone".to_string(),
+                    ["off", "listed", "any"] => "expected off, listed or any".to_string(),
                     ["both", "guests", "accounts", "none"] => {
                         "expected both, guests, accounts or none".to_string()
                     }
@@ -1085,6 +1152,38 @@ mod tests {
             Some("0")
         );
         assert_eq!(control("p2p").read(&table(&[row("sfu", "0")])), None);
+    }
+
+    #[test]
+    fn federation_seeds_keep_the_three_server_policies_independent() {
+        let set = ControlSeeds::of(&[
+            ("FEATURE_FED", "on"),
+            ("FEATURE_FED_ALLOWLIST", "on"),
+            ("FEATURE_FED_INVITES", "off"),
+            ("FEATURE_FED_PROFILES", "off"),
+            ("FEATURE_FED_REPORTS", "off"),
+            ("FEATURE_FED_DIRECTORY", "off"),
+            ("FEATURE_FED_SERVERS_IN", "off"),
+            ("FEATURE_FED_SERVERS_OUT", "any"),
+            ("FEATURE_FED_SERVERS_HOLD", "Listed"),
+            (PINNED_ENV, "FEATURE_FED_SERVERS_HOLD"),
+        ])
+        .expect("federation controls");
+        assert_eq!(set.value("fed"), Some("1"));
+        assert_eq!(set.value("fed_allowlist"), Some("1"));
+        for key in [
+            "fed_invites",
+            "fed_profiles",
+            "fed_reports",
+            "fed_directory",
+        ] {
+            assert_eq!(set.value(key), Some("0"), "{key}");
+        }
+        assert_eq!(set.value("fed_servers_in"), Some("off"));
+        assert_eq!(set.value("fed_servers_out"), Some("any"));
+        assert_eq!(set.value("fed_servers_hold"), Some("listed"));
+        assert_eq!(set.pinned, ["fed_servers_hold"]);
+        assert!(ControlSeeds::of(&[("FEATURE_FED_SERVERS_HOLD", "on")]).is_err());
     }
 
     #[test]

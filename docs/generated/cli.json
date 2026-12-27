@@ -36,6 +36,24 @@
       "required": false,
       "short": null,
       "value": "ROLES"
+    },
+    {
+      "help": "List the server plugins compiled into this binary without starting it",
+      "id": "plugins",
+      "long": "plugins",
+      "positional": false,
+      "required": false,
+      "short": null,
+      "value": null
+    },
+    {
+      "help": "Print the compiled plugin list as JSON",
+      "id": "plugins_json",
+      "long": "json",
+      "positional": false,
+      "required": false,
+      "short": null,
+      "value": null
     }
   ],
   "commands": [
@@ -144,6 +162,57 @@
           "commands": [],
           "name": "explain",
           "usage": "server config explain <NAME>"
+        },
+        {
+          "about": "Validate the access file against the database and list proposed account bindings",
+          "args": [
+            {
+              "help": "Read this file instead of the configured source",
+              "id": "file",
+              "long": "file",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "FILE"
+            }
+          ],
+          "commands": [],
+          "name": "check",
+          "usage": "server config check [OPTIONS]"
+        },
+        {
+          "about": "Apply the access file and the server's setting overrides in one transaction",
+          "args": [
+            {
+              "help": "Read this file instead of the configured source",
+              "id": "file",
+              "long": "file",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "FILE"
+            }
+          ],
+          "commands": [],
+          "name": "apply",
+          "usage": "server config apply [OPTIONS]"
+        },
+        {
+          "about": "Print access settings as TOML, without plaintext registration codes",
+          "args": [
+            {
+              "help": "Include up to 10,000 accounts with explicit access or administration",
+              "id": "users",
+              "long": "users",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            }
+          ],
+          "commands": [],
+          "name": "export",
+          "usage": "server config export [OPTIONS]"
         }
       ],
       "name": "config",
@@ -193,7 +262,7 @@
       "usage": "server audit <COMMAND>"
     },
     {
-      "about": "Set sign-up to open, closed or single sign-on only",
+      "about": "Set sign-up to open, code required, closed or single sign-on only",
       "args": [
         {
           "help": null,
@@ -208,6 +277,128 @@
       "commands": [],
       "name": "signup",
       "usage": "server signup <MODE>"
+    },
+    {
+      "about": "Manage registration codes on the host",
+      "args": [],
+      "commands": [
+        {
+          "about": "Issue a generated code and show it once",
+          "args": [
+            {
+              "help": "Private label for tracking sign-ups",
+              "id": "label",
+              "long": "label",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "LABEL"
+            },
+            {
+              "help": "Access profile key, name or numeric id. Omit for Default",
+              "id": "profile",
+              "long": "profile",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "PROFILE"
+            },
+            {
+              "help": "Also join this server by key. Repeat for multiple servers",
+              "id": "servers",
+              "long": "server",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "SERVERS"
+            },
+            {
+              "help": "Maximum number of uses. Defaults to one",
+              "id": "uses",
+              "long": "uses",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "USES"
+            },
+            {
+              "help": "Allow unlimited uses",
+              "id": "unlimited",
+              "long": "unlimited",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            },
+            {
+              "help": "Expire after a duration such as 7d, 24h, 30m or a number of seconds",
+              "id": "expires_in",
+              "long": "expires-in",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "EXPIRES_IN"
+            },
+            {
+              "help": "No expiration",
+              "id": "never",
+              "long": "never",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            },
+            {
+              "help": "Give the new account site administration. One use, 24 hours by default",
+              "id": "site_admin",
+              "long": "site-admin",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            }
+          ],
+          "commands": [],
+          "name": "create",
+          "usage": "server code create [OPTIONS]"
+        },
+        {
+          "about": "List code ids and terms as JSON. Use the next cursor to continue",
+          "args": [
+            {
+              "help": null,
+              "id": "cursor",
+              "long": "cursor",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "CURSOR"
+            }
+          ],
+          "commands": [],
+          "name": "list",
+          "usage": "server code list [OPTIONS]"
+        },
+        {
+          "about": "Stop a code by id",
+          "args": [
+            {
+              "help": null,
+              "id": "id",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "ID"
+            }
+          ],
+          "commands": [],
+          "name": "revoke",
+          "usage": "server code revoke <ID>"
+        }
+      ],
+      "name": "code",
+      "usage": "server code <COMMAND>"
     },
     {
       "about": "Manage accounts in the instance's database. Works while the server runs",
@@ -343,6 +534,15 @@
               "required": false,
               "short": null,
               "value": "DISPLAY_NAME"
+            },
+            {
+              "help": "Access profile key, name or numeric id. Omit for Default",
+              "id": "profile",
+              "long": "profile",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "PROFILE"
             }
           ],
           "commands": [],
@@ -421,6 +621,64 @@
       ],
       "name": "user",
       "usage": "server user <COMMAND>"
+    },
+    {
+      "about": "Manage site administrators locally, including recovery on a site without administrators",
+      "args": [],
+      "commands": [
+        {
+          "about": "List administrators, account numbers and sign-in availability as JSON",
+          "args": [],
+          "commands": [],
+          "name": "list",
+          "usage": "server admin list"
+        },
+        {
+          "about": "Give an existing account administration",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            }
+          ],
+          "commands": [],
+          "name": "grant",
+          "usage": "server admin grant <NAME>"
+        },
+        {
+          "about": "Remove an administrator. Zero administrators must be allowed in configuration",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            },
+            {
+              "help": null,
+              "id": "confirm_last",
+              "long": "confirm-last",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            }
+          ],
+          "commands": [],
+          "name": "revoke",
+          "usage": "server admin revoke [OPTIONS] <NAME>"
+        }
+      ],
+      "name": "admin",
+      "usage": "server admin <COMMAND>"
     },
     {
       "about": "Manage the instance's encryption keys",
@@ -584,7 +842,7 @@
           "usage": "server storage verify"
         },
         {
-          "about": "Move uploads between the database and S3. Stop all servers first",
+          "about": "Move default uploads between the database and S3. Named stores keep their assigned uploads. Stop all servers first",
           "args": [
             {
               "help": null,

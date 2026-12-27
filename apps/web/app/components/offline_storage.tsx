@@ -1,5 +1,6 @@
 'use client'
 
+import { policyOf } from '../lib/policy'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { FileX, HardDrive, MessagesSquare, Pause, Play, Server, Trash2 } from 'lucide-react'
 import { fmtSize, plural } from '../lib/bytes'
@@ -26,6 +27,9 @@ import { Covered } from './covered'
 import { Name } from './name'
 import { SettingSwitch } from './settings_fields'
 import { Dialog, FieldError, Masked } from './ui'
+import { OfflineLetters } from './letters/offline'
+import { DownloadedForum } from './forum/downloaded'
+import { DownloadedRoomEvents, savedCount } from './room/downloaded_room_events'
 
 export function OfflineStorage() {
   const account = useAccount()
@@ -64,6 +68,7 @@ export function OfflineStorage() {
               <Name of={accountLabel('@' + username)} fit />
               <Name of={instanceAddress(instance.host)} fit />
             </Row>
+            <OfflineLetters />
             <Downloads history={history} />
             <Copies history={history} />
           </Stack>
@@ -188,6 +193,7 @@ function RetentionControls({ history, disabled }: { history: ViewedHistory; disa
 }
 
 function Downloads({ history }: { history: ViewedHistory }) {
+  const disabled = useStore(s => policyOf(s)?.values.bulk === false)
   const account = useAccount()
   const revision = useSyncExternalStore(history.subscribe, history.snapshot, history.snapshot)
   const [rows, setRows] = useState<Download[] | null>(null)
@@ -207,6 +213,13 @@ function Downloads({ history }: { history: ViewedHistory }) {
   const serverNames = Object.keys(servers)
   const currentServer = view?.kind === 'channel' ? view.server : null
   const [selectedServer, setSelectedServer] = useState('')
+  const [opened, setOpened] = useState<Scope | null>(null)
+  const eventsEnabled = useStore(s => s.settings.room_events)
+  const schedule =
+    currentServer &&
+    view?.kind === 'channel' &&
+    eventsEnabled &&
+    servers[currentServer]?.channels.some(c => c.id === view.channelId && c.kind === 'voice')
   const target = (() => {
     if (!view) return null
     if (view.kind === 'channel') return history.downloads.target(`c:${view.channelId}`, view.server)
@@ -292,6 +305,11 @@ function Downloads({ history }: { history: ViewedHistory }) {
   return (
     <Stack gap="sm">
       <p className="text-sm font-medium text-on-surface">Conversation downloads</p>
+      {disabled && (
+        <p role="status" className="text-sm text-on-surface-variant">
+          New downloads are off for your account. You can still remove saved copies.
+        </p>
+      )}
       <p className="text-sm text-on-surface-variant">
         Manual downloads are kept until you remove them. Downloads stop on metered connections.
         Automatic text storage is separate.
@@ -384,7 +402,13 @@ function Downloads({ history }: { history: ViewedHistory }) {
               })
             }
           >
-            {current ? 'Resume this conversation' : 'Download this conversation'}
+            {schedule
+              ? current?.saved
+                ? 'Refresh room schedule'
+                : 'Download room schedule'
+              : current
+                ? 'Resume this conversation'
+                : 'Download this conversation'}
           </Button>
           {current &&
             currentState &&
@@ -408,16 +432,35 @@ function Downloads({ history }: { history: ViewedHistory }) {
         const copy = download.saved ?? download.pending
         if (!copy) return null
         const state = history.downloads.state(download.scope)
+        const readable =
+          (!!copy.forum || (!!copy.schedule && eventsEnabled)) &&
+          !download.denied &&
+          !!history.downloads.target(download.scope, download.server)
         return (
           <Row key={download.scope} gap="xs" align="center">
             <ListRow
               label={download.label}
-              description={`${plural(copy.held, 'message')} · ${fmtSize(copy.bytes)} · ${
-                state ?? (download.pending ? 'paused or incomplete' : 'up to date')
+              description={`${savedCount(copy)} · ${fmtSize(copy.bytes)} · ${
+                state ??
+                (download.pending
+                  ? 'paused or incomplete'
+                  : copy.schedule
+                    ? 'saved copy'
+                    : 'up to date')
               }`}
-              disabled
+              disabled={!readable}
+              onClick={() => setOpened(download.scope)}
               place="min-w-0 flex-1"
             />
+            {readable && opened === download.scope && (
+              <Dialog top full title={download.label} onClose={() => setOpened(null)}>
+                {copy.schedule ? (
+                  <DownloadedRoomEvents copy={copy} />
+                ) : (
+                  <DownloadedForum reader={history.downloads} copy={download} />
+                )}
+              </Dialog>
+            )}
             {download.pending && (
               <IconButton
                 icon={state === 'Downloading' || state === 'Queued' ? Pause : Play}
@@ -426,7 +469,9 @@ function Downloads({ history }: { history: ViewedHistory }) {
                     ? 'Pause download'
                     : 'Resume download'
                 }
-                disabled={busy !== null}
+                disabled={
+                  busy !== null || (disabled && state !== 'Downloading' && state !== 'Queued')
+                }
                 onClick={() =>
                   void run(download.scope, async () => {
                     if (state === 'Downloading' || state === 'Queued')
@@ -441,12 +486,14 @@ function Downloads({ history }: { history: ViewedHistory }) {
                 }
               />
             )}
-            <IconButton
-              icon={HardDrive}
-              label="Export offline download"
-              disabled={busy !== null}
-              onClick={() => void run(download.scope, () => exportCopy(download))}
-            />
+            {!copy.schedule && (
+              <IconButton
+                icon={HardDrive}
+                label="Export offline download"
+                disabled={busy !== null}
+                onClick={() => void run(download.scope, () => exportCopy(download))}
+              />
+            )}
             {!!copy.files && (
               <IconButton
                 icon={FileX}

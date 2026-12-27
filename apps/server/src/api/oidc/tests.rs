@@ -956,6 +956,7 @@ async fn linking_needs_reauth_and_a_free_subject() {
             .unwrap()
             .is_some()
     );
+    crate::api::test_util::allow_password(&f.state, "alice").await;
     crate::api::test_util::site_sets(&f.state, json!({"password_login":false})).await;
     let changed = f
         .post_account(
@@ -1004,7 +1005,7 @@ async fn passwordless_accounts_set_a_first_password() {
     assert_eq!(change(json!({"fresh_session":true})).await.status(), 401);
     crate::api::test_util::site_sets(&f.state, json!({"password_login":false})).await;
     let disabled = change(json!({"fresh_session":true})).await;
-    assert_eq!(disabled.status(), 403);
+    assert_eq!(disabled.status(), 404);
     assert_eq!(body(disabled).await["error"], "Password sign-in is off");
     crate::api::test_util::site_sets(&f.state, json!({"password_login":true})).await;
     let code = param(&f.fresh_return(token).await, "code");
@@ -1654,3 +1655,55 @@ async fn backchannel_logout_requires_a_valid_form_and_known_provider() {
 }
 
 mod factors;
+
+#[tokio::test]
+async fn cli_login_needs_instance_consent_and_returns_only_to_the_selected_local_port() {
+    let f = Fixture::new(|_, _| {}).await;
+    let state = URL_SAFE_NO_PAD.encode([9; 32]);
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&f.verifier));
+    for query in [
+        "return=loopback&port=0",
+        "return=loopback&port=1023",
+        "return=loopback&port=65536",
+        "return=loopback",
+        "return=web&port=2345",
+        "return=app&port=2345",
+        "return=loopback&port=2345&origin=https://app.example",
+        "return=loopback&port=2345&confirm=1",
+        "return=loopback&port=2345&ticket=abc",
+    ] {
+        let url = format!(
+            "{}/api/auth/oidc/fake/start?{query}&state={state}&challenge={challenge}",
+            f.origin
+        );
+        assert_eq!(f.get(&url).await.status(), 400, "{query}");
+    }
+    for (port, action) in [(1024, "cancel"), (65535, "allow")] {
+        let start = format!("loopback&port={port}&state={state}");
+        let ret = f.returned(&start).await;
+        assert_eq!(ret.origin().ascii_serialization(), f.origin);
+        let receipt = ret.fragment().unwrap().strip_prefix("consent=").unwrap();
+        let decision = |action: &str| {
+            f.client
+                .post(format!("{}/api/auth/oidc/client-consent", f.origin))
+                .header(header::ORIGIN, &f.origin)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(json!({"receipt":receipt,"action":action}).to_string())
+                .send()
+        };
+        let desc = body(decision("describe").await.unwrap()).await;
+        assert_eq!(desc["origin"], format!("http://127.0.0.1:{port}"));
+        assert_eq!(desc["loopback_state"], state);
+        assert!(desc.get("code").is_none());
+        let reply = body(decision(action).await.unwrap()).await;
+        assert_eq!(reply["loopback_state"], state);
+        assert_eq!(decision("allow").await.unwrap().status(), 400);
+        if action == "allow" {
+            let code = reply["code"].as_str().unwrap();
+            assert_eq!(f.exchange(code, &f.verifier, None).await.status(), 200);
+            assert_eq!(f.exchange(code, &f.verifier, None).await.status(), 400);
+        } else {
+            assert!(reply.get("code").is_none());
+        }
+    }
+}

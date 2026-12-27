@@ -1,5 +1,11 @@
 import { hkdf } from '../crypto/kdf'
 import { mayKeepCopy } from './disappear'
+import {
+  hasPostImage,
+  newerProfileObject,
+  sealImages,
+  transferableObject,
+} from './profile_posts/records'
 import { isShortId } from './state'
 import { isRecord } from '../bytes'
 import { argon2id } from '../crypto/kdf'
@@ -73,7 +79,7 @@ import { hashPages, partRange, readBlock } from './blobs'
 import { sealsFile, storedPart } from './sealed_files'
 import { BLOCK, blockCount, digest } from './hashing'
 import { LOCAL, type Local } from './limits'
-import { DEVICE_META } from './sealed_db'
+import { DEVICE_META, sealingOf } from './sealed_db'
 import { NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
 import { IV_BYTES, SALT_BYTES, type Kdf, type P2pSection } from './section'
 import { time } from '../platform/time'
@@ -621,7 +627,10 @@ export const readStores = async (db: P2pDatabase, skip: ReadonlySet<string> = ne
     const st = tx.objectStore(n)
     const read = await st.getAll()
     // An event stored sealed that didn't open here has nothing to carry.
-    const values = n === 'events' ? read.filter(v => !(v as EventRecord).unreadable) : read
+    const values =
+      n === 'events' || n === 'letters_objects'
+        ? read.filter(v => !(v as EventRecord).unreadable)
+        : read
     const keys = st.keyPath === null ? await st.getAllKeys() : null
     out.set(
       n,
@@ -629,6 +638,15 @@ export const readStores = async (db: P2pDatabase, skip: ReadonlySet<string> = ne
     )
   }
   await tx.done
+  const objects = out.get('letters_objects')
+  if (objects) {
+    const self = out.get('self')?.[0]?.value as SelfRecord | undefined
+    const owner = self ? keyId(self.ik.pk) : null
+    out.set(
+      'letters_objects',
+      objects.filter(r => transferableObject(r.value, owner))
+    )
+  }
   return out
 }
 
@@ -893,9 +911,11 @@ export const parseDump = async (bytes: Uint8Array, lim: TransferLimits = LOCAL):
   if (selfRows.length === 1 && isRecord(self) && self.moved) throw new TransferError(MOVED_DUMP)
   if (selfRows.length !== 1 || !isSelf(self)) throw damaged()
   let skipped = 0
+  const owner = keyId(self.ik.pk)
   for (const [name, rows] of stores) {
-    if (!Object.hasOwn(ROW_CHECKS, name)) continue
-    const ok = ROW_CHECKS[name]
+    if (name !== 'letters_objects' && !Object.hasOwn(ROW_CHECKS, name)) continue
+    const ok =
+      name === 'letters_objects' ? (x: unknown) => transferableObject(x, owner) : ROW_CHECKS[name]
     const kept = rows.filter(r => ok(r.value, lim))
     skipped += rows.length - kept.length
     stores.set(
@@ -1336,7 +1356,9 @@ const merge = async (
       const key = inline ? keyOf(r.value, st.keyPath as string | string[]) : r.key
       if (key === undefined) continue
       const v = name === 'dropped' ? { ...(r.value as object), imp: true } : r.value
-      if ((await st.get(key)) === undefined) await (inline ? st.put(v) : st.put(v, r.key))
+      const have = await st.get(key)
+      if (have === undefined || (name === 'letters_objects' && newerProfileObject(have, v, ik)))
+        await (inline ? st.put(v) : st.put(v, r.key))
     }
   }
   return { kind: 'merge', contacts, rooms: theirs.size, events, skipped }
@@ -1368,6 +1390,22 @@ export const applyImport = async (
   const now = opts.now ?? time().now()
   const lim = opts.lim ?? LOCAL
   const names = storeNames(db)
+  const checkDestination = (local: SelfRecord | undefined) => {
+    if (
+      opts.destinationKey !== undefined &&
+      (local ? keyId(local.ik.pk) : null) !== opts.destinationKey
+    )
+      throw new TransferError(CHANGED)
+    if (importKind(local, dump) !== kind) throw new TransferError(CHANGED)
+  }
+  if (rowsOf(dump, 'letters_objects').some(row => hasPostImage(row.value))) {
+    // Creating a device key needs a transaction of its own. Check the target
+    // before doing so, then check again when the import transaction begins.
+    checkDestination(await db.get('self', 'me'))
+    if (opts.signal?.aborted) throw new Cancelled()
+    opts.check?.()
+    await sealImages(sealingOf(db), keyId(dump.self.ik.pk))
+  }
   const tx = db.transaction(names as StoreName[], 'readwrite') as unknown as LooseTx
   tx.done.catch(() => {})
   const abort = () => {
@@ -1382,12 +1420,7 @@ export const applyImport = async (
     if (opts.signal?.aborted) throw new Cancelled()
     opts.check?.()
     const local = (await tx.objectStore('self').get('me')) as SelfRecord | undefined
-    if (
-      opts.destinationKey !== undefined &&
-      (local ? keyId(local.ik.pk) : null) !== opts.destinationKey
-    )
-      throw new TransferError(CHANGED)
-    if (importKind(local, dump) !== kind) throw new TransferError(CHANGED)
+    checkDestination(local)
     if (alreadyImported(local, dump)) {
       await tx.done
       return { kind: 'merge', contacts: 0, rooms: 0, events: 0, skipped: 0 }

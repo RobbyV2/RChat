@@ -1,6 +1,7 @@
 'use client'
 
 import { ChatFoot } from '../chat_foot'
+import { PeerMesh } from '../mesh_peer'
 import { JoinBanner } from '../onboarding_join'
 import { personCalled } from '../../lib/names'
 import { FORUMS_ENABLED } from '../../lib/forum/rules'
@@ -351,6 +352,7 @@ function IdentityChatBody(props: ChatBodyProps) {
           ))}
           {chat.ch && <RoomOnlyYou room={chat.room} ch={chat.ch} />}
         </MessageList>
+        {!shut && <PeerMesh key={scope} chat={chat} />}
         <ChatFoot scope={scope} sheet={selecting && !wide}>
           {!shut && (storageFull || props.peerFull) && (
             <GateNote data-p2p-full role="status">

@@ -26,7 +26,9 @@ Send the token on every request as `Authorization: Bearer <token>`. A token is 6
 - A sign-in with the account's backup phrase (`POST /api/v1/auth/recovery`), which ends every earlier session.
 - `SESSION_MAX_AGE_SECS` or `SESSION_IDLE_SECS`, when the instance sets them (both are 0, no limit, by default).
 
-Sign-up answers 404 unless `registration` is `open` and `password_login` is on in `GET /api/v1/settings`. With single sign-on set up, `GET /api/v1/auth/oidc/{provider}/start` starts a provider sign-in and `POST /api/v1/auth/oidc/exchange` turns the provider's one-time code into a session token.
+Check `registration` in `GET /api/v1/settings`. Password sign-up is available in `open` and `codes` modes. In `codes` mode, include `code` in the registration request. If `password_login` is off by default, either mode requires a code that assigns a profile allowing passwords. A domain that disables password sign-in refuses password sign-up. You can check a code without spending it by sending `{"code": "..."}` to `POST /api/v1/auth/registration/check`.
+
+With single sign-on set up, `GET /api/v1/auth/oidc/{provider}/start` starts a provider sign-in and `POST /api/v1/auth/oidc/exchange` turns the provider's one-time code into a session token.
 
 ## Two-factor sign-in
 

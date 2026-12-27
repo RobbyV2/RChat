@@ -165,7 +165,16 @@ pub(crate) async fn create(
     Json(req): Json<NewReminderReq>,
 ) -> Result<Json<Reminder>, ApiError> {
     let db = &state.db;
-    site_on(&Settings::cached(db).await)?;
+    let mut settings = Settings::cached(db).await;
+    settings.reminders = super::access_profiles::for_caller(
+        db,
+        &user.username,
+        rchat_access_policy::Switch::Reminders,
+        settings.reminders,
+        &rchat_settings::items::FEATURE_REMINDERS,
+    )
+    .await?;
+    site_on(&settings)?;
     let note = req.note.trim().to_string();
     if note.chars().count() > NOTE_MAX {
         return Err(ApiError::invalid("The note is too long", "note"));

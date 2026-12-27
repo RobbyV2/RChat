@@ -16,7 +16,7 @@ macro_rules! marker {
 
 pub mod message {
     use super::*;
-    use crate::{Deleted, MessageDraft, MessageDto};
+    use crate::{Deleted, MessageDraft, MessageDto, MessageEdit};
 
     marker! {
         /// message.create@1: a message about to be stored, after the gate and core validation.
@@ -47,6 +47,25 @@ pub mod message {
     impl Event for Create1 {}
 
     marker! {
+        /// An author's edit, after the gate, with its event after the write.
+        Edit1
+    }
+
+    impl Point for Edit1 {
+        const ID: &'static str = "message.edit";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(1000);
+        type Input = MessageEdit;
+        type Output = MessageEdit;
+
+        fn permits_input(before: &MessageEdit, after: &MessageEdit, _: &str) -> bool {
+            before.same_edit(after)
+        }
+    }
+    impl Before for Edit1 {}
+    impl Event for Edit1 {}
+
+    marker! {
         /// message.deleted@1: after a member's or an automation's delete commits. A site admin
         /// acting through instance powers runs no point.
         Deleted1
@@ -67,6 +86,87 @@ pub mod message {
         note = "message.send@1 was removed in API 1.0. Use message.create@1: body() is now text()"
     )]
     pub struct Send1;
+}
+
+pub mod channel {
+    use super::*;
+    use crate::{ChannelCreated, ChannelDeleted, ChannelDraft};
+
+    marker! {
+        /// Channel management has been authorized. Only a successful commit triggers events.
+        Create1
+    }
+    impl Point for Create1 {
+        const ID: &'static str = "channel.create";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_secs(1);
+        type Input = ChannelDraft;
+        type Output = ChannelCreated;
+
+        fn permits_input(before: &ChannelDraft, after: &ChannelDraft, _: &str) -> bool {
+            before.same_creation(after)
+        }
+    }
+    impl Before for Create1 {}
+    impl Event for Create1 {}
+
+    marker! { Deleted1 }
+    impl Point for Deleted1 {
+        const ID: &'static str = "channel.deleted";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_secs(1);
+        type Input = ChannelDeleted;
+        type Output = ChannelDeleted;
+    }
+    impl Event for Deleted1 {}
+}
+
+pub mod instance {
+    use super::*;
+
+    marker! {
+        /// This copy is listening. A failed start never emits this event.
+        Started1
+    }
+    impl Point for Started1 {
+        const ID: &'static str = "instance.started";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_secs(5);
+        type Input = ();
+        type Output = ();
+    }
+    impl Event for Started1 {}
+
+    marker! {
+        /// Shutdown has begun. Flush within the remaining shutdown budget.
+        Stopping1
+    }
+    impl Point for Stopping1 {
+        const ID: &'static str = "instance.stopping";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_secs(5);
+        type Input = ();
+        type Output = ();
+    }
+    impl Event for Stopping1 {}
+}
+
+pub mod settings {
+    use super::*;
+    use crate::SettingChanged;
+
+    marker! {
+        /// Delivered only to the plugin that owns this control.
+        Changed1
+    }
+    impl Point for Changed1 {
+        const ID: &'static str = "settings.changed";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_secs(1);
+        type Input = SettingChanged;
+        type Output = SettingChanged;
+    }
+    impl Event for Changed1 {}
 }
 
 pub mod gate {
@@ -160,7 +260,8 @@ pub mod reaction {
     use crate::MessageDto;
 
     marker! {
-        /// reaction.add@1 accepts after and event handlers.
+        /// reaction.add@1 lets a check refuse the proposed emoji. After and
+        /// event handlers run once for a newly committed reaction.
         Add1
     }
 
@@ -170,13 +271,16 @@ pub mod reaction {
         const DEADLINE: Duration = Duration::from_millis(500);
         type Input = MessageDto;
         type Output = MessageDto;
+
+        fn permits_input(before: &MessageDto, after: &MessageDto, _: &str) -> bool {
+            before.same_reaction(after)
+        }
     }
+    impl Before for Add1 {}
     impl Event for Add1 {}
     impl After for Add1 {
         fn same_identity(before: &MessageDto, after: &MessageDto) -> bool {
-            before.id() == after.id()
-                && before.place() == after.place()
-                && before.author() == after.author()
+            before.same_reaction(after)
         }
     }
 }

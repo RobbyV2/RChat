@@ -121,6 +121,10 @@ pub(crate) async fn create_separator(
     let server = access.name().to_string();
     let actor = may_manage_channels.actor().clone();
     let mut tx = state.db.begin().await?;
+    let room_layout = Box::pin(crate::fed::rooms::categories::begin(
+        &state, &mut tx, &server, &user,
+    ))
+    .await?;
     bump(&mut tx, &server, None).await?;
     let before = load_layout(&mut tx, &server).await?;
     let count: i64 = sqlx::query("SELECT COUNT(*) FROM channel_separators WHERE server = $1")
@@ -159,6 +163,7 @@ pub(crate) async fn create_separator(
     )
     .await?;
     let layout = load_layout(&mut tx, &server).await?;
+    Box::pin(room_layout.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     let separator = placed(layout.as_ref(), id)?;
     if let Some(layout) = layout {
@@ -207,6 +212,10 @@ pub(crate) async fn update_separator(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
+    let room_layout = Box::pin(crate::fed::rooms::categories::begin(
+        &state, &mut tx, &server, &user,
+    ))
+    .await?;
     bump(&mut tx, &server, None).await?;
     let before = load_layout(&mut tx, &server).await?;
     let was = placed(before.as_ref(), id)?;
@@ -232,6 +241,7 @@ pub(crate) async fn update_separator(
         .await?;
     }
     let layout = load_layout(&mut tx, &server).await?;
+    Box::pin(room_layout.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     let separator = placed(layout.as_ref(), id)?;
     if let Some(layout) = layout {
@@ -272,6 +282,10 @@ pub(crate) async fn delete_separator(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
+    let room_layout = Box::pin(crate::fed::rooms::categories::begin(
+        &state, &mut tx, &server, &user,
+    ))
+    .await?;
     bump(&mut tx, &server, None).await?;
     let before = load_layout(&mut tx, &server).await?;
     let gone = placed(before.as_ref(), id)?;
@@ -290,6 +304,7 @@ pub(crate) async fn delete_separator(
     )
     .await?;
     let layout = load_layout(&mut tx, &server).await?;
+    Box::pin(room_layout.finish(&state, &mut tx)).await?;
     tx.commit().await?;
     if let Some(layout) = layout {
         announce(&state, &server, layout, None, before);

@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::api::{ApiError, account_deletion, admin_users, auth, instance_audit, names};
-use crate::db::{Db, PURGING_HASH, accounts, now};
+use crate::db::{Db, now};
 use crate::sso::config::SsoConfig;
 
 pub(super) async fn list(db: &Db, after: Option<&str>) -> Result<String, ApiError> {
@@ -26,6 +26,7 @@ pub(super) enum Change {
 pub(super) async fn change(
     db: &Db,
     sso: &SsoConfig,
+    minimum: i64,
     name: &str,
     change: Change,
 ) -> Result<String, ApiError> {
@@ -39,7 +40,7 @@ pub(super) async fn change(
             if !active
                 && user.suspended_at.is_none()
                 && user.staff().is_some()
-                && accounts::other_admins(&mut tx, key, PURGING_HASH).await? == 0
+                && !crate::api::site_admins::can_remove(&mut tx, sso, user.uid, minimum).await?
             {
                 return Err(ApiError::invalid(
                     "This account can't be suspended",
@@ -65,7 +66,7 @@ pub(super) async fn change(
             )
         }
         Change::Delete => {
-            let delete_at = account_deletion::schedule(&mut tx, sso, &user, t).await?;
+            let delete_at = account_deletion::schedule(&mut tx, sso, &user, minimum, t).await?;
             (
                 "user.request_deletion",
                 json!({"delete_at":delete_at}),

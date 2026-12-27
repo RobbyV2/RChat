@@ -385,7 +385,7 @@ describe('audit sentences', () => {
           target: { kind: 'password', id: 3, name: null, user: null, staff: false, deleted: false },
         })
       )
-    ).toBe('Alice created an extra password')
+    ).toBe('Alice created an extra password (#3)')
     expect(sentenceText(entry({ action: 'member.nope' }))).toBe('Alice did member.nope')
   })
 })
@@ -408,6 +408,27 @@ describe('join audit sentences', () => {
     expect(join('link', null)).toBe('Alice joined with a link (#41)')
     expect(join('password', 'Friends')).toBe('Alice joined with the extra password "Friends" (#41)')
     expect(join('password', null)).toBe('Alice joined with an extra password (#41)')
+  })
+
+  test('server and instance joins carry safe attribution without confusing a cause with an app', () => {
+    const join = (details: Record<string, unknown>) =>
+      sentenceText(entry({ action: 'member.join', details }))
+    expect(join({ via: 'password', code: 3 })).toBe('Alice joined with the server password (#3)')
+    expect(join({ via: 'code', kind: 'link', code: 12, code_label: 'Spring' })).toBe(
+      'Alice joined with the link "Spring" (#12)'
+    )
+    expect(join({ via: 'public' })).toBe('Alice joined by name')
+    expect(join({ via: 'owner' })).toBe('Alice joined as owner')
+    expect(join({ via: 'widget' })).toBe('Alice joined through a widget')
+    expect(join({ via: 'public', via_name: 'Helper' })).toBe(
+      'Alice (through Helper) joined by name'
+    )
+    for (const via of ['instance', 'default', 'registration', 'profile', 'sso', 'admin'])
+      expect(join({ via })).toBe('Bob · Added by the instance')
+    expect(join({ via: 'instance', count: 51 })).toBe('51 members · Added by the instance')
+    expect(sentenceText(entry({ action: 'member.leave', details: { via: 'instance' } }))).toBe(
+      'Instance staff removed Bob'
+    )
   })
 
   test('a change of how people join says the new way', () => {

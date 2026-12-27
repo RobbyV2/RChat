@@ -1,3 +1,4 @@
+import { acceptsRegistration } from './registration'
 import { parseProfileChoices, parseProfileLevel } from './profile_choice'
 import type { PublicSettings } from './api/gen'
 import { BEFORE_SWITCHES, FEATURES, type FeatureKey } from './features/registry.gen'
@@ -11,7 +12,9 @@ export const FEATURE_KEYS = FEATURES.filter(f => f.site !== null).map(f => f.key
 
 const registrationOf = (value: unknown): Registration => {
   if (typeof value !== 'string') return 'open'
-  return value === 'open' || value === 'sso' || value === 'closed' ? value : 'closed'
+  return value === 'open' || value === 'codes' || value === 'sso' || value === 'closed'
+    ? value
+    : 'closed'
 }
 
 // An older instance lets everyone join. A value this app does not know reads as the strictest.
@@ -88,8 +91,8 @@ export const DEFAULT_FEATURES: Record<FeatureKey, boolean> & { registration: Reg
   registration: 'open',
 }
 
-// New accounts with a password: the server answers 404 to sign-up otherwise.
-export const passwordSignup = (s: SiteSettings) => s.registration === 'open' && s.password_login
+// Sign-up options advertised to visitors before they follow a registration link.
+export const passwordSignup = (s: SiteSettings) => acceptsRegistration(s)
 
 // What guests are asked to do before they can post or talk.
 export const accountPrompt = (s: SiteSettings) =>

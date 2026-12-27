@@ -194,7 +194,7 @@ async fn a_code_finds_its_server_and_joins_through_its_password() {
         InviteStatus::Member
     );
     let entry = sqlx::query(
-        "SELECT actor, target_kind, target_id, details FROM audit_log WHERE action = 'member.join'",
+        "SELECT actor, target_kind, target_id, details FROM audit_log WHERE action = 'member.join' AND actor = 'bob'",
     )
     .fetch_one(db)
     .await
@@ -335,6 +335,7 @@ async fn dead_and_unknown_codes_get_the_same_answer() {
             Some(crate::api::Reason {
                 kind: crate::api::ReasonKind::Invalid,
                 control: None,
+                value: None,
                 retry_after: None,
                 field: Some("password".to_string()),
                 until: None,
@@ -473,6 +474,15 @@ async fn members_share_the_invite_link_and_managers_replace_it() {
     let shared = standing(&state, "bob", &key)
         .await
         .expect("a member reads it");
+    assert!(first.id.is_some());
+    assert_eq!(shared.as_ref().and_then(|link| link.id), None);
+    assert_eq!(
+        standing(&state, "alice", &key)
+            .await
+            .expect("manager reads id")
+            .and_then(|link| link.id),
+        first.id
+    );
     assert_eq!(
         shared.as_ref().map(|l| l.code.as_str()),
         Some(first.code.as_str())
@@ -599,6 +609,7 @@ async fn server_links_follow_the_join_mode() {
             Some(crate::api::Reason {
                 kind: crate::api::ReasonKind::Invalid,
                 control: None,
+                value: None,
                 retry_after: None,
                 field: Some("standing_link".to_string()),
                 until: None,
@@ -687,4 +698,490 @@ async fn codes_are_found_and_missed_alike_on_postgres() {
         .await
         .expect("joined");
     crate::api::test_util::pg_done(state, temp).await;
+}
+
+async fn password_list(
+    state: &AppState,
+    server: &str,
+    query: Value,
+) -> crate::api::passwords::ServerPasswords {
+    list_passwords(
+        State(state.clone()),
+        Authed(mem_user("alice", false)),
+        Path(server.to_owned()),
+        axum::extract::Query(serde_json::from_value(query).expect("query")),
+    )
+    .await
+    .expect("list")
+    .0
+}
+
+#[tokio::test]
+async fn permanent_password_gets_a_row() {
+    let (state, path) = temp_state("password_history").await;
+    let (key, _) = made(&state, json!({"name":"Vault","password":"first-secret"})).await;
+    let id = password_list(&state, &key, json!({}))
+        .await
+        .permanent_id
+        .expect("permanent id");
+    join_as(&state, "bob", &key, Some("first-secret"))
+        .await
+        .expect("join");
+    join_as(&state, "bob", &key, Some("first-secret"))
+        .await
+        .expect("idempotent join");
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT joined_via FROM members WHERE username='bob'"
+        )
+        .await,
+        id
+    );
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT uses FROM server_passwords WHERE kind='permanent'"
+        )
+        .await,
+        1
+    );
+    let details = rows_text(
+        &state.db,
+        "SELECT details FROM audit_log WHERE action='member.join' AND actor='bob'",
+    )
+    .await;
+    assert_eq!(details.len(), 1);
+    let details: Value = serde_json::from_str(&details[0]).expect("details");
+    assert_eq!(details["via"], "password");
+    assert_eq!(details["code"], id);
+    assert!(details["code_label"].is_null());
+    patch_as(&state, "alice", &key, json!({"password":"second-secret"}))
+        .await
+        .expect("change");
+    let changed = password_list(&state, &key, json!({})).await;
+    assert_ne!(changed.permanent_id, Some(id));
+    assert_eq!(changed.earlier[0].id, id);
+    assert_eq!(changed.earlier[0].uses, 1);
+    patch_as(
+        &state,
+        "alice",
+        &key,
+        json!({"password":"","protected":true}),
+    )
+    .await
+    .expect("remove");
+    assert_eq!(
+        password_list(&state, &key, json!({})).await.earlier.len(),
+        2
+    );
+    let challenge = patch_as(
+        &state,
+        "alice",
+        &key,
+        json!({"password":"first-secret","reuse_id":0}),
+    )
+    .await;
+    assert_eq!(
+        challenge.err().expect("confirmation").error(),
+        format!("This password was used here before (#{id}). Use it again?")
+    );
+    patch_as(
+        &state,
+        "alice",
+        &key,
+        json!({"password":"first-secret","reuse_id":id}),
+    )
+    .await
+    .expect("restore");
+    assert_eq!(
+        password_list(&state, &key, json!({})).await.permanent_id,
+        Some(id)
+    );
+    assert_eq!(number(&state.db, "SELECT COUNT(*) FROM audit_log WHERE details LIKE '%first-secret%' OR details LIKE '%second-secret%'").await, 0);
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn rename_keeps_the_permanent_id() {
+    let (state, path) = temp_state("password_rename").await;
+    let (key, link) = made(&state, json!({"name":"Vault","password":"first-secret"})).await;
+    let id = password_list(&state, &key, json!({}))
+        .await
+        .permanent_id
+        .expect("permanent id");
+    let old = link.expect("standing").code;
+    patch_as(&state, "alice", &key, json!({"name":"Renamed"}))
+        .await
+        .expect("rename");
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT id FROM server_passwords WHERE server='renamed' AND lookup='legacy:'"
+        )
+        .await,
+        id
+    );
+    assert_eq!(answer(card(&state, None, &old).await), gone());
+    join_as(&state, "bob", "renamed", Some("first-secret"))
+        .await
+        .expect("same password");
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT joined_via FROM members WHERE username='bob'"
+        )
+        .await,
+        id
+    );
+    let lookup = crate::api::access::password_lookup(&state.db, "renamed", "first-secret")
+        .await
+        .expect("lookup");
+    assert_eq!(
+        rows_text(
+            &state.db,
+            "SELECT lookup FROM server_passwords WHERE kind='permanent'"
+        )
+        .await,
+        [lookup]
+    );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn used_text_revives_its_row() {
+    let (state, path) = temp_state("password_revive").await;
+    let (key, _) = made(
+        &state,
+        json!({"name":"Vault","join":"invite","standing_link":false}),
+    )
+    .await;
+    let first = json!({"password":"spring-ticket","label":"Spring","max_uses":3});
+    add_password(&state, &key, first.clone())
+        .await
+        .expect("ticket");
+    join_as(&state, "bob", &key, Some("spring-ticket"))
+        .await
+        .expect("join");
+    let id = number(
+        &state.db,
+        "SELECT joined_via FROM members WHERE username='bob'",
+    )
+    .await;
+    exec(
+        &state.db,
+        &format!(
+            "UPDATE server_passwords SET revoked_at={} WHERE id={id}",
+            state.clock.unix() - 31 * 86400
+        ),
+    )
+    .await;
+    crate::db::sweep_stale(&state.db, &state.limits)
+        .await
+        .expect("sweep");
+    assert!(
+        password_list(&state, &key, json!({}))
+            .await
+            .passwords
+            .is_empty()
+    );
+    let ended = password_list(&state, &key, json!({"ended":1})).await;
+    assert_eq!(ended.passwords[0].id, id);
+    assert!(
+        password_list(&state, &key, json!({"ended":1,"cursor":id}))
+            .await
+            .passwords
+            .is_empty()
+    );
+    add_password(
+        &state,
+        &key,
+        json!({"password":"spring-ticket","label":"Summer","max_uses":3}),
+    )
+    .await
+    .expect("revive");
+    let row = password_list(&state, &key, json!({}))
+        .await
+        .passwords
+        .remove(0);
+    assert_eq!(
+        (row.id, row.uses, row.label.as_deref()),
+        (id, 1, Some("Summer"))
+    );
+    let details = rows_text(
+        &state.db,
+        "SELECT details FROM audit_log WHERE action='member.join' AND actor='bob'",
+    )
+    .await;
+    let details: Value = serde_json::from_str(&details[0]).expect("details");
+    assert_eq!(details["code"], id);
+    assert_eq!(details["code_label"], "Spring");
+    assert_eq!(details["via"], "code");
+    assert!(!details.to_string().contains("spring-ticket"));
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn spent_ticket_stays_refused() {
+    let (state, path) = temp_state("password_spent").await;
+    let (key, _) = made(
+        &state,
+        json!({"name":"Vault","join":"invite","standing_link":false}),
+    )
+    .await;
+    add_password(
+        &state,
+        &key,
+        json!({"password":"single-ticket","max_uses":1}),
+    )
+    .await
+    .expect("ticket");
+    join_as(&state, "bob", &key, Some("single-ticket"))
+        .await
+        .expect("join");
+    let refused = "That password was used up. Pick another one.";
+    assert_eq!(
+        add_password(&state, &key, json!({"password":"single-ticket"}))
+            .await
+            .expect_err("spent")
+            .error(),
+        refused
+    );
+    assert_eq!(
+        patch_as(&state, "alice", &key, json!({"password":"single-ticket"}))
+            .await
+            .err()
+            .expect("spent as permanent")
+            .error(),
+        refused
+    );
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT COUNT(*) FROM server_passwords WHERE uses=1 AND used_up_at IS NOT NULL"
+        )
+        .await,
+        1
+    );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn member_list_keeps_the_kind_and_id_after_a_password_changes_role() {
+    use crate::api::access::keys::ServerKey;
+    let (state, path) = temp_state("member_code_kind").await;
+    let (key, _) = made(
+        &state,
+        json!({"name":"Vault","password":"initial-password"}),
+    )
+    .await;
+    let id = password_list(&state, &key, json!({}))
+        .await
+        .permanent_id
+        .expect("permanent id");
+    join_as(&state, "bob", &key, Some("initial-password"))
+        .await
+        .expect("permanent");
+    patch_as(&state, "alice", &key, json!({"password":"second-password"}))
+        .await
+        .expect("rotate");
+    add_password(
+        &state,
+        &key,
+        json!({"password":"initial-password","label":"Friends"}),
+    )
+    .await
+    .expect("now extra");
+    join_as(&state, "carol", &key, Some("initial-password"))
+        .await
+        .expect("extra");
+    for user in ["staff", "dave"] {
+        crate::db::NewUser::plain(user).add(&state.db).await;
+    }
+    exec(
+        &state.db,
+        "UPDATE users SET is_site_admin=1 WHERE username='staff'",
+    )
+    .await;
+    let admin = mem_user("staff", true);
+    crate::api::servers::add_for(&state, admin.staff().expect("staff"), &key, "dave", &[])
+        .await
+        .expect("managed");
+    let via = crate::api::passwords::joined_via(
+        &state.db,
+        ServerKey::fixture(&key),
+        &["bob".into(), "carol".into(), "dave".into()],
+    )
+    .await
+    .expect("joined with");
+    assert_eq!((via["bob"].kind.as_str(), via["bob"].id), ("permanent", id));
+    assert_eq!((via["carol"].kind.as_str(), via["carol"].id), ("extra", id));
+    assert_eq!(via["carol"].label.as_deref(), Some("Friends"));
+    assert_eq!(via["dave"].kind, "instance");
+    assert_eq!(via["dave"].label, None);
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn legacy_permanent_password_recovers_an_older_extra_id() {
+    let (state, path) = temp_state("legacy_password_match").await;
+    let (key, _) = made(
+        &state,
+        json!({"name":"Vault","password":"old-password","standing_link":false}),
+    )
+    .await;
+    // Simulate an old server that used an expired extra as its permanent password.
+    exec(
+        &state.db,
+        "UPDATE server_passwords SET kind='extra', revoked_at=1, uses=2 WHERE kind='permanent'",
+    )
+    .await;
+    let old = number(&state.db, "SELECT id FROM server_passwords WHERE uses=2").await;
+    exec(
+        &state.db,
+        "INSERT INTO server_passwords(server, kind, hash, lookup, created_at)
+        SELECT name,'permanent','!lookup','legacy:',created_at FROM servers WHERE name='vault'",
+    )
+    .await;
+    join_as(&state, "bob", &key, Some("old-password"))
+        .await
+        .expect("join after upgrade");
+    let history = password_list(&state, &key, json!({})).await;
+    assert_eq!(history.permanent_id, Some(old));
+    assert!(history.earlier.is_empty(), "no phantom previous password");
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT joined_via FROM members WHERE username='bob'"
+        )
+        .await,
+        old
+    );
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT uses FROM server_passwords WHERE kind='permanent' AND revoked_at IS NULL"
+        )
+        .await,
+        3
+    );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn legacy_password_rotated_before_first_join_reuses_its_id() {
+    use crate::api::access::keys::ServerKey;
+    let (state, path) = temp_state("legacy_password_change").await;
+    let (key, _) = made(
+        &state,
+        json!({"name":"Vault","password":"first-secret","standing_link":false}),
+    )
+    .await;
+    exec(
+        &state.db,
+        "UPDATE server_passwords SET lookup='legacy:' WHERE kind='permanent'",
+    )
+    .await;
+    let id = number(
+        &state.db,
+        "SELECT id FROM server_passwords WHERE lookup='legacy:'",
+    )
+    .await;
+    patch_as(&state, "alice", &key, json!({"password":"second-secret"}))
+        .await
+        .expect("rotate");
+    patch_as(&state, "alice", &key, json!({"name":"Renamed"}))
+        .await
+        .expect("rename");
+    let renamed = ServerKey::fixture("renamed");
+    assert!(
+        crate::db::invites::unlearned_scope(&state.db, renamed)
+            .await
+            .expect("scope")
+            .is_none()
+    );
+    assert!(
+        join_as(&state, "bob", "renamed", Some("first-secret"))
+            .await
+            .is_err()
+    );
+    patch_as(
+        &state,
+        "alice",
+        "renamed",
+        json!({"password":"first-secret","reuse_id":id}),
+    )
+    .await
+    .expect("restore");
+    join_as(&state, "bob", "renamed", Some("first-secret"))
+        .await
+        .expect("restored password");
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT joined_via FROM members WHERE username='bob'"
+        )
+        .await,
+        id
+    );
+    assert_eq!(
+        number(
+            &state.db,
+            "SELECT COUNT(*) FROM server_passwords WHERE hash <> '!lookup'"
+        )
+        .await,
+        0
+    );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn password_history_pages_past_the_default_window_without_losing_live_rows() {
+    let (state, path) = temp_state("password_pages").await;
+    let (key, _) = made(
+        &state,
+        json!({"name":"Vault","password":"first-secret","standing_link":false}),
+    )
+    .await;
+    let db = &state.db;
+    exec(db, "INSERT INTO server_passwords(server,hash,lookup,created_at) VALUES('vault','!lookup','live',1)").await;
+    let oldest = number(db, "SELECT id FROM server_passwords WHERE lookup='live'").await;
+    sqlx::query("WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<506)
+        INSERT INTO server_passwords(server,hash,lookup,code_lookup,created_by,created_at,revoked_at)
+        SELECT 'vault','!lookup','old-' || CAST(n AS TEXT),'code-' || CAST(n AS TEXT),
+            CASE WHEN n%2=0 THEN 'bob' ELSE 'alice' END,1,
+            CASE WHEN n>504 THEN 1 ELSE CAST($1 AS BIGINT) END FROM numbers")
+        .bind(state.clock.unix()).execute(db).await.expect("history");
+    exec(
+        db,
+        "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<52)
+        INSERT INTO server_passwords(server,kind,hash,lookup,created_at,revoked_at)
+        SELECT 'vault','permanent','!lookup','previous-' || CAST(n AS TEXT),1,2 FROM numbers",
+    )
+    .await;
+    let first = password_list(&state, &key, json!({})).await;
+    assert_eq!(first.earlier.len(), 50);
+    let next = first.earlier_next.expect("older permanent passwords");
+    let older = password_list(&state, &key, json!({"earlier_before":next})).await;
+    assert_eq!(older.earlier.len(), 2);
+    assert!(older.earlier.iter().all(|row| row.id < next));
+    assert!(older.earlier_next.is_none());
+
+    for (ended, maker, expected) in [(0, None, 500), (1, None, 506), (1, Some("bob"), 253)] {
+        let mut cursor = None;
+        let mut ids = Vec::new();
+        loop {
+            let query = json!({"ended":ended,"created_by":maker,"cursor":cursor});
+            let page = password_list(&state, &key, query).await;
+            assert!(page.passwords.len() <= 50);
+            ids.extend(page.passwords.into_iter().map(|p| p.id));
+            let Some(next) = page.next else { break };
+            assert!(cursor.is_none_or(|before| next < before));
+            cursor = Some(next);
+        }
+        assert_eq!(ids.len(), expected);
+        assert!(ids.windows(2).all(|pair| pair[0] > pair[1]));
+        assert_eq!(ids.contains(&oldest), ended == 0);
+    }
+    done(state, path).await;
 }

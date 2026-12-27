@@ -102,6 +102,11 @@ impl Switches {
         Switches::of(settings, None, None, false)
     }
 
+    /// The controls used to resolve this place, including the author's overrides.
+    pub(in crate::api) fn settings(&self) -> Settings {
+        self.site
+    }
+
     fn state_of(&self, f: &FeatureSwitch) -> State {
         fs::state_for(
             f,

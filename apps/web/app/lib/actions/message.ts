@@ -1,3 +1,4 @@
+import { reportBlock } from '../policy'
 import { SNIPPETS_ENABLED } from '../personal/availability'
 import { snippetWriter } from '../personal/requests'
 import { featureAt, isUnsupported } from '../place/feature'
@@ -129,8 +130,11 @@ const reportPlace = (ctx: ActionCtx, m: Message): ReportPlace | null => {
     return null
   const server = messageServer(s, m)
   if (server && m.channel_id !== null)
-    return s.settings.server_reports ? HostedServer.open(ctx.acct, server) : null
-  if (m.dm_id === null || !s.settings.instance_reports) return null
+    return s.settings.server_reports || reportBlock(s, 'server_reports')
+      ? HostedServer.open(ctx.acct, server)
+      : null
+  if (m.dm_id === null || (!s.settings.instance_reports && !reportBlock(s, 'instance_reports')))
+    return null
   if (m.e2ee && s.e2ee.shown[m.id]?.kind !== 'ok') return null
   return HostedDm.open(ctx.acct, m.dm_id)
 }
@@ -393,7 +397,16 @@ const sharedRows: Action[] = [
     at => at.row.canDelete && at.remove
   ),
   rowAction(
-    { id: 'message_report', title: 'Report Message', icon: Flag, order: 520 },
+    {
+      id: 'message_report',
+      title: 'Report Message',
+      icon: Flag,
+      order: 520,
+      unavailable: ({ s, target }) =>
+        target.kind === 'message'
+          ? reportBlock(s, target.message.dm_id === null ? 'server_reports' : 'instance_reports')
+          : null,
+    },
     at => at.report
   ),
   rowAction({ id: 'message_copy_text', title: 'Copy Text', icon: Copy, order: 900 }, at => {

@@ -15,7 +15,8 @@ import {
 } from '../../lib/inbox/mailbox'
 import { folderName, ORDERS, type Folder as Destination, type Order } from '../../lib/inbox/prefs'
 import { LIMITS, validFolder } from '../../lib/inbox/program'
-import { useAccount } from '../../lib/client/react'
+import { useAccount, useStore } from '../../lib/client/react'
+import { supportsFollows } from '../../lib/follows'
 import { roomName, serverCalled } from '../../lib/names'
 import { Badge, Button, ListRow, RadioRow } from '../controls'
 import { Row, Stack } from '../layout'
@@ -199,6 +200,7 @@ export function FilterPicker({
   apply(filter: Filter, sort: Order): void
   close(): void
 }) {
+  const follows = useStore(supportsFollows)
   const [draft, setDraft] = useState(filter)
   const [order, setOrder] = useState(sort)
   const patch = (p: Partial<Filter>) => setDraft(d => ({ ...d, ...p }))
@@ -256,7 +258,10 @@ export function FilterPicker({
         <Chips
           label="Filter by kind"
           value={draft.kind ?? 'all'}
-          options={KIND_FILTERS.map(k => ({ label: k.label, value: k.value ?? ('all' as const) }))}
+          options={KIND_FILTERS.filter(k => k.value !== 'following' || follows).map(k => ({
+            label: k.label,
+            value: k.value ?? ('all' as const),
+          }))}
           onChange={v => patch({ kind: v === 'all' ? null : v })}
         />
       </Stack>

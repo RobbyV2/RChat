@@ -36,7 +36,7 @@ describe('Anchored', () => {
   })
 
   test('content-sized panels scroll at the cap and fixed headers can keep their own scroller', () => {
-    for (const size of ['card', 'text', 'list'] as const) {
+    for (const size of ['card', 'profile', 'text', 'list'] as const) {
       const panel = classes(panelOf(render({ size })))
       expect(panel).toContain('overflow-y-auto')
       expect(panel).toContain('overscroll-contain')
@@ -57,6 +57,9 @@ describe('Anchored', () => {
   })
 
   test('each size is one fixed box kept inside the window', () => {
+    const profile = classes(panelOf(render({ size: 'profile', scroll: true })))
+    for (const token of ['w-88', 'max-h-screen-inset', 'max-w-screen-inset', 'overflow-y-auto'])
+      expect(profile).toContain(token)
     expect(classes(panelOf(render({ size: 'text' })))).toContain('w-112')
     expect(classes(panelOf(render({ size: 'picker' })))).toContain('w-110')
     for (const size of ['card', 'list', 'text', 'picker'] as const)

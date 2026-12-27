@@ -401,7 +401,7 @@
   },
   {
     "everyone": false,
-    "hosted": "reserved",
+    "hosted": "live",
     "label": "Manage apps",
     "name": "ManageApps",
     "p2p": {

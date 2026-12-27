@@ -20,10 +20,11 @@ use crate::api::{
     check_profanity, ok, placeholders,
 };
 use crate::crypt::copies;
-use crate::db::members::profiles::{self as store, COLUMNS, Stored, look_row, stored, unlocked};
+use crate::db::members::profiles::{COLUMNS, Stored, look_row, stored, unlocked};
 #[cfg(test)]
 use crate::db::now;
 use crate::db::{AvatarKind, Db, User};
+use crate::fed::rooms::profiles as shared_profiles;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_settings::features::ServerProfiles;
@@ -418,13 +419,14 @@ async fn own(state: &AppState, user: &User, name: &str) -> Result<(User, ServerA
 /// lock, refused while a moderator's lock runs, logs a name change and tells the server.
 async fn save(
     state: &AppState,
+    user: &User,
     right: &ProfileRight,
     change: impl FnOnce(Stored) -> Stored,
 ) -> Result<Stored, ApiError> {
     let (key, username) = (right.server(), right.username());
     let switches = Switches::site(&Settings::cached(&state.db).await);
     let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
-    let (next, notify) = store::edit(&state.db, right, &profiles, &state.clock, change).await?;
+    let (next, notify) = shared_profiles::edit(state, user, right, &profiles, change).await?;
     if let Some(bio) = notify {
         state
             .hub
@@ -552,7 +554,7 @@ pub(crate) async fn patch_profile(
         }
         None => None,
     };
-    let saved = save(&state, &right, |mut next| {
+    let saved = save(&state, &user, &right, |mut next| {
         if let Some(name) = new_name {
             next.look.name = name;
         }
@@ -605,7 +607,7 @@ pub(crate) async fn delete_profile(
     let (user, access) = own(&state, &user, &name).await?;
     let right = access.change_profile(&state.db).await?;
     let key = access.name().to_string();
-    let saved = save(&state, &right, |_| Stored::default()).await?;
+    let saved = save(&state, &user, &right, |_| Stored::default()).await?;
     Ok(Json(answer(
         &user,
         saved,
@@ -619,11 +621,12 @@ pub(crate) async fn delete_profile(
 /// replaces. A picture that could not be set is removed again.
 async fn set_picture(
     state: &AppState,
+    user: &User,
     right: &ProfileRight,
     id: Option<String>,
 ) -> Result<Stored, ApiError> {
     let mut replaced = None;
-    let saved = save(state, right, |mut next| {
+    let saved = save(state, user, right, |mut next| {
         replaced = std::mem::replace(&mut next.look.avatar_image, id.clone());
         next
     })
@@ -688,10 +691,16 @@ pub(crate) async fn put_profile_avatar(
     )?;
     let picture = crate::api::avatars::uploaded(&state, &user, &headers, crop, body).await?;
     let mut tx = state.db.begin().await?;
-    let id = crate::api::avatars::store(&state.db, &mut tx, &user.username, Some(&key), &picture)
-        .await?;
+    let id = crate::api::avatars::store(
+        &state.db,
+        &mut tx,
+        &user.username,
+        crate::api::avatars::PictureUse::Member(&key),
+        &picture,
+    )
+    .await?;
     tx.commit().await?;
-    let saved = set_picture(&state, &right, Some(id)).await?;
+    let saved = set_picture(&state, &user, &right, Some(id)).await?;
     Ok(Json(answer(
         &user,
         saved,
@@ -729,7 +738,7 @@ pub(crate) async fn delete_profile_avatar(
     let (user, access) = own(&state, &user, &name).await?;
     let right = access.change_profile(&state.db).await?;
     let key = access.name().to_string();
-    let saved = set_picture(&state, &right, None).await?;
+    let saved = set_picture(&state, &user, &right, None).await?;
     Ok(Json(answer(
         &user,
         saved,
@@ -826,10 +835,8 @@ pub(crate) async fn reset_member_profile(
     let t = state.clock.unix();
     let switches = Switches::site(&Settings::cached(&state.db).await);
     let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
-    if let Some(bio) = store::reset(
-        &state.db, &moderated, &profiles, &fields, lock_secs, reason, t,
-    )
-    .await?
+    if let Some(bio) =
+        shared_profiles::reset(&state, &moderated, &profiles, &fields, lock_secs, reason, t).await?
     {
         state
             .hub
@@ -880,7 +887,7 @@ pub(crate) async fn unlock_member_profile(
     let t = state.clock.unix();
     let switches = Switches::site(&Settings::cached(&state.db).await);
     let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
-    if store::unlock(&state.db, &moderated, &profiles, t).await? {
+    if shared_profiles::unlock(&state, &moderated, &profiles, t).await? {
         state
             .hub
             .broadcast(profile_event(&state.db, key, target, false).await?);
@@ -2073,7 +2080,8 @@ mod tests {
         reset_in(state, "carol", "bob", json!({"fields": ["bio"]}))
             .await
             .unwrap_or_else(|e| panic!("reset: {}", e.1));
-        let saved = save(state, &right(state, "club", &bob).await, |mut next| {
+        let grant = right(state, "club", &bob).await;
+        let saved = save(state, &bob, &grant, |mut next| {
             next.banner_color = Some("#000000".to_string());
             next
         })
@@ -2094,7 +2102,8 @@ mod tests {
         )
         .await
         .unwrap_or_else(|e| panic!("lock: {}", e.1));
-        let res = save(state, &right(state, "club", &bob).await, |mut next| {
+        let grant = right(state, "club", &bob).await;
+        let res = save(state, &bob, &grant, |mut next| {
             next.look.name = seen.look.name.clone();
             next.bio = Some("new".to_string());
             next
@@ -2104,7 +2113,7 @@ mod tests {
             refusal(res),
             (403, "A moderator locked your server profile".to_string())
         );
-        let res = save(state, &right(state, "club", &bob).await, |_| {
+        let res = save(state, &bob, &right(state, "club", &bob).await, |_| {
             Stored::default()
         })
         .await;
@@ -2135,9 +2144,10 @@ mod tests {
         patch(state, "bob", all_of_it())
             .await
             .unwrap_or_else(|e| panic!("set: {}", e.1));
-        let held = right(state, "club", &mem_user("bob", false)).await;
+        let bob = mem_user("bob", false);
+        let held = right(state, "club", &bob).await;
         let mut tx = db.begin().await.expect("transaction");
-        store::forget_departed(&mut tx, "club", "bob")
+        crate::db::members::profiles::forget_departed(&mut tx, "club", "bob")
             .await
             .expect("still a member");
         tx.commit().await.expect("commit");
@@ -2152,7 +2162,7 @@ mod tests {
             "DELETE FROM member_profiles WHERE server = 'club' AND username = 'bob'",
         )
         .await;
-        let res = save(state, &held, |mut next| {
+        let res = save(state, &bob, &held, |mut next| {
             next.bio = Some("still here".to_string());
             next
         })

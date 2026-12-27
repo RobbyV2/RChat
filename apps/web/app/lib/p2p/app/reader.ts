@@ -34,6 +34,7 @@ interface Update {
 // Keep a read-only view, without the member pages or management records.
 const readerServer = (v: ServerView): ServerView => ({
   ...v,
+  stages: undefined,
   hooksManaged: false,
   owner: null,
   owners: [],

@@ -186,6 +186,15 @@ impl Rooms {
                 let versions = strings(m.get("versions"));
                 self.room(room).follow_reports(&versions)
             }
+            "stageAuthority" => {
+                let r = self.room(room);
+                let rows = m["records"].as_array().ok_or("expected stage records")?;
+                Value::Array(
+                    rows.iter()
+                        .map(|row| json!(r.stage_authority(&content_event_of(row))))
+                        .collect(),
+                )
+            }
             "display" => {
                 let me = m.get("me").and_then(Value::as_str);
                 Value::Array(self.room(room).display(&ids(m.get("ids")), me))

@@ -14,6 +14,8 @@ import { ask, mediaUrlOf, sendTo } from '../lib/asks'
 import { Name, useNameLabel, useNameLabels } from './name'
 import { handleName, labelWith, personCalled, unnamed, type Said, notAName } from '../lib/names'
 import { PeerCodeButton } from './p2p/peer_code_button'
+import { DevicePin } from './device_pin'
+import { IpfsPin } from './ipfs_pin'
 import {
   createContext,
   Fragment,
@@ -119,6 +121,7 @@ import { splitStamps, type StampStyle } from '../lib/timestamps'
 import { useLook } from './shown_user'
 import { MaskControl, Masked, MaskedWord, MaskedWords, MaskPlain, useOwn } from './ui'
 import { removedLifetime, removedTail } from '../lib/upload_expiry'
+import { sharedFileNotice } from '../lib/remote/files'
 import { useUploadLifetime } from './upload_expiry'
 import { ExpiryLine, FileCard } from './file_card'
 import { cardMenu, fileKind, type FileExtra } from '../lib/file_card'
@@ -1005,6 +1008,8 @@ export function MediaAttachment({
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
   const mounted = video !== null && !hidden && (near || playing || played)
   const videoSrc = useVideoSrc(id, server, mounted, media.size ?? 0, inView)
+  const notice = sharedFileNotice(media)
+  if (notice) return <p className="msg-part text-xs text-on-surface-variant italic">{notice}</p>
   const lang = previews && !image && video === null ? fileLang(filename) : null
   const save = () =>
     void saveMedia(id, server, filename).catch((err: unknown) => {
@@ -1712,6 +1717,14 @@ export const MarkdownMessage = memo(function MarkdownMessage({
                   remove={remove}
                   messageId={message.id}
                 />
+              )}
+              {!widget && !event && mineCards && !message.forward && media.kind === 'server' && (
+                <>
+                  <DevicePin key={media.id} message={message} />
+                  {message.channel_id != null && (
+                    <IpfsPin key={`ipfs:${message.id}:${media.id}`} message={message} />
+                  )}
+                </>
               )}
               {remove && (
                 <IconButton

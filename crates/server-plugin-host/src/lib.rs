@@ -89,6 +89,19 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    fn cannot_react() -> Self {
+        let message = "No permission to react in this channel";
+        Self {
+            status: 403,
+            message: message.into(),
+            body: serde_json::json!({
+                "error": message,
+                "reason": { "kind": "perm", "control": "AddReactions" }
+            })
+            .to_string(),
+        }
+    }
+
     fn cannot_send() -> Self {
         let message = "No permission to send in this channel";
         Self {

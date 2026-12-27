@@ -81,21 +81,29 @@ async fn ports(config: &AppConfig) -> Result<String, &'static str> {
 }
 
 async fn bucket(config: &AppConfig) -> Result<String, &'static str> {
-    let Some(store) = config
-        .s3()
-        .await
-        .map_err(|_| "Check the S3 credentials and web identity settings.")?
-    else {
+    let failure = "Check the S3 credentials and web identity settings.";
+    let default = config.s3().await.map_err(|_| failure)?;
+    let named = config.open_named_stores().await.map_err(|_| failure)?;
+    if default.is_none() && named.is_empty() {
         return Ok("S3 is off.".into());
-    };
-    let response = store
-        .current()
-        .list_page("media/".into(), None, None, None, Some(1))
-        .await;
-    match response {
-        Ok((_, 200..=299)) => Ok("The S3 bucket answered.".into()),
-        _ => Err("Check the S3 endpoint, bucket and permission to list media objects."),
     }
+    for store in default.iter().chain(named.values()) {
+        let response = store
+            .current()
+            .list_page("media/".into(), None, None, None, Some(1))
+            .await;
+        if !matches!(response, Ok((_, 200..=299))) {
+            return Err("Check the S3 endpoint, bucket and permission to list media objects.");
+        }
+    }
+    Ok(if named.is_empty() {
+        "The S3 bucket answered.".into()
+    } else {
+        format!(
+            "All S3 buckets answered, including {} named stores.",
+            named.len()
+        )
+    })
 }
 
 async fn database(config: &AppConfig) -> Result<String, &'static str> {

@@ -6,7 +6,7 @@ use utoipa::ToSchema;
 
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check_at};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, ok, unauthorized};
-use crate::db::{Db, PURGING_HASH, User, accounts};
+use crate::db::{Db, User, accounts};
 use crate::sso::config::SsoConfig;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -41,12 +41,16 @@ pub(crate) async fn refused(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     sso: &SsoConfig,
     user: &User,
-) -> sqlx::Result<bool> {
-    if user.staff().is_some() {
-        let others = accounts::other_admins(tx, &user.username, PURGING_HASH).await?;
-        if others == 0 {
-            return Ok(true);
-        }
+    minimum: i64,
+) -> Result<bool, ApiError> {
+    // Also checked at the end of the grace period, since the operator can
+    // have put this account under file management since it asked to leave.
+    if super::config_file::account_locked(tx, &user.username).await? {
+        return Ok(true);
+    }
+    if user.staff().is_some() && !super::site_admins::can_remove(tx, sso, user.uid, minimum).await?
+    {
+        return Ok(true);
     }
     let directory = accounts::directory_entries(tx, &user.username).await?;
     if directory > 0 {
@@ -127,7 +131,18 @@ pub(crate) async fn request_at(
     if held != 1 {
         return Err(unauthorized());
     }
-    let delete_at = schedule(&mut tx, &state.sso.config, &user, t).await?;
+    let current = crate::db::get_user(&mut *tx, &user.username)
+        .await?
+        .filter(|u| u.uid == user.uid)
+        .ok_or_else(unauthorized)?;
+    let delete_at = schedule(
+        &mut tx,
+        &state.sso.config,
+        &current,
+        state.limits.site_admins_min,
+        t,
+    )
+    .await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username,
@@ -139,9 +154,10 @@ pub(crate) async fn schedule(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     sso: &SsoConfig,
     user: &User,
+    minimum: i64,
     t: i64,
 ) -> Result<i64, ApiError> {
-    if refused(tx, sso, user).await? {
+    if refused(tx, sso, user, minimum).await? {
         return Err(refusal());
     }
     accounts::ask_deletion(tx, &user.username, t).await?;

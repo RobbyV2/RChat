@@ -37,6 +37,34 @@ pub(super) async fn on_event(
     if !access.past_deadlines(state, conn).await {
         return None;
     }
+    if matches!(
+        ev,
+        WsEvent::ServerCreated { .. }
+            | WsEvent::ServerRenamed { .. }
+            | WsEvent::ServerUpdated { .. }
+            | WsEvent::ServerDeleted { .. }
+            | WsEvent::UserRegistered { .. }
+            | WsEvent::ReportsChanged { server: None, .. }
+            | WsEvent::SiteAdminChanged { .. }
+    ) && !matches!(ev, WsEvent::SiteAdminChanged { uid: Some(uid), .. } if Some(*uid) == access.uid)
+        && !access.admin_live(state).await
+    {
+        return None;
+    }
+    if let WsEvent::PolicyChanged { .. } = ev {
+        if !access.wants(ev) {
+            return Some(false);
+        }
+        access.who.forget();
+        access.hosted_scope = None;
+        // Read the committed memberships and profile on the writer. Check the
+        // routing key again in case a newer assignment has already won.
+        if !access.refresh_on(state, conn, &state.db).await {
+            return None;
+        }
+        access.remote.refresh_visibility();
+        return Some(access.wants(ev));
+    }
     // A message can expire between acceptance and delivery, including on the bus.
     // Deletions must still reach clients that have an older copy.
     let expires_at = match ev {
@@ -61,7 +89,27 @@ pub(super) async fn on_event(
             Err(e) => return access.hold(e, started).then_some(false),
         }
     }
+    if let WsEvent::Remote {
+        host,
+        channel_id: 0,
+        target,
+        ev,
+    } = ev
+        && let Some(user) = target.strip_prefix("/member/")
+    {
+        if access.user.as_deref() != Some(user) || access.retry.pending() || ev["type"] != "resync"
+        {
+            return Some(false);
+        }
+        access.remote.prune(state, user, access.uid?, host).await;
+        access.topics_dirty = true;
+        return Some(true);
+    }
     let mut deliver = access.wants(ev);
+    if deliver && matches!(ev, WsEvent::Remote { .. }) {
+        let user = access.user.as_deref()?;
+        return Some(crate::fed::servers::stream::allows(state, user, access.uid?, ev).await);
+    }
     if deliver
         && let WsEvent::MemberTimeout {
             server,
@@ -559,6 +607,13 @@ pub(super) fn wants(
             message: _,
         }
         | WsEvent::RoomUpdated { publication: _ } => false,
+        WsEvent::Message { at, message } if message.kind == "stage_start" => {
+            me.is_some()
+                && at
+                    .server
+                    .as_ref()
+                    .is_some_and(|name| member_servers.contains(name))
+        }
         WsEvent::Message { at, .. }
         | WsEvent::MessageDeleted { at, .. }
         | WsEvent::MessagesDeleted { at, .. }
@@ -815,6 +870,10 @@ pub(super) fn wants(
         WsEvent::ServerDeleted { name } => is_site_admin || in_server(name),
         WsEvent::Banned { username } => Some(username.as_str()) == me,
         WsEvent::SettingsChanged { settings: _ } | WsEvent::BrandChanged { brand: _ } => true,
+        // These require the socket's stable identity or current open server.
+        WsEvent::PolicyChanged { .. }
+        | WsEvent::SiteAdminChanged { .. }
+        | WsEvent::MembersChanged { .. } => false,
         WsEvent::DmCreated { dm_id: _, dm_users }
         | WsEvent::DmUpdated {
             dm_id: _,
@@ -843,6 +902,10 @@ pub(super) fn wants(
             camera: _,
             screen: _,
         } => in_server(server),
+        WsEvent::RoomEvent { server, .. } => me.is_some() && member_servers.contains(server),
+        WsEvent::Inbox {
+            username, server, ..
+        } => me == Some(username.as_str()) && member_servers.contains(server),
         WsEvent::VoiceStage {
             server,
             channel_id: _,
@@ -1020,6 +1083,7 @@ pub(super) fn wants(
             online: _,
         }
         | WsEvent::GuestName { name: _ }
+        | WsEvent::Remote { .. }
         | WsEvent::RoomVoice { .. }
         | WsEvent::RoomRtc { .. }
         | WsEvent::Resync => false,

@@ -6,13 +6,16 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { BUILDS } from './build_stamp'
+import { prepareStandalone } from './prepare_next_standalone'
 import { packagesFor, verifyPackage } from './verify_updates.mjs'
 import {
   TEMPLATES,
@@ -91,18 +94,77 @@ describe('release meta', () => {
 describe('app builds', () => {
   const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
 
+  test('deployment defaults use the same image tag as the release', () => {
+    const chart = Bun.YAML.parse(read('deploy/helm/rchat/Chart.yaml')) as { appVersion: string }
+    const { images } = Bun.YAML.parse(read('deploy/k8s/kustomization.yaml')) as {
+      images: { name: string; newTag: string }[]
+    }
+    const name = 'ghcr.io/robbyv2/rchat'
+    const version = appVersion()
+    expect(chart.appVersion).toBe(version)
+    expect(images).toContainEqual({ name, newTag: version })
+    for (const module of ['vm', 'hetzner']) {
+      const variables = read(`deploy/terraform/modules/${module}/main.tf`)
+      expect(variables).toContain(`default = "${name}:${version}"`)
+    }
+  })
+
   test('the hosted web build packages static assets into Next standalone output', () => {
     const web = JSON.parse(read('apps/web/package.json')) as {
       scripts?: Record<string, string>
     }
     expect(web.scripts?.build).toContain('bun ../../scripts/prepare_next_standalone.ts')
-    const packager = read('scripts/prepare_next_standalone.ts')
-    expect(packager).toContain("join(web, '.next', 'static')")
-    expect(packager).toContain("join(web, 'public')")
+    expect(web.scripts?.['build:desktop']).toBe(
+      'STATIC_EXPORT=true NEXT_PUBLIC_CLIENT_ONLY=true bun run build'
+    )
+    expect(web.scripts?.build).toContain('bun scripts/sw_manifest.ts')
+    expect(prepareStandalone('/missing', true)).toBeUndefined()
     const recipe = read('jfiles/src/build.just')
     expect(recipe).toContain("-- 'bun run build'")
     expect(recipe).not.toContain('cp -r .next/static')
     expect(recipe).not.toContain('cp -r public')
+  })
+
+  test('standalone assets survive replacement and removal of the linked build tree', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rchat-portable-next-'))
+    try {
+      const web = join(root, 'web')
+      const client = join(web, '.next', 'standalone', 'apps', 'web')
+      const assets = join(root, 'assets')
+      for (const path of [
+        join(web, '.next', 'static'),
+        join(web, 'public'),
+        join(client, 'public'),
+        join(assets, 'wasm'),
+      ])
+        mkdirSync(path, { recursive: true })
+      writeFileSync(join(web, '.next', 'static', 'app.js'), 'app')
+      writeFileSync(join(assets, 'wasm', 'core.wasm'), 'one')
+      for (const path of [web, client])
+        symlinkSync(join(assets, 'wasm'), join(path, 'public', 'wasm'), 'junction')
+      if (process.platform !== 'win32') {
+        writeFileSync(join(assets, 'sw-manifest.js'), 'shell')
+        symlinkSync(join(assets, 'sw-manifest.js'), join(web, 'public', 'sw-manifest.js'))
+      }
+      expect(prepareStandalone(web, false)).toBe(client)
+      writeFileSync(join(assets, 'wasm', 'core.wasm'), 'two')
+      const wasm = join(client, 'public', 'wasm', 'core.wasm')
+      expect(readFileSync(wasm, 'utf8')).toBe('one')
+      prepareStandalone(web, false)
+      rmSync(assets, { recursive: true })
+      expect(readFileSync(wasm, 'utf8')).toBe('two')
+      expect(readFileSync(join(client, '.next', 'static', 'app.js'), 'utf8')).toBe('app')
+      if (process.platform !== 'win32')
+        expect(readFileSync(join(client, 'public', 'sw-manifest.js'), 'utf8')).toBe('shell')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('the image builds the public assets without local output or links', () => {
+    const ignored = read('.dockerignore').split(/\r?\n/)
+    for (const file of ['wasm', 'noise', 'sw-manifest.js', 'sw-manifest.json'])
+      expect(ignored).toContain('apps/web/public/' + file)
   })
 
   test('publishes the versioned static export with its checksum on both release channels', () => {
@@ -118,16 +180,21 @@ describe('app builds', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rchat-release-client-'))
     try {
       const out = join(dir, 'out')
-      mkdirSync(out)
+      const build = join(dir, 'build', 'out')
+      mkdirSync(build, { recursive: true })
+      symlinkSync(build, out, 'junction')
       writeFileSync(join(out, 'index.html'), 'Welcome')
       writeFileSync(join(out, '.nojekyll'), '')
       writeFileSync(join(dir, 'outside.txt'), 'exclude')
-      for (const version of ['0.3.0', '0.3.1-weekly.20261123']) {
+      for (const [version, source] of [
+        ['0.3.0', out],
+        ['0.3.1-weekly.20261123', build],
+      ]) {
         const dist = join(dir, version)
         const name = `rchat-client_${version}.tar.gz`
         const run = spawnSync(
           process.execPath,
-          [join(import.meta.dir, 'release.ts'), 'client', out, dist],
+          [join(import.meta.dir, 'release.ts'), 'client', source, dist],
           {
             env: { ...process.env, VERSION: version },
           }
@@ -169,6 +236,7 @@ describe('app builds', () => {
       'crypto-wasm',
       'e2ee-wasm',
       'media-strip-wasm',
+      'network-wasm',
       'p2p-wasm',
     ]) {
       const profile = crate === 'p2p-wasm' ? '--profile p2p-fat --no-opt' : '--release'
@@ -465,12 +533,217 @@ describe('updater manifest', () => {
   })
 })
 
+describe('command-line downloads', () => {
+  const root = join(import.meta.dir, '..')
+  const fixture = `#!/bin/sh
+case "$1" in
+  completion) printf 'complete %s' "$2" ;;
+  man)
+    test "$2" = --out || exit 1
+    mkdir -p "$3"
+    umask 077
+    printf 'Manual' > "$3/rchat-cli.1"
+    printf 'Accounts' > "$3/rchat-cli-account.1"
+    ;;
+  *) exit 1 ;;
+esac
+`
+  const run = (target: string, source: string, dist: string) =>
+    spawnSync(process.execPath, [join(root, 'scripts/release.ts'), 'cli', target, source, dist], {
+      env: { ...process.env, VERSION: '0.3.0' },
+      encoding: 'utf8',
+    })
+
+  for (const target of ['linux-x86_64', 'linux-aarch64', 'macos-universal', 'windows-x86_64']) {
+    const windows = target.startsWith('windows-')
+    test.skipIf(windows && !Bun.which('7z'))(
+      `the ${target} CLI archive has just the distributable files`,
+      () => {
+        const dir = mkdtempSync(join(tmpdir(), 'rchat-release-cli-'))
+        try {
+          const binary = windows ? 'rchat-cli.exe' : 'rchat-cli'
+          const source = join(dir, binary)
+          const dist = join(dir, 'dist')
+          writeFileSync(source, fixture, { mode: 0o755 })
+          writeFileSync(join(dir, 'account.db'), 'private')
+          expect(run(target, source, dist).status).toBe(0)
+          const name = `rchat-cli_0.3.0_${target.replace('-', '_')}.${windows ? 'zip' : 'tar.gz'}`
+          expect(readdirSync(dist)).toEqual([name])
+          const check = spawnSync(
+            'python3',
+            [
+              '-I',
+              '-c',
+              `
+import pathlib, sys, tarfile, zipfile
+path, binary, source = sys.argv[1:]
+completions = {
+    'rchat-cli.bash': 'bash', '_rchat-cli': 'zsh', 'rchat-cli.fish': 'fish',
+    'rchat-cli.ps1': 'powershell', 'rchat-cli.elv': 'elvish',
+}
+expected = {binary: pathlib.Path(source).read_bytes(), 'man/rchat-cli.1': b'Manual',
+            'man/rchat-cli-account.1': b'Accounts'}
+for name, shell in completions.items():
+    expected['completions/' + name] = ('complete ' + shell).encode()
+files = sorted([*expected, 'LICENSE', 'README.txt'])
+if path.endswith('.zip'):
+    with zipfile.ZipFile(path) as archive:
+        assert sorted(f.filename for f in archive.infolist() if not f.is_dir()) == files
+        for name, contents in expected.items():
+            assert archive.read(name) == contents
+else:
+    with tarfile.open(path) as archive:
+        assert sorted(f.name for f in archive if not f.isdir()) == files
+        for name, contents in expected.items():
+            assert archive.extractfile(name).read() == contents
+            assert archive.getmember(name).mode & 0o444 == 0o444
+        assert archive.getmember(binary).mode & 0o111 == 0o111
+`,
+              join(dist, name),
+              binary,
+              source,
+            ],
+            { encoding: 'utf8' }
+          )
+          expect(check.status, check.stderr).toBe(0)
+        } finally {
+          rmSync(dir, { recursive: true, force: true })
+        }
+      }
+    )
+  }
+
+  test('the packager requires a known platform and the matching executable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rchat-release-cli-'))
+    try {
+      const source = join(dir, 'rchat-cli')
+      writeFileSync(source, 'client')
+      const dist = join(dir, 'dist')
+      expect(run('other', source, dist).status).not.toBe(0)
+      expect(run('windows-x86_64', source, dist).status).not.toBe(0)
+      expect(existsSync(dist)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a documentation failure leaves no staging files and preserves the previous archive', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rchat-release-cli-'))
+    try {
+      const source = join(dir, 'rchat-cli')
+      const dist = join(dir, 'dist')
+      mkdirSync(dist)
+      const name = 'rchat-cli_0.3.0_linux_x86_64.tar.gz'
+      writeFileSync(join(dist, name), 'old')
+      writeFileSync(source, '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+      expect(run('linux-x86_64', source, dist).status).not.toBe(0)
+      expect(readdirSync(dist)).toEqual([name])
+      expect(readFileSync(join(dist, name), 'utf8')).toBe('old')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('release runners build the matching CLI and check the packages before publishing', () => {
+    const workflow = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8')
+    const image = readFileSync(join(root, 'Dockerfile'), 'utf8')
+    for (const source of [workflow, image])
+      expect(source).toContain(
+        '-p rchat-server --bin server -p rchat-cli-core --bin rchat-cli --features rchat-cli-core/serve'
+      )
+    expect(workflow).toContain('lipo stage/rchat-cli -verify_arch arm64 x86_64')
+    expect(workflow).toContain('bun scripts/release.ts cli macos-universal stage/rchat-cli dist')
+    const server = workflow.split('\n  server:\n')[1].split('\n  server-macos:\n')[0]
+    expect(server).toContain('needs: [meta, desktop]')
+    expect(server).toContain('name: client-web')
+    expect(server).toContain('RCHAT_CLI_WEB_DIR: ${{ github.workspace }}/cli-web/out')
+    expect(server).toContain('test -s cli-web/out/index.html')
+    expect(server).toContain('test -s cli-web/out/docs/index.html')
+    expect(server).toContain('test -s cli-web/out/sw-manifest.json')
+    const embedded = server.split('- name: Check the embedded app from an empty directory')[1]
+    expect(embedded).toContain("if: matrix.name == 'linux-x86_64'")
+    expect(embedded).toContain('cd "$(mktemp -d)"')
+    expect(embedded).toContain('"$cli" serve > server.log')
+    expect(embedded).toContain('curl -fsS "$base/docs/"')
+    expect(embedded).toContain('cmp - "$export_dir/docs/index.html"')
+    expect(embedded).toContain('cmp - "$export_dir/sw-manifest.json"')
+    expect(server).toContain('bash packaging/cli/linux.sh "$VERSION" "$NAME" dist')
+    expect(server).toContain('"$cli" web --help')
+    expect(server).toContain('"$cli" serve --help')
+    expect(server).toContain(
+      `"$cli" version --verbose | tr -d '\\r' | grep -Fx 'Embedded web client: on'`
+    )
+    for (const source of [workflow, image])
+      expect(source).toContain("rchat-cli version --verbose | grep -Fx 'Embedded web client: on'")
+    const step = workflow.split('- name: Checksums')[1].split('sha256sum --')[0]
+    expect(step).toContain('linux_x86_64 linux_aarch64 macos_universal')
+    expect(step).toContain('rchat-cli_${VERSION}_windows_x86_64.zip')
+    expect(image).toContain('/app/target/release/rchat-cli /usr/local/bin/rchat-cli')
+    expect(image).toContain('FROM js-builder AS cli-web')
+    expect(image).toContain('bun run build:desktop && bun scripts/bundle_docs.ts --built')
+    expect(image).toContain('COPY --from=cli-web /app/apps/web/out /cli-web')
+    expect(image).toContain('RCHAT_CLI_WEB_DIR=/cli-web')
+    expect(image).toContain('install -d -m 0700 -o rchat -g rchat /app/.rchat-cli')
+    expect(image).toContain('RUN rchat-cli --help')
+    expect(image).toContain('rchat-cli web --help')
+    expect(image).toContain('rchat-cli serve --help')
+    expect(image).toContain('CMD ["/app/start.sh"]')
+  })
+
+  test('the checksum step requires every CLI package for each channel', () => {
+    const workflow = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8')
+    const checks = workflow
+      .split('- name: Checksums')[1]
+      .split('- name: Stable release')[0]
+      .split('run: |')[1]
+    for (const version of ['0.9.0', '0.9.0-rc.1', '0.9.1-weekly.20261228']) {
+      const dist = mkdtempSync(join(tmpdir(), 'rchat-cli-checksums-'))
+      try {
+        const names = [
+          `rchat-client_${version}.tar.gz`,
+          `rchat-cli_${version}_linux_x86_64.tar.gz`,
+          `rchat-cli_${version}_linux_aarch64.tar.gz`,
+          `rchat-cli_${version}_macos_universal.tar.gz`,
+          `rchat-cli_${version}_windows_x86_64.zip`,
+          `rchat-cli_${version}_amd64.deb`,
+          `rchat-cli_${version}_arm64.deb`,
+        ]
+        if (!version.includes('-'))
+          names.push(`rchat-cli_${version}_x86_64.rpm`, `rchat-cli_${version}_aarch64.rpm`)
+        const runChecks = () =>
+          spawnSync('bash', ['-ec', checks], {
+            cwd: dist,
+            env: { ...process.env, VERSION: version },
+            encoding: 'utf8',
+          })
+        for (const name of names.slice(0, -1)) writeFileSync(join(dist, name), name)
+        expect(runChecks().status).not.toBe(0)
+        const last = names[names.length - 1]
+        writeFileSync(join(dist, last), last)
+        const result = runChecks()
+        expect(result.status, result.stderr).toBe(0)
+        const sums = readFileSync(join(dist, 'SHA256SUMS'), 'utf8')
+        for (const name of names)
+          expect(sums).toContain(`${createHash('sha256').update(name).digest('hex')}  ${name}\n`)
+      } finally {
+        rmSync(dist, { recursive: true, force: true })
+      }
+    }
+  })
+})
+
 describe('packaging', () => {
   const names = [
     'RChat_0.3.0_x64-setup.exe',
     'RChat_0.3.0_x64_en-US.msi',
     'RChat_0.3.0_universal.dmg',
+    'rchat-cli_0.3.0_amd64.deb',
+    'rchat-cli_0.3.0_arm64.deb',
     'rchat_0.3.0_amd64.deb',
+    'rchat-cli_0.3.0_linux_x86_64.tar.gz',
+    'rchat-cli_0.3.0_linux_aarch64.tar.gz',
+    'rchat-cli_0.3.0_windows_x86_64.zip',
+    'rchat-cli_0.3.0_macos_universal.tar.gz',
   ]
   const values = packagingValues(names, name => `hash-${name}`, {
     version: '0.3.0',
@@ -496,10 +769,61 @@ describe('packaging', () => {
     expect(weekly.PKGVER).toBe('0.2.3_weekly.20261102')
   })
 
+  test('the weekly CLI recipe uses dated archives and cannot replace a desktop .deb', () => {
+    const version = '0.9.1-weekly.20261228'
+    const tag = 'weekly-2026-12-28'
+    const files = ['x86_64', 'aarch64'].map(arch => `rchat-cli_${version}_linux_${arch}.tar.gz`)
+    const weekly = packagingValues(
+      [...files, `rchat-cli_${version}_amd64.deb`],
+      name => `hash-${name}`,
+      { version, tag, repo: 'RobbyV2/RChat' }
+    )
+    expect(weekly.DEB_FILE).toBeUndefined()
+    const pkg = fill(
+      readFileSync(
+        join(import.meta.dir, '..', 'packaging/aur/rchat-cli-weekly-bin/PKGBUILD'),
+        'utf8'
+      ),
+      weekly
+    )
+    expect(pkg).toContain('pkgver=0.9.1_weekly.20261228')
+    for (const file of files) {
+      expect(pkg).toContain(`releases/download/${tag}/${file}`)
+      expect(pkg).toContain(`hash-${file}`)
+    }
+  })
+
   test('stable pre-releases get no package manager files', () => {
     expect(templatesFor('stable', true)).toEqual([])
     expect(templatesFor('stable', false).map(t => t.path)).toContain('scoop/rchat.json')
-    expect(templatesFor('weekly', true).map(t => t.path)).toEqual(['aur/rchat-weekly-bin/PKGBUILD'])
+    expect(templatesFor('weekly', true).map(t => t.path)).toEqual([
+      'aur/rchat-weekly-bin/PKGBUILD',
+      'aur/rchat-cli-weekly-bin/PKGBUILD',
+    ])
+  })
+
+  test('CLI templates use the archives for their platform and leave the desktop command alone', () => {
+    const render = (path: string) =>
+      fill(readFileSync(join(import.meta.dir, '..', 'packaging', path), 'utf8'), values)
+    const scoop = JSON.parse(render('scoop/rchat-cli.json'))
+    expect(scoop.bin).toBe('rchat-cli.exe')
+    expect(scoop.architecture['64bit'].url).toEndWith('/0.3.0/rchat-cli_0.3.0_windows_x86_64.zip')
+    expect(scoop.architecture['64bit'].hash).toBe('hash-rchat-cli_0.3.0_windows_x86_64.zip')
+    const winget = render('winget/RobbyV2.RChat.CLI.installer.yaml')
+    expect(winget).toContain('PortableCommandAlias: rchat-cli')
+    expect(winget).toContain(scoop.architecture['64bit'].url)
+    expect(winget).toContain(scoop.architecture['64bit'].hash)
+    const brew = render('homebrew/rchat-cli.rb')
+    expect(brew).toContain('hash-rchat-cli_0.3.0_macos_universal.tar.gz')
+    for (const name of ['aur/rchat-cli-bin/PKGBUILD', 'aur/rchat-cli-weekly-bin/PKGBUILD']) {
+      const pkg = render(name)
+      for (const arch of ['x86_64', 'aarch64']) {
+        const asset = `rchat-cli_0.3.0_linux_${arch}.tar.gz`
+        expect(pkg).toContain(`sha256sums_${arch}=('hash-${asset}')`)
+        expect(brew).toContain(`sha256 "hash-${asset}"`)
+      }
+      expect(pkg).toContain('$pkgdir/usr/bin/rchat-cli')
+    }
   })
 
   test('scoop autoupdate uses the bare tag style', () => {

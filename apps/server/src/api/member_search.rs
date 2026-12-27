@@ -111,8 +111,8 @@ pub(crate) struct Search {
     pub created_after: Option<i64>,
     /// Members whose account was made before this Unix time, in seconds.
     pub created_before: Option<i64>,
-    /// Id of an extra server password: the members who joined with it. Needs the Manage
-    /// invites permission.
+    /// Stable id of the permanent password, extra password or invite link used to join.
+    /// Requires Manage invites.
     pub via: Option<i64>,
     /// Username: the members who joined with a link that account made. Needs the Manage
     /// invites permission.
@@ -487,7 +487,7 @@ pub struct MemberHit {
 /// Search server members
 ///
 /// Server members found by name (username, display name, or the server profile name they set
-/// here while the server shows them), roles, join time, account age and the extra password they
+/// here while the server shows them), roles, join time, account age and the password or link they
 /// joined with, in pages of `limit` (default and at most 50). Page with `cursor` from the
 /// `X-Next-Cursor` response header. A page may hold fewer members than `limit`, even none,
 /// while `X-Next-Cursor` is present: ask for the next one. Each member carries `joined_via`

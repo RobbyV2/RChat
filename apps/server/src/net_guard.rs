@@ -343,6 +343,12 @@ pub async fn pin_local(url: &Url) -> Result<Checked, Refusal> {
 }
 
 impl Checked {
+    /// Public addresses validated for this exact destination. A proxied
+    /// connection cannot supply proof of public address ownership.
+    pub(crate) fn public_pins(&self) -> &[SocketAddr] {
+        &self.addrs
+    }
+
     fn in_app(permit: rchat_netguard::Outbound) -> Self {
         Self {
             app_permit: Some(permit),

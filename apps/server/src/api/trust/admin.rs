@@ -73,7 +73,7 @@ async fn view(state: &AppState) -> Result<PowAdmin, ApiError> {
         let control = Control::find(key).ok_or_else(|| ApiError::internal(key))?;
         let value = stored.get(key).map_or(control.default, String::as_str);
         values.insert(key, control.shown(value));
-        if records.pins(control) {
+        if records.pins(control) || records.file(control) {
             pinned.push(key);
         }
     }
@@ -136,7 +136,9 @@ pub(crate) async fn patch_pow(
         crate::api::oauth::scope_map::Use::Default,
     )?;
     let admin = SiteAdmin::of(user)?;
-    let records = ConfigRecords::load(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    crate::api::two_factor::requirements::hold_site_admins(&mut tx).await?;
+    let records = ConfigRecords::load_on(&mut tx).await?;
     let mut changes: Vec<(&'static Control, String)> = Vec::new();
     for (key, raw) in &asked {
         let control = KEYS
@@ -144,18 +146,13 @@ pub(crate) async fn patch_pow(
             .find(|k| **k == key.as_str())
             .and_then(|k| Control::find(k))
             .ok_or_else(|| ApiError::invalid(format!("{key}: not a proof-of-work setting"), key))?;
-        if records.pins(control) {
-            return Err(ApiError::invalid(
-                format!("Set in the server config: {}", control.env),
-                control.key,
-            ));
-        }
+        records.editable(control)?;
         let stored = control
             .parse(raw)
             .map_err(|said| ApiError::invalid(format!("{key}: {said}"), control.key))?;
         changes.push((control, stored));
     }
-    let mut merged: HashMap<String, String> = crate::db::instance::settings_among(&state.db, &KEYS)
+    let mut merged: HashMap<String, String> = crate::db::instance::settings_among(&mut *tx, &KEYS)
         .await?
         .into_iter()
         .collect();
@@ -168,7 +165,6 @@ pub(crate) async fn patch_pow(
         Cross::Refuse,
     )
     .map_err(|Wrong { key, said }| ApiError::invalid(format!("{key}: {said}"), key))?;
-    let mut tx = state.db.begin().await?;
     for (control, stored) in &changes {
         sqlx::query(
             "INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

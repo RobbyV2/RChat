@@ -303,6 +303,20 @@ pub struct Vault {
 }
 
 impl Vault {
+    pub(crate) fn wrappings(bytes: &[u8]) -> Result<(bool, bool), Error> {
+        let header = Header::parse(bytes)?;
+        Ok((
+            header
+                .wraps
+                .iter()
+                .any(|w| matches!(w, Wrap::Keychain { .. })),
+            header
+                .wraps
+                .iter()
+                .any(|w| matches!(w, Wrap::Passphrase { .. })),
+        ))
+    }
+
     pub fn unlock(folder: Folder<'_>, credential: Credential<'_>, now: u64) -> Result<Self, Error> {
         match folder {
             Folder::RecordsWithoutSeal => Err(Error::MissingMetadata),

@@ -1050,6 +1050,11 @@ export function ForwardCard({
           </Row>
           <MessageTime ts={fwd.created_at} className="shrink-0 text-xs text-on-surface-variant" />
         </Row>
+        {fwd.post_title && (
+          <p className="font-medium break-words">
+            <Masked text={fwd.post_title} />
+          </p>
+        )}
         {m.poll?.snapshot ? (
           <PollCard m={m} />
         ) : (

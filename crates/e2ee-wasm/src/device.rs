@@ -1240,6 +1240,9 @@ async fn dispatch(core: &Core<WebHost>, method: &str, args: &[Value]) -> Result<
                 .await?;
             json!({ "rotation": rotation, "certs": certs })
         }
+        "newLetterKey" => json!(core.new_letter_key().await?),
+        "signLetterKey" => json!(core.sign_letter_key(&a.bytes(0)?).await?),
+        "openLetter" => json!(core.open_letter(&a.get(0)?, &a.text(1)?, &a.text(2)?, &a.bytes(3)?).await?),
         "signAccount" => serde_json::to_value(core.sign_account(a.get(0)?, a.get(1)?).await?).map_err(|_| Fail::Invalid)?,
         "keepIdentity" => {
             core.keep_identity(a.get(0)?).await?;

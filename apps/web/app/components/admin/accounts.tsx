@@ -1,10 +1,11 @@
 'use client'
 
+import { siteDefaults } from '../../lib/policy'
 import { Covered } from '../covered'
 import { ask, asked, sendTo } from '../../lib/asks'
 import { Name, NameInput } from '../name'
 import { handleName, serverCalled, serverName } from '../../lib/names'
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Check, Copy, X } from 'lucide-react'
 import {
   ACCOUNT_SERVERS_MAX,
@@ -19,7 +20,6 @@ import {
   withoutServer,
   type AccountForm,
 } from '../../lib/admin_accounts'
-import { listOf } from '../../lib/admin_servers'
 import { useAccount } from '../../lib/client/react'
 import { copyText } from '../../lib/clipboard'
 import { useStore } from '../../lib/store'
@@ -29,9 +29,12 @@ import { Row, Stack, Surface } from '../layout'
 import { Dialog, DialogActions, FieldError, fieldCls } from '../ui'
 import { useCopied } from '../../lib/use_copied'
 import { useAccountChanges } from './account_state'
-import { useControl } from './config_state'
 import { AdminServerGlyph, ServerMatches } from './server_matches'
-import { Loaded, useAccountRequest, useAction } from '../loaded'
+import { listOf } from '../../lib/admin_servers'
+import { profilePasswords, profileServers, type AccessProfile } from '../../lib/admin/access'
+import { useControl } from './config_state'
+import { ProfilePick } from './access_fields'
+import { Loaded, Refreshed, useAccountRequest, useAction } from '../loaded'
 import { time } from '../../lib/platform/time'
 import { ops } from '../../lib/asks'
 
@@ -119,7 +122,9 @@ export function ServerSearch({
   taken,
   disabled,
   onPick,
+  allowed,
 }: {
+  allowed?: string[] | null
   taken: string[]
   disabled: boolean
   onPick: (server: ServerSummaryLite) => void
@@ -138,10 +143,10 @@ export function ServerSearch({
         />
       </Row>
       <ServerMatches
-        q={q}
+        q={disabled ? '' : q}
         limit={6}
         row={sv =>
-          taken.includes(sv.name) ? null : (
+          taken.includes(sv.name) || (allowed && !allowed.includes(sv.name)) ? null : (
             <ListRow
               key={sv.name}
               leading={<AdminServerGlyph server={sv} />}
@@ -206,9 +211,11 @@ export function RoleToggles({
 
 // The servers an account is added to, each with its roles.
 function ServerEntries({
+  allowed,
   servers,
   onChange,
 }: {
+  allowed?: string[] | null
   servers: AccountServer[]
   onChange: (servers: AccountServer[]) => void
 }) {
@@ -238,6 +245,7 @@ function ServerEntries({
         </Stack>
       )}
       <ServerSearch
+        allowed={allowed}
         taken={servers.map(s => s.server)}
         disabled={servers.length >= ACCOUNT_SERVERS_MAX}
         onPick={sv => onChange(withServer(servers, sv.name))}
@@ -250,17 +258,30 @@ const labelCls = 'text-sm font-medium text-on-surface'
 
 // Makes an account, then shows its temporary password once.
 export function CreateAccountDialog() {
+  const profiles = useAccountRequest(signal => ask.call(ops.admin_profiles, { signal }), [])
+  return (
+    <Refreshed load={profiles} known={[]} what="access profiles">
+      {(items, notice) => <CreateAccountForm profiles={items} notice={notice} />}
+    </Refreshed>
+  )
+}
+
+function CreateAccountForm({ profiles, notice }: { profiles: AccessProfile[]; notice: ReactNode }) {
   const account = useAccount()
   const {
     lifetime: { inSession },
   } = account
   const closeDialog = useStore(s => s.closeDialog)
   const loadAdminOverview = useStore(s => s.loadAdminOverview)
-  const passwords = useStore(s => s.settings.password_login)
+  const sitePasswords = useStore(s => siteDefaults(s).password_login)
   const mode = useStore(s => s.settings.password_change)
-  const defaults = listOf(useControl('default_servers')?.value)
   const changed = useAccountChanges(s => s.changed)
   const [form, setForm] = useState<AccountForm>(emptyAccountForm)
+  const defaults = listOf(useControl('default_servers')?.value)
+  const [profile, setProfile] = useState<number | null>(null)
+  const passwords = profilePasswords(profiles, profile, sitePasswords)
+  const { listed: allowed, joins } = profileServers(profiles, profile, defaults)
+  const outside = !!allowed && form.servers.some(entry => !allowed.includes(entry.server))
   const [tried, setTried] = useState(false)
   const { busy, error: refused, run: runAction } = useAction()
   const [made, setMade] = useState<{
@@ -292,12 +313,17 @@ export function CreateAccountDialog() {
         onSubmit={e => {
           e.preventDefault()
           setTried(true)
-          if (wrong || busy) return
+          if (wrong || busy || outside || !passwords) return
           void runAction(
             () =>
               sendTo(
                 account,
-                ask.call(ops.admin_create_account, { body: accountRequest(form) })
+                ask.call(ops.admin_create_account, {
+                  body: {
+                    ...accountRequest(form),
+                    ...(profile != null ? { profile_id: profile } : {}),
+                  },
+                })
               ).then(created => {
                 setMade({
                   username: created.user.username,
@@ -313,7 +339,10 @@ export function CreateAccountDialog() {
       >
         {!passwords && (
           <Surface tone="error" radius="lg" pad="md">
-            <p className="text-sm">Password sign-in is off, so a new account could not sign in.</p>
+            <p className="text-sm">
+              Password sign-in is off, so a new account could not sign in. Choose a profile that
+              allows passwords.
+            </p>
           </Surface>
         )}
         <Stack gap="xs">
@@ -346,23 +375,32 @@ export function CreateAccountDialog() {
           </Row>
           <FieldError message={shown('displayName')} />
         </Stack>
+        {notice}
+        <ProfilePick profiles={profiles} value={profile} change={setProfile} disabled={busy} />
         <Stack gap="xs">
           <p className={labelCls}>Servers</p>
-          {defaults.length > 0 && (
+          {joins.length > 0 && (
             <p className="text-sm break-words text-on-surface-variant">
-              Joins the default servers: <Name of={serverCalled(defaults.join(', '))} />.
+              {profile === null ? 'Joins the default servers: ' : 'Joins automatically · '}
+              <Name of={serverCalled(joins.join(', '))} />.
             </p>
           )}
           <ServerEntries
+            allowed={allowed}
             servers={form.servers}
             onChange={servers => setForm({ ...form, servers })}
           />
+          {outside && (
+            <p role="alert" className="text-sm text-error">
+              Remove servers outside the selected profile’s list.
+            </p>
+          )}
           <FieldError message={shown('servers')} />
         </Stack>
         <p className="text-sm text-on-surface-variant">{changeLine(mode)}</p>
         <FieldError message={refused} />
         <DialogActions onCancel={closeDialog} size="md" wrap>
-          <Button type="submit" variant="filled" size="md" disabled={busy || !passwords}>
+          <Button type="submit" variant="filled" size="md" disabled={busy || !passwords || outside}>
             Create account
           </Button>
         </DialogActions>

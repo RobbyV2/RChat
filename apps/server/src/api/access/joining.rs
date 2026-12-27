@@ -86,15 +86,22 @@ impl Joined {
     /// The caller aliases the two rows as `a` and `b`.
     pub(crate) fn shared_sql(settings: &Settings) -> String {
         let waiting = Self::waiting_sql(settings);
-        format!("a.gate NOT IN {waiting} AND b.gate NOT IN {waiting}")
+        format!(
+            "a.gate NOT IN {waiting} AND b.gate NOT IN {waiting} AND {} AND {}",
+            crate::db::room_member_visible!("a"),
+            crate::db::room_member_visible!("b")
+        )
     }
 
     /// The stored gates that keep a member out of member lists under `settings`, as SQL about
     /// the `members` row named `m`.
     pub fn listed_sql(settings: &Settings) -> &'static str {
         match settings.on(Feature::ServerOnboarding) {
-            true => "m.gate NOT IN (1, 2)",
-            false => "m.gate <> 2",
+            true => concat!(
+                "m.gate NOT IN (1, 2) AND ",
+                crate::db::room_member_visible!("m")
+            ),
+            false => concat!("m.gate <> 2 AND ", crate::db::room_member_visible!("m")),
         }
     }
 }

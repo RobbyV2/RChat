@@ -59,6 +59,11 @@ impl DeviceKey {
         self.derive("rchat mesh uplink v1", &[&day.to_be_bytes()])
     }
 
+    /// Authenticate a frame for one day without exposing the uplink key.
+    pub fn check_uplink(&self, bytes: &[u8], day: u32) -> bool {
+        crate::seal::check_uplink(bytes, &self.uplink(day))
+    }
+
     pub fn downlink(&self, day: u32) -> Zeroizing<[u8; 32]> {
         self.derive("rchat mesh downlink v1", &[&day.to_be_bytes()])
     }

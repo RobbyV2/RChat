@@ -99,7 +99,7 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
   const { actor, options } = forum
   const post = message.forum?.post
   const { run, busy, error } = useAction({ forum, message })
-  const [edit, setEdit] = useState<'title' | 'tags' | 'body' | 'slow' | null>(null)
+  const [edit, setEdit] = useState<'title' | 'tags' | 'body' | 'slow' | 'faq' | 'pin' | null>(null)
   const [text, setText] = useState('')
   const [tags, setTags] = useState<readonly string[]>([])
   const [confirm, ask] = useState<{ label: string; change: PostChange } | null>(null)
@@ -139,11 +139,24 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
     const submit = () => {
       if (edit === 'body') void run({ kind: 'wiki', body: text }, onClose)
       else if (edit === 'tags') change({ field: 'tags', value: tags })
+      else if (edit === 'faq' || edit === 'pin') change({ field: edit, value: Number(text) - 1 })
       else if (edit === 'slow') change({ field: 'slow', value: Number(text) })
       else change({ field: 'title', value: cleanLabel(text) })
     }
     return (
-      <Dialog top title={edit === 'slow' ? 'Reply slow mode' : 'Edit ' + edit} onClose={close}>
+      <Dialog
+        top
+        title={
+          edit === 'slow'
+            ? 'Reply slow mode'
+            : edit === 'faq'
+              ? 'FAQ position'
+              : edit === 'pin'
+                ? 'Pin position'
+                : 'Edit ' + edit
+        }
+        onClose={close}
+      >
         <Stack
           as="form"
           gap="lg"
@@ -176,16 +189,28 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
             </Stack>
           ) : (
             <Stack as="label" gap="xs">
-              {edit === 'slow' ? 'Seconds between replies' : 'Title'}
+              {edit === 'slow'
+                ? 'Seconds between replies'
+                : edit === 'faq'
+                  ? 'FAQ position'
+                  : edit === 'pin'
+                    ? 'Pin position'
+                    : 'Title'}
               <input
                 className={fieldCls}
                 autoFocus
                 required
                 value={text}
                 disabled={busy}
-                type={edit === 'slow' ? 'number' : 'text'}
-                min={0}
-                max={FORUM_LIMIT.slow}
+                type={edit === 'title' ? 'text' : 'number'}
+                min={edit === 'slow' ? 0 : 1}
+                max={
+                  edit === 'faq'
+                    ? FORUM_LIMIT.faq
+                    : edit === 'pin'
+                      ? FORUM_LIMIT.pins
+                      : FORUM_LIMIT.slow
+                }
                 maxLength={2 * FORUM_LIMIT.title}
                 onChange={e => setText(e.target.value)}
               />
@@ -223,6 +248,11 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
                 setEdit('title')
               }}
             />
+            {options.types
+              .filter(t => t !== s.ptype)
+              .map(t => (
+                <div key={t}>{item('Change type to ' + t, { field: 'ptype', value: t })}</div>
+              ))}
             {!!options.tags.length && (
               <ListRow
                 label="Edit tags"
@@ -265,6 +295,24 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
               field: 'faq',
               value: s.faq === null ? 0 : null,
             })}
+            {actor.moderator && s.pin !== null && (
+              <ListRow
+                label="Set pin position"
+                onClick={() => {
+                  setText(String((s.pin ?? 0) + 1))
+                  setEdit('pin')
+                }}
+              />
+            )}
+            {actor.moderator && s.faq !== null && (
+              <ListRow
+                label="Set FAQ position"
+                onClick={() => {
+                  setText(String((s.faq ?? 0) + 1))
+                  setEdit('faq')
+                }}
+              />
+            )}
             {s.answer && item('Clear answer', { field: 'answer', value: null })}
             {actor.moderator && (
               <ListRow
@@ -307,19 +355,26 @@ function Answer({ forum, message, reply }: Item & { reply: string }) {
   const s = message.forum?.post?.state
   const label = useId()
   if (!s || s.ptype !== 'question') return null
-  if (s.answer === reply)
-    return <span className="text-sm font-medium text-primary">Accepted answer</span>
-  if (s.answer || !forum.actor.send || !(forum.actor.moderator || s.author === forum.actor.id))
-    return null
+  const accepted = s.answer === reply
+  const edit = forum.actor.send && (forum.actor.moderator || s.author === forum.actor.id)
+  if (!edit && !accepted) return null
   return (
     <>
-      <Button
-        busy={busy}
-        aria-describedby={error ? label : undefined}
-        onClick={() => void run({ kind: 'change', change: { field: 'answer', value: reply } })}
-      >
-        Accept answer
-      </Button>
+      {accepted && <span className="text-sm font-medium text-primary">Accepted answer</span>}
+      {edit && (
+        <Button
+          busy={busy}
+          aria-describedby={error ? label : undefined}
+          onClick={() =>
+            void run({
+              kind: 'change',
+              change: { field: 'answer', value: accepted ? null : reply },
+            })
+          }
+        >
+          {accepted ? 'Clear answer' : s.answer ? 'Replace accepted answer' : 'Accept answer'}
+        </Button>
+      )}
       <FieldError message={error} id={label} />
     </>
   )
@@ -327,6 +382,7 @@ function Answer({ forum, message, reply }: Item & { reply: string }) {
 
 export function ThreadActions({ message, root, forum }: Item & { root: P2pMessage }) {
   const mask = useMask()
+  const app = useP2pApp()
   if (!root.forum?.post || !message.forum) return null
   const head = root.id === message.id
   const { state, editor } = root.forum.post
@@ -341,10 +397,16 @@ export function ThreadActions({ message, root, forum }: Item & { root: P2pMessag
           <h3 className="font-medium break-words">{mask(plain(state.title))}</h3>
           {state.locked && <span className="text-xs">Locked</span>}
           {state.closed && <span className="text-xs">Closed</span>}
+          {state.answer && (
+            <Button onClick={() => void app?.p2pThread.open(root.id, state.answer!)}>
+              View accepted answer
+            </Button>
+          )}
           {editor && <span className="text-xs">Wiki edit</span>}
         </Row>
       )}
       <Row gap="xs" wrap>
+        {!head && message.sender === state.author && <span className="text-xs">OP</span>}
         <VoteControl forum={forum} message={message} />
         {head ? (
           <PostMore forum={forum} message={message} />

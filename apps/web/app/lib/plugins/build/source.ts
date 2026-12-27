@@ -31,10 +31,20 @@ export interface SourceBuildResult {
  * checked by the normal package inspector when installed.
  */
 export function buildSourcePlugin(input: SourcePluginInput): SourceBuildResult {
+  return packageWorker(input)
+}
+
+/** Shared writer for already built parts. BUILD.json is informational and unsigned. */
+export function packageWorker(
+  input: SourcePluginInput,
+  rust?: { wasm: Uint8Array; toolchain: string; sourceHash: string; pin: string }
+): SourceBuildResult {
   const worker = encoder.encode(input.worker)
   if (worker.length === 0) throw new Error('Worker source is required.')
   if (worker.length > MAX_SOURCE) throw new Error('Worker source is too large.')
   const hash = digestHex(worker)
+  const files: Record<string, string> = { 'worker.js': hash }
+  if (rust) files['plugin.wasm'] = digestHex(rust.wasm)
   const rawManifest = {
     id: input.id,
     name: input.name,
@@ -46,8 +56,9 @@ export function buildSourcePlugin(input: SourcePluginInput): SourceBuildResult {
       required: [...(input.requiredPermissions ?? [])],
       optional: [...(input.optionalPermissions ?? [])],
     },
-    parts: { worker: 'worker.js' as const },
-    files: { 'worker.js': hash },
+    ...(rust && { abi: 'rchat-1' }),
+    parts: { worker: 'worker.js' as const, ...(rust && { wasm: 'plugin.wasm' }) },
+    files,
   }
   parseManifest(rawManifest)
   const manifest = canonicalData(rawManifest)
@@ -56,13 +67,19 @@ export function buildSourcePlugin(input: SourcePluginInput): SourceBuildResult {
       version: 1,
       plugin: { id: rawManifest.id, version: rawManifest.version },
       entry: 'worker.js',
-      files: [{ path: 'worker.js', sha256: hash }],
+      files: Object.entries(files).map(([path, sha256]) => ({ path, sha256 })),
+      ...(rust && {
+        toolchain: rust.toolchain,
+        toolchain_sha256: rust.pin,
+        source_sha256: rust.sourceHash,
+      }),
     })}\n`
   )
   const archive = writePluginPackage([
     { name: 'BUILD.json', body: build },
     { name: 'manifest.json', body: manifest },
     { name: 'worker.js', body: worker },
+    ...(rust ? [{ name: 'plugin.wasm', body: rust.wasm }] : []),
   ])
   return { package: archive, manifest, build, worker, hash }
 }

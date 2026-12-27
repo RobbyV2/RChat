@@ -14,6 +14,7 @@ import { ChartColumn, FileText, Pin, X, type LucideIcon } from 'lucide-react'
 import { PreviewSpoiler, RevealChannelPreview } from './preview_reveal'
 import { useMediaSrc } from '../lib/media_src'
 import { PINS_TITLE } from '../lib/pins'
+import { sharedFileNotice } from '../lib/remote/files'
 import { useMask, useStore } from '../lib/store'
 import { useForwardAccess } from '../lib/forward_access'
 import type { Message, MessageMedia } from '../lib/types'
@@ -163,7 +164,11 @@ function PinMedia({ m, server }: { m: Message; server: string | null }) {
   const media = m.media
   if (!media) return null
   if (media.removed)
-    return <p className="text-xs text-on-surface-variant italic">Attachment removed</p>
+    return (
+      <p className="text-xs text-on-surface-variant italic">
+        {sharedFileNotice(media) ?? 'Attachment removed'}
+      </p>
+    )
   const preview = (
     <PinMediaContent media={media} server={server} by={m.webhook ? null : m.author.username} />
   )

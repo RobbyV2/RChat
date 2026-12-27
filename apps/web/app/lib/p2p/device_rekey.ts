@@ -1,5 +1,6 @@
 import { core } from './core_load'
 import type { EventRecord, P2pStore, PartRecord } from './db'
+import type { PeerObject } from './letters/store'
 import { PING_LOG, isSealedPing, logValue, parseLog } from './inbox'
 import type { Local } from './limits'
 import { PING_STORE } from './ping_log'
@@ -152,6 +153,18 @@ export async function rekeyStep(store: P2pStore, m: Marker, lim: Local['search']
     return last && rows.length === STEP ? { ...m, at: [last.h, last.block] } : nextPhase(m)
   }
   if (m.phase === 'inbox') {
+    // This phase previously had only the ping log. Page through the other
+    // inbox before the old key can be retired, including on a resumed move.
+    const rows = (await raw.getAll('letters_objects', after(m.at), STEP)) as PeerObject[]
+    for (const row of rows) {
+      if (!isSealed(row) || sealing.keyOf(row.wire) !== m.from) continue
+      const tx = db.transaction('letters_objects', 'readwrite')
+      const current = await tx.store.get([row.owner, row.id])
+      if (current && storedSealed(current) && !current.unreadable) await tx.store.put(current)
+      await tx.done
+    }
+    const last = rows.at(-1)
+    if (last && rows.length === STEP) return { ...m, at: [last.owner, last.id] }
     for (let tries = 0; tries < 10; tries += 1) {
       const was = await raw.get('meta', PING_LOG)
       const list = parseLog(was)

@@ -31,6 +31,7 @@ pub struct Config {
     pub limits: limits::Local,
 }
 
+#[derive(Clone)]
 pub(super) struct Plan {
     pub instance: Url,
     pub interface: IpAddr,
@@ -68,6 +69,32 @@ async fn resolve(dest: &Destination, interface: IpAddr) -> Option<SocketAddr> {
 }
 
 impl Config {
+    /// Resolve the instance's ICE helpers once for a foreground media call.
+    /// Each peer gets an independent allocation and DTLS state.
+    pub async fn media(self) -> Result<MediaPlan, Local> {
+        Self::prepared_media(self.prepare().await?)
+    }
+
+    fn prepared_media(plan: Plan) -> Result<MediaPlan, Local> {
+        let publication =
+            if !plan.relay_only && plan.interface.is_ipv4() && !plan.interface.is_loopback() {
+                use webrtc_mdns::{config::Config, conn::DnsConn};
+                let nonce =
+                    rchat_crypto::random::array::<16>().map_err(|_| Local::new("no mDNS name"))?;
+                let name = format!("{:032x}.local", u128::from_le_bytes(nonce));
+                let config = Config {
+                    local_names: vec![name.clone()],
+                    ..Config::default()
+                };
+                DnsConn::server(([0, 0, 0, 0], 5353).into(), config)
+                    .ok()
+                    .map(|socket| (name, socket))
+            } else {
+                None
+            };
+        Ok(MediaPlan { plan, publication })
+    }
+
     /// Use a direct host candidate on a caller-selected interface. The
     /// caller can add approved ICE servers or a route policy before dialing.
     pub fn direct(instance: Url, interface: IpAddr) -> Self {
@@ -177,16 +204,71 @@ impl Config {
     }
 }
 
+pub struct MediaPlan {
+    plan: Plan,
+    // Closing the call drops the responder along with the per-call name.
+    publication: Option<(String, webrtc_mdns::conn::DnsConn)>,
+}
+
+impl MediaPlan {
+    /// A failed mDNS bind must never fall back to announcing a raw LAN
+    /// address. str0m already uses placeholder related addresses for TURN
+    /// and server-reflexive candidates.
+    pub fn local_description(&self, sdp: &str) -> String {
+        if self.plan.relay_only || self.plan.interface.is_loopback() {
+            return sdp.to_owned();
+        }
+        let mut result = String::with_capacity(sdp.len());
+        for line in sdp.lines() {
+            if line.starts_with("a=candidate:") && line.contains(" typ host") {
+                let Some((name, _)) = &self.publication else {
+                    continue;
+                };
+                let mut fields: Vec<_> = line.split_ascii_whitespace().collect();
+                if fields.len() < 8 {
+                    continue;
+                }
+                fields[4] = name;
+                result.push_str(&fields.join(" "));
+            } else {
+                result.push_str(line);
+            }
+            result.push_str("\r\n");
+        }
+        result
+    }
+
+    pub async fn open(&self) -> Result<crate::rtc::MediaTransport, Local> {
+        // A newly gathered pipe has not opened a data channel or offered SDP.
+        self.plan
+            .open(Channel::Session, true)
+            .await
+            .map(DataPipe::into_media)
+    }
+}
+
 impl Plan {
+    pub(super) fn call_media(&self, relays: &[String]) -> Result<MediaPlan, Local> {
+        let hosts = relay_hosts(relays.to_vec()).map_err(Local::new)?;
+        if !self.relay_only && hosts.iter().any(|host| !self.allowed.contains(host)) {
+            return Err(Local::new("unapproved relay for direct call"));
+        }
+        Config::prepared_media(self.clone())
+    }
+
     pub async fn pipe(&self, channel: Channel) -> Result<DataPipe, Local> {
+        self.open(channel, false).await
+    }
+
+    async fn open(&self, channel: Channel, audio: bool) -> Result<DataPipe, Local> {
         if self.relay_only {
             let server = self
                 .turn
                 .as_ref()
                 .ok_or_else(|| Local::new("TURN required"))?;
-            return DataPipe::relay_only(self.interface, server, channel, &self.limits).await;
+            return DataPipe::relayed(self.interface, server, channel, &self.limits, audio).await;
         }
-        let mut pipe = DataPipe::bind(self.interface, channel, &self.limits).await?;
+        let mut pipe = DataPipe::direct(self.interface, channel, &self.limits, audio).await?;
         // In automatic mode either service can be down without preventing a LAN link.
         let wait = (self.wait / 4).min(Duration::from_secs(3));
         if let Some(addr) = self.stun {
@@ -197,4 +279,30 @@ impl Plan {
         }
         Ok(pipe)
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn direct_call_media_keeps_the_identity_route_and_relay_consent() {
+    let mut config = Config::direct(
+        "https://chat.example".parse().unwrap(),
+        std::net::Ipv4Addr::LOCALHOST.into(),
+    );
+    config.allowed_relays = vec!["approved.example".into()];
+    let mut plan = config.prepare().await.unwrap();
+    let allowed = plan.call_media(&["APPROVED.EXAMPLE".into()]).unwrap();
+    assert_eq!(allowed.plan.interface, plan.interface);
+    assert!(!allowed.plan.relay_only);
+    assert!(plan.call_media(&["unapproved.example".into()]).is_err());
+    // Simulate losing a configured relay after the data link was established.
+    // A relay-only media link must fail instead of sending a direct packet.
+    plan.relay_only = true;
+    let relay = plan.call_media(&["unapproved.example".into()]).unwrap();
+    assert!(relay.plan.relay_only);
+    assert!(relay.publication.is_none());
+    assert!(relay.open().await.is_err());
+    assert!(
+        plan.call_media(&["user@unapproved.example".into()])
+            .is_err()
+    );
 }

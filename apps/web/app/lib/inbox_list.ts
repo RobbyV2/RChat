@@ -1,6 +1,7 @@
 import type { Cancel, Time } from './clock'
 import { deadlineList } from './deadline_list'
 import {
+  FOLLOWS_INBOX,
   OWN_MARK_MS,
   allRead,
   freshSource,
@@ -315,7 +316,12 @@ export const inboxLoads = (
     read,
     readShown: entries => bulk(entries, false),
     canMarkAll,
-    readAll: () => bulk(shown.entries, true),
+    // A thread watermark advances only on the Following chip or an explicit row action.
+    readAll: () =>
+      bulk(
+        shown.entries.filter(e => view.kind === 'following' || e.adapter !== FOLLOWS_INBOX),
+        true
+      ),
     markedUntil: () => markedUntil,
   }
 }

@@ -422,7 +422,7 @@ async fn accounts_are_made_in_every_sign_up_mode_but_not_without_passwords() {
             hidden,
             Err((StatusCode::NOT_FOUND, "Not found".to_string()))
         );
-        for (n, mode) in ["closed", "sso", "open"].into_iter().enumerate() {
+        for (n, mode) in ["closed", "sso", "open", "codes"].into_iter().enumerate() {
             site_sets(&state, json!({"registration": mode})).await;
             create(&state, root(), json!({"username": format!("user{n}")}))
                 .await
@@ -441,6 +441,7 @@ async fn accounts_are_made_in_every_sign_up_mode_but_not_without_passwords() {
             ["club", "lobby"],
             "the default servers of the moment, a missing one skipped"
         );
+        crate::api::test_util::allow_password(&state, "root").await;
         site_sets(&state, json!({"password_login": false})).await;
         let Err(ApiError(status, error, reason)) =
             create(&state, root(), json!({"username": "late"})).await
@@ -456,6 +457,33 @@ async fn accounts_are_made_in_every_sign_up_mode_but_not_without_passwords() {
             (reason.kind, reason.control.as_deref()),
             (ReasonKind::OffSite, Some("password_login"))
         );
+        let profile: i64 = sqlx::query_scalar(
+            "INSERT INTO profiles(name,name_key,created_at,updated_at) VALUES('Class','class',1,1) RETURNING id",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO profile_values(profile_id,key,value) VALUES($1,'password_login','true'),($1,'servers_per_account','1')")
+            .bind(profile).execute(&state.db).await.unwrap();
+        let made = create(
+            &state,
+            root(),
+            json!({"username":"pupil","profile_id":profile}),
+        )
+        .await
+        .expect("the selected profile permits password sign-in");
+        assert_eq!(servers_of(&state, "pupil").await, ["lobby"]);
+        let detail: String = sqlx::query_scalar(
+            "SELECT detail FROM instance_audit WHERE action='user.create' AND target='pupil'",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&detail).unwrap()["profile_id"],
+            profile
+        );
+        assert!(!detail.contains(made.temp_password.expose()));
         assert_eq!(
             count(
                 &state,

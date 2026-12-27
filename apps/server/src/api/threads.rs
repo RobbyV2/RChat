@@ -96,8 +96,9 @@ pub(crate) fn list_sql(col: &str, search: bool) -> String {
         false => (String::new(), "CAST(0 AS BIGINT)".to_string()),
     };
     let readable = HistoryFloor::sql("m.created_at", "m.author", 2);
+    let visible_reply = crate::db::room_message_visible!("r");
     format!(
-        "SELECT {COLS}, t.last_id, (SELECT lr.created_at FROM messages lr WHERE lr.id = t.last_id), {named} FROM (SELECT r.thread_root_id AS root_id, MAX(r.id) AS last_id FROM messages r WHERE r.{col} = $1 AND r.thread_root_id IS NOT NULL AND (r.expires_at IS NULL OR r.expires_at > (SELECT instant FROM message_clock)) GROUP BY r.thread_root_id) t JOIN messages m ON m.id = t.root_id WHERE m.{col} = $1 AND m.thread_root_id IS NULL AND m.kind IN ('user', 'poll') AND {readable} AND t.last_id < $4 AND {LIVE_MESSAGE}{matching} ORDER BY t.last_id DESC LIMIT $5"
+        "SELECT {COLS}, t.last_id, (SELECT lr.created_at FROM messages lr WHERE lr.id = t.last_id), {named} FROM (SELECT r.thread_root_id AS root_id, MAX(r.id) AS last_id FROM messages r WHERE r.{col} = $1 AND r.thread_root_id IS NOT NULL AND {visible_reply} AND (r.expires_at IS NULL OR r.expires_at > (SELECT instant FROM message_clock)) GROUP BY r.thread_root_id) t JOIN messages m ON m.id = t.root_id WHERE m.{col} = $1 AND m.thread_root_id IS NULL AND m.kind IN ('user', 'poll') AND {readable} AND t.last_id < $4 AND {LIVE_MESSAGE}{matching} ORDER BY t.last_id DESC LIMIT $5"
     )
 }
 

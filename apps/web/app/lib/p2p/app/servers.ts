@@ -1,3 +1,4 @@
+import { peerRoomEvents } from './room_events'
 import { pingWords } from '../../ping_words'
 import { watchedNow } from './watched'
 import { samePic, picFiles } from '../pictures'
@@ -266,7 +267,7 @@ export function createServersPart(
     // The open channel went away (deleted, or we left): fall back to the first one.
     if (now.server?.room === room && v) {
       const ch = now.server.ch
-      const first = v.channels.find(c => c.kind === 'text')?.id ?? null
+      const first = v.channels.find(c => c.kind !== 'voice')?.id ?? null
       if (ch && !v.channels.some(c => c.id === ch)) p2pServer.openChannel(first)
       else if (!ch && first && !st.servers[room]?.channels.length) void p2pServer.openChannel(first)
     }
@@ -964,7 +965,7 @@ export function createServersPart(
     open(room: string, ch?: string | null, current?: () => boolean) {
       const v = useP2p.getState().servers[room]
       const pick =
-        ch ?? lastChannel.get(room) ?? v?.channels.find(c => c.kind === 'text')?.id ?? null
+        ch ?? lastChannel.get(room) ?? v?.channels.find(c => c.kind !== 'voice')?.id ?? null
       writeHome(null)
       useP2p.setState({
         home: false,
@@ -1192,6 +1193,8 @@ export function createServersPart(
     // come online), and the ones this device keeps.
     report: (room: string, about: ReportAbout, reason: string, note: string) =>
       withServers(s => s.reports.report(room, about, reason, note)),
+    reportBadge: (room: string, about: ReportAbout) =>
+      state.servers?.reports.badgeEvidence(room, about) ?? Promise.resolve(null),
     reports: (room: string) => state.servers?.reports.reportsOf(room) ?? Promise.resolve([]),
     // What a server's onboarding screens act through: the servers this tab runs, or null when
     // another tab runs them.
@@ -1678,6 +1681,12 @@ export function createServersPart(
     threadsSig,
     channelReadSkips,
     p2pServer,
+    scheduledStages: peerRoomEvents(
+      scope,
+      parts,
+      (room, ch) => void p2pServer.open(room, ch),
+      channelScope
+    ),
     p2pDevices,
   }
 }

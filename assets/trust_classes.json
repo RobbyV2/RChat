@@ -95,6 +95,7 @@
       "POST /bridge/join",
       "POST /config_shares",
       "POST /dms",
+      "POST /dms/{dm}/apps",
       "POST /friends/requests",
       "POST /me/tokens",
       "POST /messages/bulk_delete",
@@ -105,6 +106,7 @@
       "POST /p2p/out_hooks/{id}/test",
       "POST /reports",
       "POST /servers",
+      "POST /servers/{name}/apps",
       "POST /servers/{name}/automations",
       "POST /servers/{name}/categories",
       "POST /servers/{name}/channels",
@@ -123,9 +125,12 @@
       "GET /gifs/file",
       "GET /link_previews/image",
       "GET /media/{id}",
-      "GET /messages/{id}/embeds/{ord}/image"
+      "GET /messages/{id}/embeds/{ord}/image",
+      "GET /remote/{host}/media/{id}",
+      "GET /users/{username}/posts/{id}/media"
     ],
-    "realtime": ["POST /relay/ticket", "GET /ws"],
+    "read": ["POST /apps/{app}/query"],
+    "realtime": ["POST /relay/ticket", "GET /ws", "GET /ws/g/{key}"],
     "search": [
       "GET /gifs/search",
       "GET /p2p/listing_search",
@@ -137,12 +142,15 @@
     ],
     "signin": [
       "POST /auth/forward/exchange",
+      "POST /auth/handoff",
+      "POST /auth/handoff/exchange",
       "POST /auth/login",
       "POST /auth/move",
       "POST /auth/oidc/exchange",
       "POST /auth/oidc/exchange/confirmation",
       "POST /auth/recovery",
       "POST /auth/recovery/challenge",
+      "POST /auth/registration/check",
       "POST /auth/second_factor",
       "POST /servers/{name}/guest_access",
       "POST /widgets/{id}/guest-access"
@@ -150,9 +158,11 @@
     "signin_all": ["POST /auth/register"],
     "upload": [
       "PUT /applications/{id}/icon",
+      "POST /apps/{app}/sheets/{book}/import",
       "PUT /me/avatar",
       "PUT /me/p2p_backup/{ik}",
       "POST /media",
+      "POST /remote/{host}/media",
       "PUT /servers/{name}/icon",
       "PUT /servers/{name}/profile/avatar"
     ]

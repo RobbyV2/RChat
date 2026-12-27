@@ -40,6 +40,7 @@ const CLOSED_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; base
 pub(crate) struct Docs {
     dir: Arc<Path>,
     files: ServeDir,
+    embedded: Option<Router>,
     state: AppState,
 }
 
@@ -59,7 +60,7 @@ struct Site<'a> {
 }
 
 impl Docs {
-    fn new(dir: PathBuf, state: AppState) -> Docs {
+    fn new(dir: PathBuf, state: AppState, embedded: Option<Router>) -> Docs {
         let files = ServeDir::new(&dir)
             .append_index_html_on_directories(true)
             .redirect_path_prefix(BASE)
@@ -68,6 +69,7 @@ impl Docs {
         Docs {
             dir: Arc::from(dir),
             files,
+            embedded,
             state,
         }
     }
@@ -75,6 +77,9 @@ impl Docs {
     async fn open(&self, settings: &Settings) -> Result<Site<'_>, Closed> {
         if !settings.on(Feature::Docs) {
             return Err(Closed::Off);
+        }
+        if self.embedded.is_some() {
+            return Ok(Site { docs: self });
         }
         match tokio::fs::metadata(self.dir.join("index.html")).await {
             Ok(meta) if meta.is_file() => Ok(Site { docs: self }),
@@ -94,6 +99,16 @@ impl Site<'_> {
                 None => format!("{BASE}/"),
             };
             return Redirect::permanent(&to).into_response();
+        }
+        if let Some(mut service) = self.docs.embedded.clone() {
+            // The bundled site needs the full /docs path and supplies its own
+            // script policy, including hashes for this specific HTML page.
+            let Ok(response) = service.call(req).await;
+            return if rest == "/" && response.status() == StatusCode::NOT_FOUND {
+                Closed::NotBuilt.page()
+            } else {
+                response
+            };
         }
         let hashed = rest.starts_with("/_astro/");
         let path_query = match req.uri().query() {
@@ -224,13 +239,13 @@ async fn answer(State(docs): State<Docs>, req: Request) -> Response {
     }
 }
 
-/// The site in `dir` at `/docs`, for GET and HEAD.
-pub(crate) fn routes(dir: PathBuf, state: AppState) -> Router {
+/// The embedded site or the site in `dir` at `/docs`, for GET and HEAD.
+pub(crate) fn routes(dir: PathBuf, state: AppState, embedded: Option<Router>) -> Router {
     Router::new()
         .route(BASE, get(answer))
         .route("/docs/", get(answer))
         .route("/docs/{*rest}", get(answer))
-        .with_state(Docs::new(dir, state))
+        .with_state(Docs::new(dir, state, embedded))
 }
 
 #[cfg(test)]

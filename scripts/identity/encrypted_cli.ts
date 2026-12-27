@@ -1,7 +1,7 @@
 // On Unix, build server and rchat-cli and run bun scripts/identity/encrypted_cli.ts.
 // Override the binaries with RCHAT_SERVER, RCHAT_CLI_BIN and RCHAT_CLI_FIXTURE_BIN.
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type {
@@ -16,6 +16,8 @@ import type {
 import { freePort, withSite, type Site } from './instance'
 import { decision, redirect } from './provider'
 import { pkcePair, randomToken } from './rp/oidc'
+
+const localPhrase = randomToken()
 
 // The CLI intentionally refuses redirected input. Drive its normal prompts
 // through a PTY. Never include the transcript or a password in a failure.
@@ -40,7 +42,7 @@ async function command(
       {
         terminal,
         cwd: dir,
-        env: { HOME: dir },
+        env: { HOME: dir, RCHAT_CLI_KEYSTORE: 'passphrase' },
       }
     )
     let exited = false
@@ -51,11 +53,15 @@ async function command(
     const timer = setTimeout(() => child.kill(), 60_000)
     try {
       let offset = 0
-      for (const [prompt, answer] of answers) {
+      const prompts: [string, string][] = [['Local passphrase  ', localPhrase]]
+      if (args[0] === 'account' && args[1] === 'login') {
+        prompts.push(['Repeat local passphrase  ', localPhrase])
+      }
+      for (const [prompt, answer] of [...prompts, ...answers]) {
         while (!output.includes(prompt, offset) && !exited) await Bun.sleep(20)
         assert(output.includes(prompt, offset), 'Missing prompt ' + prompt)
         // The prompt can arrive just before the terminal disables ECHO.
-        if (answer === site.password) {
+        if (answer === site.password || answer === localPhrase) {
           const ECHO = 0x0008
           while (terminal.localFlags & ECHO && !exited) await Bun.sleep(10)
           assert.equal(terminal.localFlags & ECHO, 0, 'Password prompt must disable echo')
@@ -65,6 +71,7 @@ async function command(
       }
       assert.equal(await result, 0, 'CLI command failed')
       assert(!output.includes(site.password), 'Password echoed')
+      assert(!output.includes(localPhrase), 'Passphrase echoed')
       assert(output.includes(success), 'Expected ' + success)
       return output
     } finally {
@@ -86,9 +93,7 @@ async function fixture(site: Site, dir: string, client: string) {
           'test',
           '--locked',
           '-p',
-          'rchat-client',
-          '--features',
-          'e2ee',
+          'rchat-cli-core',
           '--test',
           'cli_approval',
           '--',
@@ -101,6 +106,7 @@ async function fixture(site: Site, dir: string, client: string) {
         RCHAT_DEVICE_TEST: dir,
         RCHAT_DEVICE_APP: client,
         RCHAT_DEVICE_PASSWORD: site.password,
+        RCHAT_DEVICE_TEST_PHRASE: localPhrase,
       },
       stdout: 'inherit',
       stderr: 'inherit',
@@ -145,6 +151,42 @@ async function run(site: Site, dir: string) {
   const { keys, chats } = await fixture(site, dir, client_id)
   const { bob, carol } = chats
   assert.notEqual(bob.group, carol.group)
+  const dm = 'dm:' + bob.dm
+  const sent = await command(
+    site,
+    dir,
+    ['send', dm, 'CLI encrypted message'],
+    [],
+    '"encrypted":true'
+  )
+  assert(!sent.includes('CLI encrypted message'))
+  await command(site, dir, ['read', dm, '--limit', '5'], [], 'CLI encrypted message')
+  const filename = 'private-attachment.txt'
+  const bytes = Buffer.from('RChat encrypted attachment\n'.repeat(10000))
+  await writeFile(join(dir, filename), bytes, { mode: 0o600 })
+  const receipt = await command(site, dir, ['send', dm, '--file', filename], [], '"encrypted":true')
+  assert(!receipt.includes(filename))
+  const messages = await api<
+    { id: number; content: string; e2ee?: { media?: { filename: string } | null } | null }[]
+  >('/dms/' + bob.dm + '/messages', 'GET', alice)
+  assert(messages.some(message => message.e2ee))
+  assert(messages.every(message => !message.content.includes('CLI encrypted message')))
+  const attached = messages.find(message => message.e2ee?.media)
+  assert(attached, 'Expected an encrypted file message')
+  assert.equal(attached.e2ee?.media?.filename, 'file')
+  assert(!JSON.stringify(attached).includes(filename))
+  const destination = await mkdtemp(join(dir, 'received-'))
+  await command(
+    site,
+    dir,
+    ['download', 'message', String(attached.id), '--out', destination],
+    [],
+    '"message_id"'
+  )
+  const saved = await readdir(destination)
+  assert.deepEqual(saved, [filename])
+  assert(bytes.equals(await readFile(join(destination, filename))), 'Attachment bytes changed')
+  console.log('The CLI recovered the original filename and contents from the encrypted DM.')
   async function post<T>(path: string, body: Record<string, string>): Promise<T> {
     const response = await fetch(base + '/oauth/' + path, {
       method: 'POST',

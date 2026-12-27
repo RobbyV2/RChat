@@ -1,6 +1,6 @@
 import { topicKey, type VisibleBlock } from './preview'
 
-export type Source = 'hosted' | 'peer'
+export type Source = 'hosted' | 'peer' | 'remote'
 
 export interface Listing {
   key: string
@@ -18,15 +18,21 @@ export interface Listing {
   pinned: boolean
   hidden: boolean
   lastVisit: number | null
+  joinedAt?: number | null
+  activity?: number | null
+  alias?: string
+  instance?: string
+  rank?: number
 }
 
 export type Focus = 'all' | 'unread' | 'mentions' | 'voice' | 'muted' | 'pinned' | 'hidden'
-export type Order = 'rail' | 'name' | 'unread' | 'recent'
+export type Order = 'rail' | 'name' | 'unread' | 'recent' | 'joined' | 'activity' | 'custom'
 export interface Filter {
   text: string
   focus: Focus
   actor: string | null
   source: Source | null
+  instance?: string | null
   folder: string | null
   topic: string | null
   order: Order
@@ -42,10 +48,17 @@ export const clearFilter: Filter = {
   order: 'rail',
 }
 
-const fold = (value: string) => topicKey(value).normalize('NFD').replace(/\p{M}/gu, '')
+export const fold = (value: string) => topicKey(value).normalize('NFD').replace(/\p{M}/gu, '')
 
 function indexRow<T extends Listing>(value: T) {
-  const search = [value.title, value.account, value.folder?.name ?? '', ...value.channels]
+  const search = [
+    value.title,
+    value.alias ?? '',
+    value.account,
+    value.instance ?? '',
+    value.folder?.name ?? '',
+  ]
+  for (const channel of value.channels) search.push('#' + channel)
   const tags = new Set<string>()
   for (const b of value.blocks) {
     switch (b.kind) {
@@ -55,7 +68,7 @@ function indexRow<T extends Listing>(value: T) {
         break
       case 'topics':
         for (const tag of b.tags) {
-          search.push(tag)
+          search.push('#' + tag)
           tags.add(topicKey(tag))
         }
         break
@@ -85,7 +98,11 @@ function matches(s: Listing, focus: Focus) {
 const byUnread = (a: Listing, b: Listing) =>
   b.pings - a.pings || Number(b.unread) - Number(a.unread)
 
-function orderBy(order: Order, compare: (a: string, b: string) => number) {
+function orderBy(
+  order: Order,
+  compare: (a: string, b: string) => number,
+  orderOf: Map<string, number>
+) {
   return (a: Listing, b: Listing) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
     switch (order) {
@@ -97,6 +114,15 @@ function orderBy(order: Order, compare: (a: string, b: string) => number) {
         return byUnread(a, b)
       case 'recent':
         return (b.lastVisit ?? -1) - (a.lastVisit ?? -1)
+      case 'joined':
+        return (b.joinedAt ?? -1) - (a.joinedAt ?? -1)
+      case 'activity':
+        return (b.activity ?? -1) - (a.activity ?? -1)
+      case 'custom':
+        return (
+          orderOf.get(a.actor)! - orderOf.get(b.actor)! ||
+          (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)
+        )
     }
   }
 }
@@ -106,16 +132,23 @@ function orderBy(order: Order, compare: (a: string, b: string) => number) {
 export function catalog<T extends Listing>(list: readonly T[]) {
   const compare = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare
   const rows = list.map(indexRow)
+  const orderOf = new Map(
+    Array.from(new Set(list.map(s => s.actor)), (key, i) => [key, i] as const)
+  )
   return (filter: Filter) => {
     const terms = fold(filter.text.slice(0, 240)).split(/\s+/u).filter(Boolean)
     const items: T[] = []
+    const scope: T[] = []
     const actors = new Map<string, string>()
+    const instances = new Map<string, string>()
     const folders = new Map<string, string>()
     const topics = new Map<string, string>()
     const hidden = filter.focus === 'hidden'
     for (const { value, tags, text } of rows) {
       if (value.hidden !== hidden) continue
       if (filter.source && value.source !== filter.source) continue
+      if (value.instance) instances.set(value.instance, value.instance)
+      if (filter.instance && value.instance !== filter.instance) continue
       actors.set(value.actor, value.account)
       if (filter.actor && value.actor !== filter.actor) continue
       if (value.folder) folders.set(value.folder.key, value.folder.name)
@@ -124,11 +157,12 @@ export function catalog<T extends Listing>(list: readonly T[]) {
         if (b.kind === 'topics') for (const tag of b.tags) topics.set(topicKey(tag), tag)
       }
       if (filter.topic && !tags.has(filter.topic)) continue
+      scope.push(value)
       if (!matches(value, filter.focus) || !terms.every(term => text.includes(term))) continue
       items.push(value)
     }
-    items.sort(orderBy(filter.order, compare))
-    return { items, actors, folders, topics }
+    items.sort(orderBy(filter.order, compare, orderOf))
+    return { items, scope, actors, folders, topics, instances }
   }
 }
 

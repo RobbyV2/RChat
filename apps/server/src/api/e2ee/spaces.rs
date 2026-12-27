@@ -134,6 +134,10 @@ pub(crate) async fn dm_group(
     }
     let now = state.clock.unix();
     if space_of(db, dm.id()).await?.is_none() {
+        crate::api::allowed(dm.writable(db).await)?.ok_or_else(crate::api::access::not_found)?;
+        let mut tx = crate::db::begin_write(db).await?;
+        crate::api::seal::dm_place(&mut tx, crate::db::is_sqlite(db), dm.id()).await?;
+        crate::api::apps::check_dm_encryption(&mut tx, dm.id()).await?;
         let mut bytes = [0u8; 16];
         rand::rng().fill_bytes(&mut bytes);
         sqlx::query("INSERT INTO e2ee_spaces(id, dm_id, generation, state, compliance, created_by, created_at, updated_at) VALUES($1, $2, 1, 'on', $3, $4, $5, $5) ON CONFLICT(dm_id, generation) DO NOTHING")
@@ -142,8 +146,9 @@ pub(crate) async fn dm_group(
             .bind(i64::from(compliance))
             .bind(&user.username)
             .bind(now)
-            .execute(db)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
     }
     let space = space_of(db, dm.id())
         .await?

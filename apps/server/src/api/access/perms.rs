@@ -30,6 +30,7 @@ pub enum Perm {
     ManageProfiles = 65536,
     PinMessages = 1 << 29,
     BypassSlowmode = 1 << 30,
+    ManageApps = 1 << 32,
     BanMembers = 1 << 33,
     CreateInvites = 1 << 34,
 }
@@ -57,6 +58,7 @@ impl Perm {
             Perm::ManageProfiles => "ManageProfiles",
             Perm::PinMessages => "PinMessages",
             Perm::BypassSlowmode => "BypassSlowmode",
+            Perm::ManageApps => "ManageApps",
             Perm::BanMembers => "BanMembers",
             Perm::CreateInvites => "CreateInvites",
         }
@@ -692,6 +694,7 @@ mod tests {
             Perm::ManageProfiles,
             Perm::PinMessages,
             Perm::BypassSlowmode,
+            Perm::ManageApps,
             Perm::BanMembers,
         ];
         for perm in all {
@@ -713,7 +716,13 @@ mod tests {
         let move_members = Perm::MoveMembers as i64;
         assert_eq!(
             ALL_PERMS | create,
-            PRE_SPLIT_PERMS | split | ban | create | move_members | Perm::ManageAutomations as i64
+            PRE_SPLIT_PERMS
+                | split
+                | ban
+                | create
+                | move_members
+                | Perm::ManageAutomations as i64
+                | Perm::ManageApps as i64
         );
         assert_eq!(perm_bits(true, 0, 5), ALL_PERMS);
         assert_eq!(

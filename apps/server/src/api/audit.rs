@@ -3,6 +3,7 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::HeaderValue;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use rchat_access_policy::decide::JoinCause;
 use rchat_perms::registry::{BITS, State as BitState};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -92,6 +93,7 @@ crate::stored::text_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Action {
         MemberJoin = "member.join",
+        MemberLeave = "member.leave",
         MemberKick = "member.kick",
         MemberBan = "member.ban",
         MemberWarn = "member.warn",
@@ -118,6 +120,9 @@ crate::stored::text_enum! {
         RoleOrderConfirm = "role.order_confirm",
         RoleOrderInit = "role.order_init",
         RoleDisplayOrder = "role.display_order",
+        EventCreate = "channel.event_create",
+        EventUpdate = "channel.event_update",
+        EventCancel = "channel.event_cancel",
         ChannelCreate = "channel.create",
         ChannelUpdate = "channel.update",
         ChannelDelete = "channel.delete",
@@ -169,6 +174,7 @@ crate::stored::text_enum! {
         AttachmentRemove = "message.attachment_remove",
         MessagePublish = "message.publish",
         MessageUnpublish = "message.unpublish",
+        PostMove = "message.post_move",
         FollowCreate = "follow.create",
         FollowDelete = "follow.delete",
         FollowMove = "follow.move",
@@ -177,6 +183,7 @@ crate::stored::text_enum! {
         FollowerRemove = "follow.remove_follower",
         MessagePin = "message.pin",
         MessageUnpin = "message.unpin",
+        PostRevisionHide = "message.post_revision_hide",
         PollClose = "message.poll_close",
         PollReopen = "message.poll_reopen",
         WebhookCreate = "webhook.create",
@@ -210,7 +217,7 @@ impl Action {
     /// Whether an entry of this action keeps the reason its request gave: every moderation and
     /// management action, not a member's own joining.
     pub fn takes_reason(self) -> bool {
-        !matches!(self, Action::MemberJoin)
+        !matches!(self, Action::MemberJoin | Action::MemberLeave)
     }
 }
 
@@ -615,6 +622,120 @@ pub fn channel_entry(server: &str, actor: &Actor, action: Action, channel: &Chan
     ))
 }
 
+/// Snapshot the attribution while the membership transaction holds the server lock.
+/// Neither the entered password nor the link text belongs in this structure.
+pub(crate) struct JoinCode {
+    pub id: i64,
+    pub kind: &'static str,
+    pub label: Option<String>,
+    pub invited_by: Option<String>,
+}
+
+fn join_via(cause: JoinCause) -> &'static str {
+    match cause {
+        JoinCause::Name => "public",
+        JoinCause::Password => "password",
+        JoinCause::Invite | JoinCause::Code => "code",
+        JoinCause::Widget => "widget",
+        JoinCause::Default => "default",
+        JoinCause::Profile => "profile",
+        JoinCause::Registration => "registration",
+        JoinCause::Sso => "sso",
+        JoinCause::Admin => "admin",
+        JoinCause::Owner => "owner",
+    }
+}
+
+pub(crate) async fn member_join(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    cause: JoinCause,
+    code: Option<&JoinCode>,
+) -> sqlx::Result<()> {
+    let actor = if cause.managed() {
+        Actor(Who::Staff)
+    } else {
+        Actor::recorded(username, false)
+    };
+    let mut entry = Entry::new(server, &actor, Action::MemberJoin);
+    let mut details = Details::new()
+        .set("via", join_via(cause))
+        .set("code", code.map(|c| c.id))
+        .set("code_label", code.and_then(|c| c.label.as_deref()));
+    if let Some(code) = code {
+        entry = entry.target(Target::with_id(
+            TargetKind::Password,
+            code.id,
+            code.label.as_deref(),
+        ));
+        details = details
+            .set("kind", code.kind)
+            .set_some("invited_by", code.invited_by.as_deref());
+    } else if cause.managed() {
+        entry = entry.target(Target::user(username));
+    }
+    record(conn, entry.details(details)).await
+}
+
+pub(crate) async fn member_leave(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    cause: JoinCause,
+) -> sqlx::Result<()> {
+    record(
+        conn,
+        Entry::new(server, &Actor(Who::Staff), Action::MemberLeave)
+            .target(Target::user(username))
+            .details(Details::new().set("via", join_via(cause))),
+    )
+    .await
+}
+
+/// Profile moves produce one entry per nonempty chunk, with no list of accounts.
+pub(crate) async fn profile_members(
+    conn: &mut AnyConnection,
+    server: &str,
+    joined: bool,
+    count: i64,
+) -> sqlx::Result<()> {
+    if count <= 0 {
+        return Ok(());
+    }
+    let action = if joined {
+        Action::MemberJoin
+    } else {
+        Action::MemberLeave
+    };
+    record(
+        conn,
+        Entry::new(server, &Actor(Who::Staff), action).details(
+            Details::new()
+                .set("via", join_via(JoinCause::Profile))
+                .set("count", count),
+        ),
+    )
+    .await
+}
+
+/// Server managers see a single attribution for every kind of instance placement.
+fn visible_details(action: &str, mut details: Value) -> Value {
+    if matches!(action, "member.join" | "member.leave")
+        && matches!(
+            details.get("via").and_then(Value::as_str),
+            Some("default" | "profile" | "registration" | "sso" | "admin")
+        )
+    {
+        details["via"] = json!("instance");
+        if let Some(fields) = details.as_object_mut() {
+            fields.remove("via_app");
+            fields.remove("via_name");
+        }
+    }
+    details
+}
+
 /// Writes `entry`. Pass the action's transaction, so a failed action logs nothing and a failed
 /// write undoes the action. Targets and rule subjects are always named, site admins included:
 /// the action's own events name them anyway, so a staff marker on them would only reveal who
@@ -645,7 +766,14 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         None => (None, None, None),
     };
     let by = actor.by();
+    let membership = matches!(action, Action::MemberJoin | Action::MemberLeave);
+    let cause = if membership { map.remove("via") } else { None };
     crate::api::grants::record::via(conn, by.as_deref(), &mut map).await?;
+    if let Some(cause) = cause
+        && let Some(app) = map.insert("via".to_owned(), cause)
+    {
+        map.insert("via_app".to_owned(), app);
+    }
     let (actor, staff, automation) = match actor.0 {
         Who::User(name) => (Some(name), 0i64, automation),
         Who::Staff => (None, 1, automation),
@@ -890,9 +1018,9 @@ pub struct AuditTarget {
 pub struct AuditEntry {
     /// Entry id.
     pub id: i64,
-    /// Dotted action name; the part before the dot is its group. `member`: `join` (with an
-    /// extra password or invite link: the target is that password by its id and label, never
-    /// its code; `kind` in the details is `password`, `link` or `standing`), `kick`, `ban`,
+    /// Dotted action name; the part before the dot is its group. `member`: `join` (the
+    /// details give `via`, the numeric `code` id and its `code_label` at the time, never
+    /// a password or link text), `leave` (instance removals), `kick`, `ban`,
     /// `unban`, `timeout`, `untimeout`, `profile_name` (a member's own server name),
     /// `profile_reset` and `profile_unlock` (of a member's server profile), `voice_disconnect`,
     /// `voice_mute`, `voice_unmute` (of a guest in voice), `admin_grant`, `admin_revoke`, `admin_transfer`, `admin_perms`. `role`: `create`,
@@ -1187,6 +1315,7 @@ pub(crate) async fn list_audit(
                 name,
             }
         });
+        let details = visible_details(&action, details);
         out.push(AuditEntry {
             id,
             action,
@@ -1318,6 +1447,95 @@ mod tests {
         q: Value,
     ) -> Result<(Vec<AuditEntry>, Option<String>), ApiError> {
         page_of(state, "club", viewer, q).await
+    }
+
+    #[tokio::test]
+    async fn joins_are_audited_by_id_for_every_cause() {
+        let (state, path, _) = club("audit_all_join_causes").await;
+        let mut tx = state.db.begin().await.expect("begin");
+        for (cause, via) in [
+            (JoinCause::Owner, "owner"),
+            (JoinCause::Name, "public"),
+            (JoinCause::Widget, "widget"),
+            (JoinCause::Invite, "code"),
+            (JoinCause::Code, "code"),
+            (JoinCause::Password, "password"),
+            (JoinCause::Default, "default"),
+            (JoinCause::Profile, "profile"),
+            (JoinCause::Registration, "registration"),
+            (JoinCause::Sso, "sso"),
+            (JoinCause::Admin, "admin"),
+        ] {
+            let code = match cause {
+                JoinCause::Invite | JoinCause::Code => Some(JoinCode {
+                    id: 41,
+                    kind: "link",
+                    label: Some("Spring".to_owned()),
+                    invited_by: Some("alice".to_owned()),
+                }),
+                JoinCause::Password => Some(JoinCode {
+                    id: 3,
+                    kind: "permanent",
+                    label: None,
+                    invited_by: None,
+                }),
+                _ => None,
+            };
+            member_join(&mut tx, "club", "bob", cause, code.as_ref())
+                .await
+                .expect("join");
+            let raw: String = sqlx::query_scalar(
+                "SELECT details FROM audit_log WHERE action='member.join' ORDER BY id DESC LIMIT 1",
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .expect("entry");
+            let details: Value = serde_json::from_str(&raw).expect("json");
+            assert_eq!(details["via"], via);
+            assert_eq!(details["code"], json!(code.as_ref().map(|c| c.id)));
+            assert_eq!(
+                details["code_label"],
+                json!(code.as_ref().and_then(|c| c.label.as_deref()))
+            );
+        }
+        tx.rollback().await.expect("rollback");
+        assert!(actions(&state).await.is_empty());
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn instance_joins_read_added_by_the_instance() {
+        let (state, path, _) = club("audit_instance_joins").await;
+        let mut tx = state.db.begin().await.expect("begin");
+        for cause in [
+            JoinCause::Default,
+            JoinCause::Profile,
+            JoinCause::Registration,
+            JoinCause::Sso,
+            JoinCause::Admin,
+        ] {
+            member_join(&mut tx, "club", "bob", cause, None)
+                .await
+                .expect("join");
+        }
+        member_leave(&mut tx, "club", "bob", JoinCause::Admin)
+            .await
+            .expect("leave");
+        profile_members(&mut tx, "club", true, 20)
+            .await
+            .expect("chunk");
+        profile_members(&mut tx, "club", false, 0)
+            .await
+            .expect("empty chunk");
+        tx.commit().await.expect("commit");
+        let (entries, _) = page(&state, "alice", json!({})).await.expect("audit");
+        assert_eq!(entries.len(), 7);
+        for entry in entries {
+            assert_eq!(entry.details["via"], "instance");
+            assert!(entry.staff && entry.actor.is_none());
+            assert!(entry.target.is_some() || entry.details["count"] == 20);
+        }
+        done(state, path).await;
     }
 
     async fn actions(state: &AppState) -> Vec<String> {
@@ -1987,8 +2205,15 @@ mod tests {
                 ("member.kick".to_string(), false, Some("root".to_string())),
                 ("message.delete".to_string(), true, None),
                 ("member.kick".to_string(), true, None),
+                ("member.leave".to_string(), true, None),
             ],
             "a site admin acting as a member with the permission is just a member"
+        );
+        // Only the kick that needed staff powers also records an instance removal.
+        assert_eq!(entries[3].details, json!({"via": "instance"}));
+        assert_eq!(
+            entries[3].target.as_ref().and_then(|t| t.name.as_deref()),
+            Some("bob")
         );
         let json = serde_json::to_string(&entries[1..]).expect("json");
         assert!(!json.contains("root"), "{json}");
@@ -1997,7 +2222,7 @@ mod tests {
             "SELECT COUNT(*) FROM audit_log WHERE staff = 1 AND actor IS NULL",
         )
         .await;
-        assert_eq!(stored, 2);
+        assert_eq!(stored, 3);
         done(state, path).await;
     }
 
@@ -2311,7 +2536,13 @@ mod tests {
                 ("message.delete".to_string(), true, None),
                 ("member.admin_grant".to_string(), true, None),
                 ("member.kick".to_string(), true, None),
+                ("member.leave".to_string(), true, None),
             ]
+        );
+        assert_eq!(entries[4].details, json!({"via": "instance"}));
+        assert_eq!(
+            entries[4].target.as_ref().and_then(|t| t.name.as_deref()),
+            Some("carol")
         );
         let json = serde_json::to_string(&entries[1..]).expect("json");
         assert!(!json.contains("root"), "{json}");

@@ -4440,6 +4440,7 @@ async fn refused_server_actions_say_which_value_is_wrong() {
         Some(crate::api::error::Reason {
             kind: crate::api::error::ReasonKind::Invalid,
             control: None,
+            value: None,
             retry_after: None,
             field: Some(field.to_string()),
             until: None,

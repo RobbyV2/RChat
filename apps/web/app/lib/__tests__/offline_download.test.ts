@@ -125,3 +125,115 @@ test('attachments have size and integrity checks, can be cleared separately, and
     await eraseDownloads(other)
   }
 })
+
+test('a downloaded forum survives a restart with FAQ, tags, state, follows and private votes', async () => {
+  const me = owner('forums')
+  let store = await openDownloads(me)
+  const config = {
+    version: 2,
+    default_reaction: null,
+    guidelines: 'Read before posting',
+    votes: 'updown' as const,
+    tags: [{ id: 5, name: 'Help', color: null, emoji: null, moderated: false, position: 0 }],
+  }
+  const entry = (id: number) => ({
+    id,
+    faq_question: 'Opening hours?',
+    vote: 1,
+    follow: 'mentions' as const,
+    post: {
+      id,
+      channel_id: 1,
+      author: 'alice',
+      title: 'A separate title',
+      type: 'question' as const,
+      created_at: id,
+      last_activity_at: 10,
+      reply_count: 1,
+      tags: [5],
+      closed: true,
+      locked: true,
+      archived: true,
+      ups: 1,
+      downs: 0,
+      score: 1,
+      pinned: 0,
+      faq: 0,
+      answer_id: 4,
+      solved: true,
+      wiki: false,
+      op_deleted: false,
+    },
+  })
+  try {
+    const empty = await store.start(target, 1, 0, null)
+    const partial = await store.append(
+      empty,
+      [msg(4, { thread_root_id: 1 })],
+      4,
+      2,
+      [],
+      undefined,
+      undefined,
+      {
+        config,
+        entries: [{ id: 4, post: null, vote: -1, follow: null, faq_question: null }],
+      }
+    )
+    store.close()
+    store = await openDownloads(me)
+    expect((await store.get(target.scope))?.pending?.forum).toEqual(config)
+    const complete = await store.append(
+      partial,
+      [msg(1), msg(2, { expires_at: 5 }), msg(3)],
+      null,
+      3,
+      [],
+      undefined,
+      m => m.id === 3,
+      { config, entries: [entry(1), entry(2), entry(3)] }
+    )
+    expect(complete.saved?.omitted).toBe(2)
+    store.close()
+    store = await openDownloads(me)
+    const copy = (await store.get(target.scope))!
+    const { savedPosts } = await import('../offline/forum')
+    expect(await savedPosts(store.scan(copy), true, 5, 50)).toEqual([entry(1)])
+    expect(await savedPosts(store.scan(copy), true, 99, 50)).toEqual([])
+    expect(await ids(store, copy, { text: 'separate TITLE' })).toEqual([1])
+    expect(await ids(store, copy, { text: 'opening HOURS' })).toEqual([1])
+    expect(await ids(store, copy, { pins: true })).toEqual([1])
+    expect(await ids(store, copy, { post: 1 })).toEqual([1, 4])
+    for await (const rows of store.scan(copy, { root: 1 }))
+      expect(rows[0].offlineForum?.vote).toBe(-1)
+    const changed = (await store.change(copy, [1], m => ({ ...m, pinned_at: 42 })))!
+    expect(await savedPosts(store.scan(changed), true, null, 50)).toEqual([entry(1)])
+    const pending = await store.start(target, 4, 0, changed)
+    const refresh = await store.append(pending, [msg(5)], 5, 5, [], undefined, undefined, {
+      config: { ...config, version: 3 },
+      entries: [entry(5)],
+    })
+    expect(refresh.saved?.forum?.version).toBe(2)
+    expect(refresh.pending?.forum?.version).toBe(3)
+    expect(await savedPosts(store.scan(refresh), true, null, 50)).toEqual([entry(1)])
+    const removed = (await store.change(refresh, [1], () => null, true))!
+    expect(await ids(store, removed)).toEqual([])
+    expect(await savedPosts(store.scan(removed), true, null, 50)).toEqual([])
+    const denied = (await store.deny(removed))!
+    await assert.rejects(savedPosts(store.scan(denied), true, null, 50), StaleCopy)
+  } finally {
+    store.close()
+    await eraseDownloads(me)
+  }
+})
+
+test('offline forum metadata cannot cross a page, channel or thread boundary', async () => {
+  const { forumEntries } = await import('../offline/forum')
+  const { throws } = await import('node:assert/strict')
+  const reply = { id: 3, post: null, vote: -1, follow: null, faq_question: null }
+  throws(() => forumEntries('c:1', [msg(2)], [reply]))
+  throws(() => forumEntries('c:1', [msg(2), msg(3)], [reply, reply]))
+  throws(() => forumEntries('d:1', [msg(3, { dm_id: 1, channel_id: null })], [reply]))
+  throws(() => forumEntries('c:1', [msg(3)], [{ ...reply, vote: 5 }]))
+  throws(() => forumEntries('c:1', [msg(3)], [{ ...reply, follow: 'all' }]))
+})

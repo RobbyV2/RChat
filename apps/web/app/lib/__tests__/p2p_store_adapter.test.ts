@@ -12,7 +12,7 @@ test('opening a database during a cold start waits for the schema', async () => 
   const name = `cold-adapter-${Math.random()}`
   try {
     const store = await P2pStore.create(name)
-    expect(await store.meta('schema')).toBe(12)
+    expect(await store.meta('schema')).toBe(13)
     store.close()
     await deleteDB(name)
   } finally {

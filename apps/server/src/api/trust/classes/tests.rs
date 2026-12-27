@@ -77,6 +77,8 @@ fn the_listed_routes_have_their_classes() {
                 "/me/tokens",
                 "/servers",
                 "/servers/x/channels",
+                "/servers/x/apps",
+                "/dms/5/apps",
                 "/servers/x/categories",
                 "/servers/x/separators",
                 "/servers/x/roles",
@@ -115,7 +117,15 @@ fn the_listed_routes_have_their_classes() {
                 "/p2p/listing_search",
             ][..],
         ),
-        ("upload", "POST", &["/media"][..]),
+        (
+            "upload",
+            "POST",
+            &[
+                "/media",
+                "/remote/peer.example/media",
+                "/apps/7/sheets/book/import",
+            ][..],
+        ),
         (
             "upload",
             "PUT",
@@ -132,11 +142,26 @@ fn the_listed_routes_have_their_classes() {
             "GET",
             &[
                 "/media/1",
+                "/remote/peer.example/media/1",
+                "/users/alice/posts/42/media",
                 "/messages/1/embeds/0/image",
                 "/link_previews/image",
                 "/gifs/file",
             ][..],
         ),
+        ("read", "POST", &["/apps/7/query"][..]),
+        (
+            "write",
+            "POST",
+            &[
+                "/apps/7/write",
+                "/apps/7/import",
+                "/apps/7/open",
+                "/apps/7/grants",
+                "/apps/7/signals",
+            ][..],
+        ),
+        ("write", "DELETE", &["/dms/5/apps", "/apps/7"][..]),
         ("realtime", "GET", &["/ws"][..]),
         ("realtime", "POST", &["/relay/ticket"][..]),
         (
@@ -253,12 +278,17 @@ fn the_class_table_is_current() {
     for (method, path) in routes {
         let line = format!("{method} {path}");
         match class(&method, &path) {
-            Class::Read | Class::Write => {}
+            Class::Read if matches!(method.as_str(), "GET" | "HEAD") => {}
+            Class::Write if !matches!(method.as_str(), "GET" | "HEAD") => {}
             Class::Exempt(why) => exempt.entry(why.word()).or_default().push(line),
             Class::Register => classes.entry("signin_all").or_default().push(line),
             other => classes.entry(other.word()).or_default().push(line),
         }
     }
+    // POST queries carry filters rather than changes. Do not drop their
+    // override simply because the class itself is another verb's default.
+    assert_eq!(classes["read"], ["POST /apps/{app}/query"]);
+    assert!(!classes.contains_key("write"));
     let table = json!({
         "v": 1,
         "default": {"GET": "read", "HEAD": "read", "other": "write"},

@@ -1,22 +1,35 @@
 'use client'
 
 import { HardDrive, Download } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAccountIdentities } from '../../lib/client/p2p_react'
+import { useStore } from '../../lib/client/react'
 import { fmtSize, plural } from '../../lib/bytes'
+import { historyScopes, peerHistoryStatus, updatePeerHistory } from '../../lib/offline/peer_history'
+import type { P2pApp } from '../../lib/p2p/app/runtime'
+import type { KeptStatus } from '../../lib/p2p/kept'
+import { policyOf } from '../../lib/policy'
 import { Button, ListRow } from '../controls'
-import { Dialog, FieldError } from '../ui'
+import { Dialog, FieldError, Masked } from '../ui'
 import { Row, Stack } from '../layout'
 
-/**
- * P2P history and storage controls. This intentionally has no props so it can
- * be mounted from account settings while the currently viewed identity changes.
- * Every action is scoped to the identity that owns the selected room.
- */
 export function PeerStorage() {
   const identities = useAccountIdentities()
   const [open, setOpen] = useState(false)
-  if (!identities.length) return null
+  const available = useStore(s => {
+    const device = s.e2ee.device
+    return (
+      !!s.me &&
+      !!s.instance &&
+      s.settings.p2p &&
+      !s.guest &&
+      !s.streamer &&
+      (device
+        ? device.state === 'active' && device.shared === false
+        : !s.instance.e2ee || !s.settings.e2ee)
+    )
+  })
+  if (!available || !identities.length) return null
   return (
     <>
       <ListRow
@@ -26,125 +39,159 @@ export function PeerStorage() {
         onClick={() => setOpen(true)}
         chevron
       />
-      {open && <PeerStorageDialog identities={identities} onClose={() => setOpen(false)} />}
+      {open && (
+        <Dialog full title="P2P storage" onClose={() => setOpen(false)}>
+          <Stack gap="md">
+            <p className="text-sm text-on-surface-variant">
+              Keep messages on this device and request older history from online peers. Missing
+              messages may be unavailable. Releasing a copy returns its messages to normal storage
+              limits.
+            </p>
+            {identities.map(app => (
+              <IdentityStorage key={app.localId} app={app} close={() => setOpen(false)} />
+            ))}
+            <Row gap="sm" justify="end">
+              <Button onClick={() => setOpen(false)}>Close</Button>
+            </Row>
+          </Stack>
+        </Dialog>
+      )}
     </>
   )
 }
 
-function PeerStorageDialog({
-  identities,
-  onClose,
-}: {
-  identities: ReturnType<typeof useAccountIdentities>
-  onClose(): void
-}) {
+function IdentityStorage({ app, close }: { app: P2pApp; close: () => void }) {
+  const enabled = app.useP2p(s => s.enabled)
+  const reader = app.useP2p(s => s.reader || s.elsewhere)
+  const me = app.useP2p(s => s.me)
+  const name = app.useP2p(s => s.name)
+  if (!enabled || !me) return null
+  return (
+    <Stack gap="sm">
+      <p className="text-sm font-medium text-on-surface">
+        <Masked text={name || 'P2P identity'} own /> · {me.slice(0, 8)}
+      </p>
+      {reader ? (
+        <p>Manage copies in the tab running this identity.</p>
+      ) : (
+        <IdentityCopies key={me} app={app} me={me} close={close} />
+      )}
+    </Stack>
+  )
+}
+
+function IdentityCopies({ app, me, close }: { app: P2pApp; me: string; close: () => void }) {
+  const rooms = app.useP2p(s => s.rooms)
+  const contacts = app.useP2p(s => s.contacts)
+  const servers = app.useP2p(s => s.servers)
+  const blocked = useStore(s => policyOf(s)?.values.bulk === false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  async function run(key: string, action: () => Promise<unknown> | unknown) {
+  const [stats, setStats] = useState<KeptStatus | null>(null)
+  const scopes = historyScopes({ servers, rooms, contacts, me })
+  const sets = new Map(stats?.sets.map(set => [set.id, set]))
+  const ids = new Set(scopes.map(s => s.id))
+  useEffect(() => {
+    let live = true
+    const reload = () =>
+      void peerHistoryStatus(app).then(
+        status => {
+          if (live) setStats(status)
+        },
+        () => {
+          if (live) setError('Could not read local storage for this identity.')
+        }
+      )
+    // A history request may add many pages, while the room view also updates.
+    const cancel = app.owner.time.after(300, reload)
+    return () => {
+      live = false
+      cancel()
+    }
+  }, [app, rooms, servers, busy])
+  async function run(id: string, action: 'keep' | 'release' | 'refresh') {
     if (busy) return
-    setBusy(key)
+    setBusy(id)
     setError(null)
     try {
-      await action()
+      await updatePeerHistory(app, id, action)
+      setStats(await peerHistoryStatus(app))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start the history download.')
+      setError(e instanceof Error ? e.message : 'Could not update local history.')
     } finally {
       setBusy(null)
     }
   }
   return (
-    <Dialog full title="P2P storage" onClose={onClose}>
-      <Stack gap="md">
-        <p className="text-sm text-on-surface-variant">
-          Downloaded messages stay on this device. Older contacts may provide history more slowly. A
-          room or channel can be started independently.
+    <Stack gap="xs">
+      <FieldError message={error} />
+      {stats && (
+        <p role="status" className="text-xs text-on-surface-variant">
+          {plural(stats.count, 'event')} kept · {fmtSize(stats.bytes)} of {fmtSize(stats.keptBytes)}
+          {(!stats.remaining || !stats.remainingBytes) && ' · Storage limit reached'}
         </p>
-        <FieldError message={error} />
-        {identities.map(identity => {
-          const state = identity.useP2p.getState()
-          const rows = Object.values(state.rooms)
-          const servers = Object.values(state.servers)
-          return (
-            <Stack key={identity.localId} gap="sm">
-              <p className="text-sm font-medium text-on-surface">{state.name || 'P2P identity'}</p>
-              {servers.map(server => (
-                <Stack key={server.id} gap="xs">
-                  <HistoryRow
-                    label={server.name || 'P2P server'}
-                    description={`${plural(server.seq, 'message')} · history stored on this device`}
-                    disabled={busy !== null}
-                    busy={busy === `server:${server.id}`}
-                    onClick={() =>
-                      void run(`server:${server.id}`, async () => {
-                        const channel = server.channels.find(c => c.kind === 'text')?.id ?? null
-                        await identity.p2pServer.open(server.id, channel)
-                        identity.p2pServer.loadOlderHistory(server.id)
-                      })
-                    }
-                  />
-                  {server.channels.map(channel => (
-                    <HistoryRow
-                      key={`${server.id}/${channel.id}`}
-                      label={`#${channel.name}`}
-                      description="Download older channel history"
-                      disabled={busy !== null}
-                      busy={busy === `channel:${server.id}/${channel.id}`}
-                      onClick={() =>
-                        void run(`channel:${server.id}/${channel.id}`, async () => {
-                          await identity.p2pServer.open(server.id, channel.id)
-                          identity.p2pServer.loadOlderHistory(server.id)
-                        })
-                      }
-                    />
-                  ))}
-                </Stack>
-              ))}
-              {rows.map(room => (
-                <HistoryRow
-                  key={room.id}
-                  label={room.peer ? `Direct message · ${room.peer.slice(0, 8)}` : 'Direct message'}
-                  description={`${plural(room.count, 'message')} · ${fmtSize(room.bytes)}`}
-                  disabled={busy !== null}
-                  busy={busy === `dm:${room.id}`}
-                  onClick={() =>
-                    void run(`dm:${room.id}`, async () => {
-                      await identity.p2pDm.openDm(room.peer, 'dms')
-                      identity.p2pDm.loadOlderHistory()
-                    })
-                  }
-                />
-              ))}
-            </Stack>
-          )
-        })}
-        <Row gap="sm" justify="end">
-          <Button onClick={onClose}>Close</Button>
-        </Row>
-      </Stack>
-    </Dialog>
-  )
-}
-
-function HistoryRow({
-  label,
-  description,
-  onClick,
-  disabled,
-  busy,
-}: {
-  label: string
-  description: string
-  onClick(): void
-  disabled?: boolean
-  busy?: boolean
-}) {
-  return (
-    <ListRow
-      icon={Download}
-      label={label}
-      description={busy ? 'Downloading older history…' : description}
-      disabled={disabled}
-      onClick={onClick}
-    />
+      )}
+      {scopes.map(scope => {
+        const kept = sets.get(scope.id)
+        const label = scope.kind === 'dm' ? 'Direct message · ' + scope.name : scope.name
+        return (
+          <Stack gap="xs" key={scope.id}>
+            <ListRow
+              icon={Download}
+              label={<Masked text={label} />}
+              description={
+                busy === scope.id
+                  ? 'Updating history…'
+                  : kept
+                    ? plural(kept.held, 'event') +
+                      ' kept · ' +
+                      fmtSize(kept.bytes) +
+                      (scope.gap ? ' · Incomplete history' : '') +
+                      ' · Request older messages'
+                    : 'Keep for offline use'
+              }
+              disabled={!stats || !!busy || blocked}
+              onClick={() => void run(scope.id, kept ? 'refresh' : 'keep')}
+            />
+            {(kept || scope.forum) && (
+              <Row gap="xs" wrap>
+                {kept && (
+                  <Button disabled={!!busy} onClick={() => void run(scope.id, 'release')}>
+                    Release copy
+                  </Button>
+                )}
+                {scope.forum && (
+                  <Button
+                    disabled={!!busy}
+                    onClick={() => {
+                      if (!app.isCurrent() || !scope.channel) return
+                      void app.p2pServer.open(scope.room, scope.channel).then(
+                        opened => {
+                          if (opened && app.isCurrent()) close()
+                        },
+                        () => setError('Could not open this forum.')
+                      )
+                    }}
+                  >
+                    Open forum
+                  </Button>
+                )}
+              </Row>
+            )}
+          </Stack>
+        )
+      })}
+      {stats?.sets
+        .filter(s => !ids.has(s.id))
+        .map(s => (
+          <ListRow
+            key={s.id}
+            label="Unavailable conversation"
+            description={fmtSize(s.bytes) + ' · Release copy'}
+            disabled={!!busy}
+            onClick={() => void run(s.id, 'release')}
+          />
+        ))}
+    </Stack>
   )
 }

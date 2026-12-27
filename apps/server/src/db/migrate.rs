@@ -85,6 +85,14 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("servers", "name_color TEXT"),
     ("guest_grants", "last_used_at {INT} NOT NULL DEFAULT 0"),
     ("members", "joined_via {INT}"),
+    ("members", "joined_kind TEXT"),
+    ("servers", "password_scope TEXT"),
+    (
+        "server_passwords",
+        "kind TEXT NOT NULL DEFAULT 'extra' CHECK(kind IN ('extra','permanent'))",
+    ),
+    ("server_passwords", "identity_lookup TEXT"),
+    ("server_passwords", "standing {INT} NOT NULL DEFAULT 0"),
     ("members", "invited_by TEXT"),
     ("server_passwords", "link_code TEXT NOT NULL DEFAULT ''"),
     ("server_passwords", "link_code_sealed {BYTES}"),
@@ -194,6 +202,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("privacy", "profile TEXT"),
     (
         "privacy",
+        "profile_remote TEXT NOT NULL DEFAULT 'known' CHECK(profile_remote IN ('everyone','known','nobody'))",
+    ),
+    (
+        "privacy",
         "letters TEXT NOT NULL DEFAULT 'everyone' CHECK(letters IN ('everyone','known'))",
     ),
     (
@@ -285,6 +297,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("automation_posts", "components TEXT"),
     ("servers", "role_memory_by TEXT"),
     ("scim_users", "external_key TEXT"),
+    ("scim_users", "profile_id {INT} REFERENCES profiles(id)"),
     ("users", "uid {INT}"),
     ("tokens", "amr TEXT NOT NULL DEFAULT 'pwd'"),
     ("tokens", "auth_time {INT}"),
@@ -299,6 +312,21 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("member_onboarding", "pow_work {INT}"),
     ("member_onboarding", "pow_r TEXT"),
     ("users", "profile_updated_at {INT}"),
+    ("users", "site_admin_at {INT}"),
+    ("users", "site_admin_by TEXT"),
+    ("users", "site_admin_source TEXT"),
+    ("users", "site_admin_locked {INT} NOT NULL DEFAULT 0"),
+    ("users", "profile_id {INT} REFERENCES profiles(id)"),
+    ("users", "profile_source TEXT"),
+    ("users", "policy_rev {INT} NOT NULL DEFAULT 0"),
+    ("users", "policy_locked {INT} NOT NULL DEFAULT 0"),
+    ("users", "registered_with {INT}"),
+    ("fed_joined", "generation {INT} NOT NULL DEFAULT 0"),
+    ("fed_seen_messages", "thread_root_id {INT}"),
+    ("fed_channel_activity", "thread_root_id {INT}"),
+    ("installed_apps", "engine TEXT NOT NULL DEFAULT 'sql'"),
+    ("installed_apps", "store TEXT"),
+    ("settings", "source TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -550,7 +578,14 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 155: grant-bound application devices and their signed chat lists.
 /// 156: hosted Letters objects, recipient boxes, delivery jobs and privacy choices.
 /// 157: forum channel subkind metadata and the forum channel kind.
-pub const SCHEMA_VERSION: i64 = 157;
+/// 158: access profiles, account exceptions and registration codes.
+/// 159: stable server password ids, including permanent and previously removed passwords.
+/// 160: site administration history and durable federation state.
+/// 161: application management permissions and project services.
+pub const SCHEMA_VERSION: i64 = 161;
+
+const SERVER_CODE_IDS_VERSION: i64 = 159;
+pub(super) const MANAGE_APPS_VERSION: i64 = 161;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
@@ -665,10 +700,13 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after the columns.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 34] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 40] {
     [
         "CREATE INDEX IF NOT EXISTS idx_e2ee_devices_app ON e2ee_devices(app_grant) WHERE app_grant IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_e2ee_devices_live_app ON e2ee_devices(app_grant) WHERE app_grant IS NOT NULL AND state <> 'revoked'",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_server_passwords_permanent ON server_passwords(server) WHERE kind = 'permanent' AND revoked_at IS NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_server_passwords_identity ON server_passwords(server, identity_lookup) WHERE identity_lookup IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_server_passwords_page ON server_passwords(server, id)",
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_plain_accounts ON avatar_images(id) WHERE server IS NULL AND seal_key IS NULL",
@@ -707,6 +745,9 @@ pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 34] {
         "CREATE INDEX IF NOT EXISTS idx_follow_copies_media ON follow_copies(media_id, server) WHERE media_id IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_scim_users_external_key ON scim_users(external_key) WHERE external_key IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid)",
+        "CREATE INDEX IF NOT EXISTS idx_scim_users_profile ON scim_users(profile_id) WHERE profile_id IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_users_profile ON users(profile_id) WHERE profile_id IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_users_registered_with ON users(registered_with) WHERE registered_with IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_users_totp ON users(totp_at) WHERE totp_at IS NOT NULL",
     ]
 }
@@ -934,10 +975,48 @@ async fn postgres_triggers(conn: &mut AnyConnection) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Reserve dangling ids before allocating new ones. A previous sweep may have removed
+/// their passwords, but the members who joined with them still identify their server.
+async fn server_code_ids(conn: &mut AnyConnection, sqlite: bool) -> sqlx::Result<()> {
+    let override_id = if sqlite {
+        ""
+    } else {
+        "OVERRIDING SYSTEM VALUE"
+    };
+    let sql = format!(
+        "INSERT INTO server_passwords(id, server, kind, lookup, hash, created_at, revoked_at, uses) {override_id}
+         SELECT m.joined_via, m.server, 'extra', 'removed:' || CAST(m.joined_via AS TEXT), $1, 0, $2, COUNT(*)
+         FROM members m WHERE m.joined_via IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM server_passwords p WHERE p.id = m.joined_via)
+         GROUP BY m.server, m.joined_via"
+    );
+    let t = now();
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(NO_EXTRA_HASH)
+        .bind(t)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("INSERT INTO server_passwords(server, kind, lookup, hash, created_at, created_by)
+        SELECT s.name, 'permanent', 'legacy:', $1, s.created_at, s.creator FROM servers s
+        WHERE s.password_hash IS NOT NULL AND s.password_hash NOT IN ('!none','!purging')
+          AND NOT EXISTS (SELECT 1 FROM server_passwords p WHERE p.server = s.name AND p.kind = 'permanent')")
+        .bind(NO_EXTRA_HASH)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE server_passwords SET standing = 1 WHERE code IS NOT NULL")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE server_passwords SET code = NULL, link_code = '', link_code_sealed = NULL WHERE revoked_at IS NOT NULL OR expires_at <= $1 OR used_up_at IS NOT NULL OR uses >= max_uses")
+        .bind(t)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 pub(super) async fn init_schema(
     conn: &mut AnyConnection,
     is_sqlite: bool,
-    controls: Option<&ControlSeeds>,
+    controls: Option<(&ControlSeeds, &super::DbOptions)>,
     ring: Option<&Ring>,
     supplied: Supplied,
 ) -> anyhow::Result<ConfigStart> {
@@ -971,7 +1050,7 @@ pub(super) async fn init_schema(
     }
     key_usernames(conn).await?;
     key_scim_externals(conn).await?;
-    sqlx::query("UPDATE server_passwords SET hash = $1 WHERE hash <> $1")
+    sqlx::query("UPDATE server_passwords SET hash = $1 WHERE kind = 'extra' AND hash <> $1")
         .bind(NO_EXTRA_HASH)
         .execute(&mut *conn)
         .await?;
@@ -984,11 +1063,43 @@ pub(super) async fn init_schema(
         false if plan.triggers => postgres_triggers(conn).await?,
         false => {}
     }
+    if version < 160 {
+        sqlx::query("UPDATE users SET site_admin_at = created_at, site_admin_source = 'first' WHERE is_site_admin <> 0 AND site_admin_at IS NULL")
+            .execute(&mut *conn).await?;
+    }
+    sqlx::query("INSERT INTO profiles(name, name_key, is_default, created_at, updated_at) SELECT 'Default', 'default', 1, $1, $1 WHERE NOT EXISTS (SELECT 1 FROM profiles WHERE is_default = 1) ON CONFLICT DO NOTHING")
+        .bind(now())
+        .execute(&mut *conn)
+        .await?;
     if version < ACCOUNT_UIDS_VERSION {
         let n = super::uids::assign(conn).await?;
         if n > 0 {
             tracing::info!("numbered {n} accounts");
         }
+    }
+    if added
+        .iter()
+        .any(|(t, c)| *t == "privacy" && c == "profile_remote")
+    {
+        // Older Letters stored the relationship by address. Pending requests
+        // must never give an unsolicited sender access to the recipient's name.
+        let host = if is_sqlite {
+            "lower(substr(address, instr(address, '@') + 1))"
+        } else {
+            "lower(split_part(address, '@', 2))"
+        };
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fed_known_hosts(username,host,since,last_local)
+             SELECT a.username,{host},MIN(a.since),MAX(a.since) FROM (
+                 SELECT username,address,since FROM letter_known
+                 UNION ALL SELECT username,from_addr,at FROM letter_box WHERE request=0 AND reasons IN ('to','cc','bcc')
+                 UNION ALL SELECT username,'sent@' || host,created_at FROM letter_outbox WHERE kind='bundle'
+             ) a JOIN users u ON u.username=a.username
+             WHERE address LIKE '_%@_%' AND address NOT LIKE '%@%@%' AND a.since >= u.created_at
+             GROUP BY a.username,{host} ON CONFLICT(username,host) DO NOTHING"
+        )))
+        .execute(&mut *conn)
+        .await?;
     }
     for (table, col, sql) in BACKFILLS {
         if added.iter().any(|(t, c)| t == table && c == col) {
@@ -1138,6 +1249,12 @@ pub(super) async fn init_schema(
     if version < MANAGE_AUTOMATIONS_VERSION {
         grant_manage_automations(conn).await?;
     }
+    if version < MANAGE_APPS_VERSION {
+        grant_manage_apps(conn).await?;
+    }
+    if version < SERVER_CODE_IDS_VERSION {
+        server_code_ids(conn, is_sqlite).await?;
+    }
     if plan.seeds.contains(&BUILTIN_STATE) {
         let t = now();
         sqlx::query("INSERT INTO servers(name, display_name, creator, created_at, roles_order_confirmed) VALUES('rchat', 'RChat', NULL, $1, 1) ON CONFLICT(name) DO NOTHING")
@@ -1150,19 +1267,16 @@ pub(super) async fn init_schema(
             .await?;
         seed_setting(conn, BUILTIN_STATE, "kept").await?;
     }
-    let started = match controls {
-        Some(controls) => {
-            let started = apply_controls(conn, controls).await?;
-            crate::api::sessions::apply_address_policy(conn).await?;
-            crate::api::two_factor::requirements::check_start(conn).await?;
-            started
-        }
-        None => ConfigStart::default(),
-    };
     if plan.seeds.contains(&"instance_id") {
         seed_setting(conn, "instance_id", &crate::identity::random_id()).await?;
     }
     crate::crypt::secrets::settle(conn, ring, supplied).await?;
+    // The first start may have just made the pepper used by registration codes.
+    // Keep migrations, control records and the entire apply in one transaction.
+    let started = match controls {
+        Some((seeds, opts)) => crate::api::config_file::start(conn, seeds, opts).await?,
+        None => ConfigStart::default(),
+    };
     if version == 33 {
         store_setting(conn, "channel_search_predecessor", "33").await?;
     }
@@ -1264,6 +1378,22 @@ async fn grant_change_profile(conn: &mut AnyConnection) -> anyhow::Result<()> {
         .rows_affected();
     if n > 0 {
         tracing::info!("gave Change server profile to the @everyone permissions of {n} servers");
+    }
+    Ok(())
+}
+
+/// Only channel-managing admins and roles inherit Manage apps. Zero admin
+/// masks already mean every permission. The server default must not change.
+async fn grant_manage_apps(conn: &mut AnyConnection) -> anyhow::Result<()> {
+    for sql in [
+        "UPDATE members SET perms = perms | $1 WHERE is_admin <> 0 AND (perms & $2) <> 0 AND (perms & $1) = 0",
+        "UPDATE roles SET perms = perms | $1 WHERE (perms & $2) <> 0 AND (perms & $1) = 0",
+    ] {
+        sqlx::query(sql)
+            .bind(Perm::ManageApps as i64)
+            .bind(Perm::ManageChannels as i64)
+            .execute(&mut *conn)
+            .await?;
     }
     Ok(())
 }
@@ -1522,6 +1652,7 @@ pub struct ConfigStart {
     /// Controls this start's env leaves unset although another start set them in the last 10
     /// minutes: copies are running with different settings.
     pub forgotten: Vec<&'static str>,
+    pub(crate) access: crate::api::config_file::Changes,
 }
 
 /// Set once a start has recorded the env values of the controls.
@@ -1548,16 +1679,22 @@ async fn drop_setting(conn: &mut AnyConnection, key: &str) -> sqlx::Result<()> {
 /// instance audit log as `settings.config`, made by the server config. Only a server start
 /// runs this: a tool that opens the database without the server's env must leave the records
 /// alone, or the next start would apply its env over what the admin page chose.
-async fn apply_controls(
+pub(crate) async fn apply_controls(
     conn: &mut AnyConnection,
     seeds: &ControlSeeds,
+    file: Option<&std::collections::BTreeMap<String, String>>,
 ) -> sqlx::Result<ConfigStart> {
     let mut table = HashMap::new();
-    for row in sqlx::query("SELECT key, value FROM settings")
+    let mut locked = std::collections::HashSet::new();
+    for row in sqlx::query("SELECT key, value, source FROM settings")
         .fetch_all(&mut *conn)
         .await?
     {
-        table.insert(row.try_get::<String, _>(0)?, row.try_get::<String, _>(1)?);
+        let key: String = row.try_get(0)?;
+        if row.try_get::<Option<String>, _>(2)?.as_deref() == Some("file") {
+            locked.insert(key.clone());
+        }
+        table.insert(key, row.try_get::<String, _>(1)?);
     }
     let records = table.contains_key(RECORDS);
     let t = now();
@@ -1576,7 +1713,45 @@ async fn apply_controls(
         );
         let record = table.get(&record_key);
         let env = seeds.value(control.key);
-        if let (Some(env), Some(stored)) = (env, &stored) {
+        let named = file.and_then(|f| f.get(control.key));
+        let held = control.keys().iter().any(|key| locked.contains(*key));
+        if let Some(value) = named {
+            let from = stored.as_deref().unwrap_or(control.default);
+            let to = if control.same(from, value) {
+                from.to_owned()
+            } else {
+                control.applied(from, value)
+            };
+            for (key, value) in control.rows(&to) {
+                if !locked.contains(key) || table.get(key) != Some(&value) {
+                    crate::api::config_file::set(conn, key, &value).await?;
+                }
+            }
+            if from != to {
+                on_control_change(conn, control.key, &to, t).await?;
+                crate::api::instance_audit::record_config(
+                    conn, "settings.config", Some(control.key),
+                    serde_json::json!({"via":"file", "key":control.key, "from":control.shown(from), "to":control.shown(&to)}), t,
+                ).await?;
+                changes.push(ConfigChange {
+                    key: control.key,
+                    from: from.to_owned(),
+                    to,
+                    flips: false,
+                });
+            }
+        } else if held {
+            // Only a successful apply can release an existing file lock. The
+            // value remains as it was, even if the environment also changed.
+            if file.is_some() {
+                for key in control.keys() {
+                    sqlx::query("UPDATE settings SET source=NULL WHERE key=$1 AND source='file'")
+                        .bind(key)
+                        .execute(&mut *conn)
+                        .await?;
+                }
+            }
+        } else if let (Some(env), Some(stored)) = (env, &stored) {
             let changed = match record {
                 Some(record) => record != env,
                 None => records,
@@ -1586,16 +1761,7 @@ async fn apply_controls(
                 for (key, value) in control.rows(&to) {
                     store_setting(conn, key, &value).await?;
                 }
-                if control.key == "application_admin_scope" && to == "0" {
-                    crate::api::oauth::admin_scope::remove_all(conn, t).await?;
-                }
-                if matches!(
-                    control.key,
-                    "application_encrypted_access" | "e2ee" | "oauth_provider"
-                ) && to == "0"
-                {
-                    crate::e2ee::application::disable(conn, None, None, t).await?;
-                }
+                on_control_change(conn, control.key, &to, t).await?;
                 crate::api::instance_audit::record_config(
                     conn,
                     "settings.config",
@@ -1616,8 +1782,12 @@ async fn apply_controls(
                 });
             }
         }
-        for (key, value) in control.rows(env.unwrap_or(control.default)) {
-            seed_setting(conn, key, &value).await?;
+        if named.is_none() && !held {
+            for (key, value) in control.rows(env.unwrap_or(control.default)) {
+                if !table.contains_key(key) {
+                    seed_setting(conn, key, &value).await?;
+                }
+            }
         }
         match (env, record) {
             (Some(env), Some(record)) if record == env => {}
@@ -1635,10 +1805,37 @@ async fn apply_controls(
             (None, None) => {}
         }
     }
-    match seeds.pinned.is_empty() {
-        true => drop_setting(conn, PINNED).await?,
-        false => store_setting(conn, PINNED, &seeds.pinned.join(",")).await?,
+    let pins = seeds.pinned.join(",");
+    match (pins.is_empty(), table.get(PINNED)) {
+        (true, Some(_)) => drop_setting(conn, PINNED).await?,
+        (false, prior) if prior != Some(&pins) => store_setting(conn, PINNED, &pins).await?,
+        _ => {}
     }
-    seed_setting(conn, RECORDS, "1").await?;
-    Ok(ConfigStart { changes, forgotten })
+    if !records {
+        seed_setting(conn, RECORDS, "1").await?;
+    }
+    Ok(ConfigStart {
+        changes,
+        forgotten,
+        ..Default::default()
+    })
+}
+
+async fn on_control_change(
+    conn: &mut AnyConnection,
+    key: &str,
+    to: &str,
+    t: i64,
+) -> sqlx::Result<()> {
+    if key == "application_admin_scope" && to == "0" {
+        crate::api::oauth::admin_scope::remove_all(conn, t).await?;
+    }
+    if matches!(
+        key,
+        "application_encrypted_access" | "e2ee" | "oauth_provider"
+    ) && to == "0"
+    {
+        crate::e2ee::application::disable(conn, None, None, t).await?;
+    }
+    Ok(())
 }

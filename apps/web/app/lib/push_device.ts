@@ -1,3 +1,4 @@
+import { cliWeb } from './platform/web_storage'
 import { mobileDisplay, mobileRead, nativePushShell } from './platform/mobile_push'
 import { fromBase64Url, toBase64Url } from './bytes'
 import { decapsulator } from './crypto/kem'
@@ -126,6 +127,7 @@ async function activated(reg: ServiceWorkerRegistration) {
 }
 
 export async function browserPushSubscription(id: string, publicKey: string) {
+  if (cliWeb()) throw new Error('Background notifications are unavailable in rchat-cli web.')
   const scope = scopeFor(id)
   const key = fromBase64Url(publicKey)
   if (key.length !== 65 || key[0] !== 4)

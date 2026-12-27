@@ -40,7 +40,7 @@ export const keptSession = (conn = client.shown().conn, target?: string | null) 
   )
 
 // The first step of every app page: a session of this tab or kept in this browser starts, an
-// invite or config link opens signed out, and anything else goes to `toLogin`.
+// invite, config link, hosted profile or public post can open signed out. Other links go to `toLogin`.
 export const startApp = async (toLogin: () => void, account = client.shown()) => {
   const st = account.store.getState()
   restoreStreamer(account)
@@ -49,7 +49,7 @@ export const startApp = async (toLogin: () => void, account = client.shown()) =>
     return
   }
   if (!st.token && !st.guest && !keptSession(account.conn, account.credentialTarget)) {
-    if (st.syncInvite() || st.syncConfigLink()) await st.loadSettings()
+    if (st.syncInvite() || st.syncConfigLink() || st.syncProfilePost()) await st.loadSettings()
     else toLogin()
     return
   }

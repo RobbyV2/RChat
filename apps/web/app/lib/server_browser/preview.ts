@@ -1,4 +1,9 @@
-import { arr, choice, int, jsonObject, lit, obj, str, tagged, type Infer } from '../schema'
+import { arr, bool, choice, int, jsonObject, lit, obj, str, tagged, type Infer } from '../schema'
+import type { Live } from '../place/live'
+import type { AppTiles } from './apps'
+import type { Speakers } from './content'
+import type { PreviewSchedule } from './events'
+import { previewSize, sizeOf, type BlockSize } from './size'
 
 export const MAX_BLOCKS = 6
 export const MAX_TOPICS = 5
@@ -11,8 +16,9 @@ const line = (max: number) =>
     'one line of text'
   )
 
-const visible = { audience: choice('members', 'invite') }
-const internal = { audience: lit('members') }
+const size = previewSize.optional()
+const visible = { audience: choice('members', 'invite'), size }
+const internal = { audience: lit('members'), size }
 const block = tagged('kind', {
   about: obj(visible),
   note: obj({ ...visible, text: line(MAX_NOTE) }),
@@ -26,7 +32,9 @@ const block = tagged('kind', {
   online: obj(internal),
   members: obj(internal),
   voice: obj(internal),
-  channel: obj({ ...internal, id: line(128) }),
+  events: obj(internal),
+  channel: obj({ ...internal, id: line(128), snippet: bool.optional() }),
+  app: obj({ ...internal, app: int({ min: 1 }) }),
 })
 
 export type Block = Infer<typeof block>
@@ -79,14 +87,22 @@ export interface PreviewFacts {
   description: string | null
   counts: { members: number; online: number } | null
   voice: number
+  speakers?: () => Speakers | undefined
+  snippet?: (channel: string) => Live<string | null> | undefined
+  apps?: AppTiles
+  schedule?: () => PreviewSchedule | undefined
   channels: ReadonlyMap<string, { name: string; kind: 'text' | 'forum' | 'voice' }>
 }
 
-export type VisibleBlock =
+export type VisibleBlock = { size?: BlockSize } & (
   | { kind: 'about' | 'note'; text: string }
   | { kind: 'topics'; tags: string[] }
-  | { kind: 'members' | 'online' | 'voice'; count: number }
-  | { kind: 'channel'; id: string; name: string; voice: boolean }
+  | { kind: 'members' | 'online'; count: number }
+  | { kind: 'voice'; count: number; speakers?: Speakers }
+  | { kind: 'channel'; id: string; name: string; voice: boolean; snippet?: Live<string | null> }
+  | { kind: 'app'; app: number; apps: AppTiles }
+  | { kind: 'events'; schedule: PreviewSchedule }
+)
 
 export function visibleBlocks(
   layout: PreviewLayout,
@@ -97,32 +113,55 @@ export function visibleBlocks(
   const shown: VisibleBlock[] = []
   for (const b of layout.blocks) {
     if (audience === 'invite' && b.audience !== 'invite') continue
+    const show = (value: VisibleBlock) => {
+      if (b.size) value.size = b.size
+      shown.push(value)
+    }
     switch (b.kind) {
       case 'about':
       case 'note': {
         const text = b.kind === 'note' ? b.text : facts.description
-        if (text) shown.push({ kind: b.kind, text: filter(text) })
+        if (text) show({ kind: b.kind, text: filter(text) })
         break
       }
       case 'topics':
-        shown.push({ kind: b.kind, tags: b.tags.map(filter) })
+        show({ kind: b.kind, tags: b.tags.map(filter) })
         break
       case 'members':
       case 'online':
-        if (facts.counts) shown.push({ kind: b.kind, count: facts.counts[b.kind] })
+        if (facts.counts) show({ kind: b.kind, count: facts.counts[b.kind] })
         break
-      case 'voice':
-        if (facts.voice > 0) shown.push({ kind: b.kind, count: facts.voice })
+      case 'voice': {
+        if (facts.voice > 0) {
+          const speakers = facts.counts && facts.speakers?.()
+          show({ kind: b.kind, count: facts.voice, ...(speakers ? { speakers } : {}) })
+        }
         break
+      }
+      case 'app':
+        if (audience === 'members' && facts.apps)
+          show({ kind: b.kind, app: b.app, apps: facts.apps })
+        break
+      case 'events': {
+        const schedule = audience === 'members' ? facts.schedule?.() : undefined
+        if (schedule) show({ kind: b.kind, schedule })
+        break
+      }
       case 'channel': {
         const channel = facts.channels.get(b.id)
-        if (channel)
-          shown.push({
+        if (channel) {
+          const snippet =
+            b.snippet && channel.kind === 'text' && audience === 'members'
+              ? facts.snippet?.(b.id)
+              : undefined
+          show({
             kind: b.kind,
             id: b.id,
             name: filter(channel.name),
             voice: channel.kind === 'voice',
+            ...(snippet ? { snippet } : {}),
           })
+        }
         break
       }
     }
@@ -165,10 +204,12 @@ export function savedPreview(value: unknown): SavedPreview | null {
 }
 
 function sameBlock(a: Block, b: Block): boolean {
-  if (a.kind !== b.kind || a.audience !== b.audience) return false
+  if (a.kind !== b.kind || a.audience !== b.audience || sizeOf(a) !== sizeOf(b)) return false
   switch (a.kind) {
     case 'channel':
-      return b.kind === 'channel' && a.id === b.id
+      return b.kind === 'channel' && a.id === b.id && !!a.snippet === !!b.snippet
+    case 'app':
+      return b.kind === 'app' && a.app === b.app
     case 'note':
       return b.kind === 'note' && a.text === b.text
     case 'topics':
@@ -181,6 +222,7 @@ function sameBlock(a: Block, b: Block): boolean {
     case 'members':
     case 'online':
     case 'voice':
+    case 'events':
       return true
   }
 }

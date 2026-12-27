@@ -1,9 +1,11 @@
 import type { DeviceStore } from '../platform/device_store'
 import { activatePlugin, type ActivePlugin, type PluginWorkerFactory } from './host'
 import { inspectServices, type Inspection } from './package'
+import { covers } from './permissions'
 import {
   installPluginPackage,
   installedPlugin,
+  PLUGIN_STORE_KEY,
   setPluginEnabled,
   type InstalledPackage,
 } from './registry'
@@ -26,13 +28,13 @@ export interface PluginLifecycle {
   active(id: string): ActivePlugin | null
 }
 
-const storeKey = (options: PluginLifecycleOptions) => options.key ?? 'rchat.plugins.v1'
-
 export function createPluginLifecycle(options: PluginLifecycleOptions): PluginLifecycle {
   const active = new Map<string, ActivePlugin>()
+  const pending = new Map<string, symbol>()
   const stop = (id: string) => {
+    const starting = pending.delete(id)
     const running = active.get(id)
-    if (!running) return false
+    if (!running) return starting
     running.close()
     active.delete(id)
     return true
@@ -46,21 +48,41 @@ export function createPluginLifecycle(options: PluginLifecycleOptions): PluginLi
     async start(input) {
       const plugin = await inspectServices(input, options.inspection)
       const record = installedPlugin(plugin.id, options)
-      if (!record || !record.enabled || record.hash !== plugin.hash) return null
+      if (
+        !record?.enabled ||
+        record.hash !== plugin.hash ||
+        !plugin.required.every(p => covers(record.grants, p))
+      )
+        return null
       stop(plugin.id)
-      const running = await activatePlugin(input, plugin, options.workerFactory)
-      active.set(plugin.id, running)
-      return running
+      const start = Symbol()
+      pending.set(plugin.id, start)
+      const current = () =>
+        pending.get(plugin.id) === start &&
+        JSON.stringify(installedPlugin(plugin.id, options)) === JSON.stringify(record)
+      try {
+        const running = await activatePlugin(input, plugin, options.workerFactory, current)
+        if (!current()) {
+          running.close()
+          return null
+        }
+        active.set(plugin.id, running)
+        return running
+      } catch (error) {
+        if (!current()) return null
+        throw error
+      } finally {
+        if (pending.get(plugin.id) === start) pending.delete(plugin.id)
+      }
     },
     stop,
     disable(id) {
-      const stopped = stop(id)
-      return setPluginEnabled(id, false, options) !== null || stopped
+      stop(id)
+      return setPluginEnabled(id, false, options) !== null
     },
     revoke(id) {
-      const stopped = stop(id)
-      const removed = createPluginStore(options.device, storeKey(options)).remove(id)
-      return removed || stopped
+      stop(id)
+      return createPluginStore(options.device, options.key ?? PLUGIN_STORE_KEY).remove(id)
     },
     active: id => active.get(id) ?? null,
   }

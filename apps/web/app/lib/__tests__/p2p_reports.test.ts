@@ -5,8 +5,8 @@ import { p2pAutomations } from '../automation_source'
 import { consent, NO_RUNS } from '../automation_device'
 import { ROLES } from '../p2p/acl/rules'
 import { loadAutomation } from './helpers/automation'
-import { b64u, randomBytes } from '../p2p/canonical'
-import { onReport, retryReports } from '../p2p/server/reports'
+import { b64u, fromB64u, randomBytes } from '../p2p/canonical'
+import { badgeEvidence, onReport, retryReports } from '../p2p/server/reports'
 import type { ServerCtx } from '../p2p/server/context'
 import type { Session } from '../p2p/session'
 import type { Message } from '../p2p/frames'
@@ -188,6 +188,39 @@ describe('reports in a room', () => {
       async () => (await a.servers.loadChannel(room, ch)).messages.some(x => x.id === id),
       'Alice has it too'
     )
+    const cx = b.servers as unknown as ServerCtx
+    const summary = cx.sumOf(room)
+    const about = { kind: 'message' as const, id, ch }
+    expect(await badgeEvidence(cx, room, about)).toBeNull()
+    // Only the routing hint is read by the device. The recipient and the
+    // reporter's instance both authenticate the signed token on submission.
+    const claims = {
+      iss: 'https://remote.example',
+      sub: 'carol@remote.example',
+      aud: 'rchat-p2p-bind',
+      exp: Math.ceil(clock.now() / 1000) + 300,
+      ik: c.node.ik,
+    }
+    const binding = 'header.' + b64u(new TextEncoder().encode(JSON.stringify(claims))) + '.sig'
+    const issuer = {
+      me: cx.me,
+      db: cx.db,
+      clock,
+      myMembership: () => 'join',
+      sumOf: () => ({
+        ...summary,
+        members: { ...summary.members, [c.node.ik]: { ...summary.members[c.node.ik], binding } },
+      }),
+    } as unknown as ServerCtx
+    const evidence = await badgeEvidence(issuer, room, about)
+    expect(evidence?.target.username).toBe('carol@remote.example')
+    expect(evidence?.target.p2p_events).toHaveLength(1)
+    const wire = new TextDecoder().decode(fromB64u(evidence!.target.p2p_events[0]))
+    expect(wire).toContain('buy cheap pills')
+    expect(wire).toContain('dcert')
+    expect(wire).not.toContain(b.node.ik)
+    expect(await badgeEvidence(issuer, 'another-room', about)).toBeNull()
+    expect(await badgeEvidence(issuer, room, { ...about, ch: 'elsewhere' })).toBeNull()
     expect(await b.servers.reports.report(room, { kind: 'message', id, ch }, 'spam', 'again')).toBe(
       1
     )

@@ -398,7 +398,7 @@ async fn change_category_rule(
             .fetch_optional(&state.db)
             .await?;
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &server).await?;
+    lock_permissions(&mut tx, &server).await?;
     let still: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM channels WHERE category_id = $1 AND server = $2 AND perm_sync = 1",
     )
@@ -595,7 +595,7 @@ pub(crate) async fn sync_channel_perms(
         changed.push((subject, a));
     }
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &server).await?;
+    lock_permissions(&mut tx, &server).await?;
     let placed: Option<i64> = sqlx::query_scalar("SELECT category_id FROM channels WHERE id = $1")
         .bind(id)
         .fetch_one(&mut *tx)

@@ -28,8 +28,10 @@ import { useAccount } from '../../lib/client/react'
 
 import { useState } from 'react'
 import {
+  ArrowLeft,
   Ban,
   Check,
+  Mail,
   Menu,
   Fingerprint,
   QrCode as QrIcon,
@@ -57,6 +59,8 @@ import { enterKey } from '../../lib/keys'
 import { longPress } from '../context_menu'
 import { RailPingBadge } from '../ping_badge'
 import { P2pDmPane } from './p2p_dm_pane'
+import P2pLetters from './p2p_letters'
+import { PeerContactDialog, PeerPostButtons } from '../profile_posts/peer'
 import { VoiceDock } from '../voice_grid'
 import { Dialog, fieldCls, Masked, TopDialog, DialogActions } from '../ui'
 import { AddContactDialog } from './add_contact'
@@ -546,10 +550,26 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
   const addressHidden = useP2p(s => s.addressHidden)
   const failure = useP2p(s => startFailure(s))
   const [showBlocked, setShowBlocked] = useState(false)
+  const [letters, setLetters] = useState(false)
   const list = visibleContacts(contacts)
   const pending = requestsOf(contacts)
   const blockedList = contacts.filter(c => c.state === 'blocked')
   const adds = addsContacts({ enabled, loading, elsewhere })
+
+  if (enabled && letters)
+    return (
+      <main className="flex min-w-0 flex-1 flex-col bg-surface">
+        <Inset as="header" row pad="md" inset="sides" gap="xs" border="bottom">
+          <Button icon={ArrowLeft} onClick={() => setLetters(false)}>
+            Contacts
+          </Button>
+          <ActorLabel actor={actor} header />
+        </Inset>
+        <Stack gap="none" place="mx-auto min-h-0 w-full max-w-2xl flex-1">
+          <P2pLetters />
+        </Stack>
+      </main>
+    )
 
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-surface">
@@ -639,6 +659,12 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
             )}
             {addressHidden && status === 'online' && !elsewhere && <AddressNotice />}
             {!elsewhere && <MovingBanner />}
+            <Row gap="sm" wrap>
+              <Button variant="tonal" icon={Mail} onClick={() => setLetters(true)}>
+                P2P letters
+              </Button>
+              <PeerPostButtons />
+            </Row>
             {dropped > 0 && <DroppedNote n={dropped} />}
             <CoOwnerAsks />
             <TransferAsks />
@@ -729,7 +755,7 @@ function ContactDialog({ ik }: { ik: string }) {
   const shield = shieldOf(c)
   const notice = noticeOf(c)
   return (
-    <Dialog title="P2P contact" onClose={p2p.closeDialog} full>
+    <PeerContactDialog ik={ik}>
       <PeerActorTag seen />
       <Stack gap="lg">
         <Row gap="md">
@@ -806,7 +832,7 @@ function ContactDialog({ ik }: { ik: string }) {
         </Row>
         <ProfileWall contact={c.state === 'mutual'} />
       </Stack>
-    </Dialog>
+    </PeerContactDialog>
   )
 }
 

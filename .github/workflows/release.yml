@@ -65,7 +65,8 @@ jobs:
 
   # The builds run beside the checks; publish waits for both.
   server:
-    needs: [meta]
+    # Embed the same portable client that is published for static hosting.
+    needs: [meta, desktop]
     if: needs.meta.outputs.skip != 'true'
     name: server-${{ matrix.name }}
     strategy:
@@ -94,6 +95,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: ${{ matrix.targets }}
@@ -113,13 +115,28 @@ jobs:
       - if: startsWith(matrix.name, 'linux-')
         uses: ./.github/actions/apt-install
         with:
-          packages: lld
+          packages: lld rpm rpm2cpio cpio
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: client-web
+          path: cli-web
+      - name: Unpack the portable client
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          tar -xzf "cli-web/rchat-client_${VERSION}.tar.gz" -C cli-web
+          test -s cli-web/out/index.html
+          test -s cli-web/out/docs/index.html
+          test -s cli-web/out/sw-manifest.json
       - name: Build
         env:
           TARGETS: ${{ matrix.targets }}
+          RCHAT_CLI_WEB_DIR: ${{ github.workspace }}/cli-web/out
+          # Avoid a dynamic dependency on a runner's optional AWS-LC installation.
+          AWS_LC_SYS_USE_SYSTEM: '0'
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.name == 'linux-x86_64' && '-C link-arg=-fuse-ld=lld' || '' }}
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.name == 'linux-aarch64' && '-C link-arg=-fuse-ld=lld' || '' }}
-        run: cargo build --release --bin server --target "$TARGETS"
+        run: cargo build --locked --release -p rchat-server --bin server -p rchat-cli-core --bin rchat-cli --features rchat-cli-core/serve --target "$TARGETS"
       # The server as built for this runner starts here and reports ready.
       - name: Start
         if: matrix.name != 'macos-x86_64'
@@ -129,6 +146,11 @@ jobs:
           SERVER_PORT: '3480'
         run: |
           server="$PWD/target/$TARGETS/release/server"
+          cli="$PWD/target/$TARGETS/release/rchat-cli"
+          "$cli" --version
+          "$cli" version --verbose | tr -d '\r' | grep -Fx 'Embedded web client: on'
+          "$cli" serve --help
+          "$cli" web --help
           mkdir start && cd start
           "$server" > server.log 2>&1 &
           pid=$!
@@ -142,11 +164,34 @@ jobs:
           kill "$pid" || true
           cat server.log
           exit 1
+      - name: Check the embedded app from an empty directory
+        if: matrix.name == 'linux-x86_64'
+        env:
+          TARGETS: ${{ matrix.targets }}
+          APP_MODE: full
+          SERVER_PORT: '3481'
+        run: |
+          cli="$PWD/target/$TARGETS/release/rchat-cli"
+          export_dir="$PWD/cli-web/out"
+          cd "$(mktemp -d)"
+          "$cli" serve > server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          base=http://127.0.0.1:3481
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused "$base/api/ready" > /dev/null || { cat server.log; exit 1; }
+          curl -fsS "$base/" -o app.html
+          grep -Fq '<meta name="rchat-hosted" content="1">' app.html
+          curl -fsS "$base/docs/" -o docs.html
+          grep -Fq '<meta name="rchat-hosted" content="1">' docs.html
+          sed 's|<head><meta name="rchat-hosted" content="1">|<head>|' docs.html | cmp - "$export_dir/docs/index.html"
+          curl -fsS "$base/sw-manifest.json" | cmp - "$export_dir/sw-manifest.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: startsWith(matrix.name, 'macos-')
         with:
           name: macos-server-${{ matrix.targets }}
-          path: target/${{ matrix.targets }}/release/server
+          path: |
+            target/${{ matrix.targets }}/release/server
+            target/${{ matrix.targets }}/release/rchat-cli
           if-no-files-found: error
           retention-days: 1
       - name: Package
@@ -164,8 +209,11 @@ jobs:
           esac
           if [[ "$NAME" == windows-* ]]; then
             (cd stage && 7z a "../dist/$archive.zip" rchat-server.exe)
+            bun scripts/release.ts cli "$NAME" "target/$TARGETS/release/rchat-cli.exe" dist
           else
             tar -czf "dist/$archive.tar.gz" -C stage rchat-server
+            bun scripts/release.ts cli "$NAME" "target/$TARGETS/release/rchat-cli" dist
+            bash packaging/cli/linux.sh "$VERSION" "$NAME" dist
           fi
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -183,6 +231,8 @@ jobs:
       run:
         shell: bash
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: macos-server-*
@@ -197,6 +247,16 @@ jobs:
           chmod +x stage/rchat-server
           lipo stage/rchat-server -verify_arch arm64 x86_64
           tar -czf "dist/rchat-server_${VERSION}_macos-universal.tar.gz" -C stage rchat-server
+          lipo -create -output stage/rchat-cli \
+            bin/macos-server-aarch64-apple-darwin/rchat-cli bin/macos-server-x86_64-apple-darwin/rchat-cli
+          chmod +x stage/rchat-cli
+          lipo stage/rchat-cli -verify_arch arm64 x86_64
+          codesign --force --sign - stage/rchat-cli
+          stage/rchat-cli --help
+          stage/rchat-cli version --verbose | grep -Fx 'Embedded web client: on'
+          stage/rchat-cli serve --help
+          stage/rchat-cli web --help
+          bun scripts/release.ts cli macos-universal stage/rchat-cli dist
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -278,7 +338,16 @@ jobs:
         working-directory: dist
         run: |
           test -s "rchat-client_${VERSION}.tar.gz"
+          for target in linux_x86_64 linux_aarch64 macos_universal; do
+            test -s "rchat-cli_${VERSION}_${target}.tar.gz"
+          done
+          test -s "rchat-cli_${VERSION}_windows_x86_64.zip"
+          for arch in amd64 arm64; do test -s "rchat-cli_${VERSION}_${arch}.deb"; done
+          if [[ "$VERSION" != *-* ]]; then
+            for arch in x86_64 aarch64; do test -s "rchat-cli_${VERSION}_${arch}.rpm"; done
+          fi
           sha256sum -- * > SHA256SUMS
+          sha256sum --check SHA256SUMS
           cat SHA256SUMS
       - name: Stable release
         if: needs.meta.outputs.channel == 'stable'

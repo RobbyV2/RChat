@@ -29,6 +29,26 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   vanity_links: true,
   guest_chat_enabled: true,
   guest_voice_enabled: true,
+  profile_posts: true,
+  guest_posts: true,
+  public_posts: true,
+  post_media: true,
+  post_rss: true,
+  post_follows: true,
+  post_replies: true,
+  post_boosts: true,
+  post_favorites: true,
+  social_feed: true,
+  social_ranking: true,
+  recommendations: true,
+  activitypub: true,
+  post_video: true,
+  post_audio: true,
+  post_tags: true,
+  post_search: true,
+  post_polls: true,
+  post_notices: true,
+  post_bookmarks: true,
   outgoing_webhooks: true,
   server_reports: true,
   instance_reports: true,
@@ -69,6 +89,9 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   bulk: true,
   server_onboarding: true,
   automations: true,
+  room_events: true,
+  workspace_apps: true,
+  app_links: true,
   reminders: true,
   fun_effects: true,
   device_move: true,
@@ -98,6 +121,15 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   registration: true,
   upload_expiry_max_days: true,
   server_joining: true,
+  fed: true,
+  fed_allowlist: true,
+  fed_invites: true,
+  fed_profiles: true,
+  fed_reports: true,
+  fed_directory: true,
+  fed_servers_in: true,
+  fed_servers_out: true,
+  fed_servers_hold: true,
   public_reading: true,
   profile_visibility: true,
   profile_choices: true,
@@ -182,8 +214,25 @@ test('the page sets every control the way its row says', () => {
         expect(value).toEqual(['x'])
         break
       case 'link':
-        expect(row.key).toBe('default_servers')
-        expect(value).toEqual(['x'])
+        if (row.to === 'networks' || row.to === 'storage') {
+          expect(patch).toBeNull()
+          expect(featureSearchRows().find(r => r.id === row.key)?.section).toBe(row.to)
+          if (row.to === 'storage') {
+            expect([
+              'storage_placement',
+              'filecoin',
+              'filecoin_min_mib',
+              'filecoin_spend_cap_month',
+            ]).toContain(row.key)
+          } else expect(row.key).toMatch(/^mesh($|_)/)
+        } else if (row.to === 'profiles') {
+          expect(patch).toBeNull()
+          expect(['sso_group_profiles', 'sso_unmatched']).toContain(row.key)
+          expect(featureSearchRows().find(r => r.id === row.key)?.section).toBe('profiles')
+        } else {
+          expect(row.key).toBe('default_servers')
+          expect(value).toEqual(['x'])
+        }
         break
       case 'number':
         expect(value).toBe(7)
@@ -267,20 +316,23 @@ test('a choice row lists every value the setting can take', () => {
     const row = adminRow(key)
     return row?.kind === 'choice' ? row.options.map(o => o.value) : []
   }
-  expect(values('registration')).toEqual(['open', 'sso', 'closed'])
+  expect(values('registration')).toEqual(['open', 'codes', 'sso', 'closed'])
   expect(values('server_joining')).toEqual(['everyone', 'invites', 'nobody'])
+  for (const key of ['fed_servers_in', 'fed_servers_out', 'fed_servers_hold'])
+    expect(values(key)).toEqual(['off', 'listed', 'any'])
   expect(values('profile_visibility').sort()).toEqual(['everyone', 'public_servers', 'shared'])
   expect(values('profile_choices')).toEqual(['any', 'narrower', 'site'])
   expect(values('server_creation')).toEqual(['everyone', 'nobody', 'some'])
   expect(values('dm_creation')).toEqual(['everyone', 'friends', 'nobody'])
 })
 
-test('sign-on only is offered only while it is the stored value', () => {
-  expect(registrationOptions('open').map(o => o.value)).toEqual(['open', 'closed'])
-  expect(registrationOptions('closed').map(o => o.value)).toEqual(['open', 'closed'])
+test('sign-on only is offered when a provider is available or the site has it selected', () => {
+  expect(registrationOptions('open', true).map(o => o.value)).toContain('sso')
+  expect(registrationOptions('open').map(o => o.value)).toEqual(['open', 'codes', 'closed'])
+  expect(registrationOptions('closed').map(o => o.value)).toEqual(['open', 'codes', 'closed'])
   const stored = registrationOptions('sso')
-  expect(stored.map(o => o.value)).toEqual(['open', 'sso', 'closed'])
-  expect(stored[1].line).toBe('No sign-in provider is set up, so nobody can sign up.')
+  expect(stored.map(o => o.value)).toEqual(['open', 'codes', 'sso', 'closed'])
+  expect(stored[2].line).toBe('No sign-in provider is set up, so nobody can sign up.')
 })
 
 test('search finds rows by label, line, group, option and env name', () => {
@@ -288,7 +340,9 @@ test('search finds rows by label, line, group, option and env name', () => {
   const ids = (q: string) => searchRows(sections, q).map(h => h.row.id)
   expect(ids('join')[0]).toBe('server_joining')
   expect(ids('FEATURE_P2P')).toContain('p2p')
-  expect(ids('sign-on')).toEqual(['registration'])
+  expect(ids('FEATURE_ROOM_EVENTS')).toContain('room_events')
+  expect(ids('FEATURE_FED_SERVERS_HOLD')).toContain('fed_servers_hold')
+  expect(ids('sign-on').sort()).toEqual(['registration', 'sso_group_profiles', 'sso_unmatched'])
   expect(ids('widgets').slice(0, 1)).toEqual(['widgets'])
   expect(ids('safety')).toContain('profanity_filter')
   expect(searchRows(sections, 'guests')[0].trail).toEqual(['Features', 'Accounts', 'Guests'])

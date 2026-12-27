@@ -19,7 +19,31 @@ Open **Inbox → Letters** and choose **New letter** to start a conversation wit
 
 Use **Sent** to find your outgoing letters and **Requests** to review new contacts. **Archive** files a conversation away. **Leave** stops further replies from reaching you until you rejoin from Archive. Search covers the letters currently loaded in the chosen folder. Select **Load older letters** to include another page.
 
-Drafts stay in the current tab. To continue an unsent new letter, choose **Resume draft** in that tab.
+For a plain draft, choose **Resume draft** in the same tab. Reselect any files before sending. A draft with a P2P contact or sealed text stays in memory and disappears when you close the composer.
+
+### Delivery and privacy
+
+Use **Add a P2P contact** to address a peer. Check **From** when you have several identities. Sending to both account addresses and P2P contacts requires a confirmed account badge. Your contacts see the link between the account and the identity. Peer delivery can wait up to 30 days for both of you to be online.
+
+For an encrypted account letter, choose **Seal this letter**. Verify the recipients before sending sensitive information. The instance can still see recipients, times and padded sizes. Server search, previews and content rules cannot read the sealed text. **Share key and report** lets instance moderators read the reported message, its files and any earlier messages included with it.
+
+Choose **Forward** on a message to share a copy. Check which files and earlier messages are included, and confirm the new recipients before sending.
+
+### Send later
+
+Choose **Send later** and check the delivery note before selecting **Schedule**. For ordinary account text, the instance sends the letter even while you are offline.
+
+For attached files, forwarded copies, P2P contacts and sealed letters, keep the scheduling tab open and signed in until delivery. Closing it or signing out cancels delivery. If the tab is offline at the scheduled time, a sealed letter expires after four minutes and other locally scheduled letters expire after one day. Check **Scheduled** to review pending sends.
+
+### Organize and save letters
+
+Open **Letter rules** to match a sender, domain, subject or other condition. Choose what to do, such as adding a label or skipping Inbox. **Stop after a match** prevents later rules from running for the same message. Select **Save rules** when you finish.
+
+On a personal device, **Save text offline** keeps readable text from an accepted letter until you remove the copy or sign out. It skips files and sealed messages. The offline P2P reader shows local history for the active identity.
+
+Open a letter and choose **More letter actions → Snooze** to hide your copy from Inbox. Find it under **Snoozed** until the time you choose or until someone replies. **Unsnooze** brings it back immediately.
+
+Choose **Follow up if no reply** to bring a letter back to Inbox as unread at a time you choose. A reply cancels the follow-up. Opening the letter after the deadline clears the reminder. Each letter can have one snooze or follow-up per account, and you can change or cancel it in the letter.
 
 ## Encrypted messages
 

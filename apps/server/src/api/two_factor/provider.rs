@@ -25,6 +25,17 @@ pub(crate) struct Login {
 }
 
 impl Login {
+    pub(super) async fn check_domain(
+        &self,
+        state: &AppState,
+        conn: &mut AnyConnection,
+    ) -> Result<(), ApiError> {
+        self.app
+            .check_domain(state, conn)
+            .await
+            .map_err(|_| pending::expired())
+    }
+
     pub(crate) async fn new(
         conn: &mut AnyConnection,
         user: &User,
@@ -144,6 +155,7 @@ impl Login {
         t: i64,
     ) -> Result<Json<AuthResp>, ApiError> {
         self.app.expires_at = self.expires_at;
+        self.check_domain(state, &mut tx).await?;
         let id = &self.app.identity;
         let provider = self.app.method(&state.sso).ok_or_else(pending::expired)?;
         self.apply_link(state, &mut tx, &user, t).await?;
@@ -156,17 +168,18 @@ impl Login {
                 amr: self.app.amr.clone(),
             },
             second: Some(second),
+            created: false,
         };
         let display = if provider.sync_profile() {
             id.display.clone()
         } else {
             None
         };
-        let (token, confirmation, renamed) = session
+        let (token, confirmation, changes) = session
             .issue(state, &mut tx, sealer, &mut user, display, t)
             .await?;
         tx.commit().await?;
-        accounts::after_login(state, &user, &token, &id.provider, None, renamed).await?;
+        accounts::after_login(state, &user, &token, &id.provider, None, changes).await?;
         let end_session = provider.end_session(&state.sso).await;
         Ok(Json(AuthResp {
             token: crate::secret::Handed::new(token),

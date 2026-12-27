@@ -65,6 +65,34 @@ export const parseRoomPath = (href: string): { id: string; ch: string | null } |
   }
 }
 
+// Match only a linked message in this exact visitor-facing publication.
+export function roomMessageLink(publication: string, path: string, hash: string) {
+  const room = parseRoomPath(path)
+  if (!room?.ch || room.id !== publication || !hash.startsWith('#message-')) return null
+  try {
+    const id = decodeURIComponent(hash.slice('#message-'.length))
+    return id && id.length <= 128 && !/\p{Cc}/u.test(id) ? { channel: room.ch, id } : null
+  } catch {
+    return null
+  }
+}
+
+// Preserve the feed link only if the visited publication actually admitted
+// the requested channel. A denied or stale target must not select a message
+// in a fallback channel.
+export function roomMessageFragment(
+  href: string,
+  requested: string | null,
+  opened: { id: string; ch: string | null }
+) {
+  if (!requested || requested !== opened.ch) return ''
+  const at = href.indexOf('#')
+  if (at < 0) return ''
+  const hash = href.slice(at)
+  const linked = roomMessageLink(opened.id, href.slice(0, at), hash)
+  return linked?.channel === opened.ch ? hash : ''
+}
+
 export const readsHistory = (c: Pick<RoomChannel, 'my_perms'>) =>
   hasBit(c.my_perms, ChannelPermBit.ReadHistory)
 

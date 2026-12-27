@@ -2,6 +2,8 @@
 //! is a function of the final ACL state and the content held. Also the display rules of
 //! redactions, pins, edits and reactions, and the history point.
 
+mod forum;
+
 use std::cell::{Ref, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -925,6 +927,36 @@ pub fn seen_for(d: &AclEv, v: &str) -> i64 {
 impl<'a> Vis<'a> {
     pub(crate) fn state_of(&self, m: &ContentEv) -> EvalResult {
         self.acl.content_state_of(&m.ap, self.cx)
+    }
+
+    /// A scheduled stage is signed content. A moderator must have held the
+    /// grant at its signed position, even after concurrent role removals.
+    pub(crate) fn schedules_stage(&self, m: &ContentEv) -> bool {
+        use crate::facts::after_role_denies;
+        use crate::rules::schedules_stage;
+        let ch = ch_of(m);
+        let st = self.state_of(m);
+        let f = st.facts(self.ix);
+        if !f.mem(&m.a)
+            || f.timeout(&m.a).is_some_and(|end| end > m.ts as f64)
+            || !f.channel(ch).is_some_and(|c| {
+                c.get("kind").and_then(Value::as_str) == Some("voice")
+                    && c.get("gone") != Some(&Value::Bool(true))
+            })
+            || !can_view(&*f, &m.a, ch, None)
+        {
+            return false;
+        }
+        if f.owner(&m.a) {
+            return true;
+        }
+        if !schedules_stage(&*f, &m.a, ch) {
+            return false;
+        }
+        let after = after_role_denies(self.ix, f, &m.a, &|d| {
+            self.fe.in_s(d) && self.fe.is_eff_i(d) && self.frontier(m, d)
+        });
+        schedules_stage(&after.facts, &m.a, ch)
     }
 
     fn quantum(&self) -> bool {

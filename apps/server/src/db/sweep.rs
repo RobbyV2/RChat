@@ -44,6 +44,7 @@ pub(crate) async fn fix_member_counts(db: &Db, batch: i64) -> sqlx::Result<u64> 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Swept {
     pub guest_grants: u64,
+    /// Ended invite secrets cleared. Their ids and use counts stay in history.
     pub server_passwords: u64,
     pub login_attempts: u64,
     pub password_attempts: u64,
@@ -110,6 +111,7 @@ pub(crate) async fn delete_batched(db: &Db, sql: &'static str, cutoff: i64) -> s
     }
 }
 
+/// How long ended rows appear in the ordinary password list.
 pub const SERVER_PASSWORD_KEEP: i64 = 30 * 86400;
 
 /// How long the onboarding of a member who left is kept for a rejoin. A hold is kept as long as
@@ -130,6 +132,37 @@ pub async fn sweep_stale(db: &Db, limits: &Limits) -> sqlx::Result<Swept> {
 }
 
 pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Result<Swept> {
+    delete_batched(
+        db,
+        "DELETE FROM installed_apps WHERE engine='sql' AND store IS NULL AND removed_until <= $1 AND id IN
+         (SELECT id FROM installed_apps WHERE engine='sql' AND store IS NULL AND removed_until <= $1 ORDER BY removed_until LIMIT $2)",
+        t.saturating_mul(1000),
+    )
+    .await?;
+    sqlx::query("UPDATE installed_apps SET previous = NULL, previous_until = NULL WHERE engine='sql' AND store IS NULL AND previous_until <= $1")
+        .bind(t.saturating_mul(1000))
+        .execute(db)
+        .await?;
+    delete_batched(
+        db,
+        "DELETE FROM fed_cache WHERE (host,kind,key) IN (SELECT host,kind,key FROM fed_cache WHERE expires_at <= $1 ORDER BY expires_at LIMIT $2)",
+        t,
+    )
+    .await?;
+    delete_batched(
+        db,
+        "DELETE FROM fed_blobs WHERE sha256 IN (SELECT sha256 FROM fed_blobs WHERE fetched_at <= $1 LIMIT $2)",
+        t - 7 * 86400,
+    )
+    .await?;
+    delete_batched(
+        db,
+        "DELETE FROM fed_blobs WHERE sha256 IN (SELECT sha256 FROM
+          (SELECT sha256,SUM(size) OVER (ORDER BY used_at DESC,sha256) AS bytes_used FROM fed_blobs) ranked
+          WHERE bytes_used > $1 LIMIT $2)",
+        i64::from(limits.fed_blobs_mib) * 1024 * 1024,
+    )
+    .await?;
     delete_batched(
         db,
         "DELETE FROM application_name_keys WHERE key IN (SELECT key FROM application_name_keys WHERE held_until <= $1 LIMIT $2)",
@@ -238,8 +271,8 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
         guest_grants: stale_grants + ended_grants,
         server_passwords: delete_batched(
             db,
-            "DELETE FROM server_passwords WHERE id IN (SELECT id FROM server_passwords WHERE revoked_at < $1 OR expires_at < $1 OR used_up_at < $1 LIMIT $2)",
-            t - SERVER_PASSWORD_KEEP,
+            "UPDATE server_passwords SET code = NULL, link_code = '', link_code_sealed = NULL WHERE id IN (SELECT id FROM server_passwords WHERE (code IS NOT NULL OR link_code <> '' OR link_code_sealed IS NOT NULL) AND (revoked_at IS NOT NULL OR expires_at <= $1 OR used_up_at IS NOT NULL OR uses >= max_uses) LIMIT $2) AND (revoked_at IS NOT NULL OR expires_at <= $1 OR used_up_at IS NOT NULL OR uses >= max_uses)",
+            t,
         )
         .await?,
         login_attempts: delete_batched(
@@ -282,6 +315,18 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
             + delete_batched(
                 db,
                 "DELETE FROM group_pings_read WHERE (username, message_id) IN (SELECT username, message_id FROM group_pings_read WHERE created_at < $1 LIMIT $2)",
+                t - limits.ping_keep_secs(),
+            )
+            .await?
+            + delete_batched(
+                db,
+                "DELETE FROM room_event_pings WHERE id IN (SELECT id FROM room_event_pings WHERE created_at < $1 LIMIT $2)",
+                t - limits.ping_keep_secs(),
+            )
+            .await?
+            + delete_batched(
+                db,
+                "DELETE FROM room_events WHERE id IN (SELECT id FROM room_events WHERE status IN ('ended', 'cancelled') AND notice IS NULL AND COALESCE(notice_at, starts_at) < $1 AND NOT EXISTS (SELECT 1 FROM room_event_pings p WHERE p.event_id = room_events.id) LIMIT $2)",
                 t - limits.ping_keep_secs(),
             )
             .await?

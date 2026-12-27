@@ -10,6 +10,7 @@ pub mod content;
 pub mod core;
 pub mod groups;
 pub mod host;
+pub mod letters;
 pub mod owner;
 pub mod policy;
 pub mod records;

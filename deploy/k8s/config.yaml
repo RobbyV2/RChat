@@ -4,7 +4,7 @@
 # kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}'), or the node range if the
 # controller uses hostNetwork. The pods do not start until it is a valid list. The full pod
 # range is safe because networkpolicy.yaml lets only the controller reach the pods. A narrower
-# range is better. Each listed proxy must set X-Forwarded-For itself (ingress-nginx does).
+# range is better. Each listed proxy must set X-Forwarded-For itself.
 # The secrets (DATABASE_URL, VALKEY_PASSWORD, REDIS_URL) come from secrets.env through the
 # secretGenerator in kustomization.yaml. See secrets.env.example.
 apiVersion: v1
@@ -16,6 +16,8 @@ data:
   TRUSTED_PROXIES: "REPLACE-with-the-ingress-controller-pod-CIDR"
   RUST_LOG: info
   DATABASE_MAX_CONNECTIONS: "8"
+  WS_DRAIN_SECS: "20"
+  AUTH_REGISTRATION: closed
   # All replicas share the instance id and signing key in Postgres.
   INSTANCE_NAME: RChat
   # REPLACE with the origin people open (for example https://chat.example.com). The pods do

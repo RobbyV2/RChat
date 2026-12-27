@@ -1,3 +1,4 @@
+use crate::api::apps::grants::triggers as grant_triggers;
 use std::sync::LazyLock;
 
 use super::pool::{Db, is_sqlite};
@@ -5,11 +6,64 @@ use super::pool::{Db, is_sqlite};
 /// The tables and indexes of both databases. `{ID}` is the identity key column type, `{INT}` a
 /// 64-bit integer, `{BYTES}` a byte string and `{INTS}` a list of integers.
 const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS fed_hosts(host TEXT PRIMARY KEY, record TEXT NOT NULL, updated_at {INT} NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_fed_hosts_updated ON fed_hosts(updated_at,host);
+CREATE TABLE IF NOT EXISTS fed_call_proofs(
+  host TEXT NOT NULL REFERENCES fed_hosts(host) ON DELETE CASCADE,
+  kid TEXT NOT NULL, PRIMARY KEY(host,kid));
+CREATE INDEX IF NOT EXISTS idx_fed_call_proofs_kid ON fed_call_proofs(kid,host);
+CREATE TABLE IF NOT EXISTS fed_replays(origin TEXT NOT NULL, jti TEXT NOT NULL, expires_at {INT} NOT NULL, PRIMARY KEY(origin,jti));
+CREATE INDEX IF NOT EXISTS idx_fed_replays_expiry ON fed_replays(expires_at);
+CREATE TABLE IF NOT EXISTS fed_cache(host TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('profile','invite','directory','icon_grant')), key TEXT NOT NULL, value {BYTES} NOT NULL, fetched_at {INT} NOT NULL, expires_at {INT} NOT NULL, PRIMARY KEY(host,kind,key));
+CREATE INDEX IF NOT EXISTS idx_fed_cache_expires ON fed_cache(expires_at);
+CREATE TABLE IF NOT EXISTS fed_blobs(sha256 TEXT PRIMARY KEY, host TEXT NOT NULL, mime TEXT NOT NULL CHECK(mime IN ('image/png','image/jpeg','image/gif','image/webp')), size {INT} NOT NULL, data {BYTES} NOT NULL, fetched_at {INT} NOT NULL, used_at {INT} NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_fed_blobs_used ON fed_blobs(used_at);
+CREATE TABLE IF NOT EXISTS profiles(
+  id {ID}, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, label TEXT, message TEXT,
+  is_default {INT} NOT NULL DEFAULT 0, position {INT} NOT NULL DEFAULT 0, archived_at {INT},
+  source TEXT NOT NULL DEFAULT 'site' CHECK(source IN ('site','file')), config_key TEXT UNIQUE,
+  rev {INT} NOT NULL DEFAULT 1, created_by TEXT, created_at {INT} NOT NULL, updated_at {INT} NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_default ON profiles(is_default) WHERE is_default = 1;
+CREATE TABLE IF NOT EXISTS profile_values(
+  profile_id {INT} NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(profile_id, key));
+CREATE TABLE IF NOT EXISTS user_policy(
+  uid {INT} NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, set_by TEXT, set_at {INT} NOT NULL,
+  source TEXT NOT NULL DEFAULT 'site' CHECK(source IN ('site','file')), PRIMARY KEY(uid, key));
+CREATE TABLE IF NOT EXISTS profile_jobs(
+  id {ID}, profile_id {INT}, uid {INT}, kind TEXT NOT NULL CHECK(kind IN ('apply','join','leave','move')),
+  server TEXT, target_profile {INT}, keep_current {INT} NOT NULL DEFAULT 0, cursor TEXT NOT NULL DEFAULT '',
+  total {INT} NOT NULL DEFAULT 0, done {INT} NOT NULL DEFAULT 0, skipped {INT} NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','paused','done','failed')),
+  note TEXT, actor TEXT, claimed_at {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, finished_at {INT});
+CREATE INDEX IF NOT EXISTS idx_profile_jobs_claim ON profile_jobs(status, claimed_at);
+CREATE TABLE IF NOT EXISTS profile_job_targets(
+  job_id {INT} NOT NULL REFERENCES profile_jobs(id) ON DELETE CASCADE,
+  uid {INT} NOT NULL, policy_rev {INT} NOT NULL, PRIMARY KEY(job_id,uid));
+CREATE INDEX IF NOT EXISTS idx_profile_job_targets_uid ON profile_job_targets(uid,job_id);
+CREATE INDEX IF NOT EXISTS idx_profile_jobs_uid ON profile_jobs(uid,id) WHERE uid IS NOT NULL;
+CREATE TABLE IF NOT EXISTS config_users(name TEXT PRIMARY KEY, uid {INT}, first_seen {INT} NOT NULL);
+CREATE TABLE IF NOT EXISTS registration_codes(
+  id {ID}, label TEXT, lookup TEXT NOT NULL UNIQUE, profile_id {INT} REFERENCES profiles(id),
+  max_uses {INT}, uses {INT} NOT NULL DEFAULT 0, expires_at {INT}, revoked_at {INT}, used_up_at {INT},
+  grants_site_admin {INT} NOT NULL DEFAULT 0, note TEXT, created_by TEXT, created_at {INT} NOT NULL,
+  source TEXT NOT NULL DEFAULT 'site' CHECK(source IN ('site','file','console')), config_key TEXT,
+  CHECK(max_uses IS NULL OR max_uses > 0), CHECK(uses >= 0),
+  CHECK(grants_site_admin = 0 OR (source = 'console' AND max_uses IS NOT NULL AND max_uses = 1)));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_registration_codes_config ON registration_codes(config_key) WHERE config_key IS NOT NULL AND revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_registration_codes_profile ON registration_codes(profile_id) WHERE profile_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_registration_codes_live ON registration_codes(revoked_at, created_at, id);
+CREATE TABLE IF NOT EXISTS registration_uses(
+  code_id {INT} NOT NULL REFERENCES registration_codes(id), uid {INT} NOT NULL, username TEXT NOT NULL,
+  created_at {INT} NOT NULL, PRIMARY KEY(code_id, uid));
+CREATE INDEX IF NOT EXISTS idx_registration_uses_uid ON registration_uses(uid);
 CREATE TABLE IF NOT EXISTS users(
   username TEXT PRIMARY KEY, display_name TEXT NOT NULL, password_hash TEXT NOT NULL,
   password_kind TEXT NOT NULL CHECK(password_kind IN ('text','words')),
   avatar_kind TEXT NOT NULL CHECK(avatar_kind IN ('identicon','color')), avatar_color TEXT, avatar_image TEXT, banner_color TEXT, bio TEXT,
-  is_site_admin {INT} NOT NULL DEFAULT 0, appear_offline {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, presence_seq {INT} NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at {INT}, suspended_at {INT}, username_key TEXT, username_key_alt TEXT, bio_sealed {BYTES}, reply_preference TEXT, uid {INT}, totp_at {INT}, profile_updated_at {INT});
+  is_site_admin {INT} NOT NULL DEFAULT 0, site_admin_at {INT}, site_admin_by TEXT, site_admin_source TEXT, site_admin_locked {INT} NOT NULL DEFAULT 0,
+  appear_offline {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, presence_seq {INT} NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at {INT}, suspended_at {INT}, username_key TEXT, username_key_alt TEXT, bio_sealed {BYTES}, reply_preference TEXT, uid {INT}, totp_at {INT}, profile_updated_at {INT},
+  profile_id {INT} REFERENCES profiles(id), profile_source TEXT, policy_rev {INT} NOT NULL DEFAULT 0, policy_locked {INT} NOT NULL DEFAULT 0, registered_with {INT});
 CREATE TABLE IF NOT EXISTS account_uids(uid {ID}, created_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS account_factors(id {ID}, uid {INT} NOT NULL, kind TEXT NOT NULL, label TEXT, secret_sealed {BYTES}, data TEXT, last_step {INT} NOT NULL DEFAULT -1, created_at {INT} NOT NULL, last_used_at {INT});
 CREATE INDEX IF NOT EXISTS idx_account_factors_uid ON account_factors(uid, kind);
@@ -147,10 +201,62 @@ CREATE TABLE IF NOT EXISTS announcement_dismissals(username TEXT NOT NULL REFERE
 CREATE INDEX IF NOT EXISTS idx_announcement_dismissals_announcement ON announcement_dismissals(announcement_id);
 CREATE TABLE IF NOT EXISTS banned_usernames(username TEXT PRIMARY KEY, username_key TEXT, username_key_alt TEXT);
 CREATE TABLE IF NOT EXISTS pending_purges(kind TEXT NOT NULL, key TEXT NOT NULL, created_at {INT} NOT NULL, claimed_at {INT} NOT NULL DEFAULT 0, self_requested {INT} NOT NULL DEFAULT 0, PRIMARY KEY(kind, key));
-CREATE TABLE IF NOT EXISTS servers(name TEXT PRIMARY KEY, display_name TEXT NOT NULL, creator TEXT, password_hash TEXT, member_count {INT} NOT NULL DEFAULT 0, banner_color TEXT, name_color TEXT, system_channel_id {INT}, join_messages {INT} NOT NULL DEFAULT 1, leave_messages {INT} NOT NULL DEFAULT 1, layout_version {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, upload_expiry {INT}, upload_expiry_by TEXT, public_read {INT}, guest_voice {INT} NOT NULL DEFAULT 1, guest_voice_opt_in {INT} NOT NULL DEFAULT 0, guest_chat_opt_in {INT} NOT NULL DEFAULT 0, members_visible {INT} NOT NULL DEFAULT 1, join_mode TEXT, listed {INT} NOT NULL DEFAULT 1, profiles_mode TEXT NOT NULL DEFAULT 'all' CHECK(profiles_mode IN ('all','no_names','off')), description TEXT, icon_kind TEXT, everyone_perms {INT}, roles_version {INT} NOT NULL DEFAULT 0, roles_order_confirmed {INT} NOT NULL DEFAULT 0, seal {INT} NOT NULL DEFAULT 0, seal_since {INT}, seal_forced {INT} NOT NULL DEFAULT 0, hide_members {INT} NOT NULL DEFAULT 0, icon_image TEXT, joins_paused_at {INT}, joins_paused_until {INT}, raid_until {INT}, automations_paused {INT} NOT NULL DEFAULT 0, automations_version {INT} NOT NULL DEFAULT 0, guards_timed_with TEXT, role_memory_by TEXT, mod_totp {INT} NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS servers(name TEXT PRIMARY KEY, display_name TEXT NOT NULL, creator TEXT, password_hash TEXT, password_scope TEXT, member_count {INT} NOT NULL DEFAULT 0, banner_color TEXT, name_color TEXT, system_channel_id {INT}, join_messages {INT} NOT NULL DEFAULT 1, leave_messages {INT} NOT NULL DEFAULT 1, layout_version {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, upload_expiry {INT}, upload_expiry_by TEXT, public_read {INT}, guest_voice {INT} NOT NULL DEFAULT 1, guest_voice_opt_in {INT} NOT NULL DEFAULT 0, guest_chat_opt_in {INT} NOT NULL DEFAULT 0, members_visible {INT} NOT NULL DEFAULT 1, join_mode TEXT, listed {INT} NOT NULL DEFAULT 1, profiles_mode TEXT NOT NULL DEFAULT 'all' CHECK(profiles_mode IN ('all','no_names','off')), description TEXT, icon_kind TEXT, everyone_perms {INT}, roles_version {INT} NOT NULL DEFAULT 0, roles_order_confirmed {INT} NOT NULL DEFAULT 0, seal {INT} NOT NULL DEFAULT 0, seal_since {INT}, seal_forced {INT} NOT NULL DEFAULT 0, hide_members {INT} NOT NULL DEFAULT 0, icon_image TEXT, joins_paused_at {INT}, joins_paused_until {INT}, raid_until {INT}, automations_paused {INT} NOT NULL DEFAULT 0, automations_version {INT} NOT NULL DEFAULT 0, guards_timed_with TEXT, role_memory_by TEXT, mod_totp {INT} NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS registration_code_servers(
+  code_id {INT} NOT NULL REFERENCES registration_codes(id) ON DELETE CASCADE,
+  server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, PRIMARY KEY(code_id, server));
+CREATE INDEX IF NOT EXISTS idx_registration_code_servers_server ON registration_code_servers(server);
+CREATE TABLE IF NOT EXISTS profile_servers(
+  profile_id {INT} NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE,
+  listed {INT} NOT NULL DEFAULT 0, auto_join {INT} NOT NULL DEFAULT 0, PRIMARY KEY(profile_id, server));
+CREATE INDEX IF NOT EXISTS idx_profile_servers_server ON profile_servers(server);
+CREATE TABLE IF NOT EXISTS fed_people(
+  name TEXT PRIMARY KEY, host TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT NOT NULL,
+  avatar_sha256 TEXT, identicon_bg {INT}, profile_at {INT} NOT NULL, first_seen {INT} NOT NULL,
+  last_seen {INT} NOT NULL, gone_at {INT}, UNIQUE(host, username));
+CREATE TABLE IF NOT EXISTS server_fed(
+  server TEXT PRIMARY KEY REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE,
+  members_in TEXT NOT NULL DEFAULT 'none' CHECK(members_in IN ('none','listed','any')),
+  remote_cap {INT} CHECK(remote_cap >= 0), updated_at {INT} NOT NULL);
+CREATE TABLE IF NOT EXISTS server_fed_hosts(
+  server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE,
+  list TEXT NOT NULL CHECK(list IN ('allow','ban')), host TEXT NOT NULL, set_by TEXT, reason TEXT,
+  created_at {INT} NOT NULL, PRIMARY KEY(server, list, host));
+CREATE INDEX IF NOT EXISTS idx_server_fed_hosts_host ON server_fed_hosts(host, list);
+CREATE TABLE IF NOT EXISTS fed_server_policies(
+  service TEXT NOT NULL CHECK(service IN ('servers.in','servers.out','servers.hold')),
+  kind TEXT NOT NULL CHECK(kind IN ('host','domain')), pattern TEXT NOT NULL,
+  policy TEXT NOT NULL CHECK(policy IN ('allow','block')), PRIMARY KEY(service, kind, pattern));
+CREATE TABLE IF NOT EXISTS fed_relay_once(
+  host TEXT NOT NULL, once {BYTES} NOT NULL, digest {BYTES} NOT NULL, response {BYTES},
+  sealed {INT} NOT NULL DEFAULT 0, expires_at {INT} NOT NULL, PRIMARY KEY(host, once));
+CREATE INDEX IF NOT EXISTS idx_fed_relay_once_expires ON fed_relay_once(expires_at);
+CREATE TABLE IF NOT EXISTS fed_joined(
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE,
+  host TEXT NOT NULL, server TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('joining','active','left','removed','banned','refused')),
+  reason TEXT, joined_at {INT} NOT NULL, updated_at {INT} NOT NULL,
+  generation {INT} NOT NULL DEFAULT 0, PRIMARY KEY(username,host,server));
+CREATE INDEX IF NOT EXISTS idx_fed_joined_server ON fed_joined(host, server, state);
+CREATE INDEX IF NOT EXISTS idx_fed_joined_user ON fed_joined(username, state, joined_at);
+CREATE TABLE IF NOT EXISTS fed_joined_channels(
+  username TEXT NOT NULL, host TEXT NOT NULL, server TEXT NOT NULL, channel {INT} NOT NULL,
+  PRIMARY KEY(username,host,channel), FOREIGN KEY(username,host,server) REFERENCES fed_joined(username,host,server) ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_fed_joined_channels_server ON fed_joined_channels(username, host, server);
+CREATE TABLE IF NOT EXISTS fed_seen_messages(
+  username TEXT NOT NULL, host TEXT NOT NULL, channel {INT} NOT NULL, message {INT} NOT NULL, seen_at {INT} NOT NULL,
+  thread_root_id {INT},
+  PRIMARY KEY(username,host,message), FOREIGN KEY(username,host,channel) REFERENCES fed_joined_channels(username,host,channel) ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_fed_seen_messages_channel ON fed_seen_messages(username,host,channel);
+CREATE INDEX IF NOT EXISTS idx_fed_seen_messages_seen ON fed_seen_messages(seen_at);
+CREATE TABLE IF NOT EXISTS fed_server_outbox(
+  id {ID}, host TEXT NOT NULL, username TEXT NOT NULL, server TEXT NOT NULL, method TEXT NOT NULL,
+  body {BYTES} NOT NULL, next_at {INT} NOT NULL, expires_at {INT} NOT NULL, attempts {INT} NOT NULL DEFAULT 0,
+  UNIQUE(host,username,server,method));
+CREATE INDEX IF NOT EXISTS idx_fed_server_outbox_due ON fed_server_outbox(next_at, id);
 CREATE TABLE IF NOT EXISTS sso_links(issuer TEXT NOT NULL, subject TEXT NOT NULL, provider TEXT NOT NULL, username TEXT NOT NULL, linked_at {INT} NOT NULL, last_login_at {INT} NOT NULL, PRIMARY KEY(issuer,subject), UNIQUE(username,issuer));
 CREATE TABLE IF NOT EXISTS sso_pending(id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, provider TEXT NOT NULL, data TEXT NOT NULL, expires_at {INT} NOT NULL, data_sealed {BYTES});
-CREATE TABLE IF NOT EXISTS scim_users(id TEXT NOT NULL PRIMARY KEY, username TEXT NOT NULL UNIQUE, user_name_key TEXT NOT NULL UNIQUE, external_id TEXT, created_at {INT} NOT NULL, updated_at {INT} NOT NULL, deleted_at {INT}, external_key TEXT);
+CREATE TABLE IF NOT EXISTS scim_users(id TEXT NOT NULL PRIMARY KEY, username TEXT NOT NULL UNIQUE, user_name_key TEXT NOT NULL UNIQUE, external_id TEXT, created_at {INT} NOT NULL, updated_at {INT} NOT NULL, deleted_at {INT}, external_key TEXT, profile_id {INT} REFERENCES profiles(id));
 CREATE TABLE IF NOT EXISTS scim_groups(id TEXT NOT NULL PRIMARY KEY, alias_source TEXT, display_name TEXT NOT NULL UNIQUE, external_id TEXT, created_at {INT} NOT NULL, updated_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS scim_group_members(group_id TEXT NOT NULL REFERENCES scim_groups(id) ON DELETE CASCADE, username TEXT NOT NULL, PRIMARY KEY(group_id, username));
 CREATE TABLE IF NOT EXISTS scim_owned_aliases(source TEXT NOT NULL, alias_key TEXT NOT NULL, grp TEXT NOT NULL, PRIMARY KEY(alias_key,source));
@@ -174,13 +280,36 @@ CREATE TABLE IF NOT EXISTS application_seats(app_id TEXT PRIMARY KEY REFERENCES 
 CREATE INDEX IF NOT EXISTS idx_application_seats_server ON application_seats(server);
 CREATE TABLE IF NOT EXISTS application_endorsements(app_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, requested_by {INT} NOT NULL, requested_at {INT} NOT NULL, by_uid {INT}, seen_identity {INT}, seen_redirects {INT}, accepted_at {INT}, PRIMARY KEY(app_id,server));
 CREATE INDEX IF NOT EXISTS idx_application_endorsements_server ON application_endorsements(server);
-CREATE TABLE IF NOT EXISTS members(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, is_admin {INT} NOT NULL DEFAULT 0, perms {INT} NOT NULL DEFAULT 0, joined_at {INT} NOT NULL, joined_via {INT}, invited_by TEXT, gate {INT} NOT NULL DEFAULT 0, leaderboard_hidden {INT} NOT NULL DEFAULT 0, PRIMARY KEY(server, username));
+CREATE TABLE IF NOT EXISTS members(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, is_admin {INT} NOT NULL DEFAULT 0, perms {INT} NOT NULL DEFAULT 0, joined_at {INT} NOT NULL, joined_via {INT}, joined_kind TEXT, invited_by TEXT, gate {INT} NOT NULL DEFAULT 0, leaderboard_hidden {INT} NOT NULL DEFAULT 0, PRIMARY KEY(server, username));
 CREATE TABLE IF NOT EXISTS roles(id {ID}, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, name TEXT NOT NULL, color TEXT NOT NULL, perms {INT} NOT NULL DEFAULT 0, mentionable {INT} NOT NULL DEFAULT 0, position {INT} NOT NULL DEFAULT 0, display_position {INT}, hoist {INT} NOT NULL DEFAULT 0, icon TEXT, color_names {INT} NOT NULL DEFAULT 1, disappear_seconds {INT} NOT NULL DEFAULT 0, requires_totp {INT} NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS user_roles(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, role_id {INT} NOT NULL REFERENCES roles(id) ON DELETE CASCADE, PRIMARY KEY(server, username, role_id));
 CREATE TABLE IF NOT EXISTS channel_perms(channel_id {INT} NOT NULL REFERENCES channels(id) ON DELETE CASCADE, subject TEXT NOT NULL, can_view {INT} NOT NULL DEFAULT 1, can_send {INT} NOT NULL DEFAULT 1, can_read_history {INT} NOT NULL DEFAULT 1, restrict_set {INT} NOT NULL DEFAULT 0, allow {INT} NOT NULL DEFAULT 0, deny {INT} NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'override' CHECK(mode IN ('override','merge')), PRIMARY KEY(channel_id, subject));
 CREATE TABLE IF NOT EXISTS dms(id {ID}, user_a TEXT NOT NULL, user_b TEXT NOT NULL, last_message_id {INT} NOT NULL DEFAULT 0, closed_a {INT} NOT NULL DEFAULT 0, closed_b {INT} NOT NULL DEFAULT 0, seal {INT} NOT NULL DEFAULT 0, seal_since {INT}, UNIQUE(user_a, user_b));
 CREATE TABLE IF NOT EXISTS messages(id {ID}, channel_id {INT} REFERENCES channels(id) ON DELETE CASCADE, dm_id {INT} REFERENCES dms(id) ON DELETE CASCADE, thread_root_id {INT} REFERENCES messages(id) ON DELETE CASCADE, search_root_at {INT}, no_previews {INT} NOT NULL DEFAULT 0, embeds_hidden {INT} NOT NULL DEFAULT 0, author TEXT NOT NULL, content TEXT NOT NULL, media_id TEXT, media_filename TEXT, media_removed {INT} NOT NULL DEFAULT 0, media_spoiler {INT} NOT NULL DEFAULT 0, media_kind TEXT NOT NULL DEFAULT 'server' CHECK(media_kind IN ('server','p2p')), media_hoster TEXT, media_expires_at {INT}, media_size {INT}, media_mime TEXT, media_sha256 TEXT, media_alt TEXT, kind TEXT NOT NULL DEFAULT 'user', call_answered_at {INT}, call_ended_at {INT}, call_outcome TEXT, call_kind TEXT, call_video {INT}, reply_to {INT}, reply_mention {INT} NOT NULL DEFAULT 0, edited_at {INT}, fwd_author TEXT, fwd_created_at {INT}, fwd_source_id {INT}, fwd_origin TEXT, fwd_dropped TEXT, fwd_post_title TEXT, pinned_at {INT}, pinned_by TEXT, pin_message_id {INT}, group_mentions TEXT, webhook_id {INT}, webhook_name TEXT, webhook_avatar TEXT, webhook_embeds TEXT, created_at {INT} NOT NULL, body {BYTES}, grams {INTS}, e2ee {INT} NOT NULL DEFAULT 0, expires_at {INT});
 CREATE TABLE IF NOT EXISTS channel_moderators(channel_id {INT} NOT NULL REFERENCES channels(id) ON DELETE CASCADE, subject TEXT NOT NULL, account_since {INT}, added_by TEXT, created_at {INT} NOT NULL, PRIMARY KEY(channel_id, subject));
+CREATE TABLE IF NOT EXISTS room_events(
+  id {ID}, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE,
+  channel_id {INT} NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', starts_at {INT} NOT NULL, ends_at {INT},
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','live','ended','cancelled')),
+  interested {INT} NOT NULL DEFAULT 0, created_by TEXT, created_at {INT} NOT NULL, started_at {INT},
+  reminded {INT} NOT NULL DEFAULT 0, notice TEXT, notice_at {INT}, notice_after TEXT NOT NULL DEFAULT '',
+  revision {INT} NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS idx_room_events_server ON room_events(server, status, starts_at, id);
+CREATE INDEX IF NOT EXISTS idx_room_events_channel ON room_events(channel_id, starts_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_room_events_live ON room_events(channel_id) WHERE status = 'live';
+CREATE INDEX IF NOT EXISTS idx_room_events_due ON room_events(status, reminded, starts_at);
+CREATE INDEX IF NOT EXISTS idx_room_events_notice ON room_events(notice_at, id) WHERE notice IS NOT NULL;
+CREATE TABLE IF NOT EXISTS room_event_interest(
+  event_id {INT} NOT NULL REFERENCES room_events(id) ON DELETE CASCADE,
+  username TEXT NOT NULL, created_at {INT} NOT NULL, PRIMARY KEY(event_id, username));
+CREATE INDEX IF NOT EXISTS idx_room_event_interest_user ON room_event_interest(username, event_id);
+CREATE TABLE IF NOT EXISTS room_event_pings(
+  id {ID}, username TEXT NOT NULL, event_id {INT} NOT NULL REFERENCES room_events(id) ON DELETE CASCADE,
+  what TEXT NOT NULL, created_at {INT} NOT NULL, seen {INT} NOT NULL DEFAULT 0, stamp {INT}, UNIQUE(username, event_id));
+CREATE INDEX IF NOT EXISTS idx_room_event_pings_user ON room_event_pings(username, seen, created_at, COALESCE(stamp, id));
+CREATE INDEX IF NOT EXISTS idx_room_event_pings_time ON room_event_pings(username, created_at, COALESCE(stamp, id));
+CREATE INDEX IF NOT EXISTS idx_room_event_pings_event ON room_event_pings(event_id);
 CREATE TABLE IF NOT EXISTS forum_settings(channel_id {INT} PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE, config TEXT NOT NULL, updated_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS forum_tags(id {ID}, channel_id {INT} NOT NULL REFERENCES channels(id) ON DELETE CASCADE, name TEXT NOT NULL, emoji TEXT, color TEXT, moderated {INT} NOT NULL DEFAULT 0, position {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS forum_posts(message_id {INT} PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, channel_id {INT} NOT NULL REFERENCES channels(id) ON DELETE CASCADE, author TEXT NOT NULL, title TEXT NOT NULL, post_type TEXT NOT NULL DEFAULT 'discussion', created_at {INT} NOT NULL, last_activity_at {INT} NOT NULL, last_reply_id {INT} NOT NULL DEFAULT 0, reply_count {INT} NOT NULL DEFAULT 0, ups {INT} NOT NULL DEFAULT 0, downs {INT} NOT NULL DEFAULT 0, score {INT} NOT NULL DEFAULT 0, hot {INT} NOT NULL DEFAULT 0, closed_at {INT}, closed_by TEXT, locked_at {INT}, locked_by TEXT, archived_at {INT}, archived_by TEXT, pin_position {INT}, faq_position {INT}, faq_question TEXT, answer_id {INT}, answered_by TEXT, wiki {INT} NOT NULL DEFAULT 0, slowmode_seconds {INT} NOT NULL DEFAULT 0, title_edited_at {INT}, op_deleted_at {INT}, moved_from {INT});
@@ -207,7 +336,7 @@ CREATE INDEX IF NOT EXISTS idx_post_revisions_message ON post_revisions(message_
 CREATE INDEX IF NOT EXISTS idx_channel_moderators_account ON channel_moderators(subject, account_since);
 CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, filename TEXT NOT NULL, mime TEXT NOT NULL, size {INT} NOT NULL, data {BYTES}, uploader TEXT, uploaded_at {INT} NOT NULL, charged_to TEXT, charged_server TEXT, ttl {INT}, disappear_at {INT}, kept_by TEXT, seal_key {INT}, name_sealed {BYTES}, plain_object {INT}, thumbhash TEXT, width {INT}, height {INT}, e2ee {INT} NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS media_chunks(media_id TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE, seq {INT} NOT NULL, data {BYTES} NOT NULL, PRIMARY KEY(media_id, seq));
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, source TEXT);
 CREATE TABLE IF NOT EXISTS embeds(url TEXT PRIMARY KEY, site_name TEXT, title TEXT, description TEXT, image_url TEXT, fetched_at {INT} NOT NULL, color TEXT, media_kind TEXT);
 CREATE TABLE IF NOT EXISTS preview_images(key TEXT PRIMARY KEY, mime TEXT NOT NULL, data {BYTES} NOT NULL, size {INT} NOT NULL, fetched_at {INT} NOT NULL, placeholder TEXT);
 CREATE TABLE IF NOT EXISTS message_embeds(message_id {INT} NOT NULL REFERENCES messages(id) ON DELETE CASCADE, ord {INT} NOT NULL, url TEXT NOT NULL, banner_removed {INT} NOT NULL DEFAULT 0, removed {INT} NOT NULL DEFAULT 0, PRIMARY KEY(message_id, ord));
@@ -216,9 +345,13 @@ CREATE TABLE IF NOT EXISTS guest_chat_sessions(secret TEXT PRIMARY KEY, server T
 CREATE INDEX IF NOT EXISTS guest_chat_address ON guest_chat_sessions(server, address, blocked_until);
 CREATE INDEX IF NOT EXISTS guest_chat_expiry ON guest_chat_sessions(last_used);
 CREATE TABLE IF NOT EXISTS guest_grants(\"grant\" TEXT PRIMARY KEY, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, created_at {INT} NOT NULL, last_used_at {INT} NOT NULL DEFAULT 0, password_id {INT}, network TEXT);
-CREATE TABLE IF NOT EXISTS server_passwords(id {ID}, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, label TEXT, hash TEXT NOT NULL, lookup TEXT NOT NULL, created_by TEXT, created_at {INT} NOT NULL, expires_at {INT}, max_uses {INT}, uses {INT} NOT NULL DEFAULT 0, revoked_at {INT}, used_up_at {INT}, code TEXT, code_lookup TEXT, link_code TEXT NOT NULL DEFAULT '', link_code_sealed {BYTES}, channel_id {INT}, guests_only {INT} NOT NULL DEFAULT 0, UNIQUE(server, lookup));
+CREATE TABLE IF NOT EXISTS server_passwords(id {ID}, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, label TEXT, hash TEXT NOT NULL, lookup TEXT NOT NULL, created_by TEXT, created_at {INT} NOT NULL, expires_at {INT}, max_uses {INT}, uses {INT} NOT NULL DEFAULT 0, revoked_at {INT}, used_up_at {INT}, code TEXT, code_lookup TEXT, link_code TEXT NOT NULL DEFAULT '', link_code_sealed {BYTES}, channel_id {INT}, guests_only {INT} NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'extra' CHECK(kind IN ('extra','permanent')), identity_lookup TEXT, standing {INT} NOT NULL DEFAULT 0, UNIQUE(server, lookup));
 CREATE TABLE IF NOT EXISTS read_state(username TEXT NOT NULL, scope TEXT NOT NULL, last_read {INT} NOT NULL, PRIMARY KEY(username, scope));
 CREATE TABLE IF NOT EXISTS server_bans(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, banned_by TEXT, created_at {INT} NOT NULL, expires_at {INT}, reason TEXT, PRIMARY KEY(server, username));
+CREATE TABLE IF NOT EXISTS server_fed_bans(
+  server TEXT NOT NULL, username TEXT NOT NULL, host TEXT NOT NULL,
+  PRIMARY KEY(server, username), FOREIGN KEY(server, username) REFERENCES server_bans(server, username) ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_server_fed_bans_host ON server_fed_bans(server, host);
 CREATE TABLE IF NOT EXISTS server_previews(server TEXT PRIMARY KEY REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, revision {INT} NOT NULL, layout TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS server_features(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, feature TEXT NOT NULL, enabled {INT} NOT NULL, PRIMARY KEY(server, feature));
 CREATE TABLE IF NOT EXISTS channel_features(channel_id {INT} NOT NULL REFERENCES channels(id) ON DELETE CASCADE, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, feature TEXT NOT NULL, enabled {INT} NOT NULL, PRIMARY KEY(channel_id, feature));
@@ -315,7 +448,9 @@ CREATE TABLE IF NOT EXISTS blocks(blocker TEXT NOT NULL, blocked TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS friends(username TEXT NOT NULL, friend TEXT NOT NULL, created_at {INT} NOT NULL, PRIMARY KEY(username, friend));
 CREATE TABLE IF NOT EXISTS friend_requests(sender TEXT NOT NULL, recipient TEXT NOT NULL, created_at {INT} NOT NULL, PRIMARY KEY(sender, recipient));
 CREATE TABLE IF NOT EXISTS friend_pings(id {ID}, username TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('friend_request','friend_accept')), actor TEXT NOT NULL, created_at {INT} NOT NULL, seen {INT} NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS privacy(username TEXT PRIMARY KEY, dms TEXT NOT NULL DEFAULT 'everyone' CHECK(dms IN ('everyone','friends')), friend_requests TEXT NOT NULL DEFAULT 'everyone' CHECK(friend_requests IN ('everyone','servers','nobody')), profile TEXT, letters TEXT NOT NULL DEFAULT 'everyone' CHECK(letters IN ('everyone','known')), letters_remote TEXT NOT NULL DEFAULT 'requests' CHECK(letters_remote IN ('inbox','requests','off')));
+CREATE TABLE IF NOT EXISTS privacy(username TEXT PRIMARY KEY, dms TEXT NOT NULL DEFAULT 'everyone' CHECK(dms IN ('everyone','friends')), friend_requests TEXT NOT NULL DEFAULT 'everyone' CHECK(friend_requests IN ('everyone','servers','nobody')), profile TEXT, profile_remote TEXT NOT NULL DEFAULT 'known' CHECK(profile_remote IN ('everyone','known','nobody')), letters TEXT NOT NULL DEFAULT 'everyone' CHECK(letters IN ('everyone','known')), letters_remote TEXT NOT NULL DEFAULT 'requests' CHECK(letters_remote IN ('inbox','requests','off')));
+CREATE TABLE IF NOT EXISTS fed_known_hosts(username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE, host TEXT NOT NULL, since {INT} NOT NULL, last_local {INT} NOT NULL DEFAULT 0, PRIMARY KEY(username,host));
+CREATE INDEX IF NOT EXISTS idx_fed_known_hosts_host ON fed_known_hosts(host);
 CREATE TABLE IF NOT EXISTS polls(message_id {INT} PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('single','multiple','ranked','rating','yes_no')), question TEXT NOT NULL, anonymous {INT} NOT NULL DEFAULT 0, results TEXT NOT NULL DEFAULT 'always' CHECK(results IN ('always','after_vote','after_close')), allow_change {INT} NOT NULL DEFAULT 1, allow_add {INT} NOT NULL DEFAULT 0, min_choices {INT} NOT NULL DEFAULT 1, max_choices {INT} NOT NULL DEFAULT 1, scale {INT}, closes_at {INT}, closed_at {INT}, closed_by TEXT, created_at {INT} NOT NULL, version {INT} NOT NULL DEFAULT 0, body {BYTES});
 CREATE TABLE IF NOT EXISTS poll_options(id {ID}, message_id {INT} NOT NULL REFERENCES messages(id) ON DELETE CASCADE, position {INT} NOT NULL, text TEXT NOT NULL, emoji TEXT, added_by TEXT, created_at {INT} NOT NULL, body {BYTES});
 CREATE TABLE IF NOT EXISTS poll_votes(message_id {INT} NOT NULL REFERENCES messages(id) ON DELETE CASCADE, voter TEXT NOT NULL, option_id {INT} NOT NULL, value {INT} NOT NULL, created_at {INT} NOT NULL, PRIMARY KEY(message_id, voter, option_id));
@@ -498,9 +633,15 @@ CREATE TABLE IF NOT EXISTS letter_rcpts(id TEXT NOT NULL REFERENCES letter_objec
 CREATE TABLE IF NOT EXISTS letter_share(id TEXT NOT NULL REFERENCES letter_objects(id) ON DELETE CASCADE, shared TEXT NOT NULL, ord {INT} NOT NULL, PRIMARY KEY(id, shared));
 CREATE TABLE IF NOT EXISTS letter_bcc(id TEXT NOT NULL REFERENCES letter_objects(id) ON DELETE CASCADE, address TEXT NOT NULL, PRIMARY KEY(id, address));
 CREATE TABLE IF NOT EXISTS letter_box(username TEXT NOT NULL, cid TEXT NOT NULL, id TEXT NOT NULL REFERENCES letter_objects(id) ON DELETE CASCADE, reasons TEXT NOT NULL, from_addr TEXT NOT NULL, by_id TEXT, at {INT} NOT NULL, is_read {INT} NOT NULL DEFAULT 0, hidden {INT} NOT NULL DEFAULT 0, files {INT} NOT NULL DEFAULT 1, request {INT} NOT NULL DEFAULT 0, mod_removed {INT} NOT NULL DEFAULT 0, PRIMARY KEY(username, cid, id));
+CREATE TABLE IF NOT EXISTS letter_keys(username TEXT NOT NULL REFERENCES e2ee_backups(username) ON DELETE CASCADE, uid {INT} NOT NULL, created {INT} NOT NULL, aek TEXT NOT NULL, public TEXT NOT NULL, binding {BYTES} NOT NULL, version {INT} NOT NULL, data {BYTES} NOT NULL, PRIMARY KEY(uid,created), UNIQUE(uid,public));
+CREATE INDEX IF NOT EXISTS idx_letter_keys_username ON letter_keys(username);
+CREATE TABLE IF NOT EXISTS letter_sealed(id TEXT PRIMARY KEY REFERENCES letter_objects(id) ON DELETE CASCADE, snapshot {BYTES});
+CREATE TABLE IF NOT EXISTS letter_wraps(username TEXT NOT NULL, cid TEXT NOT NULL, id TEXT NOT NULL, uid {INT} NOT NULL, wrapped {BYTES} NOT NULL, PRIMARY KEY(username,cid,id), FOREIGN KEY(username,cid,id) REFERENCES letter_box(username,cid,id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS letter_sealed_files(id TEXT NOT NULL REFERENCES letter_sealed(id) ON DELETE CASCADE, ord {INT} NOT NULL, data {BYTES} NOT NULL, PRIMARY KEY(id,ord));
 CREATE TABLE IF NOT EXISTS letter_gaps(username TEXT NOT NULL, cid TEXT NOT NULL, id TEXT NOT NULL, why TEXT NOT NULL CHECK(why IN ('unchecked','unavailable')), at {INT} NOT NULL, PRIMARY KEY(username, cid, id));
 CREATE TABLE IF NOT EXISTS letter_pulls(username TEXT NOT NULL, cid TEXT NOT NULL, id TEXT NOT NULL, via TEXT NOT NULL, host TEXT NOT NULL, for_request {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, PRIMARY KEY(username, cid, id));
 CREATE TABLE IF NOT EXISTS letter_threads(username TEXT NOT NULL, cid TEXT NOT NULL, folder TEXT NOT NULL DEFAULT 'inbox' CHECK(folder IN ('inbox','archive','trash','requests')), pinned {INT} NOT NULL DEFAULT 0, muted {INT} NOT NULL DEFAULT 0, snooze_until {INT}, follow_up_at {INT}, trashed_at {INT}, left_at {INT}, request_from TEXT, request_at {INT}, request_class TEXT CHECK(request_class IN ('local','warm','cold')), last_at {INT} NOT NULL, unread {INT} NOT NULL DEFAULT 0, count {INT} NOT NULL DEFAULT 0, subject TEXT NOT NULL DEFAULT '', PRIMARY KEY(username, cid));
+CREATE TABLE IF NOT EXISTS letter_mixed_holders(username TEXT NOT NULL, cid TEXT NOT NULL, uid {INT} NOT NULL, PRIMARY KEY(username,cid), FOREIGN KEY(username,cid) REFERENCES letter_threads(username,cid) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS letter_left(username TEXT NOT NULL, cid TEXT NOT NULL, address TEXT NOT NULL, at {INT} NOT NULL, PRIMARY KEY(username, cid, address));
 CREATE TABLE IF NOT EXISTS letter_pending(id {ID}, username TEXT NOT NULL, cid TEXT NOT NULL, bundle {BYTES} NOT NULL, from_addr TEXT NOT NULL, created_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_anns(aid TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('edit','retract','react')), actor TEXT NOT NULL, core {BYTES} NOT NULL, seal {BYTES} NOT NULL, emoji TEXT, is_on {INT}, body TEXT, subject TEXT, ts {INT} NOT NULL, received_at {INT} NOT NULL);
@@ -510,6 +651,7 @@ CREATE TABLE IF NOT EXISTS letter_files(id TEXT NOT NULL REFERENCES letter_objec
 CREATE TABLE IF NOT EXISTS letter_labels(id {ID}, username TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, position {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, UNIQUE(username, name));
 CREATE TABLE IF NOT EXISTS letter_thread_labels(username TEXT NOT NULL, cid TEXT NOT NULL, label_id {INT} NOT NULL REFERENCES letter_labels(id) ON DELETE CASCADE, PRIMARY KEY(username, cid, label_id));
 CREATE INDEX IF NOT EXISTS idx_letter_thread_labels_label ON letter_thread_labels(label_id);
+CREATE TABLE IF NOT EXISTS letter_rules(username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE, rules TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_drafts(id TEXT PRIMARY KEY, username TEXT NOT NULL, cid TEXT, parent TEXT, data TEXT NOT NULL, send_at {INT}, updated_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_outbox(id {ID}, username TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('bundle','ann','leave')), host TEXT NOT NULL, cid TEXT NOT NULL, msg TEXT, rcpts TEXT NOT NULL, body {BYTES} NOT NULL, state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','leased','done','failed','held')), attempts {INT} NOT NULL DEFAULT 0, next_at {INT} NOT NULL, lease_until {INT} NOT NULL DEFAULT 0, leased_by TEXT, last_error TEXT, created_at {INT} NOT NULL, finished_at {INT}, expires_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS letter_delivered(id TEXT NOT NULL, host TEXT NOT NULL, username TEXT NOT NULL, at {INT} NOT NULL, PRIMARY KEY(id, host, username));
@@ -536,6 +678,8 @@ CREATE INDEX IF NOT EXISTS idx_letter_threads_trash ON letter_threads(trashed_at
 CREATE INDEX IF NOT EXISTS idx_letter_pending_user ON letter_pending(username, cid);
 CREATE INDEX IF NOT EXISTS idx_letter_anns_id ON letter_anns(id, ts);
 CREATE INDEX IF NOT EXISTS idx_letter_files_expires ON letter_files(expires_at) WHERE expires_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_letter_drafts_user ON letter_drafts(username,updated_at);
+CREATE INDEX IF NOT EXISTS idx_letter_drafts_due ON letter_drafts(send_at) WHERE send_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_letter_outbox_due ON letter_outbox(state, next_at);
 CREATE INDEX IF NOT EXISTS idx_letter_outbox_order ON letter_outbox(host, cid, id);
 CREATE INDEX IF NOT EXISTS idx_letter_outbox_user ON letter_outbox(username, id);
@@ -585,11 +729,70 @@ fn render(sqlite: bool) -> String {
             POSTGRES_INDEXES,
         ),
     };
-    let shared = SCHEMA
-        .replace("{ID}", id)
-        .replace("{INTS}", ints)
-        .replace("{INT}", int)
-        .replace("{BYTES}", bytes);
+    let shared = [
+        SCHEMA,
+        include_str!("../api/apps/schema.sql"),
+        include_str!("../api/apps/placement.sql"),
+        include_str!("../api/apps/records.sql"),
+        include_str!("../api/apps/links.sql"),
+        include_str!("../api/apps/remote.sql"),
+        include_str!("../api/apps/remote/relay.sql"),
+        include_str!("../api/apps/grants.sql"),
+        include_str!("../api/apps/discussion.sql"),
+        include_str!("../api/apps/office.sql"),
+        include_str!("../fed/rooms/schema.sql"),
+        include_str!("../fed/rooms/files.sql"),
+        include_str!("../fed/rooms/history/schema.sql"),
+        include_str!("../fed/rooms/interactions.sql"),
+        include_str!("../fed/rooms/categories.sql"),
+        include_str!("../fed/rooms/hidden.sql"),
+        include_str!("../fed/rooms/reconcile.sql"),
+        include_str!("../infrastructure/cards/schema.sql"),
+        include_str!("../infrastructure/domains/schema.sql"),
+        include_str!("../infrastructure/domains/handoff/schema.sql"),
+        include_str!("../infrastructure/mesh/schema.sql"),
+        include_str!("../infrastructure/mesh/gateway/schema.sql"),
+        include_str!("../infrastructure/mesh/broker/schema.sql"),
+        include_str!("../infrastructure/placement/schema.sql"),
+        include_str!("../infrastructure/placement/buckets.sql"),
+        include_str!("../infrastructure/placement/live/schema.sql"),
+        include_str!("../infrastructure/stores/schema.sql"),
+        include_str!("../infrastructure/stores/public/schema.sql"),
+        include_str!("../infrastructure/stores/destinations/schema.sql"),
+        include_str!("../api/rooms/schema.sql"),
+        include_str!("../api/forum/wiki.sql"),
+        include_str!("profile_posts.sql"),
+        include_str!("../activitypub/schema.sql"),
+        include_str!("../activitypub/delivery.sql"),
+        include_str!("../activitypub/client.sql"),
+        include_str!("../api/profile_posts/social.sql"),
+        include_str!("../api/profile_posts/mutes.sql"),
+        include_str!("../api/profile_posts/replies.sql"),
+        include_str!("../api/profile_posts/reactions.sql"),
+        include_str!("../api/profile_posts/notices.sql"),
+        include_str!("../api/profile_posts/polls.sql"),
+        include_str!("../api/profile_posts/tags.sql"),
+        include_str!("../api/profile_posts/remote.sql"),
+        include_str!("../api/social_policy/schema.sql"),
+        include_str!("profile_post_media.sql"),
+        include_str!("profile_post_av.sql"),
+        include_str!("letters/forward.sql"),
+        include_str!("../fed/servers/files/schema.sql"),
+        include_str!("../fed/servers/activity.sql"),
+        include_str!("../fed/servers/notices.sql"),
+        include_str!("../fed/reports/schema.sql"),
+    ]
+    // The migration planner and transfer tool both classify statements by
+    // their first words. A comment before CREATE must not hide a whole table.
+    .into_iter()
+    .flat_map(str::lines)
+    .filter(|line| !line.trim_start().starts_with("--"))
+    .collect::<Vec<_>>()
+    .join("\n")
+    .replace("{ID}", id)
+    .replace("{INTS}", ints)
+    .replace("{INT}", int)
+    .replace("{BYTES}", bytes);
     format!("{shared}{own}")
 }
 
@@ -601,17 +804,52 @@ const SQLITE_SEARCH: &[&str] = &[
 ];
 
 pub(super) const SQLITE_TRIGGERS: &[&str] = &[
+    "CREATE TRIGGER IF NOT EXISTS profile_servers_rev_insert AFTER INSERT ON profile_servers BEGIN UPDATE profiles SET rev=rev+1, updated_at=unixepoch() WHERE id=NEW.profile_id; END",
+    "CREATE TRIGGER IF NOT EXISTS profile_servers_rev_update AFTER UPDATE ON profile_servers BEGIN UPDATE profiles SET rev=rev+1, updated_at=unixepoch() WHERE id IN (OLD.profile_id, NEW.profile_id); END",
+    "CREATE TRIGGER IF NOT EXISTS profile_servers_rev_delete AFTER DELETE ON profile_servers BEGIN UPDATE profiles SET rev=rev+1, updated_at=unixepoch() WHERE id=OLD.profile_id; END",
+    "CREATE TRIGGER IF NOT EXISTS profile_values_rev_insert AFTER INSERT ON profile_values BEGIN UPDATE profiles SET rev=rev+1, updated_at=unixepoch() WHERE id=NEW.profile_id; END",
+    "CREATE TRIGGER IF NOT EXISTS profile_values_rev_update AFTER UPDATE ON profile_values BEGIN UPDATE profiles SET rev=rev+1, updated_at=unixepoch() WHERE id IN (OLD.profile_id, NEW.profile_id); END",
+    "CREATE TRIGGER IF NOT EXISTS profile_values_rev_delete AFTER DELETE ON profile_values BEGIN UPDATE profiles SET rev=rev+1, updated_at=unixepoch() WHERE id=OLD.profile_id; END",
+    "CREATE TRIGGER IF NOT EXISTS user_policy_rev_insert AFTER INSERT ON user_policy BEGIN UPDATE users SET policy_rev=policy_rev+1 WHERE uid=NEW.uid; END",
+    "CREATE TRIGGER IF NOT EXISTS user_policy_rev_update AFTER UPDATE ON user_policy BEGIN UPDATE users SET policy_rev=policy_rev+1 WHERE uid IN (OLD.uid, NEW.uid); END",
+    "CREATE TRIGGER IF NOT EXISTS user_policy_rev_delete AFTER DELETE ON user_policy BEGIN UPDATE users SET policy_rev=policy_rev+1 WHERE uid=OLD.uid; END",
     super::uids::SQLITE_ASSIGN,
     super::uids::SQLITE_KEEP,
     "CREATE TRIGGER IF NOT EXISTS messages_dm_latest_insert AFTER INSERT ON messages WHEN new.dm_id IS NOT NULL BEGIN UPDATE dms SET last_message_id = new.id WHERE id = new.dm_id AND last_message_id < new.id; END",
     "CREATE TRIGGER IF NOT EXISTS messages_dm_latest_delete AFTER DELETE ON messages WHEN old.dm_id IS NOT NULL BEGIN UPDATE dms SET last_message_id = COALESCE((SELECT MAX(id) FROM messages WHERE dm_id = old.dm_id), 0) WHERE id = old.dm_id AND last_message_id = old.id; END",
+    // Also covers bulk moderation, user erasure and disappearing replies.
+    concat!(
+        "CREATE TRIGGER IF NOT EXISTS messages_forum_reply_delete AFTER DELETE ON messages WHEN OLD.thread_root_id IS NOT NULL AND OLD.channel_id IS NOT NULL BEGIN ",
+        include_str!("forum_reply_deleted.sql"),
+        " END"
+    ),
     "DROP TRIGGER IF EXISTS members_count_insert",
     "DROP TRIGGER IF EXISTS members_count_delete",
     "DROP TRIGGER IF EXISTS messages_media_release",
     "CREATE TRIGGER messages_media_release AFTER DELETE ON messages WHEN old.media_id IS NOT NULL AND old.media_kind = 'server' AND old.fwd_created_at IS NULL BEGIN UPDATE messages SET media_expires_at = (SELECT uploaded_at + 86400 FROM media WHERE id = old.media_id) WHERE media_id = old.media_id AND media_kind = 'server' AND media_removed = 0 AND EXISTS(SELECT 1 FROM media WHERE id = old.media_id AND ttl IS NOT NULL); UPDATE media SET ttl = NULL, kept_by = NULL WHERE id = old.media_id AND ttl IS NOT NULL; END",
+    grant_triggers::SQLITE[0],
+    grant_triggers::SQLITE[1],
+    grant_triggers::SQLITE[2],
+    grant_triggers::SQLITE[3],
+    grant_triggers::SQLITE[4],
+    grant_triggers::SQLITE[5],
+    grant_triggers::SQLITE[6],
+    grant_triggers::SQLITE[7],
+    grant_triggers::SQLITE[8],
+    grant_triggers::SQLITE[9],
+    grant_triggers::SQLITE[10],
+    grant_triggers::SQLITE[11],
 ];
 
 pub(super) const POSTGRES_TRIGGERS: &[&str] = &[
+    "CREATE OR REPLACE FUNCTION rchat_profile_rev() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF TG_OP <> 'INSERT' THEN UPDATE profiles SET rev=rev+1, updated_at=CAST(EXTRACT(EPOCH FROM statement_timestamp()) AS BIGINT) WHERE id=OLD.profile_id; END IF; IF TG_OP='INSERT' OR (TG_OP='UPDATE' AND NEW.profile_id IS DISTINCT FROM OLD.profile_id) THEN UPDATE profiles SET rev=rev+1, updated_at=CAST(EXTRACT(EPOCH FROM statement_timestamp()) AS BIGINT) WHERE id=NEW.profile_id; END IF; RETURN NULL; END $f$",
+    "DROP TRIGGER IF EXISTS profile_servers_rev ON profile_servers",
+    "CREATE TRIGGER profile_servers_rev AFTER INSERT OR UPDATE OR DELETE ON profile_servers FOR EACH ROW EXECUTE FUNCTION rchat_profile_rev()",
+    "DROP TRIGGER IF EXISTS profile_values_rev ON profile_values",
+    "CREATE TRIGGER profile_values_rev AFTER INSERT OR UPDATE OR DELETE ON profile_values FOR EACH ROW EXECUTE FUNCTION rchat_profile_rev()",
+    "CREATE OR REPLACE FUNCTION rchat_user_rev() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF TG_OP <> 'INSERT' THEN UPDATE users SET policy_rev=policy_rev+1 WHERE uid=OLD.uid; END IF; IF TG_OP='INSERT' OR (TG_OP='UPDATE' AND NEW.uid IS DISTINCT FROM OLD.uid) THEN UPDATE users SET policy_rev=policy_rev+1 WHERE uid=NEW.uid; END IF; RETURN NULL; END $f$",
+    "DROP TRIGGER IF EXISTS user_policy_rev ON user_policy",
+    "CREATE TRIGGER user_policy_rev AFTER INSERT OR UPDATE OR DELETE ON user_policy FOR EACH ROW EXECUTE FUNCTION rchat_user_rev()",
     super::uids::POSTGRES_FUNCTION,
     super::uids::POSTGRES_DROP,
     super::uids::POSTGRES_TRIGGER,
@@ -621,6 +859,13 @@ pub(super) const POSTGRES_TRIGGERS: &[&str] = &[
     "CREATE TRIGGER messages_dm_latest_insert AFTER INSERT ON messages FOR EACH ROW WHEN (NEW.dm_id IS NOT NULL) EXECUTE FUNCTION rchat_dm_latest_insert()",
     "DROP TRIGGER IF EXISTS messages_dm_latest_delete ON messages",
     "CREATE TRIGGER messages_dm_latest_delete AFTER DELETE ON messages FOR EACH ROW WHEN (OLD.dm_id IS NOT NULL) EXECUTE FUNCTION rchat_dm_latest_delete()",
+    concat!(
+        "CREATE OR REPLACE FUNCTION rchat_forum_reply_delete() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN ",
+        include_str!("forum_reply_deleted.sql"),
+        " RETURN NULL; END $f$"
+    ),
+    "DROP TRIGGER IF EXISTS messages_forum_reply_delete ON messages",
+    "CREATE TRIGGER messages_forum_reply_delete AFTER DELETE ON messages FOR EACH ROW WHEN (OLD.thread_root_id IS NOT NULL AND OLD.channel_id IS NOT NULL) EXECUTE FUNCTION rchat_forum_reply_delete()",
     "DROP TRIGGER IF EXISTS members_count_insert ON members",
     "DROP TRIGGER IF EXISTS members_count_delete ON members",
     "DROP FUNCTION IF EXISTS rchat_members_count_insert()",
@@ -628,6 +873,23 @@ pub(super) const POSTGRES_TRIGGERS: &[&str] = &[
     "CREATE OR REPLACE FUNCTION rchat_media_release() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN UPDATE messages SET media_expires_at = (SELECT uploaded_at + 86400 FROM media WHERE id = OLD.media_id) WHERE media_id = OLD.media_id AND media_kind = 'server' AND media_removed = 0 AND EXISTS(SELECT 1 FROM media WHERE id = OLD.media_id AND ttl IS NOT NULL); UPDATE media SET ttl = NULL, kept_by = NULL WHERE id = OLD.media_id AND ttl IS NOT NULL; RETURN NULL; END $f$",
     "DROP TRIGGER IF EXISTS messages_media_release ON messages",
     "CREATE TRIGGER messages_media_release AFTER DELETE ON messages FOR EACH ROW WHEN (OLD.media_id IS NOT NULL AND OLD.media_kind = 'server' AND OLD.fwd_created_at IS NULL) EXECUTE FUNCTION rchat_media_release()",
+    grant_triggers::POSTGRES[0],
+    grant_triggers::POSTGRES[1],
+    grant_triggers::POSTGRES[2],
+    grant_triggers::POSTGRES[3],
+    grant_triggers::POSTGRES[4],
+    grant_triggers::POSTGRES[5],
+    grant_triggers::POSTGRES[6],
+    grant_triggers::POSTGRES[7],
+    grant_triggers::POSTGRES[8],
+    grant_triggers::POSTGRES[9],
+    grant_triggers::POSTGRES[10],
+    grant_triggers::POSTGRES[11],
+    grant_triggers::POSTGRES[12],
+    grant_triggers::POSTGRES[13],
+    grant_triggers::POSTGRES[14],
+    grant_triggers::POSTGRES[15],
+    grant_triggers::POSTGRES[16],
 ];
 
 pub(super) async fn probe_fts(db: &Db) -> bool {

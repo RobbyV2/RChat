@@ -23,7 +23,9 @@ use utoipa::{IntoParams, ToSchema};
 use super::{
     ApiError, ApiErrorBody, MaybeAuthed, Message, Settings, SettingsExt,
     access::{HistoryFloor, Proof, not_found, resolve_channel, resolve_dm, switches::On},
-    budget, disappearing, guarded, lookup, messages,
+    budget, disappearing,
+    forum::offline::{BulkForum, ForumDownload},
+    guarded, lookup, messages,
     oauth::scope_map::Use,
     polls, reactions,
     trust::Priced,
@@ -100,6 +102,10 @@ pub struct BulkPage {
     scope: String,
     /// Permanent messages and thread replies in ascending id order.
     messages: Vec<Message>,
+    /// Forum settings and per-message state. Absent for other conversations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    forum: Option<BulkForum>,
     /// Pass this id as `before` for the next older page. Null at the start of history.
     #[schema(required)]
     next: Option<i64>,
@@ -157,10 +163,18 @@ pub(crate) async fn bulk_messages(
         .try_acquire()
         .map_err(|_| slow(Duration::from_millis(u64::from(state.limits.bulk_gap_ms))))?;
     let db = &state.read();
-    let settings = Settings::cached(db).await;
+    let mut settings = Settings::cached(db).await;
+    settings.bulk = super::access_profiles::for_caller(
+        &state.db,
+        &viewer.username,
+        rchat_access_policy::Switch::Bulk,
+        settings.bulk,
+        &rchat_settings::items::FEATURE_BULK,
+    )
+    .await?;
     let channel;
     let dm;
-    let (place, floor, switches) = match kind {
+    let (place, floor, switches, forum) = match kind {
         "c" => {
             channel = resolve_channel(
                 db,
@@ -179,6 +193,7 @@ pub(crate) async fn bulk_messages(
                 },
                 channel.history_floor(db).await?,
                 channel.switches(&settings),
+                (channel.kind() == ChannelKind::Forum).then_some(&channel),
             )
         }
         _ => {
@@ -187,6 +202,7 @@ pub(crate) async fn bulk_messages(
                 History::Dm(dm.key()),
                 HistoryFloor::NONE,
                 dm.switches(&settings),
+                None,
             )
         }
     };
@@ -197,6 +213,7 @@ pub(crate) async fn bulk_messages(
         viewer: &viewer,
         place,
         floor,
+        forum,
     };
     page.read(
         scope,
@@ -214,6 +231,7 @@ struct Download<'a> {
     viewer: &'a User,
     place: History<'a>,
     floor: HistoryFloor,
+    forum: Option<&'a super::access::ResolvedChannel>,
 }
 
 impl Download<'_> {
@@ -230,12 +248,22 @@ impl Download<'_> {
             viewer,
             place,
             floor,
+            forum,
         } = self;
+        let mut forum = match forum {
+            Some(channel) => Some(ForumDownload::new(db, channel, viewer).await?),
+            None => None,
+        };
         let viewer = Some(&**viewer);
         let mut messages = Vec::new();
         let mut scratch = Vec::new();
         // Leave room for scope, cursor and JSON framing. Always fit one message to make progress.
         let mut size = 128;
+        if let Some(forum) = &forum {
+            size += serde_json::to_vec(&forum.page)
+                .map_err(ApiError::internal)?
+                .len();
+        }
         let more = 'page: loop {
             let batch = left.min(200);
             let mut rows = history(db, enabled, *place, floor, before, batch + 1).await?;
@@ -251,14 +279,26 @@ impl Download<'_> {
             messages::attach_embeds(db, &mut items).await?;
             reactions::attach_reactions(db, &mut items, viewer).await?;
             polls::personalize(db, &mut items, viewer).await?;
+            let mut entries = match &forum {
+                Some(forum) => forum.entries(db, self.viewer, &items).await?,
+                None => Default::default(),
+            };
             for item in items {
                 scratch.clear();
                 serde_json::to_writer(&mut scratch, &item).map_err(ApiError::internal)?;
+                let entry = entries.remove(&item.id);
+                if let Some(entry) = &entry {
+                    serde_json::to_writer(&mut scratch, entry).map_err(ApiError::internal)?;
+                    size += 1;
+                }
                 size += scratch.len() + 1;
                 if size > cap && !messages.is_empty() {
                     break 'page true;
                 }
                 before = item.id;
+                if let (Some(forum), Some(entry)) = (&mut forum, entry) {
+                    forum.page.entries.push(entry);
+                }
                 messages.push(item);
                 left -= 1;
             }
@@ -267,10 +307,100 @@ impl Download<'_> {
             }
         };
         messages.reverse();
+        if let Some(forum) = &mut forum {
+            forum.page.entries.reverse();
+        }
         Ok(BulkPage {
             scope,
             messages,
+            forum: forum.map(|forum| forum.page),
             next: more.then_some(before),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{
+        forum::offline::voter_key,
+        test_util::{add_member, done, mem_user, temp_state},
+    };
+
+    #[tokio::test]
+    async fn forum_metadata_follows_the_page_boundary_and_the_downloading_account() {
+        let (state, path) = temp_state("bulk_forum").await;
+        let db = &state.db;
+        for who in ["writer", "reader"] {
+            crate::db::NewUser::plain(who).hash("x").add(db).await;
+            add_member(db, "rchat", who, 0, 0, 0).await;
+        }
+        let viewer = mem_user("reader", false);
+        let id: i64 = sqlx::query_scalar("INSERT INTO channels(server,name,kind,subkind,created_at) VALUES('rchat','help','text','forum',0) RETURNING id")
+            .fetch_one(db).await.unwrap();
+        let tag: i64 = sqlx::query_scalar("INSERT INTO forum_tags(channel_id,name,created_at) VALUES($1,'Support',0) RETURNING id")
+            .bind(id).fetch_one(db).await.unwrap();
+        let root: i64 = sqlx::query_scalar("INSERT INTO messages(channel_id,author,content,created_at) VALUES($1,'writer','details',100) RETURNING id")
+            .bind(id).fetch_one(db).await.unwrap();
+        sqlx::query("INSERT INTO forum_posts(message_id,channel_id,author,title,created_at,last_activity_at,faq_position,faq_question,closed_at) VALUES($1,$2,'writer','Hours',100,200,0,'When?',201)")
+            .bind(root).bind(id).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO forum_post_tags(message_id,tag_id) VALUES($1,$2)")
+            .bind(root)
+            .bind(tag)
+            .execute(db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO thread_follows(username,root_id,level,created_at) VALUES('reader',$1,'mentions',$2)")
+            .bind(root).bind(viewer.created_at).execute(db).await.unwrap();
+        let reply: i64 = sqlx::query_scalar("INSERT INTO messages(channel_id,thread_root_id,author,content,created_at) VALUES($1,$2,'writer','Monday',200) RETURNING id")
+            .bind(id).bind(root).fetch_one(db).await.unwrap();
+        let pepper = crate::db::pepper(db).await.unwrap();
+        let mine = voter_key(&pepper, "reader", viewer.created_at, "rchat");
+        let old = voter_key(&pepper, "reader", viewer.created_at - 1, "rchat");
+        sqlx::query("INSERT INTO votes(message_id,voter,server,value,created_at) VALUES($1,$2,'rchat',1,200),($1,$3,'rchat',-1,201)")
+            .bind(reply).bind(&mine).bind(old).execute(db).await.unwrap();
+        let channel = resolve_channel(db, id, Some(&viewer), &Proof::none())
+            .await
+            .unwrap();
+        let switches = channel.switches(&Settings::cached(db).await);
+        let download = Download {
+            db,
+            viewer: &viewer,
+            enabled: switches.part::<Bulk>().unwrap(),
+            place: History::Channel {
+                key: channel.key(),
+                notices: false,
+            },
+            floor: channel.history_floor(db).await.unwrap(),
+            forum: Some(&channel),
+        };
+        let first = download
+            .read(format!("c:{id}"), i64::MAX, 20, 1)
+            .await
+            .unwrap();
+        assert_eq!(first.next, Some(reply));
+        assert_eq!(first.messages.len(), 1);
+        assert!(!serde_json::to_string(&first).unwrap().contains(&mine));
+        let entries = first.forum.unwrap().entries;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, reply);
+        assert_eq!(entries[0].vote, Some(1));
+        assert!(entries[0].post.is_none() && entries[0].follow.is_none());
+        let last = download
+            .read(format!("c:{id}"), reply, 20, 4096)
+            .await
+            .unwrap();
+        assert!(last.next.is_none());
+        let section = last.forum.unwrap();
+        assert_eq!(section.config.tags[0].name, "Support");
+        assert_eq!(section.entries.len(), 1);
+        let entry = &section.entries[0];
+        assert_eq!(entry.follow.as_deref(), Some("mentions"));
+        assert_eq!(entry.faq_question.as_deref(), Some("When?"));
+        let post = entry.post.as_ref().unwrap();
+        assert_eq!(post.faq, Some(0));
+        assert!(post.closed);
+        assert_eq!(post.tags, vec![tag]);
+        done(state, path).await;
     }
 }

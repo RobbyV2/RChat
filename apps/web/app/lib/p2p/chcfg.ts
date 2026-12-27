@@ -12,6 +12,7 @@ import {
   type ForumTag,
 } from '../forum/rules'
 import { b64u, bytesOf, canonical, randomBytes } from './canonical'
+import { isEventId } from './content'
 
 // Forum settings are also used by standalone clients before the shared permission WASM has
 // loaded. Keep the wire's deterministic comparison available during that short bootstrap window.
@@ -103,8 +104,9 @@ function fromParts(parts: Parts): ForumOptions {
     default_reaction: emoji(b.default_reaction),
     default_type: types.find(t => t === b.default_type) ?? types[0],
     posting: oneOf(['members', 'moderators', 'roles'] as const, b.posting, 'members'),
+    // A role is named by its creation event. Only channels, tags and revisions use short ids.
     post_roles: Array.isArray(b.post_roles)
-      ? b.post_roles.slice(0, FORUM_LIMIT.roles).filter(shortId)
+      ? b.post_roles.slice(0, FORUM_LIMIT.roles).filter(isEventId)
       : [],
     require_tag: b.require_tag === true,
     reply_slowmode: integer(b.reply_slowmode, FORUM_LIMIT.slow) ? b.reply_slowmode : 0,
@@ -229,7 +231,7 @@ export function forumEdits(draft: ForumOptions, roles: ReadonlySet<string>): For
   if (draft.require_tag && !tags.length) throw new Error('Add a tag first.')
   if (draft.require_tag && draft.posting !== 'moderators' && !tags.some(t => !t.mod))
     throw new Error('Add a tag that members can apply or turn off required tags.')
-  const post_roles = [...new Set(draft.post_roles.filter(id => roles.has(id) && shortId(id)))]
+  const post_roles = [...new Set(draft.post_roles.filter(id => roles.has(id) && isEventId(id)))]
   if (draft.posting === 'roles' && !post_roles.length)
     throw new Error('Choose at least one role that can post.')
   if (!integer(draft.reply_slowmode, FORUM_LIMIT.slow))

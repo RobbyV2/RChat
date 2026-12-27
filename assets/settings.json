@@ -9,7 +9,7 @@
       "keywords": ["login", "log in"],
       "label": "Password sign-in",
       "line": "Lets people sign in and sign up with a password.",
-      "off": "No new passwords. Existing ones still work.",
+      "off": "Password sign-in is off unless a profile or account setting allows it.",
       "p2p": "no",
       "p2p_site": false,
       "server": "no",
@@ -1352,6 +1352,82 @@
       "before": false,
       "channel": "no",
       "dms": false,
+      "group": "Servers",
+      "key": "workspace_apps",
+      "keywords": ["forms", "boards", "sheets", "documents"],
+      "label": "Workspace apps",
+      "line": "Server managers can install shared apps. Members can use the apps and edit records.",
+      "off": "Apps and their records are kept. Nobody can open or change them.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_WORKSPACE_APPS",
+      "subject": {
+        "many": "Workspace apps"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "app_links",
+      "keywords": ["workspace", "sharing", "collections"],
+      "label": "App links",
+      "line": "Owners may approve links that copy selected fields between installed apps here or on allowed instances.",
+      "off": "Links are kept. New transfers stop.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_APP_LINKS",
+      "subject": {
+        "many": "App links"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "apps_remote",
+      "keywords": ["workspace", "federation", "members"],
+      "label": "Remote app members",
+      "line": "Server owners can grant named accounts on allowed instances access to a specific app.",
+      "off": "Remote app access and renewals are disabled.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_APPS_REMOTE",
+      "subject": {
+        "many": "Remote app members"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "room_events",
+      "keywords": ["stages", "schedule", "notify me"],
+      "label": "Room events",
+      "line": "Moderators can schedule stages and members can ask for a reminder.",
+      "off": "Scheduled events are hidden. People keep their reminder choices.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_ROOM_EVENTS",
+      "subject": {
+        "many": "Room events"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
       "group": "Messages and files",
       "key": "reminders",
       "keywords": ["remind me"],
@@ -1510,6 +1586,511 @@
         "one": "Appearing offline"
       },
       "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Other instances",
+      "key": "fed",
+      "keywords": ["federation", "remote"],
+      "label": "Instance protocol",
+      "line": "Lets this site send and receive calls from other instances, including letters.",
+      "off": "Calls stop in both directions. Queued items wait.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_FED",
+      "subject": {
+        "one": "The instance protocol"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Other instances",
+      "key": "fed_allowlist",
+      "keywords": ["federation", "remote"],
+      "label": "Allow list only",
+      "line": "Limits each service to the instances you allow for it.",
+      "off": "Blocked instances stay blocked.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "fed",
+      "server": "no",
+      "site": "FEATURE_FED_ALLOWLIST",
+      "subject": {
+        "one": "The allow list"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Other instances",
+      "key": "fed_invites",
+      "keywords": ["federation", "remote"],
+      "label": "Invite previews for other instances",
+      "line": "Lets this site request and provide invite previews.",
+      "off": "People can still load previews directly from the other instance.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "fed",
+      "server": "no",
+      "site": "FEATURE_FED_INVITES",
+      "subject": {
+        "many": "Invite previews for other instances"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Other instances",
+      "key": "fed_profiles",
+      "keywords": ["federation", "remote"],
+      "label": "Profiles for other instances",
+      "line": "Lets this site request and share profiles according to each person's privacy settings.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "fed",
+      "server": "no",
+      "site": "FEATURE_FED_PROFILES",
+      "subject": {
+        "many": "Profiles for other instances"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Other instances",
+      "key": "fed_reports",
+      "keywords": ["federation", "remote"],
+      "label": "Reports from other instances",
+      "line": "Accepts reports about accounts here from other instances.",
+      "off": "People here can still forward reports to other instances.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "fed",
+      "server": "no",
+      "site": "FEATURE_FED_REPORTS",
+      "subject": {
+        "many": "Reports from other instances"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Other instances",
+      "key": "fed_directory",
+      "keywords": ["federation", "remote"],
+      "label": "Server search for other instances",
+      "line": "Lets people search for public servers on other instances and makes public servers here searchable there.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "fed",
+      "server": "no",
+      "site": "FEATURE_FED_DIRECTORY",
+      "subject": {
+        "one": "Server search for other instances"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "profile_posts",
+      "keywords": ["social", "publishing"],
+      "label": "Profile posts",
+      "line": "Lets people write and read posts on profiles hosted here. Profile visibility and each post's audience still apply.",
+      "off": "Authors can still remove posts or withdraw permission to share them.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_PROFILE_POSTS",
+      "subject": {
+        "many": "Profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "guest_posts",
+      "keywords": ["anonymous", "signed out", "profile"],
+      "label": "Guest viewing of public posts",
+      "line": "Guests can read public posts when the author allows guest viewing and the profile is visible to them. Guests cannot post or interact.",
+      "off": "Reading profile posts requires an account.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "guests_enabled",
+      "server": "no",
+      "site": "FEATURE_GUEST_POSTS",
+      "subject": {
+        "one": "Guest viewing of public posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "public_posts",
+      "keywords": ["visibility", "audience"],
+      "label": "Public profile posts",
+      "line": "Lets authors choose a public audience for individual posts. Each profile's visibility still applies.",
+      "off": "Authors can still take posts out of public view.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_PUBLIC_POSTS",
+      "subject": {
+        "many": "Public profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Messages and files",
+      "key": "post_media",
+      "keywords": ["photos", "attachments", "video", "audio"],
+      "label": "Media in profile posts",
+      "line": "Allows images, video and audio in posts. Readers need access to the post to open its media.",
+      "off": "Images, video and audio in profile posts are unavailable.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_POST_MEDIA",
+      "subject": {
+        "one": "Media in profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_rss",
+      "keywords": ["syndication", "public"],
+      "label": "RSS feeds for profile posts",
+      "line": "Lets authors offer an RSS feed of public posts that guests can read.",
+      "off": "Feed readers can keep copies they have already downloaded.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_RSS",
+      "subject": {
+        "many": "RSS feeds for profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_follows",
+      "keywords": ["following", "subscriptions"],
+      "label": "Following profiles",
+      "line": "Lets people follow profiles for new posts they can already read.",
+      "off": "People can still unfollow profiles.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_FOLLOWS",
+      "subject": {
+        "one": "Following profiles"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_replies",
+      "keywords": ["comments", "conversation"],
+      "label": "Replies to profile posts",
+      "line": "Lets people reply to profile posts they can read.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_REPLIES",
+      "subject": {
+        "many": "Replies to profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_boosts",
+      "keywords": ["share", "repost"],
+      "label": "Boosts of profile posts",
+      "line": "Lets people reshare a post with readers who can see the original.",
+      "off": "People can still undo their boosts.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_BOOSTS",
+      "subject": {
+        "many": "Boosts of profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_favorites",
+      "keywords": ["likes", "favourites", "stars"],
+      "label": "Favorites on profile posts",
+      "line": "Lets people mark a profile post as a favorite.",
+      "off": "People can still remove favorites.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_FAVORITES",
+      "subject": {
+        "many": "Favorites on profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "social_feed",
+      "keywords": ["home", "following", "timeline", "social"],
+      "label": "Profile post feeds",
+      "line": "Shows posts from multiple profiles in one timeline. Readers see only posts they can open.",
+      "off": "People can still read posts on individual profiles when allowed.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_SOCIAL_FEED",
+      "subject": {
+        "many": "Profile post feeds"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "social_ranking",
+      "keywords": ["ranking", "chronological", "timeline"],
+      "label": "Personalized feed order",
+      "line": "Lets readers choose a personalized order for posts in their feeds.",
+      "off": "Feeds show the newest posts first.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "social_feed",
+      "server": "no",
+      "site": "FEATURE_SOCIAL_RANKING",
+      "subject": {
+        "one": "Personalized feed order"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "recommendations",
+      "keywords": ["suggestions", "discovery", "for you"],
+      "label": "Post recommendations",
+      "line": "Lets readers receive suggested public posts. Authors must opt in and choose each post for recommendations.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "social_feed",
+      "server": "no",
+      "site": "FEATURE_RECOMMENDATIONS",
+      "subject": {
+        "many": "Post recommendations"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Other instances",
+      "key": "activitypub",
+      "keywords": ["federation", "fediverse", "Mastodon", "remote posts"],
+      "label": "ActivityPub",
+      "line": "Lets people opt in separately to receiving remote posts and sharing public posts with other sites. Authors must also choose each post to share.",
+      "off": "Other sites may keep copies of posts they already received.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_ACTIVITYPUB",
+      "subject": {
+        "one": "ActivityPub"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Messages and files",
+      "key": "post_video",
+      "keywords": ["clips", "captions"],
+      "label": "Video in profile posts",
+      "line": "Lets people attach and play videos in profile posts, including available captions.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "post_media",
+      "server": "no",
+      "site": "FEATURE_POST_VIDEO",
+      "subject": {
+        "one": "Video in profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Messages and files",
+      "key": "post_audio",
+      "keywords": ["sound", "recordings"],
+      "label": "Audio in profile posts",
+      "line": "Lets people attach and play audio in profile posts.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "post_media",
+      "server": "no",
+      "site": "FEATURE_POST_AUDIO",
+      "subject": {
+        "one": "Audio in profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_tags",
+      "keywords": ["topics", "tags"],
+      "label": "Hashtags in profile posts",
+      "line": "Lets people use hashtags to group profile posts by topic.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_TAGS",
+      "subject": {
+        "many": "Hashtags in profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_search",
+      "keywords": ["find", "topics", "discovery"],
+      "label": "Profile post search",
+      "line": "Lets people search posts they can read. Finding topics also requires hashtags.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_SEARCH",
+      "subject": {
+        "one": "Profile post search"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_polls",
+      "keywords": ["voting"],
+      "label": "Polls in profile posts",
+      "line": "Lets people add polls to profile posts and vote in polls they can access.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_POLLS",
+      "subject": {
+        "many": "Polls in profile posts"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_notices",
+      "keywords": ["alerts", "mentions", "notices"],
+      "label": "Profile post notifications",
+      "line": "Lets people receive notifications about activity on profile posts.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_NOTICES",
+      "subject": {
+        "many": "Profile post notifications"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "post_bookmarks",
+      "keywords": ["saved", "read later"],
+      "label": "Private post bookmarks",
+      "line": "Lets people bookmark posts privately. Opening a bookmark still requires access to the post.",
+      "off": "People can still remove bookmarks.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "profile_posts",
+      "server": "no",
+      "site": "FEATURE_POST_BOOKMARKS",
+      "subject": {
+        "many": "Private post bookmarks"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1540,6 +2121,24 @@
         "name": "SETTINGS_PINNED",
         "set": false,
         "value": "AUTH_REGISTRATION,FEATURE_P2P"
+      },
+      {
+        "note": "# Path to an optional version 1 TOML file for settings, access profiles, registration codes and site admins."
+      },
+      {
+        "env": "RCHAT_CONFIG",
+        "name": "RCHAT_CONFIG",
+        "set": false,
+        "value": "/etc/rchat/rchat.toml"
+      },
+      {
+        "note": "# Alternatively, supply the TOML inline. Do not set both. Prefer code_file for registration codes."
+      },
+      {
+        "env": "RCHAT_CONFIG_TOML",
+        "name": "RCHAT_CONFIG_TOML",
+        "set": false,
+        "value": ""
       }
     ],
     [
@@ -2094,6 +2693,117 @@
         "note": "# Storage"
       },
       {
+        "note": "# Comma-separated named S3 stores. For example eu reads S3_EU_ENDPOINT, S3_EU_BUCKET, S3_EU_REGION, S3_EU_ACCESS_KEY and S3_EU_SECRET_KEY. Keys may use _FILE."
+      },
+      {
+        "env": "S3_STORES",
+        "name": "S3_STORES",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# App databases, optionally prefixed with a placement label. Use APPS_DATABASE_URL_FILE for a list containing credentials."
+      },
+      {
+        "env": "APPS_DATABASE_URL",
+        "name": "APPS_DATABASE_URL",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Hash partitions for a fresh PostgreSQL app database. Choose 0, 8, 16, 32 or 64."
+      },
+      {
+        "env": "APPS_PARTITIONS",
+        "name": "APPS_PARTITIONS",
+        "set": false,
+        "value": "0"
+      },
+      {
+        "note": "# Optional mainnet Helios on loopback, for administrator ENS lookups. The operator configures and verifies the checkpoint."
+      },
+      {
+        "env": "ENS_HELIOS_RPC",
+        "name": "ENS_HELIOS_RPC",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Optional operator-owned site mirrors. Pair each HTTP origin with a dedicated loopback transport. Verify in site administration before publication."
+      },
+      {
+        "env": "TOR_MIRROR",
+        "name": "TOR_MIRROR",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "TOR_CLIENT_SOCKS",
+        "name": "TOR_CLIENT_SOCKS",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "I2P_MIRROR",
+        "name": "I2P_MIRROR",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "I2P_HTTP_PROXY",
+        "name": "I2P_HTTP_PROXY",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Optional JSON list of private loopback Waku nodes, each dedicated to one account. Prefer WAKU_NODES_FILE."
+      },
+      {
+        "env": "WAKU_NODES",
+        "name": "WAKU_NODES",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Local Curio piece staging requires calibration and a loopback provider with a pre-issued token. No deals or payments are submitted."
+      },
+      {
+        "env": "FILECOIN_NETWORK",
+        "name": "FILECOIN_NETWORK",
+        "set": false,
+        "value": "mainnet"
+      },
+      {
+        "env": "FILECOIN_PDP_URL",
+        "name": "FILECOIN_PDP_URL",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FILECOIN_PDP_TOKEN",
+        "name": "FILECOIN_PDP_TOKEN",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Optional local Kubo HTTP API, for example http://127.0.0.1:5001. Off when empty."
+      },
+      {
+        "env": "IPFS_KUBO_API",
+        "name": "IPFS_KUBO_API",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Up to eight Meshtastic MQTT brokers as a JSON list with url, topic and channel key. Prefer MESH_MQTT_BROKERS_FILE."
+      },
+      {
+        "env": "MESH_MQTT_BROKERS",
+        "name": "MESH_MQTT_BROKERS",
+        "set": false,
+        "value": ""
+      },
+      {
         "note": "# Set the first four to store uploads in an S3 bucket."
       },
       {
@@ -2220,6 +2930,242 @@
         "name": "UPLOAD_EXPIRY_MAX_DAYS",
         "set": false,
         "value": "0"
+      }
+    ],
+    [
+      {
+        "note": "# Placement, addresses and storage"
+      },
+      {
+        "note": "# Tags this copy advertises to placement groups, such as region=west,pool=games."
+      },
+      {
+        "env": "RCHAT_TAGS",
+        "name": "RCHAT_TAGS",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Reserve this copy for matching placement groups, on or off."
+      },
+      {
+        "env": "RCHAT_DEDICATED",
+        "name": "RCHAT_DEDICATED",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Stable name for this copy in the instance. Use a different name on each copy."
+      },
+      {
+        "env": "RCHAT_COPY_ID",
+        "name": "RCHAT_COPY_ID",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Entries to retain in each placement group stream, 1000 to 100000000."
+      },
+      {
+        "env": "REDIS_GROUP_MAXLEN",
+        "name": "REDIS_GROUP_MAXLEN",
+        "set": false,
+        "value": "20000"
+      },
+      {
+        "note": "# Time in milliseconds to combine realtime reads, 0 to 50."
+      },
+      {
+        "env": "BUS_READ_COALESCE_MS",
+        "name": "BUS_READ_COALESCE_MS",
+        "set": false,
+        "value": "5"
+      },
+      {
+        "note": "# Additional site addresses served by this instance. Separate host names with commas."
+      },
+      {
+        "env": "SITE_DOMAINS",
+        "name": "SITE_DOMAINS",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Publish a signed address card when a public HTTPS origin and client CID are available, on or off."
+      },
+      {
+        "env": "NET_CARD",
+        "name": "NET_CARD",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Content identifier of this build of the web client. Omit to disable self-built cards."
+      },
+      {
+        "env": "NET_CARD_CLIENT_CID",
+        "name": "NET_CARD_CLIENT_CID",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Number of days between address card renewals, 1 to 25."
+      },
+      {
+        "env": "CARD_RENEW_DAYS",
+        "name": "CARD_RENEW_DAYS",
+        "set": false,
+        "value": "7"
+      },
+      {
+        "note": "# Allow ArNS lookups through configured gateways, on or off."
+      },
+      {
+        "env": "ARNS",
+        "name": "ARNS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# HTTPS origins of independent ArNS gateways. Unset disables lookups."
+      },
+      {
+        "env": "ARNS_GATEWAYS",
+        "name": "ARNS_GATEWAYS",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: Choose file destinations by type. Use default or version 1 JSON up to 200000 characters."
+      },
+      {
+        "env": "STORAGE_PLACEMENT",
+        "name": "STORAGE_PLACEMENT",
+        "set": false,
+        "value": "default"
+      },
+      {
+        "note": "# Admin page: Show Filecoin tier schedules for IPFS files, on or off."
+      },
+      {
+        "note": "# Saving a schedule does not move files or spend funds."
+      },
+      {
+        "env": "FILECOIN",
+        "name": "FILECOIN",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: Minimum file size for a warm copy in MiB, 0 to 1024."
+      },
+      {
+        "env": "FILECOIN_MIN_MIB",
+        "name": "FILECOIN_MIN_MIB",
+        "set": false,
+        "value": "4"
+      },
+      {
+        "note": "# Admin page: Maximum committed monthly rate in USDFC, 0 to 1000000000. Zero blocks new commitments."
+      },
+      {
+        "env": "FILECOIN_SPEND_CAP_MONTH",
+        "name": "FILECOIN_SPEND_CAP_MONTH",
+        "set": false,
+        "value": "0"
+      },
+      {
+        "note": "# Optional local Meshtastic node for a jobs copy, for example tcp:127.0.0.1:4403."
+      },
+      {
+        "note": "# Requires a loopback address and a preconfigured encrypted secondary RChat channel."
+      },
+      {
+        "env": "MESH_NODE",
+        "name": "MESH_NODE",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Allow opt-in encrypted downlinks to paired devices, on or off. Set on API and jobs copies."
+      },
+      {
+        "env": "MESH_DOWNLINK",
+        "name": "MESH_DOWNLINK",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Maximum hop count for encrypted radio downlinks, 1 to 7."
+      },
+      {
+        "env": "MESH_HOP_LIMIT",
+        "name": "MESH_HOP_LIMIT",
+        "set": false,
+        "value": "3"
+      },
+      {
+        "note": "# Admin page: Let people pair a device with spaces they can read, on or off."
+      },
+      {
+        "env": "MESH",
+        "name": "MESH",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: Accept messages from paired devices, on or off."
+      },
+      {
+        "env": "MESH_UPLINK",
+        "name": "MESH_UPLINK",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: Seconds between messages, 10 to 3600."
+      },
+      {
+        "env": "MESH_RATE_SECS",
+        "name": "MESH_RATE_SECS",
+        "set": false,
+        "value": "120"
+      },
+      {
+        "note": "# Admin page: Days to accept delayed messages, 1 to 90."
+      },
+      {
+        "env": "MESH_DAYS_KEPT",
+        "name": "MESH_DAYS_KEPT",
+        "set": false,
+        "value": "30"
+      },
+      {
+        "note": "# Admin page: Days to prepare for offline reading, 1 to 30."
+      },
+      {
+        "env": "MESH_DAYS_AHEAD",
+        "name": "MESH_DAYS_AHEAD",
+        "set": false,
+        "value": "7"
+      },
+      {
+        "note": "# Admin page: Messages to hold per hour for each account in a space, 10 to 100000."
+      },
+      {
+        "env": "MESH_HELD_PER_HOUR",
+        "name": "MESH_HELD_PER_HOUR",
+        "set": false,
+        "value": "600"
+      },
+      {
+        "note": "# Admin page: Messages a gateway can submit per minute, 1 to 6000."
+      },
+      {
+        "env": "MESH_UPLINK_PER_MIN",
+        "name": "MESH_UPLINK_PER_MIN",
+        "set": false,
+        "value": "120"
       }
     ],
     [
@@ -3936,6 +4882,27 @@
         "name": "SSO_GROUP_MAP",
         "set": false,
         "value": "'{\"engineering\":[{\"server\":\"eng\",\"role\":\"Developer\"},{\"server\":\"lobby\"}]}'"
+      },
+      {
+        "note": "# Admin page. Match exact group names in order. The first match sets the access profile."
+      },
+      {
+        "note": "# JSON up to 200000 characters, for example '[{\"group\":\"staff\",\"profile\":\"team\"}]'."
+      },
+      {
+        "env": "SSO_GROUP_PROFILES",
+        "name": "SSO_GROUP_PROFILES",
+        "set": false,
+        "value": "'[]'"
+      },
+      {
+        "note": "# Admin page. When no group matches, refuse sign-in or use a profile key or name (up to 40 characters)."
+      },
+      {
+        "env": "SSO_UNMATCHED",
+        "name": "SSO_UNMATCHED",
+        "set": false,
+        "value": "refuse"
       }
     ],
     [
@@ -4074,16 +5041,16 @@
         "env": "SERVER_INVITES_LIVE",
         "name": "SERVER_INVITES_LIVE",
         "set": false,
-        "value": "1000"
+        "value": "50"
       },
       {
-        "note": "# Invite links and passwords one server keeps, ended ones included, 500 to 100000. Ended ones go 30 days after they stop working."
+        "note": "# Size of the default invite and password list, 500 to 100000. It includes live rows and up to 30 days of ended rows. Older ids stay in history."
       },
       {
         "env": "SERVER_INVITES_STORED",
         "name": "SERVER_INVITES_STORED",
         "set": false,
-        "value": "5000"
+        "value": "500"
       },
       {
         "note": "# New servers one network (an IPv4 address or an IPv6 /48) creates a day, 0 to 1000000. 0 means no limit. All copies count together when REDIS_URL is set."
@@ -4183,6 +5150,194 @@
     ],
     [
       {
+        "note": "# Hosted profile posts and feeds"
+      },
+      {
+        "note": "# Site switches set limits. Each profile's visibility and each post's audience still apply."
+      },
+      {
+        "note": "# Admin page: profile posts on this site, on or off."
+      },
+      {
+        "env": "FEATURE_PROFILE_POSTS",
+        "name": "FEATURE_PROFILE_POSTS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: guest viewing of public posts, on or off. Requires guest access and the author's permission. Guests can only read."
+      },
+      {
+        "env": "FEATURE_GUEST_POSTS",
+        "name": "FEATURE_GUEST_POSTS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: let authors choose a public audience for individual posts, on or off."
+      },
+      {
+        "env": "FEATURE_PUBLIC_POSTS",
+        "name": "FEATURE_PUBLIC_POSTS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: images, video and audio in profile posts, on or off."
+      },
+      {
+        "env": "FEATURE_POST_MEDIA",
+        "name": "FEATURE_POST_MEDIA",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: RSS feeds for public posts, on or off. Only posts guests can read qualify."
+      },
+      {
+        "env": "FEATURE_POST_RSS",
+        "name": "FEATURE_POST_RSS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: follow profiles for new posts, on or off."
+      },
+      {
+        "env": "FEATURE_POST_FOLLOWS",
+        "name": "FEATURE_POST_FOLLOWS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: replies to profile posts, on or off."
+      },
+      {
+        "env": "FEATURE_POST_REPLIES",
+        "name": "FEATURE_POST_REPLIES",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: boosts of profile posts within their original audience, on or off."
+      },
+      {
+        "env": "FEATURE_POST_BOOSTS",
+        "name": "FEATURE_POST_BOOSTS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: mark profile posts as favorites, on or off."
+      },
+      {
+        "env": "FEATURE_POST_FAVORITES",
+        "name": "FEATURE_POST_FAVORITES",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: timelines of profile posts, on or off."
+      },
+      {
+        "env": "FEATURE_SOCIAL_FEED",
+        "name": "FEATURE_SOCIAL_FEED",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: personalized feed order, on or off. Feeds show the newest posts first by default."
+      },
+      {
+        "env": "FEATURE_SOCIAL_RANKING",
+        "name": "FEATURE_SOCIAL_RANKING",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: suggest public posts to readers, on or off. Authors must opt in and select each post for recommendations."
+      },
+      {
+        "env": "FEATURE_RECOMMENDATIONS",
+        "name": "FEATURE_RECOMMENDATIONS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: ActivityPub, on or off. Receiving remote posts requires account opt-in. Sharing public posts also requires the author's choice for each post."
+      },
+      {
+        "env": "FEATURE_ACTIVITYPUB",
+        "name": "FEATURE_ACTIVITYPUB",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Admin page: video in profile posts, on or off. Requires FEATURE_POST_MEDIA."
+      },
+      {
+        "env": "FEATURE_POST_VIDEO",
+        "name": "FEATURE_POST_VIDEO",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: audio in profile posts, on or off. Requires FEATURE_POST_MEDIA."
+      },
+      {
+        "env": "FEATURE_POST_AUDIO",
+        "name": "FEATURE_POST_AUDIO",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: hashtags and topics in profile posts, on or off."
+      },
+      {
+        "env": "FEATURE_POST_TAGS",
+        "name": "FEATURE_POST_TAGS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: search visible profile posts, on or off. Finding topics also requires FEATURE_POST_TAGS."
+      },
+      {
+        "env": "FEATURE_POST_SEARCH",
+        "name": "FEATURE_POST_SEARCH",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: polls in profile posts, on or off."
+      },
+      {
+        "env": "FEATURE_POST_POLLS",
+        "name": "FEATURE_POST_POLLS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: notifications about profile posts, on or off."
+      },
+      {
+        "env": "FEATURE_POST_NOTICES",
+        "name": "FEATURE_POST_NOTICES",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: private bookmarks for profile posts, on or off."
+      },
+      {
+        "env": "FEATURE_POST_BOOKMARKS",
+        "name": "FEATURE_POST_BOOKMARKS",
+        "set": false,
+        "value": "on"
+      }
+    ],
+    [
+      {
         "note": "# Privacy"
       },
       {
@@ -4218,10 +5373,10 @@
         "note": "# Accounts"
       },
       {
-        "note": "# Admin page: who can sign up with a password, open, sso or closed. Closed or sso before any account exists: create yours with \"server user create <name>\"."
+        "note": "# Admin page sign-up modes are open, codes, sso or closed. Use codes to require a registration code."
       },
       {
-        "note": "# The first account becomes site admin. Create yours before enabling provisioning or opening sign-up."
+        "note": "# Create the first site admin with \"server user create <name>\" before enabling provisioning or opening sign-up. Only open registration promotes the first public, sign-on or provisioned account."
       },
       {
         "env": "AUTH_REGISTRATION",
@@ -4230,7 +5385,7 @@
         "value": "open"
       },
       {
-        "note": "# Admin page: password sign-in, on or off. Off stops new passwords, sign-up included. Existing passwords still work."
+        "note": "# Admin page. Password sign-in and sign-up are on or off by default. Access profiles and individual account settings can override this choice."
       },
       {
         "env": "AUTH_PASSWORD_LOGIN",
@@ -4264,6 +5419,60 @@
         "name": "SIGNUPS_PER_NETWORK_PER_DAY",
         "set": false,
         "value": "0"
+      },
+      {
+        "note": "# Minimum number of site administrators who can sign in, 0 to 1. Use 0 only with host access for recovery."
+      },
+      {
+        "env": "SITE_ADMINS_MIN",
+        "name": "SITE_ADMINS_MIN",
+        "set": false,
+        "value": "1"
+      },
+      {
+        "note": "# Access profiles, including archived profiles, 1 to 10000."
+      },
+      {
+        "env": "PROFILES_MAX",
+        "name": "PROFILES_MAX",
+        "set": false,
+        "value": "200"
+      },
+      {
+        "note": "# Servers allowed in one access profile's list, 1 to 5000."
+      },
+      {
+        "env": "PROFILE_SERVERS_MAX",
+        "name": "PROFILE_SERVERS_MAX",
+        "set": false,
+        "value": "200"
+      },
+      {
+        "note": "# Maximum number of live registration codes, 1 to 100000. Expired, revoked and spent codes do not count."
+      },
+      {
+        "env": "REGISTRATION_CODES_LIVE_MAX",
+        "name": "REGISTRATION_CODES_LIVE_MAX",
+        "set": false,
+        "value": "500"
+      },
+      {
+        "note": "# Failed registration code submissions per address per hour before delays begin, 10 to 10000."
+      },
+      {
+        "env": "CODE_TRIES_PER_ADDRESS_HOUR",
+        "name": "CODE_TRIES_PER_ADDRESS_HOUR",
+        "set": false,
+        "value": "150"
+      },
+      {
+        "note": "# Failed registration code submissions per network per hour before delays begin, 10 to 100000."
+      },
+      {
+        "env": "CODE_TRIES_PER_NETWORK_HOUR",
+        "name": "CODE_TRIES_PER_NETWORK_HOUR",
+        "set": false,
+        "value": "300"
       },
       {
         "note": "# Admin page session addresses can be full, truncated or off. Truncated addresses use IPv4 /24 and IPv6 /48."
@@ -4604,6 +5813,474 @@
     [
       {
         "note": "# Other instances"
+      },
+      {
+        "note": "# Admin page: instance protocol, on or off. Requires a public HTTPS address (PUBLIC_URL)."
+      },
+      {
+        "env": "FEATURE_FED",
+        "name": "FEATURE_FED",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: only contact instances listed for each service, on or off."
+      },
+      {
+        "env": "FEATURE_FED_ALLOWLIST",
+        "name": "FEATURE_FED_ALLOWLIST",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Admin page: request and serve invite previews across instances, on or off."
+      },
+      {
+        "env": "FEATURE_FED_INVITES",
+        "name": "FEATURE_FED_INVITES",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: request and serve profiles across instances, on or off."
+      },
+      {
+        "env": "FEATURE_FED_PROFILES",
+        "name": "FEATURE_FED_PROFILES",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: accept reports from other instances, on or off. Sending is independent."
+      },
+      {
+        "env": "FEATURE_FED_REPORTS",
+        "name": "FEATURE_FED_REPORTS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: search for public servers across instances, on or off."
+      },
+      {
+        "env": "FEATURE_FED_DIRECTORY",
+        "name": "FEATURE_FED_DIRECTORY",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: accept members from other instances, off, listed or any. Each server must also opt in."
+      },
+      {
+        "env": "FEATURE_FED_SERVERS_IN",
+        "name": "FEATURE_FED_SERVERS_IN",
+        "set": false,
+        "value": "any"
+      },
+      {
+        "note": "# Admin page: let accounts join servers on other instances, off, listed or any."
+      },
+      {
+        "env": "FEATURE_FED_SERVERS_OUT",
+        "name": "FEATURE_FED_SERVERS_OUT",
+        "set": false,
+        "value": "any"
+      },
+      {
+        "note": "# Admin page: share servers and store copies from other instances, off, listed or any."
+      },
+      {
+        "env": "FEATURE_FED_SERVERS_HOLD",
+        "name": "FEATURE_FED_SERVERS_HOLD",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Largest incoming instance request in KiB, including file chunks, 64 to 16384."
+      },
+      {
+        "env": "FED_BODY_KIB",
+        "name": "FED_BODY_KIB",
+        "set": false,
+        "value": "2048"
+      },
+      {
+        "note": "# Calls per minute from one verified instance across all services, 10 to 100000."
+      },
+      {
+        "env": "FED_CALLS_PER_HOST_MINUTE",
+        "name": "FED_CALLS_PER_HOST_MINUTE",
+        "set": false,
+        "value": "600"
+      },
+      {
+        "note": "# Calls per minute from instances that share a domain, 10 to 1000000."
+      },
+      {
+        "env": "FED_CALLS_PER_DOMAIN_MINUTE",
+        "name": "FED_CALLS_PER_DOMAIN_MINUTE",
+        "set": false,
+        "value": "1200"
+      },
+      {
+        "note": "# Calls per minute from instances on one source network, 10 to 1000000."
+      },
+      {
+        "env": "FED_CALLS_PER_NETWORK_MINUTE",
+        "name": "FED_CALLS_PER_NETWORK_MINUTE",
+        "set": false,
+        "value": "2400"
+      },
+      {
+        "note": "# Key fetches per minute for unfamiliar instances, 10 to 100000."
+      },
+      {
+        "env": "FED_KEY_FETCHES_PER_MINUTE",
+        "name": "FED_KEY_FETCHES_PER_MINUTE",
+        "set": false,
+        "value": "600"
+      },
+      {
+        "note": "# Key fetches per minute before new instances need a proof of work, 1 to 100000."
+      },
+      {
+        "env": "FED_KEY_FETCHES_STAMP_AT",
+        "name": "FED_KEY_FETCHES_STAMP_AT",
+        "set": false,
+        "value": "60"
+      },
+      {
+        "note": "# Work for the proof requested from a new instance, 1000 to 1000000000."
+      },
+      {
+        "env": "FED_STAMP_WORK",
+        "name": "FED_STAMP_WORK",
+        "set": false,
+        "value": "2000000"
+      },
+      {
+        "note": "# Key fetches per minute for unfamiliar instances on one source network, 1 to 1000."
+      },
+      {
+        "env": "FED_KEY_FETCHES_PER_NETWORK_MINUTE",
+        "name": "FED_KEY_FETCHES_PER_NETWORK_MINUTE",
+        "set": false,
+        "value": "5"
+      },
+      {
+        "note": "# New instances people may look up per minute across all accounts, 1 to 100000."
+      },
+      {
+        "env": "FED_LOOKUP_NEW_HOSTS_PER_MINUTE",
+        "name": "FED_LOOKUP_NEW_HOSTS_PER_MINUTE",
+        "set": false,
+        "value": "300"
+      },
+      {
+        "note": "# New instances one account or guest may look up per hour, 1 to 1000."
+      },
+      {
+        "env": "FED_LOOKUP_NEW_HOSTS_PER_ACCOUNT_HOUR",
+        "name": "FED_LOOKUP_NEW_HOSTS_PER_ACCOUNT_HOUR",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# Uncached lookups one account may make per hour, 10 to 100000."
+      },
+      {
+        "env": "FED_LOOKUPS_PER_ACCOUNT_HOUR",
+        "name": "FED_LOOKUPS_PER_ACCOUNT_HOUR",
+        "set": false,
+        "value": "300"
+      },
+      {
+        "note": "# Outgoing connections per instance, 1 to 16."
+      },
+      {
+        "env": "FED_OUT_CONNS_PER_HOST",
+        "name": "FED_OUT_CONNS_PER_HOST",
+        "set": false,
+        "value": "2"
+      },
+      {
+        "note": "# Outgoing connections per server process, 4 to 1024."
+      },
+      {
+        "env": "FED_OUT_CONNS",
+        "name": "FED_OUT_CONNS",
+        "set": false,
+        "value": "32"
+      },
+      {
+        "note": "# Invite previews served to one instance per minute, 1 to 100000."
+      },
+      {
+        "env": "FED_INVITES_PER_HOST_MINUTE",
+        "name": "FED_INVITES_PER_HOST_MINUTE",
+        "set": false,
+        "value": "120"
+      },
+      {
+        "note": "# Profile requests served to one instance per minute, 1 to 100000."
+      },
+      {
+        "env": "FED_PROFILES_PER_HOST_MINUTE",
+        "name": "FED_PROFILES_PER_HOST_MINUTE",
+        "set": false,
+        "value": "120"
+      },
+      {
+        "note": "# Server searches served to one instance per minute, 1 to 10000."
+      },
+      {
+        "env": "FED_DIRECTORY_PER_HOST_MINUTE",
+        "name": "FED_DIRECTORY_PER_HOST_MINUTE",
+        "set": false,
+        "value": "30"
+      },
+      {
+        "note": "# Letter key requests served to one instance per minute, 1 to 10000."
+      },
+      {
+        "env": "FED_LETTER_KEYS_PER_HOST_MINUTE",
+        "name": "FED_LETTER_KEYS_PER_HOST_MINUTE",
+        "set": false,
+        "value": "60"
+      },
+      {
+        "note": "# Forwarded reports stored from one instance per day, 0 to 100000."
+      },
+      {
+        "env": "FED_REPORTS_PER_HOST_DAY",
+        "name": "FED_REPORTS_PER_HOST_DAY",
+        "set": false,
+        "value": "50"
+      },
+      {
+        "note": "# Reports with checked evidence stored per local account per day across all instances, 1 to 100000."
+      },
+      {
+        "env": "FED_REPORTS_PER_SUBJECT_DAY",
+        "name": "FED_REPORTS_PER_SUBJECT_DAY",
+        "set": false,
+        "value": "100"
+      },
+      {
+        "note": "# Days to retain messages delivered to other instances as moderation evidence, 1 to 365."
+      },
+      {
+        "env": "FED_REPORT_HOLD_DAYS",
+        "name": "FED_REPORT_HOLD_DAYS",
+        "set": false,
+        "value": "30"
+      },
+      {
+        "note": "# Seconds to cache profiles from other instances, 300 to 604800."
+      },
+      {
+        "env": "FED_PROFILE_TTL_SECS",
+        "name": "FED_PROFILE_TTL_SECS",
+        "set": false,
+        "value": "86400"
+      },
+      {
+        "note": "# Cache for avatars and icons from other instances in MiB, 0 to 65536. Zero disables the cache."
+      },
+      {
+        "env": "FED_BLOBS_MIB",
+        "name": "FED_BLOBS_MIB",
+        "set": false,
+        "value": "256"
+      },
+      {
+        "note": "# Days to keep a queued report for forwarding, 1 to 30."
+      },
+      {
+        "env": "FED_OUTBOX_DAYS",
+        "name": "FED_OUTBOX_DAYS",
+        "set": false,
+        "value": "7"
+      },
+      {
+        "note": "# Servers on other instances one account may join, 0 to 1000."
+      },
+      {
+        "env": "FED_REMOTE_SERVERS_PER_ACCOUNT",
+        "name": "FED_REMOTE_SERVERS_PER_ACCOUNT",
+        "set": false,
+        "value": "100"
+      },
+      {
+        "note": "# Members from other instances one server may accept, 0 to 10000000."
+      },
+      {
+        "env": "FED_REMOTE_MEMBERS_PER_SERVER",
+        "name": "FED_REMOTE_MEMBERS_PER_SERVER",
+        "set": false,
+        "value": "100000"
+      },
+      {
+        "note": "# Cache for remote server files across all hosts in MiB, 0 to 1048576. Zero disables caching."
+      },
+      {
+        "env": "FED_SERVER_FILES_MIB",
+        "name": "FED_SERVER_FILES_MIB",
+        "set": false,
+        "value": "2048"
+      },
+      {
+        "note": "# Join attempts from one instance per hour, 1 to 100000."
+      },
+      {
+        "env": "FED_SERVER_JOINS_PER_HOST_HOUR",
+        "name": "FED_SERVER_JOINS_PER_HOST_HOUR",
+        "set": false,
+        "value": "300"
+      },
+      {
+        "note": "# Join attempts from one instance to one server per hour, 1 to 10000."
+      },
+      {
+        "env": "FED_SERVER_JOINS_PER_SERVER_HOST_HOUR",
+        "name": "FED_SERVER_JOINS_PER_SERVER_HOST_HOUR",
+        "set": false,
+        "value": "60"
+      },
+      {
+        "note": "# Relayed requests per local account per minute, 10 to 100000."
+      },
+      {
+        "env": "FED_RELAY_CALLS_PER_ACCOUNT_MINUTE",
+        "name": "FED_RELAY_CALLS_PER_ACCOUNT_MINUTE",
+        "set": false,
+        "value": "600"
+      },
+      {
+        "note": "# Base number of relayed requests from one instance per minute, 10 to 1000000."
+      },
+      {
+        "env": "FED_SERVERS_CALLS_PER_HOST_MINUTE",
+        "name": "FED_SERVERS_CALLS_PER_HOST_MINUTE",
+        "set": false,
+        "value": "1200"
+      },
+      {
+        "note": "# Extra requests per minute per connected member of that instance, 1 to 10000."
+      },
+      {
+        "env": "FED_SERVERS_CALLS_PER_MEMBER_MINUTE",
+        "name": "FED_SERVERS_CALLS_PER_MEMBER_MINUTE",
+        "set": false,
+        "value": "30"
+      },
+      {
+        "note": "# Maximum relayed requests from one instance per minute, 100 to 10000000."
+      },
+      {
+        "env": "FED_SERVERS_CALLS_PER_HOST_MINUTE_MAX",
+        "name": "FED_SERVERS_CALLS_PER_HOST_MINUTE_MAX",
+        "set": false,
+        "value": "120000"
+      },
+      {
+        "note": "# Virtual connections from one instance, 10 to 1000000."
+      },
+      {
+        "env": "FED_SERVER_VCONNS_PER_HOST",
+        "name": "FED_SERVER_VCONNS_PER_HOST",
+        "set": false,
+        "value": "20000"
+      },
+      {
+        "note": "# Virtual connections for one remote member, 1 to 32."
+      },
+      {
+        "env": "FED_SERVER_VCONNS_PER_MEMBER",
+        "name": "FED_SERVER_VCONNS_PER_MEMBER",
+        "set": false,
+        "value": "5"
+      },
+      {
+        "note": "# Unacknowledged events a stream can keep before resyncing, 1000 to 1000000."
+      },
+      {
+        "env": "FED_SERVER_STREAM_EVENTS",
+        "name": "FED_SERVER_STREAM_EVENTS",
+        "set": false,
+        "value": "20000"
+      },
+      {
+        "note": "# Seconds a stream can keep its oldest unacknowledged event, 10 to 3600."
+      },
+      {
+        "env": "FED_SERVER_STREAM_SECS",
+        "name": "FED_SERVER_STREAM_SECS",
+        "set": false,
+        "value": "120"
+      },
+      {
+        "note": "# Instances that can hold one shared server, including this one, 2 to 16."
+      },
+      {
+        "env": "FED_SHARED_PARTNERS",
+        "name": "FED_SHARED_PARTNERS",
+        "set": false,
+        "value": "8"
+      },
+      {
+        "note": "# Access control events at which a shared server stops accepting new partners, 1000 to 1000000."
+      },
+      {
+        "env": "FED_SHARED_ACL_EVENTS",
+        "name": "FED_SHARED_ACL_EVENTS",
+        "set": false,
+        "value": "50000"
+      },
+      {
+        "note": "# Shared servers this instance can hold, 0 to 10000. Zero prevents taking new ones."
+      },
+      {
+        "env": "FED_SHARED_SERVERS_HELD",
+        "name": "FED_SHARED_SERVERS_HELD",
+        "set": false,
+        "value": "50"
+      },
+      {
+        "note": "# Shared content and files in GiB, 0 to 1048576. Zero leaves only the media limits."
+      },
+      {
+        "env": "FED_SHARED_STORE_GIB",
+        "name": "FED_SHARED_STORE_GIB",
+        "set": false,
+        "value": "0"
+      },
+      {
+        "note": "# Events pushed or requested per partner in each room per minute, 100 to 1000000."
+      },
+      {
+        "env": "FED_ROOM_EVENTS_PER_MINUTE",
+        "name": "FED_ROOM_EVENTS_PER_MINUTE",
+        "set": false,
+        "value": "6000"
+      },
+      {
+        "note": "# History pages per partner in each room per minute, 1 to 100000."
+      },
+      {
+        "env": "FED_ROOM_CONTENT_PAGES_PER_MINUTE",
+        "name": "FED_ROOM_CONTENT_PAGES_PER_MINUTE",
+        "set": false,
+        "value": "120"
+      },
+      {
+        "note": "# Days of history to fetch when starting a copy, 0 to 36500. Zero fetches all history."
+      },
+      {
+        "env": "FED_ROOM_HISTORY_DAYS",
+        "name": "FED_ROOM_HISTORY_DAYS",
+        "set": false,
+        "value": "0"
       },
       {
         "note": "# Admin page: adding other instances in the web app this site serves, on or off. The desktop and mobile apps and other web apps ignore it."
@@ -5142,6 +6819,42 @@
         "value": "on"
       },
       {
+        "note": "# Admin page. Turn scheduled stages and room event reminders on or off."
+      },
+      {
+        "env": "FEATURE_ROOM_EVENTS",
+        "name": "FEATURE_ROOM_EVENTS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page. Turn shared workspace apps in servers and direct messages on or off."
+      },
+      {
+        "env": "FEATURE_WORKSPACE_APPS",
+        "name": "FEATURE_WORKSPACE_APPS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page. Turn approved links between installed workspace apps on or off."
+      },
+      {
+        "env": "FEATURE_APP_LINKS",
+        "name": "FEATURE_APP_LINKS",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Admin page. Allow named remote members to use specific apps through an allowed instance."
+      },
+      {
+        "env": "FEATURE_APPS_REMOTE",
+        "name": "FEATURE_APPS_REMOTE",
+        "set": false,
+        "value": "off"
+      },
+      {
         "note": "# Admin page: fun effects in the app (seasonal rain, confetti, easter eggs), on or off. They run on each device and send nothing."
       },
       {
@@ -5383,6 +7096,24 @@
         "name": "REMINDERS_PER_ACCOUNT",
         "set": false,
         "value": "100"
+      },
+      {
+        "note": "# Upcoming room events per server (0 to 1000)."
+      },
+      {
+        "env": "ROOM_EVENTS_MAX",
+        "name": "ROOM_EVENTS_MAX",
+        "set": false,
+        "value": "50"
+      },
+      {
+        "note": "# Members who can ask for a reminder per event (0 to 1000000)."
+      },
+      {
+        "env": "ROOM_EVENT_INTEREST_MAX",
+        "name": "ROOM_EVENT_INTEREST_MAX",
+        "set": false,
+        "value": "10000"
       },
       {
         "note": "# Admin page: moving accounts, settings and P2P identities to another device through this site, on or off. Off refuses new move codes and sign-ins from a move."
@@ -6431,6 +8162,16 @@
       "scope": "start"
     },
     {
+      "env": "RCHAT_CONFIG",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "RCHAT_CONFIG_TOML",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
       "default": "full",
       "env": "APP_MODE",
       "kind": "choice",
@@ -6792,6 +8533,80 @@
       "scope": "start"
     },
     {
+      "env": "APPS_DATABASE_URL",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "default": "0",
+      "env": "APPS_PARTITIONS",
+      "kind": "choice",
+      "scope": "start",
+      "words": ["0", "8", "16", "32", "64"]
+    },
+    {
+      "env": "TOR_MIRROR",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "TOR_CLIENT_SOCKS",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "I2P_MIRROR",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "I2P_HTTP_PROXY",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "ENS_HELIOS_RPC",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "WAKU_NODES",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "default": "mainnet",
+      "env": "FILECOIN_NETWORK",
+      "kind": "choice",
+      "scope": "start",
+      "words": ["mainnet", "calibration"]
+    },
+    {
+      "env": "FILECOIN_PDP_URL",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FILECOIN_PDP_TOKEN",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "env": "IPFS_KUBO_API",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "MESH_MQTT_BROKERS",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "env": "S3_STORES",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
       "env": "S3_ENDPOINT",
       "kind": "value",
       "scope": "start"
@@ -6935,6 +8750,208 @@
       "max": 20,
       "min": 1,
       "scope": "start"
+    },
+    {
+      "env": "RCHAT_TAGS",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "RCHAT_DEDICATED",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "env": "RCHAT_COPY_ID",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": 20000,
+      "env": "REDIS_GROUP_MAXLEN",
+      "kind": "number",
+      "max": 100000000,
+      "min": 1000,
+      "scope": "start"
+    },
+    {
+      "default": 5,
+      "env": "BUS_READ_COALESCE_MS",
+      "kind": "number",
+      "max": 50,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "env": "SITE_DOMAINS",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "on",
+      "env": "NET_CARD",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "env": "NET_CARD_CLIENT_CID",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": 7,
+      "env": "CARD_RENEW_DAYS",
+      "kind": "number",
+      "max": 25,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": "on",
+      "env": "ARNS",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "env": "ARNS_GATEWAYS",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "default",
+      "env": "STORAGE_PLACEMENT",
+      "key": "storage_placement",
+      "kind": "text",
+      "lines": true,
+      "max": 200000,
+      "min": 1,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": "on",
+      "env": "FILECOIN",
+      "key": "filecoin",
+      "kind": "switch",
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 4,
+      "env": "FILECOIN_MIN_MIB",
+      "key": "filecoin_min_mib",
+      "kind": "number",
+      "max": 1024,
+      "min": 0,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 0,
+      "env": "FILECOIN_SPEND_CAP_MONTH",
+      "key": "filecoin_spend_cap_month",
+      "kind": "number",
+      "max": 1000000000,
+      "min": 0,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "env": "MESH_NODE",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "MESH_DOWNLINK",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "default": 3,
+      "env": "MESH_HOP_LIMIT",
+      "kind": "number",
+      "max": 7,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": "on",
+      "env": "MESH",
+      "key": "mesh",
+      "kind": "switch",
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": "on",
+      "env": "MESH_UPLINK",
+      "key": "mesh_uplink",
+      "kind": "switch",
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 120,
+      "env": "MESH_RATE_SECS",
+      "key": "mesh_rate_secs",
+      "kind": "number",
+      "max": 3600,
+      "min": 10,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 30,
+      "env": "MESH_DAYS_KEPT",
+      "key": "mesh_days_kept",
+      "kind": "number",
+      "max": 90,
+      "min": 1,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 7,
+      "env": "MESH_DAYS_AHEAD",
+      "key": "mesh_days_ahead",
+      "kind": "number",
+      "max": 30,
+      "min": 1,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 600,
+      "env": "MESH_HELD_PER_HOUR",
+      "key": "mesh_held_per_hour",
+      "kind": "number",
+      "max": 100000,
+      "min": 10,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 120,
+      "env": "MESH_UPLINK_PER_MIN",
+      "key": "mesh_uplink_per_min",
+      "kind": "number",
+      "max": 6000,
+      "min": 1,
+      "public": false,
+      "scope": "live",
+      "security": true
     },
     {
       "default": 2000,
@@ -8054,6 +10071,30 @@
       "scope": "start"
     },
     {
+      "default": "[]",
+      "env": "SSO_GROUP_PROFILES",
+      "key": "sso_group_profiles",
+      "kind": "text",
+      "lines": true,
+      "max": 200000,
+      "min": 2,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": "refuse",
+      "env": "SSO_UNMATCHED",
+      "key": "sso_unmatched",
+      "kind": "text",
+      "lines": false,
+      "max": 40,
+      "min": 1,
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
       "default": "on",
       "env": "FEATURE_FILE_UPLOADS",
       "key": "asset_uploads",
@@ -8144,6 +10185,425 @@
       "scope": "start"
     },
     {
+      "default": "on",
+      "env": "FEATURE_FED",
+      "key": "fed",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "FEATURE_FED_ALLOWLIST",
+      "key": "fed_allowlist",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_FED_INVITES",
+      "key": "fed_invites",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_FED_PROFILES",
+      "key": "fed_profiles",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_FED_REPORTS",
+      "key": "fed_reports",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_FED_DIRECTORY",
+      "key": "fed_directory",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "any",
+      "env": "FEATURE_FED_SERVERS_IN",
+      "key": "fed_servers_in",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "words": ["off", "listed", "any"]
+    },
+    {
+      "default": "any",
+      "env": "FEATURE_FED_SERVERS_OUT",
+      "key": "fed_servers_out",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "words": ["off", "listed", "any"]
+    },
+    {
+      "default": "off",
+      "env": "FEATURE_FED_SERVERS_HOLD",
+      "key": "fed_servers_hold",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "words": ["off", "listed", "any"]
+    },
+    {
+      "default": 2048,
+      "env": "FED_BODY_KIB",
+      "kind": "number",
+      "max": 16384,
+      "min": 64,
+      "scope": "start"
+    },
+    {
+      "default": 600,
+      "env": "FED_CALLS_PER_HOST_MINUTE",
+      "kind": "number",
+      "max": 100000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 1200,
+      "env": "FED_CALLS_PER_DOMAIN_MINUTE",
+      "kind": "number",
+      "max": 1000000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 2400,
+      "env": "FED_CALLS_PER_NETWORK_MINUTE",
+      "kind": "number",
+      "max": 1000000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 600,
+      "env": "FED_KEY_FETCHES_PER_MINUTE",
+      "kind": "number",
+      "max": 100000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 60,
+      "env": "FED_KEY_FETCHES_STAMP_AT",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 2000000,
+      "env": "FED_STAMP_WORK",
+      "kind": "number",
+      "max": 1000000000,
+      "min": 1000,
+      "scope": "start"
+    },
+    {
+      "default": 5,
+      "env": "FED_KEY_FETCHES_PER_NETWORK_MINUTE",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 300,
+      "env": "FED_LOOKUP_NEW_HOSTS_PER_MINUTE",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "FED_LOOKUP_NEW_HOSTS_PER_ACCOUNT_HOUR",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 300,
+      "env": "FED_LOOKUPS_PER_ACCOUNT_HOUR",
+      "kind": "number",
+      "max": 100000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 2,
+      "env": "FED_OUT_CONNS_PER_HOST",
+      "kind": "number",
+      "max": 16,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 32,
+      "env": "FED_OUT_CONNS",
+      "kind": "number",
+      "max": 1024,
+      "min": 4,
+      "scope": "start"
+    },
+    {
+      "default": 120,
+      "env": "FED_INVITES_PER_HOST_MINUTE",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 120,
+      "env": "FED_PROFILES_PER_HOST_MINUTE",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 30,
+      "env": "FED_DIRECTORY_PER_HOST_MINUTE",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 60,
+      "env": "FED_LETTER_KEYS_PER_HOST_MINUTE",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 50,
+      "env": "FED_REPORTS_PER_HOST_DAY",
+      "kind": "number",
+      "max": 100000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 100,
+      "env": "FED_REPORTS_PER_SUBJECT_DAY",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 30,
+      "env": "FED_REPORT_HOLD_DAYS",
+      "kind": "number",
+      "max": 365,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 86400,
+      "env": "FED_PROFILE_TTL_SECS",
+      "kind": "number",
+      "max": 604800,
+      "min": 300,
+      "scope": "start"
+    },
+    {
+      "default": 256,
+      "env": "FED_BLOBS_MIB",
+      "kind": "number",
+      "max": 65536,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 7,
+      "env": "FED_OUTBOX_DAYS",
+      "kind": "number",
+      "max": 30,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 100,
+      "env": "FED_REMOTE_SERVERS_PER_ACCOUNT",
+      "kind": "number",
+      "max": 1000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 100000,
+      "env": "FED_REMOTE_MEMBERS_PER_SERVER",
+      "kind": "number",
+      "max": 10000000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 2048,
+      "env": "FED_SERVER_FILES_MIB",
+      "kind": "number",
+      "max": 1048576,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 300,
+      "env": "FED_SERVER_JOINS_PER_HOST_HOUR",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 60,
+      "env": "FED_SERVER_JOINS_PER_SERVER_HOST_HOUR",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 600,
+      "env": "FED_RELAY_CALLS_PER_ACCOUNT_MINUTE",
+      "kind": "number",
+      "max": 100000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 1200,
+      "env": "FED_SERVERS_CALLS_PER_HOST_MINUTE",
+      "kind": "number",
+      "max": 1000000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 30,
+      "env": "FED_SERVERS_CALLS_PER_MEMBER_MINUTE",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 120000,
+      "env": "FED_SERVERS_CALLS_PER_HOST_MINUTE_MAX",
+      "kind": "number",
+      "max": 10000000,
+      "min": 100,
+      "scope": "start"
+    },
+    {
+      "default": 20000,
+      "env": "FED_SERVER_VCONNS_PER_HOST",
+      "kind": "number",
+      "max": 1000000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 5,
+      "env": "FED_SERVER_VCONNS_PER_MEMBER",
+      "kind": "number",
+      "max": 32,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 20000,
+      "env": "FED_SERVER_STREAM_EVENTS",
+      "kind": "number",
+      "max": 1000000,
+      "min": 1000,
+      "scope": "start"
+    },
+    {
+      "default": 120,
+      "env": "FED_SERVER_STREAM_SECS",
+      "kind": "number",
+      "max": 3600,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 8,
+      "env": "FED_SHARED_PARTNERS",
+      "kind": "number",
+      "max": 16,
+      "min": 2,
+      "scope": "start"
+    },
+    {
+      "default": 50000,
+      "env": "FED_SHARED_ACL_EVENTS",
+      "kind": "number",
+      "max": 1000000,
+      "min": 1000,
+      "scope": "start"
+    },
+    {
+      "default": 50,
+      "env": "FED_SHARED_SERVERS_HELD",
+      "kind": "number",
+      "max": 10000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 0,
+      "env": "FED_SHARED_STORE_GIB",
+      "kind": "number",
+      "max": 1048576,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 6000,
+      "env": "FED_ROOM_EVENTS_PER_MINUTE",
+      "kind": "number",
+      "max": 1000000,
+      "min": 100,
+      "scope": "start"
+    },
+    {
+      "default": 120,
+      "env": "FED_ROOM_CONTENT_PAGES_PER_MINUTE",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 0,
+      "env": "FED_ROOM_HISTORY_DAYS",
+      "kind": "number",
+      "max": 36500,
+      "min": 0,
+      "scope": "start"
+    },
+    {
       "default": 0,
       "env": "SERVER_MEMBERS_MAX",
       "kind": "number",
@@ -8160,7 +10620,7 @@
       "scope": "start"
     },
     {
-      "default": 1000,
+      "default": 50,
       "env": "SERVER_INVITES_LIVE",
       "kind": "number",
       "max": 10000,
@@ -8168,7 +10628,7 @@
       "scope": "start"
     },
     {
-      "default": 5000,
+      "default": 500,
       "env": "SERVER_INVITES_STORED",
       "kind": "number",
       "max": 100000,
@@ -8257,6 +10717,166 @@
       "scope": "start"
     },
     {
+      "default": "on",
+      "env": "FEATURE_PROFILE_POSTS",
+      "key": "profile_posts",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_GUEST_POSTS",
+      "key": "guest_posts",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_PUBLIC_POSTS",
+      "key": "public_posts",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_MEDIA",
+      "key": "post_media",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_RSS",
+      "key": "post_rss",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_FOLLOWS",
+      "key": "post_follows",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_REPLIES",
+      "key": "post_replies",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_BOOSTS",
+      "key": "post_boosts",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_FAVORITES",
+      "key": "post_favorites",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_SOCIAL_FEED",
+      "key": "social_feed",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_SOCIAL_RANKING",
+      "key": "social_ranking",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_RECOMMENDATIONS",
+      "key": "recommendations",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "FEATURE_ACTIVITYPUB",
+      "key": "activitypub",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_VIDEO",
+      "key": "post_video",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_AUDIO",
+      "key": "post_audio",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_TAGS",
+      "key": "post_tags",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_SEARCH",
+      "key": "post_search",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_POLLS",
+      "key": "post_polls",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_NOTICES",
+      "key": "post_notices",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POST_BOOKMARKS",
+      "key": "post_bookmarks",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
       "default": "shared",
       "env": "PROFILE_VISIBILITY",
       "key": "profile_visibility",
@@ -8282,7 +10902,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": ["open", "sso", "closed"]
+      "words": ["open", "codes", "sso", "closed"]
     },
     {
       "default": "on",
@@ -8320,6 +10940,54 @@
       "kind": "number",
       "max": 1000000,
       "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 1,
+      "env": "SITE_ADMINS_MIN",
+      "kind": "number",
+      "max": 1,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 200,
+      "env": "PROFILES_MAX",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 200,
+      "env": "PROFILE_SERVERS_MAX",
+      "kind": "number",
+      "max": 5000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 500,
+      "env": "REGISTRATION_CODES_LIVE_MAX",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 150,
+      "env": "CODE_TRIES_PER_ADDRESS_HOUR",
+      "kind": "number",
+      "max": 10000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 300,
+      "env": "CODE_TRIES_PER_NETWORK_HOUR",
+      "kind": "number",
+      "max": 100000,
+      "min": 10,
       "scope": "start"
     },
     {
@@ -9127,6 +11795,38 @@
     },
     {
       "default": "on",
+      "env": "FEATURE_WORKSPACE_APPS",
+      "key": "workspace_apps",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "FEATURE_APP_LINKS",
+      "key": "app_links",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "FEATURE_APPS_REMOTE",
+      "key": "apps_remote",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_ROOM_EVENTS",
+      "key": "room_events",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
       "env": "FEATURE_REMINDERS",
       "key": "reminders",
       "kind": "switch",
@@ -9337,6 +12037,22 @@
       "kind": "number",
       "max": 90,
       "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 50,
+      "env": "ROOM_EVENTS_MAX",
+      "kind": "number",
+      "max": 1000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 10000,
+      "env": "ROOM_EVENT_INTEREST_MAX",
+      "kind": "number",
+      "max": 1000000,
+      "min": 0,
       "scope": "start"
     },
     {

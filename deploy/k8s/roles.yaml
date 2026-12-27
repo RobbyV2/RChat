@@ -533,6 +533,8 @@ spec:
           env:
             - name: RCHAT_ROLES
               value: web
+            - name: DATABASE_MAX_CONNECTIONS
+              value: "1"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

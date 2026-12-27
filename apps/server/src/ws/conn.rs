@@ -1,4 +1,5 @@
 mod grant;
+mod groups;
 
 use crate::api::SettingsExt as _;
 use std::collections::{HashMap, HashSet};
@@ -48,6 +49,9 @@ use crate::api::{Settings, socket_session};
 use crate::db::setting_on;
 use crate::fanout::Topic;
 use crate::hub::{AUDIO_EVERY, AddrSlot, Hub, SlotRefused};
+use crate::infrastructure::placement::sockets::{
+    Binding, Control as GroupControl, Main as MainGroups,
+};
 use crate::limits::bucket::{Policy, Single};
 use crate::server::client_ip::ClientIp;
 use crate::state::AppState;
@@ -116,6 +120,39 @@ pub async fn handler(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    upgrade(state, key, extensions, headers, ws, query.widget, None).await
+}
+
+/// Open a placement group's message stream
+///
+/// Use the same direct session, groups capability and tab as the main
+/// connection. Only a confirmed group handover changes main delivery.
+/// Unknown groups and groups without a visible membership close with 4404.
+#[utoipa::path(get, path="/api/v1/ws/g/{key}", tag="Realtime",
+    params(("key"=String,Path,description="Placement group in the main socket's hello")),
+    responses((status=101,description="WebSocket upgrade"),
+        (status=429,description="Connection limit reached",body=String,content_type="text/plain"),
+        (status=503,description="Realtime temporarily unavailable",content((crate::api::ApiErrorBody="application/json"),(String="text/plain")))),security(()))]
+pub async fn group_handler(
+    axum::extract::Path(group): axum::extract::Path<String>,
+    State(state): State<AppState>,
+    Extension(key): Extension<ClientIp>,
+    extensions: Extensions,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    upgrade(state, key, extensions, headers, ws, None, Some(group)).await
+}
+
+async fn upgrade(
+    state: AppState,
+    key: ClientIp,
+    extensions: Extensions,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+    widget: Option<String>,
+    group: Option<String>,
+) -> Response {
     if !state.hub.ready() {
         return (StatusCode::SERVICE_UNAVAILABLE, "Realtime bus not ready").into_response();
     }
@@ -171,11 +208,14 @@ pub async fn handler(
         exempt: crate::api::trust::gate::exempt_network(&pow, &key, &extensions, &headers),
         headers,
     };
-    ws.on_upgrade(move |socket| async move {
-        match query.widget {
-            Some(id) => super::widget_socket::run(state, id, socket, slot, upgrade).await,
-            None => run(state, socket, slot, upgrade).await,
-        }
+    let domain = crate::infrastructure::domains::SocketDomain::capture(&state);
+    ws.on_upgrade(move |socket| {
+        domain.run(async move {
+            match widget {
+                Some(id) => super::widget_socket::run(state, id, socket, slot, upgrade).await,
+                None => run(state, socket, slot, upgrade, group).await,
+            }
+        })
     })
 }
 
@@ -299,6 +339,7 @@ async fn run(
     mut socket: WebSocket,
     mut slot: AddrSlot,
     mut upgrade: super::trust::Upgrade,
+    group: Option<String>,
 ) {
     let mut drain = super::drain::Drain::subscribe(&state.hub);
     let conn = state.hub.next_conn();
@@ -311,6 +352,7 @@ async fn run(
     };
     let super::protocol::First {
         token,
+        tab,
         caps,
         trust,
         client,
@@ -324,6 +366,14 @@ async fn run(
         }
     };
     upgrade.known_as(client.as_deref());
+    if let Some(key) = group.as_deref()
+        && (tab.is_none()
+            || token
+                .as_deref()
+                .is_none_or(|t| crate::api::oauth::principal::kind(t).is_some()))
+    {
+        return groups::reject(&mut socket, key).await;
+    }
     if let Some(bearer) = token.as_deref()
         && crate::api::oauth::principal::kind(bearer).is_some()
     {
@@ -337,7 +387,11 @@ async fn run(
         )
         .await;
     }
-    let mut inbox = state.hub.open(conn, &HashSet::from([Topic::All]));
+    let mut inbox = if group.is_some() {
+        state.hub.open_group(conn)
+    } else {
+        state.hub.open(conn, &HashSet::from([Topic::All]))
+    };
     let _listening = Listening {
         hub: state.hub.clone(),
         conn,
@@ -359,6 +413,7 @@ async fn run(
             since,
             setup_deadline,
             session_ends,
+            ..
         } => (
             Some(username),
             is_site_admin,
@@ -385,6 +440,7 @@ async fn run(
     let every = state.trust.rent_every();
     let mut rent = tokio::time::interval_at(Instant::now() + every, every);
     let mut mode = None;
+    let mut policy = None;
     if let (Some(user), Some(token)) = (&username, &token) {
         if !state.hub.connect_ok(user) {
             debug!("closed a realtime connection of a user who reconnects too often");
@@ -407,6 +463,15 @@ async fn run(
             Ok(None) => return,
             Err(e) => return refuse(e),
         };
+        match row.try_get("session_domain") {
+            Ok(id) if crate::infrastructure::domains::socket_session(id) => {}
+            Ok(_) => return,
+            Err(e) => return refuse(e),
+        }
+        policy = match (row.try_get("uid"), row.try_get("profile_id")) {
+            (Ok(uid), Ok(profile_id)) => Some((uid, profile_id)),
+            (Err(e), _) | (_, Err(e)) => return refuse(e),
+        };
         mode = match (
             row.try_get::<i64, _>("appear_offline"),
             row.try_get("presence_seq"),
@@ -415,14 +480,30 @@ async fn run(
             (Err(e), _) | (_, Err(e)) => return refuse(e),
         };
     }
-    let member_servers: HashSet<String> = match &username {
-        Some(user) => match ws_member_servers(&crate::ws::LAYER, &state.read(), user).await {
-            Ok(servers) => servers,
-            Err(e) => return refuse(e),
-        },
+    let mut member_servers: HashSet<String> = match &username {
+        Some(user) => {
+            let db = if tab.is_some() {
+                state.db.clone()
+            } else {
+                state.read()
+            };
+            match ws_member_servers(&crate::ws::LAYER, &db, user).await {
+                Ok(servers) => servers,
+                Err(e) => return refuse(e),
+            }
+        }
         None => HashSet::new(),
     };
+    if let Some(key) = group.as_deref() {
+        state.hub.placement().restrict(key, &mut member_servers);
+        if username.is_none() || member_servers.is_empty() {
+            return groups::reject(&mut socket, key).await;
+        }
+    }
     if username.is_none() {
+        if !crate::infrastructure::domains::guests_allowed() {
+            return;
+        }
         match setting_on(&state.read(), "guests_enabled").await {
             Ok(true) => {}
             Ok(false) => return,
@@ -439,6 +520,11 @@ async fn run(
         }
     }
     let mut access = Access::new(username, is_site_admin, member_servers);
+    access.group.clone_from(&group);
+    if let Some((uid, profile_id)) = policy {
+        access.uid = Some(uid);
+        access.profile_id = profile_id;
+    }
     if access.user.is_none() {
         access.guest = Some(guest_name());
         access.addr = Some(slot.addr());
@@ -446,7 +532,9 @@ async fn run(
     if let Some(mode) = mode {
         access.take_mode(mode);
     }
-    if let Some(user) = &access.user {
+    if group.is_none()
+        && let Some(user) = &access.user
+    {
         match ws_presence_rules(&crate::ws::LAYER, &state.db, user, None).await {
             Ok(rules) => access.take_rules(rules),
             Err(e) => return refuse(e),
@@ -463,8 +551,24 @@ async fn run(
     access.member_lists = Some(settings.member_lists);
     access.protections = Some(crate::api::two_factor::requirements::controls(&settings));
     access.token = token.filter(|_| access.user.is_some());
-    access.e2ee = caps.e2ee && access.user.is_some();
+    access.e2ee = if let (true, Some(name)) = (caps.e2ee, access.user.as_deref()) {
+        crate::infrastructure::domains::caps::encryption(&state.db, name)
+            .await
+            .is_ok()
+    } else {
+        false
+    };
     access.note_closed(&state.read()).await;
+    let binding = match (access.uid, access.token.as_deref(), tab.as_deref()) {
+        (Some(uid), Some(token), Some(tab)) => Some(Binding::new(uid, token, tab)),
+        _ => None,
+    };
+    if let Some(key) = group {
+        let Some(binding) = binding else {
+            return groups::reject(&mut socket, &key).await;
+        };
+        return groups::run(&state, socket, conn, inbox, access, paying, key, binding).await;
+    }
     state.hub.reconcile(conn, &access.topics(), 0);
     let (sink, mut stream) = socket.split();
     let out = Out::spawn(
@@ -481,6 +585,21 @@ async fn run(
     let mut ping = tokio::time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
     let mut heard = Instant::now();
     let mut lag = Pace::new(LAG_REAUTH_EVERY);
+    let mut split = if let Some(binding) = binding {
+        let (main, hello) = MainGroups::open(
+            binding,
+            state.hub.placement(),
+            &access.member_servers,
+            &access.waiting,
+        );
+        if !matches!(out.text(hello.to_string().into()), Sent::Queued) {
+            return;
+        }
+        Some(main)
+    } else {
+        None
+    };
+    let mut placements = groups::interval(conn, state.limits.ws_drain_secs);
     if let Some(name) = access.guest.clone()
         && !sent(&mut access, out.event(&WsEvent::GuestName { name }))
     {
@@ -491,6 +610,9 @@ async fn run(
     }
     access.sync(&state.hub, conn);
     loop {
+        if !crate::infrastructure::domains::socket_active() {
+            break;
+        }
         let until_expiry = [access.setup_deadline, access.session_ends]
             .into_iter()
             .flatten()
@@ -538,6 +660,7 @@ async fn run(
                 if lag.due.is_some() {
                     through = inbox.drain().unwrap_or(fanned.seq).max(fanned.seq);
                 } else if inbox.lagged() {
+                    if let Some(main) = &mut split { main.reset(); }
                     let (seen, open) = catch_up(&state, conn, &mut access, &mut inbox, &mut lag, fanned.seq).await;
                     through = seen;
                     if !open {
@@ -549,6 +672,19 @@ async fn run(
                     let Some(deliver) = on_event(&state, conn, &mut access, ev).await else {
                         break;
                     };
+                    if deliver && matches!(ev, WsEvent::SettingsChanged { .. } | WsEvent::PolicyChanged { .. })
+                        && crate::infrastructure::domains::caps::bound()
+                    {
+                        // PolicyChanged already rechecked the session in on_event.
+                        // SettingsChanged can also reassign the address's profile.
+                        if matches!(ev, WsEvent::SettingsChanged { .. })
+                            && !access.check_token(&state.db, &state.limits).await {
+                            break;
+                        }
+                        if caps.e2ee && let Some(name) = access.user.as_deref() {
+                            access.e2ee = crate::infrastructure::domains::caps::encryption(&state.db, name).await.is_ok();
+                        }
+                    }
                     if deliver && matches!(ev, WsEvent::LayoutChanged { .. }) {
                         let Some(mine) = layout_for(&state, &mut access, ev).await else {
                             break;
@@ -573,9 +709,20 @@ async fn run(
                             break;
                         }
                     }
-                    if deliver
-                        && let Some(frame) = event_frame(&state, &mut access, &fanned).await
-                        && !sent(&mut access, out.text(frame))
+                    if deliver && let Some(mut frame) = event_frame(&state, &mut access, &fanned).await {
+                        let withheld = split.as_mut().is_some_and(|main| main.withhold(state.hub.placement(), &fanned));
+                        if !withheld {
+                            if split.is_some() {
+                                frame = fanned.positioned(frame);
+                            }
+                            if !sent(&mut access, out.text(frame)) { break; }
+                        }
+                    }
+                    // The settings entry on the bus already invalidates every
+                    // copy. Expand it into both client hints at the socket.
+                    if deliver && matches!(ev, WsEvent::SettingsChanged { .. })
+                        && access.uid.is_some() && !access.retry.pending()
+                        && !sent(&mut access, out.event(&crate::api::access_profiles::events::all()))
                     {
                         break;
                     }
@@ -586,6 +733,11 @@ async fn run(
                         break;
                     }
                     match ev {
+                        WsEvent::SiteAdminChanged { uid: Some(uid), .. } if deliver && access.uid == Some(*uid) => {
+                            if !access.check_token(&state.db, &state.limits).await {
+                                break;
+                            }
+                        }
                         WsEvent::Banned { username: banned } if Some(banned.as_str()) == access.user.as_deref() => break,
                         WsEvent::TokensRevoked { username } if Some(username.as_str()) == access.user.as_deref() => {
                             if !access.check_token(&state.db, &state.limits).await {
@@ -597,6 +749,7 @@ async fn run(
                         WsEvent::SettingsChanged { settings } if !access.settings_changed(&state, conn, settings).await => break,
                         WsEvent::PresenceMode { username: user, appear_offline, seq } if Some(user.as_str()) == access.user.as_deref() => {
                             access.set_hidden(&state.hub, conn, *appear_offline, *seq);
+                            access.remote.refresh_visibility();
                         }
                         _ => {
                             access.read_rules(&state).await;
@@ -610,12 +763,23 @@ async fn run(
                 if matches!(msg, Some(Ok(Frame::Text(_)))) {
                     match admit_frame(&mut frames, heard) {
                         Some(true) => {}
+                        Some(false) if split.is_some() && matches!(&msg, Some(Ok(Frame::Text(raw))) if GroupControl::parse(raw).is_some()) => {
+                            // Dropping a fallback silently could keep good
+                            // events off this main connection indefinitely.
+                            break;
+                        }
                         Some(false) => continue,
                         None => {
                             debug!("closed a realtime connection that kept flooding messages");
                             break;
                         }
                     }
+                }
+                if let (Some(main), Some(Ok(Frame::Text(text)))) = (&mut split, &msg)
+                    && let Some(control) = GroupControl::parse(text)
+                {
+                    if !groups::control(&state,conn,&mut access,main,&out,control).await { break; }
+                    continue;
                 }
                 match msg {
                     Some(Ok(Frame::Text(text))) => match serde_json::from_str::<ClientMsg>(&text) {
@@ -663,6 +827,14 @@ async fn run(
                             access.who.ask(hosters);
                             if access.who.pace.hit(Instant::now()) && !answer_who(&state, &mut access, &out).await {
                                 break;
+                            }
+                        }
+                        Ok(ClientMsg::Remote { host, channel_id, msg }) => {
+                            if let (Some(user), Some(uid)) = (access.user.as_deref(), access.uid)
+                                && !access.retry.pending()
+                            {
+                                access.remote.forward(&state, conn, (user, uid), host, channel_id, msg);
+                                access.topics_dirty = true;
                             }
                         }
                         Ok(ClientMsg::RoomFollow { publications }) => {
@@ -725,6 +897,9 @@ async fn run(
                     Some(Err(_)) => break,
                 }
             }
+            _ = placements.tick(), if split.is_some() => {
+                if let Some(main) = &mut split && !groups::tick(&state,main,&access,&out).await { break; }
+            }
             _ = ping.tick() => {
                 if heard.elapsed() > SILENT_LIMIT || matches!(out.push(Frame::Ping(Default::default())), Sent::Closed) {
                     break;
@@ -782,6 +957,7 @@ async fn run(
                 }
             }
             Ok(()) = epoch.changed() => {
+                if let Some(main) = &mut split { main.reset(); }
                 access.note_epoch(&mut lossy, *epoch.borrow_and_update());
                 let started = Instant::now();
                 let res = reauthorize(&state, &mut access).await;
@@ -804,6 +980,11 @@ async fn run(
                 access.member_servers.contains(server) || access.subs.contains(server)
             });
             state.hub.reconcile(conn, &access.topics(), through);
+            if let Some(main) = &mut split
+                && !groups::changes(&state, main, &access, &out).await
+            {
+                break;
+            }
         }
         if access.retry.pending() {
             continue;

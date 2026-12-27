@@ -37,6 +37,16 @@ pub const DELIVERIES: Column = Column {
     table: "webhook_deliveries",
     column: "payload_sealed",
 };
+/// `profile_posts.body_sealed`: an account post, bound to its stable id.
+pub const PROFILE_POSTS: Column = Column {
+    table: "profile_posts",
+    column: "body_sealed",
+};
+/// Descriptions, caption text and poster metadata on a profile attachment.
+pub const PROFILE_MEDIA: Column = Column {
+    table: "profile_post_av",
+    column: "body_sealed",
+};
 /// `p2p_hook_posts.body_sealed`: a post waiting for a P2P room's webhook, by post id.
 pub const HOOK_POSTS: Column = Column {
     table: "p2p_hook_posts",

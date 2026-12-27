@@ -1,6 +1,8 @@
 import { loaded, onRulesReady, sharedRules } from './perms'
 import { nextAttempt, reconnectDelay, type ReconnectTimings } from './backoff'
 import { Restart } from './ws_restart'
+import { GroupSockets, type GroupEndpoint } from './group_socket'
+import { reopenRemote } from './remote/stream'
 import { DEFAULT_LIMITS } from './instance_limits'
 import type { RoomVoiceMsg, VoiceMsg, WsEvent, WsStatus } from './types'
 import type { TypingMsg } from './typing'
@@ -53,6 +55,8 @@ const OPEN = 1
 export interface WsEndpoints {
   // A new socket to the instance's gateway.
   open: () => WebSocket
+  // Only instance connections may open an additional receive socket.
+  groups?: () => GroupEndpoint
   // Whether the instance answers plain requests.
   reachable: () => Promise<boolean>
   // The instance's reconnect timings; the defaults without it.
@@ -76,6 +80,26 @@ export class WsClient {
   private grants: Record<string, Secret> = {}
   private stopped = true
   private readonly restart = new Restart()
+  private readonly groups = new GroupSockets({
+    send: frame => this.send(frame),
+    authenticate: (socket, tab) => {
+      if (!this.token || this.stopped || this.ws?.readyState !== OPEN) return false
+      const text = wsText(this.authFrame(tab))
+      if (!text) return false
+      socket.send(text)
+      return true
+    },
+    deliver: event => this.onEvent(event),
+    known: id => this.hasGroupMessage(id),
+    resync: servers => this.onGroupResync(servers),
+    reconnect: () => this.reconnectAfterGap(),
+    retryDelay: attempt => {
+      const limits = this.endpoints.timings?.() ?? DEFAULT_LIMITS
+      return loaded() ? reconnectDelay(attempt, limits) : limits.reconnect_base_ms
+    },
+    trustLow: () => this.onTrustLow(this.trustToken),
+    paused: group => this.onGroupFallback(group),
+  })
   private reconnectTimer: Cancel | null = null
   private connectTimer: Cancel | null = null
   private attempt = 0
@@ -89,6 +113,9 @@ export class WsClient {
   private trustToken: string | null = null
 
   onEvent: (ev: WsEvent) => void = () => {}
+  onGroupResync: (servers: string[]) => void = () => this.onEvent({ type: 'resync' })
+  onGroupFallback: (group: string) => void = () => {}
+  hasGroupMessage: (id: number) => boolean = () => false
   // The server asks for a new token for `current`, the one the socket uses (`trust_low`);
   // answer with `renewTrust`.
   onTrustLow: (current: string | null) => void = () => {}
@@ -101,6 +128,8 @@ export class WsClient {
   constructor(private endpoints: WsEndpoints) {}
 
   retarget(endpoints: WsEndpoints) {
+    this.stop()
+    this.grants = {}
     this.endpoints = endpoints
   }
 
@@ -121,6 +150,8 @@ export class WsClient {
     this.finishGap(false)
     this.stopped = true
     this.token = null
+    this.trustToken = null
+    this.groups.stop()
     this.restart.clear()
     this.reconnectTimer?.()
     this.connectTimer?.()
@@ -151,6 +182,7 @@ export class WsClient {
     const previous = this.ws
     if (this.stopped || !previous || this.gap) return
     this.gap = Promise.withResolvers<boolean>()
+    this.groups.disconnect()
     this.ws = null
     previous.close()
     this.onStatus('yellow')
@@ -184,7 +216,16 @@ export class WsClient {
   }
 
   unsubscribe(server: string) {
+    this.leaveGroupServer(server)
     if (this.subs.delete(server)) this.sendSubscribe()
+  }
+
+  leaveGroupServer(server: string) {
+    this.groups.leave(server)
+  }
+
+  get groupEvents() {
+    return this.groups.events
   }
 
   resubscribe() {
@@ -226,6 +267,10 @@ export class WsClient {
     return this.send(msg)
   }
 
+  sendRemote(host: string, channel_id: number, msg: Record<string, unknown>) {
+    return !!this.token && this.send({ type: 'remote', host, channel_id, msg })
+  }
+
   private send(payload: unknown) {
     if (this.ws?.readyState !== OPEN) return false
     const text = wsText(payload)
@@ -244,6 +289,7 @@ export class WsClient {
 
   private connect() {
     if (this.stopped) return
+    this.groups.disconnect()
     this.restart.clear()
     const turn = (this.opening += 1)
     const trust = this.endpoints.trust?.() ?? null
@@ -253,6 +299,18 @@ export class WsClient {
       .then(token => {
         if (!this.stopped && turn === this.opening) this.open(token)
       })
+  }
+
+  private authFrame(tab: string | null) {
+    const trust = this.trustToken
+    return {
+      type: 'auth',
+      token: this.token?.reveal(TO_REQUEST) ?? null,
+      caps: tab ? [...CAPS, 'groups'] : CAPS,
+      ...(tab ? { tab } : {}),
+      ...(trust ? { trust } : {}),
+      ...(trust && !this.token ? { client: this.endpoints.client?.() } : {}),
+    }
   }
 
   private open(trust: string | null) {
@@ -269,16 +327,12 @@ export class WsClient {
       this.connectTimer = null
       this.openedAt = time().now()
       this.limited = false
-      this.send({
-        type: 'auth',
-        token: this.token?.reveal(TO_REQUEST) ?? null,
-        caps: CAPS,
-        ...(trust ? { trust } : {}),
-        ...(trust && !this.token ? { client: this.endpoints.client?.() } : {}),
-      })
+      const tab = this.groups.attach(ws, this.token ? this.endpoints.groups?.() : undefined)
+      this.send(this.authFrame(tab))
       if (this.token) this.send({ type: 'viewing', server: this.viewing })
       if (this.subs.size) this.sendSubscribe()
       if (this.rooms.length) this.send({ type: 'room_follow', publications: this.rooms })
+      if (this.token) reopenRemote(this)
       this.finishGap(true)
       this.onStatus('green')
     }
@@ -297,6 +351,7 @@ export class WsClient {
           })
         )
           return
+        if (this.groups.accept(raw)) return
         const read = decode.WsEvent.parse(raw)
         if (
           read.ok &&
@@ -306,6 +361,7 @@ export class WsClient {
           this.trustRefused = true
           return
         }
+        if (read.ok && read.value.type === 'resync') reopenRemote(this)
         if (read.ok) this.onEvent(read.value)
         else if (!read.unknown) logWarn('ws event not read')
       } catch (err) {
@@ -314,6 +370,7 @@ export class WsClient {
     }
     ws.onclose = e => {
       if (this.ws !== ws || this.stopped) return
+      this.groups.disconnect()
       this.restart.clear()
       this.finishGap(false)
       this.connectTimer?.()
@@ -321,6 +378,7 @@ export class WsClient {
       const how =
         this.endpoints.trust && trustRulesLoaded() ? reopen(e.code, this.trustRefused) : null
       if (how === 'solve') {
+        this.groups.stop()
         this.onTrustRefused()
         this.dropped(false)
         return
@@ -336,6 +394,9 @@ export class WsClient {
       }
       switch (sharedRules().socket_action(e.code)) {
         case 'authenticate':
+          this.groups.stop()
+          this.dropped(false)
+          return
         case 'restart':
         case 'retry':
           this.dropped(false)
@@ -344,10 +405,12 @@ export class WsClient {
           this.dropped(true)
           return
         case 'password':
+          this.groups.stop()
           this.stopped = true
           this.onPasswordChangeRequired()
           break
         case 'wait':
+          this.groups.stop()
           break
       }
       this.openedAt = null

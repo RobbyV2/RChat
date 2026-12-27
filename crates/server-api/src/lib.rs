@@ -27,8 +27,9 @@ pub mod points;
 pub mod seal;
 
 pub use dto::{
-    ALL_PERMS, AccountRef, Caller, Deleted, DeletedBy, DomainId, EffectivePerms, MessageDraft,
-    MessageDto, OpBody, Perm, PlaceRef, Refused, SafeBit,
+    ALL_PERMS, AccountRef, Caller, ChannelCreated, ChannelDeleted, ChannelDraft, Deleted,
+    DeletedBy, DomainId, EffectivePerms, MessageDraft, MessageDto, MessageEdit, OpBody, Perm,
+    PlaceRef, Reaction, Refused, SafeBit, SettingChanged, SettingScope,
 };
 pub use seal::{Gated, Grant, Seal, Stored};
 
@@ -278,12 +279,33 @@ impl<P: Point> From<Stored<P::Output>> for Answer<P> {
 pub struct Ctx {
     plugin: &'static str,
     host: Arc<dyn Host>,
+    request: Option<(u64, Caller)>,
 }
 
 impl Ctx {
     #[doc(hidden)]
     pub fn __new(_seal: &'static Seal, plugin: &'static str, host: Arc<dyn Host>) -> Ctx {
-        Ctx { plugin, host }
+        Ctx {
+            plugin,
+            host,
+            request: None,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn __for_call(mut self, _seal: &'static Seal, call: u64, viewer: Option<&Caller>) -> Self {
+        self.request = viewer.map(|v| (call, v.clone()));
+        self
+    }
+
+    fn viewer(&self) -> Option<&Caller> {
+        let (call, viewer) = self.request.as_ref()?;
+        (seal::polled() == Some(*call)).then_some(viewer)
+    }
+
+    /// The resolved domain of this request, only during its own handler polls.
+    pub fn domain(&self) -> Option<DomainId> {
+        self.viewer().map(Caller::domain)
     }
 
     pub fn plugin(&self) -> &'static str {
@@ -292,13 +314,17 @@ impl Ctx {
 
     /// One of this plugin's own controls; never another plugin's or core's.
     pub fn setting(&self, key: &str) -> Option<String> {
+        if self.request.is_some() && self.viewer().is_none() {
+            return None;
+        }
         self.host.setting(self.plugin, key)
     }
 
-    /// One of this plugin's own controls as the domain a request came on sees it: that
-    /// domain's override, else the site value.
+    /// The current account's option on this domain, then the domain's value,
+    /// then the site default. Another domain or an expired context gets none.
     pub fn domain_setting(&self, domain: DomainId, key: &str) -> Option<String> {
-        self.host.domain_setting(self.plugin, domain, key)
+        let viewer = self.viewer().filter(|viewer| viewer.domain() == domain)?;
+        self.host.request_setting(self.plugin, viewer, key)
     }
 
     /// A per-server setting of this plugin.
@@ -415,6 +441,11 @@ impl Ctx {
 pub trait Host: Send + Sync + 'static {
     fn setting(&self, plugin: &str, key: &str) -> Option<String>;
     fn domain_setting(&self, plugin: &str, domain: DomainId, key: &str) -> Option<String>;
+    /// Called only for the host-bound viewer. Hosts without account overrides
+    /// can keep implementing domain_setting alone.
+    fn request_setting(&self, plugin: &str, viewer: &Caller, key: &str) -> Option<String> {
+        self.domain_setting(plugin, viewer.domain(), key)
+    }
     fn server_setting(&self, plugin: &str, server: &str, key: &str) -> Option<String>;
     fn recent_messages(
         &self,
@@ -749,7 +780,8 @@ macro_rules! plugin {
 
 pub mod prelude {
     pub use crate::{
-        About, Answer, Ctx, Gated, MessageDraft, MessageDto, Narrowing, OnFail, PlaceRef, Plugin,
-        Refusal, Refused, Registrar, SafeBit, Setup, Step, Stored,
+        About, Answer, ChannelCreated, ChannelDeleted, ChannelDraft, Ctx, Gated, MessageDraft,
+        MessageDto, MessageEdit, Narrowing, OnFail, PlaceRef, Plugin, Refusal, Refused, Registrar,
+        SafeBit, SettingChanged, SettingScope, Setup, Step, Stored,
     };
 }

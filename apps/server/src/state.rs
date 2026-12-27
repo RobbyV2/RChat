@@ -10,9 +10,21 @@ use crate::ws::Hub;
 
 #[derive(Clone)]
 pub struct AppState {
+    pub(crate) hidden: crate::infrastructure::hidden::Config,
+    pub(crate) waku: crate::infrastructure::waku::Config,
+    pub(crate) filecoin: crate::infrastructure::stores::tiers::warm::Provider,
+    pub(crate) ipfs: crate::infrastructure::stores::public::Kubo,
+    pub(crate) mesh_downlink: bool,
+    pub(crate) domains: crate::infrastructure::domains::Domains,
+    pub(crate) cards: crate::infrastructure::cards::Config,
+    pub(crate) copy_config: Arc<crate::infrastructure::CopyConfig>,
     pub db: Db,
     pub hub: Hub,
+    pub(crate) app_signals: Arc<crate::api::apps::Signals>,
+    pub(crate) app_pools: crate::api::apps::placement::Pools,
+    pub(crate) remote_streams: Arc<crate::fed::servers::stream::Runtime>,
     pub s3: Option<crate::config::MediaStore>,
+    pub(crate) named_stores: Arc<crate::infrastructure::placement::buckets::Stores>,
     pub bus: Option<Bus>,
     reader: Db,
     pub(crate) replicas: Arc<crate::db::replica::Replicas>,
@@ -25,12 +37,14 @@ pub struct AppState {
     pub(crate) follows: Arc<crate::api::follows::Runtime>,
     pub(crate) bridge: Arc<crate::api::bridge::Runtime>,
     pub(crate) moves: Arc<crate::api::device_move::Runtime>,
+    pub(crate) registration: Arc<crate::api::registration::Attempts>,
     pub(crate) protection_counts: Arc<crate::api::admin_users::protection_counts::CountCache>,
     pub(crate) trust: Arc<crate::api::trust::TrustState>,
     pub(crate) proxy: Arc<crate::api::applications::proxy::Config>,
     pub(crate) proxy_assertions: Arc<crate::api::oauth::proxy::Assertions>,
     pub(crate) oauth_keys: Arc<crate::api::oauth::keys::Cache>,
     pub automations: Arc<crate::automations::Runtime>,
+    pub(crate) server_plugins: Option<Arc<crate::server_plugins::Runtime>>,
     pub clock: crate::clock::Clock,
     /// The compliance archive, on the copy that runs the compliance service.
     pub(crate) compliance: Option<Arc<crate::e2ee::compliance::Archive>>,
@@ -51,9 +65,18 @@ impl AppState {
         let crypt = crate::db::ring(&db);
         let limits = Arc::new(crate::db::opened_limits(&db));
         AppState {
+            mesh_downlink: false,
+            hidden: Default::default(),
+            waku: Default::default(),
+            filecoin: Default::default(),
+            ipfs: Default::default(),
+            domains: Default::default(),
+            cards: Default::default(),
+            copy_config: Arc::default(),
             db,
             hub,
             s3,
+            named_stores: Default::default(),
             bus,
             reader,
             replicas: Arc::default(),
@@ -70,8 +93,13 @@ impl AppState {
             oauth_keys: Arc::default(),
             proxy: Arc::default(),
             proxy_assertions: Arc::default(),
+            registration: Arc::default(),
+            app_signals: Arc::default(),
+            app_pools: Default::default(),
+            remote_streams: Arc::default(),
             protection_counts: Arc::default(),
             automations: Arc::default(),
+            server_plugins: None,
             clock: crate::clock::Clock::system(),
             compliance: None,
             sfu: None,
@@ -132,8 +160,8 @@ impl AppState {
         self.replicas.read(&self.reader, read).await
     }
 
-    /// The same state reading from `reader`, standing in for a replica behind the primary.
-    #[cfg(test)]
+    /// Pin the reader for a request. Public exports need the current primary
+    /// when checking a visibility or consent change against the author's post.
     pub fn with_reader(self, reader: Db) -> AppState {
         AppState { reader, ..self }
     }

@@ -26,6 +26,7 @@ export const OPTIMIZED = {
   rchat_wasm: SIZE_FLAGS,
   rchat_automation_wasm: SIZE_FLAGS,
   rchat_media_strip_wasm: SIZE_FLAGS,
+  rchat_network_wasm: SIZE_FLAGS,
 } as const
 
 // An individual rebuild must produce the same bytes as a full web build.

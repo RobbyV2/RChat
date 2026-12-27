@@ -50,3 +50,30 @@ test('invalid and duplicate stored records are discarded', () => {
   expect(store.list()).toHaveLength(1)
   expect(store.get('demo')?.enabled).toBe(false)
 })
+
+test('different panels always edit current grants and cannot restore a removed plugin', () => {
+  const device = memory()
+  const settings = createPluginStore(device, 'plugins')
+  settings.install(plugin, () => 1)
+  settings.install({ ...plugin, id: 'other' }, () => 2)
+  const app = createPluginStore(device, 'plugins')
+  app.setGrants('other', [])
+  app.remove('demo')
+  expect(settings.setEnabled('demo', true)).toBe(false)
+  expect(settings.setEnabled('other', false)).toBe(true)
+  expect(app.get('other')).toMatchObject({ grants: [], enabled: false })
+  expect(app.get('demo')).toBeNull()
+  expect(settings.list().map(p => p.id)).toEqual(['other'])
+})
+
+test('a storage failure never looks like a successful install, pause or revocation', () => {
+  const device = memory()
+  const store = createPluginStore(device, 'plugins')
+  store.install(plugin, () => 1)
+  device.write = () => false
+  expect(store.setEnabled('demo', false)).toBe(false)
+  expect(store.remove('demo')).toBe(false)
+  expect(store.get('demo')?.enabled).toBe(true)
+  expect(() => store.install({ ...plugin, id: 'other' }, () => 2)).toThrow('Could not save')
+  expect(store.get('other')).toBeNull()
+})

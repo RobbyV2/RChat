@@ -1,10 +1,11 @@
 mod moves;
 
-use super::{MEDIA_TTL_SECS, SWEEP_BATCH, files, s3_delete, s3_key, sealed, sweep_batch};
+use super::{MEDIA_TTL_SECS, SWEEP_BATCH, delete_stored, files, s3_key, sealed, sweep_batch};
 use crate::config::{AppConfig, MediaStore};
 use crate::crypt::media::{MediaKey, chunk_len, chunks};
 use crate::crypt::ring::Ring;
 use crate::db::{cli, now};
+use crate::infrastructure::placement::buckets::Stores;
 use anyhow::{Result, ensure};
 use sqlx::{AnyConnection, Row};
 use std::io::Write;
@@ -19,7 +20,8 @@ pub enum Destination {
 pub enum StorageCommand {
     /// Check upload records, stored bytes and unreferenced objects without changing them.
     Verify,
-    /// Move uploads between the database and S3. Stop all servers first.
+    /// Move default uploads between the database and S3. Named stores keep
+    /// their assigned uploads. Stop all servers first.
     Move {
         #[arg(long, value_enum)]
         to: Destination,
@@ -44,9 +46,10 @@ pub async fn run(config: &AppConfig, command: StorageCommand, mut out: impl Writ
         }
         StorageCommand::Verify => {
             let store = config.s3().await?;
+            let named = config.open_named_stores().await?;
             let ring = Ring::load(&config.encryption, config.database_url())?;
             cli::snapshot(config, async |conn, _| {
-                verify(conn, &ring, store.as_ref(), &mut out).await
+                verify(conn, &ring, store.as_ref(), &named, &mut out).await
             })
             .await?
             .ok_or_else(|| anyhow::anyhow!("No database to verify"))?
@@ -66,7 +69,8 @@ pub async fn run(config: &AppConfig, command: StorageCommand, mut out: impl Writ
             } else {
                 let store = config.s3().await?;
                 let n = cli::with_db(config, cli::Keys::Load, async |db| {
-                    collect(db, store.as_ref(), at).await
+                    let named = config.named_s3(db).await?;
+                    collect(db, store.as_ref(), &named, at).await
                 })
                 .await?;
                 writeln!(out, "Removed {n} expired uploads.")?;
@@ -78,11 +82,17 @@ pub async fn run(config: &AppConfig, command: StorageCommand, mut out: impl Writ
     Ok(code)
 }
 
-async fn collect(db: &crate::db::Db, store: Option<&MediaStore>, at: i64) -> Result<u64> {
+async fn collect(
+    db: &crate::db::Db,
+    store: Option<&MediaStore>,
+    named: &Stores,
+    at: i64,
+) -> Result<u64> {
     if store.is_none() {
         let remote = sqlx::query(
             "SELECT 1 FROM media m WHERE data IS NULL AND size > 0 AND NOT EXISTS
-              (SELECT 1 FROM media_chunks WHERE media_id=m.id) LIMIT 1",
+              (SELECT 1 FROM media_chunks WHERE media_id=m.id) AND NOT EXISTS
+              (SELECT 1 FROM media_store_refs WHERE media_id=m.id) LIMIT 1",
         )
         .fetch_optional(db)
         .await?;
@@ -97,7 +107,9 @@ async fn collect(db: &crate::db::Db, store: Option<&MediaStore>, at: i64) -> Res
         removed += ids.len() as u64;
         let mut failures = 0;
         for id in &ids {
-            if !valid_id(id) || !s3_delete(store.map(MediaStore::current).as_deref(), id).await {
+            if !valid_id(id)
+                || !delete_stored(db, store.map(MediaStore::current).as_deref(), named, id).await?
+            {
                 failures += 1;
             }
         }
@@ -113,6 +125,7 @@ async fn collect(db: &crate::db::Db, store: Option<&MediaStore>, at: i64) -> Res
 
 struct Upload {
     id: String,
+    store: Option<String>,
     size: i64,
     inline: Option<i64>,
     parts: i64,
@@ -124,7 +137,8 @@ impl Upload {
     async fn page(conn: &mut AnyConnection, after: Option<&str>) -> Result<Vec<Self>> {
         sqlx::query(
             "SELECT id, size, CAST(length(data) AS BIGINT),
-                (SELECT COUNT(*) FROM media_chunks WHERE media_id=m.id), seal_key, name_sealed
+                (SELECT COUNT(*) FROM media_chunks WHERE media_id=m.id), seal_key, name_sealed,
+                (SELECT store FROM media_store_refs WHERE media_id=m.id)
              FROM media m WHERE CAST($1 AS TEXT) IS NULL OR id > $1 ORDER BY id LIMIT 100",
         )
         .bind(after)
@@ -139,6 +153,7 @@ impl Upload {
                 parts: r.try_get(3)?,
                 sealed: r.try_get(4)?,
                 facts: r.try_get(5)?,
+                store: r.try_get(6)?,
             })
         })
         .collect()
@@ -185,7 +200,7 @@ impl Upload {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     id.len() == 32
         && id
             .bytes()
@@ -195,6 +210,7 @@ fn valid_id(id: &str) -> bool {
 async fn unreferenced(
     conn: &mut AnyConnection,
     store: &MediaStore,
+    label: Option<&str>,
     out: &mut impl Write,
 ) -> Result<u64> {
     let mut count = 0;
@@ -211,7 +227,7 @@ async fn unreferenced(
                     continue;
                 };
                 let row = sqlx::query(
-                    "SELECT seal_key, plain_object FROM media m WHERE id=$1 AND data IS NULL
+                    "SELECT seal_key, plain_object,(SELECT store FROM media_store_refs WHERE media_id=m.id) FROM media m WHERE id=$1 AND data IS NULL
                         AND NOT EXISTS (SELECT 1 FROM media_chunks WHERE media_id=m.id)",
                 )
                 .bind(id)
@@ -219,6 +235,7 @@ async fn unreferenced(
                 .await?;
                 let expected = match row {
                     None => false,
+                    Some(row) if row.try_get::<Option<String>, _>(2)?.as_deref() != label => false,
                     Some(row) => {
                         (prefix == "sealed/") == row.try_get::<Option<i64>, _>(0)?.is_some()
                             || prefix == "media/" && row.try_get::<Option<i64>, _>(1)?.is_some()
@@ -226,7 +243,10 @@ async fn unreferenced(
                 };
                 if !expected {
                     count += 1;
-                    writeln!(out, "Unreferenced object {}", object.key)?;
+                    match label {
+                        Some(name) => writeln!(out, "Unreferenced object {name}/{}", object.key)?,
+                        None => writeln!(out, "Unreferenced object {}", object.key)?,
+                    }
                 }
             }
             if !page.is_truncated {
@@ -246,6 +266,7 @@ async fn verify(
     conn: &mut AnyConnection,
     ring: &Ring,
     store: Option<&MediaStore>,
+    named: &Stores,
     out: &mut impl Write,
 ) -> Result<u8> {
     let mut after = None;
@@ -258,7 +279,13 @@ async fn verify(
         }
         for file in files {
             checked += 1;
-            if let Err(error) = file.check(conn, ring, store).await {
+            let selected = match &file.store {
+                Some(label) => Some(named.get(label).ok_or_else(|| {
+                    anyhow::anyhow!("Configure S3_STORES for {label} to verify its uploads.")
+                })?),
+                None => store,
+            };
+            if let Err(error) = file.check(conn, ring, selected).await {
                 problems += 1;
                 writeln!(out, "Upload {:?}: {error}", file.id)?;
             }
@@ -276,7 +303,10 @@ async fn verify(
         problems += stray as u64;
     }
     if let Some(store) = store {
-        problems += unreferenced(conn, store, out).await?;
+        problems += unreferenced(conn, store, None, out).await?;
+    }
+    for (label, store) in named {
+        problems += unreferenced(conn, store, Some(label), out).await?;
     }
     writeln!(out, "Checked {checked} uploads. Found {problems} problems.")?;
     Ok(u8::from(problems != 0))
@@ -317,7 +347,9 @@ mod tests {
                 }
                 let mut output = Vec::new();
                 assert_eq!(
-                    verify(&mut conn, &ring, None, &mut output).await.unwrap(),
+                    verify(&mut conn, &ring, None, &Stores::new(), &mut output)
+                        .await
+                        .unwrap(),
                     expected,
                     "{}",
                     String::from_utf8_lossy(&output)
@@ -356,10 +388,13 @@ mod tests {
             );
             tx.commit().await.unwrap();
             assert_eq!(
-                collect(&state.db, None, at).await.unwrap(),
+                collect(&state.db, None, &Stores::new(), at).await.unwrap(),
                 SWEEP_BATCH as u64 + 1
             );
-            assert_eq!(collect(&state.db, None, at).await.unwrap(), 0);
+            assert_eq!(
+                collect(&state.db, None, &Stores::new(), at).await.unwrap(),
+                0
+            );
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM media_chunks")
                     .fetch_one(&state.db)

@@ -531,3 +531,18 @@ fn only_a_committed_copy_from_the_paired_node_updates_downlink_routes() {
     routes.revoke(10);
     assert!(routes.targets(10, now + 6, 6, |_| true).is_empty());
 }
+
+#[test]
+fn persisted_root_and_device_work_with_the_live_transport() {
+    let (device, server) = exchange();
+    let pair = [7; 16];
+    let mut wrapped =
+        rchat_mesh::roots::wrap_stored(&server, &scope(), &pair, DAY, 41, &[3; 32]).unwrap();
+    let root = wrapped.open(&device, &scope(), &pair).unwrap();
+    let reader = root.reader(route(), &scope(), &pair, DAY).unwrap();
+    let bytes = packet(&reader, Some(&device), 0, MINUTE, message("offline"));
+    assert!(server.check_uplink(&bytes, DAY));
+    assert!(!server.check_uplink(&bytes, DAY + 1));
+    wrapped.row += 1;
+    assert!(wrapped.open(&device, &scope(), &pair).is_none());
+}

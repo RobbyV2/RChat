@@ -19,7 +19,7 @@ pub use files::Manifest;
 pub use holder::Holder;
 pub use runner::{NativeHost, run_identity};
 pub use store::RedbStore;
-pub use vault::{FileVault, IdentityStorage};
+pub use vault::{DeviceKeyProtection, FileVault, IdentityStorage};
 
 use core::host::Local;
 

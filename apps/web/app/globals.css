@@ -454,7 +454,7 @@ select:focus-visible {
 
 .app-control {
   -webkit-tap-highlight-color: transparent;
-  scroll-margin-block: var(--space-xs);
+  scroll-margin: var(--space-xs);
 }
 
 .app-control:active:not(:disabled, [aria-disabled='true'], [data-pressed]) {
@@ -470,6 +470,36 @@ select:focus-visible {
 /* Quiet muted conversation labels without fading their icons, counts or focus ring. */
 .app-muted:not(:hover, :focus-visible) {
   color: color-mix(in srgb, var(--color-on-surface-variant) 84%, var(--color-surface));
+}
+
+/* Tabs, tonal navigation buttons and the current conversation share one
+   accent. Rail tiles, toggles and reaction chips keep their own cues. */
+[role='tablist'] > .app-control[role='tab'][data-motion~='nav.indicator'] {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+@media (forced-colors: none) {
+  :root:not([data-style='vintage'], [data-rchat-custom-theme])
+    .app-control:is([data-motion='nav.indicator'], .vt-button.bg-secondary-container):is(
+      [aria-selected='true'],
+      [aria-current='page']
+    ) {
+    background-color: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+  }
+
+  /* Mark the whole writing surface without moving adjacent controls. */
+  [data-palette-editor]:has([data-palette-input]:focus-visible),
+  [data-palette-input]:not([data-palette-editor] *):focus-visible,
+  [data-composer-box]:has(textarea[data-composer]:focus-visible) {
+    outline: 2px solid var(--color-focus, var(--color-primary));
+    outline-offset: -2px;
+  }
+
+  [data-row-focus]:focus-visible:not([data-mentioned], [data-flash]) {
+    background-color: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  }
 }
 
 @media (pointer: coarse) {
@@ -523,6 +553,7 @@ select:focus-visible {
     outline-offset: 2px;
   }
 
+  [data-composer-box]:has(textarea[data-composer]:focus-visible),
   .app-control:focus-visible,
   :is(button, a, summary, [tabindex]):focus-visible {
     outline: 2px solid Highlight;
@@ -545,6 +576,8 @@ select:focus-visible {
     outline-offset: -3px;
   }
 
+  [data-palette-input]:focus-visible,
+  [data-composer-box]:has(textarea[data-composer]:focus-visible),
   .app-control:focus-visible {
     outline-width: 2px;
     outline-offset: -2px;
@@ -586,6 +619,7 @@ select:focus-visible {
 .app-anchored {
   --app-layer-room-x: max(0px, calc(var(--app-layer-width, 100%) - 16px));
   --app-layer-room-y: max(0px, calc(var(--app-layer-height, 100%) - 16px));
+  scroll-padding-block: var(--space-sm);
 }
 
 .app-menu {
@@ -597,6 +631,11 @@ select:focus-visible {
 .app-anchored {
   max-inline-size: var(--app-layer-room-x);
   max-block-size: var(--app-layer-room-y);
+}
+
+/* The outlined panels next to a control sit one level below modal sheets. */
+:root:not([data-style='vintage'], [data-rchat-custom-theme]) .app-anchored {
+  box-shadow: var(--shadow-elevation-2);
 }
 
 .app-anchored.max-h-float {
@@ -649,10 +688,17 @@ select:focus-visible {
 }
 
 @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  .app-control[data-motion='nav.indicator'][aria-selected='false']:hover:not(
+      :disabled,
+      [aria-disabled='true']
+    ) {
+    color: var(--color-on-surface);
+  }
+
   @supports selector(::-webkit-scrollbar) {
     ::-webkit-scrollbar {
-      width: 0.5rem;
-      height: 0.5rem;
+      width: max(8px, var(--space-sm));
+      height: max(8px, var(--space-sm));
     }
 
     ::-webkit-scrollbar-thumb {
@@ -945,6 +991,9 @@ select:focus-visible {
     .flex-1,
     :focus-visible,
     :disabled,
+    [aria-pressed='true'],
+    [aria-current='page'],
+    [aria-selected='true'],
     [aria-disabled='true'],
     [data-motion-none] *,
     [data-motion-only] *
@@ -961,7 +1010,10 @@ select:focus-visible {
   :root[data-motion-slots~='hover']
     [data-motion~='hover']:hover:not(
       :active,
+      :focus-visible,
       :disabled,
+      [aria-pressed='true'],
+      [aria-current='page'],
       [aria-disabled='true'],
       [data-motion-none] *,
       [data-motion-only] *
@@ -1325,13 +1377,13 @@ body {
 
 .md-list {
   margin-block: var(--space-2xs);
-  padding-left: calc(var(--space-lg) + var(--space-2xs));
+  padding-inline-start: calc(var(--space-lg) + var(--space-2xs));
 }
 
 .md-quote {
   margin-block: var(--space-2xs);
-  border-left: 2px solid var(--color-outline);
-  padding-left: var(--space-md);
+  border-inline-start: 2px solid var(--color-primary);
+  padding-inline-start: var(--space-md);
   color: var(--color-on-surface-variant);
 }
 
@@ -1344,6 +1396,7 @@ body {
 .md-pre {
   margin-block: var(--space-2xs);
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
   border-radius: 0.5rem;
   background: var(--color-surface-container-high);
   padding: var(--space-sm);
@@ -1357,6 +1410,14 @@ body {
 .md-heading {
   margin-block: var(--space-2xs);
   font-weight: 700;
+}
+
+.md-heading:not(:first-child) {
+  margin-block-start: var(--space-md);
+}
+
+[data-compact] .md-heading:not(:first-child) {
+  margin-block-start: var(--space-xs);
 }
 
 .md-cell {
@@ -1439,7 +1500,16 @@ body {
   padding: var(--space-sm);
 }
 
-/* Sizes of the floating panels: inside their pane or the screen. */
+/* Centered panels need equal clearance on both sides of a display cutout.
+   Keep the gutter bounded when the user increases the text size. */
+:root {
+  --app-float-edge: max(
+    min(var(--space-lg), 16px),
+    env(safe-area-inset-left, 0px),
+    env(safe-area-inset-right, 0px)
+  );
+}
+
 @utility max-h-pane {
   max-height: calc(100% - 1rem);
 }
@@ -1467,28 +1537,50 @@ body {
   height: min(40rem, calc(100% - 4.5rem));
 }
 
+/* The overlay already follows the keyboard. A rem minimum for the top
+   offset can consume the entire results area at large text sizes. */
 @utility top-palette {
-  top: max(4rem, 12%);
+  top: 12%;
 }
 
 @utility w-palette {
-  width: min(42rem, calc(100% - 2rem));
+  width: min(42rem, calc(100% - 2 * var(--app-float-edge)));
 }
 
 @utility h-palette {
-  height: min(44rem, 80%, calc(100% - 4.5rem));
+  height: min(44rem, calc(80% - env(safe-area-inset-bottom, 0px)));
 }
 
 @utility max-h-palette {
-  max-height: min(40rem, 80%, calc(100% - 4.5rem));
+  max-height: min(40rem, calc(80% - env(safe-area-inset-bottom, 0px)));
+}
+
+/* The filter strip already scrolls horizontally and supports arrow keys.
+   Keep it on one line so wrapped filters cannot crowd out the results. */
+[data-palette] [role='toolbar'].overflow-x-auto > .flex-wrap {
+  flex-wrap: nowrap;
+}
+
+/* In landscape or above a touch keyboard the search controls can occupy
+   the whole panel. Scroll them together with the results in one pane. */
+@media (height < 36rem), (pointer: coarse) {
+  [data-palette] > .flex-auto:has([data-palette-input]) {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  [data-palette] > .flex-auto:has([data-palette-input]) > .overflow-y-auto {
+    flex: none;
+    overflow: visible;
+  }
 }
 
 @utility max-h-float-sheet {
-  max-height: min(70%, calc(100% - 2rem));
+  max-height: min(85%, calc(100% - 2 * max(var(--space-sm), env(safe-area-inset-bottom, 0px))));
 }
 
 @utility w-dialog-wide {
-  width: min(28rem, calc(100% - 2rem));
+  width: min(36rem, calc(100% - 2 * var(--app-float-edge)));
 }
 
 /* One line of message text, for what stands in the gutter beside it. */
@@ -1795,6 +1887,65 @@ body:has([data-drawer-panel]) .banner-stack {
 
 .code-lines {
   padding: var(--space-sm) var(--space-md) var(--space-sm) 0;
+}
+
+/* Keep a keyboard jump clear of the floating unread and return bars. */
+[data-message-scroll] {
+  scroll-padding-block: min(15%, var(--space-3xl));
+  overscroll-behavior-y: contain;
+}
+
+/* A hardware keyboard may be attached to a touch device. The toolbar
+   still needs to appear when one of its actions takes focus. */
+[data-row-focus] [data-toolbar]:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+  transition: none;
+}
+
+/* A post's author and time form one group even when they wrap. Separate
+   the audience and actions from the text without another card. */
+article[aria-labelledby] > header {
+  row-gap: var(--space-2xs);
+}
+
+article[aria-labelledby] > footer {
+  border-block-start: 1px solid var(--color-outline-variant);
+  padding-block-start: var(--space-xs);
+}
+
+/* The viewer measures the remaining space for the image. Let its controls
+   reserve their actual height, including a scrollbar and the safe inset. */
+[data-media-lightbox] > [data-motion-with='lightbox'] {
+  block-size: auto;
+  min-block-size: 3rem;
+}
+
+[data-motion-with='lightbox'] > .overflow-x-auto,
+[data-palette] [role='toolbar'].overflow-x-auto,
+[role='tablist'].overflow-x-auto {
+  scroll-padding-inline: var(--space-sm);
+  overscroll-behavior-inline: contain;
+}
+
+:is([data-toolbar], [data-motion-with='lightbox'], [role='tablist'].overflow-x-auto)
+  .app-control:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Up to four fixed-size icons share the phone header with a filename.
+   Keep Close on screen at 200% zoom without shrinking any tap below 44px. */
+@media (width < 48rem) {
+  [data-media-lightbox] > .h-14 {
+    min-block-size: 44px;
+    gap: min(var(--space-sm), 8px);
+  }
+
+  [data-media-lightbox] > .h-14 > .app-control {
+    --app-touch-size: clamp(44px, 2.75rem, 15vw);
+    inline-size: var(--app-touch-size);
+    block-size: var(--app-touch-size);
+  }
 }
 
 /* The parts of a message under its text (a picture, a file, a card, a note). */

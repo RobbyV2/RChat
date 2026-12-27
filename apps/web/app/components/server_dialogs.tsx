@@ -1,4 +1,7 @@
 'use client'
+import { useStore as useAccountStore } from 'zustand'
+import { createBlock, joinBlock, searchBlock, p2pBlock } from '../lib/policy'
+import { RoomEventsDialog } from './room/room_events_dialog'
 import { MoveDialog } from './move/move_dialog'
 import { FollowDialog } from './channel_follows'
 import { p2pName, roomName, serverName } from '../lib/names'
@@ -40,6 +43,10 @@ import { onboardingOf } from '../lib/place/onboarding'
 import { useLive } from '../lib/place/react'
 import { Refreshed, useAccountWork, useRefreshWhen } from './loaded'
 import { JoinSteps } from './onboarding_join'
+import { RemoteServers } from './remote/servers'
+import { FedDirectorySearch } from './fed_directory'
+import { directoryEnabled } from '../lib/fed/lookup'
+import { homeHost, pastedJoin, supportsRemote } from '../lib/remote/servers'
 
 // A server with no visible channels has no chat footer for its join banner.
 function JoinWithoutChannel({ server }: { server: string }) {
@@ -135,13 +142,36 @@ function AddServerDialog({
   const joining = !creating
   const id = name.trim().toLowerCase()
   const nameTaken = creating && taken?.id === id && taken.taken
+  const blocked = useAccountStore(acting.store, creating ? createBlock : joinBlock)
+  const noSearch = useAccountStore(acting.store, searchBlock)
+  const directory = useAccountStore(acting.store, directoryEnabled)
+  const peerEnabled = useAccountStore(acting.store, s => s.settings.p2p)
+  const peerBlock = useAccountStore(acting.store, p2pBlock)
+  const remote = useAccountStore(acting.store, supportsRemote)
+  const remoteHome = useAccountStore(acting.store, homeHost) || acting.conn.host
+  const remoteInvite = joining && remote ? pastedJoin(name, remoteHome) : null
+  // Peer codes and links to other accounts do not join a hosted server here.
+  const localBlock =
+    joining && /^(?:rci1|rcp1)\./i.test(id)
+      ? peerBlock
+      : joining && id.includes('/')
+        ? null
+        : blocked
 
   useEffect(() => {
     setSuggestions([])
     setRooms([])
     setTaken(null)
     setUnchecked(null)
-    if (selecting || !id || /^(?:rci1|rcp1)\./i.test(id) || (joining && id.includes('/'))) return
+    if (
+      blocked ||
+      (joining && noSearch) ||
+      selecting ||
+      !id ||
+      /^(?:rci1|rcp1)\./i.test(id) ||
+      (joining && id.includes('/'))
+    )
+      return
     const controller = new AbortController()
     const mark = selection.current
     const valid = () =>
@@ -187,7 +217,7 @@ function AddServerDialog({
       timer()
       controller.abort()
     }
-  }, [id, joining, selecting, selection, acting, guest])
+  }, [id, joining, selecting, selection, acting, guest, blocked, noSearch, peerEnabled])
 
   // A listed P2P room: joined through its link, by the members' devices it names.
   const joinRoom = (r: P2pMatch) => {
@@ -211,6 +241,7 @@ function AddServerDialog({
     const trimmed = name.trim()
     if (
       !trimmed ||
+      localBlock ||
       busy ||
       selecting ||
       !allowsAccountOrigin(acting.conn.origin) ||
@@ -313,6 +344,7 @@ function AddServerDialog({
           <Stack gap="sm">
             <Stack gap="2xs">
               <NameInput
+                disabled={!!blocked && creating}
                 autoFocus={step === 'name'}
                 value={name}
                 onChange={e => rename(e.target.value)}
@@ -333,55 +365,67 @@ function AddServerDialog({
                 </p>
               )}
             </Stack>
-            {joining && step === 'name' && suggestions.some(s => s.name !== id) && (
-              <Stack gap="2xs">
-                {suggestions
-                  .filter(s => s.name !== id)
-                  .slice(0, 5)
-                  .map(s => (
+            {joining &&
+              !noSearch &&
+              !blocked &&
+              step === 'name' &&
+              suggestions.some(s => s.name !== id) && (
+                <Stack gap="2xs">
+                  {suggestions
+                    .filter(s => s.name !== id)
+                    .slice(0, 5)
+                    .map(s => (
+                      <ListRow
+                        key={s.name}
+                        tone="muted"
+                        onClick={() => rename(s.name)}
+                        data-server-match={s.name}
+                        leading={
+                          <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-container-highest text-sm font-semibold text-on-surface">
+                            <ServerGlyph name={s.name} displayName={s.display_name} look={s} />
+                          </span>
+                        }
+                        label={<Name of={serverName(s)} />}
+                        description={<AboutLine text={aboutText(s.description)} oneLine />}
+                      />
+                    ))}
+                </Stack>
+              )}
+            {joining &&
+              peerEnabled &&
+              !noSearch &&
+              !blocked &&
+              step === 'name' &&
+              rooms.length > 0 && (
+                <Stack gap="2xs">
+                  {rooms.slice(0, 5).map((r, i) => (
                     <ListRow
-                      key={s.name}
+                      key={`${r.room}:${i}`}
                       tone="muted"
-                      onClick={() => rename(s.name)}
-                      data-server-match={s.name}
+                      onClick={() => joinRoom(r)}
+                      data-p2p-match={r.room}
                       leading={
                         <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-container-highest text-sm font-semibold text-on-surface">
-                          <ServerGlyph name={s.name} displayName={s.display_name} look={s} />
+                          <ServerGlyph name={r.room} displayName={r.name} />
                         </span>
                       }
-                      label={<Name of={serverName(s)} />}
-                      description={<AboutLine text={aboutText(s.description)} oneLine />}
+                      label={<Name of={roomName(r.name)} />}
+                      description={
+                        <span className="text-xs text-on-surface-variant">
+                          {r.mode === 'password'
+                            ? 'P2P, password · Listed by '
+                            : 'P2P · Listed by '}
+                          <Name of={p2pName(r.listed_by)} />
+                        </span>
+                      }
                     />
                   ))}
-              </Stack>
-            )}
-            {joining && step === 'name' && rooms.length > 0 && (
-              <Stack gap="2xs">
-                {rooms.slice(0, 5).map((r, i) => (
-                  <ListRow
-                    key={`${r.room}:${i}`}
-                    tone="muted"
-                    onClick={() => joinRoom(r)}
-                    data-p2p-match={r.room}
-                    leading={
-                      <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-container-highest text-sm font-semibold text-on-surface">
-                        <ServerGlyph name={r.room} displayName={r.name} />
-                      </span>
-                    }
-                    label={<Name of={roomName(r.name)} />}
-                    description={
-                      <span className="text-xs text-on-surface-variant">
-                        {r.mode === 'password' ? 'P2P, password · Listed by ' : 'P2P · Listed by '}
-                        <Name of={p2pName(r.listed_by)} />
-                      </span>
-                    }
-                  />
-                ))}
-              </Stack>
-            )}
+                </Stack>
+              )}
           </Stack>
           {(creating || step === 'password') && (
             <TextField
+              disabled={!!localBlock}
               autoFocus={step === 'password'}
               type="password"
               value={password}
@@ -394,7 +438,53 @@ function AddServerDialog({
               labelShown={false}
             />
           )}
+          {joining && !blocked && noSearch && (
+            <p role="status" className="text-sm text-on-surface-variant">
+              {noSearch}
+            </p>
+          )}
+          {localBlock && (
+            <p role="status" className="text-sm text-on-surface-variant">
+              {localBlock}
+            </p>
+          )}
           {joining && <p className="text-xs text-on-surface-variant">{JOIN_NOTE}</p>}
+          {joining && directory && step === 'name' && (
+            <Button
+              place="self-start"
+              disabled={busy || selecting}
+              onClick={() => {
+                if (!allowsAccountOrigin(acting.conn.origin) || !client.live().includes(acting))
+                  return
+                closeDialog()
+                if (acting !== owner) client.show(acting)
+                acting.store
+                  .getState()
+                  .openDialog({ kind: 'add_server', tab: 'join', directory: true })
+              }}
+            >
+              Search on another instance
+            </Button>
+          )}
+          {joining && remote && (
+            <Button
+              place="self-start"
+              variant={remoteInvite ? 'tonal' : 'text'}
+              disabled={busy || selecting}
+              onClick={() => {
+                if (!allowsAccountOrigin(acting.conn.origin) || !client.live().includes(acting))
+                  return
+                closeDialog()
+                if (acting !== owner) client.show(acting)
+                acting.store.getState().openDialog({
+                  kind: 'remote_servers',
+                  invite: remoteInvite ? () => remoteInvite : undefined,
+                })
+              }}
+            >
+              {remoteInvite ? 'Join with this account' : 'Servers on other instances'}
+            </Button>
+          )}
           <FieldError message={error} />
         </Stack>
         <Row gap="sm" justify="end">
@@ -411,10 +501,14 @@ function AddServerDialog({
             size="md"
             onClick={() => void submit()}
             disabled={
-              busy || selecting || !name.trim() || (step === 'password' && !password.trim())
+              !!localBlock ||
+              busy ||
+              selecting ||
+              !name.trim() ||
+              (step === 'password' && !password.trim())
             }
           >
-            {creating ? 'Create' : 'Join'}
+            {creating ? 'Create' : remoteInvite ? 'Open on its site' : 'Join'}
           </Button>
         </Row>
       </Stack>
@@ -541,6 +635,20 @@ function AccountServerDialog({
 }
 export function ServerDialogs() {
   const dialog = useStore(s => s.activeDialog)
+  const close = useStore(s => s.closeDialog)
+  if (dialog?.kind === 'add_server' && dialog.directory)
+    return (
+      <Dialog compact title="Search on another instance" onClose={close}>
+        <FedDirectorySearch />
+      </Dialog>
+    )
+  if (dialog?.kind === 'remote_servers') return <RemoteServers request={dialog} />
+  if (dialog?.kind === 'room_events') {
+    const { place, channel } = dialog
+    const identity = place.kind === 'p2pRoom' ? place.app.localId : ''
+    const key = JSON.stringify([place.account.renderKey, identity, place.id, channel])
+    return <RoomEventsDialog key={key} place={place} channel={channel} />
+  }
   if (dialog?.kind === 'join_steps')
     return <JoinWithoutChannel key={dialog.server} server={dialog.server} />
   if (dialog?.kind === 'following')
@@ -550,7 +658,13 @@ export function ServerDialogs() {
   if (dialog?.kind === 'account_switcher') return <SwitcherDialog initialManage={!!dialog.manage} />
   if (dialog?.kind === 'move') return <MoveDialog initial={dialog.role} />
   if (dialog?.kind === 'add_instance')
-    return <AddInstanceDialog initialOrigin={dialog.origin} initialUsername={dialog.username} />
+    return (
+      <AddInstanceDialog
+        initialOrigin={dialog.origin}
+        initialUsername={dialog.username}
+        initialCode={dialog.signupCode?.()}
+      />
+    )
   return dialog?.kind === 'add_server' ? (
     <AccountServerDialog
       key={`${dialog.join ?? ''}:${dialog.locked ? 1 : 0}:${dialog.tab ?? ''}`}

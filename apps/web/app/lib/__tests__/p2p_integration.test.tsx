@@ -2697,6 +2697,17 @@ describe('server settings in the settings dialog', () => {
     return render(<ServerSettingsDialog room={SRV} tab={tab} />)
   }
 
+  test('the room preview uses the manager’s channel choices and locks after demotion', () => {
+    const html = open('preview')
+    expect(html).toContain('data-settings-section="preview" aria-current="page"')
+    expect(html).toContain('Featured channel')
+    expect(html).toContain('Also show on invites')
+    p2pState({ enabled: true, account: 'bob', me: BOB, servers: { [SRV]: server({ perms: 0 }) } })
+    const locked = render(<ServerSettingsDialog room={SRV} tab="preview" />)
+    expect(locked).toContain('Only members with Manage server')
+    expect(locked).not.toContain('Also show on invites')
+  })
+
   test('a deep-linked tab opens its section in the large dialog', () => {
     const html = open('channels')
     expect(html).toContain('role="dialog" aria-modal="true" aria-label="Server Settings"')
@@ -2713,6 +2724,7 @@ describe('server settings in the settings dialog', () => {
     expect(html).toContain('data-settings-section="overview" aria-current="page"')
     expect([...html.matchAll(/data-settings-section="([a-z]+)"/g)].map(m => m[1])).toEqual([
       'overview',
+      'preview',
       'roles',
       'channels',
       'invites',

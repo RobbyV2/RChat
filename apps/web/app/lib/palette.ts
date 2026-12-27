@@ -92,6 +92,7 @@ export interface PaletteItem {
   id: string
   // The registered action that made this row.
   action?: string
+  disabled?: boolean
   title: string
   subtitle?: string
   // Original words for an explicit reveal when this row already has filtered display text.
@@ -154,24 +155,55 @@ export interface Ranked<T> {
   item: T
   score: number
   hits: number[]
+  // A command named explicitly by its title, alias or keyword.
+  direct?: boolean
+}
+
+type SearchItem = Pick<PaletteItem, 'id' | 'action' | 'title' | 'keywords' | 'subtitle' | 'aliases'>
+
+// Combine terms from the offered command's labels, never from message text,
+// saved request arguments or API paths.
+function commandMatch(item: SearchItem, q: string, words: string[]) {
+  if (!item.action) return 0
+  const title = item.title.toLowerCase()
+  if (
+    title === q ||
+    title === 'open ' + q ||
+    title === 'settings: ' + q ||
+    title === q + ' feed' ||
+    item.aliases?.some(a => a.toLowerCase() === q)
+  )
+    return 3
+  if (item.keywords?.some(k => k.toLowerCase() === q)) return 2
+  // "compose mail", "keyboard settings", "switch instance", etc. The
+  // existing fuzzy matcher still handles longer queries and abbreviations.
+  if (words.length < 2 || words.length > 6 || words.some(w => w.length < 2)) return 0
+  const terms = [title, ...(item.aliases ?? []), ...(item.keywords ?? [])]
+  if (item.action === 'switch_to_actor' && item.subtitle) terms.push(item.subtitle)
+  const labels = terms
+    .join(' ')
+    .toLowerCase()
+    .split(/[\s:]+/)
+  if (words.every(w => labels.includes(w))) return 2
+  return words.every(w => labels.some(label => label.startsWith(w))) ? 1 : 0
 }
 
 // Items matching `q`, best first: the fuzzy score of the title (or, a bit less, of a keyword or
-// the subtitle) plus how often and how lately the item was used. An empty query sorts by usage
-// and keeps the given order otherwise.
-export const rank = <
-  T extends Pick<PaletteItem, 'id' | 'title' | 'keywords' | 'subtitle' | 'aliases'>,
->(
+// the subtitle) plus usage. Explicit command names precede loose matches, even
+// after heavy use of another command. An empty query sorts only by usage.
+export const rank = <T extends SearchItem>(
   items: readonly T[],
   q: string,
   usage: UsageMap,
   now: number
 ): Ranked<T>[] => {
-  const out: (Ranked<T> & { i: number })[] = []
-  items.forEach((item, i) => {
+  const out: (Ranked<T> & { match: number })[] = []
+  const words = q.toLowerCase().split(/\s+/)
+  const query = words.join(' ')
+  items.forEach(item => {
     const used = frecency(Object.hasOwn(usage, item.id) ? usage[item.id] : undefined, now)
     if (!q) {
-      out.push({ item, score: used, hits: [], i })
+      out.push({ item, score: used, hits: [], match: 0 })
       return
     }
     const title = fuzzy(q, item.title)
@@ -180,15 +212,23 @@ export const rank = <
       const hit = fuzzy(q, a)
       if (hit) best = Math.max(best, hit.score)
     }
-    for (const k of [...(item.keywords ?? []), ...(item.subtitle ? [item.subtitle] : [])]) {
+    for (const k of item.keywords ?? []) {
       const hit = fuzzy(q, k)
       if (hit) best = Math.max(best, hit.score * 0.7)
     }
+    if (item.subtitle) {
+      const hit = fuzzy(q, item.subtitle)
+      if (hit) best = Math.max(best, hit.score * 0.7)
+    }
+    const match = commandMatch(item, query, words)
+    if (match) best = Math.max(best, 0)
     if (best === -Infinity) return
-    out.push({ item, score: best + used, hits: title?.hits ?? [], i })
+    out.push({ item, score: best + used, hits: title?.hits ?? [], match })
   })
-  out.sort((a, b) => b.score - a.score || a.i - b.i)
-  return out.map(({ item, score, hits }) => ({ item, score, hits }))
+  out.sort((a, b) => b.match - a.match || b.score - a.score)
+  return out.map(({ item, score, hits, match }) =>
+    match >= 2 ? { item, score, hits, direct: true } : { item, score, hits }
+  )
 }
 
 // Local state per account (`rchat_palette:{username|guest}`): usage counts and the index mode.

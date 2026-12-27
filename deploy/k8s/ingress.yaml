@@ -83,6 +83,30 @@ spec:
               service:
                 name: rchat-api
                 port: { number: 3000 }
+          - path: /api/move/relay
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /api/v1/move/relay
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /api/sfu/ws
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /api/v1/sfu/ws
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
           - path: /api/media
             pathType: Prefix
             backend:
@@ -179,6 +203,24 @@ spec:
               service:
                 name: rchat-api
                 port: { number: 3000 }
+          - path: /.well-known/rchat-card
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /.well-known/rchat-domain
+            pathType: Prefix
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /.well-known/webfinger
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
           - path: /.well-known/jwks.json
             pathType: Exact
             backend:
@@ -198,6 +240,24 @@ spec:
                 name: rchat-api
                 port: { number: 3000 }
           - path: /oauth
+            pathType: Prefix
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /brand
+            pathType: Prefix
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /fed
+            pathType: Prefix
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /ap
             pathType: Prefix
             backend:
               service:
@@ -294,6 +354,18 @@ spec:
                 name: rchat-api
                 port: { number: 3000 }
           - path: /api/v1/widgets/[a-f0-9]+/guest-access$
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /api/remote/[^/]+/media$
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /api/v1/remote/[^/]+/media$
             pathType: ImplementationSpecific
             backend:
               service:

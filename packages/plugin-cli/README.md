@@ -18,3 +18,6 @@ Run the commands from the repository with `bun run plugin <command> [path]`.
 
 The export command uses `dist/worker.js`, `worker.js`, or the source worker under `src/` or
 `web/`. Build or bundle the worker before exporting when it uses TypeScript or package imports.
+
+For local Rust compilation, see [Building a Rust plugin in a browser](browser-rust.md).
+The CLI's JavaScript `plan` command does not resolve Rust dependencies.

@@ -12,6 +12,8 @@ import { Loaded, useAccountRequest } from './loaded'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { PageGroups, PageRow } from './settings_page'
 import { DeviceProxy } from './network_editor'
+import { AddressCardCheck } from './address_card'
+import { MeshSettings } from './mesh_settings'
 
 function Address() {
   const load = useAccountRequest(() => ask.call(ops.network_self, {}), [])
@@ -113,6 +115,22 @@ export function NetworkSettings() {
           ? { label: 'Device proxy', body: <DeviceProxy /> }
           : { label: 'Browser proxy', body: <BrowserProxy /> },
         { label: 'Your connection', body: <AddressCheck /> },
+        {
+          label: 'Signed address cards',
+          body: (
+            <PageRow id="user_address_card">
+              <AddressCardCheck />
+            </PageRow>
+          ),
+        },
+        {
+          label: 'Mesh',
+          body: (
+            <PageRow id="user_mesh">
+              <MeshSettings />
+            </PageRow>
+          ),
+        },
       ]}
     />
   )

@@ -10,6 +10,8 @@ use rchat_settings::features::VanityLinks;
 pub struct CustomCode {
     /// Three to 32 letters, digits and single internal dashes.
     code: String,
+    /// Send zero to ask before restoring an old code, then its id to confirm it.
+    reuse_id: Option<i64>,
 }
 
 fn blocked(patterns: &str, code: &str) -> bool {
@@ -38,7 +40,7 @@ fn blocked(patterns: &str, code: &str) -> bool {
               (status=401,description="Sign-in required",body=ApiErrorBody),
               (status=403,description="Manage server required, or the built-in server",body=ApiErrorBody),
               (status=404,description="Unknown server or custom invite links are off",body=ApiErrorBody),
-              (status=409,description="That code is taken or blocked",body=ApiErrorBody),
+              (status=409,description="That code is taken or blocked, or reuse_id requested confirmation",body=ApiErrorBody),
               (status=429,description="Too many changes",body=ApiErrorBody)), security(("bearer"=[])))]
 pub(crate) async fn set_invite_code(
     State(state): State<AppState>,
@@ -52,7 +54,7 @@ pub(crate) async fn set_invite_code(
         .await?
         .actor()
         .clone();
-    change(&state, &access, &user, actor, Some(&req.code), None)
+    change(&state, &access, &user, actor, Some(&req), None)
         .await
         .map(Json)
 }
@@ -95,7 +97,7 @@ pub(crate) async fn remove_invite_code(
               (status=400,description="Invalid code or a closed server",body=ApiErrorBody),
               (status=403,description="The built-in server",body=ApiErrorBody),
               (status=404,description="Unknown server, site admin required, or custom links are off",body=ApiErrorBody),
-              (status=409,description="Code is taken",body=ApiErrorBody),
+              (status=409,description="Code is taken or reuse_id requested confirmation",body=ApiErrorBody),
               (status=429,description="Too many changes",body=ApiErrorBody)), security(("bearer"=[])))]
 pub(crate) async fn admin_set_invite_code(
     State(state): State<AppState>,
@@ -111,7 +113,7 @@ pub(crate) async fn admin_set_invite_code(
         &access,
         user,
         Actor::staff(admin.staff()),
-        Some(&req.code),
+        Some(&req),
         Some(&admin),
     )
     .await
@@ -123,7 +125,7 @@ async fn change(
     access: &ServerAccess,
     user: &User,
     actor: Actor,
-    raw: Option<&str>,
+    raw: Option<&CustomCode>,
     admin: Option<&SiteAdmin>,
 ) -> Result<InviteLinkInfo, ApiError> {
     let db = &state.db;
@@ -139,7 +141,7 @@ async fn change(
     })?;
     rare::check(state, Rare::ServerPassword, Some(user))?;
     let code = raw
-        .map(rchat_place::invites::custom_code)
+        .map(|req| rchat_place::invites::custom_code(&req.code))
         .transpose()
         .map_err(|why| ApiError::invalid(why.text(), "code"))?;
     let mut new = match &code {
@@ -148,7 +150,7 @@ async fn change(
             if access.is_permanent_password(db, code).await? {
                 return Err(code_taken());
             }
-            Some(NewLink::with_code(db, server, code.clone(), true).await?)
+            Some(NewLink::custom(db, access.key(), code.clone()).await?)
         }
         None => None,
     };
@@ -192,30 +194,36 @@ async fn change(
     } else if mode != JoinMode::Name {
         new = Some(NewLink::make(db, server).await?);
     }
-    rare::take(state, Rare::ServerPassword, Some(user))?;
     let t = state.clock.unix();
-    end_standing(&mut tx, access.key(), &actor, t).await?;
-    let after = match &mut new {
+    if let Some(link) = &new
+        && link.custom
+    {
+        link.identity
+            .restore(
+                &mut tx,
+                access.key(),
+                identity::Purpose::Standing,
+                raw.and_then(|req| req.reuse_id),
+                t,
+            )
+            .await?;
+    }
+    rare::take(state, Rare::ServerPassword, Some(user))?;
+    let old = end_standing(&mut tx, access.key(), &actor, t).await?;
+    let (after, id) = match &mut new {
         Some(link) => {
-            if link.custom {
-                // Keep the old row, its kind and join attribution while releasing both unique keys.
-                crate::db::invites::release(&mut tx, access.key(), &link.found_by, t).await?;
-            }
-            link.insert(db, &mut tx, &state.limits, access.key(), actor.named(), t)
+            let id = link
+                .insert(db, &mut tx, &state.limits, access.key(), actor.named(), t)
                 .await?
                 .ok_or_else(|| full(false, state.limits.server_invites_live))?;
-            link.info()
+            (link.info(), Some(id))
         }
-        None => name_link(server),
+        None => (name_link(server), None),
     };
-    let old = before.filter(|link| link.custom).map(|link| link.code);
     audit::record(
         &mut tx,
-        Entry::new(server, &actor, Action::InviteCode).details(
-            Details::new()
-                .set("before", old.as_deref())
-                .set("after", code.as_deref()),
-        ),
+        Entry::new(server, &actor, Action::InviteCode)
+            .details(Details::new().set("before", old).set("after", id)),
     )
     .await?;
     if let Some(admin) = admin {
@@ -224,7 +232,7 @@ async fn change(
             &admin.user().username,
             "staff.invite_code",
             Some(server),
-            serde_json::json!({"before":old,"after":code}),
+            serde_json::json!({"before":old,"after":id}),
             t,
         )
         .await?;

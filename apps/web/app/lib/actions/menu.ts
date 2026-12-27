@@ -73,6 +73,20 @@ interface Built {
 }
 
 const rows = (a: Action, ctx: ActionCtx): Built[] => {
+  const why = a.unavailable?.(ctx)
+  if (why)
+    return [
+      {
+        id: a.id,
+        item: {
+          label: labelOf(a, ctx),
+          icon: iconOf(a, ctx),
+          disabled: true,
+          subtitle: why,
+          wrap: true,
+        },
+      },
+    ]
   if (!a.expand) {
     if (a.menuRun || askable(a, ctx)) return [{ id: a.id, item: rowOf(a, ctx) }]
     // A choice with nothing to pick keeps its row, open to its dimmed choices, when the action
@@ -123,7 +137,10 @@ export const actionRows = (
   })
 }
 
-const idsOf = (built: Built[]) => JSON.stringify(built.map(r => [r.id, !!r.item.disabled]))
+const idsOf = (built: Built[]) =>
+  JSON.stringify(
+    built.map(r => [r.id, !!r.item.disabled, r.item.disabled ? r.item.subtitle : null])
+  )
 
 // Puts a menu on screen for `acct`. The one place that makes an open menu: its rows are the
 // registry's.
@@ -181,6 +198,10 @@ export const openActionMenu = (
     if (live?.ctx.acct !== acct) return
     if (state.contextMenu !== live.menu) {
       clearLive()
+      return
+    }
+    if (state.settings !== previous.settings || state.accountRules !== previous.accountRules) {
+      refreshOpenMenu()
       return
     }
     if (ctx.target.kind !== 'message') return

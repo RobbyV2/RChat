@@ -66,19 +66,28 @@ impl Wrapped {
     }
 }
 
+/// Seal one persisted root with the same binding as an in-memory roster.
+/// The caller has already checked the device's current scope membership.
+pub fn wrap_stored(
+    device: &DeviceKey,
+    scope: &Scope,
+    pairing: &Pairing,
+    day: u32,
+    row: u64,
+    root: &[u8; 32],
+) -> Result<Wrapped, Error> {
+    let key = wrap_key(device, scope, pairing, day, row);
+    let nonce = random::array::<24>()?;
+    let mut wire = vec![SUITE as u8];
+    wire.extend_from_slice(&nonce);
+    let sealed = aead::seal(WRAP, &key, &nonce, &wire, root)?;
+    wire.extend_from_slice(&sealed);
+    Ok(Wrapped { row, day, wire })
+}
+
 impl Root {
     fn wrap(&self, p: &Paired, scope: &Scope) -> Result<Wrapped, Error> {
-        let key = wrap_key(&p.key, scope, &p.pairing, self.day, self.row);
-        let nonce = random::array::<24>()?;
-        let mut wire = vec![SUITE as u8];
-        wire.extend_from_slice(&nonce);
-        let sealed = aead::seal(WRAP, &key, &nonce, &wire, &self.bytes[..])?;
-        wire.extend_from_slice(&sealed);
-        Ok(Wrapped {
-            row: self.row,
-            day: self.day,
-            wire,
-        })
+        wrap_stored(&p.key, scope, &p.pairing, self.day, self.row, &self.bytes)
     }
 
     pub fn reader(

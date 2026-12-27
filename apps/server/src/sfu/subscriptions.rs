@@ -25,7 +25,7 @@ pub(crate) struct Subscription {
     source: Source,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct Binding {
     sid: Sid,
     track: String,

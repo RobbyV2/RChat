@@ -68,6 +68,14 @@
     "reason": "site-admin only and left out of the API document (the hidden admin)"
   },
   {
+    "route": "post /api/v1/admin/config/reload",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/config/export",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
     "route": "get /api/v1/admin/encryption",
     "reason": "site-admin only and left out of the API document (the hidden admin)"
   },
@@ -190,5 +198,121 @@
   {
     "route": "put /api/v1/announcements/{id}/dismiss",
     "reason": "takes an instance announcement ID and records a dismissal for the caller; it names no account, server, channel, or message"
+  },
+  {
+    "route": "get /api/v1/admin/site_admins",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/site_admins",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/site_admins/{username}/revoke",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/site_admins/{username}/actions",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/registration_codes",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/registration_codes",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/registration_codes/{id}",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "patch /api/v1/admin/registration_codes/{id}",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/registration_codes/{id}/revoke",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/registration_codes/{id}/accounts",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/profiles/catalog",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/profiles/sso_rules",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "put /api/v1/admin/profiles/sso_rules",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/profiles",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/profiles",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/profiles/{id}",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "patch /api/v1/admin/profiles/{id}",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "delete /api/v1/admin/profiles/{id}",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/profiles/{id}/archive",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/profiles/{id}/unarchive",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/profiles/{id}/members",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/profiles/{id}/members",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/profiles/jobs",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/profiles/jobs/{id}",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/profiles/jobs/{id}/pause",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "post /api/v1/admin/profiles/jobs/{id}/resume",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "get /api/v1/admin/users/{username}/policy",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "put /api/v1/admin/users/{username}/policy",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
+  },
+  {
+    "route": "put /api/v1/admin/users/{username}/profile",
+    "reason": "site-admin only and left out of the API document (the hidden admin)"
   }
 ]

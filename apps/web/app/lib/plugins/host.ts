@@ -2,7 +2,7 @@ import { readArchive } from '../packages/archive'
 import { digestHex } from '../packages/signature'
 import { createPluginRuntime, type PortLike } from '@rchat/plugin/runtime'
 import type { PluginEnvelope } from '@rchat/plugin/protocol'
-import type { ServicePackage } from './package'
+import { isInspected, pluginPackageLimits, type ServicePackage } from './package'
 
 const BLOCKED_WORKER_GLOBALS = [
   'fetch',
@@ -17,6 +17,7 @@ const BLOCKED_WORKER_GLOBALS = [
   'indexedDB',
   'caches',
   'navigator.locks',
+  'navigator.storage',
   'RTC' + 'PeerConnection',
 ] as const
 
@@ -29,16 +30,14 @@ for (const name of blocked) {
   const key = parts[parts.length - 1];
   try { if (target && key in target) Object.defineProperty(target, key, { value: undefined, configurable: false, writable: false }); } catch {}
 }
+// The startup message may arrive while the module is loading.
+let startup;
+const hold = event => { event.stopImmediatePropagation(); startup ??= event; };
+addEventListener('message', hold);
 await import(${JSON.stringify(workerUrl)});
+removeEventListener('message', hold);
+if (startup) dispatchEvent(new MessageEvent('message', {data: startup.data, ports: startup.ports}));
 `
-
-const limits = {
-  entries: 200,
-  packed: 20 * 1024 * 1024,
-  unpacked: 50 * 1024 * 1024,
-  maxFile: (name: string) =>
-    name === 'worker.js' ? 8 * 1024 * 1024 : name === 'manifest.json' ? 64 * 1024 : null,
-}
 
 export interface PluginWorker {
   postMessage(message: unknown, transfer?: Transferable[]): void
@@ -63,11 +62,19 @@ const defaultWorker = (source: string, id: string): PluginWorker => {
 export async function activatePlugin(
   input: Uint8Array,
   plugin: ServicePackage,
-  factory: PluginWorkerFactory = defaultWorker
+  factory: PluginWorkerFactory = defaultWorker,
+  current?: () => boolean
 ): Promise<ActivePlugin> {
-  if (digestHex(input) !== plugin.hash)
+  if (
+    !isInspected(plugin) ||
+    input.length > pluginPackageLimits.packed ||
+    digestHex(input) !== plugin.hash
+  )
     throw new Error('The plugin package changed after inspection.')
-  const files = await readArchive(input, limits)
+  const files = await readArchive(input, pluginPackageLimits)
+  // An installation can be disabled or replaced while unpacking the archive.
+  if (current && !current()) throw new Error('This plugin installation has changed.')
+  const wasm = files.get('plugin.wasm')
   const workerSource = files.get('worker.js')
   if (!workerSource) throw new Error('The plugin worker is missing.')
   const bodySource = URL.createObjectURL(
@@ -93,7 +100,14 @@ export async function activatePlugin(
   const channel = new MessageChannel()
   const port = channel.port1 as unknown as PortLike
   channel.port1.start()
-  const runtime = createPluginRuntime({ port })
+  const runtime = createPluginRuntime({
+    port,
+    ...(wasm && {
+      requestTimeoutMs: 5000,
+      maxPending: 8,
+      onRequestTimeout: () => shutdown(new Error('Rust plugin timed out.')),
+    }),
+  })
   let closed = false
   const shutdown = (reason?: Error) => {
     if (closed) return
@@ -116,9 +130,12 @@ export async function activatePlugin(
         version: 1,
         plugin: { id: plugin.id, hash: plugin.hash },
         port: channel.port2,
+        ...(wasm && { wasm }),
       },
-      [channel.port2]
+      wasm ? [channel.port2, wasm.buffer as ArrayBuffer] : [channel.port2]
     )
+    if (wasm && (await runtime.call('rust.activate', null)) !== 1)
+      throw new Error('Unsupported Rust plugin ABI.')
   } catch (error) {
     shutdown(error instanceof Error ? error : new Error(String(error)))
     throw error

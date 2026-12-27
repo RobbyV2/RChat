@@ -23,6 +23,7 @@ use crate::api::media::{declared_length, read_raw, reading_slot, reserve};
 use crate::api::{ApiError, ApiErrorBody, Authed, ServerSummaryLite, Settings};
 use crate::db::pictures;
 use crate::db::{Db, User};
+use crate::infrastructure::stores::Choice;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -43,6 +44,12 @@ static DECODING: LazyLock<Arc<tokio::sync::Semaphore>> =
 /// The square of the uploaded image to keep. Send all three or none.
 #[derive(Deserialize, IntoParams)]
 pub struct CropQuery {
+    /// Required storage destination for the stills and any animation.
+    #[param(value_type = Option<String>)]
+    store: Option<rchat_placement::Store>,
+    /// Saved preference to try before the configured default.
+    #[param(value_type = Option<String>)]
+    saved: Option<rchat_placement::Store>,
     /// Left edge of the square, in pixels of the image as it shows.
     x: Option<u32>,
     /// Top edge of the square.
@@ -52,7 +59,7 @@ pub struct CropQuery {
 }
 
 fn crop_of(query: CropQuery) -> Result<Option<Crop>, ApiError> {
-    let CropQuery { x, y, size } = query;
+    let CropQuery { x, y, size, .. } = query;
     match (x, y, size) {
         (None, None, None) => Ok(None),
         (Some(x), Some(y), Some(size)) => Ok(Some(Crop { x, y, size })),
@@ -132,6 +139,8 @@ fn refused(why: Refused, bounds: &Bounds) -> ApiError {
 /// A picture made from an upload, not stored yet: its stills, and its animation when the
 /// upload has one and the site keeps animations.
 pub(crate) struct Picture {
+    /// Requested destinations, retained until the server and seal are known.
+    choice: Choice,
     still: Encoded,
     animated: Option<Animated>,
 }
@@ -153,6 +162,10 @@ pub(crate) async fn uploaded(
     }
     let animations = settings.on(Feature::AnimatedProfilePictures);
     let bounds = state.limits.avatar_animation_bounds();
+    let choice = Choice {
+        store: crop.store,
+        saved: crop.saved,
+    };
     let crop = crop_of(crop)?;
     let max = state.limits.avatar_upload_bytes();
     let declared = declared_length(headers);
@@ -174,7 +187,11 @@ pub(crate) async fn uploaded(
             true => rchat_avatar::animate(&body.data, crop, &bounds)?,
             false => None,
         };
-        Ok(Picture { still, animated })
+        Ok(Picture {
+            still,
+            animated,
+            choice,
+        })
     })
     .await
     .map_err(ApiError::internal)?
@@ -184,17 +201,29 @@ pub(crate) async fn uploaded(
 /// The end of the id of a picture that has an animation.
 const ANIMATED: &str = "-a";
 
-/// Stores `picture` for `owner`, in `server` or for the account, and gives its new id: 32 hex
+/// The authenticated owner of the picture determines its storage class.
+#[derive(Clone, Copy)]
+pub(crate) enum PictureUse<'a> {
+    Account,
+    Member(&'a str),
+    Server(&'a str),
+}
+
+/// Stores `picture` for `owner`, in a server or for the account, and gives its new id: 32 hex
 /// characters, with `-a` after them when the picture has an animation. Its files are stored
 /// encrypted when its server, or for an account the site, stores content encrypted.
 pub(crate) async fn store(
     db: &Db,
     conn: &mut sqlx::AnyConnection,
     owner: &str,
-    server: Option<&str>,
+    place: PictureUse<'_>,
     picture: &Picture,
 ) -> Result<String, ApiError> {
-    let Picture { still, animated } = picture;
+    let Picture {
+        still,
+        animated,
+        choice,
+    } = picture;
     let mut bytes = [0u8; 16];
     rand::rng().fill_bytes(&mut bytes);
     let id = match animated {
@@ -212,7 +241,7 @@ pub(crate) async fn store(
             .and_then(|a| a.large().map(<[u8]>::to_vec)),
     ];
     let mime = still.mime().as_str();
-    stored::insert(db, conn, &id, owner, server, mime, files).await?;
+    stored::insert(db, conn, &id, owner, (place, *choice), mime, files).await?;
     Ok(id)
 }
 
@@ -234,13 +263,20 @@ async fn replace(
     username: &str,
     next: Option<&Picture>,
 ) -> Result<Option<String>, ApiError> {
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    super::servers::lock_account(&mut tx, username).await?;
+    super::access_profiles::content::picture(&mut tx, username).await?;
     let before = pictures::account_avatar(&mut tx, username).await?;
     let id = match next {
-        Some(picture) => Some(store(&state.db, &mut tx, username, None, picture).await?),
+        Some(picture) => {
+            Some(store(&state.db, &mut tx, username, PictureUse::Account, picture).await?)
+        }
         None => None,
     };
     pictures::set_account_avatar(&mut tx, username, id.as_deref()).await?;
+    if id.is_some() || before.is_some() {
+        crate::fed::servers::people::changed(&mut tx, username, state.clock.unix()).await?;
+    }
     if let Some(old) = &before {
         discard(&mut tx, old).await?;
     }
@@ -272,6 +308,8 @@ pub(crate) async fn put_my_avatar(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<MeUpdated>, ApiError> {
+    super::access_profiles::content::picture(&mut *state.db.acquire().await?, &user.username)
+        .await?;
     let picture = uploaded(&state, &user, &headers, crop, body).await?;
     replace(&state, &user.username, Some(&picture)).await?;
     Ok(Json(
@@ -308,10 +346,24 @@ async fn replace_icon(
     let access = manager.access();
     let mut edit = manager.grant().editing(&state.db).await?;
     let before = pictures::server_icon(edit.conn(), access.key()).await?;
+    // The signed settings carry a generated icon. A hosted picture id has
+    // no meaning at a partner, so it cannot replace that icon while shared.
+    if next.is_some() || before.is_some() {
+        crate::fed::rooms::require_mutable(edit.conn(), access.name()).await?;
+    }
     let id = match next {
         Some(picture) => {
             let owner = &access.viewer().ok_or_else(not_found)?.username;
-            Some(store(&state.db, edit.conn(), owner, Some(access.name()), picture).await?)
+            Some(
+                store(
+                    &state.db,
+                    edit.conn(),
+                    owner,
+                    PictureUse::Server(access.name()),
+                    picture,
+                )
+                .await?,
+            )
         }
         None => None,
     };

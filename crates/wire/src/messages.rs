@@ -410,6 +410,10 @@ pub struct Message {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct ForwardRef {
+    /// Title of the opening post when forwarded, independent of later edits to the source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schema(required = false))]
+    pub post_title: Option<String>,
     /// Who wrote the original; `null` once that account is deleted or banned (shown as a
     /// deleted user). The copy itself stays.
     pub author: Option<UserRef>,

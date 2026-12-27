@@ -9,6 +9,7 @@ import type { AccountSession } from '../client/session'
 import { openGifLibrary, type GifLibrary } from '../gif_library'
 import type { P2pApp } from '../p2p/app/runtime'
 import { time } from '../platform/time'
+import { policyOf, messageLimit, uploadLimit } from '../account_policy'
 import { limitsOf } from '../instance_limits'
 import { chatKey, chatScope, threadKey, threadScope } from '../p2p/app/store'
 import { LIMITS as P2P_LIMITS } from '../p2p/content'
@@ -326,6 +327,7 @@ const both =
 export interface FilesState {
   // How many files a draft takes at a time; null where none can be added.
   add: 'one' | 'many' | null
+  disabledReason?: string
   held: DraftFile[]
   // Held files cannot be sent here.
   stuck: boolean
@@ -590,7 +592,7 @@ const hosted = (account: AccountSession): Composer => {
           return [
             key,
             key === null ? '' : (s.drafts[key] ?? ''),
-            limitsOf(s.instance).message_chars,
+            messageLimit(s, limitsOf(s.instance).message_chars),
             key === null ? undefined : s.replying[key],
             s.view?.kind === 'channel' ? s.view.server : null,
             s.me?.username,
@@ -681,8 +683,10 @@ const hosted = (account: AccountSession): Composer => {
                 : null
           const mine = server === null ? undefined : s.me?.servers.find(x => x.name === server)
           const can = server === null ? null : channelCan(s, server, channel)
-          const other = dmOf(s)?.other
+          const direct = dmOf(s)
+          const other = direct?.other
           return [
+            !!direct && !direct.is_self && policyOf(s)?.values.dm_writes === false,
             other !== undefined && s.blocked[other.username] ? other : null,
             server,
             server === null ? null : (s.servers[server]?.display_name ?? server),
@@ -711,6 +715,7 @@ const hosted = (account: AccountSession): Composer => {
           ] as const
         },
         ([
+          noWrites,
           shut,
           server,
           name,
@@ -726,6 +731,14 @@ const hosted = (account: AccountSession): Composer => {
           threadLine,
           unstarted,
         ]): GateState => {
+          if (noWrites)
+            return {
+              ...OPEN,
+              first: {
+                kind: 'full',
+                line: 'Sending direct messages is turned off for your account.',
+              },
+            }
           if (shut !== null)
             return {
               ...OPEN,
@@ -799,13 +812,15 @@ const hosted = (account: AccountSession): Composer => {
             textOnly,
             s.settings.asset_uploads,
             s.settings.p2p_attachments,
-            limitsOf(s.instance).upload_bytes,
+            !s.settings.asset_uploads && !s.settings.p2p_attachments && policyOf(s) !== null,
+            uploadLimit(s, limitsOf(s.instance).upload_bytes),
             canAdd,
             canAdd && switches.localGifs ? library() : null,
           ] as const
         },
-        ([pending, textOnly, uploads, p2p, max, canAdd, library]): FilesState => ({
+        ([pending, textOnly, uploads, p2p, restricted, max, canAdd, library]): FilesState => ({
           add: canAdd ? 'one' : null,
+          ...(restricted ? { disabledReason: 'File attachments are off for your account.' } : {}),
           library,
           held:
             pending && !textOnly
@@ -823,7 +838,10 @@ const hosted = (account: AccountSession): Composer => {
                   },
                 ]
               : NO_FILES,
-          stuck: false,
+          stuck:
+            !!pending &&
+            !textOnly &&
+            (pending.mode === 'server' ? !uploads || pending.file.size > max : !p2p),
           peer: false,
         })
       )
@@ -922,7 +940,7 @@ const hosted = (account: AccountSession): Composer => {
           const key = keyOf(initial)
           return [
             s.scheduled.items,
-            limitsOf(s.instance).message_chars,
+            messageLimit(s, limitsOf(s.instance).message_chars),
             s.settings.scheduled_messages ||
               !!(s.scheduled.counts?.waiting || s.scheduled.counts?.failed),
             key,
@@ -1038,6 +1056,10 @@ const hosted = (account: AccountSession): Composer => {
       },
       paste: pasted => {
         const image = pasted.find(f => f.type.startsWith('image/'))
+        if (pasted.length && getFiles().disabledReason) {
+          store.getState().showToast(getFiles().disabledReason!)
+          return true
+        }
         if (!image || getFiles().add === null) return false
         onKey(key => store.getState().uploadFile(key, namePasted(image)))
         return true
@@ -1098,7 +1120,7 @@ const hosted = (account: AccountSession): Composer => {
         store.getState().cancelReply(key)
       },
       send: askKeep => {
-        if (threadOff() !== null) return
+        if (threadOff() !== null || getFiles().stuck) return
         const s = store.getState()
         const { key, text, max, replying, slowUntil } = get()
         const pending = getFiles().held.length && key !== null ? s.pending[key] : undefined

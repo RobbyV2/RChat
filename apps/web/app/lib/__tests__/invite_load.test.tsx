@@ -284,6 +284,33 @@ const card = (view: InviteView, over: { big?: boolean; code?: string | null } = 
   )
 
 describe('the invite card', () => {
+  test('an owner layout replaces the generic description and drops member-only blocks', () => {
+    const view: InviteView = {
+      kind: 'here',
+      invite: invite(
+        {
+          card: {
+            v: 1,
+            blocks: [
+              { kind: 'topics', audience: 'invite', tags: ['Read along', 'Mystery'] },
+              { kind: 'note', audience: 'members', text: 'Private schedule' },
+              { kind: 'about', audience: 'members' },
+              { kind: 'channel', audience: 'members', id: 'secret-channel' },
+            ],
+          },
+        },
+        { description: 'Private description' }
+      ),
+    }
+    const html = card(view)
+    expect(html).toContain('Read along · Mystery')
+    expect(html).not.toContain('Private')
+    expect(html).not.toContain('secret-channel')
+    expect(html).not.toContain('12 Members')
+    setBoth({ streamer: true })
+    expect(card(view)).not.toContain('Read along')
+  })
+
   test('a signed-in account can join an invite that is here', () => {
     setBoth({ me: me('reader') })
     const html = card(here())

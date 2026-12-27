@@ -39,6 +39,25 @@ fn mime(value: &str) -> bool {
     value.len() <= max::MIME && value.bytes().all(|b| (0x20..=0x7e).contains(&b))
 }
 
+macro_rules! link_requests {
+    ($($request:ty),+ $(,)?) => {
+        $(impl Ranged for $request {
+            fn in_range(&self) -> bool {
+                !self.statement.is_empty() && self.statement.len() <= 64 * 1024
+            }
+        })+
+    };
+}
+
+link_requests!(
+    LinksServiceOfferRequest,
+    LinksServiceDescribeRequest,
+    LinksServiceAcceptRequest,
+    LinksServicePauseRequest,
+    LinksServiceEndRequest,
+    LinksServiceSendRequest,
+);
+
 impl Ranged for Person {
     fn in_range(&self) -> bool {
         username(&self.username)
@@ -383,5 +402,12 @@ impl Ranged for CustodyResponse {
 impl Ranged for RoomsServiceLeaveRequest {
     fn in_range(&self) -> bool {
         id(&self.room)
+    }
+}
+
+impl Ranged for RoomsServiceLeaveResponse {
+    fn in_range(&self) -> bool {
+        // This reply contains only a boolean. The envelope bounds the body.
+        true
     }
 }

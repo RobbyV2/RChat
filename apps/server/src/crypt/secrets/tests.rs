@@ -574,8 +574,15 @@ async fn a_secret_made_on_use_is_sealed_once_and_kept_by_every_start() {
         assert!(!record.contains(value.as_str()));
         first.push((value, record));
     }
-    assert_ne!(first[0].0, first[1].0);
-    assert_eq!(settings_under(&db, id).await.expect("count"), under + 2);
+    let distinct = first
+        .iter()
+        .map(|(value, _)| value)
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(distinct.len(), OnUse::ALL.len());
+    assert_eq!(
+        settings_under(&db, id).await.expect("count"),
+        under + OnUse::ALL.len() as i64
+    );
     close(&db).await;
 
     for _ in 0..2 {

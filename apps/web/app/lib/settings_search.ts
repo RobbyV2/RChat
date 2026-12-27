@@ -19,6 +19,8 @@ export interface SearchRow {
 export interface SearchSection {
   id: string
   label: string
+  // The section's heading in the navigation, e.g. Your account.
+  group?: string
   rows?: SearchRow[]
 }
 
@@ -28,27 +30,45 @@ export interface SearchHit {
   trail: string[]
 }
 
+// Match human spellings like "two-factor", "two factor" and "two_factor".
+// Keep a hyphenated query together so "sign-on" doesn't match unrelated
+// occurrences of "sign" and "on" scattered across different fields.
+const searchable = (text: string) =>
+  fold(text)
+    .replace(/[\s_\p{Pd}]+/gu, ' ')
+    .trim()
 const has = (text: string, words: string[]) => words.every(w => text.includes(w))
 
-// Count every match before limiting the list. The label leads, then the section, group
-// or keyword, then the description or config name. Keep page order within a rank.
+// A complete label word ("join" in "How people join servers") leads an alias.
+// An exact alias in turn beats an incidental fragment ("compose" in "composer").
+function matchRank(row: SearchRow, area: string, phrase: string, words: string[]) {
+  const label = searchable(row.label)
+  if (label === phrase) return 0
+  if (` ${label} `.includes(` ${phrase} `)) return 1
+  const keywords = (row.keywords ?? []).map(searchable)
+  if (keywords.includes(phrase)) return 2
+  if (has(label, words)) return 3
+  const near = [label, area, searchable(row.group ?? ''), ...keywords].join(' ')
+  if (has(near, words)) return 4
+  const full = [near, searchable(row.line ?? ''), searchable(row.env ?? '')].join(' ')
+  return has(full, words) ? 5 : -1
+}
+
+// Count every match before limiting the list. Keep page order within a rank.
 export function settingsResults(sections: SearchSection[], query: string, limit = 20) {
-  const words = fold(query)
+  const words = query
     .split(/[\s_]+/)
+    .map(searchable)
     .filter(Boolean)
-  const ranked: SearchHit[][] = [[], [], []]
+  const phrase = words.join(' ')
+  const ranked: SearchHit[][] = [[], [], [], [], [], []]
   let count = 0
   if (words.length === 0) return { hits: [], count }
   for (const section of sections) {
-    const area = fold(section.label)
+    const area = searchable(`${section.group ?? ''} ${section.label}`)
     for (const row of section.rows ?? []) {
-      const label = fold(row.label)
-      const near = [label, area, fold(row.group ?? ''), ...(row.keywords ?? []).map(fold)].join(' ')
-      const rank = has(label, words) ? 0 : has(near, words) ? 1 : 2
-      if (rank === 2) {
-        const env = fold(row.env ?? '').replaceAll('_', ' ')
-        if (!has([near, fold(row.line ?? ''), env].join(' '), words)) continue
-      }
+      const rank = matchRank(row, area, phrase, words)
+      if (rank < 0) continue
       count++
       if (ranked[rank].length >= limit) continue
       const trail = [section.label, ...(row.group ? [row.group] : []), row.label]

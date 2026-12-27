@@ -347,6 +347,43 @@ async fn a_provider_proof_only_covers_its_own_session_and_preserves_local_grace(
 }
 
 #[tokio::test]
+async fn policy_events_invalidate_warm_session_decisions_on_every_copy() {
+    use crate::api::access_profiles::events;
+    let (state, path) = temp_state("policy_events_cache").await;
+    let state = state.with_clock(Clock::fixed(T));
+    let db = &state.db;
+    let alice = account(db, "alice", false).await;
+    set(db, "protection_totp", "everyone").await;
+    set(db, "protection_totp_grace_hours", "1").await;
+    let cache = state.hub.protections();
+    let token = secret_key(&alice.token);
+    let read = || cache.lookup(&state, &alice.user, &token);
+    let deadline = |e: Evaluation| ProtectionSummary::of(&e).unmet[0].deadline;
+    let mut last = T + 3600;
+    assert_eq!(deadline(read().await.unwrap()), Some(last));
+    for event in [
+        events::account(alice.user.uid, "alice"),
+        events::admin(alice.user.uid, "alice", true),
+        events::profile(8, false),
+        events::all(),
+    ] {
+        sqlx::query("UPDATE protection_grace SET grace_until=$1 WHERE uid=$2")
+            .bind(last - 10)
+            .bind(alice.user.uid)
+            .execute(db)
+            .await
+            .unwrap();
+        state.hub.broadcast(events::account(999, "bob"));
+        assert_eq!(deadline(read().await.unwrap()), Some(last));
+        let bus = crate::ws::to_bus_json(&event).unwrap();
+        state.hub.broadcast(serde_json::from_str(&bus).unwrap());
+        last -= 10;
+        assert_eq!(deadline(read().await.unwrap()), Some(last));
+    }
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
 async fn grace_cache_follows_session_events_and_never_outlives_a_deadline() {
     let (state, path) = temp_state("grace_session_cache").await;
     let state = state.with_clock(Clock::fixed(T));

@@ -1,0 +1,21 @@
+{
+  "version": "{{VERSION}}",
+  "description": "Command-line client for RChat instances",
+  "homepage": "https://github.com/{{REPO}}",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "{{CLI_WINDOWS_URL}}",
+      "hash": "{{CLI_WINDOWS_SHA256}}"
+    }
+  },
+  "bin": "rchat-cli.exe",
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/{{REPO}}/releases/download/$version/rchat-cli_$version_windows_x86_64.zip"
+      }
+    }
+  }
+}

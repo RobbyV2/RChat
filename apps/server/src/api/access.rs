@@ -57,6 +57,7 @@ use perms::{
     ChannelAccess, Perm, PermRow, Standing, VISITOR_CAPS, bit_name, can_grant, channel_mask,
     everyone_mask, held, perm_columns, perm_row,
 };
+use rchat_access_policy::decide::JoinCause;
 use rchat_perms::hier::{self, Rank, Tier};
 use rchat_perms::{Mask, masks, visitor};
 use rchat_place::presence::Choice as PresenceChoice;
@@ -143,6 +144,15 @@ pub(in crate::api::access) fn denied() -> ApiError {
 
 pub fn password_required() -> ApiError {
     ApiError::denied(StatusCode::UNAUTHORIZED, PASSWORD_REQUIRED, &Denial(()))
+}
+
+/// Keep missing, expired, used, revoked and malformed registration codes indistinguishable.
+pub(super) fn invalid_registration_code() -> ApiError {
+    ApiError::denied(
+        StatusCode::BAD_REQUEST,
+        "That code doesn't work. Check it or ask for a new one.",
+        &Denial(()),
+    )
 }
 
 pub fn not_found() -> ApiError {
@@ -427,6 +437,7 @@ enum Slot<'a> {
 /// the `GUEST_GRANT_DAYS` of the state that checks them.
 pub struct Proof<'a> {
     managed: bool,
+    peer_budget: bool,
     password: Slot<'a>,
     grants: Vec<String>,
     grant_ttl: i64,
@@ -436,6 +447,7 @@ impl<'a> Proof<'a> {
     pub fn none() -> Proof<'static> {
         Proof {
             managed: false,
+            peer_budget: false,
             password: Slot::Closed,
             grants: Vec::new(),
             grant_ttl: 0,
@@ -478,6 +490,18 @@ impl<'a> Proof<'a> {
         Proof {
             password: Slot::Open(password.map(str::trim).filter(|p| !p.is_empty())),
             ..Proof::none()
+        }
+    }
+
+    /// A signed preview has already reserved the host, domain and network
+    /// attempts. Treating all relays as one browser would lock out other hosts.
+    pub(crate) fn peer_preview(
+        _: crate::fed::lookup::PreviewPermit,
+        password: &'a str,
+    ) -> Proof<'a> {
+        Proof {
+            peer_budget: true,
+            ..Self::password(Some(password))
         }
     }
 
@@ -727,7 +751,7 @@ pub(super) fn real_hash(hash: Option<&str>) -> Option<&str> {
 /// insert takes one.
 pub struct JoinPass<'a> {
     access: &'a ServerAccess,
-    managed: bool,
+    cause: JoinCause,
 }
 
 impl<'a> JoinPass<'a> {
@@ -738,7 +762,35 @@ impl<'a> JoinPass<'a> {
     /// Whether the membership is made for the account (by staff or a single sign-on group), so
     /// the server's onboarding asks nothing of it.
     pub fn managed(&self) -> bool {
-        self.managed
+        self.cause.managed()
+    }
+
+    pub(crate) fn cause(&self) -> JoinCause {
+        self.cause
+    }
+
+    /// A guest grant retains the existing ticket semantics. Only a membership records
+    /// a permanent password id, after rechecking its proof under the server lock.
+    pub(crate) async fn joined_via(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<Option<i64>, ApiError> {
+        match self.cause {
+            JoinCause::Password => {
+                let proof = self.access.permanent.as_ref().ok_or_else(denied)?;
+                let id = invites::join_permanent(
+                    conn,
+                    self.access.key(),
+                    &proof.hash,
+                    &proof.lookup,
+                    proof.original.as_deref(),
+                )
+                .await?;
+                Ok(Some(id.ok_or_else(denied)?))
+            }
+            JoinCause::Code | JoinCause::Invite => Ok(self.access.password_id()),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -760,6 +812,7 @@ impl ServerAccess {
         &self,
         conn: &mut AnyConnection,
         username: &str,
+        widget: bool,
         t: i64,
     ) -> Result<JoinPass<'_>, ApiError> {
         let pause = self.pause_locked(conn, t).await?;
@@ -771,9 +824,15 @@ impl ServerAccess {
                 None => ApiError::perm("This invite lets people visit as guests", "member"),
             });
         }
+        let cause = match (self.ticket, self.via) {
+            (Some(_), _) => JoinCause::Code,
+            (None, Via::Password) => JoinCause::Password,
+            _ if widget => JoinCause::Widget,
+            _ => JoinCause::Name,
+        };
         Ok(JoinPass {
             access: self,
-            managed: false,
+            cause,
         })
     }
 
@@ -795,7 +854,7 @@ impl ServerAccess {
     pub fn staff_pass(&self, _: &crate::db::Staff<'_>) -> JoinPass<'_> {
         JoinPass {
             access: self,
-            managed: true,
+            cause: JoinCause::Admin,
         }
     }
 
@@ -803,7 +862,7 @@ impl ServerAccess {
     pub(crate) fn managed_pass(&self, _: &crate::sso::groups::GroupJoin) -> JoinPass<'_> {
         JoinPass {
             access: self,
-            managed: true,
+            cause: JoinCause::Sso,
         }
     }
 
@@ -846,7 +905,14 @@ pub struct Ticket {
     pub uses_left: Option<i64>,
 }
 
-/// Every attempt that carries a password runs exactly two argon2 operations, at the same time:
+#[derive(Clone)]
+struct VerifiedPermanent {
+    hash: String,
+    lookup: String,
+    original: Option<String>,
+}
+
+/// Every attempt carrying a password runs two argon2 operations at the same time:
 /// the permanent password verify (or the dummy hash) and the lookup key derivation. The extra
 /// password is the row with that key. Nothing depends on whether the server exists, is public,
 /// or how many passwords it has.
@@ -855,7 +921,7 @@ async fn check_passwords(
     key: &str,
     given: &str,
     permanent: Option<&str>,
-) -> Result<(bool, Option<Ticket>), ApiError> {
+) -> Result<(Option<VerifiedPermanent>, Option<Ticket>), ApiError> {
     let (permanent_ok, lookup) = tokio::join!(
         check_password(given, real_hash(permanent)),
         password_lookup(db, key, given),
@@ -865,7 +931,23 @@ async fn check_passwords(
         Some(extra) => live_ticket(db, key, &extra, now()).await?,
         None => None,
     };
-    Ok((permanent_ok, ticket))
+    let verified = if let Some(hash) = permanent.filter(|_| permanent_ok) {
+        let server = ServerKey::deciding(key);
+        // Only a pre-upgrade password re-keyed before its very first join lacks
+        // both lookup keys. Learn its historical key once, outside the write lock.
+        let original = match invites::unlearned_scope(db, server).await? {
+            Some(scope) => Some(password_lookup(db, &scope, given).await?),
+            None => None,
+        };
+        Some(VerifiedPermanent {
+            hash: hash.to_owned(),
+            lookup,
+            original,
+        })
+    } else {
+        None
+    };
+    Ok((verified, ticket))
 }
 
 #[derive(Clone, Copy)]
@@ -890,6 +972,7 @@ struct Gate {
     via: Via,
     banned: bool,
     ticket: Option<Ticket>,
+    permanent: Option<VerifiedPermanent>,
     joined: Joined,
     room: Option<joining::Room>,
 }
@@ -1033,6 +1116,12 @@ pub(crate) struct Reading {
 
 impl Reading {
     pub(crate) async fn now(db: &Db) -> Reading {
+        let mut reading = Self::site(db).await;
+        reading.public &= crate::infrastructure::domains::public_reading_allowed();
+        reading
+    }
+
+    async fn site(db: &Db) -> Reading {
         let allowed = crate::api::policy::effective(db, None).await;
         Reading {
             joining: allowed.server_joining(),
@@ -1087,7 +1176,9 @@ impl Reading {
 /// The servers of `keys`, in that order, that people who aren't members may read by name right
 /// now. A server that only members read, a missing one and one being purged are left out.
 pub(crate) async fn readable_by_name(db: &Db, keys: &[String]) -> sqlx::Result<Vec<String>> {
-    let reading = Reading::now(db).await;
+    // This list feeds the shared policy cache. Domain restrictions apply
+    // when selecting the public view, after the site values are cached.
+    let reading = Reading::site(db).await;
     let mut readable = Vec::new();
     for key in keys {
         if server_lite_now(db, key)
@@ -1318,11 +1409,13 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
         ServerJoining::Nobody => denied(),
     };
     let mut attempt = match proof.password {
+        Slot::Open(_) if proof.peer_budget => None,
         Slot::Open(Some(_)) | Slot::Code(_) => Some(Attempt::start(db, &key)?),
         Slot::Open(None) | Slot::Closed => None,
     };
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {LITE_COLUMNS} FROM servers WHERE name = $1 AND COALESCE(password_hash, '') <> '!purging'"
+        "SELECT {LITE_COLUMNS}, (SELECT home FROM fed_rooms WHERE server=$1 AND home=host LIMIT 1) AS held_home
+         FROM servers WHERE name = $1 AND COALESCE(password_hash, '') <> '!purging'"
     )))
     .bind(&key)
     .fetch_optional(db)
@@ -1346,6 +1439,28 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
         ),
         None => (false, false, false),
     };
+    // A held copy may have outlived the account's membership, a policy
+    // change or a host block. Recheck before either REST or WS sees it.
+    if let Some(row) = &row
+        && let Some(home) = row.try_get::<Option<String>, _>("held_home")?
+        && !(who.site_admin && !member && matches!(proof.password, Slot::Closed))
+    {
+        let username = who.username.filter(|_| member).ok_or_else(denied)?;
+        if !crate::fed::rooms::can_read_copy(db, &key, &home, username).await?
+            || !crate::fed::rooms::hidden::member_visible(db, &key, username).await?
+        {
+            return Err(denied());
+        }
+    }
+    if !member
+        && !proof.managed
+        && let Some(username) = who.username
+        && !super::access_profiles::policy_for(db, username)
+            .await?
+            .can_read(&key, false)
+    {
+        return Err(denied());
+    }
     let room = match joined.waits() || !(member || who.site_admin) {
         true => joining::waiting_room(db, &key, &settings).await?,
         false => None,
@@ -1358,10 +1473,14 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
         Some(row) => row.try_get(3)?,
         None => None,
     };
+    let mut permanent = None;
     let checked = match proof.password {
         Slot::Open(Some(given)) | Slot::Code(given) => {
             match check_passwords(db, &key, given, hash.as_deref()).await {
-                Ok(checked) => Some(checked),
+                Ok((verified, ticket)) => {
+                    permanent = verified;
+                    Some((permanent.is_some(), ticket))
+                }
                 Err(e) => {
                     if let Some(attempt) = attempt.take() {
                         attempt.refund();
@@ -1436,6 +1555,7 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
         via,
         banned,
         ticket,
+        permanent,
         joined,
         room,
     })
@@ -1493,6 +1613,7 @@ pub struct ServerAccess {
     via: Via,
     user: Option<User>,
     ticket: Option<Ticket>,
+    permanent: Option<VerifiedPermanent>,
     /// How the viewer's gate applies: in for anyone who is not a member.
     joined: Joined,
     /// The waiting room a viewer who waits, or who is not a member, is limited to; none where
@@ -1552,6 +1673,7 @@ pub async fn resolve_invite(
         via,
         banned,
         ticket,
+        permanent,
         joined,
         room,
     } = gate(db, name, Who::of(viewer), proof).await?;
@@ -1565,6 +1687,7 @@ pub async fn resolve_invite(
             via,
             user: viewer.cloned(),
             ticket,
+            permanent,
             joined,
             room,
         }))),
@@ -1583,6 +1706,7 @@ pub async fn resolve_reading(
         via,
         banned,
         ticket,
+        permanent,
         joined,
         room,
     } = match gate(db, name, Who::of(viewer), &Proof::none()).await {
@@ -1597,6 +1721,7 @@ pub async fn resolve_reading(
             via,
             user: viewer.cloned(),
             ticket,
+            permanent,
             joined,
             room,
         })))),
@@ -1751,15 +1876,6 @@ impl ServerAccess {
         }
     }
 
-    /// Whether `password` is a live extra password of the server (the permanent password must
-    /// differ from them).
-    pub async fn is_live_extra_password(&self, db: &Db, password: &str) -> Result<bool, ApiError> {
-        let lookup = password_lookup(db, self.name(), password).await?;
-        Ok(extra_password(db, self.name(), &lookup)
-            .await?
-            .is_some_and(|extra| extra.live(now())))
-    }
-
     async fn permanent_hash(&self, db: &Db) -> Result<Option<String>, ApiError> {
         Ok(
             sqlx::query("SELECT password_hash FROM servers WHERE name = $1")
@@ -1851,6 +1967,48 @@ impl ServerAccess {
             .member_perms_in(&mut conn, username)
             .await?
             .unwrap_or(0))
+    }
+
+    /// Apps have no guest, staff or encrypted-server bypass. Recheck the
+    /// membership and account under the same server lock as the app query.
+    pub(crate) async fn app_member_in(
+        &self,
+        conn: &mut AnyConnection,
+        settings: &crate::api::Settings,
+    ) -> Result<(bool, bool), ApiError> {
+        let user = self.viewer().ok_or_else(not_found)?;
+        let row = sqlx::query(
+            "SELECT m.gate, s.creator FROM servers s
+             JOIN members m ON m.server = s.name
+             JOIN users u ON u.username = m.username
+             WHERE s.name = $1 AND m.username = $2 AND u.uid = $3
+             AND u.suspended_at IS NULL AND u.password_hash <> '!purging'
+             AND COALESCE(s.password_hash, '') <> '!purging'
+             AND NOT EXISTS (SELECT 1 FROM e2ee_spaces e WHERE e.server = s.name AND e.state = 'on')",
+        )
+        .bind(self.name())
+        .bind(&user.username)
+        .bind(user.uid)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(not_found)?;
+        if !Joined::applied(row.try_get(0)?, settings).acts()
+            || crate::api::bans::banned(&mut *conn, self.name(), &user.username).await?
+            || timed_out(&mut *conn, self.name(), &user.username)
+                .await?
+                .is_some()
+        {
+            return Err(not_found());
+        }
+        let bits = self
+            .member_perms_in(conn, &user.username)
+            .await?
+            .ok_or_else(not_found)?;
+        let creator = row.try_get::<Option<String>, _>(1)?;
+        Ok((
+            creator.as_deref() == Some(user.username.as_str()),
+            bits & Perm::ManageApps as i64 != 0,
+        ))
     }
 
     pub async fn member_perms_in(
@@ -1998,6 +2156,7 @@ impl ServerAccess {
                 via: self.via,
                 user: Some(user.plain()),
                 ticket: self.ticket,
+                permanent: self.permanent.clone(),
                 joined: self.joined,
                 room: self.room.clone(),
             }),
@@ -2046,7 +2205,8 @@ impl ServerAccess {
             .filter_map(|r| r.try_get(0).ok())
             .collect();
         let site = visitor::Site {
-            guests: on.contains("guests_enabled"),
+            guests: on.contains("guests_enabled")
+                && crate::infrastructure::domains::guests_allowed(),
             chat: on.contains("guest_chat_enabled"),
             voice: on.contains("guest_voice_enabled"),
         };
@@ -2607,6 +2767,7 @@ async fn configured_channel(
             via: Via::Public,
             user: None,
             ticket: None,
+            permanent: None,
             joined: Joined::IN,
             room: None,
         },
@@ -3115,9 +3276,11 @@ impl ResolvedChannel {
         if self.slowmode <= 0 {
             return Ok(());
         }
-        let last: Option<i64> = sqlx::query(
-            "SELECT created_at FROM messages WHERE channel_id = $1 AND author = $2 AND kind IN ('user', 'poll') ORDER BY id DESC LIMIT 1",
-        )
+        let last: Option<i64> = sqlx::query(if self.kind() == ChannelKind::Forum {
+            "SELECT created_at FROM messages WHERE channel_id = $1 AND author = $2 AND thread_root_id IS NULL AND kind IN ('user', 'poll') ORDER BY id DESC LIMIT 1"
+        } else {
+            "SELECT created_at FROM messages WHERE channel_id = $1 AND author = $2 AND kind IN ('user', 'poll') ORDER BY id DESC LIMIT 1"
+        })
         .bind(self.id)
         .bind(author)
         .fetch_optional(db)
@@ -3940,7 +4103,12 @@ impl ResolvedMessage {
         switches: &'a switches::Switches,
     ) -> Result<ThreadRight<'a>, ApiError> {
         let channel = self.plain()?.thread_channel()?;
-        channel.send_gate(db).await?;
+        if channel.kind() == ChannelKind::Forum {
+            // Forum openings use channel slow mode. Each post times its own replies.
+            channel.send_rights(db).await?;
+        } else {
+            channel.send_gate(db).await?;
+        }
         self.thread_start_gate(db, id).await?;
         Ok(ThreadRight {
             channel,
@@ -4284,7 +4452,17 @@ pub(crate) async fn may_delete_in(
     }
 }
 
-/// The text-channel rights of `user` across the servers it is a member of (unread counts, the
+/// Members still entitled to a reminder, checked again at delivery.
+pub(crate) async fn event_viewers(
+    db: &Db,
+    server: &str,
+    channel: i64,
+    names: &[String],
+) -> sqlx::Result<Vec<String>> {
+    channel_viewers(db, server, channel, names, None).await
+}
+
+/// The channel rights of `user` across the servers it is a member of (unread counts, the
 /// inbox), for the channels where they are not simply the rights of everyone: channels with rules
 /// or restrictions, every channel of a server whose @everyone lacks View, Send or Read history,
 /// and every channel of a server where the gate stops them. Membership is the proof: rows of servers the user has not joined never load. A site
@@ -4296,7 +4474,7 @@ pub(crate) async fn member_channel_rights(
 ) -> Result<HashMap<i64, ChannelAccess>, ApiError> {
     let open = (masks::VIEW | masks::SEND | masks::HISTORY) as i64;
     let channels = sqlx::query(
-        "SELECT c.id, c.server, c.restrict_view, c.restrict_send, s.everyone_perms FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 JOIN servers s ON s.name = c.server WHERE (c.kind = 'text' OR c.subkind = 'forum') AND (mem.gate <> 0 OR c.restrict_view <> 0 OR c.restrict_send <> 0 OR (s.everyone_perms IS NOT NULL AND (s.everyone_perms & $2) <> $2) OR EXISTS(SELECT 1 FROM channel_perms cp WHERE cp.channel_id = c.id))",
+        "SELECT c.id, c.server, c.restrict_view, c.restrict_send, s.everyone_perms, c.kind FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 JOIN servers s ON s.name = c.server WHERE (mem.gate <> 0 OR c.restrict_view <> 0 OR c.restrict_send <> 0 OR (s.everyone_perms IS NOT NULL AND (s.everyone_perms & $2) <> $2) OR EXISTS(SELECT 1 FROM channel_perms cp WHERE cp.channel_id = c.id))",
     )
     .bind(&user.username)
     .bind(open)
@@ -4306,7 +4484,7 @@ pub(crate) async fn member_channel_rights(
         return Ok(HashMap::new());
     }
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT cp.channel_id, {} FROM channel_perms cp JOIN channels c ON c.id = cp.channel_id JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE (c.kind = 'text' OR c.subkind = 'forum')",
+        "SELECT cp.channel_id, {} FROM channel_perms cp JOIN channels c ON c.id = cp.channel_id JOIN members mem ON mem.server = c.server AND mem.username = $1",
         perm_columns("cp")
     )))
     .bind(&user.username)
@@ -4337,7 +4515,8 @@ pub(crate) async fn member_channel_rights(
             true => &staff,
             false => &standings[&server],
         };
-        let mask = channel_mask(list, viewer, Some(id), everyone, restrict, false, false);
+        let voice = r.try_get::<String, _>(5)? == "voice";
+        let mask = channel_mask(list, viewer, Some(id), everyone, restrict, voice, false);
         out.insert(id, ChannelAccess::of(mask));
     }
     Ok(out)
@@ -6409,6 +6588,7 @@ mod tests {
                     .replace("{subject}", "u:alice")
                     .replace("{tag}", "1")
                     .replace("{guest}", "@guest:00000000000000aa")
+                    .replace("{host}", "peer.example.org")
                     .replace("{follow_id}", "1")
                     .replace("{aid}", "1")
                     .replace("{app}", "app_hush")
@@ -6416,12 +6596,16 @@ mod tests {
                     .replace("{cid}", "go")
                     .replace("{command}", "go");
                 assert!(!filled.contains('{'), "{route}: an unfilled part");
-                // The mention lookup checks its search text before it asks the gate.
-                let filled = match filled.ends_with("/mentions") {
-                    true => format!("{filled}?q=al"),
-                    false => filled,
+                // Submit valid filters so these requests reach the access gate.
+                let filled = match route.as_str() {
+                    "/servers/{name}/federation/hosts" => format!("{filled}?list=allow"),
+                    _ if filled.ends_with("/mentions") => format!("{filled}?q=al"),
+                    _ => filled,
                 };
                 let body = match (method.as_str(), route.as_str()) {
+                    ("put" | "delete", "/servers/{name}/federation/hosts/{host}") => {
+                        Some(r#"{"list":"allow"}"#)
+                    }
                     ("delete", "/messages/{id}/rich_embeds/{index}") => Some(REMOVED_CARDS),
                     ("post" | "put" | "patch", _) => Some("{}"),
                     _ => None,
@@ -8505,9 +8689,12 @@ mod tests {
             create("alice", "vault", r#"{"password":"pw"}"#.into()).await,
             err("Use at least 8 characters, or leave it blank for a generated one")
         );
+        extra(db, "vault", "spent-ticket", None, Some(1), 1, None).await;
+        extra(db, "vault", "recent-expiry", Some(now() - 1), None, 0, None).await;
+        extra(db, "vault", "recent-revoke", None, None, 0, Some(now() - 1)).await;
         assert_eq!(
-            create("alice", "vault", r#"{"password":"expired-pw"}"#.into()).await,
-            err("That password was already used here. Pick another one")
+            create("alice", "vault", r#"{"password":"spent-ticket"}"#.into()).await,
+            err("That password was used up. Pick another one.")
         );
         assert_eq!(
             create("alice", "vault", r#"{"expires_in":30}"#.into()).await,
@@ -9167,12 +9354,9 @@ mod tests {
         for n in stored..500 {
             exec(db, &format!("INSERT INTO server_passwords(server, hash, lookup, created_at, revoked_at) VALUES('vault', '!lookup', 'dead{n}', 0, 1)")).await;
         }
-        assert_eq!(
-            create().await.map(|_| ()).map_err(|e| e.1),
-            Err(
-                "Too many old passwords. They are removed 30 days after they stop working"
-                    .to_string()
-            )
+        assert!(
+            create().await.is_ok(),
+            "ended rows do not consume the live limit"
         );
         done(state, path).await;
     }

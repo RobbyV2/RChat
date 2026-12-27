@@ -92,10 +92,54 @@ fn cleanup(dir: &Path) {
 }
 
 #[tokio::test]
+async fn embedded_docs_use_the_bundled_pages_and_the_live_site_switch() {
+    use crate::server::{Frontend, build_router};
+
+    let (state, path) = temp_state("embedded_docs").await;
+    let config = crate::config::AppConfig::defaults();
+    let assets = Router::new().fallback(|uri: Uri| async move {
+        (
+            [(
+                axum::http::header::CONTENT_SECURITY_POLICY,
+                "script-src 'self'",
+            )],
+            format!("bundled {uri}"),
+        )
+    });
+    let router = build_router(
+        Some(Frontend::Service(assets)),
+        None,
+        &config,
+        state.clone(),
+    );
+    let (base, server) = serve(router).await;
+    let (status, location, _) = get(&base, "/docs?lang=en").await;
+    assert_eq!(status, StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(location, "/docs/?lang=en");
+    for page in ["/docs/", "/docs/install/?v=1", "/docs/_astro/app.js"] {
+        let (status, _, response) = get(&base, page).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            header(&response, "content-security-policy"),
+            "script-src 'self'"
+        );
+        assert_eq!(response.text().await.unwrap(), format!("bundled {page}"));
+    }
+    site_sets(&state, serde_json::json!({ "docs": false })).await;
+    for page in ["/docs", "/docs/install/", "/docs/_astro/app.js"] {
+        let (status, _, response) = get(&base, page).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(response.text().await.unwrap().contains("turned off"));
+    }
+    server.abort();
+    done(state, path).await;
+}
+
+#[tokio::test]
 async fn the_built_site_is_served_under_docs_with_its_policy() {
     let (state, path) = temp_state("docs_site").await;
     let dir = site("served");
-    let (base, server) = serve(routes(dir.clone(), state.clone())).await;
+    let (base, server) = serve(routes(dir.clone(), state.clone(), None)).await;
 
     let (status, location, _) = get(&base, "/docs").await;
     assert_eq!(
@@ -242,7 +286,7 @@ async fn the_site_switch_turns_the_site_off_with_a_page_that_says_so() {
     let (state, path) = temp_state("docs_switch").await;
     assert!(Settings::cached(&state.db).await.docs, "on by default");
     let dir = site("switch");
-    let (base, server) = serve(routes(dir.clone(), state.clone())).await;
+    let (base, server) = serve(routes(dir.clone(), state.clone(), None)).await;
 
     site_sets(&state, serde_json::json!({ "docs": false })).await;
     for asked in [
@@ -279,7 +323,7 @@ async fn the_env_switch_seeds_the_site_off() {
     let settings = Settings::cached(&state.db).await;
     assert!(!settings.on(Feature::Docs));
     let dir = site("env");
-    let docs = Docs::new(dir.clone(), state.clone());
+    let docs = Docs::new(dir.clone(), state.clone(), None);
     assert!(matches!(docs.open(&settings).await, Err(Closed::Off)));
     cleanup(&dir);
     done(state, path).await;
@@ -292,7 +336,7 @@ async fn a_folder_without_a_build_answers_a_page_that_says_so() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("guides")).expect("dir");
     std::fs::write(dir.join("guides/page.html"), "kept").expect("write");
-    let (base, server) = serve(routes(dir.clone(), state.clone())).await;
+    let (base, server) = serve(routes(dir.clone(), state.clone(), None)).await;
     for asked in ["/docs/", "/docs/guides/page.html"] {
         let (status, _, res) = get(&base, asked).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{asked}");
@@ -303,7 +347,11 @@ async fn a_folder_without_a_build_answers_a_page_that_says_so() {
         );
     }
     server.abort();
-    let elsewhere = routes(PathBuf::from("/nonexistent/rchat-docs"), state.clone());
+    let elsewhere = routes(
+        PathBuf::from("/nonexistent/rchat-docs"),
+        state.clone(),
+        None,
+    );
     let (base, server) = serve(elsewhere).await;
     let (status, _, res) = get(&base, "/docs/").await;
     assert_eq!(status, StatusCode::NOT_FOUND);

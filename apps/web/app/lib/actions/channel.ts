@@ -2,6 +2,7 @@
 // list, and the rows of a server's own menu that add to that list. Marking a channel read and
 // muting it are the open place's commands (place.ts).
 
+import { callBlock } from '../policy'
 import { Volume2 } from 'lucide-react'
 import { viewingActions } from './viewing'
 import { channelTarget, type ViewingTarget } from '../viewing'
@@ -435,6 +436,7 @@ const onServer = { scope: 'server', targets: ['server', 'p2p_server'] } as const
 const channelRows: Action[] = [
   {
     id: 'channel_join_voice',
+    unavailable: ({ s, target }) => (target.kind === 'channel' ? callBlock(s) : null),
     title: 'Join Voice',
     icon: Volume2,
     ...onChannel,
@@ -443,7 +445,11 @@ const channelRows: Action[] = [
     subtitle: ctx => (voiceOf(ctx)?.state.capacityBlocked ? VOICE_CHANNEL_FULL : undefined),
     available: ctx => {
       const at = voiceOf(ctx)
-      return !!at && !at.state.connected && at.state.off === null
+      return (
+        !!at &&
+        !at.state.connected &&
+        (at.state.off === null || (ctx.target.kind === 'channel' && !!callBlock(ctx.s)))
+      )
     },
     run: ctx => {
       const at = voiceOf(ctx)
@@ -468,7 +474,7 @@ const channelRows: Action[] = [
   notifySettings('channel_notify', 'channel', ['channel', 'p2p_channel'], ctx => {
     const t = ctx.target
     if (t.kind === 'channel')
-      return t.channel.kind === 'text'
+      return t.channel.kind === 'text' || t.channel.kind === 'forum'
         ? { kind: 'channel', id: t.channel.id, server: t.server }
         : null
     if (t.kind === 'p2p_channel' && ctx.identity && t.ch.kind !== 'voice')

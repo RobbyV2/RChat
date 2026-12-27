@@ -41,6 +41,8 @@ test('other refusals stay in the form line', () => {
     'Pick 7 words from your word set',
     'Provide exactly one of password or words',
     'Invalid avatar color',
+    'Sign-up needs a registration code',
+    'That code expired.',
   ])
     expect([message, signupField(400, message)]).toEqual([message, 'form'])
   for (const status of [401, 404, 423, 429, 500, 503])

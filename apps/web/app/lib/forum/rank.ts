@@ -1,3 +1,6 @@
+import { titleFrom, type Sort } from './rules'
+export type { Sort } from './rules'
+
 // Forum ranking is shared by hosted list queries and P2P views. Values stay integer-compatible
 // with the server's stored hot score, including negative scores and pre-epoch posts.
 export const HOT_EPOCH = 1_134_028_003
@@ -11,7 +14,6 @@ export const hot = (score: number, createdSecs: number): number => {
   )
 }
 
-export type Sort = 'activity' | 'new' | 'hot' | 'top' | 'replies'
 export type TopWindow = 'day' | 'week' | 'month' | 'year' | 'all'
 export const WINDOW_SECS: Record<TopWindow, number> = {
   day: 86_400,
@@ -56,7 +58,7 @@ export const page = (
 ) => {
   const pinned = posts
     .filter(post => post.pin !== null)
-    .sort((a, b) => (a.pin as number) - (b.pin as number) || a.id - b.id)
+    .sort((a, b) => (a.pin as number) - (b.pin as number) || b.id - a.id)
     .map(post => post.id)
   const window = sort === 'top' ? WINDOW_SECS[options.window ?? 'week'] : Number.POSITIVE_INFINITY
   const now = options.now ?? 0
@@ -69,15 +71,4 @@ export const page = (
 }
 
 export const UNTITLED = 'Untitled post'
-export const deriveTitle = (text: string, max = 150): string => {
-  const line = text
-    .split('\n')
-    .map(value => value.trim())
-    .find(value => value !== '')
-  if (line === undefined) return UNTITLED
-  const bare = line
-    .replace(/^(#{1,6}|>|[-*+]|\d+\.)\s+/, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return bare ? Array.from(bare).slice(0, max).join('') : UNTITLED
-}
+export const deriveTitle = titleFrom

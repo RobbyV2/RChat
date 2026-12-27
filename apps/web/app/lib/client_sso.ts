@@ -79,6 +79,27 @@ export interface ConsentResult {
   origin: string
   challenge: string
   code?: string
+  loopback_state?: string
+}
+
+// The destination comes from the issuing instance's consent record. Never
+// interpolate a hostname or path supplied by the browser's URL fragment.
+export function loopbackReturn(details: ConsentResult, allow: boolean): string {
+  const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})$/.exec(details.origin)
+  const state = details.loopback_state ?? ''
+  if (
+    !match ||
+    Number(match[1]) < 1024 ||
+    Number(match[1]) > 65535 ||
+    !/^[A-Za-z0-9_-]{43}$/.test(state) ||
+    (allow && !/^[a-f0-9]{64}$/.test(details.code ?? ''))
+  )
+    throw Error(errorText('expired'))
+  const url = new URL('http://127.0.0.1:' + match[1] + '/sso')
+  if (allow) url.searchParams.set('code', details.code!)
+  else url.searchParams.set('error', 'denied')
+  url.searchParams.set('state', state)
+  return url.href
 }
 export async function decideClientConsent(
   receipt: string,

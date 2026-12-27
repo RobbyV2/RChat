@@ -1,7 +1,8 @@
 import { destinationChannel, loadedMessage } from './channel_content'
 import { memberPostsRefusal } from './channel_follows'
 import type { AccountSession } from './client/session'
-import { rate, Refused } from './refusal'
+import { offAccount, rate, Refused } from './refusal'
+import { dmWriteBlock, policyOf } from './policy'
 import { SLOWMODE_MAX } from './rules'
 import { int, obj, record } from './schema'
 import { channelCan } from './selectors'
@@ -57,16 +58,17 @@ function recent(posts: SlowPosts, now: number, persist: boolean): SlowPosts {
 export const restoreSlowPosts = (acct: AccountSession, username: string | null) =>
   recent(history.read(acct.conn, username), acct.time.now(), true)
 
+function threadParent(state: RChatState, key: string) {
+  const root = Number(key.slice(1))
+  return state.panel?.kind === 'thread' && state.panel.root.id === root
+    ? state.panel.root
+    : loadedMessage(state, root)
+}
+
 export function slowChannelId(state: RChatState, key: string | null) {
   if (key?.startsWith('c')) return Number(key.slice(1))
   if (!key?.startsWith('t')) return null
-  const root = Number(key.slice(1))
-  return (
-    (state.panel?.kind === 'thread' && state.panel.root.id === root
-      ? state.panel.root
-      : loadedMessage(state, root)
-    )?.channel_id ?? null
-  )
+  return threadParent(state, key)?.channel_id ?? null
 }
 
 export function hostedSlowMode(state: RChatState, key: string | null) {
@@ -89,6 +91,18 @@ export function hostedSlowMode(state: RChatState, key: string | null) {
 
 // A long-running upload can still hold the post after its first interval has elapsed.
 export function hostedPostRefusal(state: RChatState, key: string | null, now: number) {
+  if (key && policyOf(state)?.values.dm_writes === false) {
+    const dmId = key.startsWith('d')
+      ? Number(key.slice(1))
+      : key.startsWith('t')
+        ? threadParent(state, key)?.dm_id
+        : null
+    const dm = dmId && state.dms.find(d => d.id === dmId)
+    if (dm && !dm.is_self) {
+      const line = dmWriteBlock(state, dm.other.username)
+      if (line) return new Refused(offAccount('dm_writes', line))
+    }
+  }
   const id = slowChannelId(state, key)
   if (id !== null && destinationChannel(state, 'c' + id)?.channel.member_posts === false)
     return memberPostsRefusal()

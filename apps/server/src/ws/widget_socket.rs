@@ -133,6 +133,14 @@ impl Seat<'_> {
         let ours = |server: &str| server == self.server;
         match ev {
             WsEvent::SettingsChanged { .. } => true,
+            WsEvent::PolicyChanged {
+                username: Some(username),
+                ..
+            }
+            | WsEvent::SiteAdminChanged {
+                username: Some(username),
+                ..
+            } => me(username),
             WsEvent::TokensRevoked { username } | WsEvent::Banned { username } => me(username),
             WsEvent::ChannelPermsChanged { server, channel_id }
             | WsEvent::ChannelDeleted {

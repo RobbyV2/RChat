@@ -16,7 +16,7 @@ Use a custom WAF Managed Challenge rule scoped to page traffic. A site-wide chal
 
 ```text
 (http.host eq "chat.example.com" and
- not http.request.uri.path matches r"^/(?:(?:api|\.well-known|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)" and
+ not http.request.uri.path matches r"^/(?:(?:api|\.well-known|brand|fed|ap|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)" and
  not http.request.uri.path matches r"^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)")
 ```
 

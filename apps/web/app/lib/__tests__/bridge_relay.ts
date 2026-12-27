@@ -142,12 +142,13 @@ export class FakeRelay {
 
   // Asks the bridge what visitors see of a room; null when it shows nothing.
   ask(
-    what: 'view' | 'page' | 'frame' | 'frame_page' | 'post' | 'voice',
+    what: 'view' | 'page' | 'frame' | 'frame_page' | 'frame_forum' | 'post' | 'voice',
     room: string,
     more: {
       ch?: string
       before?: string
       frame?: string
+      post?: string
       body?: string
       g?: string
       hushed?: boolean

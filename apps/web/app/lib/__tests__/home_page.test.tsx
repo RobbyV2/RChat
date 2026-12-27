@@ -161,6 +161,42 @@ describe('going home', () => {
     expect(st().home).toBe(true)
     expect(pushed).toEqual(['/'])
   })
+
+  test('Browse servers opens a searchable page from Home and Back returns to Home', () => {
+    useStore.setState({
+      me: me('alice', {
+        servers: [
+          {
+            name: 'club',
+            display_name: 'Tea club',
+            description: 'Meet on Saturdays',
+            creator: null,
+            is_admin: false,
+            banner_color: '#227744',
+            icon_image: null,
+            icon_kind: 'letter',
+            name_color: null,
+            profiles_mode: 'all',
+            timed_out_remaining: null,
+            timed_out_until: null,
+          },
+        ],
+      }),
+      serverBrowser: false,
+      home: true,
+    })
+    expect(render()).toContain('Browse servers')
+    st().goHome('servers')
+    const html = render()
+    expect(html).toContain('aria-label="Search joined servers"')
+    expect(html).toContain('data-server-card')
+    expect(html).toContain('Tea club')
+    expect(html).toContain('Meet on Saturdays')
+    expect(html).toContain('#227744')
+    expect(html).not.toContain('Quick actions')
+    st().goHome()
+    expect(render()).not.toContain('aria-label="Server browser"')
+  })
 })
 
 describe('recent visits', () => {

@@ -17,6 +17,9 @@ pub(crate) enum Security {
     CodesOn,
     CodesOff,
     AdminTwoFactorReset,
+    SiteAdminChanged(bool),
+    AdminPasswordReset,
+    AdminSignOut,
     NewRecoveryCodes,
     PersonalToken {
         name: String,
@@ -48,6 +51,10 @@ impl Security {
                 "Two-factor was turned on. Keep your recovery codes somewhere safe.".to_string()
             }
             Security::AdminTwoFactorReset => "A site admin reset your two-factor.".to_string(),
+            Security::SiteAdminChanged(true) => "You can now manage this site.".to_string(),
+            Security::SiteAdminChanged(false) => "You're no longer a site admin here.".to_string(),
+            Security::AdminPasswordReset => "Another site admin reset your password.".to_string(),
+            Security::AdminSignOut => "Another site admin signed you out.".to_string(),
             Security::PersonalToken {
                 name,
                 never,
@@ -88,6 +95,9 @@ impl Security {
             Security::PhraseSignIn => Some(Alert::PhraseSignIn),
             Security::RecoveryCodeSignIn { left: _ } => Some(Alert::RecoveryCodeSignIn),
             Security::CodesOn
+            | Security::SiteAdminChanged(_)
+            | Security::AdminPasswordReset
+            | Security::AdminSignOut
             | Security::CodesOff
             | Security::NewRecoveryCodes
             | Security::PersonalToken { .. }
