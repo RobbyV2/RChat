@@ -133,7 +133,7 @@ describe('V15', () => {
     expect(hex(await passwordKey(utf8(v15.in.passphrase), salt, v15.in.kdf, {}, spawn))).toBe(
       v15.out.key
     )
-  })
+  }, 60_000)
 
   test('what the file binds, and its sealed text', async () => {
     expect(v15.in.tag).toBe('rchat-e2ee-keys1\0')

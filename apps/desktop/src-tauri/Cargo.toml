@@ -27,7 +27,6 @@ time = "0.3"
 tauri-plugin-opener = "2.7"
 tauri-plugin-clipboard-manager = "2.5"
 tauri-plugin-dialog = "2.8"
-tauri-plugin-deep-link = "2.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
@@ -71,6 +70,7 @@ libc = "0.2"
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-fs = "2.7"
+tauri-plugin-deep-link = "2.6"
 tauri-plugin-rchat-share = { path = "../plugins/share" }
 tauri-plugin-rchat-push = { path = "../plugins/push" }
 

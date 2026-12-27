@@ -168,7 +168,7 @@ test('the hosted adapter sends media fields on create and only removes attachmen
   ])
 })
 
-test('stills retain descriptions and the original still-only API while recordings use media_upload', async () => {
+test('images retain descriptions and the original image-only API while recordings use media_upload', async () => {
   const { account, uploads, prepare, session } = writer()
   const image = still()
   const alt = '🌍'.repeat(1000)
@@ -337,7 +337,7 @@ test('a selected file cannot move between logins or attach after a change to its
   await expect(prepare(movie)).rejects.toThrow('changed')
 })
 
-test('a home guest reads a posted still with only the chosen server grant and no tab cookies', async () => {
+test('a home guest reads a posted image with only the chosen server grant and no tab cookies', async () => {
   const account = testSession(
     new InstanceConnection(endpointsFrom('https://instance.test', null), null, true, true)
   )

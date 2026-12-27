@@ -65,7 +65,7 @@ const notice: InboxItem = {
   media_filename: null,
 }
 
-test('Following and Events filter independently and still respect folder and text filters', () => {
+test('Following and Events filter independently while respecting folder and text filters', () => {
   const follow = entryOf(FOLLOWS_INBOX, notice)
   const event = entryOf('instance', {
     ...notice,

@@ -156,7 +156,7 @@ async fn saved_pages_keep_save_order_and_recheck_current_visibility() {
 }
 
 #[tokio::test]
-async fn boosts_add_only_still_public_posts_by_visible_accounts() {
+async fn boosts_add_only_public_posts_by_visible_accounts() {
     for (state, temp) in each_db("profile_reactions_boosts").await {
         let app = setup(&state).await;
         let id = post(&app, "alice", "public", "public").await;

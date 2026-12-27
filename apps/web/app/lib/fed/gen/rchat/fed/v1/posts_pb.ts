@@ -166,3 +166,4 @@ export const PostsService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_rchat_fed_v1_posts, 0);
+

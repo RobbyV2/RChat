@@ -392,7 +392,7 @@ async fn runtime_bounds_fuel_memory_output_and_guest_authority() {
 }
 
 #[tokio::test]
-async fn action_writes_still_require_visible_fields_and_room_under_the_quota() {
+async fn action_writes_require_visible_fields_and_room_under_the_quota() {
     let mut db = database().await;
     let mut hidden = app(&constant(json!({"result":null, "writes":[
         {"op":"update","id":"visible","version":4,"values":{"memo":"guessed"}}

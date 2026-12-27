@@ -106,6 +106,27 @@ const SWITCHES = [
   'outgoing_webhooks',
   'incoming_webhooks',
   'calls',
+  'apps_remote',
+  'profile_posts',
+  'guest_posts',
+  'public_posts',
+  'post_media',
+  'post_rss',
+  'post_follows',
+  'post_replies',
+  'post_boosts',
+  'post_favorites',
+  'social_feed',
+  'social_ranking',
+  'recommendations',
+  'activitypub',
+  'post_video',
+  'post_audio',
+  'post_tags',
+  'post_search',
+  'post_polls',
+  'post_notices',
+  'post_bookmarks',
 ]
 
 describe('feature switches', () => {
@@ -149,6 +170,13 @@ describe('feature switches', () => {
       'calls',
       'following',
       'fun_effects',
+      'profile_posts',
+      'guest_posts',
+      'public_posts',
+      'post_media',
+      'post_rss',
+      'post_follows',
+      'social_feed',
     ]
     for (const key of SWITCHES.filter(k => !kept.includes(k)))
       expect([key, s[key as keyof SiteSettings]]).toEqual([key, false])

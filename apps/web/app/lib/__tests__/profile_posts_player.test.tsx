@@ -104,7 +104,7 @@ test('guest players follow the audience, site and attachment settings', () => {
   }
 })
 
-test('the current reader, session and live policy must still permit a reveal', () => {
+test('the current reader, session and live policy must permit a reveal', () => {
   const { account, initial, render } = reader(false)
   const policy = cell<typeof enabled | null>(null)
   Object.assign(socialAccess(account), policy)

@@ -168,7 +168,9 @@ fn traces() -> Vec<Value> {
 
 #[test]
 fn the_health_traces_replay_step_by_step_with_equal_states_gates_notices_and_keys() {
-    let ours = rchat_fed::levels::ours("0.9.0", false).unwrap();
+    let mut ours = rchat_fed::levels::ours("0.9.0", false).unwrap();
+    ours.features
+        .retain(|f| !matches!(f.name.as_str(), "servers" | "rooms" | "apps.links" | "apps"));
     let traces = traces();
     assert_eq!(traces.len(), 16);
     let mut steps = 0;

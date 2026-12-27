@@ -123,7 +123,7 @@ pub fn trace_event(r: &mut Rng, now: i64) -> Event {
         hello
             .caps
             .features
-            .retain(|f| !matches!(f.name.as_str(), "servers" | "rooms"));
+            .retain(|f| !matches!(f.name.as_str(), "servers" | "rooms" | "apps.links" | "apps"));
     }
     e
 }

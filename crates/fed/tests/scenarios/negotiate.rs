@@ -250,7 +250,7 @@ fn every_method_in_the_schema_belongs_to_one_service_of_the_table() {
         }
     }
     assert!(empty.is_empty());
-    assert_eq!(methods.len(), 48);
+    assert_eq!(methods.len(), 49);
     let of = |path: &str| Service::of_method(path);
     for path in &methods {
         assert!(of(path).is_some(), "{path}");

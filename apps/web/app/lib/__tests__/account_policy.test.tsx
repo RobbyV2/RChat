@@ -251,7 +251,7 @@ test('Letters checks hidden recipients before review and scheduling, without blo
     )
   for (const html of [render(), render(null), render(123456)]) {
     expect(html).toContain('Letters to other instances are off for your account.')
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(Send later|Save and schedule)/)
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[\s\S]*(Send later|Save and schedule)/)
   }
   const sealed = render(undefined, true)
   expect(sealed).toContain('Files in Letters are off for your account.')

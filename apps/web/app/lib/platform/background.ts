@@ -27,7 +27,7 @@ export const pausesHidden = (
 interface PageEvents {
   visibilityState: string
   addEventListener(type: string, fn: () => void): void
-  removeEventListener(type: string, fn: () => void): void
+  removeEventListener?(type: string, fn: () => void): void
 }
 
 // Calls `onResume` with how long the page was away when it shows again after `gapMs` or more
@@ -54,8 +54,11 @@ export const resumeAfter = (
   doc.addEventListener('freeze', hide)
   doc.addEventListener('resume', show)
   return () => {
-    doc.removeEventListener('visibilitychange', visibility)
-    doc.removeEventListener('freeze', hide)
-    doc.removeEventListener('resume', show)
+    // A few embedded shells expose only addEventListener on their document shim. The
+    // subscription still works there, and cleanup must remain best-effort rather than
+    // turning sign-out into an uncaught error.
+    doc.removeEventListener?.('visibilitychange', visibility)
+    doc.removeEventListener?.('freeze', hide)
+    doc.removeEventListener?.('resume', show)
   }
 }

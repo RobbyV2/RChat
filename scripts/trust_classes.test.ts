@@ -185,7 +185,7 @@ describe('trust classes', () => {
 
   test('sign-up spends a whole sign-in token and relay tickets and chat pay as realtime', () => {
     expect(table.routes.signin_all).toEqual(['POST /auth/register'])
-    expect(table.routes.realtime).toEqual(['POST /relay/ticket', 'GET /ws'])
+    expect(table.routes.realtime).toEqual(['POST /relay/ticket', 'GET /ws', 'GET /ws/g/{key}'])
     expect(table.routes.signin).toContain('POST /auth/login')
     expect(table.routes.create).toContain('POST /servers')
     expect(table.routes.media).toContain('GET /media/{id}')

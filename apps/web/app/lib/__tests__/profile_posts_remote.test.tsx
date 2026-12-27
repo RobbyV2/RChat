@@ -135,7 +135,7 @@ test('follow confirms the selected account and never sends arbitrary post fields
   expect(calls).toEqual([[address, { account: page.account }]])
 })
 
-test('disabling remote reads still permits local list management and unfollow', async () => {
+test('disabling remote reads permits local list management and unfollow', async () => {
   const { account, reader } = setup()
   account.store.setState(s => ({ settings: { ...s.settings, fed: false } }))
   let requests = 0

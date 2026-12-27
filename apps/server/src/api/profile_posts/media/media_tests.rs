@@ -762,7 +762,7 @@ async fn video_and_poster_are_claimed_and_withdrawn_together() {
 }
 
 #[tokio::test]
-async fn a_still_can_have_an_accessible_description_without_changing_its_route() {
+async fn an_image_can_have_an_accessible_description_without_changing_its_route() {
     for (state, temp) in each_db("profile_still_description").await {
         let app = setup(&state).await;
         file(&state, FIRST, &png(&halves(48, 24))).await;

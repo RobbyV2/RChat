@@ -176,7 +176,7 @@ mod tests {
         let held = json!({"ev":{"t":"msg","dev":"d","seq":3},"c":{"ch":"c","body":"private"}});
         load.record("m".into(), false, true, Some(6.), false);
         let m = load.compact("m".into(), &held, Metadata::default());
-        assert_eq!(m["c"], json!({"ch":"c"}));
+        assert_eq!(m["c"], json!({"ch":"c","forum_text":true}));
         let bare = json!({"ev":{"t":"msg","dev":"d","seq":4,"cprev":"m"},"c":null});
         let info =
             serde_json::from_value(json!({"chan":"c","thread":"t","evicted":true,"vouched":true}))

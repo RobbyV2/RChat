@@ -60,11 +60,14 @@
     "letters_draft_delete": "delete",
     "admin_config_reload": "reload",
     "app_delete_reply": "delete",
+    "activitypub_remove_reply": "delete",
     "clear_dm_apps": "clear",
     "doc_restore": "restore",
     "remove_workspace": "remove",
     "profile_posts_delete_post": "delete",
-    "delete_placement_group": "delete"
+    "delete_placement_group": "delete",
+    "unpin_ipfs_media": "delete",
+    "profile_posts_poll_close": "delete"
   },
   "ordinary": [
     "leave_server",
@@ -156,6 +159,9 @@
     "remote_close_poll": "A remote poll can be reopened",
     "remote_reopen_poll": "A remote poll can be closed again",
     "remote_retract_vote": "A remote vote can be cast again",
-    "remote_unpin": "A remote message can be pinned again"
+    "remote_unpin": "A remote message can be pinned again",
+    "forum_clear_vote": "A vote can be cast again",
+    "forum_revision_restore": "A hidden revision can be hidden again",
+    "profile_posts_delete_reaction": "A reaction can be added again"
   }
 }

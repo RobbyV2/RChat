@@ -109,7 +109,7 @@ const FITTED_LINE = (display: string, username: string) =>
 test('a member list name fits its row, with the whole name in its tooltip', async () => {
   const row = (u: ReturnType<typeof user>, color?: string, icon?: Look['icon']) =>
     renderToStaticMarkup(<MemberName user={shownUser(u, null)} color={color} icon={icon} />)
-  const cls = 'class="streamer min-w-0 truncate text-sm"'
+  const cls = 'class="streamer min-w-0 truncate text-sm font-medium"'
   const box = (inner: string) =>
     renderToStaticMarkup(
       <Row as="span" gap="2xs" place="flex-1">

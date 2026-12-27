@@ -85,7 +85,7 @@ test('revoking while a worker starts closes it before it becomes active', async 
   expect(await lifecycle.start(bytes)).toBeNull()
 })
 
-test('a failure to persist disablement or revocation still stops the worker and reports failure', async () => {
+test('a failure to persist disablement or revocation stops the worker and reports failure', async () => {
   for (const action of ['disable', 'revoke'] as const) {
     const device = memory()
     const bytes = archive(pluginFiles())

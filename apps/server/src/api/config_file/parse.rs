@@ -485,7 +485,7 @@ fn parse(input: &str, path: String, seeds: &ControlSeeds, limits: &Limits) -> an
         }
         anyhow::anyhow!("{path}:{line}: invalid TOML or wrong type")
     };
-    let raw = toml::de::DeTable::parse(input).map_err(&failure)?;
+    let raw = toml::de::DeTable::parse(input).map_err(failure)?;
     let mut notes = Notes::default();
     positions(raw.get_ref(), "", &starts, &mut notes.lines);
     let mut doc = Root::deserialize(toml::de::Deserializer::from(raw)).map_err(failure)?;

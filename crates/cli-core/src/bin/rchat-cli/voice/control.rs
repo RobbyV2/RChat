@@ -621,7 +621,7 @@ mod tests {
     }
 
     #[test]
-    fn holding_a_modifier_at_space_release_still_closes_the_mic() {
+    fn holding_a_modifier_at_space_release_closes_the_mic() {
         let mut controls = Controls::new(&Options {
             ptt: true,
             ..Default::default()

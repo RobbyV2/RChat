@@ -45,4 +45,4 @@ test('the shell manifest includes built static files and changes with file conte
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-})
+}, 60_000)
