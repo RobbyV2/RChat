@@ -53,7 +53,14 @@
       }
     ]
   },
-  "keywords": ["chat", "webrtc", "rust", "postgresql", "self-hosted", "container"],
+  "keywords": [
+    "chat",
+    "webrtc",
+    "rust",
+    "postgresql",
+    "self-hosted",
+    "container"
+  ],
   "logo": "https://raw.githubusercontent.com/RobbyV2/RChat/main/assets/rchat_r.png",
   "name": "RChat",
   "repository": "https://github.com/RobbyV2/RChat",
