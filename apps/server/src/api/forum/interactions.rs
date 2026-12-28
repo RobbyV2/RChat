@@ -360,6 +360,9 @@ pub async fn engagement(
     Ok(Json(tallies))
 }
 
+/// Only active follow levels may appear in listings, downloads and notifications.
+pub(super) const FOLLOWING: &str = "f.level IN ('all','mentions')";
+
 async fn set_follow(
     state: &AppState,
     user: &User,
@@ -373,6 +376,9 @@ async fn set_follow(
     {
         return Err(not_found());
     }
+    // Deleted replies can make a later reply look like the first. Keep the forum
+    // opt-out so automatic following cannot overwrite the reader's choice.
+    let level = level.or((channel.kind() == ChannelKind::Forum).then_some("off"));
     if let Some(level) = level {
         let changed = sqlx::query("INSERT INTO thread_follows(username,root_id,level,created_at)
             SELECT $1, m.id, $2, $3 FROM messages m JOIN channels c ON c.id=m.channel_id

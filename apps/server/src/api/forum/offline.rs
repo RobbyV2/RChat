@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 
 use super::{
     config::{self, ForumConfig},
+    interactions::FOLLOWING,
     listing::answer_join,
     posts::{PostSummary, SUMMARY_COLUMNS},
 };
@@ -104,7 +105,7 @@ impl<'a> ForumDownload<'a> {
              {answer}
              LEFT JOIN forum_post_tags t ON t.message_id=p.message_id
              LEFT JOIN votes v ON v.message_id=m.id AND v.voter=$2 AND v.server=$3
-             LEFT JOIN thread_follows f ON f.root_id=p.message_id AND f.username=$4 AND f.created_at >= $5
+             LEFT JOIN thread_follows f ON f.root_id=p.message_id AND f.username=$4 AND f.created_at >= $5 AND {FOLLOWING}
              WHERE m.channel_id=$1 AND m.id IN ({ids}) AND m.expires_at IS NULL AND m.e2ee=0
              AND (p.message_id IS NOT NULL OR v.value IS NOT NULL)
              ORDER BY m.id, t.tag_id"

@@ -7,6 +7,7 @@ use sqlx::Row;
 
 use super::{
     config::{ForumConfig, ForumVotes, can_open, is_moderator, load},
+    interactions::FOLLOWING,
     posts::{PostPage, PostQuery, PostSummary, SUMMARY_COLUMNS},
 };
 use crate::{
@@ -106,7 +107,7 @@ impl Selection {
         };
         if query.following == Some(true) {
             let user = viewer.ok_or_else(not_found)?;
-            filters.push(format!("EXISTS (SELECT 1 FROM thread_follows f WHERE f.root_id=p.message_id AND f.username={} AND f.created_at>={})", param(&user.username),user.created_at));
+            filters.push(format!("EXISTS (SELECT 1 FROM thread_follows f WHERE f.root_id=p.message_id AND f.username={} AND f.created_at>={} AND {FOLLOWING})", param(&user.username),user.created_at));
         }
         if let Some(id) = query.post_id {
             filters.push(format!("p.message_id = {id}"));
@@ -309,7 +310,7 @@ pub(super) async fn page(
                 LEFT JOIN read_state t ON t.username=$3 AND t.scope='t'||p.message_id
                 LEFT JOIN read_state c ON c.username=$3 AND c.scope='c'||p.channel_id
                 LEFT JOIN votes v ON v.message_id=p.message_id AND v.voter=$1 AND v.server=$2
-                LEFT JOIN thread_follows f ON f.root_id=p.message_id AND f.username=$3 AND f.created_at>=$4
+                LEFT JOIN thread_follows f ON f.root_id=p.message_id AND f.username=$3 AND f.created_at>=$4 AND {FOLLOWING}
                 WHERE p.channel_id=$5 AND p.message_id IN ({})",ids.join(","));
             let mine = sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(voter)

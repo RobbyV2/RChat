@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
+use super::interactions::FOLLOWING;
 use crate::{
     api::{
         ApiError, Authed, Paged, cursor_int, decode_cursor, encode_cursor,
@@ -74,7 +75,7 @@ fn activity(gate: &Gate) -> String {
             JOIN members mem ON mem.server=c.server AND mem.username=f.username
             LEFT JOIN forum_posts p ON p.message_id=f.root_id AND p.channel_id=c.id
             LEFT JOIN read_state rs ON rs.username=f.username AND rs.scope='t'||f.root_id
-            WHERE f.username=$1 AND f.created_at>=$2 AND ($3='' OR c.server=$3)
+            WHERE f.username=$1 AND f.created_at>=$2 AND {FOLLOWING} AND ($3='' OR c.server=$3)
               AND c.kind='text' AND (COALESCE(c.subkind,'')<>'forum' OR p.message_id IS NOT NULL)
               AND m.thread_root_id IS NULL AND m.kind IN ('user','poll') AND {LIVE_MESSAGE}
               {hidden}{blocked} AND ({floor} IS NULL OR m.created_at>=mem.joined_at)

@@ -394,6 +394,81 @@ async fn votes_and_follows_are_private_and_thread_limited() {
 }
 
 #[tokio::test]
+async fn unfollowing_survives_deleting_the_only_reply_in_either_order() {
+    use super::{
+        interactions::{ForumFollow, follow, unfollow},
+        notifications::{FollowQuery, list, unread},
+    };
+    use crate::api::{messages, test_util::each_db};
+    use axum::extract::Query;
+
+    for (state, temp) in each_db("forum_unfollow").await {
+        let db = &state.db;
+        let channel = forum(db).await;
+        let mut reader = mem_user("reader", false);
+        reader.created_at = 1;
+        let sender = || Authed(reader.clone());
+        let access = config::forum_channel(db, channel, &reader).await.unwrap();
+        for delete_first in [true, false] {
+            let root = message(db, channel, None).await;
+            let post = || summary(db, &access, root, crate::db::now());
+            let reply = |who, text: &str| {
+                messages::send_thread_message(
+                    State(state.clone()),
+                    Path(root),
+                    who,
+                    Json(serde_json::from_value(serde_json::json!({"content":text})).unwrap()),
+                )
+            };
+            let first = reply(sender(), "First").await.unwrap().id;
+            assert_eq!(post().await.unwrap().following.as_deref(), Some("all"));
+            let delete = || messages::delete_message(State(state.clone()), Path(first), sender());
+            if delete_first {
+                let _ = delete().await.unwrap();
+            }
+            let _ = unfollow(State(state.clone()), sender(), Path(root))
+                .await
+                .unwrap();
+            if !delete_first {
+                let _ = delete().await.unwrap();
+            }
+            let _ = reply(sender(), "Back again").await.unwrap();
+            let _ = reply(Authed(mem_user("writer", false)), "Update")
+                .await
+                .unwrap();
+            assert!(post().await.unwrap().following.is_none());
+            let follows = list(
+                State(state.clone()),
+                sender(),
+                Query(FollowQuery {
+                    server: None,
+                    cursor: None,
+                }),
+            )
+            .await
+            .unwrap();
+            assert!(follows.0.iter().all(|f| f.root_id != root));
+            assert_eq!(
+                unread(State(state.clone()), sender()).await.unwrap().count,
+                0
+            );
+            let _ = follow(
+                State(state.clone()),
+                sender(),
+                Path(root),
+                Json(ForumFollow {
+                    level: "mentions".into(),
+                }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(post().await.unwrap().following.as_deref(), Some("mentions"));
+        }
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn post_edits_preserve_moderated_tags_and_lock_and_clear_obsolete_answers() {
     let (state, path) = temp_state("forum_post_edit").await;
     let db = &state.db;
