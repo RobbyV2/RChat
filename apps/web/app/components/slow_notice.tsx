@@ -8,17 +8,15 @@ export function SlowNotice({
   seconds,
   exempt,
   left,
+  typing = false,
 }: {
   seconds: number
   exempt: boolean
   left: number
+  typing?: boolean
 }) {
   if (!seconds && !left) return null
-  const text = left
-    ? `Slow mode: ${clock(left)}`
-    : exempt
-      ? "Slow mode is on (you're exempt)"
-      : 'Slow mode is on'
+  const text = left ? 'Slow mode:' : exempt ? "Slow mode is on (you're exempt)" : 'Slow mode is on'
   const interval =
     seconds > 0
       ? `Members can send one message every ${slowInterval(seconds)}.`
@@ -31,11 +29,16 @@ export function SlowNotice({
         data-slow-notice=""
         data-slow-left={left ? '' : undefined}
         gap="2xs"
-        place="ml-auto shrink-0"
-        look="tabular-nums"
+        place="ml-auto min-w-0"
+        look={typing ? 'max-w-1/2 tabular-nums' : 'tabular-nums'}
       >
-        <Timer aria-hidden size={14} />
-        <span role={left ? 'timer' : undefined}>{text}</span>
+        <Timer aria-hidden size={14} className="shrink-0" />
+        <span className="truncate">{text}</span>
+        {left > 0 && (
+          <span role="timer" className="shrink-0">
+            {clock(left)}
+          </span>
+        )}
       </Row>
     </Tooltip>
   )

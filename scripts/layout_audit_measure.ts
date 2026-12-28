@@ -2,6 +2,29 @@ import type { Page } from 'playwright-core'
 import type { AuditNode } from '../apps/web/app/lib/layout_audit'
 import type { LayoutNode } from '../apps/web/app/lib/layout_check'
 
+// The lively spring can outlast a panel's content loading. Only wait for
+// finite panel transitions, so looping indicators cannot block a measurement.
+export const settlePanels = (page: Page) =>
+  page.waitForFunction(
+    () => {
+      const panels = document.querySelectorAll(
+        '[data-sheet], [data-drawer-panel], [data-drawer] [data-backdrop]'
+      )
+      for (const panel of panels) {
+        for (const animation of panel.getAnimations()) {
+          if (
+            animation.playState === 'running' &&
+            Number.isFinite(animation.effect?.getComputedTiming().endTime)
+          )
+            return false
+        }
+      }
+      return true
+    },
+    undefined,
+    { timeout: 5000 }
+  )
+
 // Every visible element, measured for both checkers.
 export const measure = (page: Page) =>
   page.evaluate(() => {

@@ -304,7 +304,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
   return (
     <Stack
       gap="none"
-      place="h-full min-h-0 w-full overflow-y-auto overscroll-contain"
+      place="relative h-full min-h-0 w-full overflow-y-auto overscroll-contain"
       onKeyDown={e => {
         if (
           e.key !== 'Escape' ||

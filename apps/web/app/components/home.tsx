@@ -177,14 +177,16 @@ function Card({
     >
       <Surface tone="plain" radius="none" pad="lg" gap="md">
         <Line>
-          <Row gap="sm">
-            <span className="text-on-surface-variant">{icon}</span>
-            <h2 id={id} className="font-medium text-on-surface">
-              {title}
-            </h2>
-            <Row as="span" gap="none" place="ml-auto">
-              {action}
+          <Row gap="sm" wrap>
+            <Row as="h2" id={id} gap="sm" look="font-medium text-on-surface">
+              <span className="shrink-0 text-on-surface-variant">{icon}</span>
+              <span className="min-w-0 wrap-anywhere">{title}</span>
             </Row>
+            {action && (
+              <Row as="span" gap="none" place="ml-auto max-w-full" wrap>
+                {action}
+              </Row>
+            )}
           </Row>
         </Line>
         {children}
@@ -915,6 +917,7 @@ function UnreadRow({
     <Row
       gap="2xs"
       data-unread-server={id}
+      wrap
       {...longPress((x, y) =>
         openActionMenu(
           x,
@@ -928,22 +931,29 @@ function UnreadRow({
     >
       <ListRow
         onClick={navigate}
-        leading={glyph}
+        leading={<span data-place-glyph="">{glyph}</span>}
         label={
-          <Row as="span" gap="xs">
+          <Row as="span" gap="xs" wrap>
             {typeof name === 'string' ? (
               <span className="truncate font-semibold">{name}</span>
             ) : (
               <Name of={name} look="truncate font-semibold" />
             )}
             {badge && <P2pBadge />}
+            <PingBadge count={pings} className="ml-auto" />
           </Row>
         }
         description={detail}
-        trailing={<PingBadge count={pings} className="ml-auto" />}
         place="flex-1"
+        wrap
       />
-      <IconButton icon={CheckCheck} label={markLabel} tooltip="Mark as read" onClick={mark} />
+      <IconButton
+        icon={CheckCheck}
+        label={markLabel}
+        tooltip="Mark as read"
+        onClick={mark}
+        place="ml-auto"
+      />
     </Row>
   )
 }
@@ -1226,14 +1236,14 @@ function P2pCard({ actor }: { actor?: HomeActor } = {}) {
       <Surface tone="plain" radius="none" pad="lg" gap="2xs">
         <Line>
           <Row gap="sm" wrap>
-            <Waypoints size={18} className="shrink-0 text-tertiary" />
-            <h2 id={heading} className="flex min-w-0 font-medium text-on-surface">
+            <Row as="h2" id={heading} gap="sm" look="font-medium text-on-surface">
+              <Waypoints size={18} className="shrink-0 text-tertiary" />
               {actor ? (
                 <AccountTag row={actor.row} name={actor.instance} />
               ) : (
-                <span className="truncate">Peer-to-peer</span>
+                <span className="min-w-0 wrap-anywhere">Peer-to-peer</span>
               )}
-            </h2>
+            </Row>
             <P2pBadge />
             <Button onClick={() => p2p?.openHome()} place="ml-auto max-w-full">
               Open

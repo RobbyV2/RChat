@@ -4,7 +4,9 @@ import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, type Locator } from 'playwright-core'
 import { apiTail } from '../apps/web/app/lib/api_version'
+import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
 import { browserFixture } from './browser_fixture'
+import { measure, settlePanels } from './layout_audit_measure'
 
 const js = await browserFixture('gif_picker')
 const base = fileURLToPath(new URL('../apps/web', import.meta.url))
@@ -166,11 +168,37 @@ try {
     await exit(search)
     await field.fill('See you soon')
     await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 7))
+    await page.locator('[data-format-toolbar]').waitFor()
     await click('Emoji')
     await emoji.waitFor()
+    if (hasTouch) {
+      await page.setViewportSize({ width: 320, height: 568 })
+      await page.evaluate(() => document.documentElement.style.setProperty('--app-zoom', '2'))
+      const cell = page.locator('[data-cell]').first()
+      await cell.waitFor()
+      await settlePanels(page)
+      const metrics = await cell.evaluate(el => {
+        const button = el.getBoundingClientRect()
+        const glyph = el.querySelector('span')!.getBoundingClientRect()
+        const grid = el.closest('[role="listbox"]')!
+        return {
+          cell: button.width,
+          glyph: glyph.width,
+          overflow: grid.scrollWidth - grid.clientWidth,
+        }
+      })
+      assert(metrics.cell >= 44 && metrics.glyph <= metrics.cell + 1, JSON.stringify(metrics))
+      assert(metrics.overflow <= 1, JSON.stringify(metrics))
+      const { layout, frame } = await measure(page)
+      assert.deepEqual(layoutIssues(layout, frame).map(describeIssue), [], 'Emoji and formatting')
+    }
     await emoji.fill('grinning face')
     await page.locator('[data-cell]').filter({ hasText: '😀' }).first().click()
     assert.equal(await field.inputValue(), 'See 😀 soon')
+    if (hasTouch) {
+      await page.evaluate(() => document.documentElement.style.removeProperty('--app-zoom'))
+      await page.setViewportSize({ width: 390, height: 844 })
+    }
     await secondary(send, menu)
     await exit(menu)
     assert.equal(await page.locator('body').getAttribute('data-sent'), null)

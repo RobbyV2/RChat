@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { applyFormat, FORMATS, formatKey, keysLabel, type Format } from '../lib/format'
 import { time } from '../lib/platform/time'
-import { Surface } from './layout'
+import { Row, Surface } from './layout'
 import { notAName } from '../lib/names'
 
 const ICONS: Record<Format, LucideIcon> = {
@@ -106,32 +106,33 @@ export function FormatToolbar({
       aria-label="Formatting"
       data-format-toolbar
       pad="2xs"
-      gap="3xs"
-      row
+      fit
       tone="highest"
       radius="lg"
       elevation={2}
       place={
         below
-          ? 'absolute left-2 z-float top-full translate-y-1'
-          : 'absolute left-2 z-float bottom-full -translate-y-1'
+          ? 'absolute inset-x-2 z-float top-full translate-y-1'
+          : 'absolute inset-x-2 z-float bottom-full -translate-y-1'
       }
     >
-      {FORMATS.map(({ format, label, keys }) => {
-        const Icon = ICONS[format]
-        return (
-          <IconButton
-            key={format}
-            icon={Icon}
-            label={notAName(label)}
-            tooltip={notAName(keys ? `${label} (${keysLabel(keys)})` : label)}
-            shape="square"
-            data-format={format}
-            onMouseDown={e => e.preventDefault()}
-            onClick={() => onFormat(format)}
-          />
-        )
-      })}
+      <Row gap="3xs" wrap>
+        {FORMATS.map(({ format, label, keys }) => {
+          const Icon = ICONS[format]
+          return (
+            <IconButton
+              key={format}
+              icon={Icon}
+              label={notAName(label)}
+              tooltip={notAName(keys ? `${label} (${keysLabel(keys)})` : label)}
+              shape="square"
+              data-format={format}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => onFormat(format)}
+            />
+          )
+        })}
+      </Row>
     </Surface>
   )
 }

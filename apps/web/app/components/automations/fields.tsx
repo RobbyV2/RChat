@@ -98,9 +98,11 @@ function Seconds({
   const [unit, setUnit] = useState<Unit>(inUnits(value).unit)
   const amount = value / (UNITS.find(([u]) => u === unit)?.[1] ?? 1)
   return (
-    <Labelled label={label}>
-      <Row gap="xs">
+    <Stack as="fieldset" gap="2xs" text="sm">
+      <legend>{label}</legend>
+      <Row gap="xs" wrap>
         <TextField
+          basis={28}
           maxWidth={28}
           type="number"
           min={0}
@@ -129,7 +131,7 @@ function Seconds({
           ))}
         </Select>
       </Row>
-    </Labelled>
+    </Stack>
   )
 }
 
@@ -826,8 +828,8 @@ function FieldEditor({
         <Stack gap="xs">
           {f.key === 'requirements' && <p className="text-sm">Entry requirements (optional)</p>}
           {list.map((c, i) => (
-            <Row key={i} gap="xs" align="start">
-              <Stack gap="none" place="min-w-0 flex-1">
+            <Row key={i} gap="xs" align="start" wrap>
+              <Stack gap="none" place="grow basis-40">
                 <NestedCondition
                   item={c}
                   picks={picks}
@@ -837,6 +839,7 @@ function FieldEditor({
               <IconButton
                 icon={Trash2}
                 label="Remove condition"
+                place="ml-auto"
                 disabled={off}
                 onClick={() => set(removed(list, i))}
               />

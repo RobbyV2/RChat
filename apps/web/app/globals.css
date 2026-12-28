@@ -1528,6 +1528,20 @@ body {
   width: 100%;
 }
 
+[data-unread-server] {
+  container: unread / inline-size;
+}
+
+@container unread (width < 13rem) {
+  [data-unread-server] > button:first-child {
+    flex-basis: 100%;
+  }
+
+  [data-place-glyph] {
+    display: none;
+  }
+}
+
 .action-grid > .grid {
   grid-auto-rows: 1fr;
 }
@@ -1677,16 +1691,9 @@ body {
   border-top: 1lh solid transparent;
 }
 
-/* The call stage: room around the tiles, and under them for the bar of call controls. */
+/* The call controls occupy their own row below the tiles. */
 .voice-stage {
   padding: var(--space-md);
-}
-
-.voice-stage-clear {
-  padding-bottom: max(
-    5rem,
-    calc(var(--stage-bar, 0px) + 2 * var(--space-md) + env(safe-area-inset-bottom, 0px))
-  );
 }
 
 /* Incoming and ongoing calls, stacked under the top of the app. */
@@ -2016,6 +2023,36 @@ article[aria-labelledby] > footer {
 /* Up to four fixed-size icons share the phone header with a title.
    Keep Close on screen at 200% zoom without shrinking any tap below 44px. */
 @media (width < 48rem) {
+  /* Icons have fixed pixel artwork. Let the text beside them grow without
+     expanding the icon's tap area to the width of a second control. */
+  .app-icon-control {
+    --app-touch-size: clamp(44px, 2.75rem, 15vw);
+    max-inline-size: var(--app-touch-size);
+    max-block-size: var(--app-touch-size);
+  }
+
+  .app-icon-control > .relative {
+    max-inline-size: 100%;
+    max-block-size: 100%;
+  }
+
+  /* A count over fixed-size artwork must leave the underlying icon visible. */
+  :is(.app-icon-control, [data-phone-nav]) [data-ping-badge].absolute {
+    top: max(-4px, -0.25rem);
+    block-size: min(1.125rem, 22px);
+    min-inline-size: min(1.125rem, 22px);
+    padding-inline: var(--space-3xs);
+    font-size: min(var(--text-2xs), 14px);
+  }
+
+  .app-icon-control [data-ping-badge].absolute {
+    right: max(-6px, -0.375rem);
+  }
+
+  [data-phone-nav] [data-ping-badge].absolute {
+    right: max(-18px, -1rem);
+  }
+
   [data-media-lightbox] > .h-14 {
     min-block-size: 44px;
     gap: min(var(--space-sm), 8px);

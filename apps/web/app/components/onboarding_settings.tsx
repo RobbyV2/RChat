@@ -13,7 +13,7 @@ import { p2pName, personCalled } from '../lib/names'
 import { Name } from './name'
 import { Button, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { Row, Stack, Surface } from './layout'
+import { Inset, Row, Stack, Surface } from './layout'
 import { FieldError, sectionCls } from './ui'
 import { notAName } from '../lib/label'
 import { useAction } from './loaded'
@@ -421,7 +421,7 @@ function Editor({
       <Stack gap="sm">
         <p className={sectionCls}>Questions</p>
         {questions.map((q, i) => (
-          <Surface key={q.id} pad="sm" gap="sm" tone="plain" radius="lg" data-question>
+          <Inset key={q.id} pad="sm" inset="ends" gap="sm" data-question>
             <Row gap="sm">
               <TextField
                 label={notAName(`Question ${i + 1}`)}
@@ -440,7 +440,6 @@ function Editor({
             </Row>
             <Row gap="md" wrap>
               <Select
-                minWidth={36}
                 maxWidth={48}
                 label="Answers"
                 labelShown={false}
@@ -452,7 +451,6 @@ function Editor({
                 <option value="multiple">Several answers</option>
               </Select>
               <Select
-                minWidth={36}
                 maxWidth={48}
                 label="Asked"
                 labelShown={false}
@@ -475,6 +473,7 @@ function Editor({
               <Stack key={o.id} gap="xs">
                 <Row gap="sm" wrap>
                   <TextField
+                    basis={28}
                     label={notAName(`Answer ${k + 1}`)}
                     labelShown={false}
                     value={o.label ?? ''}
@@ -482,7 +481,6 @@ function Editor({
                     onChange={e => setChoice(i, k, { label: e.target.value })}
                   />
                   <Select
-                    minWidth={36}
                     maxWidth={48}
                     label="Role it gives"
                     labelShown={false}
@@ -502,6 +500,7 @@ function Editor({
                   <IconButton
                     icon={Trash2}
                     label="Remove answer"
+                    place="ml-auto"
                     disabled={locked}
                     onClick={() =>
                       setQuestion(i, { options: (q.options ?? []).filter((_, j) => j !== k) })
@@ -532,7 +531,7 @@ function Editor({
                 Add answer
               </Button>
             </Row>
-          </Surface>
+          </Inset>
         ))}
         <Row gap="sm">
           <Button

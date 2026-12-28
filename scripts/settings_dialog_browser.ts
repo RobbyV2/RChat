@@ -569,6 +569,21 @@ try {
         )
       }
     }
+    // Nested cards can leave only 160px for a switch on a small phone.
+    await page.evaluate(() => document.documentElement.style.setProperty('--app-zoom', '2'))
+    const narrow = page.getByRole('switch', { name: 'Text-only channel' })
+    const row = await narrow.evaluate(el => {
+      const label = el.firstElementChild!.getBoundingClientRect()
+      const toggle = el.lastElementChild!.getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      return {
+        width: label.width,
+        gap: toggle.top - label.bottom,
+        overflow: toggle.right - box.right,
+      }
+    })
+    assert(row.width >= 100 && row.gap >= 0 && row.overflow <= 0, JSON.stringify(row))
+    await page.evaluate(() => document.documentElement.style.removeProperty('--app-zoom'))
     await page.emulateMedia({ forcedColors: 'active' })
     await page.keyboard.press('Tab')
     await select.focus()

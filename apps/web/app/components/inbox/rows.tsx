@@ -164,14 +164,14 @@ function EntryRow({
     )
   const actor = shown ?? asAccount(entry.actor, 'notice')
   return (
-    <Row as="li" gap="none" align="start" place="min-w-0">
+    <Row as="li" gap="none" align="start" wrap place="min-w-0">
       <PreviewRow
         {...longPress(show)}
         data-inbox-item={entry.key}
         data-unread={entry.unread ? 'true' : undefined}
         onOpen={selection ? () => selection.toggle(entry) : open}
         tabIndex={selection ? -1 : undefined}
-        className="min-w-0 flex-1 rounded-xl text-left hover:bg-surface-container-high"
+        className="min-w-0 max-w-full grow basis-44 rounded-xl text-left hover:bg-surface-container-high"
         onKeyDown={e => {
           if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
           e.preventDefault()
@@ -180,7 +180,7 @@ function EntryRow({
         }}
       >
         <Inset row pad="md" gap="sm" align="start">
-          <span aria-hidden className="shrink-0">
+          <span aria-hidden className="shrink-0 @max-2xs:hidden">
             {name ? (
               <PeerMark actor={entry.actor} size={32} />
             ) : (
@@ -188,8 +188,8 @@ function EntryRow({
             )}
           </span>
           <Stack as="span" id={description} gap="2xs" place="min-w-0 flex-1">
-            <Row as="span" gap="xs" align="baseline" justify="between">
-              <Row as="span" gap="xs" place="min-w-0 flex-1">
+            <Row as="span" gap="xs" align="baseline" wrap justify="between">
+              <Row as="span" gap="xs" place="min-w-0 max-w-full grow basis-24">
                 {entry.unread && (
                   <span className="size-2 shrink-0 rounded-full bg-primary">
                     <span className="sr-only">Unread</span>
@@ -211,10 +211,16 @@ function EntryRow({
               </Row>
               <MessageTime
                 ts={entry.created_at}
-                className="shrink-0 text-xs text-on-surface-variant"
+                className="max-w-full text-xs wrap-anywhere text-on-surface-variant"
               />
             </Row>
-            <Row as="span" gap="xs" wrap lineGap="3xs" look="text-xs text-on-surface-variant">
+            <Row
+              as="span"
+              gap="xs"
+              wrap
+              lineGap="3xs"
+              look="text-xs wrap-anywhere text-on-surface-variant"
+            >
               {entry.kind === 'following' && entry.unread && entry.newReplies ? (
                 <span>
                   {entry.newReplies} {entry.newReplies === 1 ? 'new reply' : 'new replies'}
@@ -258,7 +264,7 @@ function EntryRow({
           onClick={() => selection.toggle(entry)}
         />
       ) : (
-        <Stack gap="none" place="shrink-0">
+        <Row gap="none" place="ml-auto shrink-0">
           {organize && (
             <IconButton
               icon={Star}
@@ -279,7 +285,7 @@ function EntryRow({
               show(pos.left, pos.bottom)
             }}
           />
-        </Stack>
+        </Row>
       )}
     </Row>
   )

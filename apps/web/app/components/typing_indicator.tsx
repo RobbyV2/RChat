@@ -186,7 +186,12 @@ export function ComposerStatus({ list = 'main' }: { list?: ComposerList }) {
           )}
         </span>
       </Row>
-      <SlowNotice seconds={slowSeconds} exempt={slowExempt} left={remaining} />
+      <SlowNotice
+        seconds={slowSeconds}
+        exempt={slowExempt}
+        left={remaining}
+        typing={parts.length > 0}
+      />
     </Inset>
   )
 }

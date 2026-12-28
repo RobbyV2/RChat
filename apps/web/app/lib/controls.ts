@@ -398,8 +398,8 @@ export const GLYPH_TEXT: Record<IconButtonSize, string> = {
   xs: 'font-emoji text-xs leading-none',
   sm: 'font-emoji text-sm leading-none',
   md: 'font-emoji text-base leading-none',
-  lg: 'font-emoji text-xl leading-none',
-  xl: 'font-emoji text-2xl leading-none',
+  lg: 'font-emoji text-[min(1.25rem,32px)] leading-none',
+  xl: 'font-emoji text-[min(1.5rem,32px)] leading-none',
 }
 
 // The box an icon button has with a mouse: what sits over the icon (a badge) is placed in it, so
@@ -419,7 +419,7 @@ export const iconButtonLook = (
   shape: IconButtonShape = 'round',
   tight = false
 ) =>
-  `${ICON_BOX[size]} shrink-0 items-center justify-center ${shape === 'round' ? 'rounded-full' : 'rounded-lg'} ${ICON_TONE[tone]} ${tone === 'banner' ? FOCUS_BARE : FOCUS} expanded:bg-on-surface/8 ${ON} ${CHECKED} ${OFF} app-target${tight ? ' pointer-coarse:-mx-1.5' : ''}`
+  `${ICON_BOX[size]} app-icon-control shrink-0 items-center justify-center ${shape === 'round' ? 'rounded-full' : 'rounded-lg'} ${ICON_TONE[tone]} ${tone === 'banner' ? FOCUS_BARE : FOCUS} expanded:bg-on-surface/8 ${ON} ${CHECKED} ${OFF} app-target${tight ? ' pointer-coarse:-mx-1.5' : ''}`
 
 const ROW_TONE: Record<RowTone, string> = {
   plain: 'text-on-surface',
@@ -432,7 +432,7 @@ const ROW_VARIANT: Record<RowVariant, string> = {
   plain: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER}`,
   card: 'min-h-11 gap-3 rounded-xl bg-surface-container px-3 py-2 text-sm hover-idle:bg-surface-container-highest',
   menu: `vt-menu-item gap-3 rounded-lg px-3 py-2 text-sm ${HOVER} expanded:bg-on-surface/8`,
-  'menu-touch': 'vt-menu-item min-h-13 gap-3 px-4 py-3 text-base active:bg-on-surface/8',
+  'menu-touch': 'vt-menu-item min-h-13 shrink-0 gap-3 px-4 py-3 text-base active:bg-on-surface/8',
 }
 
 // A row of a list or menu: leading icon, label, trailing slot. A `card` row sits on its own
@@ -676,7 +676,7 @@ const PRESSABLE_SHAPE: Record<PressableShape, string> = {
 // round around an avatar, inside the edge of a list row, and flowing in a line of text when
 // `inline`.
 export const pressableLook = (inline: boolean, shape: PressableShape) =>
-  `${inline ? '' : 'max-w-full min-w-0 items-center '}cursor-pointer text-left ${PRESSABLE_SHAPE[shape]}`
+  `max-w-full min-w-0 ${inline ? 'wrap-anywhere' : 'items-center'} cursor-pointer text-left ${PRESSABLE_SHAPE[shape]}`
 
 export const hotspotLook = (tint: boolean) =>
   `absolute inset-0 cursor-pointer rounded-inherit ${INSET_FOCUS} ${tint ? 'hover-idle:bg-on-surface/5' : ''}`
@@ -690,7 +690,7 @@ export const colorInputLook = (square: boolean) =>
   `app-target ${square ? 'size-9' : 'h-auto min-h-8 w-12 self-stretch'} shrink-0 cursor-pointer rounded-lg edge-outline bg-transparent p-0.5`
 
 // A switch with its label (and a hint under it) as one row to press.
-export const switchRowLook = `w-full min-w-0 items-center justify-between gap-3 rounded-lg ${rowInsetLook} text-left text-sm ${HOVER} ${INSET_FOCUS} ${OFF} app-target`
+export const switchRowLook = `w-full min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg ${rowInsetLook} text-left text-sm ${HOVER} ${INSET_FOCUS} ${OFF} app-target`
 
 // A radio or a check with its label (and a line under it) as one row to press, inset like a
 // switch row. Its mark sits in a box one line of the label high, so it is on the middle of the
@@ -707,7 +707,7 @@ export const radioDotLook = 'size-2.5 rounded-full bg-current'
 // A check's mark: a box, filled with a tick when it is on.
 export const checkMarkLook = `${MARK} rounded-md peer-checked:border-primary peer-checked:bg-primary peer-checked:text-on-primary`
 export const switchTrackLook =
-  'h-6 w-10 shrink-0 items-center rounded-full edge-outline bg-surface-container-highest p-0.5 group-checked/switch:justify-end group-checked/switch:border-transparent group-checked/switch:bg-primary group-checked/switch:ring-0'
+  'ml-auto h-6 w-10 shrink-0 items-center rounded-full edge-outline bg-surface-container-highest p-0.5 group-checked/switch:justify-end group-checked/switch:border-transparent group-checked/switch:bg-primary group-checked/switch:ring-0'
 export const switchThumbLook =
   'size-4.5 items-center justify-center rounded-full bg-outline text-primary group-checked/switch:bg-on-primary'
 
@@ -744,7 +744,7 @@ export const windowButtonLook = (kind: WindowButtonKind) =>
 
 // An emoji of the picker's grid: it fills its cell; the one the keys are on is ringed.
 export const emojiCellLook = (touch: boolean) =>
-  `aspect-square scroll-mt-9 scroll-mb-1 items-center justify-center rounded-xl font-emoji leading-none select-none ${touch ? 'text-3xl active:bg-surface-container-highest' : 'text-2xl'} selected:bg-secondary-container selected:ring-2 selected:ring-primary selected:ring-inset hover-idle:bg-surface-container-highest`
+  `min-w-0 aspect-square scroll-mt-9 scroll-mb-1 items-center justify-center rounded-xl font-emoji leading-none select-none ${touch ? 'text-[min(1.875rem,32px)] active:bg-surface-container-highest' : 'text-[min(1.5rem,30px)]'} selected:bg-secondary-container selected:ring-2 selected:ring-primary selected:ring-inset hover-idle:bg-surface-container-highest`
 
 const APP_STYLE: Record<AppButtonStyle, string> = {
   plain: 'edge-outline text-on-surface hover-idle:bg-surface-container-highest',

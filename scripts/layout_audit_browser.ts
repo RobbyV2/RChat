@@ -11,7 +11,7 @@
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
-import { measure } from './layout_audit_measure'
+import { measure, settlePanels } from './layout_audit_measure'
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
 const PASSWORD = 'layout-audit-password-9'
@@ -822,6 +822,13 @@ const SCENES: Record<string, Scene> = {
         throw new Error('Typing changed the height of the composer status row')
       await editor.press('Enter')
       await member.locator('[data-slow-left]').waitFor()
+      if (
+        !(await member.getByRole('timer').evaluate(el => {
+          const box = el.getBoundingClientRect()
+          return el.scrollWidth <= el.clientWidth + 1 && box.left >= 0 && box.right <= innerWidth
+        }))
+      )
+        throw new Error('The remaining slow-mode time is cut off')
       await page.getByText(message, { exact: true }).waitFor()
       await other.reload()
       await member.locator('[data-slow-left]').waitFor()
@@ -1130,6 +1137,15 @@ const SCENES: Record<string, Scene> = {
     await openMenu(page)
     await page.locator('[data-switcher-tile]:visible').first().click()
     await settle(page)
+    await settlePanels(page)
+    const active = page.locator('[data-account-row][aria-current="true"]').first()
+    if (
+      !(await active.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      }))
+    )
+      throw new Error('The switcher controls cover the current account')
   },
   palette: async (page, s, f) => {
     await channel(page, s, f)
@@ -1258,10 +1274,11 @@ async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, f: 
     [f.theme, f.style ?? 'standard'] as const
   )
   if (f.zoom)
-    await ctx.addInitScript(
-      zoom => localStorage.setItem('rchat_display', JSON.stringify({ v: 1, zoom })),
-      f.zoom
-    )
+    await ctx.addInitScript(zoom => {
+      // A scene can change other preferences across navigations, e.g. typing indicators.
+      const display = JSON.parse(localStorage.getItem('rchat_display') ?? '{}')
+      localStorage.setItem('rchat_display', JSON.stringify({ ...display, v: 1, zoom }))
+    }, f.zoom)
   return ctx
 }
 
@@ -1300,6 +1317,7 @@ try {
           await settle(page, 250)
         }
         if ((await run(page, s, f)) === 'skip') continue
+        await settlePanels(page)
         if (f.zoom) {
           const size = await page.evaluate(() =>
             parseFloat(getComputedStyle(document.documentElement).fontSize)

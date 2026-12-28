@@ -171,6 +171,30 @@ test('the config section and the source lines are 44 px high on touch screens', 
   expect(smallSectionControls(page('features'))).toEqual([])
 })
 
+test('config values and check labels have their own line in narrow panes', () => {
+  const setting = row(page('config'), 'config-server_creators')
+  expect(setting).toContain('grow basis-48')
+  expect(setting).not.toContain('min-w-48')
+  expect(setting).toMatch(/<dl class="[^"]*grid-cols-1 sm:grid-cols-2/)
+  const checks = row(page('features'), 'profanity_targets')
+  expect(checks).toContain('grid-cols-1 sm:grid-cols-2')
+  expect(checks).toContain('Profile descriptions')
+})
+
+test('feature inputs can wrap separately from their units and actions', () => {
+  const html = page('features')
+  for (const key of ['upload_expiry_max_days', 'push_services', 'server_creators']) {
+    const setting = row(html, key)
+    expect(setting).toMatch(/<(?:span|div|form) class="[^"]*flex-wrap[^"]*"><input\b/)
+    expect(setting).toContain('type="submit"')
+  }
+  for (const key of ['default_servers', 'p2p_all']) {
+    const button = row(html, key).match(/<button\b[^>]*>/)?.[0]
+    expect(button).toContain('wrap-anywhere')
+    expect(button).not.toContain('shrink-0')
+  }
+})
+
 test('the overview links to the config with its summary', () => {
   const html = page('overview')
   expect(html).toContain('Server config')

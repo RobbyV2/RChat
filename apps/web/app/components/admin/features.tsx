@@ -183,7 +183,7 @@ function NumberControl({ row }: { row: NumberRow }) {
         line={row.line}
         htmlFor={id}
         control={
-          <Row as="span" gap="sm">
+          <Row as="span" gap="sm" wrap>
             <TextField
               maxWidth={24}
               grow={false}
@@ -197,7 +197,7 @@ function NumberControl({ row }: { row: NumberRow }) {
               onChange={e => setText(e.target.value)}
               named="outside"
             />
-            <span className="text-sm text-on-surface-variant">{row.unit}</span>
+            <span className="text-sm wrap-anywhere text-on-surface-variant">{row.unit}</span>
             <Button
               type="submit"
               variant="filled"
@@ -219,27 +219,27 @@ function TargetChecks({ row }: { row: AdminRow }) {
   const updateSettings = useStore(s => s.updateSettings)
   const pinned = usePinned(row.key)
   return (
-    <SettingNotes>
-      <fieldset
-        aria-label={row.label}
-        className={settings.profanity_filter ? undefined : 'opacity-60'}
-      >
-        <Surface tone="base" radius="lg" pad="2xs">
-          <Grid cols={2} gap="none">
-            {PROFANITY_TARGETS.map(({ key, label }) => (
-              <CheckRow
-                key={key}
-                title={label}
-                checked={profanityTargetOn(settings, key)}
-                disabled={pinned || profanityTargetLocked(settings, key)}
-                onChange={on => void updateSettings({ profanity_targets: { [key]: on } })}
-                label={label}
-              />
-            ))}
-          </Grid>
-        </Surface>
-      </fieldset>
-    </SettingNotes>
+    <Surface
+      as="fieldset"
+      aria-label={row.label}
+      tone="base"
+      radius="lg"
+      pad="none"
+      look={settings.profanity_filter ? undefined : 'opacity-60'}
+    >
+      <Grid cols={{ base: 1, sm: 2 }} gap="none">
+        {PROFANITY_TARGETS.map(({ key, label }) => (
+          <CheckRow
+            key={key}
+            title={label}
+            checked={profanityTargetOn(settings, key)}
+            disabled={pinned || profanityTargetLocked(settings, key)}
+            onChange={on => void updateSettings({ profanity_targets: { [key]: on } })}
+            label={label}
+          />
+        ))}
+      </Grid>
+    </Surface>
   )
 }
 
@@ -377,6 +377,7 @@ function NamesControl({ row }: { row: AdminRow }) {
             <Row
               as="form"
               gap="sm"
+              wrap
               onSubmit={e => {
                 e.preventDefault()
                 const edit = codes ? addCodePattern(list, text) : addCreator(list, text)
@@ -395,9 +396,9 @@ function NamesControl({ row }: { row: AdminRow }) {
                 }}
                 placeholder={codes ? 'Code or prefix*' : 'Username or server:role'}
                 aria-label={codes ? 'Add a blocked invite code' : 'Add a person or role'}
-                className={`${fieldCls} disabled:opacity-50`}
+                className={`${fieldCls} basis-40 disabled:opacity-50`}
               />
-              <Button type="submit" disabled={pinned} place="shrink-0">
+              <Button type="submit" disabled={pinned}>
                 Add
               </Button>
             </Row>
@@ -417,11 +418,7 @@ function LinkControl({ row }: { row: LinkRow }) {
     <SettingRow
       title={row.label}
       line={row.line}
-      end={
-        <Button onClick={() => openAdmin(row.to, null, row.key)} place="shrink-0">
-          {row.action}
-        </Button>
-      }
+      end={<Button onClick={() => openAdmin(row.to, null, row.key)}>{row.action}</Button>}
     />
   )
 }
@@ -462,7 +459,6 @@ function P2pAll() {
                 action: () => void updateSettings(patch),
               })
             }
-            place="shrink-0"
           >
             {label}
           </Button>
@@ -490,8 +486,9 @@ function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) 
         line={row.line}
         htmlFor={id}
         control={
-          <Row gap="sm">
+          <Row gap="sm" wrap>
             <TextField
+              basis={48}
               id={id}
               named="outside"
               value={draft ?? control?.value ?? ''}
@@ -501,7 +498,7 @@ function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) 
               onChange={e => setDraft(e.target.value)}
               disabled={off}
             />
-            <Button type="submit" disabled={off || draft === null} place="shrink-0">
+            <Button type="submit" disabled={off || draft === null}>
               Save
             </Button>
           </Row>

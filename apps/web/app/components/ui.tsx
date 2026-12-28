@@ -1151,8 +1151,12 @@ export function LinkPage<const L extends string>({
   return (
     <div className="invite-backdrop fixed inset-x-0 top-app z-page flex h-app flex-col overflow-y-auto safe-x-4 pt-4 pb-[max(var(--space-lg),env(safe-area-inset-bottom))]">
       <header className="flex shrink-0 items-center justify-between pb-2">
-        <img src="/rchat_logo.png" alt="RChat" className="h-9 w-auto" />
-        <div className="flex items-center gap-1">
+        <img
+          src="/rchat_logo.png"
+          alt="RChat"
+          className="h-9 w-auto min-w-0 object-contain object-left"
+        />
+        <div className="flex shrink-0 items-center gap-1">
           <ThemeToggle />
           {authed && <IconButton icon={X} label={closeTitle} size="lg" onClick={onClose} />}
         </div>

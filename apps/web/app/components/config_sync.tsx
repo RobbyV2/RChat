@@ -65,7 +65,7 @@ import {
   type SectionKey,
 } from '../lib/config_transfer'
 import { Button, Cover, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
-import { Row, Stack, Surface } from './layout'
+import { Row, RowText, Stack, Surface } from './layout'
 import { FieldError, LinkPage, sectionCls } from './ui'
 import { CopyButton, QrCode } from './share_code'
 import { fmtSize } from '../lib/bytes'
@@ -573,25 +573,23 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
   return (
     <Stack gap="md">
       <Row gap="sm" align="end" wrap>
-        <label className="min-w-40 flex-1">
-          <Stack as="span" gap="2xs">
-            <span className="text-xs text-on-surface-variant">Expires after</span>
-            <Select
-              surface="high"
-              label="Expires after"
-              labelShown={false}
-              value={expiry}
-              onChange={e => setExpiry(Number(e.target.value))}
-              fill
-            >
-              {EXPIRY_CHOICES.map(c => (
-                <option key={c.seconds} value={c.seconds}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
-          </Stack>
-        </label>
+        <Stack as="label" gap="2xs" place="max-w-full grow basis-40">
+          <span className="text-xs text-on-surface-variant">Expires after</span>
+          <Select
+            surface="high"
+            label="Expires after"
+            labelShown={false}
+            value={expiry}
+            onChange={e => setExpiry(Number(e.target.value))}
+            fill
+          >
+            {EXPIRY_CHOICES.map(c => (
+              <option key={c.seconds} value={c.seconds}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        </Stack>
         <Button variant="filled" size="md" disabled={busy || empty} onClick={() => void create()}>
           Create link
         </Button>
@@ -611,13 +609,12 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
               Scan to open on your phone
             </p>
           </StreamerCover>
-          <Row gap="2xs" place="w-full">
+          <Row gap="2xs" wrap place="w-full">
             {streamer ? (
-              <span className="min-w-0 flex-1 truncate text-sm text-on-surface-variant">
-                Config link
-              </span>
+              <span className="grow text-sm text-on-surface-variant">Config link</span>
             ) : (
               <TextField
+                basis={28}
                 mono
                 textSize="xs"
                 readOnly
@@ -627,15 +624,17 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
                 onFocus={e => e.currentTarget.select()}
               />
             )}
-            <CopyButton text={shownUrl} label="Copy link" />
-            {sharing().canShare() && (
-              <IconButton
-                icon={Share2}
-                label="Share link"
-                size="sm"
-                onClick={() => void sharing().share({ title: 'Config', url: shownUrl })}
-              />
-            )}
+            <Row gap="2xs" wrap justify="end" place="ml-auto">
+              <CopyButton text={shownUrl} label="Copy link" />
+              {sharing().canShare() && (
+                <IconButton
+                  icon={Share2}
+                  label="Share link"
+                  size="sm"
+                  onClick={() => void sharing().share({ title: 'Config', url: shownUrl })}
+                />
+              )}
+            </Row>
           </Row>
         </Surface>
       )}
@@ -646,30 +645,33 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
             <Stack as="ul" gap="2xs">
               {list.map((l, i) => (
                 <Surface as="li" key={l.id} pad="md" tone="low" radius="lg">
-                  <Row gap="sm">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-mono text-xs text-on-surface">
-                        {streamer ? `Link ${i + 1}` : l.id}
-                      </span>
-                      <span className="block text-xs text-on-surface-variant">
-                        Active {untilText(l.expires_at * 1000, time().now())}
-                      </span>
-                    </span>
-                    <IconButton
-                      icon={QrIcon}
-                      label={shown === l.id ? 'Hide QR code' : 'Show QR code'}
-                      size="sm"
-                      pressed={shown === l.id}
-                      onClick={() => setShown(shown === l.id ? null : l.id)}
+                  <Row gap="sm" wrap>
+                    <RowText
+                      layout="wrap"
+                      label={
+                        <span className="font-mono text-xs text-on-surface">
+                          {streamer ? `Link ${i + 1}` : l.id}
+                        </span>
+                      }
+                      line={`Active ${untilText(l.expires_at * 1000, time().now())}`}
                     />
-                    <CopyButton text={configUrl(l.id, shareOrigin)} label="Copy link" />
-                    <IconButton
-                      icon={Trash2}
-                      label="Revoke link"
-                      size="sm"
-                      tone="danger"
-                      onClick={() => void revoke(l.id)}
-                    />
+                    <Row gap="sm" wrap justify="end" place="ml-auto">
+                      <IconButton
+                        icon={QrIcon}
+                        label={shown === l.id ? 'Hide QR code' : 'Show QR code'}
+                        size="sm"
+                        pressed={shown === l.id}
+                        onClick={() => setShown(shown === l.id ? null : l.id)}
+                      />
+                      <CopyButton text={configUrl(l.id, shareOrigin)} label="Copy link" />
+                      <IconButton
+                        icon={Trash2}
+                        label="Revoke link"
+                        size="sm"
+                        tone="danger"
+                        onClick={() => void revoke(l.id)}
+                      />
+                    </Row>
                   </Row>
                 </Surface>
               ))}

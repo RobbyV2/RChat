@@ -93,7 +93,7 @@ function AutomationLine({
           }`
   return (
     <Stack gap="2xs" as="li" data-automation-row={row.id}>
-      <Row gap="sm" align="start">
+      <Row gap="sm" align="start" wrap lineGap="none">
         <Tick
           row
           checked={row.enabled}
@@ -101,23 +101,25 @@ function AutomationLine({
           disabled={!editable || busy}
           onClick={() => act(() => at.source.setEnabled(row.id, !row.enabled))}
         />
-        <ListRow
-          place="min-w-0 flex-1"
-          label={row.name || 'Automation'}
-          description={
-            <>
-              {trigger}.{' '}
-              {row.owner && (
-                <>
-                  Runs as <Name of={at.ownerName(row.owner)} />.{' '}
-                </>
-              )}
-              {ran}
-            </>
-          }
-          chevron
-          onClick={onEdit}
-        />
+        <Stack gap="none" place="grow basis-40">
+          <ListRow
+            label={row.name || 'Automation'}
+            description={
+              <>
+                {trigger}.{' '}
+                {row.owner && (
+                  <>
+                    Runs as <Name of={at.ownerName(row.owner)} />.{' '}
+                  </>
+                )}
+                {ran}
+              </>
+            }
+            wrap
+            chevron
+            onClick={onEdit}
+          />
+        </Stack>
       </Row>
       {paused && (
         <Row gap="sm" wrap text="xs" ink="error">
@@ -160,15 +162,15 @@ function PresetGallery({
   }, [canSetUpSafety])
   const manages = useLive(at.manages)
   return (
-    <Stack gap="md" data-automation-presets>
-      <Row gap="sm">
-        <p className="min-w-0 flex-1 font-medium">Presets</p>
+    <Stack gap="md" look="wrap-anywhere" data-automation-presets>
+      <Row gap="sm" wrap>
+        <p className="grow font-medium">Presets</p>
         <Button onClick={onBack}>Back</Button>
       </Row>
       <FieldError message={error} />
       {all === null && !error && <p className="text-sm text-on-surface-variant">Loading…</p>}
       {all && (
-        <Grid cols={{ base: 1, sm: 2 }} gap="sm">
+        <Grid cols="cards" gap="sm">
           {all.map(p => (
             <Surface key={p.id} pad="md" gap="xs" tone="low" data-preset={p.id}>
               <p className="font-medium">{p.name}</p>
@@ -268,7 +270,7 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
   }
   if (failed)
     return (
-      <Row gap="sm">
+      <Row gap="sm" wrap>
         <p className="text-sm text-on-surface-variant">Couldn&apos;t load the automations.</p>
         <Button onClick={load}>Retry</Button>
       </Row>

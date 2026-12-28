@@ -11,10 +11,10 @@ assert(
 )
 const engines = { chromium, webkit, firefox }
 const frames = [
-  { width: 1280, height: 800, zoom: 1 },
-  { width: 375, height: 667, zoom: 1 },
-  { width: 320, height: 568, zoom: 1 },
-  { width: 320, height: 568, zoom: 2 },
+  { width: 1280, height: 800, zoom: 1, saved: 'dark' },
+  { width: 375, height: 667, zoom: 1, saved: null },
+  { width: 320, height: 568, zoom: 1, saved: 'light' },
+  { width: 320, height: 568, zoom: 2, saved: 'black' },
 ]
 
 for (const [name, engine] of Object.entries(engines)) {
@@ -33,29 +33,33 @@ for (const [name, engine] of Object.entries(engines)) {
   const { token } = (await response.json()) as { token: string }
   const browser = await engine.launch({ executablePath: process.env[name.toUpperCase() + '_PATH'] })
   try {
-    for (const { width, height, zoom } of frames) {
+    for (const { width, height, zoom, saved } of frames) {
       const phone = width < 600
       const page = await browser.newPage({
         viewport: { width, height },
         isMobile: phone && engine !== firefox,
         hasTouch: phone,
+        colorScheme: saved === 'light' ? 'dark' : 'light',
         serviceWorkers: 'block',
       })
       page.setDefaultTimeout(30000)
       const errors: string[] = []
       page.on('pageerror', error => errors.push(error.name))
       await page.addInitScript(
-        ({ token, zoom }) => {
+        ({ token, zoom, saved }) => {
           localStorage.setItem('rchat_token', token)
+          if (saved) localStorage.setItem('rchat_theme', saved)
           localStorage.setItem('rchat_display', JSON.stringify({ v: 1, zoom }))
         },
-        { token, zoom }
+        { token, zoom, saved }
       )
       await page.goto(site.href, { waitUntil: 'domcontentloaded' })
       const home = page.locator('main[data-home]')
       const quick = home.getByRole('group', { name: 'Start or open' })
       const more = quick.getByRole('button', { name: 'More actions' })
       await more.waitFor()
+      assert.equal(await page.locator('html').getAttribute('data-theme'), saved ?? 'black')
+      assert.equal(await page.evaluate(() => localStorage.getItem('rchat_theme')), saved)
       await home.getByRole('group', { name: 'Get started' }).waitFor()
       await page.evaluate(async () => {
         await document.fonts.ready

@@ -1124,7 +1124,7 @@ export function SwitchRow<
       aria-describedby={descriptions(describedBy, description)}
       className={`group/switch flex ${switchRowLook}`}
     >
-      <RowText label={label} line={hint} lineId={description} />
+      <RowText label={label} line={hint} lineId={description} layout="wrap" />
       <span aria-hidden {...look('toggle')} className={`flex ${switchTrackLook}`}>
         <span className={`flex ${switchThumbLook}`}>
           <Check size={12} strokeWidth={4} />

@@ -66,7 +66,7 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
       className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <Surface pad="sm" gap="xs" tone="base" radius="lg">
-        <Row gap="sm">
+        <Row gap="sm" wrap>
           {r.movable && (
             <span
               title="Drag to reorder"
@@ -77,7 +77,7 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
             </span>
           )}
           {r.fields ? (
-            <Row as="span" {...keepPress} gap="sm" place="flex-1">
+            <Row {...keepPress} gap="sm" wrap place="grow basis-40">
               <ColorSwatch
                 initial={r.color ?? NO_COLOR}
                 locked={r.locked}
@@ -117,16 +117,17 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
         </Row>
         <Row {...keepPress} gap="sm" wrap>
           {r.mentionable !== null && (
-            <CheckRow
-              title={
-                r.mentionBlock ?? 'Members without Mention everyone and roles can mention it too'
-              }
-              checked={r.mentionable}
-              disabled={r.mentionBlock !== null}
-              onChange={() => roles.setMentionable(r.key, !r.mentionable)}
-              label="Allow anyone to mention this role"
-              place="flex-1"
-            />
+            <Stack gap="none" place="grow basis-48">
+              <CheckRow
+                title={
+                  r.mentionBlock ?? 'Members without Mention everyone and roles can mention it too'
+                }
+                checked={r.mentionable}
+                disabled={r.mentionBlock !== null}
+                onChange={() => roles.setMentionable(r.key, !r.mentionable)}
+                label="Allow anyone to mention this role"
+              />
+            </Stack>
           )}
           {r.holders !== null && (
             <p className="text-xs text-on-surface-variant">
@@ -196,15 +197,13 @@ function Everyone({
   const [open, setOpen] = useState(false)
   return (
     <Surface data-role="@everyone" pad="sm" gap="xs" tone="base" radius="lg">
-      <div className="flex min-h-9 items-center">
-        <Row gap="sm" place="flex-1">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">@everyone</span>
-          <span className="shrink-0 text-xs text-on-surface-variant">Every member</span>
-          <Button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
-            {open ? 'Hide permissions' : 'Permissions'}
-          </Button>
-        </Row>
-      </div>
+      <Row gap="sm" wrap lineGap="2xs" place="min-h-9">
+        <span className="min-w-0 grow basis-24 text-sm font-medium wrap-anywhere">@everyone</span>
+        <span className="text-xs text-on-surface-variant">Every member</span>
+        <Button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+          {open ? 'Hide permissions' : 'Permissions'}
+        </Button>
+      </Row>
       {open && (
         <PermGroups
           items={everyone.items}
@@ -241,15 +240,15 @@ function Body({ roles }: { roles: Roles }) {
       {s.tabs && <RoleTabs tab={tab} onTab={setTab} />}
       {s.owners && (
         <Surface data-owners pad="sm" tone="base" radius="lg">
-          <Row gap="sm">
+          <Row gap="sm" wrap>
             <span title="Owners" aria-hidden className="flex shrink-0 text-tertiary">
               <Crown size={16} />
             </span>
-            <span className="flex min-w-0 flex-1 flex-col">
+            <Stack as="span" gap="none" place="grow basis-24">
               <span className="text-sm font-medium">Owners</span>
               <Name of={s.owners} look="truncate text-xs text-on-surface-variant" />
-            </span>
-            <span className="shrink-0 text-xs text-on-surface-variant">Every permission</span>
+            </Stack>
+            <span className="text-xs text-on-surface-variant">Every permission</span>
           </Row>
         </Surface>
       )}

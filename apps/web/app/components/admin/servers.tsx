@@ -85,9 +85,7 @@ export function ServerPage({ name }: { name: string }) {
           This is the built-in server. Take it off the default servers to delete it.
         </p>
       )}
-      <Surface tone="base" radius="lg" pad="none">
-        <ServerManage name={name} onCollapse={() => openAdmin('servers')} />
-      </Surface>
+      <ServerManage name={name} onCollapse={() => openAdmin('servers')} />
     </Stack>
   )
 }
@@ -126,14 +124,16 @@ function DefaultServers() {
         ) : (
           <>
             {list.length === 0 && <p className="text-sm">New accounts join no server.</p>}
-            <Stack as="ol" gap="2xs">
+            <Stack as="ol" gap="sm">
               {list.map((name, i) => (
-                <Row as="li" key={name} gap="md">
-                  <span className="w-5 shrink-0 text-right text-xs text-on-surface-variant">
-                    {i + 1}
-                  </span>
-                  <Name of={serverCalled(name)} look="min-w-0 flex-1 truncate text-sm" />
-                  <Row gap="2xs">
+                <Row as="li" key={name} gap="md" wrap lineGap="2xs">
+                  <Row gap="md" place="grow basis-28">
+                    <span className="w-5 shrink-0 text-right text-xs text-on-surface-variant">
+                      {i + 1}
+                    </span>
+                    <Name of={serverCalled(name)} look="min-w-0 flex-1 text-sm wrap-anywhere" />
+                  </Row>
+                  <Row gap="2xs" wrap place="ml-auto">
                     <IconButton
                       icon={ChevronUp}
                       label="Move up"
@@ -164,6 +164,7 @@ function DefaultServers() {
             </Stack>
             <Row
               as="form"
+              wrap
               key={ownerSession.renderKey}
               onSubmit={e => {
                 e.preventDefault()
@@ -200,9 +201,9 @@ function DefaultServers() {
                 }}
                 placeholder={full ? 'The list is full' : 'Add a server by name'}
                 aria-label="Add a default server"
-                className={`${fieldCls} disabled:opacity-50`}
+                className={`${fieldCls} basis-40 disabled:opacity-50`}
               />
-              <Button type="submit" disabled={pinned || full} place="shrink-0">
+              <Button type="submit" disabled={pinned || full}>
                 Add
               </Button>
             </Row>

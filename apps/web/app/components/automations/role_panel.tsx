@@ -1,12 +1,13 @@
 'use client'
 
 import { useId } from 'react'
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
-import { moved, panelChoice, removed, replaced, type Rec } from '../../lib/automation_builder'
-import { Button, CheckRow, IconButton, RadioRow, Select, TextField } from '../controls'
+import { Plus } from 'lucide-react'
+import { panelChoice, replaced, type Rec } from '../../lib/automation_builder'
+import { Button, CheckRow, RadioRow, Select, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Masked } from '../ui'
 import type { Picks } from './fields'
+import { OrderControls } from './order_controls'
 
 export function RadioOptions({
   label,
@@ -56,7 +57,7 @@ export function PanelRoles({
   return (
     <Stack gap="sm" data-panel-roles>
       <Row gap="sm" wrap>
-        <p className="min-w-0 flex-1 text-sm font-medium">Roles</p>
+        <p className="grow text-sm font-medium">Roles</p>
         <Button
           icon={Plus}
           disabled={disabled || !next || entries.length >= 25}
@@ -98,26 +99,13 @@ export function PanelRoles({
                   </option>
                 ))}
               </Select>
-              <Row gap="2xs">
-                <IconButton
-                  icon={ArrowUp}
-                  label="Move role up"
-                  disabled={disabled || i === 0}
-                  onClick={() => change(moved(entries, i, -1))}
-                />
-                <IconButton
-                  icon={ArrowDown}
-                  label="Move role down"
-                  disabled={disabled || i === entries.length - 1}
-                  onClick={() => change(moved(entries, i, 1))}
-                />
-                <IconButton
-                  icon={Trash2}
-                  label="Remove role"
-                  disabled={disabled}
-                  onClick={() => change(removed(entries, i))}
-                />
-              </Row>
+              <OrderControls
+                kind="role"
+                entries={entries}
+                index={i}
+                disabled={disabled}
+                change={change}
+              />
             </Row>
             <Row gap="sm" wrap>
               <TextField

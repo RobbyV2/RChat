@@ -324,7 +324,7 @@ function AccountList({
     if (target) return <IdentityEnrollment account={target} cancel={() => setAdding(null)} />
   }
   return (
-    <Stack gap="none" ref={list} onKeyDown={keys} place="min-h-0">
+    <Stack gap="none" ref={list} onKeyDown={keys} place="min-h-0 max-md:shrink-0">
       <div className="min-h-0 flex-auto overflow-y-auto">
         {model.groups.map((g, gi) => {
           const accounts = g.rows.filter(r => r.local === null && r.username !== null)
@@ -601,11 +601,11 @@ export function SwitcherDialog({ initialManage }: { initialManage: boolean }) {
     >
       <Surface as="header" tone="plain" radius="none" pad="lg" inset="bar">
         <Row gap="sm" justify="between">
-          <h2 className="font-semibold">
+          <h2 className="min-w-0 flex-1 font-semibold wrap-anywhere">
             {manage ? (
               'Manage accounts'
             ) : actor && group ? (
-              <Row as="span" gap="2xs" place="inline-flex">
+              <Row as="span" gap="2xs" wrap place="max-w-full inline-flex">
                 Acting as <AccountTag row={actor} name={group.name} />
               </Row>
             ) : (

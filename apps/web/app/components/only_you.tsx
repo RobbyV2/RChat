@@ -1,14 +1,14 @@
 'use client'
 
 import { useMemo, type ReactNode } from 'react'
-import { EyeOff } from 'lucide-react'
+import { EyeOff, X } from 'lucide-react'
 import { roomName, serverName } from '../lib/names'
 import { useP2p, useP2pApp } from '../lib/client/p2p_react'
 import { ownsP2pServer } from '../lib/p2p/server/types'
 import type { LocalNotice } from '../lib/p2p/server/notices'
 import { inChannel, unseenNotices } from '../lib/only_you'
 import { useStore } from '../lib/store'
-import { Button } from './controls'
+import { Button, IconButton } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
 
@@ -30,12 +30,16 @@ export function OnlyYouRow({
   onDismiss: () => void
   onOpen?: () => void
 }) {
+  // A conversation opens at the bottom. Keep the message itself at that edge
+  // so a wrapped footer cannot displace the entire reply on a small screen.
+  const inline = !from && !onOpen
   return (
     <Surface tone="low" radius="none" pad="lg" inset="bar" role="note" data-only-you>
       <Stack gap="xs">
         <Row gap="sm" text="xs" ink="muted">
           <EyeOff size={14} aria-hidden className="shrink-0" />
-          <span>{ONLY_YOU}</span>
+          <span className="min-w-0 wrap-anywhere">{ONLY_YOU}</span>
+          {inline && <IconButton icon={X} label={DISMISS} onClick={onDismiss} place="ml-auto" />}
           {from && <span aria-hidden>·</span>}
           {from}
         </Row>
@@ -43,10 +47,12 @@ export function OnlyYouRow({
           <span className="min-w-0 grow basis-36 text-sm wrap-anywhere whitespace-pre-wrap">
             {text}
           </span>
-          <Row gap="xs" wrap place="ml-auto max-w-full">
-            {onOpen && <Button onClick={onOpen}>{OPEN}</Button>}
-            <Button onClick={onDismiss}>{DISMISS}</Button>
-          </Row>
+          {!inline && (
+            <Row gap="xs" wrap place="ml-auto max-w-full">
+              {onOpen && <Button onClick={onOpen}>{OPEN}</Button>}
+              <Button onClick={onDismiss}>{DISMISS}</Button>
+            </Row>
+          )}
         </Row>
       </Stack>
     </Surface>

@@ -138,7 +138,7 @@ export interface PageGroupOf {
 export function PageHeading({ children }: { children: ReactNode }) {
   return (
     <Inset pad={ROW_INSET.pad} inset="sides">
-      <h2 className="text-sm font-medium text-on-surface">{children}</h2>
+      <h2 className="text-sm font-medium wrap-anywhere text-on-surface">{children}</h2>
     </Inset>
   )
 }

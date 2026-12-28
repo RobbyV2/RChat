@@ -17,7 +17,7 @@ import { accountStorage } from '../../client/keys'
 import { MotionHost } from '../../../components/motion_host'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
 import { Anchored, Dialog, Sheet, TopDialog, smallFieldCls } from '../../../components/ui'
-import { Button, RadioRow } from '../../../components/controls'
+import { Button, RadioRow, SwitchRow } from '../../../components/controls'
 import { NameArea, NameInput, NameSelect } from '../../../components/name'
 import { Stack, Surface } from '../../../components/layout'
 import { client } from '../../client/client'
@@ -287,6 +287,9 @@ function Fields() {
         </Surface>
         <NameInput aria-label="Member" placeholder="Private placeholder" />
         <NameArea aria-label="Notes" defaultValue="Private notes" rows={3} />
+        <div style={{ width: 160 }}>
+          <SwitchRow label="Text-only channel" checked />
+        </div>
         <Button place="w-full">Continue</Button>
       </Stack>
     </Dialog>

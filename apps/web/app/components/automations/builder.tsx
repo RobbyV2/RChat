@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, FlaskConical, Trash2 } from 'lucide-react'
+import { ArrowLeft, FlaskConical, Trash2 } from 'lucide-react'
 import { ready, type Problem } from '../../lib/automation'
 import {
   ACTIONS,
@@ -14,7 +14,6 @@ import {
   fitted,
   hereFits,
   kitOf,
-  moved,
   problemAt,
   problemLine,
   recsOf,
@@ -43,6 +42,7 @@ import { Name } from '../name'
 import { SettingSwitch } from '../settings_fields'
 import { FieldError, sectionCls } from '../ui'
 import { ItemFields, type Picks } from './fields'
+import { OrderControls } from './order_controls'
 import { notAName } from '../../lib/label'
 import { useAction } from '../loaded'
 
@@ -106,7 +106,7 @@ function AddPick({
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Surface pad="md" gap="sm" tone="low" as="section" aria-label={title}>
+    <Surface pad="sm" gap="sm" tone="low" as="section" aria-label={title}>
       <p className={sectionCls}>{title}</p>
       {children}
     </Surface>
@@ -292,7 +292,7 @@ function Runs({
   const now = time().now()
   return (
     <Stack gap="sm" data-automation-runs>
-      <Row gap="sm">
+      <Row gap="sm" wrap lineGap="none">
         <p className={sectionCls}>Runs</p>
         <Button onClick={load}>{runs ? 'Refresh' : 'Show runs'}</Button>
       </Row>
@@ -477,13 +477,15 @@ export function AutomationBuilder({
   const canPost = giveaway || kit?.spec.type === 'role_panel'
   const unsavedPanel = !!row && canPost && draft !== start
   return (
-    <Stack gap="lg" data-automation-builder>
-      <Row gap="sm" wrap>
-        <IconButton icon={ArrowLeft} label="Back to automations" onClick={onBack} />
-        <p className="min-w-0 flex-1 truncate text-lg font-medium">
-          {row ? row.name || 'Automation' : 'New automation'}
-          {step && <span className="text-sm text-on-surface-variant"> ({step})</span>}
-        </p>
+    <Stack gap="lg" look="wrap-anywhere" data-automation-builder>
+      <Row gap="sm" wrap justify="end">
+        <Row gap="3xs" place="grow basis-48">
+          <IconButton icon={ArrowLeft} label="Back to automations" onClick={onBack} />
+          <p className="min-w-0 text-lg font-medium">
+            {row ? row.name || 'Automation' : 'New automation'}
+            {step && <span className="text-sm text-on-surface-variant"> ({step})</span>}
+          </p>
+        </Row>
         <Button icon={FlaskConical} aria-pressed={trying} onClick={() => setTrying(t => !t)}>
           Try it
         </Button>
@@ -573,12 +575,13 @@ export function AutomationBuilder({
       <Card title="Only if">
         {conditions.length === 0 && <p className="text-sm text-on-surface-variant">Every time.</p>}
         {conditions.map((c, i) => (
-          <Surface key={i} pad="sm" gap="xs" tone="lowest" border data-automation-condition>
-            <Row gap="xs">
-              <p className="min-w-0 flex-1 text-sm font-medium">{specOf(CONDITIONS, c).label}</p>
+          <Surface key={i} pad="xs" gap="xs" tone="lowest" border data-automation-condition>
+            <Row gap="xs" wrap>
+              <p className="grow text-sm font-medium">{specOf(CONDITIONS, c).label}</p>
               <IconButton
                 icon={Trash2}
                 label="Remove condition"
+                place="ml-auto"
                 disabled={!editable}
                 onClick={() => set({ conditions: removed(conditions, i) })}
               />
@@ -605,33 +608,22 @@ export function AutomationBuilder({
           return (
             <Surface
               key={String(a.aid ?? i)}
-              pad="sm"
+              pad="xs"
               gap="xs"
               tone="lowest"
               border
               data-automation-action
             >
-              <Row gap="xs">
-                <p className="min-w-0 flex-1 text-sm font-medium">
+              <Row gap="xs" wrap>
+                <p className="grow text-sm font-medium">
                   {i + 1}. {spec.label}
                 </p>
-                <IconButton
-                  icon={ArrowUp}
-                  label="Move up"
-                  disabled={!editable || i === 0}
-                  onClick={() => set({ actions: moved(actions, i, -1) })}
-                />
-                <IconButton
-                  icon={ArrowDown}
-                  label="Move down"
-                  disabled={!editable || i === actions.length - 1}
-                  onClick={() => set({ actions: moved(actions, i, 1) })}
-                />
-                <IconButton
-                  icon={Trash2}
-                  label="Remove action"
+                <OrderControls
+                  kind="action"
+                  entries={actions}
+                  index={i}
                   disabled={!editable}
-                  onClick={() => set({ actions: removed(actions, i) })}
+                  change={actions => set({ actions })}
                 />
               </Row>
               <ItemFields
@@ -725,7 +717,7 @@ export function AutomationBuilder({
       {trying && <TryPanel at={at} draft={draft} picks={picks} labelOf={labelOf} />}
       {row && <Runs at={at} id={row.id} labelOf={labelOf} />}
       {row && editable && (
-        <Row gap="sm">
+        <Row gap="sm" wrap>
           {removing ? (
             <>
               <Button variant="danger" onClick={remove}>

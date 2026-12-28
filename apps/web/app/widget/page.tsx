@@ -4,6 +4,7 @@ import { Name } from '../components/name'
 import { Button, IconButton, CheckRow, TextField } from '../components/controls'
 import { asAccount } from '../lib/people'
 import { useAccount } from '../lib/client/react'
+import { showTheme } from '../lib/theme/device'
 import {
   useCallback,
   useContext,
@@ -452,7 +453,7 @@ export default function WidgetPage() {
   useEffect(() => {
     const args = new URLSearchParams(location.search)
     const theme = args.get('theme')
-    if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
+    if (theme === 'light' || theme === 'dark' || theme === 'black') showTheme(theme)
     const connection = new WidgetConnection(
       args.get('id') ?? '',
       redraw,

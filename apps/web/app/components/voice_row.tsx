@@ -37,8 +37,6 @@ import { Inset, Row as Inline, Surface } from './layout'
 import { sideSeatLook } from '../lib/controls'
 import { SideRow, Pressable } from './controls'
 
-const seatCls = sideSeatLook
-
 type ShowShare = (seat: VoiceSeat) => void
 
 function SeatBody({
@@ -79,13 +77,14 @@ function SeatBody({
       <Name
         of={name}
         withUsername
+        fit
         look={seat.speaking ? 'min-w-0 flex-1 truncate text-on-surface' : 'min-w-0 flex-1 truncate'}
       />
     </Inline>
   )
   return (
     <div
-      className={seatCls}
+      className={`${sideSeatLook} flex-wrap`}
       data-voice-member={seat.face.kind === 'key' ? seat.face.name : undefined}
     >
       {profile ? (
@@ -169,20 +168,21 @@ function VoiceCount({ count, limit }: { count: number; limit: number }) {
         as="span"
         aria-hidden
         title={`${count} of ${limit} connected`}
-        row
         pad="none"
         tone={voiceLimitReached(count, limit) ? 'error' : 'highest'}
         radius="full"
         text="2xs"
         look="overflow-hidden leading-4 font-medium tabular-nums"
-        place="ml-auto shrink-0"
+        place="ml-auto max-w-full"
       >
-        <Inset as="span" pad="xs" inset="sides">
-          {String(count).padStart(2, '0')}
-        </Inset>
-        <Inset as="span" pad="xs" inset="sides" look="voice-count-limit">
-          {String(limit).padStart(2, '0')}
-        </Inset>
+        <Inline as="span" gap="none" wrap justify="center">
+          <Inset as="span" pad="xs" inset="sides" place="shrink-0">
+            {String(count).padStart(2, '0')}
+          </Inset>
+          <Inset as="span" pad="xs" inset="sides" place="shrink-0" look="voice-count-limit">
+            {String(limit).padStart(2, '0')}
+          </Inset>
+        </Inline>
       </Surface>
     )
   return (
@@ -271,12 +271,16 @@ function Row({
           current={channel.active}
           place="group"
         >
-          <Volume2 size={16} className={`shrink-0 ${connected ? 'text-status-green' : ''}`} />
-          <Covered what="channel" data-tip-text="" look="truncate">
-            <Masked text={channel.name} own={own} />
-          </Covered>
-          {channel.private && <PrivateMark size={12} />}
-          <VoiceCount count={count} limit={userLimit} />
+          <Inline as="span" gap="xs" wrap lineGap="3xs" place="w-full">
+            <Inline as="span" gap="xs" place="grow basis-20">
+              <Volume2 size={16} className={`shrink-0 ${connected ? 'text-status-green' : ''}`} />
+              <Covered what="channel" data-tip-text="" look="truncate">
+                <Masked text={channel.name} own={own} />
+              </Covered>
+              {channel.private && <PrivateMark size={12} />}
+            </Inline>
+            <VoiceCount count={count} limit={userLimit} />
+          </Inline>
         </SideRow>
       </Tooltip>
       {(place?.kind === 'hostedServer' || place?.kind === 'p2pRoom') && (

@@ -142,11 +142,11 @@ export function FriendRow({ friend }: { friend: Friend }) {
       className={rowCls}
     >
       <Surface tone="plain" radius="none" pad="md" inset="bar">
-        <Row gap="md">
+        <Row gap="md" wrap>
           <ProfileButton
             user={user}
             server={null}
-            place="flex-1"
+            place="grow"
             onClick={() => {
               if (client.shown() !== acct) client.show(acct)
             }}
@@ -213,11 +213,11 @@ function RequestRowBody({ request }: { request: FriendRequest }) {
       className={rowCls}
     >
       <Surface tone="plain" radius="none" pad="md" inset="bar">
-        <Row gap="md">
+        <Row gap="md" wrap>
           <ProfileButton
             user={user}
             server={null}
-            place="flex-1"
+            place="grow"
             onClick={() => {
               if (client.shown() !== acct) client.show(acct)
             }}

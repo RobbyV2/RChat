@@ -395,7 +395,7 @@ export function UsersSection() {
     <Stack gap="md">
       <Row gap="sm" wrap>
         {overview && (
-          <p className="min-w-0 flex-1 text-sm text-on-surface-variant">
+          <p className="min-w-0 grow basis-24 text-sm text-on-surface-variant">
             {overview.user_count.toLocaleString()}{' '}
             {overview.user_count === 1 ? 'account' : 'accounts'}
           </p>
@@ -404,7 +404,6 @@ export function UsersSection() {
           variant="filled"
           size="md"
           onClick={() => openDialog({ kind: 'admin_create_account' })}
-          place="shrink-0"
         >
           Create account
         </Button>

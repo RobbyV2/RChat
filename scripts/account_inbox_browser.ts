@@ -178,9 +178,33 @@ for (const engine of [chromium, firefox]) {
         await screenshot('rule')
         await page.keyboard.press('Escape')
         await page.keyboard.press('Escape')
+        if (hasTouch) {
+          await page.setViewportSize({ width: 320, height: 568 })
+          await page.evaluate(() => document.documentElement.style.setProperty('--app-zoom', '2'))
+          const { layout, frame } = await measure(page)
+          assert.deepEqual(layoutIssues(layout, frame).map(describeIssue), [], 'Populated inbox')
+          await screenshot('enlarged-list')
+        }
         await row.locator('..').getByRole('button', { name: 'Notification actions' }).click()
+        if (hasTouch) {
+          const menu = page.getByRole('menu')
+          await menu.waitFor()
+          assert.ok(
+            await menu
+              .locator('[data-menu-item]')
+              .evaluateAll(
+                items =>
+                  items.length > 0 && items.every(el => el.scrollHeight <= el.clientHeight + 1)
+              ),
+            'Each wrapped label must fit its own menu item'
+          )
+        }
         await page.getByRole('menuitem', { name: 'Mark as read', exact: true }).click()
         await row.waitFor({ state: 'detached' })
+        if (hasTouch) {
+          await page.evaluate(() => document.documentElement.style.removeProperty('--app-zoom'))
+          await page.setViewportSize({ width: 390, height: 844 })
+        }
         const markAll = page.waitForRequest(req => req.url().endsWith('/inbox/read_all'))
         await page.getByRole('button', { name: 'Mark all as read' }).click()
         await markAll

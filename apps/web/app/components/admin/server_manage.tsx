@@ -20,7 +20,7 @@ import { UserAvatar } from '../user_avatar'
 import { AdminPermsEditor, ServerAppearance, ServerPasswordField } from '../server_settings'
 import { MemberSearchField, useMemberSearch } from '../member_search'
 import { Button, SectionHeading } from '../controls'
-import { Inset, Row, Surface } from '../layout'
+import { Row, Stack, Surface } from '../layout'
 import { Sentinel } from '../ui'
 import { ServerEncryption } from './encryption'
 import { fieldCls } from '../ui'
@@ -45,7 +45,7 @@ function NameForm({
     <Row
       as="form"
       gap="sm"
-      place="flex-1"
+      wrap
       onSubmit={e => {
         e.preventDefault()
         const trimmed = value.trim()
@@ -60,11 +60,9 @@ function NameForm({
         placeholder={placeholder}
         aria-label={placeholder}
         named={named}
-        className={`${fieldCls} min-w-24`}
+        className={`${fieldCls} basis-40`}
       />
-      <Button type="submit" place="shrink-0">
-        {submitLabel}
-      </Button>
+      <Button type="submit">{submitLabel}</Button>
     </Row>
   )
 }
@@ -110,7 +108,7 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
   const run = (fn: () => Promise<void>) => void fn().then(ownerSession.lifetime.inSession(refresh))
 
   return (
-    <Surface tone="plain" pad="md" gap="sm">
+    <Stack gap="sm">
       <NameForm
         initial={detail.display_name}
         placeholder="Server name"
@@ -159,7 +157,11 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
         <Surface key={m.username} tone="plain" radius="lg" pad="2xs" gap="xs">
           <Row gap="sm" wrap justify="end">
             <UserAvatar person={asAccount(m, 'administration')} size={24} />
-            <Name of={personCalled(m.display_name)} look="min-w-24 flex-1 truncate text-sm" />
+            <Name
+              of={personCalled(m.display_name)}
+              place="min-w-0 grow basis-24"
+              look="text-sm wrap-anywhere"
+            />
             {m.is_admin && (
               <Button
                 onClick={() => setEditingAdmin(editingAdmin === m.username ? null : m.username)}
@@ -214,14 +216,12 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
             )}
           </Row>
           {m.is_admin && editingAdmin === m.username && (
-            <Inset pad="2xl" inset="sides">
-              <AdminPermsEditor
-                server={name}
-                username={m.username}
-                perms={m.perms}
-                refresh={reloadMembers}
-              />
-            </Inset>
+            <AdminPermsEditor
+              server={name}
+              username={m.username}
+              perms={m.perms}
+              refresh={reloadMembers}
+            />
           )}
         </Surface>
       ))}
@@ -230,7 +230,7 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
         : (cache?.hasMore ?? false) && (
             <Sentinel key={cache?.list.length ?? 0} onVisible={moreMembers} />
           )}
-    </Surface>
+    </Stack>
   )
 }
 

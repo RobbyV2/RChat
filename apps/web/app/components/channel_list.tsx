@@ -418,13 +418,13 @@ export function ChannelList({
   const loose = NO_CATEGORY
   return (
     <>
-      <Surface pad="lg" inset="bar" tone="plain" radius="none">
-        <Row gap="sm" justify="between">
-          <span className="text-xs font-medium tracking-wider text-on-surface-variant uppercase">
+      <Surface pad="sm" inset="bar" tone="plain" radius="none">
+        <Row gap="xs" wrap justify="between">
+          <span className="max-w-full text-xs font-medium tracking-wider wrap-anywhere text-on-surface-variant uppercase">
             Channels
           </span>
           {state.canManage && (
-            <Row as="span" gap="3xs">
+            <Row as="span" gap="3xs" place="ml-auto">
               <IconButton
                 icon={FolderPlus}
                 label="Create category"

@@ -168,6 +168,16 @@ test('the default servers are an ordered list with move and remove buttons', () 
   expect(none).toContain('New accounts join no server.')
 })
 
+test('a long default server name stays readable when the reorder buttons wrap below it', () => {
+  const name = 'a-long-default-server-name'
+  const html = page('servers', config({ default_servers: { value: name } }))
+  const defaults = row(html, 'default_servers')
+  expect(defaults).toMatch(/<li class="[^"]*flex-wrap/)
+  expect(defaults).toContain(`wrap-anywhere">${name}</span>`)
+  expect(defaults).toMatch(/<div class="[^"]*flex-wrap[^"]*"><button [^>]*aria-label="Move up"/)
+  expect(defaults).toMatch(/<form class="[^"]*flex-wrap[^"]*"><input [^>]*basis-/)
+})
+
 test('the servers section makes a server for someone and manages the built-in one', () => {
   const html = page('servers', config())
   expect(row(html, 'create_server')).toContain('aria-label="Owner&#x27;s username"')

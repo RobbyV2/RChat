@@ -419,7 +419,7 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
           <option value="voice">Voice</option>
         </Select>
         <TextField
-          minWidth={40}
+          basis={48}
           value={fresh}
           maxLength={state.nameMax}
           onChange={e => setFresh(e.target.value)}
@@ -441,7 +441,7 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
       </Row>
       <Row gap="sm" wrap>
         <TextField
-          minWidth={40}
+          basis={48}
           value={category}
           maxLength={state.nameMax}
           onChange={e => setCategory(e.target.value)}

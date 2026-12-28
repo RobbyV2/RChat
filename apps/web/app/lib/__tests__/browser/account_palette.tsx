@@ -122,6 +122,16 @@ for (const account of [shown, owner]) {
 }
 
 const params = new URLSearchParams(location.search)
+if (params.has('new')) {
+  for (const account of [shown, owner])
+    account.store.setState({
+      me: { ...me, servers: [] },
+      view: null,
+      messages: {},
+      settingsLoaded: true,
+      readsReady: true,
+    })
+}
 const motion = params.get('motion')
 if (motion === 'subtle' || motion === 'lively')
   shown.store.setState(s => ({ anim: { ...s.anim, on: true, style: motion, motion: 'always' } }))

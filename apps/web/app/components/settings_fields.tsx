@@ -237,15 +237,17 @@ export function RoleNameForm({
       as="form"
       gap="sm"
       align="stretch"
+      wrap
       onSubmit={e => {
         e.preventDefault()
         const trimmed = name.trim()
         if (!locked && trimmed && trimmed !== initial) onRename(trimmed)
       }}
       title={locked ?? undefined}
-      place="min-w-0 flex-1"
+      place="grow basis-28"
     >
       <TextField
+        basis={28}
         value={name}
         onChange={e => setName(e.target.value)}
         placeholder="Role name"
@@ -275,6 +277,7 @@ export function RoleCreateForm({
     <Row
       as="form"
       gap="sm"
+      wrap
       onSubmit={e => {
         e.preventDefault()
         const trimmed = name.trim()
@@ -290,6 +293,7 @@ export function RoleCreateForm({
         onChange={setColor}
       />
       <TextField
+        basis={28}
         value={name}
         maxLength={maxLength}
         onChange={e => setName(e.target.value)}
@@ -323,7 +327,7 @@ export function SlowmodeField({
   }
   return (
     <Row gap="xs" wrap>
-      <Row as="label" gap="xs">
+      <Row as="label" gap="xs" wrap>
         <span className="text-xs text-on-surface-variant">Slow mode</span>
         <Select
           value={custom ? CUSTOM : String(current)}
@@ -337,6 +341,7 @@ export function SlowmodeField({
             apply(Number(e.target.value))
           }}
           size="sm"
+          place="min-w-0 max-w-full"
           named="outside"
         >
           {SLOWMODE_PRESETS.map(n => (
@@ -351,6 +356,7 @@ export function SlowmodeField({
         <Row
           as="form"
           gap="xs"
+          wrap
           onSubmit={e => {
             e.preventDefault()
             const n = customSeconds(text)
@@ -360,6 +366,7 @@ export function SlowmodeField({
         >
           <TextField
             width={20}
+            place="min-w-0 max-w-full"
             value={text}
             onChange={e => setText(e.target.value)}
             inputMode="numeric"

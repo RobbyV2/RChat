@@ -29,7 +29,7 @@ export function DangerSection() {
           }}
         >
           <TextField
-            minWidth={32}
+            basis={28}
             value={id}
             onChange={e => setId(e.target.value)}
             inputMode="numeric"
@@ -37,7 +37,7 @@ export function DangerSection() {
             label="Message id"
             labelShown={false}
           />
-          <Button type="submit" variant="danger" place="shrink-0">
+          <Button type="submit" variant="danger">
             Delete message
           </Button>
         </Row>

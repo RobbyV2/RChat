@@ -60,6 +60,8 @@ describe('the only-you row', () => {
     expect(html).toContain('role="note"')
     expect(count(html, '<button type="button"')).toBe(1)
     expect(html).toContain('Dismiss')
+    expect(html.indexOf('aria-label="Dismiss"')).toBeGreaterThan(-1)
+    expect(html.indexOf('aria-label="Dismiss"')).toBeLessThan(html.indexOf('You have the role'))
   })
 
   test('Open is a real button when the row can take you there', () => {

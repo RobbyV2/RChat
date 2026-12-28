@@ -42,8 +42,8 @@ function Card({ children }: { children: ReactNode }) {
 // A line of a card and the button that opens where it is changed.
 function Line({ children, action }: { children: ReactNode; action: ReactNode }) {
   return (
-    <Row gap="sm">
-      <span className="min-w-0 flex-1 text-sm break-words">{children}</span>
+    <Row gap="sm" wrap>
+      <span className="min-w-0 grow basis-24 text-sm wrap-anywhere">{children}</span>
       {action}
     </Row>
   )

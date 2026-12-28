@@ -424,7 +424,7 @@ export function PollForm({
           )}
         </Section>
         <FieldError message={stopped ?? error} />
-        <DialogActions onCancel={onClose} size="md">
+        <DialogActions onCancel={onClose} size="md" wrap>
           {schedule && (
             <Button
               size="md"

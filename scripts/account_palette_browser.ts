@@ -52,6 +52,9 @@ async function checkClose(
       return box.left + box.width / 2
     }
     const open = center(panel)
+    const bounds = panel.getBoundingClientRect()
+    const overlay = panel.parentElement!.getBoundingClientRect()
+    const clipped = Math.max(0, overlay.top - bounds.top, bounds.bottom - overlay.bottom)
     const field = panel.querySelector('input')
     if (field) field.value = 'Private palette query'
     if (spoiler) {
@@ -93,7 +96,7 @@ async function checkClose(
     observer.observe(document.body, { childList: true })
     return () => {
       observer.disconnect()
-      return { open, exit, interactive }
+      return { open, exit, interactive, clipped }
     }
   }, view === 'spoiler')
   if (view === 'list') await page.keyboard.press('Escape')
@@ -102,7 +105,8 @@ async function checkClose(
   else await page.locator('[data-backdrop]').click({ position: { x: 5, y: 5 } })
   await page.locator('[data-palette]').waitFor({ state: 'detached' })
   await page.locator('[data-motion-exit]').first().waitFor({ state: 'detached' })
-  const { open, exit, interactive } = await measurement.evaluate(read => read())
+  const { open, exit, interactive, clipped } = await measurement.evaluate(read => read())
+  assert(clipped <= 0.5, `The settled palette is clipped by ${clipped}px`)
   assert.equal(interactive, false)
   const focused = await opener.evaluate(el => el === document.activeElement)
   console.log(
@@ -142,9 +146,22 @@ try {
       body: `<!doctype html><html data-theme="${theme}"><meta name="viewport" content="width=device-width">${style}<body><script type="module" src="/bundle.js"></script></body></html>`,
     })
   })
-  await page.goto('https://shown.test/')
   const shown = page.getByRole('region', { name: 'Shown', exact: true })
   const owner = page.getByRole('region', { name: 'Owner', exact: true })
+  await page.goto('https://shown.test/?new')
+  const shortcuts = owner.getByText('Chat shortcuts', { exact: true })
+  await shortcuts.waitFor()
+  const tip = owner.locator('[data-tip]').first()
+  assert.equal(await tip.isVisible(), false)
+  await shortcuts.click()
+  await tip.waitFor()
+  assert(await shown.locator('[data-tip]').count())
+  await owner.getByRole('button', { name: 'Dismiss tips' }).click()
+  await page.locator('[data-tip]').first().waitFor({ state: 'detached' })
+  await page.reload()
+  await owner.getByRole('heading', { name: 'Get started', exact: true }).waitFor()
+  assert.equal(await page.locator('[data-tip]').count(), 0)
+  await page.goto('https://shown.test/')
   const clearHistory = owner.getByRole('button', { name: 'Clear request history' })
   await clearHistory.click()
   assert(await clearHistory.isDisabled())
@@ -154,11 +171,7 @@ try {
   assert(await forget.isDisabled())
   assert(await shown.getByRole('button', { name: 'Forget recent commands' }).isEnabled())
 
-  const tip = owner.locator('[data-tip]').first()
-  const id = await tip.getAttribute('data-tip')
-  await tip.getByRole('button', { name: 'Dismiss tip' }).click()
-  assert.equal(await owner.locator(`[data-tip="${id}"]`).count(), 0)
-  assert.equal(await shown.locator(`[data-tip="${id}"]`).count(), 1)
+  assert.equal(await page.locator('[data-tip]').count(), 0)
   await owner.getByRole('button', { name: 'Got it', exact: true }).click()
   assert.equal(await owner.locator('[data-filter-note]').count(), 0)
   assert.equal(await shown.locator('[data-filter-note]').count(), 1)

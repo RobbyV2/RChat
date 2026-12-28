@@ -26,7 +26,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react'
@@ -591,7 +590,7 @@ export function Tile({
             tone="plain"
             radius="md"
             look={`bg-scrim/70 font-medium text-white ${opens ? 'hover:bg-scrim/85' : 'max-w-11/12'} ${compact ? 'text-2xs' : 'text-xs'}`}
-            place={opens ? 'min-w-0' : 'absolute bottom-1.5 left-1.5'}
+            place={opens ? 'min-w-0' : 'absolute bottom-1.5 left-1.5 @max-sm:bottom-0.5'}
           >
             {screen ? (
               <Monitor size={compact ? 11 : 13} className="shrink-0" aria-hidden />
@@ -606,7 +605,12 @@ export function Tile({
             {tile.local ? (
               <Name of={p2pName(user.display_name, tile.own)} look="truncate" />
             ) : (
-              <Name of={personName(shownUser(user, null), tile.own)} withUsername look="truncate" />
+              <Name
+                of={personName(shownUser(user, null), tile.own)}
+                withUsername
+                fit
+                look="truncate"
+              />
             )}
             {tile.sharing && !screen && (
               <LiveBadge
@@ -621,7 +625,11 @@ export function Tile({
           </Surface>
         )
         return opens ? (
-          <Row as="span" gap="none" place="absolute bottom-1.5 left-1.5 max-w-11/12">
+          <Row
+            as="span"
+            gap="none"
+            place="absolute bottom-1.5 left-1.5 max-w-11/12 @max-sm:bottom-0.5"
+          >
             <ProfileButton user={user} server={server} title="View profile">
               {chip}
             </ProfileButton>
@@ -825,7 +833,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
         </Pill>
       )}
       {!muted && <TalkButton showStatus={lg} />}
-      <Row gap={lg ? 'sm' : '2xs'} justify="center" wrap={lg} place={lg ? undefined : 'w-full'}>
+      <Row gap={lg ? 'sm' : '2xs'} justify="center" wrap place="w-full" data-icon-actions="">
         <CallButton
           icon={muted ? MicOff : Mic}
           tone={muted ? 'off' : 'idle'}
@@ -902,19 +910,25 @@ function StageHeader({
   return (
     <Surface pad="lg" inset="bar" tone="plain" radius="none" place="shrink-0">
       <div className="text-xs text-on-surface-variant" {...press} data-call-head>
-        <Row gap="sm">
-          <span
-            aria-hidden
-            className={`h-2 w-2 shrink-0 rounded-full ${
-              active ? 'bg-status-green' : `bg-status-yellow ${FUNCTIONAL.pulseSafe}`
-            }`}
-          />
-          <Row as="span" gap="2xs">
-            {active ? 'In call with' : 'Calling'}
-            {name}
+        <Row gap="sm" wrap lineGap="2xs">
+          <Row as="span" gap="sm" place="max-w-full">
+            <span
+              aria-hidden
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                active ? 'bg-status-green' : `bg-status-yellow ${FUNCTIONAL.pulseSafe}`
+              }`}
+            />
+            <Row as="span" gap="2xs" wrap lineGap="none">
+              {active ? 'In call with' : 'Calling'}
+              {name}
+            </Row>
           </Row>
-          <span aria-hidden>·</span>
-          <span className="shrink-0">{video ? 'Video call' : 'Voice call'}</span>
+          <Row as="span" gap="sm">
+            <span aria-hidden className="@max-xs:hidden">
+              ·
+            </span>
+            <span>{video ? 'Video call' : 'Voice call'}</span>
+          </Row>
           {badge}
           {active && since !== null && (
             <span
@@ -979,7 +993,9 @@ function CallLine() {
   return (
     <Row gap="sm" data-call-line>
       <CallSignal />
-      <span className={`min-w-0 truncate text-sm font-semibold ${status.cls}`}>{status.label}</span>
+      <span className={`min-w-0 text-sm font-semibold wrap-anywhere ${status.cls}`}>
+        {status.label}
+      </span>
     </Row>
   )
 }
@@ -1107,7 +1123,7 @@ function ExpandedStage({ place }: { place: CallPlace }) {
   const hosted = useStore(s => (place.kind === 'hostedServer' ? s.voice?.channelId : null))
   const peer = useP2p(s => (place.kind === 'p2pRoom' ? s.voice?.ch : null))
   return (
-    <div className="flex h-dvh-60 min-h-52">
+    <div className="flex h-dvh-60 min-h-36">
       <VoiceGrid place={place} channel={hosted != null ? String(hosted) : (peer ?? null)} />
     </div>
   )
@@ -1568,21 +1584,13 @@ function Stage({
   const anyVideo = arrangedTiles.some(t => t.hasVideo)
   const bar = useRef<HTMLDivElement>(null)
   const { idle, wake } = useIdle(joined && anyVideo && !coarse, bar)
-  // The controls float over the stage's end: the stage keeps their height clear.
-  const [barHeight, setBarHeight] = useState(0)
-  useLayoutEffect(() => {
-    const el = bar.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const watch = new ResizeObserver(() => setBarHeight(el.offsetHeight))
-    watch.observe(el)
-    setBarHeight(el.offsetHeight)
-    return () => watch.disconnect()
-  }, [joined])
   const fit = fitGrid(arrangedTiles.length, box.width, box.height)
   const pages = gridPages(arrangedTiles.length, box)
   const focused = focus === null ? undefined : arrangedTiles.find(t => t.key === focus)
   const others = arrangedTiles.filter(t => t.key !== focus)
   const paged = coarse && pages.count > 1
+  // A participant strip or page controls must leave room for the main tile.
+  const tileArea = paged || (focused && others.length > 0) ? 'min-h-48' : 'min-h-20'
 
   // The others' cameras the stage draws, each with the layer its tile's size needs.
   const density = typeof window === 'undefined' ? 1 : window.devicePixelRatio
@@ -1649,15 +1657,10 @@ function Stage({
       />
     )
 
-  return (
-    <div
-      onPointerMove={wake}
-      onPointerDown={wake}
-      onFocus={wake}
-      className={`stage relative flex min-h-0 w-full flex-1 flex-col overflow-hidden ${
-        idle ? 'cursor-none' : ''
-      }`}
-    >
+  // In a narrow room, put participants first. Room actions and tiles scroll
+  // together above the controls, even when the controls take several lines.
+  const content = (
+    <Stack gap="none" place="min-h-0 flex-1 overflow-y-auto" look="@container">
       {channel && (place.kind === 'hostedServer' || place.kind === 'p2pRoom') && (
         <RoomEventHeader place={place} channel={channel} />
       )}
@@ -1701,6 +1704,7 @@ function Stage({
             <Name
               of={head.name}
               withUsername
+              fit
               after={head.active ? null : '…'}
               look="truncate font-medium text-on-surface"
             />
@@ -1732,10 +1736,7 @@ function Stage({
       <div
         ref={area}
         {...playsOnly('call.tile')}
-        style={{ '--stage-bar': `${barHeight}px` } as CSSProperties}
-        className={`voice-stage min-h-0 flex-1 overflow-y-auto ${
-          st.clear ? 'voice-stage-clear' : ''
-        }`}
+        className={`voice-stage flex-1 overflow-y-auto ${tileArea} ${channel ? '@max-2xs:order-first' : ''}`}
       >
         {focused ? (
           <Stack gap="sm" place="h-full min-h-0">
@@ -1770,15 +1771,28 @@ function Stage({
           </Stack>
         )}
       </div>
+    </Stack>
+  )
+  return (
+    <div
+      onPointerMove={wake}
+      onPointerDown={wake}
+      onFocus={wake}
+      className={`stage relative flex min-h-0 w-full flex-1 flex-col overflow-hidden ${
+        idle ? 'cursor-none' : ''
+      }`}
+    >
+      {content}
       <Inset
         row
-        pad="md"
+        pad={coarse ? 'sm' : 'md'}
+        align="start"
         justify="center"
         safe
         look={`bg-linear-to-t from-surface-container-lowest/90 to-transparent transition-opacity duration-300 ${idle ? 'opacity-0' : 'opacity-100'}`}
-        place="pointer-events-none absolute inset-x-0 bottom-0"
+        place={st.clear ? 'max-h-2/3 shrink-0 overflow-y-auto' : 'hidden'}
       >
-        <div ref={bar} className="pointer-events-auto" onFocus={wake}>
+        <div ref={bar} className="max-w-full" onFocus={wake}>
           {joined ? (
             <>
               <StageAudienceControl stage={stage} state={st} />

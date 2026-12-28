@@ -62,43 +62,41 @@ function Control({ control, signOn }: { control: ConfigControl; signOn?: boolean
     <PageRow id={`config-${control.key}`} className="bg-surface-container">
       <Surface tone="plain" pad="md">
         <Row gap="md" wrap align="start">
-          <div className="min-w-48 flex-1">
-            <Stack gap="2xs">
-              <Row gap="sm" wrap>
-                <span className="min-w-0 text-sm break-words">{controlLabel(control)}</span>
-                {source === 'file' && <Pill tone="outline">Config file · Locked</Pill>}
-                {source === 'pinned' && <Pill tone="outline">Pinned</Pill>}
-                {source === 'differs' && <Pill tone="outline">Differs</Pill>}
-              </Row>
-              <code className="font-mono text-xs break-all text-on-surface-variant">
-                {control.env}
-              </code>
-              <Grid as="dl" cols="pair" gap="md" lineGap="3xs" text="xs">
-                {control.source && (
-                  <>
-                    <dt className="text-on-surface-variant">Source</dt>
-                    <dd>{sourceLabel[control.source] ?? control.source}</dd>
-                  </>
-                )}
-                <dt className="text-on-surface-variant">Value</dt>
-                <Covered as="dd" what="value" on={names} look="break-words">
-                  {shownValue(control.value, options)}
-                </Covered>
-                <dt className="text-on-surface-variant">Server config</dt>
-                <Covered
-                  as="dd"
-                  what="value"
-                  on={names && control.config !== null}
-                  look="break-words"
-                >
-                  {control.config === null ? 'Not set' : shownValue(control.config, options)}
-                </Covered>
-              </Grid>
-              {control.key === 'upload_expiry_max_days' && (
-                <p className="text-xs text-on-surface-variant">{CAP_NOTE}</p>
+          <Stack gap="2xs" place="grow basis-48">
+            <Row gap="sm" wrap>
+              <span className="min-w-0 text-sm break-words">{controlLabel(control)}</span>
+              {source === 'file' && <Pill tone="outline">Config file · Locked</Pill>}
+              {source === 'pinned' && <Pill tone="outline">Pinned</Pill>}
+              {source === 'differs' && <Pill tone="outline">Differs</Pill>}
+            </Row>
+            <code className="font-mono text-xs break-all text-on-surface-variant">
+              {control.env}
+            </code>
+            <Grid as="dl" cols={{ base: 1, sm: 2 }} gap="md" lineGap="3xs" text="xs">
+              {control.source && (
+                <>
+                  <dt className="text-on-surface-variant">Source</dt>
+                  <dd>{sourceLabel[control.source] ?? control.source}</dd>
+                </>
               )}
-            </Stack>
-          </div>
+              <dt className="text-on-surface-variant">Value</dt>
+              <Covered as="dd" what="value" on={names} look="break-words">
+                {shownValue(control.value, options)}
+              </Covered>
+              <dt className="text-on-surface-variant">Server config</dt>
+              <Covered
+                as="dd"
+                what="value"
+                on={names && control.config !== null}
+                look="break-words"
+              >
+                {control.config === null ? 'Not set' : shownValue(control.config, options)}
+              </Covered>
+            </Grid>
+            {control.key === 'upload_expiry_max_days' && (
+              <p className="text-xs text-on-surface-variant">{CAP_NOTE}</p>
+            )}
+          </Stack>
           <Row gap="2xs" wrap justify="end">
             {source === 'differs' && patchFor(control.key, control.config ?? '') !== null && (
               <Button onClick={() => apply([control])}>Use server config</Button>

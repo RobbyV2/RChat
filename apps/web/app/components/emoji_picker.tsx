@@ -95,7 +95,6 @@ const ARROWS: Record<string, GridKey> = {
 const CELL = 40
 const SHEET_CELL = 46
 const FREQUENT_ROWS = 2
-const HEADER = 30
 
 // The emoji data once it is here, for code that reads it outside what it draws (a key handler,
 // a tooltip); null until then. While `wanted` it asks for the data.
@@ -311,6 +310,7 @@ function PickerGrid({ sheet, focus, label, onPick, onClose, data }: BodyProps & 
   }))
   const searchRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const gridInsetRef = useRef<HTMLElement>(null)
   const sectionRefs = useRef<(HTMLElement | null)[]>([])
   const jumpTo = useRef<CategoryId | null>(null)
   const toneRef = useRef(toneOpen)
@@ -331,17 +331,18 @@ function PickerGrid({ sheet, focus, label, onPick, onClose, data }: BodyProps & 
   )
 
   useLayoutEffect(() => {
-    const el = scrollRef.current
+    const el = gridInsetRef.current
     if (!el) return
     const min = sheet ? SHEET_CELL : CELL
-    const measure = () => {
-      const width = el.clientWidth - 16
+    const measure = (width: number) => {
       const cols = Math.max(1, Math.floor(width / min))
       const cell = width / cols
       setLayout(cur => (cur.cols === cols && cur.cell === cell ? cur : { cols, cell }))
     }
-    measure()
-    const ro = new ResizeObserver(measure)
+    // The inset grows with text zoom. Observe its content box so offscreen
+    // sections reserve the same width per cell as the grid on screen.
+    if (el.firstElementChild) measure(el.firstElementChild.clientWidth)
+    const ro = new ResizeObserver(([entry]) => measure(entry.contentRect.width))
     ro.observe(el)
     return () => ro.disconnect()
   }, [sheet, data])
@@ -490,7 +491,8 @@ function PickerGrid({ sheet, focus, label, onPick, onClose, data }: BodyProps & 
           aria-label={g.label}
           style={{
             contentVisibility: 'auto',
-            containIntrinsicHeight: `${sectionHeight(g.items.length, cols, cell, HEADER)}px`,
+            // The heading is h-7.5 (1.875rem), including at an enlarged text size.
+            containIntrinsicHeight: `calc(${sectionHeight(g.items.length, cols, cell, 0)}px + 1.875rem)`,
           }}
         >
           <Inset
@@ -664,7 +666,7 @@ function PickerGrid({ sheet, focus, label, onPick, onClose, data }: BodyProps & 
           onScroll={onScroll}
           className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
         >
-          <Inset pad="sm" inset="sides">
+          <Inset ref={gridInsetRef} pad="sm" inset="sides">
             {content}
           </Inset>
         </div>

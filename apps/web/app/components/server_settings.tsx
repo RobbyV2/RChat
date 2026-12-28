@@ -658,7 +658,7 @@ function Settings({ server, section }: { server: string; section: ServerSettings
     integrations: () => (
       <>
         <Row gap="md" wrap>
-          <p className="min-w-48 flex-1 text-xs text-on-surface-variant">
+          <p className="min-w-0 grow basis-48 text-xs text-on-surface-variant">
             Webhooks post into channels from scripts and services, or send this server&apos;s events
             to a URL.
           </p>
