@@ -21,6 +21,7 @@ import { useLive } from '../../lib/place/react'
 import { formatStamp, fullTime } from '../../lib/timestamps'
 import { Button, IconButton, ListRow, TextField } from '../controls'
 import { Inset, Row, Stack } from '../layout'
+import { EmptyState } from '../layout/panel_list'
 import { Name } from '../name'
 import { FieldError, Masked } from '../ui'
 
@@ -205,15 +206,15 @@ function DraftList({ account, home, storage, onClose, onResume, onChange, busy }
       )}
       {visible.length === 0 ? (
         (rows.length > 0 || !incomplete) && (
-          <Inset pad="lg" gap="sm" align="center">
-            <FilePenLine aria-hidden size={28} className="text-on-surface-variant" />
-            <p role="status" className="text-center text-sm text-on-surface-variant wrap-anywhere">
-              {rows.length
-                ? 'No drafts match your search.'
-                : 'No drafts yet. Close a plain letter while writing to save it here.'}
-            </p>
-            {rows.length > 0 && <Button onClick={clearSearch}>Clear search</Button>}
-          </Inset>
+          <EmptyState
+            contained
+            icon={FilePenLine}
+            actions={rows.length > 0 && <Button onClick={clearSearch}>Clear search</Button>}
+          >
+            {rows.length
+              ? 'No drafts match your search.'
+              : 'No drafts yet. Close a plain letter while writing to save it here.'}
+          </EmptyState>
         )
       ) : (
         <Stack as="ul" gap="none" divided aria-label="Saved drafts" aria-busy={busy}>

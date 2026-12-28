@@ -14,7 +14,7 @@ import { Download } from 'lucide-react'
 import { useMask, useStore } from '../../lib/store'
 import { peerChat } from '../../lib/actions/p2p_chat'
 import { fmtSize } from '../../lib/bytes'
-import { downloadName, kindOf } from '../../lib/sniff'
+import { audioHint, downloadName, kindOf, PREVIEW_MAX } from '../../lib/sniff'
 import { type FileView } from '../../lib/p2p/app'
 import type { Attachment } from '../../lib/p2p/content'
 import { FILE_EXPIRED_TEXT } from '../../lib/p2p/file_expiry'
@@ -24,6 +24,7 @@ import { FileCard } from '../file_card'
 import { cardMenu, fileKind, pct, sendingTo } from '../../lib/file_card'
 import { ViewableImage } from '../media_lightbox'
 import { VideoAttachment } from '../video_attachment'
+import { VoicePlayer } from '../voice_note/player'
 import { Masked } from '../ui'
 import { useInstanceLabel } from '../instance_badge'
 import { Row, Stack } from '../layout'
@@ -35,6 +36,14 @@ import { Row, Stack } from '../layout'
 const fmtDur = (ms: number) => {
   const s = Math.round(ms / 1000)
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+// The content-addressed store has only the bytes. It classifies WebM
+// and MP4 as video. An attachment can select the audio player for these
+// already recognized containers, without changing the stored type.
+function tileKind(att: Attachment, v: FileView | undefined) {
+  const kind = v?.state === 'done' && v.type ? kindOf(v.type) : null
+  return kind === 'video' && audioHint(att.name, att.mime) ? 'audio' : kind
 }
 
 export const statusText = (v: FileView | undefined) => {
@@ -75,17 +84,21 @@ function useFileUrl(h: string, ready: boolean) {
   const identity = useP2pApp()!
   const { p2pFiles } = identity
 
-  const [url, setUrl] = useState<string | null>(null)
+  const [held, setHeld] = useState<{
+    files: typeof p2pFiles
+    h: string
+    url: string | null
+  } | null>(null)
   useEffect(() => {
-    if (!ready) return setUrl(null)
+    if (!ready) return setHeld(null)
     let live = true
-    void p2pFiles.url(h).then(u => live && setUrl(u))
+    void p2pFiles.url(h).then(url => live && setHeld({ files: p2pFiles, h, url }))
     return () => {
       live = false
       p2pFiles.unuse(h)
     }
-  }, [h, ready])
-  return url
+  }, [h, ready, p2pFiles])
+  return ready && held?.files === p2pFiles && held.h === h ? held.url : null
 }
 
 function Tile({
@@ -108,8 +121,13 @@ function Tile({
 
   const v = useP2p(s => s.files[att.h])
   const textOnly = useStore(s => !s.settings.asset_uploads && !s.settings.p2p_attachments)
+  const previews = useStore(s => s.settings.asset_previews)
   const done = v?.state === 'done'
-  const url = useFileUrl(att.h, done && !!v.type && kindOf(v.type) !== null)
+  const kind = tileKind(att, v)
+  const url = useFileUrl(
+    att.h,
+    !textOnly && kind !== null && (kind !== 'audio' || (previews && att.size <= PREVIEW_MAX))
+  )
   const { label } = useInstanceLabel()
   const streamer = useStore(s => s.streamer)
   const jpeg = useThumb(!done && !streamer ? att.thumb : undefined)
@@ -185,7 +203,7 @@ export function TileView({
   const name = useMask(own)(clean)
   const [revealed, setRevealed] = useState(false)
   const done = v?.state === 'done'
-  const kind = done && v.type ? kindOf(v.type) : null
+  const kind = tileKind(att, v)
   const always = useSpoilersOpen()
   const hidden = !!att.spoiler && !revealed && !always
   const status = statusText(v)
@@ -309,14 +327,17 @@ export function TileView({
 
   if (done && url && kind === 'audio')
     return (
-      <FileCard
-        {...card}
-        data={{ 'data-p2p-file': att.h }}
-        progress={out ? { got: out.got, total: out.total } : null}
-        leaving={out ? sendingTo(out.to) : undefined}
-      >
-        <audio src={url} controls className="msg-part-loose w-full" />
-      </FileCard>
+      <VoicePlayer
+        src={url}
+        durationMs={att.dur}
+        card={{
+          ...card,
+          kind: 'audio',
+          data: { 'data-p2p-file': att.h },
+          progress: out ? { got: out.got, total: out.total } : null,
+          leaving: out ? sendingTo(out.to) : undefined,
+        }}
+      />
     )
 
   return (

@@ -97,6 +97,7 @@ import { usePaletteUi } from '../lib/palette_store'
 import { PollVotersDialog } from '../components/poll_card'
 import { MissedDialog, ScheduledDialog } from '../components/scheduled'
 import { CallBanner, ExpandedCallPane } from '../components/voice_grid'
+import { CallSounds } from '../components/call_sounds'
 import { AnnouncementBanner } from '../components/announcements'
 import { TrustChip } from '../components/trust/status_chip'
 import { SlowCheckDialog } from '../components/trust/slow_confirm'
@@ -111,6 +112,7 @@ import { useCaptureWatch } from '../components/capture_watch'
 import { Banners } from '../components/banners'
 import { OfflineColdStart } from '../components/offline_cold_start'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
+import { usePhoneBack } from '../components/mobile_bridge'
 import { InvitePage } from '../components/invite_card'
 import { ConfigLinkPage } from '../components/config_sync'
 import { SetupGate } from '../components/guided_setup'
@@ -321,6 +323,7 @@ export default function AppShell() {
         <TabTitle />
         <CallKeys />
         <CallBanner />
+        <CallSounds />
         <ExpandedCallPane />
         {sessions.map(session => (
           <AccountProvider key={session.renderKey} session={session}>
@@ -580,6 +583,7 @@ function Chat() {
   const phoneId = useId()
   const phone = usePhonePage(p2pHome || p2pServer ? (identity?.localId ?? null) : null)
   const page = narrow ? phone.page : 'home'
+  usePhoneBack(account, narrow && !!(me || guest), page === 'home')
   const singleColumnMembers = useMedia('(width < 64rem)')
   const { widths } = usePaneWidths()
   // The member list of a P2P server on wide screens (on by default, like instance servers).
@@ -724,6 +728,8 @@ function Chat() {
             <PublicPostPage target={postLink} />
           )}
           <ProfileCard />
+          <MediaLightbox />
+          <ContextMenu />
         </>
       )
     return (

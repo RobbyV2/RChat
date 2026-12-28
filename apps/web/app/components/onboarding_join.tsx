@@ -176,7 +176,7 @@ export function JoinSteps({
       actor={actor}
       onClose={onClose}
     >
-      <Stack gap="xl" data-join-steps>
+      <Stack gap="xl" look="wrap-anywhere" data-join-steps>
         {(rules.items?.length ?? 0) > 0 && (
           <Stack gap="sm">
             <JoinRules config={config} />
@@ -298,8 +298,13 @@ export function JoinSteps({
               Prove this device ({solveTime(work)})
             </Button>
           ) : (
-            <Row gap="sm">
-              <progress aria-label="Proving this device" max={1} value={fraction} />
+            <Row gap="sm" wrap>
+              <progress
+                aria-label="Proving this device"
+                max={1}
+                value={fraction}
+                className="min-w-0 max-w-full grow basis-40"
+              />
               <Button onClick={() => active.current?.abort()}>Cancel</Button>
             </Row>
           ))}

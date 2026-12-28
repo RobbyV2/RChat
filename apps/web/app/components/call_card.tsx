@@ -11,6 +11,9 @@ import {
   type CardPlace,
 } from '../lib/call_card'
 import { time } from '../lib/platform/time'
+import { useAccount } from '../lib/client/react'
+import { useP2pApp } from '../lib/client/p2p_react'
+import { ringWhileShown } from '../lib/call_sounds'
 import { useMedia } from '../lib/use_media'
 import { typesText } from '../lib/voice_keys'
 import { CallButton, IconButton } from './controls'
@@ -148,7 +151,18 @@ export function IncomingCard({
   onDecline: () => void
   children: ReactNode
 }) {
+  const account = useAccount()
+  const identity = useP2pApp()
+  const peer = p2p ? identity : null
   const [ignored, setIgnored] = useState(false)
+  const [answered, setAnswered] = useState(false)
+  useEffect(() => {
+    if (!ignored && !answered && !accepting && (!p2p || peer)) return ringWhileShown(account, peer)
+  }, [account, peer, p2p, ignored, answered, accepting])
+  const answer = (act: () => void) => {
+    setAnswered(true)
+    act()
+  }
   const card = useRef<HTMLDivElement>(null)
   const keys = useRef({ onAccept, onDecline, accepting })
   useLayoutEffect(() => {
@@ -165,7 +179,7 @@ export function IncomingCard({
       const act = action === 'accept' ? (accepting ? null : onAccept) : action && onDecline
       if (!act) return
       e.preventDefault()
-      act()
+      answer(act)
     }
     window.addEventListener('keydown', press)
     return () => window.removeEventListener('keydown', press)
@@ -188,13 +202,18 @@ export function IncomingCard({
           tooltip="Ignore on this device"
           onClick={() => setIgnored(true)}
         />
-        <CallButton icon={PhoneOff} tone="danger" label="Decline" onClick={onDecline} />
+        <CallButton
+          icon={PhoneOff}
+          tone="danger"
+          label="Decline"
+          onClick={() => answer(onDecline)}
+        />
         <CallButton
           icon={Phone}
           tone="accept"
           label="Accept"
           disabled={accepting}
-          onClick={onAccept}
+          onClick={() => answer(onAccept)}
         />
       </div>
     </div>

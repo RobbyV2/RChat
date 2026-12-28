@@ -304,6 +304,8 @@ test('the field shows the name and keeps the username in view', () => {
   const html = renderToStaticMarkup(<DisplayNameField focus={false} />)
   expect(html).toContain('Display name')
   expect(html).toContain('value="Ally"')
+  expect(html).toMatch(/<div class="[^"]*flex-wrap[^"]*"><input[^>]*\bbasis-48\b/)
+  expect(html).toMatch(/<p [^>]*wrap-anywhere[^>]*>You still sign in/)
   expect(html).toContain('<span class="streamer">@alice</span>')
 })
 
@@ -435,6 +437,23 @@ const quoteOf = (author: UserRef, over: Partial<ReplyRef> = {}): ReplyRef => ({
 
 const P2P_NAME = (title: string | null, text: string) =>
   `<span${title === null ? '' : ` data-tooltip="${title}" data-tip-name=""`} class="streamer min-w-0 truncate font-medium text-on-surface">${text}</span>`
+
+test('a blocked quote reserves its Show button height and follows the message column', () => {
+  Object.assign(initial, { blocked: { bob: true } })
+  const quote = (avatar: number | 'time') =>
+    render(<ReplyPreview quote={quoteOf(user('bob'))} avatar={avatar} onJump={() => {}} />)
+  const regular = quote(36)
+  const compact = quote('time')
+  for (const html of [regular, compact]) {
+    expect(html).toContain('data-blocked-quote')
+    expect(html).toContain('>Show</button>')
+    expect(html.match(/<div[^>]*data-reply-to[^>]*>/)?.[0]).toContain('min-h-5')
+  }
+  expect(regular).toContain('min-w-(--app-message-gutter)')
+  expect(regular).toContain('width:36px')
+  expect(compact).toContain('min-w-12')
+  expect(compact).not.toContain('width:36px')
+})
 
 test('a P2P reply quote shows the P2P name, with the key only in its tooltip', () => {
   const alice = user(KEY, { display_name: 'Alice' })

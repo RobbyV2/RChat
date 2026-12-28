@@ -1,19 +1,20 @@
 'use client'
 
-import { useRef } from 'react'
-import { Download, Paperclip, X } from 'lucide-react'
+import { Download, X } from 'lucide-react'
 import type { MediaRef } from '../../lib/api/gen'
 import { sendTo } from '../../lib/asks'
 import { fmtSize } from '../../lib/bytes'
-import { useAccount } from '../../lib/client/react'
+import { useAccount, useStore } from '../../lib/client/react'
 import { sharing } from '../../lib/platform'
 import { downloadFile, sharedFileNotice, type RemoteFile } from '../../lib/remote/files'
-import { downloadName } from '../../lib/sniff'
+import { downloadName, PREVIEW_MAX } from '../../lib/sniff'
+import { audioCandidate } from '../../lib/voice_note/playback'
 import { errorText } from '../../lib/store'
 import { Button, IconButton } from '../controls'
 import { Row } from '../layout'
 import { useAction } from '../loaded'
 import { FieldError, Note } from '../ui'
+import { AudioAttachment } from '../voice_note/player'
 
 export function RemoteAttachment({
   host,
@@ -25,6 +26,7 @@ export function RemoteAttachment({
   media: MediaRef
 }) {
   const account = useAccount()
+  const previews = useStore(s => s.settings.asset_previews)
   const { run, busy, error } = useAction()
   if (media.removed || media.kind !== 'server')
     return <Note>{sharedFileNotice(media) ?? 'Attachment unavailable'}</Note>
@@ -40,6 +42,19 @@ export function RemoteAttachment({
       },
       { guard: account.lifetime.inSession, text: errorText }
     )
+  if (!media.spoiler && previews && audioCandidate(name, media.mime, media.size))
+    return (
+      <AudioAttachment
+        key={JSON.stringify([host, message, media.id])}
+        name={name}
+        size={media.size}
+        busy={busy}
+        save={download}
+        expires={media.expires_at}
+        load={signal => sendTo(account, downloadFile(host, message, signal, PREVIEW_MAX))}
+        footer={<FieldError message={error} />}
+      />
+    )
   return (
     <Row gap="xs" wrap>
       <Button icon={Download} disabled={busy} onClick={download}>
@@ -51,50 +66,21 @@ export function RemoteAttachment({
   )
 }
 
-export function RemotePicker({
+export function RemotePendingFile({
   selected,
-  set,
+  remove,
   disabled,
 }: {
-  selected: RemoteFile | null
-  set: (value: RemoteFile | null) => void
+  selected: RemoteFile
+  remove: () => void
   disabled: boolean
 }) {
-  const input = useRef<HTMLInputElement>(null)
-  if (selected)
-    return (
-      <Row gap="xs" wrap>
-        <Note>
-          {downloadName(selected.file.name)} ({fmtSize(selected.file.size)})
-        </Note>
-        <IconButton
-          icon={X}
-          label="Remove attachment"
-          disabled={disabled}
-          onClick={() => set(null)}
-        />
-      </Row>
-    )
   return (
-    <>
-      <IconButton
-        icon={Paperclip}
-        label="Attach a file"
-        disabled={disabled}
-        onClick={() => input.current?.click()}
-      />
-      <input
-        ref={input}
-        type="file"
-        data-file-input
-        className="hidden"
-        disabled={disabled}
-        onChange={event => {
-          const file = event.target.files?.[0]
-          if (file) set({ file })
-          event.target.value = ''
-        }}
-      />
-    </>
+    <Row gap="xs" wrap>
+      <Note>
+        {downloadName(selected.file.name)} ({fmtSize(selected.file.size)})
+      </Note>
+      <IconButton icon={X} label="Remove attachment" disabled={disabled} onClick={remove} />
+    </Row>
   )
 }

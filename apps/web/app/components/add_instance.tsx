@@ -70,7 +70,7 @@ export function TrustNotice({
   const escaped = hosts.map(h => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   const pattern = new RegExp('(' + escaped.join('|') + ')')
   return (
-    <Stack as="section" gap="lg">
+    <Stack as="section" gap="lg" look="wrap-anywhere">
       <Shield aria-hidden="true" />
       <h3 className="text-lg font-semibold">Only add instances in an app you trust</h3>
       <p>
@@ -80,7 +80,7 @@ export function TrustNotice({
             hosts.includes(part) ? <Name key={i} as="strong" of={instanceAddress(part)} /> : part
           )}
       </p>
-      <DialogActions onCancel={onCancel} size="md">
+      <DialogActions onCancel={onCancel} size="md" wrap>
         <Button variant="filled" size="md" autoFocus onClick={onTrust}>
           I trust this app
         </Button>
@@ -239,7 +239,7 @@ export function AddInstanceFlow({
   const offer =
     target && registrationOffer(target.settings, target.info.auth, initialCode !== undefined)
   return (
-    <Stack gap="lg" data-add-instance-step={step}>
+    <Stack gap="lg" look="wrap-anywhere" data-add-instance-step={step}>
       {step === 'address' && (
         <Stack
           as="form"
@@ -294,7 +294,7 @@ export function AddInstanceFlow({
                 ))}
             </Row>
           )}
-          <Row gap="sm" justify="end">
+          <Row gap="sm" justify="end" wrap>
             {onCancel && (
               <Button size="md" onClick={onCancel}>
                 Cancel
@@ -314,12 +314,19 @@ export function AddInstanceFlow({
         </Covered>
       )}
       {target && (
-        <Surface tone="base" radius="lg" pad="md" gap="sm">
+        <Surface tone="base" radius="lg" pad="md" gap="sm" look="@container">
           <Row gap="md">
-            <Surface aria-hidden="true" as="span" pad="sm" tone="primary" radius="md">
+            <Surface
+              aria-hidden="true"
+              as="span"
+              pad="sm"
+              tone="primary"
+              radius="md"
+              place="shrink-0 @max-sm:hidden"
+            >
               <Name of={instanceName(target.info.name.slice(0, 1))} />
             </Surface>
-            <div>
+            <div className="min-w-0">
               <Name as="strong" of={instanceName(target.info.name)} />
               <Covered what="address" as="p" look="text-xs">
                 {target.conn.host} · {target.info.version}
@@ -347,8 +354,8 @@ export function AddInstanceFlow({
       {step === 'known' && target && (
         <>
           {signed.map(a => (
-            <Row key={a.username} gap="sm" justify="between">
-              <p>
+            <Row key={a.username} gap="sm" justify="between" wrap>
+              <p className="min-w-0 grow basis-48">
                 You're signed in on <Name of={instanceAddress(target.conn.host)} /> as{' '}
                 <Name of={handleName(a.username)} />.
               </p>
@@ -363,7 +370,9 @@ export function AddInstanceFlow({
             </Button>
           )}
           <Button variant="filled" size="md" onClick={() => authenticate(target)}>
-            Add another account on <Name of={instanceAddress(target.conn.host)} />
+            <span>
+              Add another account on <Name of={instanceAddress(target.conn.host)} />
+            </span>
           </Button>
         </>
       )}
@@ -432,7 +441,7 @@ export function AddInstanceFlow({
       {step === 'done' && session && (
         <>
           <p>Added. Switch now?</p>
-          <Row gap="sm">
+          <Row gap="sm" wrap>
             <Button variant="filled" size="md" onClick={() => onDone(session)}>
               Switch
             </Button>

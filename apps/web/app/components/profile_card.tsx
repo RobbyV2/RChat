@@ -18,7 +18,7 @@ import { askKick, openBan, openTimeout } from '../lib/place/moderation'
 import { HostedServer } from '../lib/place/place'
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type MouseEvent } from 'react'
-import { Pencil, UserCheck, UserX } from 'lucide-react'
+import { UserCheck, UserX } from 'lucide-react'
 import { missing } from '../lib/api_errors'
 import { Refreshed, useAccountRequest } from './loaded'
 import { isHomeHost } from '../lib/qualified'
@@ -443,7 +443,7 @@ function CardBody({
     hook ? (
       <WebhookProfile user={target.user} sheet={sheet} titleId={titleId} />
     ) : (
-      <Stack gap={full ? 'lg' : 'md'}>
+      <Stack gap={full ? 'md' : 'sm'}>
         <ProfileHero
           titleId={titleId}
           user={user}
@@ -453,6 +453,7 @@ function CardBody({
           named={named}
           self={self}
           banner={banner}
+          available={!hidden && !failed && !isBlocked && profile?.user.username === username}
           remote={remote}
           actor={actor}
           full={!!full}
@@ -462,7 +463,7 @@ function CardBody({
         <Inset
           pad={full ? 'md' : 'lg'}
           inset={sheet ? 'sides' : 'open-top'}
-          gap={full ? 'lg' : 'md'}
+          gap={full ? 'md' : 'xs'}
         >
           {notice}
           {hidden && (
@@ -495,38 +496,28 @@ function CardBody({
               </ContactActions>
             ))}
           {bio && !hidden && !full && <ProfileBio bio={bio} full={false} self={self} />}
-          {!full && <ProfileShortcuts posts={posts} compose={access.compose} open={setFull} />}
-          {contact && !isBlocked && !remote && <ProfileFriendButton user={user} onDone={close} />}
-          {self && (input.signedIn || (server && editsProfile)) && (
-            <Row gap="sm" wrap>
-              {input.signedIn && (
-                <Button
-                  variant="tonal"
-                  icon={Pencil}
-                  size="md"
-                  place="min-w-0 max-w-full grow"
-                  onClick={() => {
+          <ProfileShortcuts
+            posts={posts}
+            compose={access.compose}
+            open={full ? undefined : setFull}
+            edit={
+              self && input.signedIn
+                ? () => {
                     close()
-                    store.getState().openDialog({ kind: 'settings' })
-                  }}
-                >
-                  Edit profile
-                </Button>
-              )}
-              {server && editsProfile && (
-                <Button
-                  size="md"
-                  place="min-w-0 max-w-full grow"
-                  onClick={() => {
+                    store.getState().openDialog({ kind: 'settings', section: 'profile' })
+                  }
+                : undefined
+            }
+            editServer={
+              self && server && editsProfile
+                ? () => {
                     close()
                     store.getState().openDialog({ kind: 'server_profile', server })
-                  }}
-                >
-                  Edit server profile
-                </Button>
-              )}
-            </Row>
-          )}
+                  }
+                : undefined
+            }
+          />
+          {contact && !isBlocked && !remote && <ProfileFriendButton user={user} onDone={close} />}
           {full && ((!hidden && bio) || (self && input.signedIn)) && (
             <Stack as="section" gap="xs">
               <Row gap="xs" wrap justify="between">
@@ -546,7 +537,7 @@ function CardBody({
             </Stack>
           )}
           {membership && (
-            <Surface as="section" aria-label="Membership" tone="low" radius="lg" pad="md" gap="md">
+            <Surface as="section" aria-label="Membership" tone="low" radius="lg" pad="sm" gap="md">
               <MembershipDates
                 hidden={hidden}
                 created={profile?.created_at}

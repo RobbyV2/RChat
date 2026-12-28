@@ -17,7 +17,7 @@ export function SignInCheck({ origin }: { origin: string }) {
   if (!checkShown(running, now)) return null
   return (
     <Stack role="status" aria-live="polite" data-signin-check="" gap="xs">
-      <Row gap="sm" justify="between">
+      <Row gap="sm" justify="between" wrap>
         <span className="text-sm text-on-surface-variant">
           Checking, {shortWords(leftMs(running, now))}
         </span>

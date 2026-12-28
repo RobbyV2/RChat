@@ -228,7 +228,7 @@ function Directory({
     move(cursors)
   }
   return (
-    <Stack as="section" aria-label="People" gap="lg" look="wrap-anywhere">
+    <Stack as="section" aria-label="People" gap="sm" look="wrap-anywhere">
       {canSearch && (
         <PeopleSearch
           host={reader.app ? null : reader.account.conn.host}
@@ -273,7 +273,7 @@ function Directory({
                         Page {cursors.length + 1}. {result.items.length}{' '}
                         {result.items.length === 1 ? 'profile' : 'profiles'} shown.
                       </p>
-                      <Stack as="ul" gap="md">
+                      <Stack as="ul" gap="sm">
                         {result.items.map(person => (
                           <PersonRow
                             key={person.author}

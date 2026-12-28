@@ -293,7 +293,7 @@ export function ThreadPanelView({
           <Inset
             ref={listRef}
             onScroll={onScroll}
-            pad="md"
+            pad="xs"
             inset="ends"
             look="overflow-y-auto"
             place="flex-1"
@@ -319,7 +319,7 @@ export function ThreadPanelView({
                   </p>
                 </Surface>
               )}
-              <Surface pad="lg" inset="bar" tone="plain" radius="none">
+              <Surface pad="md" inset="line" tone="plain" radius="none">
                 <Row gap="sm">
                   <span className="h-px flex-1 bg-outline-variant" />
                   <span className="text-xs text-on-surface-variant">

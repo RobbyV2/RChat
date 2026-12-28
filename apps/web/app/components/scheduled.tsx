@@ -183,6 +183,11 @@ export function SendButton<const L extends string>({
   const owner = menuOwner ?? id
   const open = useStore(s => s.contextMenu?.owner === owner)
   const press = longPress((x, y) => openLaterMenu({ x, y }, draft, acct, owner))
+  const openByArrow = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!showLater || e.key !== 'ArrowDown' || e.altKey || e.ctrlKey || e.metaKey) return
+    e.preventDefault()
+    openLaterMenu(e.currentTarget, draft, acct, owner)
+  }
   return (
     <Row gap="2xs" place="ml-auto shrink-0" role="group" aria-label="Send options">
       {showLater && (
@@ -195,11 +200,7 @@ export function SendButton<const L extends string>({
           aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
           data-send-later
           onClick={e => openLaterMenu(e.currentTarget, draft, acct, owner)}
-          onKeyDown={e => {
-            if (e.key !== 'ArrowDown' || e.altKey || e.ctrlKey || e.metaKey) return
-            e.preventDefault()
-            openLaterMenu(e.currentTarget, draft, acct, owner)
-          }}
+          onKeyDown={openByArrow}
           {...press}
         />
       )}
@@ -213,6 +214,9 @@ export function SendButton<const L extends string>({
         tone="filled"
         aria-haspopup="menu"
         data-send-button
+        aria-expanded={showLater ? open : undefined}
+        aria-keyshortcuts={showLater ? 'Control+Shift+Enter Meta+Shift+Enter ArrowDown' : undefined}
+        onKeyDown={openByArrow}
         aria-disabled={disabled || undefined}
         onClick={disabled ? undefined : onSend}
         {...press}
@@ -507,7 +511,8 @@ export function ScheduledList({
   if (!sorted.length)
     return (
       <EmptyState contained icon={CalendarClock} title="Nothing scheduled" data-scheduled-empty>
-        Choose the calendar next to Send, or right-click or long-press Send.
+        Choose Send later under Add to message or use the calendar next to Send. You can also
+        right-click or long-press Send.
       </EmptyState>
     )
   return (

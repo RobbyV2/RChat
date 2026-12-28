@@ -434,6 +434,19 @@ describe('the viewer', () => {
     expect(labels(render([one()], 0)).includes('Copy image')).toBe(false)
   })
 
+  test('profile pictures open above the card and honor the animation preference', () => {
+    const picture = one({ picture: true, name: 'profile-picture.gif' }, { verb: 'Save' })
+    Object.assign(initial, { animateMode: 'never', anim: { ...initial.anim, motion: 'always' } })
+    const html = render([picture], 0)
+    expect(html).toContain('fixed inset-x-0 top-app z-top')
+    expect(html).toContain('data-still')
+    expect(labels(html)).toContain('Save')
+    Object.assign(initial, { animateMode: 'hover' })
+    expect(render([picture], 0)).not.toContain('data-still')
+    Object.assign(initial, { anim: { ...initial.anim, motion: 'still' } })
+    expect(render([picture], 0)).toContain('data-still')
+  })
+
   test('a download running shows Cancel in the place of Download', () => {
     const running = labels(render([one({}, { download: null, cancel: () => {} })], 0))
     expect(running).toContain('Cancel download')

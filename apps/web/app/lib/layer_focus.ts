@@ -35,9 +35,13 @@ export const markLayer = (element: Element) => register(layers, element)
 export const markTopDialog = (dialog: HTMLDialogElement) => register(dialogs, dialog)
 export const topDialogOpen = () => dialogs.length > 0
 
-export function layerAbove(element: Element) {
+export function topLayer() {
   const native = dialogs.at(-1)
-  const top = native ? (layers.findLast(layer => native.contains(layer)) ?? native) : layers.at(-1)
+  return native ? (layers.findLast(layer => native.contains(layer)) ?? native) : layers.at(-1)
+}
+
+export function layerAbove(element: Element) {
+  const top = topLayer()
   return !!top && !top.contains(element)
 }
 

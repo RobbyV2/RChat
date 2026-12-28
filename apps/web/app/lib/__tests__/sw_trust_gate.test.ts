@@ -6,17 +6,28 @@ const source = readFileSync(new URL('../../../public/sw.js', import.meta.url), '
 const origin = 'https://rchat.test'
 
 // The service worker with a fetch that answers `answer`, and the cache it keeps.
-function worker(answer: () => Response) {
+function worker(answer: () => Response, files: string[] = []) {
   const handlers = new Map()
   const kept = new Map<string, Response>()
   const cache = {
-    match: async (key: Request | string) => kept.get(typeof key === 'string' ? key : key.url),
+    match: async (key: Request | string) => {
+      const response = kept.get(typeof key === 'string' ? key : key.url)
+      // The install handler seeds entries by URL, without an Origin request header.
+      if (
+        typeof key !== 'string' &&
+        key.headers.has('Origin') &&
+        response?.headers.get('Vary')?.toLowerCase().includes('origin')
+      )
+        return undefined
+      return response
+    },
     put: async (key: Request | string, res: Response) => {
       kept.set(typeof key === 'string' ? key : key.url, res)
     },
   }
   runInNewContext(source, {
     self: {
+      __RCHAT_SHELL_FILES: files,
       location: new URL(origin),
       addEventListener: (kind: string, handle: unknown) => handlers.set(kind, handle),
       Headers,
@@ -33,10 +44,8 @@ function worker(answer: () => Response) {
     setTimeout: () => 1,
     clearTimeout: () => {},
   })
-  async function navigate(path: string) {
+  async function requestAsset(request: Request) {
     let response!: Promise<Response>
-    const request = new Request(origin + path)
-    Object.defineProperty(request, 'mode', { value: 'navigate' })
     handlers.get('fetch')({
       request,
       respondWith: (r: Promise<Response>) => {
@@ -46,7 +55,12 @@ function worker(answer: () => Response) {
     })
     return response ? await response : null
   }
-  return { navigate, kept }
+  function navigate(path: string) {
+    const request = new Request(origin + path)
+    Object.defineProperty(request, 'mode', { value: 'navigate' })
+    return requestAsset(request)
+  }
+  return { navigate, requestAsset, kept }
 }
 
 const page = (gated: boolean) =>
@@ -82,4 +96,22 @@ test('an uncached deep link falls back to the cached app shell offline', async (
   const response = await sw.navigate('/dm/42/99/')
   expect(response?.status).toBe(200)
   expect(await response?.text()).toContain('page')
+})
+
+test('same-origin WASM imports can use the precached shell even with Vary: Origin', async () => {
+  const glue = '/wasm/rchat_wasm.js'
+  const other = '/other.js'
+  const sw = worker(() => {
+    throw new TypeError('offline')
+  }, [glue, other])
+  const module = new Response('export default 1', {
+    headers: { 'content-type': 'application/javascript', Vary: 'Accept-Encoding, Origin' },
+  })
+  const load = (path: string, from: string) =>
+    sw.requestAsset(new Request(origin + path, { headers: { Origin: from } }))
+  for (const path of [glue, glue + '?v=2', other]) sw.kept.set(origin + path, module)
+  expect(await load(glue, origin)).toBe(module)
+  await expect(load(glue, 'https://other.test')).rejects.toThrow('offline')
+  await expect(load(glue + '?v=2', origin)).rejects.toThrow('offline')
+  await expect(load(other, origin)).rejects.toThrow('offline')
 })

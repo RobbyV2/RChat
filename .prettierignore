@@ -23,6 +23,7 @@ yarn.lock
 next-env.d.ts
 *.tsbuildinfo
 apps/web/app/lib/fed/gen
+apps/web/public/transcription
 
 # Local scratch
 .remember

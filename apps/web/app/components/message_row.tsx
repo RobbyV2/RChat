@@ -29,7 +29,7 @@ import type { Message } from '../lib/types'
 import { isAutomationAuthor, isWebhookAuthor } from '../lib/webhooks'
 import { longPress } from './context_menu'
 import { ForwardCard, FollowSourcePill, forwardAction } from './forwards'
-import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterCls, gutterTimeCls } from './grouped_row'
+import { compactTimeCls, groupPadCls, gutterCls, gutterTimeCls, noticeIconCls } from './grouped_row'
 import { Inset, Row } from './layout'
 import { MarkdownMessage } from './markdown_message'
 import { EncryptedBody, EncryptionMark } from './e2ee/dm_lock'
@@ -165,7 +165,7 @@ export function AuthorRow({
         <FacePicture face={face} size={size} />
       </div>
       <div className="min-w-0 flex-1">
-        <Row gap="sm" wrap place="min-w-0">
+        <Row gap="sm" wrap lineGap="3xs" place="min-w-0">
           <FaceLine face={face} meta={meta} />
         </Row>
         {children}
@@ -197,7 +197,7 @@ export function CompactRow({
           <FacePicture face={face} size={avatar} />
         </span>
       )}
-      <Row gap="sm" look="msg-first-line" place="min-w-0 max-w-1/2">
+      <Row gap="xs" wrap lineGap="3xs" look="msg-first-line" place="min-w-0 max-w-1/2">
         <FaceLine face={face} meta={meta} />
       </Row>
       {/* Share a tight line with the name before the time and picture crowd out the text. */}
@@ -242,7 +242,7 @@ const gutterStatusCls =
   'msg-first-line absolute top-0 left-1/2 flex -translate-x-1/2 items-center text-on-surface-variant'
 
 export const timeMeta = (ts: number) => (
-  <MessageTime ts={ts} className="shrink-0 text-xs text-on-surface-variant" />
+  <MessageTime ts={ts} className="max-w-full text-xs text-on-surface-variant" />
 )
 
 // A message with the keyboard focus: a ring inside its row, so the rows around never cover it.
@@ -334,7 +334,7 @@ export interface RowProps {
 function Sent({ m, sent, sentTip, canRetry, canDrop, on }: RowProps) {
   if (sent === 'failed')
     return (
-      <Row as="span" data-failed gap="xs" place="shrink-0">
+      <Row as="span" data-failed gap="xs" wrap lineGap="3xs" place="max-w-full">
         <CircleAlert size={12} aria-hidden className="text-error" />
         <span className="text-xs text-error">Not sent</span>
         {canRetry && (
@@ -400,7 +400,7 @@ function Late({ at }: { at: number }) {
     <span
       data-late
       {...tooltipText(`Sent ${new Date(at).toLocaleString()}`)}
-      className="shrink-0 text-2xs text-on-surface-variant italic"
+      className="max-w-full text-2xs text-on-surface-variant italic"
     >
       sent earlier, arrived later
     </span>
@@ -467,7 +467,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
     <>
       {m.follow && !m.unreadable && <FollowSourcePill follow={m.follow} />}
       {m.publish_missed && m.published_at == null && !m.unreadable && (
-        <Row gap="sm" look="text-xs text-on-surface-variant">
+        <Row gap="xs" wrap look="text-xs text-on-surface-variant">
           Not sent to followers
           {props.canPublish && on.publish && (
             <Button size="sm" onClick={() => on.publish?.(m)}>
@@ -623,7 +623,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         {m.reply_to && (
           <ReplyPreview
             quote={m.reply_to}
-            avatar={look.compact ? COMPACT_TIME : size}
+            avatar={look.compact ? 'time' : size}
             color={quoteColor}
             local={local}
             onJump={on.jump}
@@ -709,11 +709,11 @@ function HiddenLine({
   return (
     <div data-row data-mid={m.id}>
       {divider && <UnreadDivider />}
-      <Inset {...attrs} row pad="lg" inset="line" gap="md" align="start">
-        <span className="flex h-lh w-9 shrink-0 items-center justify-center text-on-surface-variant">
+      <Inset {...attrs} row pad="md" inset="line" gap="md" align="start">
+        <span className={`${noticeIconCls} text-on-surface-variant`}>
           <EyeOff size={16} aria-hidden />
         </span>
-        <p className="min-w-0 flex-1 text-sm text-on-surface-variant italic">
+        <p className="min-w-0 flex-1 text-sm wrap-anywhere text-on-surface-variant italic">
           {children} <MessageTime ts={m.created_at} className="text-xs not-italic opacity-70" />
         </p>
       </Inset>

@@ -189,7 +189,6 @@ export function EmojiPicker({
       sheetOn="touch"
       raised
       height="half"
-      dragToClose
       isolated
       label={tabs ? 'Emoji and GIFs' : label}
       onClose={onClose}

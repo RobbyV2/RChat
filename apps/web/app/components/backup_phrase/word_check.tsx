@@ -35,7 +35,7 @@ export function WordCheck({
       <p className="text-sm text-on-surface-variant">
         Type these words from your phrase to make sure you saved it.
       </p>
-      <Grid cols={{ base: 1, sm: 3 }} gap="sm">
+      <Grid cols="phrase" gap="sm">
         {picks.map((p, i) => (
           <Stack as="label" key={p} gap="2xs">
             <span className="text-xs text-on-surface-variant">{`Word ${p + 1}`}</span>
@@ -60,15 +60,15 @@ export function WordCheck({
                   setWrong(false)
                   setAnswers(a => a.map((v, j) => (j === i ? e.target.value : v)))
                 }}
-                className={`${reveal.hidden ? SECRET : ''} ${bareFieldCls} font-mono text-on-surface`}
+                className={`${reveal.hidden ? SECRET : ''} ${bareFieldCls} app-target font-mono text-on-surface`}
               />
             </Surface>
           </Stack>
         ))}
       </Grid>
       <FieldError message={wrong ? "Those words don't match. Check what you saved." : null} />
-      <Row gap="sm" justify="end">
-        <Row as="span" gap="none" place="mr-auto">
+      <Row gap="sm" justify="end" wrap>
+        <Row as="span" gap="none" place="mr-auto" look="empty:hidden">
           <RevealToggle reveal={reveal} />
         </Row>
         <Button size="md" onClick={onSkip}>

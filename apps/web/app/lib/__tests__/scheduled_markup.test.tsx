@@ -101,6 +101,7 @@ describe('scheduled markup', () => {
   test('an empty list says how to schedule', () => {
     const html = renderToStaticMarkup(<ScheduledList items={[]} ops={ops} />)
     expect(html).toContain('Nothing scheduled')
+    expect(html).toContain('Send later under Add to message')
     expect(html).toContain('calendar next to Send')
     expect(html).toContain('right-click or long-press Send')
   })

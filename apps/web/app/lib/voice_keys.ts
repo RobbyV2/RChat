@@ -1,9 +1,8 @@
 // What the keys bound to voice actions do while the page has the focus.
 
 import { micGate, type MicGate } from './mic_gate'
-import type { VoiceDevices } from './voice_devices'
-import { playVoice } from './voice_output'
-import { time } from './platform/time'
+import { CallPlayer } from './call_samples'
+import { soundPrefs } from './call_sounds'
 import {
   VOICE_INPUT,
   actionsFor,
@@ -124,83 +123,9 @@ export const saveVoiceInput = (input: VoiceInput, gate: MicGate = micGate) => {
   gate.configure(input)
 }
 
-// Push-to-talk feedback belongs to this call's output. Oscillators never
-// connect to the system destination, even while a new route is pending.
-export class TalkSounds {
-  private context: AudioContext | null = null
-  private destination: MediaStreamAudioDestinationNode | null = null
-  private disconnect: (() => void) | null = null
-  private playing = false
-  private pending: { opening: boolean; at: number } | null = null
-
-  constructor(private devices: VoiceDevices) {}
-
+// The opt-in push-to-talk feedback uses the call's chosen output.
+export class TalkSounds extends CallPlayer {
   tone(opening: boolean) {
-    try {
-      const context = (this.context ??= new AudioContext())
-      this.pending = { opening, at: time().elapsed() }
-      if (context.state === 'suspended')
-        void context.resume().then(
-          () => {
-            if (this.context === context) this.sound()
-          },
-          () => {
-            if (this.context === context) this.close()
-          }
-        )
-      if (!this.destination) {
-        this.destination = context.createMediaStreamDestination()
-        this.disconnect = playVoice(this.devices, new Audio(), this.destination.stream, {
-          playing: () => {
-            this.playing = true
-            this.sound()
-          },
-          detached: () => {
-            this.playing = false
-          },
-          failed: () => this.close(),
-        })
-      }
-      this.sound()
-    } catch {
-      this.close()
-    }
-  }
-
-  private sound() {
-    const { context, destination, pending } = this
-    if (!context || context.state !== 'running' || !destination || !this.playing || !pending) return
-    this.pending = null
-    // Opening the output can take longer than a brief press. Only sound the latest
-    // transition, and never play stale feedback on reconnect.
-    if (time().elapsed() - pending.at > 250) return
-    try {
-      const osc = context.createOscillator()
-      const gain = context.createGain()
-      const at = context.currentTime
-      osc.frequency.value = pending.opening ? 880 : 660
-      gain.gain.setValueAtTime(0.08, at)
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.06)
-      osc.connect(gain).connect(destination)
-      osc.onended = () => {
-        osc.disconnect()
-        gain.disconnect()
-      }
-      osc.start(at)
-      osc.stop(at + 0.07)
-    } catch {
-      this.close()
-    }
-  }
-
-  close() {
-    this.pending = null
-    this.playing = false
-    this.disconnect?.()
-    this.disconnect = null
-    for (const track of this.destination?.stream.getTracks() ?? []) track.stop()
-    this.destination = null
-    if (this.context && this.context.state !== 'closed') void this.context.close().catch(() => {})
-    this.context = null
+    this.play(opening ? 'talk-on' : 'talk-off', soundPrefs.get().volume)
   }
 }

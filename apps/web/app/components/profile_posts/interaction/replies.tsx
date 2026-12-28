@@ -15,6 +15,7 @@ import {
   type Post,
   type PostSource,
 } from '../../../lib/profile_posts/model'
+import { mayAttach, photoLimit, photoProblem } from '../../../lib/profile_posts/photo'
 import { warningProblem } from '../../../lib/profile_posts/polls'
 import {
   loadThread,
@@ -31,6 +32,7 @@ import { Loaded, useAccountWork, useAction, useRefreshOn } from '../../loaded'
 import { Name } from '../../name'
 import { MessageTime } from '../../timestamp'
 import { Dialog, FieldError, Masked } from '../../ui'
+import { HostedPicker, usePostDraft } from '../media_picker'
 import { PostPhoto } from '../photo'
 import { PostPoll } from './polls'
 
@@ -41,7 +43,9 @@ function ReplyForm({ source, post, changed }: Props) {
   const policy = useSocialAccess()
   const denied = useStore(profileEditBlock)
   const action = useAction()
-  const [body, write] = useState('')
+  const { body, write, photo, choose: attach } = usePostDraft()
+  const limit = useStore(s => (mayAttach(s, policy, 'audio') ? photoLimit(s, 'hosted') : 0))
+  const max = source.kind === 'hosted' && source.imagesEnabled() ? limit : 0
   const [warning, warn] = useState('')
   const [audience, choose] = useState<ProfilePostAudience>(
     post.audience === 'private' ? 'private' : 'profile'
@@ -51,7 +55,9 @@ function ReplyForm({ source, post, changed }: Props) {
   const choices = replyAudiences(post, policy.public_posts)
   const problem = !choices.includes(audience)
     ? 'Choose a smaller audience to continue.'
-    : (warningProblem(warning) ?? postProblem(body))
+    : (warningProblem(warning) ??
+      postProblem(body) ??
+      (photo && photoProblem(photo, 'hosted', max)))
   return (
     <Stack
       as="form"
@@ -61,8 +67,9 @@ function ReplyForm({ source, post, changed }: Props) {
         event.preventDefault()
         if (problem) return action.fail(problem)
         void action.run(async () => {
-          await publishReply(account, source, post, body, audience, warning)
+          await publishReply(account, source, post, body, audience, warning, photo ?? undefined)
           write('')
+          attach(undefined)
           warn('')
           changed?.()
         })
@@ -118,16 +125,22 @@ function ReplyForm({ source, post, changed }: Props) {
         <span>{Array.from(body.trim()).length} / 500</span>
       </Row>
       <FieldError message={body.trim() && problem ? problem : action.error} />
-      <Button
-        type="submit"
-        variant="filled"
-        icon={Send}
-        place="self-end"
-        disabled={!!problem}
-        busy={action.busy}
-      >
-        Post reply
-      </Button>
+      <Row gap="xs" justify="end" wrap>
+        <HostedPicker
+          source={source}
+          replyTo={post.id}
+          value={photo}
+          choose={(file, recorded) => {
+            action.fail(null)
+            attach(file, recorded)
+          }}
+          max={max}
+          busy={action.busy}
+        />
+        <Button type="submit" variant="filled" icon={Send} disabled={!!problem} busy={action.busy}>
+          Post reply
+        </Button>
+      </Row>
     </Stack>
   )
 }
@@ -200,6 +213,7 @@ export function ThreadContent({
   changed: () => void
 }) {
   const title = useRef<HTMLElement>(null)
+  const account = useAccount()
   useEffect(() => {
     title.current?.focus()
   }, [page.post.id])
@@ -221,7 +235,12 @@ export function ThreadContent({
           Selected post
         </Stack>
         <ThreadPost post={page.post} source={source} />
-        <ReplyForm key={page.post.id} post={page.post} source={source} changed={changed} />
+        <ReplyForm
+          key={JSON.stringify([account.renderKey, source.viewer, source.server, page.post.id])}
+          post={page.post}
+          source={source}
+          changed={changed}
+        />
       </Surface>
       <Stack as="section" aria-label="Replies" gap="md" divided>
         <h3 className="text-sm font-semibold">Replies</h3>

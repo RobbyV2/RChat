@@ -173,7 +173,7 @@ export function PhotoPicker(props: {
   source: PostSource
   original?: Post
   value: PhotoChange
-  choose: (value: PhotoChange) => void
+  choose: (value: PhotoChange, recorded?: boolean) => void
   max: number
   busy: boolean
 }) {

@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -31,6 +32,7 @@ import { FUNCTIONAL } from '../lib/motion/functional'
 import { placeAnchored, SHEET_QUERY, watchFloating, type Placed, type Point } from '../lib/floating'
 import { plays, playsBehind, still } from '../lib/motion/play'
 import type { DrawerSide } from '../lib/drawer_drag'
+import { watchSheetDrag } from '../lib/sheet_drag'
 import type { PlaySlot } from '../lib/motion/slots'
 import { useSlotBlurs, useSlotPlays } from '../lib/motion/use_motion'
 import { maskOutsideCode, maskRuns } from '../lib/profanity'
@@ -390,11 +392,13 @@ export function Overlay({
   children: ReactNode
 }) {
   const dismiss = useBackdrop(onClose)
+  // During sheet entry a focused row can still be below the viewport. Clipping keeps focus
+  // from scrolling the whole layer (including the scrim) while the panel itself can scroll.
   return (
     <div
       {...rest}
       ref={ref}
-      className={`pointer-events-none fixed inset-x-0 top-app h-app overflow-hidden overscroll-contain *:pointer-events-auto ${OVERLAY_Z[layer]}`}
+      className={`pointer-events-none fixed inset-x-0 top-app h-app overflow-clip overscroll-contain *:pointer-events-auto ${OVERLAY_Z[layer]}`}
     >
       <LayerMark />
       {backdrop !== 'none' && (
@@ -461,9 +465,29 @@ interface PanelProps extends DivAttrs {
   motion?: PlaySlot
   onClose: () => void
   overlay?: DivAttrs
-  gripProps?: DivAttrs
-  ref?: Ref<HTMLDivElement>
+  ref: RefObject<HTMLDivElement | null>
   children: ReactNode
+}
+
+// On a profile this sits over just the top center of the banner, beside the preview button.
+export function SheetGrip({ overBanner = false }: { overBanner?: boolean }) {
+  return (
+    <div
+      data-sheet-grip=""
+      aria-hidden
+      className={`flex shrink-0 cursor-grab touch-none justify-center select-none active:cursor-grabbing ${
+        overBanner ? 'absolute top-0 left-1/2 z-raised h-7 w-20 -translate-x-1/2 pt-2' : 'pt-3 pb-2'
+      }`}
+    >
+      <div
+        className={`h-1 w-8 rounded-full ${
+          overBanner
+            ? 'bg-surface-container-highest/80 ring-1 ring-outline-variant'
+            : 'bg-outline-variant'
+        }`}
+      />
+    </div>
+  )
 }
 
 // The one element tree of every sheet, floating panel and anchored panel: an `Overlay` and the
@@ -483,12 +507,25 @@ function Panel({
   motion,
   onClose,
   overlay,
-  gripProps,
   ref,
   style,
   children,
   ...rest
 }: PanelProps) {
+  const dismiss = useEffectEvent(onClose)
+  const [dragY, setDragY] = useState<number | null>(null)
+  const settles = useSlotPlays('sheet')
+  useLayoutEffect(() => {
+    const panel = ref.current
+    if (sheet && panel) return watchSheetDrag(panel, setDragY, dismiss)
+  }, [sheet, ref])
+  // Keep the finger's translation independent of the entry animation's transform.
+  const drag =
+    dragY !== null
+      ? { translate: `0 ${dragY}px`, transition: 'none' }
+      : settles
+        ? { transition: 'translate var(--motion-short) var(--motion-standard)' }
+        : undefined
   const backdrop = sheet ? 'dim' : floating.backdrop
   const slot: PlaySlot = sheet ? 'sheet' : (motion ?? (role === 'menu' ? 'menu' : 'dialog'))
   const unseen = !sheet && floating.unseen === true
@@ -503,19 +540,12 @@ function Panel({
         role={role}
         data-sheet={sheet ? '' : undefined}
         aria-modal={role === 'dialog' && backdrop !== 'none' ? 'true' : undefined}
-        style={sheet ? style : { ...floating.style, ...style }}
+        style={{ ...(sheet ? drag : floating.style), ...style }}
         className={`vt-menu ${look} flex flex-col ${SURFACE[surface]} shadow-elevation-3 outline-none ${
           scroll ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden'
         }${selectable ? '' : ' select-none'}`}
       >
-        {sheet && grip && (
-          <div
-            {...gripProps}
-            className={`flex shrink-0 justify-center pt-3 pb-2${gripProps ? ' touch-none' : ''}`}
-          >
-            <div aria-hidden className="h-1 w-8 rounded-full bg-outline-variant" />
-          </div>
-        )}
+        {sheet && grip && <SheetGrip />}
         {children}
       </div>
     </Overlay>
@@ -523,7 +553,7 @@ function Panel({
 }
 
 // A panel on an `Overlay`. As a `sheet` (on a phone) it rises from the bottom of the app over a dim
-// backdrop, under a grip (`gripProps` makes it a drag handle): `fit` is as high as what it holds
+// backdrop. Pull the grip or the top of the content down to close. `fit` is as high as what it holds
 // (85% at most), `list` too but at least 16rem (a list that loads), `half` 60% and `tall` 85% of
 // the app. Otherwise it floats at `float.place` in the app's area, over `float.backdrop`. A
 // `scroll` panel scrolls itself (the default for `fit`). Turn off `selectable` to keep a long press
@@ -536,7 +566,8 @@ export function Sheet({
   ref,
   onKeyDown,
   ...panel
-}: Omit<PanelProps, 'sheet' | 'floating'> & {
+}: Omit<PanelProps, 'sheet' | 'floating' | 'ref'> & {
+  ref?: Ref<HTMLDivElement>
   sheet?: boolean
   float?: { place: FloatPlace; backdrop?: Backdrop }
 }) {
@@ -695,8 +726,6 @@ export function Drawer({
 
 const stop = (e: SyntheticEvent) => e.stopPropagation()
 
-const DRAG_CLOSE = 96
-
 const EscapeInside = createContext<{ current: (() => boolean) | null } | null>(null)
 
 // What an anchored panel holds may take Esc before the panel closes: `take` says whether it did
@@ -718,8 +747,8 @@ export function useEscapeInside(take: () => boolean) {
 // everything but its content: its place, layer, surface and size; closing on Esc, on a press
 // outside it (a press on its anchor or on a `toggle` control is left to that control) and, anchored
 // to a point, on scrolling or resizing; focus (it takes focus as it opens unless its content did,
-// keeps Tab inside a sheet, and gives focus back as it closes); and, with `dragToClose`, closing
-// by dragging the sheet's grip down. While something is open above it, it leaves Esc and presses
+// keeps Tab inside a sheet, and gives focus back as it closes); and closing by pulling the sheet
+// down. While something is open above it, it leaves Esc and presses
 // to that. `isolated` keeps presses and keys in it from reaching what opened it, and a long press
 // on its sheet from showing the browser's menu. `raised` puts it above dialogs. Children given as
 // a function learn whether it is a sheet now.
@@ -732,7 +761,6 @@ export function Anchored({
   surface,
   grip,
   scroll,
-  dragToClose = false,
   isolated = false,
   toggle,
   label,
@@ -748,7 +776,6 @@ export function Anchored({
   surface?: SheetSurface
   grip?: boolean
   scroll?: boolean
-  dragToClose?: boolean
   isolated?: boolean
   toggle?: string
   label?: string
@@ -759,12 +786,9 @@ export function Anchored({
   const narrow = useMedia(SHEET_QUERY)
   const coarse = useMedia(COARSE_QUERY)
   const sheet = narrow || (sheetOn === 'touch' && coarse)
-  const settles = useSlotPlays('sheet')
   const root = useRef<HTMLDivElement>(null)
   const at = usePlaced(root, anchor, !sheet)
   const shown = sheet || at !== null
-  const [dragY, setDragY] = useState<number | null>(null)
-  const dragFrom = useRef(0)
   const inside = useRef<(() => boolean) | null>(null)
   const live = useRef({ anchor, toggle, sheet, onClose })
   useLayoutEffect(() => {
@@ -841,22 +865,6 @@ export function Anchored({
     fallback: () => anchorElement(live.current.anchor),
   })
 
-  const handle: DivAttrs | undefined = dragToClose
-    ? {
-        onTouchStart: e => {
-          dragFrom.current = e.touches[0].clientY
-          setDragY(0)
-        },
-        onTouchMove: e => {
-          if (dragY !== null) setDragY(Math.max(0, e.touches[0].clientY - dragFrom.current))
-        },
-        onTouchEnd: () => {
-          if ((dragY ?? 0) > DRAG_CLOSE) onClose()
-          setDragY(null)
-        },
-        onTouchCancel: () => setDragY(null),
-      }
-    : undefined
   const guard: DivAttrs = isolated
     ? {
         onMouseDown: stop,
@@ -888,7 +896,6 @@ export function Anchored({
       surface={surface}
       grip={grip}
       scroll={scroll}
-      gripProps={handle}
       overlay={{ ...guard, 'data-popover': '' }}
       onClose={onClose}
       ref={root}
@@ -896,15 +903,6 @@ export function Anchored({
       aria-label={label}
       aria-labelledby={labelledBy}
       onKeyDown={sheet && isolated ? e => keepTabInside(e.currentTarget, e) : undefined}
-      style={
-        !sheet || !dragToClose
-          ? undefined
-          : dragY
-            ? { transform: `translateY(${dragY}px)`, transition: 'none' }
-            : settles
-              ? { transition: 'transform var(--motion-short) var(--motion-standard)' }
-              : undefined
-      }
     >
       <EscapeInside.Provider value={inside}>
         {typeof children === 'function' ? children(sheet) : children}

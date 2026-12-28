@@ -275,6 +275,7 @@ export default tseslint.config(
       'target/**',
       'apps/web/public/wasm/**',
       'apps/web/public/noise/**',
+      'apps/web/public/transcription/**',
       'apps/web/app/lib/fed/gen/**',
       '**/out/**',
       'docs/dist/**',

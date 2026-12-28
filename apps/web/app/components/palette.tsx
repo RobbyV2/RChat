@@ -69,6 +69,7 @@ import { MaskControl, Masked, MaskedText, Sheet } from './ui'
 import { layerAbove } from '../lib/layer_focus'
 import { resultIndex } from '../lib/choice_keys'
 import { useToggleKeys } from './choice_keys'
+import { usePaletteEditor } from './palette_focus'
 
 const SHEET = '(max-width: 767px)'
 const PaletteLinks = dynamic(() => import('./palette_links').then(module => module.PaletteLinks))
@@ -355,18 +356,9 @@ function usePaletteInput(
   run: () => void,
   reveal?: (row: HTMLElement | null) => void
 ) {
-  const ref = useRef<HTMLInputElement>(null)
   const listId = useId()
   const optionId = count && current >= 0 && current < count ? `${listId}-${current}` : undefined
-  useEffect(() => ref.current?.focus(), [])
-  useEffect(() => {
-    if (optionId)
-      document.getElementById(optionId)?.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-        behavior: 'instant',
-      })
-  }, [optionId, text])
+  const { input, results, navigate } = usePaletteEditor(text, optionId)
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.defaultPrevented || composing(e) || e.metaKey || e.ctrlKey || e.shiftKey) return
@@ -385,6 +377,7 @@ function usePaletteInput(
     const next = resultIndex(e.key, current, count ?? 0)
     if (next !== null) {
       e.preventDefault()
+      navigate(`${listId}-${next}`)
       select(next)
     }
   }
@@ -400,9 +393,10 @@ function usePaletteInput(
         }
   return {
     listId,
+    results,
     field: {
       ...combo,
-      ref,
+      ref: input,
       value: text,
       onKeyDown,
       autoComplete: 'off',
@@ -469,7 +463,7 @@ function ArgView({
     setText(value === undefined ? (item.initial?.[next] ?? '') : choices ? '' : value)
     setActive(Math.max(0, choices?.findIndex(c => c.value === value) ?? 0))
     setError(null)
-    field.ref.current?.focus()
+    field.ref.current?.focus({ preventScroll: true })
   }
   const back = () => {
     if (index) advance(index - 1, answers)
@@ -497,13 +491,13 @@ function ArgView({
     const problem = arg.check?.(text) ?? null
     if (problem) {
       setError(problem)
-      field.ref.current?.focus()
+      field.ref.current?.focus({ preventScroll: true })
       return
     }
     finish(text.trim())
   }
 
-  const { field, listId } = usePaletteInput(
+  const { field, listId, results } = usePaletteInput(
     text,
     choices ? shown.length : null,
     current,
@@ -564,7 +558,7 @@ function ArgView({
         )}
       </Surface>
       {choices && (
-        <Inset pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
+        <Inset ref={results} pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
           {!shown.length && (
             <p role="status" className="text-center text-sm text-on-surface-variant">
               {query ? 'No matching choices.' : 'No choices available.'}
@@ -714,7 +708,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
     void runItem(item)
   }
 
-  const { field, listId } = usePaletteInput(
+  const { field, listId, results } = usePaletteInput(
     text,
     options.length,
     current,
@@ -731,7 +725,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
 
   const search = (next: string) => {
     setPaletteText(next)
-    field.ref.current?.focus()
+    field.ref.current?.focus({ preventScroll: true })
   }
 
   const messages = mode === 'all' && q.length > 1
@@ -816,7 +810,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
           </span>
         </Row>
       </Inset>
-      <Inset pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
+      <Inset ref={results} pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
         <span role="status" className="sr-only">
           {!!options.length &&
             `${filter?.label ?? 'Search'}: ${options.length} ${options.length === 1 ? 'result' : 'results'}`}

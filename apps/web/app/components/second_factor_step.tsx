@@ -133,7 +133,7 @@ export function SecondFactorStep({
   }
   return (
     <Stack as="form" gap="md" onSubmit={send}>
-      <p className="text-sm text-on-surface-variant">
+      <p className="text-sm wrap-anywhere text-on-surface-variant">
         Signing in as <Name of={handleName(username, true)} />
       </p>
       {step.locked && <p role="alert">{step.locked}</p>}

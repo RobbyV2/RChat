@@ -138,21 +138,21 @@ function showOwner(account: AccountSession, peer?: P2pApp | null) {
   if (peer && account.identities.viewed() !== peer) account.identities.show(peer)
 }
 
-// A line of a card, inset like the card's heading.
+// Only inset the sides. The card supplies the space between lines.
 function Line({ children }: { children: ReactNode }) {
   return (
-    <Surface tone="plain" radius="none" pad="sm" inset="bar">
+    <Inset pad="sm" inset="sides">
       {children}
-    </Surface>
+    </Inset>
   )
 }
 
 // A card's controls under its text, inset like its heading.
 function Controls({ children }: { children: ReactNode }) {
   return (
-    <Surface tone="plain" radius="none" pad="sm" align="start">
+    <Inset pad="sm" inset="sides" align="start">
       {children}
-    </Surface>
+    </Inset>
   )
 }
 
@@ -173,12 +173,12 @@ function Card({
   return (
     <section
       aria-labelledby={id}
-      className={`min-w-0 rounded-3xl bg-surface-container-low ${className}`}
+      className={`min-w-0 rounded-2xl bg-surface-container-low ${className}`}
     >
-      <Surface tone="plain" radius="none" pad="lg" gap="md">
-        <Line>
-          <Row gap="sm" wrap>
-            <Row as="h2" id={id} gap="sm" look="font-medium text-on-surface">
+      <Inset pad="sm" gap="sm">
+        <Inset pad="sm" inset="chip">
+          <Row gap="xs" wrap>
+            <Row as="h2" id={id} gap="xs" look="font-medium text-on-surface">
               <span className="shrink-0 text-on-surface-variant">{icon}</span>
               <span className="min-w-0 wrap-anywhere">{title}</span>
             </Row>
@@ -188,18 +188,18 @@ function Card({
               </Row>
             )}
           </Row>
-        </Line>
+        </Inset>
         {children}
-      </Surface>
+      </Inset>
     </section>
   )
 }
 
 function Empty({ children }: { children: ReactNode }) {
   return (
-    <Surface tone="plain" radius="none" pad="md">
+    <Line>
       <p className="text-sm text-on-surface-variant">{children}</p>
-    </Surface>
+    </Line>
   )
 }
 
@@ -249,7 +249,7 @@ function Greeting({
   return (
     <FxLayer area="home" place={null} empty={false}>
       <Surface tone="plain" radius="none" pad="none" gap="2xs">
-        <h1 className="text-2xl font-semibold text-on-surface sm:text-3xl">
+        <h1 className="text-xl font-semibold wrap-anywhere text-on-surface sm:text-2xl">
           {streamer || !me ? (
             'Welcome back'
           ) : (
@@ -278,7 +278,7 @@ function Tips() {
   const tips = useHomeTips()
   if (!tips.length) return null
   return (
-    <Surface as="aside" aria-label="Home tips" tone="low" radius="lg" pad="md" gap="xs">
+    <Surface as="aside" aria-label="Home tips" tone="low" radius="lg" pad="sm" gap="xs">
       <Row gap="sm">
         <Lightbulb size={16} aria-hidden className="shrink-0 text-primary" />
         <details className="min-w-0 flex-1 text-sm text-on-surface-variant">
@@ -422,9 +422,9 @@ function QuickActions({
     void routed.account.store.getState().startDm(routed.name)
   }
   return (
-    <Stack as="section" gap="sm" aria-label="Quick actions">
+    <Stack as="section" gap="xs" aria-label="Quick actions">
       {as}
-      <Stack gap="sm" place="max-w-xl w-full">
+      <Stack gap="none" place="max-w-xl w-full">
         <ActionGrid label="Start or open">
           <Button
             variant="filled"
@@ -479,14 +479,14 @@ function QuickActions({
         </ActionGrid>
       </Stack>
       <div id={extra} hidden={!more}>
-        <Grid cols={{ base: 1, sm: 2, lg: 3 }} gap="sm">
+        <Grid cols={{ base: 1, sm: 2, lg: 3 }} gap="xs">
           <CardButton
             onClick={() => {
               showOwner(acct)
               goHome('servers')
             }}
             tone="low"
-            pad="lg"
+            pad="sm"
           >
             <LayoutGrid size={18} className="shrink-0 text-primary" />
             <span className="min-w-0 leading-tight">Browse servers</span>
@@ -498,7 +498,7 @@ function QuickActions({
                 goHome('feed')
               }}
               tone="low"
-              pad="lg"
+              pad="sm"
             >
               <Newspaper size={18} className="shrink-0 text-primary" />
               <span className="min-w-0 leading-tight">News feed</span>
@@ -512,7 +512,7 @@ function QuickActions({
                   openDialog({ kind: 'add_server', tab: 'create' })
                 }}
                 tone="low"
-                pad="lg"
+                pad="sm"
               >
                 <Plus size={18} className="shrink-0 text-primary" />
                 <span className="min-w-0 leading-tight">Create server</span>
@@ -523,7 +523,7 @@ function QuickActions({
                   openDialog({ kind: 'add_server', tab: 'join' })
                 }}
                 tone="low"
-                pad="lg"
+                pad="sm"
               >
                 <Compass size={18} className="shrink-0 text-primary" />
                 <span className="min-w-0 leading-tight">Join server</span>
@@ -537,7 +537,7 @@ function QuickActions({
                 palette(acct)
               }}
               tone="low"
-              pad="lg"
+              pad="sm"
             >
               <Command size={18} className="shrink-0 text-primary" />
               <span className="min-w-0 leading-tight">Command palette</span>
@@ -561,7 +561,7 @@ function QuickActions({
                 disabled={!!p2pBlocked}
                 onClick={() => openCode('contact')}
                 tone="p2p"
-                pad="lg"
+                pad="sm"
               >
                 <UserPlus size={18} className="shrink-0 text-tertiary" />
                 <span className="min-w-0 leading-tight">Add P2P contact</span>
@@ -571,7 +571,7 @@ function QuickActions({
                 disabled={!!p2pBlocked}
                 onClick={() => openCode('invite')}
                 tone="p2p"
-                pad="lg"
+                pad="sm"
               >
                 <Waypoints size={18} className="shrink-0 text-tertiary" />
                 <span className="min-w-0 leading-tight">Join P2P server</span>
@@ -1231,21 +1231,41 @@ function P2pCard({ actor }: { actor?: HomeActor } = {}) {
             }
           : undefined
       }
-      className="min-w-0 rounded-3xl border-2 border-dashed border-tertiary/70 bg-surface-container-low"
+      className="min-w-0 rounded-2xl border-2 border-dashed border-tertiary/70 bg-surface-container-low"
     >
-      <Surface tone="plain" radius="none" pad="lg" gap="2xs">
+      <Inset pad="sm" gap="xs">
         <Line>
-          <Row gap="sm" wrap>
-            <Row as="h2" id={heading} gap="sm" look="font-medium text-on-surface">
-              <Waypoints size={18} className="shrink-0 text-tertiary" />
-              {actor ? (
-                <AccountTag row={actor.row} name={actor.instance} />
-              ) : (
-                <span className="min-w-0 wrap-anywhere">Peer-to-peer</span>
+          <Row gap="xs" lineGap="3xs" wrap>
+            <Stack gap="2xs" place="grow basis-40">
+              <Row gap="xs" lineGap="3xs" wrap>
+                <Row
+                  as="h2"
+                  id={heading}
+                  gap="none"
+                  place="grow basis-32"
+                  look="max-w-max font-medium text-on-surface"
+                >
+                  {actor ? (
+                    <AccountTag row={actor.row} name={actor.instance} />
+                  ) : (
+                    <span className="min-w-0 wrap-anywhere">Peer-to-peer</span>
+                  )}
+                </Row>
+                <P2pBadge />
+              </Row>
+              {card.state !== 'off' && card.state !== 'elsewhere' && (
+                <p
+                  data-p2p-home-status={card.state}
+                  className="text-sm wrap-anywhere text-on-surface-variant"
+                >
+                  <span className="font-medium text-on-surface">
+                    <LabelText text={card.status} />
+                  </span>
+                  {card.state === 'online' && ` \u00b7 ${onlineText(card.online)}`}
+                </p>
               )}
-            </Row>
-            <P2pBadge />
-            <Button onClick={() => p2p?.openHome()} place="ml-auto max-w-full">
+            </Stack>
+            <Button onClick={() => p2p?.openHome()} place="ml-auto shrink-0">
               Open
             </Button>
           </Row>
@@ -1278,17 +1298,6 @@ function P2pCard({ actor }: { actor?: HomeActor } = {}) {
           <ElsewhereNotice />
         ) : (
           <>
-            <Line>
-              <p
-                data-p2p-home-status={card.state}
-                className="text-sm break-words text-on-surface-variant"
-              >
-                <span className="font-medium text-on-surface">
-                  <LabelText text={card.status} />
-                </span>
-                {card.state === 'online' && ` \u00b7 ${onlineText(card.online)}`}
-              </p>
-            </Line>
             {card.note && (
               <Line>
                 <p data-p2p-home-note className="text-sm break-words text-on-surface-variant">
@@ -1339,38 +1348,33 @@ function P2pCard({ actor }: { actor?: HomeActor } = {}) {
               </Line>
             )}
             {card.state !== 'starting' && (
-              <Controls>
-                <Row gap="sm" align="stretch" wrap>
-                  <Button
-                    icon={UserPlus}
-                    data-peer-code
-                    onClick={() =>
-                      identity && openPeerLink(acct, { kind: 'contact' }, identity, client.shown())
-                    }
-                  >
-                    Add contact
-                  </Button>
-                  <Button
-                    icon={QrCode}
-                    onClick={() => p2p?.openDialog({ kind: 'add', tab: 'mine' })}
-                  >
-                    Show my code
-                  </Button>
-                  <Button
-                    icon={Waypoints}
-                    data-peer-code
-                    onClick={() =>
-                      identity && openPeerLink(acct, { kind: 'invite' }, identity, client.shown())
-                    }
-                  >
-                    Join P2P server
-                  </Button>
-                </Row>
-              </Controls>
+              <Row gap="xs" lineGap="3xs" wrap>
+                <Button
+                  icon={UserPlus}
+                  data-peer-code
+                  onClick={() =>
+                    identity && openPeerLink(acct, { kind: 'contact' }, identity, client.shown())
+                  }
+                >
+                  Add contact
+                </Button>
+                <Button icon={QrCode} onClick={() => p2p?.openDialog({ kind: 'add', tab: 'mine' })}>
+                  Show my code
+                </Button>
+                <Button
+                  icon={Waypoints}
+                  data-peer-code
+                  onClick={() =>
+                    identity && openPeerLink(acct, { kind: 'invite' }, identity, client.shown())
+                  }
+                >
+                  Join P2P server
+                </Button>
+              </Row>
             )}
           </>
         )}
-      </Surface>
+      </Inset>
     </section>
   )
 }
@@ -1418,12 +1422,12 @@ function GuestHome() {
   const line = useStore(s => guestHomeLine(s.settings))
   const benefits = useStore(s => accountBenefits(s.settings))
   return (
-    <Stack gap="lg">
+    <Stack gap="md">
       <Surface tone="plain" radius="none" pad="2xs" gap="2xs">
-        <h1 className="text-2xl font-semibold text-on-surface sm:text-3xl">Welcome</h1>
+        <h1 className="text-xl font-semibold text-on-surface sm:text-2xl">Welcome</h1>
         <p className="text-sm text-on-surface-variant">{line}</p>
       </Surface>
-      <Grid cols={{ base: 1, md: 2 }} gap="lg">
+      <Grid cols={{ base: 1, md: 2 }} gap="md">
         <Card title="Browse servers" icon={<Compass size={18} />}>
           <Line>
             <p className="text-sm text-on-surface-variant">
@@ -1469,7 +1473,7 @@ function HomeActorLabel({ actor }: { actor: HomeActor }) {
   return (
     <>
       <AccountTag row={actor.row} name={actor.instance} />
-      <Name of={instanceName(actor.instance)} look="text-xs" />
+      <Name of={instanceName(actor.instance)} look="truncate text-xs" />
     </>
   )
 }
@@ -1501,20 +1505,16 @@ function GroupUnread({ actor }: { actor: HomeActor }) {
   if (!anyUnread(state)) return null
   return (
     <section data-home-unread-owner={actor.key}>
-      <h3>
-        <Surface as="span" tone="plain" radius="none" pad="sm" inset="bar">
-          <Row as="span" gap="2xs">
-            <HomeActorLabel actor={actor} />
-            <IconButton
-              icon={CheckCheck}
-              label="Mark all as read"
-              size="sm"
-              place="ml-auto"
-              onClick={() => unread?.markAll()}
-            />
-          </Row>
-        </Surface>
-      </h3>
+      <Inset as="h3" row gap="2xs" pad="sm" inset="chip">
+        <HomeActorLabel actor={actor} />
+        <IconButton
+          icon={CheckCheck}
+          label="Mark all as read"
+          size="sm"
+          place="ml-auto"
+          onClick={() => unread?.markAll()}
+        />
+      </Inset>
       {directShown(state) && <DirectUnreadRow holder={holder} pings={state.direct.pings} />}
       {all ? servers : servers.slice(0, UNREAD_SHOWN)}
       {servers.length > UNREAD_SHOWN && (
@@ -1569,19 +1569,19 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
     <Surface
       as="label"
       row
-      pad="md"
-      inset="chip"
-      gap="sm"
+      pad="sm"
+      inset="sides"
+      gap="xs"
       tone="base"
       radius="full"
       fit
       text="sm"
-      place="inline-flex"
+      place="inline-flex min-h-8"
     >
       As <ActorAvatar row={actor.row} size={20} />
       <NameSelect
         aria-label="As"
-        className="bg-transparent"
+        className="min-w-0 truncate bg-surface-container"
         value={actor.key}
         onChange={e => setChosen(e.target.value)}
       >
@@ -1603,14 +1603,14 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
   )
   const total = accounts.reduce((n, a) => n + a.account.counts.value(), 0)
   return (
-    <Stack gap="lg">
+    <Stack gap="md">
       <Greeting total={total} accounts={accounts.length} />
-      <Row gap="sm" align="stretch" aria-label="Accounts" place="overflow-x-auto">
+      <Row gap="xs" role="group" aria-label="Accounts" place="overflow-x-auto">
         {actors.map(a => (
           <CardButton
             key={a.key}
             onClick={() => void switchActor(a.row, shown)}
-            place="shrink-0"
+            place="shrink-0 max-w-full"
             tone="low"
             pad="sm"
             pressed={a.row.active}
@@ -1619,15 +1619,18 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
               <Row as="span" gap="2xs">
                 <HomeActorLabel actor={a} />
               </Row>
-              <span className="text-xs">
+              <Row as="span" gap="2xs" text="xs">
                 {a.row.status} {a.row.badge > 0 && <PingBadge count={a.row.badge} />}
-              </span>
+              </Row>
             </span>
           </CardButton>
         ))}
         {canAdd && (
-          <Button onClick={() => shown.store.getState().openDialog({ kind: 'add_instance' })}>
-            Add an instance
+          <Button
+            onClick={() => shown.store.getState().openDialog({ kind: 'add_instance' })}
+            place="shrink-0"
+          >
+            <span className="whitespace-nowrap">Add an instance</span>
           </Button>
         )}
       </Row>
@@ -1644,7 +1647,7 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
           </>
         )}
       </AccountProvider>
-      <Grid cols={{ base: 1, lg: 2 }} gap="lg" align="start">
+      <Grid cols={{ base: 1, lg: 2 }} gap="md" align="start">
         <Card title="Unread" icon={<Bell size={18} />}>
           <Stack gap="md">
             {actors.map(a => (
@@ -1652,36 +1655,46 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
                 <GroupUnread actor={a} />
               </ActorScope>
             ))}
-            <Inset as="p" pad="sm" text="sm" ink="muted" look="only:flex" place="hidden">
+            <Inset
+              as="p"
+              pad="sm"
+              inset="sides"
+              text="sm"
+              ink="muted"
+              look="only:flex"
+              place="hidden"
+            >
               Nothing unread.
             </Inset>
           </Stack>
         </Card>
-        <Stack gap="md">
-          {identities.map(a => (
-            <ActorScope key={a.key} actor={a}>
-              {identities.length < 3 ? (
-                <P2pCard actor={a} />
-              ) : (
-                <Surface
-                  pad="sm"
-                  tone="plain"
-                  radius="lg"
-                  look="border border-dashed border-tertiary"
-                >
-                  <details>
-                    <summary className="cursor-pointer">
-                      <Row as="span" gap="2xs" place="inline-flex">
-                        <HomeActorLabel actor={a} />
-                      </Row>
-                    </summary>
-                    <P2pCard actor={a} />
-                  </details>
-                </Surface>
-              )}
-            </ActorScope>
-          ))}
-        </Stack>
+        {identities.length > 0 && (
+          <Stack gap="sm">
+            {identities.map(a => (
+              <ActorScope key={a.key} actor={a}>
+                {identities.length < 3 ? (
+                  <P2pCard actor={a} />
+                ) : (
+                  <Surface
+                    pad="sm"
+                    tone="plain"
+                    radius="lg"
+                    look="border border-dashed border-tertiary"
+                  >
+                    <details>
+                      <summary className="cursor-pointer">
+                        <Row as="span" gap="2xs" place="inline-flex max-w-full">
+                          <HomeActorLabel actor={a} />
+                        </Row>
+                      </summary>
+                      <P2pCard actor={a} />
+                    </details>
+                  </Surface>
+                )}
+              </ActorScope>
+            ))}
+          </Stack>
+        )}
         <AccountCard accounts={accounts} kind="recent" />
         <AccountCard accounts={accounts} kind="inbox" />
         <AccountCard accounts={[...accounts, ...identities]} kind="pinned" />
@@ -1723,14 +1736,14 @@ function MemberHome() {
     </Card>
   )
   return (
-    <Stack gap="lg">
+    <Stack gap="md">
       <Greeting unread={unread} />
       <QuickActions fresh={fresh} />
       <UpcomingEvents />
       {p2pOn ? (
         <>
           {fresh && <GetStarted />}
-          <Grid cols={{ base: 1, lg: 2 }} gap="lg" align="start">
+          <Grid cols={{ base: 1, lg: 2 }} gap="md" align="start">
             <div className="split-column lg:order-2">
               {showUnread && <UnreadSummary />}
               <P2pCard />
@@ -1744,7 +1757,7 @@ function MemberHome() {
           </Grid>
         </>
       ) : (
-        <Grid cols={{ base: 1, lg: 2 }} gap="lg">
+        <Grid cols={{ base: 1, lg: 2 }} gap="md">
           {fresh ? <GetStarted className="lg:col-span-2" /> : <JumpBackIn recents={recents} />}
           {showUnread && <UnreadSummary />}
           {inbox}
@@ -1775,7 +1788,7 @@ export function HomePage({ onMenu }: { onMenu: () => void }) {
         inset="sides"
         gap="xs"
         border="bottom"
-        look="h-14"
+        look="min-h-12"
         place="shrink-0"
       >
         <IconButton
@@ -1813,8 +1826,8 @@ export function HomePage({ onMenu }: { onMenu: () => void }) {
         <ServerBrowser back={() => goHome()} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <Inset pad="lg" safe place="mx-auto w-full max-w-5xl">
-            <Stack gap="lg">
+          <Inset pad="md" safe place="mx-auto w-full max-w-5xl">
+            <Stack gap="md">
               {signedIn && !guest && <TourCard />}
               <HomeContent member={signedIn && !guest} />
             </Stack>

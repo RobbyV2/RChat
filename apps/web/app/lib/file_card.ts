@@ -2,11 +2,12 @@
 // it expires. The name and the mime type are the sender's claims: the kind only picks an icon and
 // never decides how a file is opened.
 
-import { FileCode, Image as ImageIcon, Play, type LucideIcon } from 'lucide-react'
+import { Captions, FileCode, Image as ImageIcon, Play, type LucideIcon } from 'lucide-react'
 import type { Target } from './actions/types'
 import { fileLang } from './code'
 import { expiryText } from './rules'
 import { notAName } from './names'
+import { audioHint } from './sniff'
 
 export type FileKind =
   | 'archive'
@@ -25,7 +26,7 @@ const EXTENSIONS: [FileKind, string][] = [
   ['document', 'pdf doc docx odt rtf pages epub'],
   ['spreadsheet', 'xls xlsx ods csv tsv numbers'],
   ['slides', 'ppt pptx odp key'],
-  ['audio', 'mp3 wav flac ogg oga opus m4a aac mid'],
+  ['audio', 'mp3 wav flac ogg oga opus m4a weba aac mid'],
   ['video', 'mp4 webm mov mkv avi m4v'],
   ['image', 'png jpg jpeg gif webp avif bmp svg heic tif tiff'],
   ['text', 'txt md log ini cfg conf'],
@@ -84,6 +85,7 @@ export const splitName = (name: string): { base: string; ext: string } => {
 // "some bytes".
 export const fileKind = (name: string, mime: string | null): FileKind => {
   const ext = splitName(name).ext.split('.').pop()?.toLowerCase() ?? ''
+  if ((ext === 'webm' || ext === 'mp4') && audioHint(name, mime)) return 'audio'
   const known = BY_EXT.get(ext)
   if (known) return known
   const lang = fileLang(name)
@@ -143,7 +145,7 @@ export const primaryText = (verb: 'Download' | 'Save', shown: string, hint?: str
 // A card's button beside its main one, also in its menu. `hint`: words after the label in the
 // button's title.
 export interface FileExtra {
-  kind: 'image' | 'preview' | 'audio' | 'video'
+  kind: 'image' | 'preview' | 'audio' | 'video' | 'transcript'
   hint?: string
   run(): void
 }
@@ -153,6 +155,7 @@ export const EXTRAS: Record<FileExtra['kind'], { label: string; icon: LucideIcon
   preview: { label: 'Show preview', icon: FileCode },
   audio: { label: 'Play audio', icon: Play },
   video: { label: 'Play video', icon: Play },
+  transcript: { label: 'View transcript', icon: Captions },
 }
 
 // What a card's menu acts on, as the card is now: `name` as shown, `verb` its main button's

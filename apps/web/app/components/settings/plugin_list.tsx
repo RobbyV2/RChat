@@ -55,8 +55,8 @@ export function PluginList({
         <Surface key={plugin.id} tone="low" pad="md" radius="lg">
           <Stack gap="sm">
             <Row gap="sm" align="center" wrap>
-              <Stack gap="2xs" place="min-w-0 flex-1">
-                <strong className="break-words">{plugin.id}</strong>
+              <Stack gap="2xs" place="grow basis-40" look="wrap-anywhere">
+                <strong>{plugin.id}</strong>
                 <span className="text-sm text-on-surface-variant">
                   Version {plugin.version} · {plugin.source ?? 'Local package'}
                 </span>
@@ -72,7 +72,9 @@ export function PluginList({
               onChange={enabled => change(plugin, enabled)}
               hint="Disabled plugins keep their files and permissions but do not run."
             />
-            <p className="text-xs text-on-surface-variant">Package {plugin.hash.slice(0, 16)}…</p>
+            <p className="text-xs wrap-anywhere text-on-surface-variant">
+              Package {plugin.hash.slice(0, 16)}…
+            </p>
           </Stack>
         </Surface>
       ))}

@@ -64,7 +64,7 @@ export function TimelineView({
   }
   if (!available(reader, mode)) return null
   return (
-    <Stack as="section" gap="md" aria-label={description[mode]}>
+    <Stack as="section" gap="sm" aria-label={description[mode]}>
       <Row gap="xs" justify="between" wrap>
         <h2 tabIndex={-1} ref={heading} className="text-sm font-medium wrap-anywhere">
           {description[mode]}

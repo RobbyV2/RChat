@@ -132,9 +132,20 @@ export function useFileMenu(current: FileMenu): ((x: number, y: number) => void)
   return selecting ? null : (x, y) => openActionMenu(x, y, target, undefined, acct)
 }
 
-// The square button that downloads or saves the file of a card showing `shown`.
-function PrimaryButton({ primary, shown }: { primary: FilePrimary; shown: string }) {
+// A note places its download alongside the other player controls.
+export function FileDownload({
+  primary,
+  shown,
+  compact = false,
+}: {
+  primary: FilePrimary
+  shown: string
+  compact?: boolean
+}) {
   const { label, title } = primaryText(primary.label, shown, primary.hint)
+  const look = compact
+    ? ({ size: 'sm' } as const)
+    : ({ tone: 'filled', size: 'xl', shape: 'square' } as const)
   return primary.href !== undefined ? (
     <IconLink
       href={primary.href}
@@ -142,9 +153,7 @@ function PrimaryButton({ primary, shown }: { primary: FilePrimary; shown: string
       icon={Download}
       label={label}
       tooltip={title}
-      tone="filled"
-      size="xl"
-      shape="square"
+      {...look}
     />
   ) : (
     <IconButton
@@ -153,9 +162,7 @@ function PrimaryButton({ primary, shown }: { primary: FilePrimary; shown: string
       tooltip={title}
       onClick={primary.onClick}
       disabled={primary.disabled}
-      tone="filled"
-      size="xl"
-      shape="square"
+      {...look}
     />
   )
 }
@@ -197,7 +204,7 @@ export function FileCardBody({
         shape="square"
       />
     ) : (
-      primary && <PrimaryButton primary={primary} shown={shown} />
+      primary && <FileDownload primary={primary} shown={shown} />
     )
   return (
     <div
@@ -246,6 +253,7 @@ export function FileCardBody({
                   icon={ExtraIcon}
                   label={notAName(extraLabel)}
                   tooltip={notAName(x.hint ? `${extraLabel} ${x.hint}` : extraLabel)}
+                  aria-haspopup={x.kind === 'transcript' ? 'dialog' : undefined}
                   key={x.kind}
                   onClick={x.run}
                   size="sm"

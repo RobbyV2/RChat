@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { spring } from '../motion/spring'
 import {
   DISTANCES,
   DURATIONS,
@@ -32,11 +33,17 @@ describe('motion tokens', () => {
       expect(check({ keyframes: [{ opacity: 1 }], timing: { duration: 200, easing } })).toEqual([])
   })
 
-  test('springs: gentle is stiffness 300 with damping 30, bouncy 300 with 15', () => {
-    expect(SPRINGS).toEqual({
-      gentle: { stiffness: 300, damping: 30 },
-      bouncy: { stiffness: 300, damping: 15 },
-    })
+  test('both springs settle promptly and only bouncy overshoots a little', () => {
+    const stops = ({ stiffness, damping }: (typeof SPRINGS)[keyof typeof SPRINGS]) => {
+      const { duration, easing } = spring(stiffness, damping)
+      expect(duration).toBeLessThanOrEqual(DURATIONS.long)
+      return easing.slice('linear('.length, -1).split(', ').map(Number)
+    }
+    const gentle = stops(SPRINGS.gentle)
+    expect(gentle).toEqual([...gentle].sort((a, b) => a - b))
+    const peak = Math.max(...stops(SPRINGS.bouncy))
+    expect(peak).toBeGreaterThan(1)
+    expect(peak).toBeLessThanOrEqual(1.03)
   })
 })
 

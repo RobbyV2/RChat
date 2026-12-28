@@ -123,7 +123,7 @@ export function RegistrationNotice({
 }) {
   return (
     <Row gap="sm" wrap>
-      <Stack gap="xs" place="min-w-0 flex-1" role="status">
+      <Stack gap="xs" place="grow basis-40" look="wrap-anywhere" role="status">
         <span className="text-sm font-medium">
           Code accepted
           {checked.label && (
@@ -134,7 +134,7 @@ export function RegistrationNotice({
           )}
         </span>
         {checked.servers.length > 0 && (
-          <p className="text-sm wrap-anywhere text-on-surface-variant">
+          <p className="text-sm text-on-surface-variant">
             You’ll join{' '}
             {checked.servers.map((server, i) => (
               <Name key={i} of={serverCalled(server)} before={i ? ', ' : ''} />

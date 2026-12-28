@@ -343,11 +343,15 @@ export type Columns = 1 | 2 | 3 | 4 | 6
 // Two columns that are not equal: `pair` a label as wide as it needs and its value in the rest;
 // `thirds` a third and two thirds.
 export type GridPair = 'pair' | 'thirds'
+// Auto-fit the available width in rem. A numbered phrase field also needs room for its index.
+type GridFit = 'cards' | 'words' | 'phrase'
 export type GridColumns =
-  Columns | GridPair | 'cards' | { base?: Columns; sm?: Columns; md?: Columns; lg?: Columns }
+  Columns | GridPair | GridFit | { base?: Columns; sm?: Columns; md?: Columns; lg?: Columns }
 
-const GRID_PRESETS: Record<GridPair | 'cards', string> = {
+const GRID_PRESETS: Record<GridPair | GridFit, string> = {
   cards: 'grid-cols-[repeat(auto-fill,minmax(min(100%,var(--container-xs,20rem)),1fr))]',
+  words: 'grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))]',
+  phrase: 'grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]',
   pair: 'grid-cols-[auto_minmax(0,1fr)]',
   thirds: 'grid-cols-[minmax(0,1fr)_minmax(0,2fr)]',
 }

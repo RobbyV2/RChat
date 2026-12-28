@@ -40,7 +40,6 @@ const pages = [
 type PhoneTab = (typeof pages)[number][0]
 type PhonePage = Exclude<PhoneTab, 'letters' | 'feed'>
 const panelOf = (tab: PhoneTab): PhonePage => (tab === 'letters' || tab === 'feed' ? 'home' : tab)
-const home = (): PhonePage => 'home'
 const changes = new EventTarget()
 const subscribe = (notify: () => void) => {
   window.addEventListener('popstate', notify)
@@ -55,27 +54,28 @@ const subscribe = (notify: () => void) => {
 // scroll position and draft, including in a P2P room with no public address.
 export function usePhonePage(local: string | null) {
   const account = useAccount()
-  const read = (): PhonePage => {
-    if (!client.ownsHistoryEntry(account)) return 'home'
+  const read = (): { page: PhonePage } | null => {
+    if (!client.ownsHistoryEntry(account)) return null
     const state = window.history.state
     const owner = accountHistoryState(account, null)
     if (!state || !owner || state.acct !== owner.acct || state.rchatOrigin !== owner.rchatOrigin)
-      return 'home'
+      return null
     const phone = state.rchatPhone
-    return phone?.local === local && (phone.page === 'inbox' || phone.page === 'you')
-      ? (phone.page as PhonePage)
-      : 'home'
+    return phone?.local === local && (phone.page === 'inbox' || phone.page === 'you') ? phone : null
   }
-  const page = useSyncExternalStore(subscribe, read, home)
+  const panel = useSyncExternalStore(subscribe, read, () => null)
+  const page = panel?.page ?? 'home'
   const showPanel = (next: PhonePage) => {
-    if (!client.ownsHistoryEntry(account) || read() === next) return
+    if (!client.ownsHistoryEntry(account) || (read()?.page ?? 'home') === next) return
     const state = accountHistoryState(account, window.history.state)
     if (!state || typeof state !== 'object') return
     window.history.pushState({ ...state, rchatPhone: { page: next, local } }, '')
     changes.dispatchEvent(new Event('change'))
   }
   const returnFromInbox = () => {
-    if (read() === 'inbox') showPanel('home')
+    // Back may have restored Inbox while the message was loading. Only the
+    // original history state can dismiss its panel after a jump in the same chat.
+    if (panel?.page === 'inbox' && read() === panel) showPanel('home')
   }
   // Letters and Feed are full destinations in the Home panel. Inbox and You
   // cover that panel without replacing its address or the selected peer.

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { Captions, ImagePlus, Paperclip, type LucideIcon } from 'lucide-react'
 import { ALT_MAX, cleanAlt } from '../../lib/alt_text'
 import { fmtSize } from '../../lib/bytes'
@@ -16,15 +16,27 @@ import {
   mediaTypes,
   MIB,
   photoTypes,
+  withPostAttachment,
+  type PhotoChange,
+  type PostDraft,
 } from '../../lib/profile_posts/photo'
 import { useSocialAccess } from '../../lib/profile_posts/social_access'
 import { Button, TextArea } from '../controls'
 import { Row, Stack } from '../layout'
 import { FieldError } from '../ui'
+import { VoiceRecorder } from '../voice_note/recorder'
 import { PostPhoto, type PhotoPicker } from './photo'
 
-type Props = Parameters<typeof PhotoPicker>[0]
+type Props = Parameters<typeof PhotoPicker>[0] & { replyTo?: string }
 const photos = photoTypes('hosted')
+
+export function usePostDraft(initial = '') {
+  const [draft, edit] = useState<PostDraft>({ body: initial })
+  const write = (body: string) => edit(({ photo }) => ({ body, photo }))
+  const choose = (file: PhotoChange, recorded = false) =>
+    edit(current => withPostAttachment(current, file, recorded))
+  return { body: draft.body, write, photo: draft.photo, choose }
+}
 
 function FileButton({
   label,
@@ -154,13 +166,13 @@ function Selected({
   )
 }
 
-export function HostedPicker({ source, original, value, choose, max, busy }: Props) {
+export function HostedPicker({ source, original, value, choose, max, busy, replyTo }: Props) {
   const account = useAccount()
   const policy = useSocialAccess()
   const photosEnabled = useStore(s => mayAttach(s, policy, null))
   const video = useStore(s => mayAttach(s, policy, 'video'))
   const audio = useStore(s => mayAttach(s, policy, 'audio'))
-  const canAdd = max > 0 && photosEnabled
+  const canAdd = max > 0 && photosEnabled && (!replyTo || audio)
   const previous = original?.media ?? original?.image
   const has = !!value || (value === undefined && !!previous)
   if (!canAdd && !previous && !value) return null
@@ -169,12 +181,12 @@ export function HostedPicker({ source, original, value, choose, max, busy }: Pro
     ...(video ? mediaTypes('video') : []),
     ...(audio ? mediaTypes('audio') : []),
   ]
-  const select = (file: File) => {
+  const select = (file: File, recorded = false) => {
     attachmentDetails(file).set({ session: account.lifetime.sessionMark() })
-    choose(file)
+    choose(file, recorded)
   }
   return (
-    <Stack gap="xs" place="min-w-0">
+    <Stack gap="xs" place={replyTo && value ? 'min-w-0 w-full' : 'min-w-0'}>
       {value === undefined && original && previous && <PostPhoto source={source} post={original} />}
       {value &&
         (canAdd && types.includes(value.type) ? (
@@ -188,13 +200,27 @@ export function HostedPicker({ source, original, value, choose, max, busy }: Pro
         </p>
       )}
       <Row gap="xs" wrap>
-        {canAdd && (
+        {canAdd && !replyTo && (
           <FileButton
             label={has ? 'Replace attachment' : 'Add attachment'}
             icon={Paperclip}
             accept={types.join(',')}
             busy={busy}
             select={select}
+          />
+        )}
+        {canAdd && audio && !has && (
+          <VoiceRecorder
+            key={JSON.stringify([
+              account.renderKey,
+              source.viewer,
+              source.server,
+              original?.id,
+              replyTo,
+            ])}
+            maxBytes={Math.min(max, MEDIA_MAX)}
+            disabled={busy}
+            onRecorded={file => select(file, true)}
           />
         )}
         {has && (
@@ -213,7 +239,12 @@ export function HostedPicker({ source, original, value, choose, max, busy }: Pro
           </Button>
         )}
       </Row>
-      {canAdd && (
+      {replyTo && value && (
+        <p className="text-xs text-on-surface-variant">
+          Recordings expire after 24 hours. The text stays.
+        </p>
+      )}
+      {canAdd && !replyTo && (
         <p className="text-xs wrap-anywhere text-on-surface-variant">
           Static JPEG, PNG or WebP up to {Math.min(max, HOSTED_MAX) / MIB} MiB and 24 megapixels.
           {(audio || video) &&

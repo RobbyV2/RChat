@@ -107,7 +107,7 @@ function NameField({
       onBlur={blurSubmits ? channels.submitDraft : undefined}
       placeholder="channel name"
       aria-label={draft.mode === 'create' ? 'New channel name' : 'Channel name'}
-      className={`${renameFieldCls} min-w-0 flex-1`}
+      className={`${renameFieldCls} min-w-0 grow basis-20`}
     />
   )
 }
@@ -153,8 +153,8 @@ function CreateField({
         if (!e.currentTarget.contains(e.relatedTarget)) channels.submitDraft()
       }}
     >
-      <Row as="span" gap="sm">
-        <Row as="span" gap="3xs" place="shrink-0">
+      <Row as="span" gap="xs" wrap>
+        <Row as="span" gap="3xs" wrap place="max-w-full">
           {kind('text')}
           {kind('voice')}
           {draft.forums && kind('forum')}
@@ -355,8 +355,8 @@ export function ChannelList({
         radius="md"
         place="group/cat"
       >
-        <Surface pad="sm" inset="bar" tone="plain" radius="none">
-          <Row gap="none">
+        <Surface pad="sm" inset="line" tone="plain" radius="none">
+          <Row gap="2xs">
             <OverflowTip content={header}>
               <SideRow
                 {...categoryProps?.(category)}
@@ -418,7 +418,7 @@ export function ChannelList({
   const loose = NO_CATEGORY
   return (
     <>
-      <Surface pad="sm" inset="bar" tone="plain" radius="none">
+      <Surface pad="lg" inset="line" tone="plain" radius="none">
         <Row gap="xs" wrap justify="between">
           <span className="max-w-full text-xs font-medium tracking-wider wrap-anywhere text-on-surface-variant uppercase">
             Channels
@@ -443,7 +443,7 @@ export function ChannelList({
       </Surface>
       <UnreadEdges fill>
         <div ref={dragScope} className="min-h-0 flex-1 overflow-y-auto">
-          <Stack gap="md">
+          <Stack gap="2xs">
             {at && progress && (
               <Button
                 align="start"
@@ -464,7 +464,7 @@ export function ChannelList({
               {createRow(null)}
             </NavigationList>
             {state.categories.length > 0 && (
-              <Stack data-drop-zone={CATEGORIES_ZONE} gap="md">
+              <Stack data-drop-zone={CATEGORIES_ZONE} gap="2xs">
                 {state.categories.map(categoryBlock)}
               </Stack>
             )}

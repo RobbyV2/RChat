@@ -77,7 +77,6 @@ function HostedDmLock({ dm }: { dm: DmSummary }) {
     <IconButton
       icon={t.on ? Lock : LockOpen}
       label={label}
-      tight
       data-dm-lock={disabled || t.disabled ? 'disabled' : t.on ? 'on' : 'off'}
       disabled={!!disabled || t.disabled !== null}
       tone={t.on ? 'primary' : 'plain'}
@@ -368,7 +367,7 @@ export function EncryptionMark({ m }: { m: Message }) {
   return (
     <span
       data-e2ee-mark="plain"
-      className={`shrink-0 text-2xs ${own ? 'text-error' : 'text-on-surface-variant'}`}
+      className={`max-w-full text-2xs ${own ? 'text-error' : 'text-on-surface-variant'}`}
     >
       Not encrypted
     </span>

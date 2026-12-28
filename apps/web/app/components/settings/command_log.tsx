@@ -201,22 +201,17 @@ export function CommandEntry({
           </>
         }
         description={
-          <Row as="span" gap="sm" wrap>
+          <Row as="span" gap="sm" lineGap="2xs" wrap>
             <span className={entry.outcome === 'error' ? 'text-error' : ''}>
               {result[entry.outcome]}
             </span>
             {kept && <PrivateText text={kept} />}
             {entry.actor.identity && <span>P2P</span>}
             {entry.undo === 'available' && <span>Undo available</span>}
+            <time className="ms-auto tabular-nums" dateTime={new Date(entry.at).toISOString()}>
+              {shortTime.format(entry.at)}
+            </time>
           </Row>
-        }
-        trailing={
-          <time
-            className="shrink-0 text-xs tabular-nums"
-            dateTime={new Date(entry.at).toISOString()}
-          >
-            {shortTime.format(entry.at)}
-          </time>
         }
         onClick={toggle}
         onKeyDown={event => {

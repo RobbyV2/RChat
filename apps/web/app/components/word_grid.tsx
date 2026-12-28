@@ -3,7 +3,7 @@
 import { ask, asked } from '../lib/asks'
 import { KeyRound, LayoutGrid, X } from 'lucide-react'
 import type { PassKind } from '../lib/password'
-import { Grid, Row, Stack } from './layout'
+import { ActionGrid, Grid, Row, Stack } from './layout'
 import { Loaded, useAccountRequest } from './loaded'
 import { Button, Chip, CardButton } from './controls'
 import { notAName } from '../lib/names'
@@ -22,20 +22,19 @@ export function WordGrid({ words, selected, onChange }: Props) {
   }
   return (
     <Stack gap="md">
-      <Grid cols={{ base: 3, sm: 4 }} gap="sm">
+      <Grid cols="words" gap="sm">
         {words.map(word => {
           const idx = selected.indexOf(word)
           return (
             <CardButton
               key={word}
               onClick={() => toggle(word)}
-              tone="low"
-              pad="sm"
-              column
+              tone="outlined"
+              pad="md"
               pressed={idx >= 0}
-              place="relative min-w-0"
+              place="relative"
             >
-              {word}
+              <span className="w-full text-center wrap-anywhere">{word}</span>
               {idx >= 0 && (
                 <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-3xs font-medium text-on-primary">
                   {idx + 1}
@@ -50,15 +49,17 @@ export function WordGrid({ words, selected, onChange }: Props) {
           <Button
             key={word}
             title={notAName(`Remove ${word}`)}
+            label={notAName(`Remove ${i + 1}. ${word}`)}
             onClick={() => onChange(selected.filter(w => w !== word))}
             variant="tonal"
+            place="max-w-full"
           >
-            <span className="font-medium">{i + 1}.</span>
-            {word}
-            <X size={12} />
+            <span className="shrink-0 font-medium">{i + 1}.</span>
+            <span className="min-w-0">{word}</span>
+            <X size={12} aria-hidden className="shrink-0" />
           </Button>
         ))}
-        <span className="flex min-h-8 items-center text-xs text-on-surface-variant">
+        <span role="status" className="flex min-h-8 items-center text-xs text-on-surface-variant">
           {selected.length}/7 words in order
         </span>
       </Row>
@@ -69,23 +70,21 @@ export function WordGrid({ words, selected, onChange }: Props) {
 export function PassSwitch({
   value,
   onChange,
-  label,
+  label = 'Password type',
 }: {
   value: PassKind
   onChange: (kind: PassKind) => void
   label?: string
 }) {
-  const tab = (kind: PassKind, text: string, icon: React.ReactNode) => (
-    <Chip onClick={() => onChange(kind)} on={value === kind} plain place="flex-1">
-      {icon}
-      {text}
-    </Chip>
-  )
   return (
-    <Row role="group" aria-label={label} gap="none" align="stretch">
-      {tab('text', 'Password', <KeyRound size={16} />)}
-      {tab('words', 'Word grid', <LayoutGrid size={16} />)}
-    </Row>
+    <ActionGrid label={label}>
+      <Chip onClick={() => onChange('text')} on={value === 'text'} icon={KeyRound} plain>
+        <span className="min-w-0 wrap-anywhere">Password</span>
+      </Chip>
+      <Chip onClick={() => onChange('words')} on={value === 'words'} icon={LayoutGrid} plain>
+        <span className="min-w-0 wrap-anywhere">Word grid</span>
+      </Chip>
+    </ActionGrid>
   )
 }
 

@@ -13,7 +13,7 @@ import {
 } from './db'
 import { partBytes, partData, sealsFile, storedPart } from './sealed_files'
 import type { Attachment } from './content'
-import { decodeMessage, encodeMessage, FrameError, WIRE_MAX, type Message } from './frames'
+import { decodeApplication, encodeMessage, FrameError, WIRE_MAX, type Message } from './frames'
 import {
   BLOCK,
   blobRootOf,
@@ -399,13 +399,14 @@ export class BulkLink {
       case 'badMessage':
         return this.strike(malformed('message'))
       case 'message': {
-        let message: Message
+        let message: Message | null
         try {
-          message = decodeMessage(this.bulk.data())
+          message = decodeApplication(this.bulk.data(), this.session.protobuf)
         } catch {
           return this.strike(malformed('message'))
         }
-        return this.hooks.onMessage(message, this)
+        if (message) this.hooks.onMessage(message, this)
+        return
       }
       default:
         return this.strike(malformed('frame'))
@@ -429,7 +430,7 @@ export class BulkLink {
   send(msg: Message) {
     if (this.state !== 'open') return Promise.resolve()
     try {
-      this.bulk.message(encodeMessage(msg))
+      this.bulk.message(encodeMessage(msg, this.session.protobuf))
       const frames: Uint8Array[] = []
       for (let frame = this.bulk.take(); frame; frame = this.bulk.take()) frames.push(frame)
       return this.write(frames)

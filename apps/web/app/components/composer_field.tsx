@@ -35,7 +35,8 @@ import { clock } from '../lib/slowmode'
 import { sedInDraft } from '../lib/sed'
 import { longPress, useMedia } from './context_menu'
 import { Button, IconButton } from './controls'
-import { SendButton, useSendLater } from './scheduled'
+import { SendButton, openLaterMenu, useSendLater } from './scheduled'
+import type { ExtraTools } from './voice_note/attach'
 import { EmojiPicker, SHEET_QUERY } from './emoji_picker'
 import { FormatToolbar, useFormatting } from './format_toolbar'
 import { useTextAssist } from './text_assist'
@@ -115,7 +116,7 @@ export function ComposerField({
   // What sits on top of the field (the reply or forward being written).
   bar: ReactNode
   forwardButton?: RefObject<HTMLButtonElement | null>
-  tools?: ReactNode
+  tools?: (extra: ExtraTools) => ReactNode
   inputRef?: Ref<HTMLTextAreaElement>
   inputProps?: Record<`data-${string}`, string>
   // The draft as Send later reads it when one of its rows runs.
@@ -212,8 +213,7 @@ export function ComposerField({
     setText: compose.setText,
   })
 
-  const openPicker = (secondary: boolean) => {
-    const anchor = pickerButton.current
+  const openPicker = (secondary: boolean, anchor: HTMLElement | null = pickerButton.current) => {
     if (!anchor || key === null || tab === null || session.aborted) return
     const next = secondary && gifs ? (tab === 'emoji' ? 'gifs' : 'emoji') : tab
     if (pickerOpen) return setPicker(next === picker.tab ? null : { ...picker, tab: next })
@@ -364,6 +364,7 @@ export function ComposerField({
   const limit = `Messages can be up to ${max} characters`
   const counter = (count > counterFrom(max) || tooLong) && (
     <span
+      data-draft-count=""
       data-too-long={tooLong ? '' : undefined}
       title={
         count > max || !tooLong
@@ -467,12 +468,28 @@ export function ComposerField({
       >
         <FormatToolbar open={formatting.selected} onFormat={formatting.apply} />
         {bar}
-        <Inset data-composer-controls="" pad="md" inset="bar" place="relative">
-          <Row data-composer-input-row="" gap="xs" align="end" wrap lineGap="2xs">
+        <Inset data-composer-controls="" pad="sm" inset="line" place="relative">
+          <Row data-composer-input-row="" gap="2xs">
             {assist.popups}
             {tools && (
-              <Row data-composer-tools="" gap="md" wrap look="empty:hidden">
-                {tools}
+              <Row data-composer-tools="" gap="2xs" place="shrink-0" look="empty:hidden">
+                {tools({
+                  embed: cards.can
+                    ? { add: () => setBuilder('new'), full: cards.held.length >= EMBEDS_MAX }
+                    : undefined,
+                  emoji: tab ? anchor => openPicker(tab !== 'emoji', anchor) : undefined,
+                  gifs: tab && gifs ? anchor => openPicker(tab !== 'gifs', anchor) : undefined,
+                  later:
+                    scheduling && !forwardOnly
+                      ? () =>
+                          openLaterMenu(
+                            sendLater.button.current ?? ownRef.current,
+                            sendLater.draft,
+                            account,
+                            sendLater.menuOwner
+                          )
+                      : undefined,
+                })}
               </Row>
             )}
             <textarea
@@ -522,7 +539,7 @@ export function ComposerField({
                 }
               }}
               placeholder={placeholder}
-              className={`${composerTextLook} @max-md:order-first @max-md:basis-full`}
+              className={`${composerTextLook} self-center`}
             />
             {!offerFile && counter}
             {cards.can && (
@@ -544,7 +561,6 @@ export function ComposerField({
                 label={tab === 'gifs' ? 'GIFs' : 'Emoji'}
                 tooltip={gifs ? (tab === 'gifs' ? 'GIFs and emoji' : 'Emoji and GIFs') : 'Emoji'}
                 data-expression-picker={tab}
-                tight
                 aria-haspopup="dialog"
                 aria-expanded={pickerOpen}
                 onPointerEnter={() => {

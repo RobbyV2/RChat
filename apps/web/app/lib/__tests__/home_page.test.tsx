@@ -368,6 +368,28 @@ describe('home markup', () => {
     expect(render()).toContain('Command palette')
   })
 
+  test('long P2P names and Add an instance share one scrolling account row', () => {
+    const peer = shownPeer().useP2p
+    const previous = peer.getState()
+    const name = 'An unusually long P2P identity name'
+    try {
+      peer.setState({ enabled: true, name })
+      const html = render()
+      const row = /<div[^>]*aria-label="Accounts"[^>]*>.*?<\/div>/.exec(html)?.[0] ?? ''
+      const opening = row.split('>')[0]
+      expect(opening).toContain('overflow-x-auto')
+      expect(opening).toContain('items-center')
+      expect(row).toContain(name)
+      const buttons = [...row.matchAll(/<button[^>]*>/g)]
+      expect(buttons).toHaveLength(3)
+      for (const [tag] of buttons) expect(tag).toContain('shrink-0')
+      for (const [tag] of buttons.slice(0, 2)) expect(tag).toContain('max-w-full')
+      expect(row).toContain('whitespace-nowrap">Add an instance')
+    } finally {
+      peer.setState(previous, true)
+    }
+  })
+
   test('streamer mode greets without the name', () => {
     useStore.setState({ streamer: true })
     const html = render()
@@ -520,7 +542,7 @@ describe('P2P on Home', () => {
     expect(order.every(at => at >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(html).toContain(
-      '<div class="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-(--space-lg) items-stretch">'
+      '<div class="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-(--space-md) items-stretch">'
     )
     useStore.setState({ dms: [dm(1, 'alice', true)], layout: emptyLayout })
     expect(

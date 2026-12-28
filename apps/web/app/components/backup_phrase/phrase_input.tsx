@@ -140,7 +140,7 @@ export function PhraseInput({
   return (
     <Stack as="fieldset" gap="sm">
       <legend className="text-sm font-medium text-on-surface">{label}</legend>
-      <Grid cols={{ base: 2, sm: 3 }} gap="sm">
+      <Grid cols="phrase" gap="sm">
         {slots.map((s, i) => {
           const bad = !!s && focus !== i && expand(s) === null
           return (
@@ -176,7 +176,7 @@ export function PhraseInput({
                 onFocus={() => setFocus(i)}
                 onBlur={() => onBlur(i)}
                 onKeyDown={e => onKey(i, e)}
-                className={`${secret} ${bareFieldCls} font-mono text-on-surface`}
+                className={`${secret} ${bareFieldCls} app-target font-mono text-on-surface`}
               />
             </Surface>
           )
@@ -188,7 +188,7 @@ export function PhraseInput({
       <FieldError message={phraseProblem(slots, overflow, focus)} />
       <Row gap="sm" align="start" justify="between" wrap>
         <QrScan onCode={onScan} label="Backup phrase QR code" />
-        <Row gap="2xs" align="stretch">
+        <Row gap="2xs" align="stretch" wrap>
           <RevealToggle reveal={reveal} />
           {slots.some(Boolean) && <Button onClick={() => update(EMPTY)}>Clear</Button>}
         </Row>

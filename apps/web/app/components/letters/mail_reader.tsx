@@ -146,7 +146,7 @@ export function MailReader({
               {thread =>
                 thread.folder !== 'requests' &&
                 thread.folder !== 'trash' && (
-                  <Row role="group" aria-label="Conversation actions" gap="none" wrap>
+                  <Row role="group" aria-label="Conversation actions" gap="2xs" wrap>
                     {thread.folder === 'archive'
                       ? !thread.left &&
                         (thread.left === undefined ? service.rejoin : service.restore) && (
@@ -191,7 +191,7 @@ export function MailReader({
       <Surface
         tone="plain"
         radius="none"
-        pad="md"
+        pad="sm"
         gap="sm"
         place="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
       >
@@ -290,7 +290,6 @@ export function MailReader({
                   label="More letter actions"
                   onClose={() => setMore(false)}
                   isolated
-                  dragToClose
                 >
                   <PanelHeader
                     icon={Ellipsis}

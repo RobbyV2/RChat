@@ -60,17 +60,22 @@ export async function downloadMixed(
   cid: string,
   id: string,
   ord: number,
-  meta: SignedFile
+  meta: SignedFile,
+  signal?: AbortSignal
 ) {
   const mark = account.lifetime.sessionMark()
   const { data } = await sendTo(
     account,
-    ask.call(ops.letters_mixed_file, { path: { cid, id, ord } })
+    ask.call(ops.letters_mixed_file, { path: { cid, id, ord }, signal })
   )
+  signal?.throwIfAborted()
+  if (data.length !== Math.ceil((meta.size * 4) / 3))
+    throw new Error('Could not verify this attachment.')
   const bytes = fromB64u(data)
   const file = new File([bytes.slice().buffer], meta.name, { type: 'application/octet-stream' })
   await coreReady()
   const checked = await hashBlob(file)
+  signal?.throwIfAborted()
   if (
     account.lifetime.sessionMark() !== mark ||
     meta.size !== checked.size ||

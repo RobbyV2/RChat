@@ -183,6 +183,9 @@ export function VoiceKeys({
       const now = micGate.talking()
       if (now === talking) return
       talking = now
+      const self =
+        systemCall?.remoteVoice?.view.get().audio ?? systemCall?.account.store.getState().selfAudio
+      if (self?.deafened) return
       if (micGate.settings().sounds && micGate.settings().mode === 'ptt' && inCall())
         sounds?.tone(now)
     })

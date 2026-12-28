@@ -69,10 +69,10 @@ export function ChannelHeading({
   const described = !hiding && !!channel?.topic?.trim()
   const Icon = channel?.kind === 'voice' ? Volume2 : Hash
   return (
-    <Stack gap="none" rowFrom="lg" rowGap="md" place="min-w-0 flex-1">
+    <Stack gap="none" rowFrom="lg" rowGap="sm" place="grow basis-16">
       <Row
         as="span"
-        gap="xs"
+        gap="2xs"
         look={described ? 'font-medium lg:max-w-1/2' : 'font-medium'}
         place="max-w-full min-w-0 shrink-0"
       >
@@ -97,7 +97,7 @@ export function ChannelHeading({
         {children}
       </Row>
       {described && channel && (
-        <Row as="span" gap="md" align="stretch" place="min-w-0 lg:flex-1">
+        <Row as="span" gap="sm" align="stretch" place="min-w-0 lg:flex-1">
           <span aria-hidden className="hidden w-px shrink-0 bg-outline-variant lg:block" />
           <ChannelTopic channel={channel} own={own} />
         </Row>

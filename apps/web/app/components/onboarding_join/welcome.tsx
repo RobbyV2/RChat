@@ -64,7 +64,7 @@ export function Welcome({
     if (first) void run(() => at.guide.update({ seen: true }))
   }, [at, first, run])
   return (
-    <Stack gap="xl" data-server-guide>
+    <Stack gap="xl" look="wrap-anywhere" data-server-guide>
       {first && <Celebrate />}
       {welcome?.description && (
         <p className="text-sm text-on-surface-variant">
@@ -79,13 +79,15 @@ export function Welcome({
           <p className={sectionCls}>Recommended channels</p>
           {recommendations.map((rec, i) => (
             <Button key={i} align="start" onClick={() => open(String(rec.channel))}>
-              {rec.emoji ?? '#'} <Masked text={visible.get(String(rec.channel)) ?? ''} />
-              {rec.text && (
-                <>
-                  {' - '}
-                  <Masked text={rec.text} />
-                </>
-              )}
+              <span>
+                {rec.emoji ?? '#'} <Masked text={visible.get(String(rec.channel)) ?? ''} />
+                {rec.text && (
+                  <>
+                    {' - '}
+                    <Masked text={rec.text} />
+                  </>
+                )}
+              </span>
             </Button>
           ))}
         </Stack>
@@ -101,7 +103,7 @@ export function Welcome({
             if (done)
               return (
                 <Row key={id} gap="sm">
-                  <Check size={16} aria-label="Done" />
+                  <Check size={16} aria-label="Done" className="shrink-0" />
                   <span className="text-sm text-on-surface-variant line-through">{label}</span>
                 </Row>
               )

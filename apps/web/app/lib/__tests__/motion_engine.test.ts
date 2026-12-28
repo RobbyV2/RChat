@@ -263,6 +263,18 @@ describe('the engine', () => {
     expect(a.played.map(p => p.state)).toEqual(['running'])
   })
 
+  test('a sheet reused as a floating panel loses its slide without playing another entrance', () => {
+    const { engine, state, settle } = world(LIVELY)
+    const panel = el()
+    engine.enter(dom(panel), 'sheet')
+    engine.leave(dom(panel), 'sheet')
+    engine.enter(dom(panel), 'menu')
+    settle()
+    expect(panel.played.map(p => p.state)).toEqual(['cancelled'])
+    expect(state.ghosts).toHaveLength(0)
+    expect(engine.count).toBe(0)
+  })
+
   test('a slot that plays again on an element cuts the one before short', () => {
     const { engine } = world()
     const a = el()
@@ -301,6 +313,57 @@ describe('the engine', () => {
     engine.enter(dom(el()), 'menu')
     expect(state.dropped).toEqual(state.ghosts)
     expect(state.ghosts[0].played[0].state).toBe('cancelled')
+  })
+
+  test('opening a dialog from a menu clears the outgoing panel and its backdrop', () => {
+    for (const started of [false, true]) {
+      const { engine, state, settle } = world()
+      const menu = el()
+      const scrim = el()
+      engine.leave(dom(menu), 'menu')
+      engine.leave(dom(scrim), 'menu', true)
+      menu.isConnected = false
+      scrim.isConnected = false
+      if (started) settle()
+      const dialog = el()
+      engine.enter(dom(dialog), 'dialog')
+      settle()
+      expect(state.ghosts).toHaveLength(started ? 2 : 0)
+      expect(state.dropped).toEqual(state.ghosts)
+      expect(dialog.played[0].state).toBe('running')
+      expect(engine.count).toBe(1)
+    }
+  })
+
+  test('a fixed dialog opens without a temporary transform on its parent', () => {
+    for (const nestedFirst of [false, true]) {
+      const { engine, state } = world(LIVELY)
+      const parent = el()
+      const dialog = el()
+      state.inside.set(dialog, parent)
+      if (!nestedFirst) engine.enter(dom(parent), 'dialog')
+      engine.enter(dom(dialog), 'dialog')
+      if (nestedFirst) engine.enter(dom(parent), 'dialog')
+      if (nestedFirst) expect(parent.played[0].keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
+      else expect(parent.played[0].state).toBe('cancelled')
+      expect(dialog.played[0].state).toBe('running')
+      expect(dialog.played[0].keyframes).toEqual(PRESETS.lively.dialog.keyframes)
+    }
+  })
+
+  test('an opening dialog settles its route without interrupting unrelated motion', () => {
+    const { engine, state } = world(LIVELY)
+    const route = el()
+    const sibling = el()
+    const dialog = el()
+    engine.change(dom(route), 'route', 1)
+    engine.change(dom(route), 'route', 2)
+    engine.enter(dom(sibling), 'panel')
+    state.inside.set(dialog, route)
+    engine.enter(dom(dialog), 'dialog')
+    expect(route.played[0].state).toBe('cancelled')
+    expect(sibling.played[0].state).toBe('running')
+    expect(dialog.played[0].state).toBe('running')
   })
 
   test('a backgrounded page does not create an exit or play a deferred arrival', () => {
@@ -668,6 +731,29 @@ describe('the engine', () => {
     state.lists[0].moved()
     expect(a.played[0].state).toBe('cancelled')
     expect(a.played[1].keyframes[0]).toEqual({ transform: 'translate(0px, -60px)' })
+  })
+
+  test('an interrupted reorder continues from its current visual position', () => {
+    const { engine, state } = world(LIVELY)
+    const a = el()
+    state.spots = [{ el: a, at: { x: 0, y: 0 } }]
+    engine.list(dom(el()), '[data-item]')
+    state.lists[0].rest()
+    state.spots = [{ el: a, at: { x: 0, y: 40 } }]
+    state.lists[0].moved()
+    // The row has reached y=16 of 40 when it moves again. Its old transform
+    // is still applied to the new layout until the first animation is cancelled.
+    state.spots = [
+      {
+        el: a,
+        get at() {
+          return { x: 0, y: a.played[0].state === 'running' ? 76 : 100 }
+        },
+      },
+    ]
+    state.lists[0].moved()
+    expect(a.played[0].state).toBe('cancelled')
+    expect(a.played[1].keyframes[0]).toEqual({ transform: 'translate(0px, -84px)' })
   })
 
   test(`the farthest items glide first when more move than the ${MAX_RUNNING} that may run`, () => {

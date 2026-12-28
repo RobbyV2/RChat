@@ -416,6 +416,34 @@ test('remote messages use the author’s actual instance and the channel enforce
   expect(html).not.toContain('>Send<')
 })
 
+test('a remote channel only offers recording where sending files is allowed', () => {
+  const account = session()
+  const s = account.store.getInitialState()
+  Object.assign(s, { settings: { ...s.settings, asset_uploads: true } })
+  const send = ChannelPermBit.ViewChannels | ChannelPermBit.SendMessages
+  const show = (attach: boolean, textOnly = false) =>
+    render(
+      account,
+      <ServerBody
+        place={place}
+        detail={serverAnswer('club', {
+          channels: [
+            {
+              ...textChannel(1),
+              my_perms: attach ? send | ChannelPermBit.AttachFiles : send,
+              text_only: textOnly,
+            },
+          ],
+        })}
+      />
+    )
+  expect(show(true)).toContain('aria-label="Record voice message"')
+  expect(show(false)).not.toContain('Record voice message')
+  expect(show(true, true)).not.toContain('Record voice message')
+  Object.assign(s, { settings: { ...s.settings, asset_uploads: false } })
+  expect(show(true)).not.toContain('Record voice message')
+})
+
 test('server control modes and partner confirmation bind the action, server key and host', () => {
   const account = session()
   const html = render(

@@ -22,7 +22,14 @@ export default function SignupPage() {
     setLink(current => current ?? { origin, code })
   }, [])
   return (
-    <Surface as="main" tone="plain" pad="lg" place="min-h-app w-full max-w-lg mx-auto" gap="lg">
+    <Surface
+      as="main"
+      tone="plain"
+      pad="md"
+      safe="all"
+      place="min-h-app w-full max-w-lg mx-auto"
+      gap="lg"
+    >
       <SlowCheckDialog />
       <Surface tone="low" pad="lg" gap="lg">
         <h1 className="text-xl font-semibold">Create an account</h1>

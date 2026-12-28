@@ -60,19 +60,22 @@ const fileCache = lru<string>(CACHE_MAX)
 
 const stars = (text: string) => text.split('*').length - 1
 
-const masked = (text: string, mask: Matcher | undefined, seen: typeof cache) => {
+const masked = (text: string, mask: Matcher | undefined, seen?: typeof cache) => {
   if (mask === undefined || text.trim() === '') return text
-  const hit = seen.get(text)
+  const hit = seen?.get(text)
   if (hit !== undefined) return hit
   const out = mask(text)
   // The wasm reads lone surrogates as U+FFFD; text it didn't mask comes back as it was.
   const kept = stars(out) > stars(text) ? out : text
-  seen.set(text, kept)
+  seen?.set(text, kept)
   return kept
 }
 
 // Applies the shared matcher to text or filenames once it has loaded.
 export const maskProfanity = (text: string): string => masked(text, matcher?.text, cache)
+
+// Speech that disappears when its view closes must not enter the shared cache.
+export const maskEphemeral = (text: string): string => masked(text, matcher?.text)
 
 // `maskProfanity` for the name of a file.
 export const maskFileName = (name: string): string => masked(name, matcher?.file, fileCache)

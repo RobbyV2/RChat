@@ -220,7 +220,7 @@ export function MessageList({
         <Inset
           ref={listRef}
           onScroll={onScroll}
-          pad="md"
+          pad="xs"
           inset="ends"
           look={loading ? 'vt-doc invisible overflow-y-auto' : 'vt-doc overflow-y-auto'}
           place="flex-1"

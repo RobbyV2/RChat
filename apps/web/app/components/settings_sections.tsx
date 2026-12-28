@@ -35,7 +35,7 @@ export type SettingsPlace = HostedServer | P2pRoom
 function AccessSection({ place }: { place: SettingsPlace }) {
   const invites = useSettingsLink('invites')
   return (
-    <Stack as="section" aria-label="Joining and access" gap="xl" data-access-section>
+    <Stack as="section" aria-label="Joining and access" gap="lg" data-access-section>
       <JoinModeField place={place} />
       <HistoryChoice place={place} />
       {isHosted(place) && <HostedAccess server={place.server} />}
@@ -100,7 +100,7 @@ function RoomLink({
 function InvitesSection({ place }: { place: SettingsPlace }) {
   const access = useSettingsLink('access')
   return (
-    <Stack as="section" aria-label="Invitation links and codes" gap="xl" data-invites-section>
+    <Stack as="section" aria-label="Invitation links and codes" gap="lg" data-invites-section>
       {isHosted(place) ? (
         <HostedInviteLinks server={place.server} />
       ) : (
@@ -141,7 +141,7 @@ const SHARED: Record<string, (place: SettingsPlace) => ReactNode> = {
   uploads: place => <FileExpirySection place={place} />,
   files: place => <FileExpirySection place={place} />,
   webhooks: place => (
-    <Stack gap="2xl">
+    <Stack gap="lg">
       <WebhooksSection place={place} />
       <OutgoingSection place={place} />
     </Stack>

@@ -31,11 +31,11 @@ export function PaneHeader({
       as="header"
       data-pane-header=""
       row
-      pad="lg"
+      pad="md"
       inset="sides"
-      gap="md"
+      gap="sm"
       border="bottom"
-      look="vt-title-bar @container min-h-14"
+      look="vt-title-bar @container min-h-12"
       place="shrink-0"
     >
       <IconButton

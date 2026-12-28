@@ -9,6 +9,8 @@ import { ReportReceipt } from '../reports/remote'
 import { useForwardOptions } from '../reports/forwarding'
 import { parseQualified } from '../../lib/qualified'
 import { FieldError, Masked } from '../ui'
+import { AudioAttachment } from '../voice_note/player'
+import { audioCandidate } from '../../lib/voice_note/playback'
 import { useStore } from '../../lib/client/react'
 import { sharing } from '../../lib/platform'
 import type { SealedMail } from '../../lib/letters/sealed_mail'
@@ -107,6 +109,7 @@ export function SealedActions({
   retry?: () => void
 }) {
   const [reporting, setReporting] = useState(false)
+  const previews = useStore(s => s.settings.asset_previews)
   const [receipt, setReceipt] = useState<number | null>(null)
   const forwarding = useForwardOptions(reporting ? parseQualified(node.author).host : null, node)
   const [sent, setSent] = useState(false)
@@ -114,21 +117,31 @@ export function SealedActions({
   const { busy, error, run } = useAction()
   const msg = node.opened
   if (!msg) return <LetterKeySetup mail={mail} retry={retry} />
-  const download = (name: string, ord: number) => (
-    <Button
-      key={ord}
-      icon={Download}
-      disabled={busy}
-      onClick={() =>
-        void run(async () => {
-          const blob = await mail.file(msg, ord)
-          if (!sharing().saveBlob(name, blob)) throw new Error('Could not save the file.')
-        })
-      }
-    >
-      <Masked text={name} by={node.author} />
-    </Button>
-  )
+  const download = ({ name, mime, size }: (typeof msg.content.files)[number], ord: number) => {
+    const load = (signal?: AbortSignal) => mail.file(msg, ord, signal)
+    const save = () =>
+      void run(async () => {
+        const blob = await load()
+        if (!sharing().saveBlob(name, blob)) throw new Error('Could not save the file.')
+      })
+    if (previews && !node.hidden && !node.removed && audioCandidate(name, mime, Number(size)))
+      return (
+        <AudioAttachment
+          key={JSON.stringify([node.id, ord])}
+          name={name}
+          size={Number(size)}
+          own={node.via === 'author' && ord < msg.core.files.length}
+          busy={busy}
+          load={load}
+          save={save}
+        />
+      )
+    return (
+      <Button key={ord} icon={Download} disabled={busy} onClick={save}>
+        <Masked text={name} by={node.author} />
+      </Button>
+    )
+  }
   return (
     <Stack gap="xs">
       {!node.request && msg.forwarded && (
@@ -144,13 +157,13 @@ export function SealedActions({
             <Masked text={msg.forwarded.body} by={node.author} />
           </p>
           {msg.forwarded.files.length ? (
-            msg.forwarded.files.map((f, i) => download(f.name, msg.core.files.length + i))
+            msg.forwarded.files.map((f, i) => download(f, msg.core.files.length + i))
           ) : (
             <span className="text-xs">No files included in this snapshot.</span>
           )}
         </Surface>
       )}
-      {!node.request && msg.content.files.map((f, ord) => download(f.name, ord))}
+      {!node.request && msg.content.files.map(download)}
       {sent ? (
         <>
           <span role="status">Report sent to instance moderators.</span>

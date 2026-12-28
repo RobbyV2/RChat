@@ -94,8 +94,8 @@ function RemoteProfileIdentity({ host, username, profile }: Target & { profile: 
   )
   return (
     <Row as="header" gap="md" wrap place="min-w-0">
-      <span aria-hidden className="shrink-0">
-        <FedPicture picture={profile.avatar ? { host, username } : null} size={56}>
+      <span className="shrink-0">
+        <FedPicture picture={profile.avatar ? { host, username } : null} size={56} profile={person}>
           <UserAvatar person={person} size={56} />
         </FedPicture>
       </span>

@@ -15,6 +15,7 @@ import { ButtonLink } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountSource, useRefreshOn } from '../loaded'
 import { Name } from '../name'
+import { PictureMenu } from '../picture_menu'
 import { ProfileBanner } from '../profile_banner'
 import { ProfileBio, ProfileHandle } from '../profile_hero'
 import { HostedProfileTabs } from '../profile_posts'
@@ -46,10 +47,12 @@ export function ProfileDetails({ profile }: { profile: Profile }) {
           background={bannerColor(person, profile.banner_color)}
           size="lg"
           rounded
-          profile
+          profile={person.username}
         />
         <Row as="header" gap="md" wrap>
-          <UserAvatar person={person} size={56} covered />
+          <PictureMenu subject={{ kind: 'user', user: profile.user, server: null, linked: true }}>
+            <UserAvatar person={person} size={56} covered animate />
+          </PictureMenu>
           <Stack gap="2xs" place="min-w-0 grow basis-40">
             <Name
               as="h2"

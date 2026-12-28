@@ -33,6 +33,10 @@ const nonceOf = (prefix: Uint8Array, index: number) => cat(prefix, u32(index))
 
 export const fileChunks = (size: number) => Math.max(1, Math.ceil(size / FILE_CHUNK))
 
+// Only whole sealed chunks fit in a server upload, including each chunk's tag.
+export const sealedFileCapacity = (uploadBytes: number) =>
+  Math.floor(uploadBytes / (FILE_CHUNK + TAG)) * FILE_CHUNK
+
 const aes = (key: Uint8Array, use: 'encrypt' | 'decrypt') =>
   crypto.subtle.importKey('raw', new Uint8Array(key), 'AES-GCM', false, [use])
 

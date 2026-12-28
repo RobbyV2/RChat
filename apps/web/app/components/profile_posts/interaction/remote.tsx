@@ -111,7 +111,7 @@ function Profile({
         )
     })
   return (
-    <Stack gap="md" place="min-w-0">
+    <Stack gap="sm" place="min-w-0">
       <Row gap="sm" justify="between" wrap>
         <Button icon={ArrowLeft} onClick={back}>
           Remote profiles
@@ -331,18 +331,20 @@ function Panel({ reader }: { reader: FeedReader }) {
               }}
             >
               <Row gap="sm" align="end" wrap>
-                <TextField
-                  label="RChat address"
-                  placeholder="@name@example.org"
-                  value={input}
-                  dir="ltr"
-                  maxLength={462}
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-describedby={note}
-                  onChange={event => type(event.target.value)}
-                />
+                <Stack gap="none" place="max-w-full grow basis-44">
+                  <TextField
+                    label="RChat address"
+                    placeholder="@name@example.org"
+                    value={input}
+                    dir="ltr"
+                    maxLength={462}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-describedby={note}
+                    onChange={event => type(event.target.value)}
+                  />
+                </Stack>
                 <Button type="submit" icon={Search} variant="filled" disabled={!target}>
                   Open profile
                 </Button>

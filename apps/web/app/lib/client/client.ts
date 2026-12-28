@@ -2,7 +2,7 @@ import { createSavedSession } from './saved_session'
 import { allowsAccountOrigin, visibleBook, watchHostedPolicy } from './hosted_policy'
 import { AccountManager } from './account_manager'
 import { viewPath, type Nav } from '../view'
-import { accountHistoryState, routeOwnerFor } from './account_paths'
+import { accountRouteState, routeOwnerFor } from './account_paths'
 import { createBookStore } from './book_store'
 import { createPaletteControls } from './palette_ui'
 import { createActionToasts } from './action_toasts'
@@ -222,7 +222,7 @@ function createClient() {
         const current = account.store.getState()
         const path = viewPath(current.view, routeOwnerFor(account), current)
         if (changed || wasPending || window.location.pathname !== path) {
-          const state = accountHistoryState(account, null)
+          const state = accountRouteState(account, nav)
           if (nav === 'push') window.history.pushState(state, '', path)
           else window.history.replaceState(state, '', path)
         }

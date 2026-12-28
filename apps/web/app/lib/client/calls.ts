@@ -2,6 +2,7 @@ import type { AccountSession } from './session'
 import type { ConfirmRequest } from '../store_types'
 import type { HostedDm, HostedServer, P2pDm, P2pRoom } from '../place/place'
 import type { P2pApp } from '../p2p/app/runtime'
+import type { Live } from '../place/live'
 
 // Where a call or a voice channel is: a hosted server's voice, a hosted DM's call, a P2P
 // room's voice, a P2P DM's call.
@@ -11,6 +12,11 @@ export interface CallSource {
   place: CallPlace
   // A relay owns its own RTC manager while the call still belongs to this account.
   sharingScreen?: () => boolean
+  // Federated voice rosters and deafen state also live outside the account store.
+  remoteVoice?: {
+    me: string
+    view: Live<{ status: string; users: readonly string[]; audio: { deafened: boolean } }>
+  }
 }
 
 export interface CallClaim extends CallSource {
@@ -124,6 +130,7 @@ export class CallGuard {
       const next = {
         place: source.place,
         sharingScreen: source.sharingScreen,
+        remoteVoice: source.remoteVoice,
         account: source.place.account,
         leave,
         current: () => this.active === next,

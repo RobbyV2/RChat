@@ -23,6 +23,7 @@ import { callTone, type CallTone } from '../lib/voice_layout'
 import { CallDuration, DirectBadge } from './call_buttons'
 import { Row, Surface } from './layout'
 import { LineInset, type LineReactions } from './system_line'
+import { noticeIconCls } from './grouped_row'
 import { Name } from './name'
 import { P2pBadge } from './p2p/p2p_badge'
 import { MessageTime } from './timestamp'
@@ -127,7 +128,7 @@ function CallLine({
       }
     >
       {tone === 'ringing' && incoming && (
-        <Row as="span" gap="xs">
+        <Row as="span" gap="xs" wrap>
           <Button variant="accept" icon={Phone} title="Accept" onClick={() => logs.accept(m)}>
             Accept
           </Button>
@@ -181,7 +182,7 @@ function CallLogLine({
           role="img"
           title={direction}
           aria-label={direction}
-          className={`flex h-lh w-9 shrink-0 items-center justify-center ${iconCls}`}
+          className={`${noticeIconCls} ${iconCls}`}
         >
           <Icon size={18} className={tone === 'ringing' ? FUNCTIONAL.pulseSafe : ''} />
         </span>

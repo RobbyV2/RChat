@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { Headphones, Mic, MicOff, PhoneOff, ScreenShare, ScreenShareOff, Video } from 'lucide-react'
 import type { Channel, ServerDetail } from '../../lib/api/gen'
 import { canOf, hostedMask } from '../../lib/channel_perms'
-import { useAccount } from '../../lib/client/react'
+import { useAccount, useCallClaim } from '../../lib/client/react'
 import { handleName } from '../../lib/names'
 import { remoteUsername, type Place } from '../../lib/remote/servers'
 import { sendRemote, watchRemote } from '../../lib/remote/stream'
@@ -21,6 +21,7 @@ import { Preview as CameraPreview } from '../camera_preview'
 import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Name, NameSelect } from '../name'
+import { CallCaptions, CaptionButton, CaptionLine, callCaptions } from '../transcription/live'
 import { FieldError, Note } from '../ui'
 import { VoicePlayers } from '../voice_playback'
 
@@ -131,6 +132,9 @@ function Seat({
   const muted = v.audio.muted || quiet
   const { rtc } = seat
   const joined = v.status === 'joined'
+  const claim = useCallClaim()
+  const captions =
+    claim?.account === account && claim.remoteVoice?.view === seat.view ? claim : null
   const view = useMemo(() => Symbol(), [])
   useEffect(() => () => rtc.show(view, null), [view, rtc])
   useEffect(() => {
@@ -141,6 +145,9 @@ function Seat({
     )
   }, [view, rtc, joined, cameras, v.users])
   const transport = rtc.transport()
+  const playback = joined && (
+    <VoicePlayers devices={account.voiceDevices} audible={seat.audible()} />
+  )
   return (
     <Stack gap="xs">
       {v.status === 'notice' && <Note>{ADDRESS_NOTICE}</Note>}
@@ -153,6 +160,7 @@ function Seat({
             <Button onClick={() => seat.toggleDeafen()}>
               {v.audio.deafened ? 'Turn sound on' : 'Deafen'}
             </Button>
+            {captions && <CaptionButton claim={captions} large={false} />}
             {video && cameras && !quiet && (
               <Button icon={Video} onClick={() => void seat.camera()}>
                 {rtc.videoTrack ? 'Camera off' : 'Camera on'}
@@ -215,7 +223,20 @@ function Seat({
             · Leaving this view ends voice.
           </Note>
           <CameraPreview camera={rtc.cameraPreview} />
-          <VoicePlayers devices={account.voiceDevices} audible={seat.audible()} />
+          {captions ? (
+            <CallCaptions
+              key={callCaptions(captions).id}
+              claim={captions}
+              seat={seat}
+              host={host}
+              deafened={v.audio.deafened}
+            >
+              {playback}
+              <CaptionLine claim={captions} />
+            </CallCaptions>
+          ) : (
+            playback
+          )}
           {rtc.sharing && (
             <Note>
               {rtc.sharingAudio

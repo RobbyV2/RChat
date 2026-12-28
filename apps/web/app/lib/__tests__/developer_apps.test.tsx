@@ -41,6 +41,14 @@ test('developer entries name the application, role and verification', () => {
   expect(html).toContain('streamer')
 })
 
+test('the Open action can wrap to keep the application name readable', () => {
+  const html = renderToStaticMarkup(<ApplicationTile app={app} open={() => {}} />)
+  const row = html.slice(0, html.indexOf('City weather'))
+  expect(row).toContain('flex-wrap')
+  expect(row).toContain('basis-40')
+  expect(row).toContain('wrap-anywhere')
+})
+
 test('a proposal explains manager overlap and offers only eligible voters a vote', () => {
   const mark = (vote?: (yes: boolean) => void) =>
     renderToStaticMarkup(

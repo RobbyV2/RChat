@@ -5,6 +5,13 @@ import { tooltipText } from '../lib/controls'
 import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
 import { useDeviceMenu } from './voice_devices'
 import { CallPlayback } from './voice_playback'
+import {
+  CallCaptions,
+  CaptionButton,
+  CaptionLine,
+  StageCaptions,
+  callCaptions,
+} from './transcription/live'
 import { CallCameraPreview } from './camera_preview'
 import { RoomEventHeader } from './room/room_event_card'
 import { HostedStageBar } from './room/hosted_stage_controls'
@@ -237,13 +244,14 @@ function VoiceAudio() {
   const { state, call, claim } = here
   const running = timeouts.filter(t => t.until > now).map(t => t.who)
   return (
-    <CallPlayback
-      key={JSON.stringify([claim.place.id, claimApp(claim)?.localId])}
-      place={claim.place}
-      streams={call.streams()}
-      silenced={[...state.silenced, ...running, ...state.hushedOthers]}
-      deafened={state.deafened}
-    />
+    <CallCaptions key={callCaptions(claim).id} claim={claim} call={call} deafened={state.deafened}>
+      <CallPlayback
+        place={claim.place}
+        streams={call.streams()}
+        silenced={[...state.silenced, ...running, ...state.hushedOthers]}
+        deafened={state.deafened}
+      />
+    </CallCaptions>
   )
 }
 
@@ -854,6 +862,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
           onClick={toggleDeafen}
           {...devices.secondary('audiooutput')}
         />
+        <CaptionButton claim={here.claim} large={lg} />
         {state.cameraAllowed && (
           <CallButton
             icon={camera ? Video : VideoOff}
@@ -1248,6 +1257,7 @@ function VoiceDockBody() {
           </Row>
         </Surface>
         {roomVoice && <MeshNotice users={users} at="dock" relayed={relay} />}
+        {claim && <CaptionLine claim={claim} dock />}
         <CallControls size="sm" />
       </Stack>
     </Surface>
@@ -1783,6 +1793,7 @@ function Stage({
       }`}
     >
       {content}
+      {joined && <StageCaptions stage={stage} />}
       <Inset
         row
         pad={coarse ? 'sm' : 'md'}

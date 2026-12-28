@@ -1,7 +1,7 @@
 'use client'
 
 import { ArrowLeft } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useP2pApp } from '../lib/client/p2p_react'
 import { useAccount } from '../lib/client/react'
 import { useCountdown } from '../lib/countdown'
@@ -17,6 +17,7 @@ import { errorText } from '../lib/slices/ctx'
 import { clock } from '../lib/slowmode'
 import { Button, IconButton, Select, SwitchRow, TextField, TextArea } from './controls'
 import { Inset, Row, Stack } from './layout'
+import { showInPalette } from './palette_focus'
 import { InlinePlaceLink, PlaceLinkScope } from './place_links'
 import { CopyButton } from './share_code'
 
@@ -81,10 +82,13 @@ export function PaletteHere({ request }: { request: HereRequest }) {
     wrong: over || (!!issue && !!problem),
     'aria-describedby': description || undefined,
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const target = control.current
-    if (!target || target.matches(':disabled')) back.current?.focus()
-    else target.focus()
+    if (!target || target.matches(':disabled')) back.current?.focus({ preventScroll: true })
+    else {
+      target.focus({ preventScroll: true })
+      showInPalette(target.closest('form'), target)
+    }
   }, [request, result, unavailable])
   const ownsForm = () => {
     const palette = account.palettePrefs.usePaletteUi.getState()

@@ -105,6 +105,11 @@ function useSettingsWidth(root: RefObject<HTMLDivElement | null>) {
   return { scale, wide }
 }
 
+// Leave room for control outlines when tabbing. A search target can fill the
+// whole pane, so draw its outline inside its edges.
+const paneLook = 'min-h-0 flex-1 scroll-py-1.5 overflow-x-hidden overflow-y-auto overscroll-contain'
+const targetFocus = '-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary'
+
 // A row of a section: search results and deep links scroll to it and flash it.
 export function PageRow({
   id,
@@ -120,7 +125,7 @@ export function PageRow({
       id={rowAnchor(id)}
       data-setting-row
       tabIndex={-1}
-      className={`min-w-0 scroll-mt-4 rounded-xl data-[flash]:bg-secondary-container/50 focus-visible:outline-2 focus-visible:outline-primary ${className}`}
+      className={`min-w-0 scroll-mt-4 rounded-xl empty:hidden data-[flash]:bg-secondary-container/50 ${targetFocus} ${className}`}
     >
       {children}
     </div>
@@ -145,12 +150,10 @@ export function PageHeading({ children }: { children: ReactNode }) {
 
 function PageGroup({ label, body }: Omit<PageGroupOf, 'key'>) {
   return (
-    <section aria-label={label}>
-      <Stack gap="sm">
-        <PageHeading>{label}</PageHeading>
-        <Stack gap="2xs">{body}</Stack>
-      </Stack>
-    </section>
+    <Stack as="section" aria-label={label} gap="2xs">
+      <PageHeading>{label}</PageHeading>
+      {body}
+    </Stack>
   )
 }
 
@@ -164,7 +167,7 @@ export function PageGroups({
   const shown = groups.filter(g => !!g)
   if (shown.length === 0) return null
   return (
-    <Stack gap="xl">
+    <Stack gap="lg">
       {shown.map(g => (
         <PageGroup key={g.key ?? g.label} label={g.label} body={g.body} />
       ))}
@@ -213,9 +216,9 @@ export function SettingsSearch({
   }, [query, active])
   return (
     <Stack gap="none" place={open ? 'min-h-0 flex-1' : 'shrink-0'}>
-      <Inset pad="md" place="shrink-0">
+      <Inset pad="sm" place="shrink-0">
         <Surface
-          pad="md"
+          pad="sm"
           inset="sides"
           gap="sm"
           row
@@ -280,7 +283,7 @@ export function SettingsSearch({
       </span>
       <div role="status" aria-atomic="true" className="shrink-0">
         {open && (
-          <Inset pad="lg" inset="bar">
+          <Inset pad="md" inset="line">
             <p className="text-xs text-on-surface-variant tabular-nums">
               {count === 0
                 ? 'No settings found'
@@ -294,7 +297,7 @@ export function SettingsSearch({
         )}
       </div>
       {open && !listed && (
-        <Inset pad="lg" gap="md" safe place="min-h-0 flex-1 overflow-y-auto">
+        <Inset pad="md" gap="sm" safe place="min-h-0 flex-1 overflow-y-auto">
           <p className="text-sm text-on-surface-variant">
             Try a shorter search or browse the sections available here.
           </p>
@@ -605,29 +608,21 @@ export function SettingsPage({
             </Row>
           </Surface>
           {header === undefined && (
-            <Inset pad="lg" inset="bar" place={wide ? 'shrink-0' : 'hidden'}>
+            <Inset pad="md" inset="bar" place={wide ? 'shrink-0' : 'hidden'}>
               <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
                 {title}
               </p>
             </Inset>
           )}
           {inNav && searchField}
-          <div
-            hidden={inNav && resultsOpen}
-            data-settings-scroll="nav"
-            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
-          >
-            {header !== undefined && (
-              <Inset pad="lg" inset="bar">
-                {header}
-              </Inset>
-            )}
-            <Inset pad="md" inset="bar" safe>
-              <Stack gap="md">
+          <div hidden={inNav && resultsOpen} data-settings-scroll="nav" className={paneLook}>
+            {header !== undefined && <Inset pad="sm">{header}</Inset>}
+            <Inset pad="sm" safe>
+              <Stack gap="sm">
                 {!wide && summary}
                 <Stack
                   as="nav"
-                  gap="lg"
+                  gap="md"
                   look="vt-desktop"
                   aria-label={title}
                   onKeyDown={e => {
@@ -654,13 +649,13 @@ export function SettingsPage({
                   }}
                 >
                   {navRuns(sections).map(run => (
-                    <Stack key={run.entries[0].id} gap="2xs">
+                    <Stack key={run.entries[0].id} gap="3xs">
                       {run.heading !== undefined && (
-                        <Surface pad="md" inset="bar" tone="plain">
+                        <Inset pad={ROW_INSET.pad} inset="line">
                           <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
                             {run.heading}
                           </p>
-                        </Surface>
+                        </Inset>
                       )}
                       {run.entries.map(({ id, label, icon: Icon, badge, rows, outline }) => {
                         const parts = wide && outline && shown === id ? (rows ?? []) : []
@@ -699,7 +694,7 @@ export function SettingsPage({
                               entry
                             )}
                             {open && (
-                              <Inset pad="lg" inset="sides">
+                              <Inset pad="md" inset="sides">
                                 <div className="border-l border-outline-variant">
                                   <Surface pad="2xs" gap="3xs" tone="plain">
                                     {parts.map(part => (
@@ -760,11 +755,11 @@ export function SettingsPage({
           {!inNav && searchField}
           <Inset
             row
-            pad="xl"
-            inset="sides"
-            gap="md"
+            pad="lg"
+            inset="line"
+            gap="sm"
             border="bottom"
-            look="h-16"
+            look="min-h-12"
             place={wide ? 'shrink-0' : 'hidden'}
           >
             <Covered
@@ -782,10 +777,10 @@ export function SettingsPage({
             ref={content}
             hidden={!inNav && resultsOpen}
             data-settings-scroll="content"
-            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+            className={paneLook}
           >
-            <Inset pad="lg" safe>
-              <Stack gap="lg" place="mx-auto w-full max-w-3xl">
+            <Inset pad={wide ? 'md' : 'sm'} safe>
+              <Stack gap="md" place="mx-auto w-full max-w-3xl">
                 {!wide && active && section?.outline && section.rows && section.rows.length > 1 && (
                   <Select
                     label="Jump to a setting"
@@ -816,8 +811,8 @@ export function SettingsPage({
                           data-section-body={s.id}
                           tabIndex={-1}
                           hidden={s.id !== shown}
-                          gap="xl"
-                          look="focus-visible:outline-2 focus-visible:outline-primary"
+                          gap="lg"
+                          look={targetFocus}
                         >
                           <SettingsSectionVisible
                             value={currentEntry(s.id, { shown, active, wide })}

@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { displayNameError } from '../lib/display_name'
 import { useStore } from '../lib/store'
 import { FieldError } from './ui'
-import { fieldEdge, fieldShapeLook } from '../lib/controls'
+import { fieldClassOf } from '../lib/controls'
 
 export const nameRevealKey = (username: string) => `name:${username}`
 
@@ -64,7 +64,7 @@ export function DisplayNameField({ focus }: { focus: boolean }) {
       <label htmlFor={id} className="text-sm text-on-surface-variant">
         Display name
       </label>
-      <Row gap="sm" align="stretch">
+      <Row gap="sm" align="stretch" justify="end" wrap>
         <NameInput
           id={id}
           ref={ref}
@@ -77,7 +77,7 @@ export function DisplayNameField({ focus }: { focus: boolean }) {
           autoComplete="nickname"
           aria-invalid={error !== null}
           aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
-          className={`${fieldShapeLook} min-w-0 flex-1 ${fieldEdge(error !== null)}`}
+          className={fieldClassOf({ basis: 48, wrong: error !== null }, false)}
         />
         <Button
           type="submit"
@@ -89,11 +89,15 @@ export function DisplayNameField({ focus }: { focus: boolean }) {
           Save
         </Button>
       </Row>
-      <p id={`${id}-hint`} className="text-xs text-on-surface-variant">
+      <p id={`${id}-hint`} className="text-xs wrap-anywhere text-on-surface-variant">
         You still sign in and get mentioned as <Name of={handleName(username)} before="@" />.
       </p>
       <FieldError id={`${id}-error`} message={error} />
-      {done && !error && <p className="text-xs text-on-surface-variant">Saved</p>}
+      {done && !error && (
+        <p role="status" className="text-xs text-on-surface-variant">
+          Saved
+        </p>
+      )}
     </Stack>
   )
 }

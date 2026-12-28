@@ -107,7 +107,7 @@ function Tour({ tour, steps }: { tour: Onboarding; steps: readonly StepId[] }) {
             </div>
             <Row justify="between" wrap gap="sm">
               {step !== 'start' && <Button onClick={close}>Skip tour</Button>}
-              <Row gap="sm">
+              <Row gap="sm" wrap>
                 {at > 0 && <Button onClick={() => save(move(tour, -1, steps.length))}>Back</Button>}
                 <Button variant="filled" size="md" onClick={next}>
                   {step === 'start' ? 'Finish' : 'Next'}

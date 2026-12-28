@@ -151,6 +151,8 @@ export const looksOf = (config: Config, step: Step): SlotId[] =>
 
 interface Run {
   exit?: PlaySlot
+  layer?: Element
+  moving?: Element
   cancel(): void
 }
 
@@ -173,7 +175,7 @@ export class Engine implements Player {
   private spots = new WeakMap<Element, Place>()
   private lists = new Set<() => void>()
   private ghosts = new Set<Element>()
-  private entered = new WeakSet<Element>()
+  private entered = new WeakMap<Element, PlaySlot>()
   private batch: Element[] = []
   private waiting: { el: Element; slot: PlaySlot; a: Animation }[] = []
   private going: { el: Element; slot: PlaySlot; back: boolean; shot: Shot | null }[] = []
@@ -248,6 +250,19 @@ export class Engine implements Player {
     const mine = this.onEl.get(el) ?? new Map<PlaySlot, Run>()
     mine.get(slot)?.cancel()
     if (this.running.size >= MAX_RUNNING || !el.animate) return false
+    // A transform makes this box the containing block for fixed descendants.
+    // If a nested layer already opened, fade the parent in place.
+    let moves = fill === 'backwards' && a.keyframes.some(f => f.transform)
+    if (moves) {
+      for (const run of this.running) {
+        if (!run.layer || !this.page.within(run.layer, el)) continue
+        const fade = behind(a)
+        if (!fade) return false
+        a = fade
+        moves = false
+        break
+      }
+    }
     const { duration, delay = 0, easing = EASINGS.standard, iterations = 1 } = a.timing
     let playing: ReturnType<Element['animate']>
     try {
@@ -258,6 +273,8 @@ export class Engine implements Player {
     }
     const run: Run = {
       exit: fill === 'both' ? slot : undefined,
+      layer: fill === 'backwards' && LAYERS.has(slot) ? el : undefined,
+      moving: moves ? el : undefined,
       cancel: () => {
         playing.cancel()
         // The browser may send the cancel event on a later frame. Free this slot immediately.
@@ -315,12 +332,24 @@ export class Engine implements Player {
     if (this.stopped) return
     const def = BY_ID.get(slot)
     if (!def || def.plays === 'exit' || def.plays === 'change') return
-    if (this.entered.has(el)) return
-    this.entered.add(el)
-    // A quick reopen should never be covered by the previous layer fading out.
+    const previous = this.entered.get(el)
+    if (previous === slot) return
+    this.entered.set(el, slot)
+    // A responsive panel can switch between a sheet and a floating menu in
+    // place. The old slide would move the menu away from its new anchor.
+    if (previous) {
+      this.onEl.get(el)?.get(previous)?.cancel()
+      return
+    }
+    // Exits are painted above the page. A menu can open a dialog or a sheet,
+    // so even an exit from a different slot could cover the new layer.
     if (!back && LAYERS.has(slot)) {
-      for (const run of this.running) if (run.exit === slot) run.cancel()
-      if (this.going.length) this.going = this.going.filter(item => item.slot !== slot)
+      for (const run of this.running) {
+        if (run.exit && LAYERS.has(run.exit)) run.cancel()
+        // Settle an ancestor before a fixed layer opens inside it.
+        else if (run.moving && this.page.within(el, run.moving)) run.cancel()
+      }
+      for (const item of this.going) if (LAYERS.has(item.slot)) item.shot = null
     }
     this.batch.push(el)
     if (this.batch.length === 1) this.page.soon(() => this.settles())
@@ -450,19 +479,25 @@ export class Engine implements Player {
   private reordered(scope: Element, items: string) {
     if (this.stopped || this.page.hidden()) return
     let spots = this.page.spots(scope, items)
-    const gliding = spots.map(s => this.onEl.get(s.el)?.get('reorder')).filter(run => !!run)
-    if (gliding.length > 0) {
-      for (const run of gliding) run.cancel()
-      spots = this.page.spots(scope, items)
+    // A second reorder can interrupt the first. The old transform is still
+    // applied to the new layout, so keep its offset across cancellation.
+    const gliding = new Map<Element, Place>()
+    for (const { el, at } of spots) {
+      const run = this.onEl.get(el)?.get('reorder')
+      if (!run) continue
+      gliding.set(el, at)
+      run.cancel()
     }
+    if (gliding.size) spots = this.page.spots(scope, items)
     const a = this.animation('reorder')
     const moves: { el: Element; dx: number; dy: number }[] = []
     for (const { el, at, seen } of spots) {
       const was = this.spots.get(el)
       this.spots.set(el, at)
       if (!was || !a || !seen || !this.may(el, 'reorder')) continue
-      const dx = Math.round(was.x - at.x)
-      const dy = Math.round(was.y - at.y)
+      const animated = gliding.get(el)
+      const dx = Math.round(was.x - at.x + (animated ? animated.x - at.x : 0))
+      const dy = Math.round(was.y - at.y + (animated ? animated.y - at.y : 0))
       const far = Math.max(Math.abs(dx), Math.abs(dy))
       if (far >= MIN_GLIDE && far <= MAX_GLIDE) moves.push({ el, dx, dy })
     }

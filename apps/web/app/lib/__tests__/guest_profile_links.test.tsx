@@ -336,6 +336,8 @@ test('the public profile wraps long identities and shows only permitted reading 
       </AccountProvider>
     )
     expect(html).toContain('@' + name + '@guest-profile.example:8443')
+    expect(html).toContain('aria-label="View profile picture"')
+    expect(html).toContain('aria-label="View profile banner"')
     expect(html).toContain('&lt;details&gt; &amp;')
     expect(html).toMatch(/<header[^>]*flex-wrap/)
     expect(html).toContain('min-w-0 grow basis-40')

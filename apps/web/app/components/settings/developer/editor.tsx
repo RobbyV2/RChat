@@ -100,7 +100,7 @@ function Overview({ editor, back }: { editor: Editor; back(): void }) {
   const [privacy, policy] = useState(settings.privacy_url ?? '')
   const [terms, setTerms] = useState(settings.terms_url ?? '')
   return (
-    <Stack gap="xl">
+    <Stack gap="lg">
       <Stack gap="md">
         <h3 className="font-medium">Public application card</h3>
         <PublicCard id={id} revision={editor.revision} />

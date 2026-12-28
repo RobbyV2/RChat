@@ -48,6 +48,7 @@ import { canOpenLetters, openLetters } from '../lib/letters/navigation'
 
 import { AnnouncementSetting } from './announcements'
 import { ActionKeys, SystemShortcutSettings, VoiceInputSetting, useVoiceInput } from './voice_input'
+import { CallSoundSettings } from './call_sounds'
 import { APP_ACTION_INFO, APP_ACTIONS, type AppSection } from '../lib/keybinds'
 import { actionsFor, type KeyAction, type VoiceInput } from '../lib/voice_input'
 import { saveVoiceInput } from '../lib/voice_keys'
@@ -330,8 +331,8 @@ function AboutMe({ focus }: { focus: boolean }) {
         aria-describedby={error ? `${id}-count ${id}-error` : `${id}-count`}
         className={`${fieldShapeLook} resize-none ${fieldEdge(over || error !== null)}`}
       />
-      <Row gap="md" align="start" justify="between" place="relative">
-        <div className="min-w-0">
+      <Row gap="sm" align="start" wrap justify="end" place="relative">
+        <div className="min-w-0 grow basis-40 wrap-anywhere empty:hidden">
           <FieldError id={`${id}-error`} message={error} />
           {done && !error && <p className="text-xs text-on-surface-variant">Saved</p>}
         </div>
@@ -345,7 +346,7 @@ function AboutMe({ focus }: { focus: boolean }) {
           {count}/{BIO_MAX}
         </span>
       </Row>
-      <Row gap="sm" justify="end">
+      <Row gap="sm" wrap justify="end">
         <Button type="button" onClick={cancel} disabled={text === saved}>
           Cancel
         </Button>
@@ -368,44 +369,36 @@ function AccountCard() {
   const me = useStore(s => s.me)
   const { label, host } = useInstanceLabel()
   return (
-    <Surface data-account-card pad="lg" gap="md">
-      <Row gap="md">
+    <Surface data-account-card pad="md" gap="sm">
+      <Row gap="sm">
         {me ? <UserAvatar person={asAccount(me, 'own')} size={48} /> : <GuestAvatar size={48} />}
-        <div className="min-w-0">
+        <div className="min-w-0 wrap-anywhere">
           <Name
             as="p"
             of={personCalled(me ? me.display_name : 'Guest', null, true)}
-            look="truncate font-medium text-on-surface"
+            look="font-medium text-on-surface"
           />
           {me ? (
             <Name
               as="p"
               of={handleName(me.username, true)}
               before="@"
-              look="truncate text-sm text-on-surface-variant"
+              look="text-sm text-on-surface-variant"
             />
           ) : (
-            <p className="truncate text-sm text-on-surface-variant">Browsing without an account</p>
+            <p className="text-sm text-on-surface-variant">Browsing without an account</p>
           )}
         </div>
       </Row>
       <div aria-hidden className="border-t border-outline-variant" />
-      <Row gap="md">
+      <Row gap="sm">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-container text-on-primary-container">
           <Globe size={16} />
         </span>
-        <div className="min-w-0">
-          <Name
-            as="p"
-            of={instanceName(label)}
-            look="truncate text-sm font-medium text-on-surface"
-          />
+        <div className="min-w-0 wrap-anywhere">
+          <Name as="p" of={instanceName(label)} look="text-sm font-medium text-on-surface" />
           {host !== label && (
-            <Name
-              as="p"
-              of={instanceAddress(host)}
-              look="truncate text-xs text-on-surface-variant"
-            />
+            <Name as="p" of={instanceAddress(host)} look="text-xs text-on-surface-variant" />
           )}
         </div>
       </Row>
@@ -435,8 +428,8 @@ function NavAccount({ section }: { section: SettingsSection | null }) {
   const theme = useSettingsLink('general', 'user_theme')
   const shortcuts = useSettingsLink('general', 'user_shortcuts')
   return (
-    <Surface data-nav-account pad="2xs" gap="sm" tone="plain">
-      <Row gap="md">
+    <Stack data-nav-account gap="sm">
+      <Row gap="sm">
         {me ? (
           <span data-own-avatar onClick={e => fun?.ownAvatarClick(e.currentTarget)}>
             <UserAvatar person={asAccount(me, 'own')} size={40} />
@@ -467,7 +460,7 @@ function NavAccount({ section }: { section: SettingsSection | null }) {
         </div>
       </Row>
       <SettingsAccountPicker section={section} />
-      <Row gap="xs" wrap role="group" aria-label="Quick settings">
+      <Row gap="2xs" wrap role="group" aria-label="Quick settings">
         {letters && (
           <Button variant="tonal" icon={Mail} onClick={letters}>
             Letters
@@ -484,7 +477,7 @@ function NavAccount({ section }: { section: SettingsSection | null }) {
           </Button>
         )}
       </Row>
-    </Surface>
+    </Stack>
   )
 }
 
@@ -513,7 +506,7 @@ function ProfileFields() {
   return (
     <PageRow id="user_profile">
       <p className={sectionCls}>Your profile</p>
-      <Stack gap="xl">
+      <Stack gap="lg">
         {editName && <DisplayNameField focus={focusName} />}
         {noName && (
           <p className="text-sm text-on-surface-variant">Display names are off for your account.</p>
@@ -524,8 +517,8 @@ function ProfileFields() {
           </p>
         )}
         <fieldset disabled={!!locked} className="min-w-0">
-          <Stack gap="xl">
-            <Stack gap="lg">
+          <Stack gap="lg">
+            <Stack gap="md">
               <PictureField
                 avatar={<UserAvatar person={asAccount(me, 'own')} size={48} />}
                 source={{
@@ -735,14 +728,14 @@ export function PasswordSection({ links }: { links: LinkedProvider[] }) {
   }
 
   return (
-    <Stack gap="md">
+    <Stack gap="sm" place="w-full">
       <p className="text-sm font-medium text-on-surface">{title}</p>
       <OwnLoadNotice
         what="account"
         lead="Could not check how you sign in. This shows what this device last knew."
         retry={() => void refreshAccount()}
       />
-      <Stack as="form" onSubmit={submit} gap="lg">
+      <Stack as="form" onSubmit={submit} gap="md">
         <input
           type="text"
           value={username}
@@ -918,9 +911,9 @@ function SignInSection() {
   const logout = useStore(s => s.logout)
   const closeDialog = useStore(s => s.closeDialog)
   return (
-    <Stack as="section" gap="lg">
+    <Stack as="section" gap="sm">
       <h2 className="text-sm font-medium text-on-surface">Sign-in</h2>
-      <Stack gap="xl" align="start">
+      <Stack gap="lg" align="start">
         {signedIn && <AccountMethods key={accountKey} />}
         <ButtonLink
           as={Link}
@@ -1030,7 +1023,7 @@ function ChatSection() {
   return (
     <section>
       <PageHeading>Chat</PageHeading>
-      <Stack gap="sm">
+      <Stack gap="2xs">
         <PageRow id="user_typing">
           <SettingSwitch
             label="Typing indicators"
@@ -1287,9 +1280,9 @@ function ProfileSection() {
   const privacy = useSettingsLink('privacy', 'user_privacy')
   const guard = useSettingsGuard()
   return (
-    <Stack gap="2xl">
+    <Stack gap="lg">
       <PageRow id="user_account">
-        <Stack gap="2xl">
+        <Stack gap="md">
           <AccountCard />
           <Row gap="sm" wrap role="group" aria-label="Account options">
             <Button
@@ -1336,13 +1329,14 @@ function GeneralSection({ funEffects }: { funEffects: boolean }) {
   const streamer = useStore(s => s.streamer)
   const setStreamer = useStore(s => s.setStreamer)
   return (
-    <Stack gap="2xl">
+    <Stack gap="lg">
       <StatusSection />
       <ChatSection />
       <section>
         <PageHeading>Voice and video</PageHeading>
         <PageRow id="user_voice_input">
           <VoiceInputSetting recordingTalk={recording === 'talk'} onRecord={setRecording} />
+          <CallSoundSettings />
         </PageRow>
       </section>
       <KeyboardShortcutsSection recording={recording} onRecord={setRecording} />
@@ -1571,7 +1565,7 @@ function KeyboardShortcutsSection(recorder: KeyRecording) {
     <PageRow id="user_shortcuts">
       <section>
         <PageHeading>Keyboard shortcuts</PageHeading>
-        <SettingNotes gap="lg">
+        <SettingNotes gap="md">
           <div className="text-sm text-on-surface-variant">
             <Stack gap="lg">
               <p>
@@ -1596,11 +1590,15 @@ function InformationSection() {
   const plugins = useStore(s => s.instance?.plugins)
   const uploadMib = useStore(s => Math.round(limitsOf(s.instance).upload_bytes / 1048576))
   return (
-    <Stack gap="2xl">
+    <Stack gap="lg">
       <Info id="user_info_about" title="About RChat">
         <p>
           RChat brings conversations, Letters and posts together. Your instance and account
           determine which features you can use.
+        </p>
+        <p>
+          Call sounds use marimba and vibraphone recordings from the Versilian Community Sample
+          Library by Versilian Studios (CC0 1.0), arranged for RChat.
         </p>
       </Info>
       <Info id="user_info_docs" title="Docs">
@@ -1723,7 +1721,7 @@ function SecuritySection() {
   const noPhrase = useStore(s => policyOf(s)?.values.backup_phrase === false)
   const username = useStore(s => s.me?.username)
   return (
-    <Stack as="section" gap="xl" key={username}>
+    <Stack as="section" gap="lg" key={username}>
       <ProtectionBanner settings />
       <ModeratorReminders />
       <SignInLinks>
@@ -1792,7 +1790,7 @@ function SectionBody({ section, funEffects }: { section: SettingsSection; funEff
       return <SecuritySection />
     case 'developer':
       return (
-        <Stack as="section" gap="xl">
+        <Stack as="section" gap="lg">
           <PageRow id="user_developer">
             <DeveloperApps />
           </PageRow>

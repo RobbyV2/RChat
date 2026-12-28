@@ -11,6 +11,14 @@ A DM is a conversation between two accounts on one instance. Every account also 
 
 The instance can limit who starts DMs (everyone, friends or nobody). Existing conversations keep working.
 
+## Voice messages
+
+Choose **Record voice message** in the composer. On a narrow screen, look under **Add to message**. Allow microphone access, then choose **Stop recording**. Listen to the result, record again or choose **Attach recording**. You can add text or remove the recording before you send. Canceling discards the take.
+
+Recording is available in chats that allow audio files, in Letters, and on profiles that accept audio posts. The recorder stops at ten minutes or the attachment limit, whichever comes first. If your browser cannot record, you can attach a supported audio file instead.
+
+Select Play to listen. Use the progress bar to seek or change the playback speed. Right-click or press and hold an audio message and choose **View transcript** to [read it on this device](/docs/use/voice-and-video/#transcription-and-live-captions).
+
 ## Letters
 
 Open **Inbox → Letters** and choose **New letter** to start a conversation with a subject. Enter local usernames or addresses such as `alex@example.org` for another instance. Check the To, Cc and Bcc fields before sending. Bcc recipients are hidden from the other recipients. An address on another instance can take time to reach, even after the letter has been queued.

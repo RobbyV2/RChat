@@ -107,8 +107,8 @@ export function ServerHeader({
   )
   return (
     <header style={style} className="shrink-0 border-b border-outline-variant">
-      <Inset pad="sm" inset="line" justify="center" look="min-h-14">
-        <Row gap="xs" wrap>
+      <Inset pad="sm" inset="sides" justify="center" look="min-h-12">
+        <Row gap="2xs" wrap>
           <h2 style={ink} className="min-w-0 grow basis-28">
             {menu ? (
               <CardButton

@@ -2,7 +2,7 @@
 import { accountLabel, instanceAddress } from '../lib/names'
 import { Name } from './name'
 import { Button, Chip, CheckRow } from './controls'
-import { Stack, Surface } from './layout'
+import { ActionGrid, Stack, Surface } from './layout'
 import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { useAccount, useStore } from '../lib/client/react'
@@ -243,9 +243,9 @@ export function SignInStep({
         setNameError(null)
       }}
       on={mode === value}
-      place="flex-1"
+      plain
     >
-      {label}
+      <span className="min-w-0 wrap-anywhere">{label}</span>
     </Chip>
   )
 
@@ -258,10 +258,10 @@ export function SignInStep({
         </p>
       )}
       {signup && !owner && (
-        <Surface pad="2xs" gap="2xs" row tone="base" radius="full" align="stretch">
+        <ActionGrid label="Sign in or create an account">
           {tab('login', 'Log in')}
           {tab('register', 'Create account')}
-        </Surface>
+        </ActionGrid>
       )}
       {!missing && auth && mode === 'login' && (!owner || owner.username !== null) && (
         <ProviderButtons
@@ -381,7 +381,7 @@ export function SignInStep({
           )}
           {error && (
             <Surface as="p" tone="error" radius="md" pad="md">
-              <span className="text-sm">
+              <span className="text-sm wrap-anywhere">
                 {adding && <Name of={instanceAddress(account.conn.host)} after=": " />}
                 {error}
               </span>

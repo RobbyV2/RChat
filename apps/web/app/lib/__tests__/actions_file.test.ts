@@ -228,6 +228,7 @@ test('file actions are message scope, join only file cards and stay out of the p
     'file_show_preview',
     'file_play_audio',
     'file_play_video',
+    'file_view_transcript',
     'file_copy_link',
     'file_copy_image',
     'file_open_original',

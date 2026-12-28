@@ -88,7 +88,7 @@ export function LettersPage() {
         tone="plain"
         radius="none"
         border="bottom"
-        pad="md"
+        pad="sm"
         inset="bar"
         place="min-w-0 max-w-full shrink-0"
       >

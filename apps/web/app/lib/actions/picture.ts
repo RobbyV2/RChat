@@ -20,23 +20,42 @@ function subjectOf({ target }: ActionCtx): PictureSubject | null {
 
 type PictureAction = 'view' | 'copy' | 'save'
 
+// A slow avatar must not replace a banner opened or dismissed in the meantime.
+const pending = new WeakMap<ActionCtx['acct'], Promise<Blob>>()
+
+function pictureFor(ctx: ActionCtx, subject: PictureSubject) {
+  const { target, acct, identity } = ctx
+  if (target.kind === 'picture' && target.lifetime?.aborted) return null
+  return originalPicture(acct, identity ?? null, subject, target.kind === 'picture')
+}
+
 async function run(ctx: ActionCtx, action: PictureAction) {
   const subject = subjectOf(ctx)
   if (!subject) return
   const { acct, mark } = ctx
   const peer = ctx.identity ?? null
-  const current = () => originalPicture(acct, peer, subject)
+  const lifetime = ctx.target.kind === 'picture' ? ctx.target.lifetime : undefined
+  const current = () => pictureFor(ctx, subject)
   const source = current()
   if (!source) return
   const valid = () =>
-    client.shown() === acct && acct.lifetime.sessionMark() === mark && source.key === current()?.key
+    !ctx.signal?.aborted &&
+    client.shown() === acct &&
+    acct.lifetime.sessionMark() === mark &&
+    source.key === current()?.key
   if (!valid()) return
   const platform = sharing(acct, valid)
   const error = (message: string) => {
     if (valid()) acct.store.getState().setError(message)
   }
   const copy = async (bytes: Promise<Blob>) => {
-    const ok = await platform.copyImage(bytes, source.animated ? 'animated' : 'still')
+    const original =
+      subject.kind === 'remote' && subject.blob?.type === 'image/webp'
+        ? undefined
+        : source.animated
+          ? 'animated'
+          : 'still'
+    const ok = await platform.copyImage(bytes, original)
     if (!valid()) return
     if (ok) acct.store.getState().showToast('Picture copied')
     else error("Couldn't copy the picture")
@@ -47,12 +66,19 @@ async function run(ctx: ActionCtx, action: PictureAction) {
   })
   // Start the platform write during the click; browsers may require this even while the bytes load.
   if (action === 'copy') return copy(bytes)
+  if (action === 'view') pending.set(acct, bytes)
+  const latest = () => action !== 'view' || pending.get(acct) === bytes
   try {
     const blob = await bytes
+    if (!latest()) return
     const base =
-      subject.kind === 'room' || subject.kind === 'server' ? 'server-picture' : 'profile-picture'
+      subject.kind === 'banner'
+        ? 'profile-banner'
+        : subject.kind === 'room' || subject.kind === 'server'
+          ? 'server-picture'
+          : 'profile-picture'
     const name =
-      base + (blob.type === 'image/gif' ? '.gif' : blob.type === 'image/jpeg' ? '.jpg' : '.png')
+      base + '.' + (blob.type === 'image/jpeg' ? 'jpg' : blob.type.slice('image/'.length))
     const save = () => {
       if (valid() && !platform.saveBlob(name, blob)) error("Couldn't save the picture")
     }
@@ -90,7 +116,7 @@ async function run(ctx: ActionCtx, action: PictureAction) {
       act: () =>
         valid() ? { menu, button: () => null, bytes: () => Promise.resolve(blob) } : null,
     })
-    shelf.show(key, document.activeElement)
+    shelf.show(key, ctx.element ?? document.activeElement)
     // A peer's profile may itself be a menu header. The open viewer owns the URL until it
     // closes or its source changes, even when picking the action has dismissed that header.
     const settle = () => {
@@ -105,9 +131,15 @@ async function run(ctx: ActionCtx, action: PictureAction) {
       client.subscribe(settle),
     ]
     if (peer) watches.push(acct.identities.subscribe(settle), peer.useP2p.subscribe(settle))
+    if (lifetime) {
+      lifetime.addEventListener('abort', settle)
+      watches.push(() => lifetime.removeEventListener('abort', settle))
+    }
     settle()
   } catch {
-    error("Couldn't load the picture")
+    if (latest()) error("Couldn't load the picture")
+  } finally {
+    if (action === 'view' && latest()) pending.delete(acct)
   }
 }
 
@@ -125,7 +157,7 @@ const pictureAction = (
   order,
   available: ctx => {
     const subject = subjectOf(ctx)
-    return !!subject && originalPicture(ctx.acct, ctx.identity ?? null, subject) !== null
+    return !!subject && pictureFor(ctx, subject) !== null
   },
   disabled: ctx => action === 'copy' && !sharing(ctx.acct).canCopyImage(),
   run: ctx => run(ctx, action),

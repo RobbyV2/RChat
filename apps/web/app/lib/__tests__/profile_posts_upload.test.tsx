@@ -16,6 +16,7 @@ import {
   MIB,
   photoLimit,
   photoProblem,
+  withPostAttachment,
   type PhotoChange,
 } from '../profile_posts/photo'
 import { prepareAttachment, uploadPhoto } from '../profile_posts/photo_hosted'
@@ -81,6 +82,8 @@ test('the hosted picker offers only enabled types and keeps local files out of m
       </AccountProvider>
     )
   const html = show(mp4())
+  expect(show()).toContain('aria-label="Record voice message"')
+  expect(html).not.toContain('Record voice message')
   for (const label of ['Add poster', 'Add captions', 'Description (alt text)', 'Remove attachment'])
     expect(html).toContain(label)
   expect(html).toContain('5 MiB')
@@ -97,12 +100,26 @@ test('the hosted picker offers only enabled types and keeps local files out of m
   expect(show()).not.toContain('video/mp4')
   expect(show()).toContain('audio/mp4')
   policy.set({ ...enabled, post_audio: false })
+  expect(show()).not.toContain('Record voice message')
   expect(show()).not.toContain('audio/mpeg')
   expect(show()).toContain('video/webm')
   policy.set(null)
   expect(show()).toBe('')
   expect(show(mp4())).toContain('Remove attachment')
   expect(uploads).toHaveLength(0)
+})
+
+test('a recording suggests a removable caption without replacing any custom post or reply text', () => {
+  const voice = webm('audio/webm')
+  const empty = withPostAttachment({ body: '  ' }, voice, true)
+  expect(empty.body).toBe('Voice message')
+  expect(withPostAttachment(empty, voice)).toBe(empty)
+  expect(withPostAttachment(empty, undefined).body).toBe('')
+  expect(withPostAttachment(empty, still()).body).toBe('')
+  expect(withPostAttachment({ body: '' }, voice).body).toBe('')
+  const typed = withPostAttachment({ body: 'My note' }, voice, true)
+  expect(typed.body).toBe('My note')
+  expect(withPostAttachment(typed, undefined).body).toBe('My note')
 })
 
 test('a video, captions and a stripped poster produce only the agreed private upload fields', async () => {
@@ -176,7 +193,10 @@ test('images retain descriptions and the original image-only API while recording
   expect(await prepare(image)).toEqual({ image_upload: 'upload-1', media_alt: alt })
   expect(await uploadPhoto(account, still(), session)).toBe('upload-2')
   await expect(uploadPhoto(account, mp4(), session)).rejects.toThrow()
-  for (const file of [mp4('audio/mp4'), webm('video/webm'), webm('audio/webm'), mp3()]) {
+  const voice = new File(['\0\0\0\x1cftypM4A \0\0\0\0isommp42M4A '], 'voice.m4a', {
+    type: 'audio/mp4',
+  })
+  for (const file of [voice, mp4('audio/mp4'), webm('video/webm'), webm('audio/webm'), mp3()]) {
     attachmentDetails(file).set({ captions: captions(vtt) })
     expect(await prepare(file)).toEqual({
       media_upload: 'upload-' + uploads.length,

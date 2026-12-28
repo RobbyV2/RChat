@@ -27,6 +27,12 @@ Stable releases and weekly pre-releases (`weekly-YYYY-MM-DD`, every Monday) are 
 
 The Android and iOS apps keep their data out of device backups and transfers, so encryption keys stay on the phone that made them.
 
+## On a phone
+
+Swipe left from the right edge to go back one step. A swipe inward from the left edge works too. The first swipe closes an open panel before leaving the page. A swipe in the middle of a chat still opens its drawers.
+
+Pull down on the handle to close a bottom sheet. You can also pull down from a blank part of a sheet when its content is scrolled to the top. Tap a profile picture or banner to open the full image, then choose **Save** to download it. On a computer, click the image or focus it and press Enter.
+
 ## Android updates
 
 Install the APK from [GitHub Releases](https://github.com/RobbyV2/RChat/releases). Stable and weekly APKs share a signing certificate. If you switch from a weekly build to stable, wait for a stable build with a higher Android build number.

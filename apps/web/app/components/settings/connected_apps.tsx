@@ -224,8 +224,16 @@ function GrantRow({
       )
   }
   return (
-    <Surface as="li" tone="low" radius="lg" pad="md" gap="md" {...longPress(menu)}>
-      <Row gap="sm">
+    <Surface
+      as="li"
+      tone="low"
+      radius="lg"
+      pad="md"
+      gap="sm"
+      look="@container wrap-anywhere"
+      {...longPress(menu)}
+    >
+      <Row gap="sm" wrap justify="between">
         <Covered what="value" place="size-10 shrink-0" look="overflow-hidden rounded-lg">
           {app.icon_kind === 'png' ? (
             <img
@@ -243,8 +251,8 @@ function GrantRow({
             <ServerIcon seed={app.id} name={app.name} kind="identicon" color={app.icon_color} />
           )}
         </Covered>
-        <Stack gap="xs" place="min-w-0 flex-1">
-          <h3 className="break-words font-medium">
+        <Stack gap="2xs" place="flex-1" look="@max-3xs:order-last @max-3xs:basis-full">
+          <h3 className="font-medium">
             <Masked text={app.name} />
           </h3>
           <p className="text-sm text-on-surface-variant">
@@ -255,6 +263,7 @@ function GrantRow({
         <IconButton
           icon={Ellipsis}
           label="Application actions"
+          data-icon-only
           onClick={event => {
             const rect = event.currentTarget.getBoundingClientRect()
             menu(rect.left, rect.bottom)

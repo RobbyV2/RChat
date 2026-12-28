@@ -23,6 +23,7 @@ i.txt
 # The stock image builds its own assets. Host builds can link these outside the checkout.
 apps/web/public/wasm
 apps/web/public/noise
+apps/web/public/transcription
 apps/web/public/sw-manifest.js
 apps/web/public/sw-manifest.json
 docs/dist

@@ -3,26 +3,60 @@
 import { useRef } from 'react'
 import { FileText, Paperclip, X } from 'lucide-react'
 import { fmtSize } from '../../lib/bytes'
+import { useStore } from '../../lib/client/react'
+import { limitsOf } from '../../lib/instance_limits'
+import { checkAttachments, MAX_BYTES, nextFileLimit } from '../../lib/letters/attachments'
+import { checkFileBudget, nextSealedFileLimit } from '../../lib/letters/seal_files'
 import { notAName } from '../../lib/names'
-import { checkFileBudget } from '../../lib/letters/seal_files'
+import { letterBlock, uploadLimit } from '../../lib/policy'
 import { Button, IconButton } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Masked } from '../ui'
+import { VoiceRecorder } from '../voice_note/recorder'
 
 export function attachmentLimit(files: File[], sealed: boolean, included: { size: bigint }[] = []) {
-  if (sealed) {
-    try {
-      checkFileBudget([...files, ...included])
-    } catch {
-      return 'Include up to 10 files totaling 1 MiB after encryption and padding.'
-    }
-  } else if (
-    files.length > 10 ||
-    files.reduce((sum, file) => sum + file.size, 0) > 25 * 1024 * 1024
-  ) {
-    return 'Attach up to 10 files totaling 25 MiB.'
+  try {
+    if (sealed) checkFileBudget([...files, ...included])
+    else checkAttachments(files)
+  } catch {
+    return sealed
+      ? 'Include up to 10 files totaling 1 MiB after encryption and padding.'
+      : 'Attach up to 10 files totaling 25 MiB.'
   }
   return null
+}
+
+export function LetterRecorder({
+  mode,
+  files,
+  included = [],
+  disabled,
+  add,
+}: {
+  mode: 'hosted' | 'peer' | 'sealed'
+  files: File[]
+  included?: { size: bigint }[]
+  disabled: boolean
+  add: (files: File[]) => void
+}) {
+  // Only plain account delivery uses the media uploader. Sealed letters
+  // carry padded files, and a peer-only letter stays on the peer connection.
+  const limit = useStore(s => {
+    if (mode === 'peer') return MAX_BYTES
+    if (letterBlock(s, false, true)) return 0
+    if (mode === 'sealed') return MAX_BYTES
+    return s.settings.asset_uploads ? uploadLimit(s, limitsOf(s.instance).upload_bytes) : 0
+  })
+  if (!limit) return null
+  const remaining =
+    mode === 'sealed' ? nextSealedFileLimit([...files, ...included]) : nextFileLimit(files)
+  return (
+    <VoiceRecorder
+      disabled={disabled}
+      maxBytes={Math.min(limit, remaining)}
+      onRecorded={file => add([file])}
+    />
+  )
 }
 
 export function AttachFiles({

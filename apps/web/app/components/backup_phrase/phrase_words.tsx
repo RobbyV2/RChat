@@ -26,10 +26,10 @@ export function PhraseWords({ words }: { words: string[] }) {
     )
   return (
     <Stack gap="2xs" data-no-copy="">
-      <Grid as="ol" aria-label="Backup phrase" cols={{ base: 2, sm: 3 }} gap="sm">
+      <Grid as="ol" aria-label="Backup phrase" cols="phrase" gap="sm">
         {words.map((w, i) => (
           <Surface as="li" key={i} pad="md" radius="lg">
-            <span className="font-mono text-sm text-on-surface tabular-nums">{`${i + 1}. ${w}`}</span>
+            <span className="font-mono text-sm tabular-nums wrap-anywhere text-on-surface">{`${i + 1}. ${w}`}</span>
           </Surface>
         ))}
       </Grid>

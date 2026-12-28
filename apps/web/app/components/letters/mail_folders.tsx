@@ -226,13 +226,7 @@ export function MailFolders({
         {compose}
       </Row>
       {open && (
-        <Anchored
-          anchor={{ el: trigger }}
-          label="Letter folders"
-          onClose={close}
-          isolated
-          dragToClose
-        >
+        <Anchored anchor={{ el: trigger }} label="Letter folders" onClose={close} isolated>
           <PanelHeader
             icon={Folder}
             title="Letter folders"
@@ -275,7 +269,6 @@ function FilterButton({ filter, change }: { filter: MailFilter; change(value: Ma
           label="Filter letters"
           onClose={close}
           isolated
-          dragToClose
         >
           <PanelHeader
             icon={ListFilter}

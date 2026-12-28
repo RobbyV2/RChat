@@ -30,8 +30,8 @@ export const mobileSharing = (call: Invoke, report: (message: string) => void): 
 export interface BackEnv {
   // What is open on top of the chat; empty when nothing is.
   open: () => string
-  // Asks the topmost layer to close, like the Escape key does.
-  escape: () => void
+  // A layer may consume Escape without closing (for example, a submenu).
+  escape: () => boolean | void
   // Waits until the page has reacted to `escape`.
   settle: () => Promise<void>
   canGoBack: boolean
@@ -40,12 +40,12 @@ export interface BackEnv {
 }
 
 // The Android back button closes the topmost sheet, menu or dialog first, then goes back through
-// the chat's history, and leaves the app at the start of it. When nothing closed, it goes on to
-// the history step, so a layer that ignores Escape can't trap the button.
+// the chat's history, and leaves the app at the start of it. When nothing took Escape or closed,
+// it goes on to the history step, so a layer that ignores Escape can't trap the button.
 export const onBack = async (env: BackEnv) => {
   const before = env.open()
   if (before) {
-    env.escape()
+    if (env.escape()) return
     await env.settle()
     if (env.open() !== before) return
   }
@@ -56,7 +56,7 @@ export const onBack = async (env: BackEnv) => {
 // Layers listen for Escape on the window, so the key goes there: sent to the focused field, it
 // would also cancel a reply or edit in progress.
 export const pressEscape = (target: EventTarget) => {
-  target.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
-  )
+  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  target.dispatchEvent(event)
+  return event.defaultPrevented
 }

@@ -333,7 +333,7 @@ function EnableDialogBody() {
   const account = useAccount()
   return (
     <TopDialog label="Add a P2P identity" wide backdrop onCancel={p2p.closeDialog}>
-      <IdentityEnrollment account={account} cancel={p2p.closeDialog} />
+      <IdentityEnrollment account={account} cancel={p2p.closeDialog} pad="none" />
     </TopDialog>
   )
 }
@@ -760,7 +760,7 @@ function ContactDialog({ ik }: { ik: string }) {
       <Stack gap="lg">
         <Row gap="md">
           <span className="relative">
-            <PictureMenu subject={{ kind: 'peer', ik }}>
+            <PictureMenu subject={{ kind: 'peer', ik }} available={c.state !== 'blocked'}>
               <KeyAvatar person={identityPerson(c.ik, 'contact')} size={48} animate />
             </PictureMenu>
             <PresenceDot presence={presence} />

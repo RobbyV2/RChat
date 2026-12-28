@@ -24,4 +24,14 @@ describe('inbox markup', () => {
     expect(html.match(new RegExp(`aria-controls="${panelId}"`, 'g'))).toHaveLength(4)
     expect(html).toContain('tabindex="-1"')
   })
+
+  test('the header separates two independently scrollable rows of choices', () => {
+    const html = renderToStaticMarkup(<InboxPanel />)
+    expect(html).toMatch(/<header[^>]*gap-\(--space-2xs\)/)
+    expect(html).toMatch(/role="tablist" aria-label="Inbox"[^>]*flex-1 overflow-x-auto/)
+    expect(html).toMatch(
+      /role="group" aria-label="Notification kinds"[^>]*shrink-0 overflow-x-auto/
+    )
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>All kinds<\/button>/)
+  })
 })

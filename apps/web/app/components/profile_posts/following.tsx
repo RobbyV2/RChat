@@ -7,7 +7,8 @@ import { readFeed, type FeedCursor, type FeedPage } from '../../lib/profile_post
 import { feedRevision, type FeedReader } from '../../lib/profile_posts/readers'
 import { available } from '../../lib/profile_posts/timeline'
 import { Button } from '../controls'
-import { Inset, Row, Stack } from '../layout'
+import { Row, Stack } from '../layout'
+import { EmptyState } from '../layout/panel_list'
 import { Loaded, useRefreshOn, useSource } from '../loaded'
 import { ReaderName, Scope, openAs } from './identities'
 import { PostCard } from './post'
@@ -65,7 +66,7 @@ export function Following({
     </>
   )
   return (
-    <Stack as="section" aria-label="Following" gap="md">
+    <Stack as="section" aria-label="Following" gap="sm">
       {renderOptions ? (
         renderOptions(actions)
       ) : (
@@ -163,21 +164,19 @@ export function FollowingPage({
         </p>
       )
     return (
-      <Inset pad="xl">
-        <Stack gap="md" align="center" look="text-center">
-          <Stack gap="xs" role="status">
-            <p className="text-lg font-semibold">No posts yet</p>
-            <p className="text-sm text-on-surface-variant">
-              Follow people to see their posts here.
-            </p>
-          </Stack>
-          {people && (
+      <EmptyState
+        contained
+        title="No posts yet"
+        actions={
+          people && (
             <Button icon={UsersRound} variant="tonal" place="max-w-full" onClick={people}>
               Find people
             </Button>
-          )}
-        </Stack>
-      </Inset>
+          )
+        }
+      >
+        Follow people to see their posts here.
+      </EmptyState>
     )
   }
 

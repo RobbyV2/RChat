@@ -21,6 +21,7 @@ const CACHE = buildCache.test(shell) ? shell : FALLBACK_CACHE
 const obsoleteShell = name => name !== CACHE && (name === FALLBACK_CACHE || buildCache.test(name))
 
 const asset = url =>
+  url.pathname.startsWith('/transcription/') ||
   url.pathname.startsWith('/_next/static') ||
   url.pathname.startsWith('/icons') ||
   url.pathname.startsWith('/fonts/') ||
@@ -301,7 +302,16 @@ self.addEventListener('fetch', event => {
   if (asset(url)) {
     event.respondWith(
       caches.open(CACHE).then(async cache => {
-        const hit = await cache.match(request)
+        let hit = await cache.match(request)
+        // Module imports send Origin even for same-origin scripts. With Vary: Origin,
+        // the request misses the bare URL used to precache the static WASM modules.
+        if (
+          !hit &&
+          !url.search &&
+          /^\/wasm\/[^/]+\.(?:js|wasm)$/.test(url.pathname) &&
+          request.headers.get('Origin') === self.location.origin
+        )
+          hit = await cache.match(url.href)
         if (hit && !html(hit)) return hit
         const res = await fetch(request)
         if (res.ok && !html(res) && !gated(res)) cache.put(request, res.clone())

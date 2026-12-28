@@ -31,6 +31,7 @@ import { useLive } from '../lib/place/react'
 import { Button, Chip, IconButton, ListRow } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
 import { Name } from './name'
+import { usePaletteEditor } from './palette_focus'
 import { Masked } from './ui'
 
 type Source = 'site' | 'peer'
@@ -130,11 +131,7 @@ function Choices({
     failed?: true
   } | null>(null)
   const pending = useRef<AbortController | null>(null)
-  const input = useRef<HTMLInputElement>(null)
   const id = useId()
-  useEffect(() => {
-    input.current?.focus()
-  }, [])
   useEffect(() => {
     const controller = new AbortController()
     const stop = account.time.after(SUGGEST_DEBOUNCE, async () => {
@@ -159,9 +156,8 @@ function Choices({
     rows.findIndex(r => r.id === selected)
   )
   const activeRow = rows[active]
-  useEffect(() => {
-    if (activeRow) document.getElementById(id + active)?.scrollIntoView({ block: 'nearest' })
-  }, [id, active, activeRow])
+  const optionId = activeRow ? id + active : undefined
+  const { input, results } = usePaletteEditor(query, optionId)
   const pick = async (item: LinkChoice) => {
     if (pending.current) return
     if (!draft.available()) return setPaletteView({ kind: 'list' })
@@ -204,7 +200,7 @@ function Choices({
             aria-label={home ? 'Search threads' : 'Search places'}
             aria-expanded="true"
             aria-controls={id}
-            aria-activedescendant={activeRow ? id + active : undefined}
+            aria-activedescendant={optionId}
             className="min-w-0 flex-1 bg-transparent text-on-surface outline-none"
             value={query}
             maxLength={100}
@@ -219,7 +215,13 @@ function Choices({
           />
         </Row>
       </Inset>
-      <Surface pad="sm" tone="plain" radius="none" place="min-h-0 flex-auto overflow-y-auto">
+      <Surface
+        ref={results}
+        pad="sm"
+        tone="plain"
+        radius="none"
+        place="min-h-0 flex-auto overflow-y-auto"
+      >
         <Stack gap="xs" role="listbox" id={id} aria-label={home ? 'Threads' : 'Places'}>
           {rows.map((item, i) => {
             const Icon = symbol[item.kind]

@@ -2,7 +2,8 @@
 import { NameInput, NameSelect } from '../name'
 
 import { Button } from '../controls'
-import { Surface } from '../layout'
+import { Stack, Surface } from '../layout'
+import { DialogActions } from '../ui'
 import { useEffect, useRef, useState } from 'react'
 import { AccountProvider, useAccount, useLiveSessions } from '../../lib/client/react'
 import { client } from '../../lib/client/client'
@@ -28,10 +29,12 @@ export function IdentityEnrollment({
   account,
   cancel,
   imported,
+  pad = 'md',
 }: {
   account: AccountSession
   cancel: () => void
   imported?: ImportedSection
+  pad?: 'none' | 'md'
 }) {
   const source = useAccount()
   const sessions = useLiveSessions()
@@ -106,8 +109,9 @@ export function IdentityEnrollment({
     const s = a.store.getState()
     return s.me && !s.guest && s.settings.p2p
   })
+  const canContinue = !!name.trim() && eligible.includes(target)
   return (
-    <Surface pad="md" gap="md" tone="plain" align="start">
+    <Surface pad={pad} gap="md" tone="plain" look="wrap-anywhere">
       {!trusted ? (
         <>
           <h3 className="text-sm font-semibold">Keep your P2P identity in an app you trust</h3>
@@ -116,14 +120,25 @@ export function IdentityEnrollment({
               shellInfo() || typeof window === 'undefined' ? null : window.location.host
             )}
           </p>
-          <Button variant="filled" size="md" onClick={() => trust(true)}>
-            I trust this app
-          </Button>
+          <DialogActions onCancel={cancel} size="md" wrap>
+            <Button variant="filled" size="md" onClick={() => trust(true)}>
+              I trust this app
+            </Button>
+          </DialogActions>
         </>
       ) : !named ? (
-        <>
-          <label className="text-sm">
-            Attach to account{' '}
+        <Stack
+          as="form"
+          gap="md"
+          onSubmit={e => {
+            e.preventDefault()
+            if (!canContinue) return
+            owner.current = identityOwner(target)
+            setNamed(true)
+          }}
+        >
+          <Stack as="label" gap="xs" text="sm">
+            <span>Attach to account</span>
             <NameSelect
               value={eligible.indexOf(target)}
               onChange={e => setTarget(eligible[Number(e.target.value)]!)}
@@ -134,23 +149,22 @@ export function IdentityEnrollment({
                 </option>
               ))}
             </NameSelect>
-          </label>
-          <label className="text-sm">
-            Identity name{' '}
-            <NameInput maxLength={32} value={name} onChange={e => setName(e.target.value)} />
-          </label>
-          <Button
-            variant="filled"
-            size="md"
-            disabled={!name.trim() || !eligible.includes(target)}
-            onClick={() => {
-              owner.current = identityOwner(target)
-              setNamed(true)
-            }}
-          >
-            Continue
-          </Button>
-        </>
+          </Stack>
+          <Stack as="label" gap="xs" text="sm">
+            <span>Identity name</span>
+            <NameInput
+              enterKeyHint="next"
+              maxLength={32}
+              value={name}
+              onChange={e => setName(e.target.value)}
+            />
+          </Stack>
+          <DialogActions onCancel={cancel} size="md" wrap>
+            <Button type="submit" variant="filled" size="md" disabled={!canContinue}>
+              Continue
+            </Button>
+          </DialogActions>
+        </Stack>
       ) : pending ? (
         <AccountProvider session={target}>
           <P2pProvider identity={pending.slot.app}>
@@ -209,9 +223,11 @@ export function IdentityEnrollment({
           {error}
         </p>
       )}
-      <Button disabled={busy} onClick={cancel}>
-        Cancel
-      </Button>
+      {named && (
+        <Button place="self-end" disabled={busy} onClick={cancel}>
+          Cancel
+        </Button>
+      )}
     </Surface>
   )
 }

@@ -9,7 +9,7 @@ import { hostedPost, hostedPosts } from '../profile_posts/hosted'
 import { loadThread, publishReply, replyAudiences } from '../profile_posts/replies'
 import { socialAccess } from '../profile_posts/social_access'
 import { Secret } from '../secret'
-import { user } from './fixtures'
+import { media, user } from './fixtures'
 import { answerOp } from './helpers/api_stub'
 import { testAccount } from './test_account'
 
@@ -53,6 +53,8 @@ function fixture(guest = false) {
     settings: {
       ...account.store.getState().settings,
       profile_posts: true,
+      post_media: true,
+      post_audio: true,
       post_replies: true,
       post_polls: true,
       polls: true,
@@ -64,6 +66,8 @@ function fixture(guest = false) {
   Object.assign(account.store.getInitialState(), auth)
   const access = cell({
     profile_posts: true,
+    post_media: true,
+    post_audio: true,
     post_replies: true,
     public_posts: true,
     post_polls: true,
@@ -95,7 +99,59 @@ test('guests read a public thread, omit signed-in replies and cannot post', asyn
   expect(html).toContain('Post number 6')
   expect(html).not.toContain('Post number 5')
   expect(html).not.toContain('Post reply')
+  expect(html).not.toContain('Record voice message')
   await expect(publishReply(account, source, page!.post, 'No', 'profile', '')).rejects.toThrow()
+})
+
+test('voice replies upload only with audio permission and retain the thread, audience and warning', async () => {
+  const { account, source, access } = fixture()
+  account.api.setToken(account.store.getState().token)
+  const parent = hostedPost(post(1, 'bob', { audience: 'profile' }))
+  const show = () =>
+    renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <ThreadContent
+          page={{ post: parent, ancestors: [], replies: [], next: null }}
+          source={source}
+          select={() => {}}
+          changed={() => {}}
+        />
+      </AccountProvider>
+    )
+  expect(show()).toContain('aria-label="Record voice message"')
+  expect(show()).not.toContain('Add attachment')
+  const voice = new File(
+    [new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x87, 0x42, 0x82, 0x84]), 'webm'],
+    'voice-20260203-040506.webm',
+    { type: 'audio/webm' }
+  )
+  let uploads = 0
+  answerOp(account.api, ops.upload_media, args => {
+    const file = args.body.get('file')
+    expect(file).toBeInstanceOf(File)
+    if (file instanceof File) expect(file.type).toBe(voice.type)
+    uploads++
+    return media({ id: 'voice-upload' })
+  })
+  answerOp(account.api, ops.profile_posts_create, args => {
+    expect(args.body).toEqual({
+      body: 'Voice message',
+      audience: 'profile',
+      reply_to: 1,
+      content_warning: 'Spoilers',
+      media_upload: 'voice-upload',
+    })
+    return post(2, 'alice', { reply_to: 1 })
+  })
+  const send = (file: File) =>
+    publishReply(account, source, parent, 'Voice message', 'profile', 'Spoilers', file)
+  await expect(send(new File([voice], 'video.webm', { type: 'video/webm' }))).rejects.toThrow()
+  await send(voice)
+  expect(source.revision.get()).toBe(1)
+  access.set(p => ({ ...p, post_audio: false }))
+  expect(show()).not.toContain('Record voice message')
+  await expect(send(voice)).rejects.toThrow('unavailable')
+  expect(uploads).toBe(1)
 })
 
 test('replies stay on the publishing account and cannot silently expand the original audience', async () => {

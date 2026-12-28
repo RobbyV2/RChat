@@ -13,8 +13,10 @@ export const EASINGS = {
 } as const
 
 export const SPRINGS = {
-  gentle: { stiffness: 300, damping: 30 },
-  bouncy: { stiffness: 300, damping: 15 },
+  // Both settle within a long transition. Only the smaller, livelier motions
+  // travel past their destination, by about 2% of the distance.
+  gentle: { stiffness: 800, damping: 53 },
+  bouncy: { stiffness: 800, damping: 44 },
 } as const
 
 // How far things travel, in px.

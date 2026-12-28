@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Newspaper,
   NotebookPen,
+  Pencil,
   Plus,
   Send,
   Shield,
@@ -35,36 +36,46 @@ export function ProfileShortcuts({
   posts,
   compose,
   open,
+  edit,
+  editServer,
 }: {
   posts: boolean
   compose: boolean
-  open: (section: ProfileSection) => void
+  open?: (section: ProfileSection) => void
+  edit?: () => void
+  editServer?: () => void
 }) {
+  if (!open && !edit && !editServer) return null
   return (
-    <Row as="nav" gap="sm" wrap aria-label="View profile">
-      <Button
-        variant="filled"
-        size="md"
-        icon={UserRound}
-        place="min-w-0 max-w-full grow"
-        onClick={() => open('profile')}
-      >
-        View full profile
-      </Button>
-      {posts && (
+    <Row role="group" aria-label="Profile actions" gap="xs" wrap>
+      {open && (
         <Button
-          variant="tonal"
-          icon={Newspaper}
-          size="md"
-          place="min-w-0 max-w-full grow"
-          onClick={() => open('posts')}
+          variant="filled"
+          icon={UserRound}
+          place="max-w-full"
+          onClick={() => open('profile')}
         >
+          View full profile
+        </Button>
+      )}
+      {open && posts && (
+        <Button variant="tonal" icon={Newspaper} place="max-w-full" onClick={() => open('posts')}>
           Posts
         </Button>
       )}
-      {posts && compose && (
-        <Button icon={Plus} size="md" place="min-w-0 max-w-full grow" onClick={() => open('new')}>
+      {open && posts && compose && (
+        <Button variant="tonal" icon={Plus} place="max-w-full" onClick={() => open('new')}>
           New post
+        </Button>
+      )}
+      {edit && (
+        <Button variant="tonal" icon={Pencil} place="max-w-full" onClick={edit}>
+          Edit profile
+        </Button>
+      )}
+      {editServer && (
+        <Button variant="tonal" place="max-w-full" onClick={editServer}>
+          Edit server profile
         </Button>
       )}
     </Row>
@@ -92,7 +103,7 @@ export function ProfileMessage({
   const draft = !!text.trim()
   return (
     <Stack gap="xs">
-      <Row gap="sm">
+      <Row gap="xs">
         <TextField
           ref={input}
           disabled={!!blocked}
@@ -113,7 +124,7 @@ export function ProfileMessage({
         />
         <IconButton
           icon={draft ? Send : MessageCircle}
-          size="xl"
+          size="lg"
           tone={draft ? 'filled' : 'primary'}
           label={draft ? 'Send message' : 'Open direct message'}
           onClick={send}

@@ -28,11 +28,12 @@ import {
   type SavedSnippet,
   type SnippetBook,
 } from '../lib/snippets'
-import { SnippetContext } from './snippet_context'
+import { SnippetContext, type AttachmentActions } from './snippet_context'
 import { longPress } from './context_menu'
 import { Button, CheckRow, IconButton, ListRow } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Dialog, FieldError, fieldCls } from './ui'
+import { AttachmentChoices } from './voice_note/attach'
 
 const title = (collection: Collection, peer: boolean) =>
   collection === 'device' ? 'All my accounts' : peer ? 'This P2P identity' : 'This account'
@@ -277,10 +278,10 @@ interface PickerProps {
   peer: boolean
   onClose(): void
   insert?(item: SavedSnippet): boolean
-  attach?: () => void
+  files?: AttachmentActions
   initial?: string
 }
-function Picker({ book, peer, onClose, insert, initial, attach }: PickerProps) {
+function Picker({ book, peer, onClose, insert, initial, files }: PickerProps) {
   const [draft, setDraft] = useState<Draft | null>(() =>
     initial !== undefined ? fresh(initial) : null
   )
@@ -311,17 +312,9 @@ function Picker({ book, peer, onClose, insert, initial, attach }: PickerProps) {
       />
     )
   return (
-    <Dialog top full title={attach ? 'Add to message' : 'Snippets'} onClose={onClose}>
+    <Dialog top full title={files ? 'Add to message' : 'Snippets'} onClose={onClose}>
       <Stack gap="md">
-        {attach && (
-          <ListRow
-            label="Attach files"
-            onClick={() => {
-              onClose()
-              attach()
-            }}
-          />
-        )}
+        {files && <AttachmentChoices {...files} close={onClose} />}
         <Row gap="sm" justify="between" wrap>
           <h3 className="text-sm font-medium">{insert ? 'Insert snippet' : 'Saved replies'}</h3>
           <Button variant="tonal" icon={Plus} onClick={() => setDraft(fresh())}>
@@ -329,7 +322,7 @@ function Picker({ book, peer, onClose, insert, initial, attach }: PickerProps) {
           </Button>
         </Row>
         <input
-          autoFocus={!attach}
+          autoFocus={!files}
           className={fieldCls}
           aria-label="Search snippets"
           placeholder="Search snippets"
@@ -466,7 +459,7 @@ interface Selection {
   book: SnippetBook
   key: string
   initial?: string
-  attach?: () => void
+  files?: AttachmentActions
 }
 function BoundDraft({
   compose,
@@ -496,7 +489,7 @@ function BoundDraft({
     )
   }, [account, compose, draftKey, input, peer])
   const open = useCallback(
-    (initial?: string, attach?: () => void) => {
+    (initial?: string, files?: AttachmentActions) => {
       const el = input.current
       if (!el || !current()) return
       setPicker({
@@ -506,7 +499,7 @@ function BoundDraft({
         start: el.selectionStart,
         end: el.selectionEnd,
         initial,
-        attach,
+        files,
       })
     },
     [book, draftKey, current, input]
@@ -549,7 +542,7 @@ function BoundDraft({
     <SnippetContext.Provider
       value={{
         items: list.trigger ? list.items : [],
-        open: attach => open(undefined, attach),
+        open: files => open(undefined, files),
         accept,
       }}
     >
@@ -559,7 +552,7 @@ function BoundDraft({
           book={book}
           peer={!!peer}
           initial={picker.initial}
-          attach={picker.attach}
+          files={picker.files}
           insert={item => accept(item, picker.start, picker.end, picker.draft)}
           onClose={() => setPicker(null)}
         />

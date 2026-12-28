@@ -194,7 +194,7 @@ export function OutgoingRow({
       {o.pending && <OutgoingFile o={o} onCancel={onCancel} />}
       {blocked && o.blocked && <p className="text-xs text-error">{o.blocked}</p>}
       {failed && (
-        <Row gap="md" text="xs" look="msg-part font-medium">
+        <Row gap="sm" wrap lineGap="3xs" text="xs" look="msg-part font-medium">
           {blocked ? (
             <>
               <LinkButton onClick={onEdit}>Edit</LinkButton>
@@ -221,7 +221,7 @@ export function OutgoingRow({
           size={size}
           meta={
             <span
-              className={`shrink-0 text-xs ${failed ? 'text-error' : 'text-on-surface-variant'}`}
+              className={`max-w-full text-xs ${failed ? 'text-error' : 'text-on-surface-variant'}`}
             >
               {label}
             </span>
@@ -484,9 +484,9 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
             {...longPress((x, y) =>
               openActionMenu(x, y, { kind: 'dm', dm, where: 'header' }, {}, acct)
             )}
-            gap="sm"
+            gap="2xs"
             look="font-medium"
-            place="min-w-0"
+            place={dm.is_self ? 'grow basis-32' : 'grow basis-16'}
           >
             <DmPeer other={dm.other} />
             {!dm.is_self && <AccountTrustMark username={dm.other.username} />}

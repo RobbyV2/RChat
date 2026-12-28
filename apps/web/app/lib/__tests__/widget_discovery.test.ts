@@ -1,5 +1,9 @@
 import { flush, testClock } from './helpers/test_clock'
 import { expect, test } from 'bun:test'
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
+import { ClientFrameSchema } from '../fed/gen/rchat/realtime/v1/client_pb'
+import { ServerFrameSchema } from '../fed/gen/rchat/realtime/v1/server_pb'
+import { WS_PROTOCOL } from '../ws_protobuf'
 import { WidgetConnection } from '../widget_connection'
 import { SLOWMODE_MAX } from '../rules'
 import type { StorageLike } from '../settings'
@@ -157,6 +161,50 @@ test('local viewing permission precedes room content and can close an open subsc
     room => {
       allowedMetadata.push(room)
       return allow
+    }
+  )
+})
+
+test('a negotiated widget sends its scoped greeting and accepts binary ready', async () => {
+  const room = { server: 'music', channel_id: 15, kind: 'voice' }
+  await withWidget(
+    async url => {
+      if (url.endsWith('/session')) return Response.json({ mode: 'voice', ticket: 'demo' })
+      if (url.endsWith('/room')) return Response.json(room)
+      if (url.endsWith('/view'))
+        return Response.json({ ...room, name: 'Stage', participate: true, users: [], messages: [] })
+      throw Error('Unexpected request')
+    },
+    async client => {
+      const sent: Uint8Array[] = []
+      const ready = create(ServerFrameSchema, {
+        event: { case: 'widgetReady', value: { name: 'guest' } },
+      })
+      const Base = globalThis.WebSocket as unknown as { new (url: string): object }
+      globalThis.WebSocket = class extends Base {
+        onopen?: () => void
+        onmessage?: (event: { data: ArrayBuffer }) => void
+        constructor(
+          url: string,
+          readonly protocol: string
+        ) {
+          super(url)
+          expect(protocol).toBe(WS_PROTOCOL)
+          queueMicrotask(() => this.onopen?.())
+        }
+        send(data: Uint8Array) {
+          sent.push(data)
+          this.onmessage?.({ data: toBinary(ServerFrameSchema, ready).buffer })
+        }
+      } as unknown as typeof WebSocket
+      await client.start()
+      await flush()
+      expect(sent).toHaveLength(1)
+      expect(fromBinary(ClientFrameSchema, sent[0]).command).toMatchObject({
+        case: 'widgetAuth',
+        value: { ticket: 'demo', parent: 'https://instance.example' },
+      })
+      expect(client.name).toBe('guest')
     }
   )
 })

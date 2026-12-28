@@ -75,6 +75,24 @@ describe('sniffing received bytes', () => {
     expect(kindOf(safeType(mov))).toBe('video')
   })
 
+  test('recorded letters can select the audio player without trusting a filename as the format', () => {
+    const audio = { mime: 'audio/mp4', kind: 'audio' }
+    expect(sniff(bytes([0, 0, 0, 28], 'ftypM4A '))).toEqual(audio)
+    expect(kindOf('audio/mp4')).toBe('audio')
+    for (const brand of ['isom', 'mp42', 'iso7', 'iso8', 'iso9']) {
+      const head = bytes([0, 0, 0, 24], 'ftyp' + brand)
+      expect(sniff(head)?.kind).toBe('video')
+      expect(sniff(head, audioHint('voice.M4A', null))).toEqual(audio)
+    }
+    for (const name of ['voice-20260203-040506.webm', 'message.m4a']) {
+      expect(guessKind(name)).toBe('audio')
+      expect(audioHint(name, null)).toBe(true)
+      expect(safeType(enc('not audio'), audioHint(name, null))).toBe(NEUTRAL_TYPE)
+    }
+    expect(audioHint('video.mp4', 'audio/mp4')).toBe(true)
+    expect(audioHint('ordinary.webm', null)).toBe(false)
+  })
+
   test('anything else is neutral, whatever its name or declared type', () => {
     for (const head of [
       enc('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),

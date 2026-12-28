@@ -9,20 +9,26 @@ Settings opens from the gear in the server rail, and a search finds any row. App
 
 Most rows save as soon as you change them. The server name and the About, Appearance and Who can join forms of server settings hold their edits until you save them: a bar at the bottom of the page offers **Reset** and **Save changes**, and the page does not close or change section until you choose one.
 
-| Section         | What it holds                                                                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Profile         | Account switcher, profile, password, sign-in methods, account deletion and instance details.                                                                          |
-| Security        | [Two-factor authentication](/docs/use/security/), recovery codes, backup phrase, remembered devices, sessions and encryption devices.                                 |
-| Privacy         | Who can DM you and send you friend requests, who can see your profile, link warnings, photo details and blocked users.                                                |
-| General         | Status, typing indicators, profanity filter, spoilers, calls, keyboard shortcuts, relays, announcements, theme, app style, animations, streamer mode and fun effects. |
-| Display         | Zoom, text size, message spacing, link underlines, screen reader announcements and message controls.                                                                  |
-| Notifications   | Alerts, quiet hours, device previews and notifications for servers, channels and DMs.                                                                                 |
-| Desktop app     | Window behavior, startup, notifications, streamer mode programs and updates.                                                                                          |
-| Command palette | What the palette's search index keeps.                                                                                                                                |
-| Command log     | Search your activity on this device, pause recording, choose how long to keep entries, export them or clear the log.                                                  |
-| Sync config     | Export, import or share your settings.                                                                                                                                |
-| P2P             | Your P2P identity, files, devices and storage on this device.                                                                                                         |
-| About and help  | These docs, how accounts, files, calls and servers work on the instance, and moderation.                                                                              |
+| Section                   | What it holds                                                                                                                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile                   | Account switcher, profile, password, sign-in methods, account deletion and instance details.                                                                          |
+| Security                  | [Two-factor authentication](/docs/use/security/), recovery codes, backup phrase, remembered devices, sessions and encryption devices.                                 |
+| Privacy                   | Who can DM you and send you friend requests, who can see your profile, link warnings, photo details and blocked users.                                                |
+| General                   | Status, typing indicators, profanity filter, spoilers, calls, keyboard shortcuts, relays, announcements, theme, app style, animations, streamer mode and fun effects. |
+| Display and accessibility | Zoom, text size, message spacing, link underlines, screen reader announcements, message controls, transcription and live captions.                                    |
+| Notifications             | Alerts, quiet hours, device previews and notifications for servers, channels and DMs.                                                                                 |
+| Desktop app               | Window behavior, startup, notifications, streamer mode programs and updates.                                                                                          |
+| Command palette           | What the palette's search index keeps.                                                                                                                                |
+| Command log               | Search your activity on this device, pause recording, choose how long to keep entries, export them or clear the log.                                                  |
+| Sync config               | Export, import or share your settings.                                                                                                                                |
+| P2P                       | Your P2P identity, files, devices and storage on this device.                                                                                                         |
+| About and help            | These docs, how accounts, files, calls and servers work on the instance, and moderation.                                                                              |
+
+## Read messages offline
+
+On a personal device, open **Settings → General → Offline storage**. Choose the conversations to download and review what will be saved. Set a size limit for individual files if you want attachments too. A saved copy can include private messages that anyone with access to the same browser profile can read.
+
+You can pause, resume or retry downloads. **Open copy** reads saved messages from the device. Check the saved date before relying on a copy. **Remove files** leaves the text available. **Remove download** clears the saved copy and leaves the original conversation intact. Signing out removes saved copies.
 
 ## What some rows do
 

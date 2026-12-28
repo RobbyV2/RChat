@@ -56,6 +56,7 @@ test('sealed forwards keep files opt-in, skip draft storage and hide request sna
   )
   expect(composer).toContain('Include files from the selected message')
   expect(composer).toContain('Review encryption')
+  expect(composer).toContain('aria-label="Record voice message"')
   expect(composer).not.toContain('checked=""')
   expect(composer).not.toContain('Switch to plain letter')
   expect(composer).not.toContain('carol@a.test')

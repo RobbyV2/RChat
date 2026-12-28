@@ -2,7 +2,7 @@
 import { instanceAddress, instanceName } from '../lib/names'
 import { Name } from '../components/name'
 import { Button } from '../components/controls'
-import { Row, Stack, Surface } from '../components/layout'
+import { Row, Surface } from '../components/layout'
 import { watchPagePolicy } from '../lib/client/hosted_policy'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -24,7 +24,7 @@ import { DomainHandoffOffer } from '../components/domain_handoff'
 import { SignInStep } from '../components/sign_in_step'
 import { SlowCheckDialog } from '../components/trust/slow_confirm'
 import StatusClock, { ThemeToggle } from '../components/status_clock'
-import { InstallButton, IosInstallHint } from '../components/pwa_register'
+import { InstallButton } from '../components/pwa_register'
 export default function LoginPage() {
   const [forward, setForward] = useState<ReturnType<typeof forwardReturn>>(null)
   const [destination, setDestination] = useState<
@@ -184,10 +184,7 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
               />
             </>
           )}
-          <Stack gap="2xs" align="center">
-            <InstallButton />
-            <IosInstallHint />
-          </Stack>
+          <InstallButton />
         </Surface>
       </main>
     </div>

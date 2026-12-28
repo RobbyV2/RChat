@@ -96,7 +96,9 @@ function Sections({ initial, author, name, source, open, children, access }: Pro
           id={id + tab + '-panel'}
           aria-labelledby={id + tab}
           hidden={active !== tab}
-          tabIndex={active === tab ? 0 : -1}
+          // A profile starts with the banner and picture controls. Tab goes straight to
+          // those, while feed panels start with a heading and need their own focus stop.
+          tabIndex={active === tab && tab !== 'profile' ? 0 : -1}
           className="min-w-0 rounded-lg outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
         >
           {tab !== active ? null : tab === 'profile' ? (

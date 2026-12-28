@@ -59,7 +59,8 @@ import { PollCard } from '../poll_card'
 import { PollForm } from '../poll_dialog'
 import { ShortTime } from '../timestamp'
 import { FieldError, Masked, Note } from '../ui'
-import { RemoteAttachment, RemotePicker } from './files'
+import { RemoteAttachment, RemotePendingFile } from './files'
+import { FileAndVoiceButton } from '../voice_note/attach'
 import { RemoteSearch } from './search'
 import { RemoteVoice } from './voice'
 import { RemoteTyping, useRemoteRoster, useRemoteTyping } from './typing'
@@ -134,6 +135,15 @@ export function ServerBody({ place, detail }: { place: CountedPlace; detail: Ser
   const [members, setMembers] = useState(false)
   const channel = channels.find(c => c.id === selected) ?? channels[0]
   const current = channel && byChannel.get(channel.id)
+  const can = channel && canOf(hostedMask(detail, channel.id, detail.my_perms, true))
+  if (
+    can &&
+    (channel.text_only ||
+      [detail, channel].some(place =>
+        place.features?.some(choice => choice.key === 'attachments' && !choice.on)
+      ))
+  )
+    can.attach = false
   const totals = countLabel(current)
   const listing = members && detail.members_visible
   return (
@@ -183,7 +193,7 @@ export function ServerBody({ place, detail }: { place: CountedPlace; detail: Ser
           place={place}
           channel={channel}
           activity={current}
-          can={canOf(hostedMask(detail, channel.id, detail.my_perms, true))}
+          can={can}
         />
       )}
     </Stack>
@@ -787,6 +797,8 @@ function Composer({
   polls: boolean
 }) {
   const account = useAccount()
+  const current = useContext(CurrentMembership)
+  const session = account.lifetime.sessionMark()
   const typing = useRemoteTyping(host, channel, thread)
   const [text, setText] = useState('')
   const [file, setFile] = useState<RemoteFile | null>(null)
@@ -827,11 +839,32 @@ function Composer({
   }
   return (
     <Stack gap="xs">
-      {file && <RemotePicker selected={file} set={setFile} disabled={busy} />}
+      {file && <RemotePendingFile selected={file} remove={() => setFile(null)} disabled={busy} />}
       {file && !enabled && <Note>Attachments are unavailable here. Remove the file to send.</Note>}
       {file && file.file.size > max && <Note>Choose a file no larger than {fmtSize(max)}.</Note>}
-      <Row gap="sm" align="end">
-        {enabled && !file && <RemotePicker selected={null} set={setFile} disabled={busy} />}
+      <Row data-remote-controls="" gap="2xs" align="end">
+        {enabled && !file && (
+          <FileAndVoiceButton
+            key={JSON.stringify([account.renderKey, host, channel, thread])}
+            remote
+            disabled={busy}
+            canRecord={enabled}
+            maxBytes={max}
+            select={([file]) => setFile({ file })}
+            recorded={recording => {
+              const s = account.store.getState()
+              if (
+                session.aborted ||
+                (current && !current()) ||
+                joinDisabled(s) ||
+                !s.settings.asset_uploads ||
+                recording.size > uploadLimit(s, limitsOf(s.instance).upload_bytes)
+              )
+                throw new Error('The remote draft is no longer available.')
+              setFile({ file: recording })
+            }}
+          />
+        )}
         {polls && !file && (
           <IconButton
             icon={ChartColumn}

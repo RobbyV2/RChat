@@ -60,6 +60,7 @@ import { clipAllowed, clipSourceNames, peerClipFiles, peerClipMessage } from '..
 import { identityScopeKey } from '../p2p/app/host'
 import { defineFeature } from './feature'
 import { dmDelivery, dmLockOf } from '../slices/e2ee'
+import { sealedFileCapacity } from '../e2ee/file_seal'
 import { hostedSchedule } from '../hosted_schedule'
 import { built, type Live } from './live'
 import { gateOpen, sendLater } from './send_later'
@@ -328,6 +329,8 @@ export interface FilesState {
   // How many files a draft takes at a time; null where none can be added.
   add: 'one' | 'many' | null
   disabledReason?: string
+  // Additional limit at the destination, if the recording needs a server upload.
+  recordingBytes?: number
   held: DraftFile[]
   // Held files cannot be sent here.
   stuck: boolean
@@ -368,6 +371,15 @@ const addToDraft = (compose: Compose, make: () => File) => {
 
 export function attachDraftText(compose: Compose, text: string): File | null {
   return addToDraft(compose, () => new File([text], 'message.txt', { type: 'text/plain' }))
+}
+
+// Confirming a recording only attaches it. Recheck the destination and its
+// permissions after the microphone prompt and playback, before touching a draft.
+export function attachDraftRecording(compose: Compose, key: string, file: File): boolean {
+  if (compose.state.get().key !== key || !gateOpen(compose.gate.get(), time().now())) return false
+  const { recordingBytes } = compose.files.get()
+  if (!file.size || (recordingBytes !== undefined && file.size > recordingBytes)) return false
+  return addToDraft(compose, () => file) !== null
 }
 
 // Re-read both the destination and access after the file is read and authenticated.
@@ -807,19 +819,44 @@ const hosted = (account: AccountSession): Composer => {
             (s.settings.asset_uploads || s.settings.p2p_attachments) &&
             (server === null || channelCan(s, server, channel).attach) &&
             switches.part('attachments') !== null
+          const max = uploadLimit(s, limitsOf(s.instance).upload_bytes)
+          const dm = list === 'main' && canAdd ? dmOf(s) : undefined
+          const delivery = dm && dmDelivery(s, dm)
+          // A hosted encrypted DM cannot seal a peer-uploaded file. Reserve space
+          // for the sealed form even when delivery is waiting for approval.
+          const recordingBytes =
+            delivery && ('hold' in delivery || delivery.send === 'encrypted')
+              ? s.settings.asset_uploads
+                ? sealedFileCapacity(max)
+                : 0
+              : s.settings.asset_uploads
+                ? max
+                : undefined
           return [
             key === null ? undefined : s.pending[key],
             textOnly,
             s.settings.asset_uploads,
             s.settings.p2p_attachments,
             !s.settings.asset_uploads && !s.settings.p2p_attachments && policyOf(s) !== null,
-            uploadLimit(s, limitsOf(s.instance).upload_bytes),
+            max,
+            recordingBytes,
             canAdd,
             canAdd && switches.localGifs ? library() : null,
           ] as const
         },
-        ([pending, textOnly, uploads, p2p, restricted, max, canAdd, library]): FilesState => ({
+        ([
+          pending,
+          textOnly,
+          uploads,
+          p2p,
+          restricted,
+          max,
+          recordingBytes,
+          canAdd,
+          library,
+        ]): FilesState => ({
           add: canAdd ? 'one' : null,
+          recordingBytes,
           ...(restricted ? { disabledReason: 'File attachments are off for your account.' } : {}),
           library,
           held:

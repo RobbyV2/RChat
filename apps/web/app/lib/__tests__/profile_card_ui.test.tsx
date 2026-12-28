@@ -13,8 +13,9 @@ import { CARD_MARGIN, placeAnchored } from '../floating'
 import { unnamed } from '../names'
 import { shownUser } from '../people'
 import { profileKey, rememberProfile } from '../profile'
+import { Secret } from '../secret'
 import type { RChatState } from '../store_types'
-import { me, role, user } from './fixtures'
+import { me, role, summary, user } from './fixtures'
 import { nestedInteractive } from './nesting'
 import { testAccount } from './test_account'
 
@@ -92,6 +93,8 @@ test('the popover has a single named identity, a readable ID and a touch path to
   const heading = html.match(/aria-labelledby="([^"]+)"/)?.[1]
   expect(html).toContain(`<h2 id="${heading}"`)
   expect(html).toContain('background:#123456')
+  expect(html).toContain('aria-label="View profile banner"')
+  expect(html).toContain('aria-label="View profile picture"')
   expect(html).toContain('Bobby')
   expect(html).toContain('@bob')
   expect(html).toContain('aria-label="Copy User ID"')
@@ -110,6 +113,17 @@ test('the popover has a single named identity, a readable ID and a touch path to
   expect(html).not.toContain('data-personal-note')
   expect(html).not.toContain('Moderation')
   expect(nestedInteractive(html)).toEqual([])
+})
+
+test('unavailable, blocked and streamer profiles never offer media previews', () => {
+  for (const html of [
+    card({ cached: false }),
+    card({ state: { blocked: { bob: true } } }),
+    card({ state: { streamer: true } }),
+  ]) {
+    expect(html).not.toContain('View profile picture')
+    expect(html).not.toContain('View profile banner')
+  }
 })
 
 test('a guest can only view eligible profile posts, with a visible profile and all site permissions', () => {
@@ -150,6 +164,48 @@ test('self, blocked and pending policy views cannot use other account actions', 
   expect(actions(true, true)).toContain('New post')
   expect(actions(false, true)).not.toContain('New post')
   expect(actions(true, false)).not.toContain('New post')
+})
+
+test('profile and contact buttons wrap at their label widths, including the last action', () => {
+  const labels = (html: string, group = 'Profile actions') => {
+    const row = new RegExp(`<div[^>]*aria-label="${group}"[^>]*>.*?</div>`).exec(html)?.[0] ?? ''
+    expect(row).toContain('flex-wrap')
+    expect(row).toContain('gap-(--space-xs)')
+    const buttons = row.match(/<button[^>]*>.*?<\/button>/g) ?? []
+    return buttons.map(button => {
+      const tag = button.split('>')[0]
+      expect(tag).toContain('max-w-full')
+      expect(tag).not.toMatch(/\b(grow|flex-1)\b/)
+      return button.replace(/<[^>]*>/g, '')
+    })
+  }
+  const all = renderToStaticMarkup(
+    <ProfileShortcuts posts compose open={noAction} edit={noAction} editServer={noAction} />
+  )
+  expect(labels(all)).toEqual([
+    'View full profile',
+    'Posts',
+    'New post',
+    'Edit profile',
+    'Edit server profile',
+  ])
+  const full = renderToStaticMarkup(
+    <ProfileShortcuts posts compose edit={noAction} editServer={noAction} />
+  )
+  expect(labels(full)).toEqual(['Edit profile', 'Edit server profile'])
+  const owner = user('alice')
+  const own = card({
+    target: owner,
+    switches: { server_profiles: true },
+    state: {
+      me: me('alice', { servers: [summary('club')] }),
+      profile: { user: owner, server: 'club', x: 100, y: 200 },
+    },
+  })
+  expect(labels(own)).toEqual(['View full profile', 'Edit profile', 'Edit server profile'])
+  const other = card({ state: { token: Secret.of('profile-test') } })
+  expect(labels(other, 'Contact')).toEqual(['Message', 'Write letter'])
+  expect(labels(other)).toEqual(['View full profile'])
 })
 
 test('a guest session never inherits shortcuts or management from a matching signed-in account', () => {
@@ -216,6 +272,9 @@ test('the expanded identity stays on the Profile tab with long names, a server a
   expect(html).not.toContain('Following')
   expect(html).toContain(alias)
   expect(html).toContain('data-account-name')
+  expect(html).toContain('aria-label="View profile banner"')
+  expect(html).toContain('aria-label="View profile picture"')
+  expect(nestedInteractive(html)).toEqual([])
   expect(html).toContain('Bobby')
   expect(html).toContain('@bob')
   expect(html).toContain('Creator')

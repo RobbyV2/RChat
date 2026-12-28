@@ -446,7 +446,7 @@ select :is(option, optgroup):disabled {
 :is(select, input, textarea):focus-visible:is(.edge-outline, .edge-error),
 select:focus-visible {
   outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  outline-offset: -1px;
 }
 
 /* The fill changes beneath the label so contrast and icons stay intact. */
@@ -477,9 +477,17 @@ select:focus-visible {
 
 /* Tabs, tonal navigation buttons and the current conversation share one
    accent. Rail tiles, toggles and reaction chips keep their own cues. */
-[role='tablist'] > .app-control[role='tab'][data-motion~='nav.indicator'] {
+[role='tablist']:not(.overflow-x-auto) > .app-control[role='tab'][data-motion~='nav.indicator'] {
   max-inline-size: 100%;
   overflow-wrap: anywhere;
+}
+
+/* A scrolling choice strip can grow along its axis. Compressing individual
+   choices instead makes a single long label stretch every item in the row. */
+:is([role='tablist'], [role='group']).overflow-x-auto > :is(.app-pill, .app-filter) {
+  flex-shrink: 0;
+  max-inline-size: none;
+  white-space: nowrap;
 }
 
 @media (forced-colors: none) {
@@ -521,6 +529,28 @@ select:focus-visible {
     min-block-size: max(44px, 3.25rem);
   }
 
+  /* Inset the painted pill, keeping the full 44px row available to touch. */
+  .app-control:is(.app-pill, .app-filter) {
+    --app-touch-size: 44px;
+    border-block: 4px solid transparent;
+    background-clip: padding-box;
+    outline-offset: -2px;
+  }
+
+  .app-control.app-filter {
+    position: relative;
+    border-inline: 0;
+  }
+
+  .app-filter.edge-outline::before {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset: 0;
+    border: 1px solid var(--color-outline);
+    border-radius: inherit;
+  }
+
   :is(input, textarea):is(.app-field, .edge-outline, .edge-error, [role='combobox'], .app-target),
   select {
     font-size: max(16px, 1rem);
@@ -553,7 +583,7 @@ select:focus-visible {
 
   :is(select, input, textarea):focus-visible {
     outline: 2px solid Highlight;
-    outline-offset: 2px;
+    outline-offset: -1px;
   }
 
   [data-composer-box]:has(textarea[data-composer]:focus-visible),
@@ -1286,11 +1316,12 @@ select:focus-visible {
   }
 }
 
-/* Below lg the topic sits below the name. Extend its touch target up into the title. */
+/* The title can contain actions of its own. Keep their touch targets separate. */
 @media (pointer: coarse) and (width < 64rem) {
   header [data-topic] {
-    padding-block: var(--space-xl) var(--space-2xs);
-    margin-block: calc(-1 * var(--space-xl)) calc(-1 * var(--space-2xs));
+    display: flex;
+    align-items: center;
+    min-block-size: 44px;
   }
 }
 
@@ -1551,6 +1582,21 @@ body {
   min-height: max(2.5rem, 44px);
 }
 
+/* Adjacent touch pills already leave 4px unpainted on each side of a row. */
+@media (pointer: coarse) {
+  .action-grid > .grid:has(> .app-pill):not(:has(> :not(.app-pill))) {
+    row-gap: max(0px, var(--space-sm) - 8px);
+  }
+}
+
+/* A zoomed channel drawer can be narrower than the unread label. Keep the
+   direction arrow and the button's full accessible name in that case. */
+@container unread-notice (width < 9rem) {
+  [data-unread-edge] > [data-unread-label] {
+    display: none;
+  }
+}
+
 @container actions (width >= 17rem) {
   .action-grid > .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1633,6 +1679,13 @@ body {
 
 @utility max-h-palette {
   max-height: min(40rem, calc(80% - env(safe-area-inset-bottom, 0px)));
+}
+
+/* Keep the editor in place as the keyboard raises the bottom of the sheet.
+   In a short viewport leave at least 85% of the available height for the palette. */
+[data-palette][data-sheet] {
+  top: min(15%, var(--space-3xl), 48px);
+  height: auto;
 }
 
 /* The filter strip already scrolls horizontally and supports arrow keys.
@@ -1944,7 +1997,7 @@ body:has([data-drawer-panel]) .banner-stack {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: var(--space-lg);
+    gap: var(--space-md);
   }
 }
 
@@ -1995,13 +2048,13 @@ article[aria-labelledby] > footer {
 
 [data-motion-with='lightbox'] > .overflow-x-auto,
 [data-palette] [role='toolbar'].overflow-x-auto,
-[role='tablist'].overflow-x-auto {
+:is([role='tablist'], [role='group']).overflow-x-auto {
   scroll-padding-inline: var(--space-sm);
   overscroll-behavior-inline: contain;
 }
 
-:is([data-toolbar], [data-motion-with='lightbox'], [role='tablist'].overflow-x-auto)
-  .app-control:focus-visible {
+.app-icon-control:focus-visible,
+:is([data-toolbar], [data-motion-with='lightbox'], .overflow-x-auto) .app-control:focus-visible {
   outline-offset: -2px;
 }
 
@@ -2047,6 +2100,10 @@ article[aria-labelledby] > footer {
 
   .app-icon-control [data-ping-badge].absolute {
     right: max(-6px, -0.375rem);
+  }
+
+  [role='tabpanel'] header .app-icon-control [data-ping-badge].absolute {
+    top: 0;
   }
 
   [data-phone-nav] [data-ping-badge].absolute {
@@ -2193,6 +2250,22 @@ article[aria-labelledby] > footer {
   flex: 1 0 auto;
 }
 
+/* Typing avatars keep their pixel size when the app zooms out. */
+[data-composer-status] {
+  min-block-size: 20px;
+}
+
+/* Add takes over these actions as a group. Leave the underlying controllers
+   mounted so a picker or schedule can outlive the menu that opened it. */
+[data-composer-input-row]:has([data-more-actions])
+  :is([data-create-poll], [data-create-embed], [data-expression-picker], [data-send-later]) {
+  display: none;
+}
+
+[data-composer-input-row][data-multiline] {
+  align-items: flex-end;
+}
+
 /* Narrow panes can put the conversation actions below the title. Keep
    icon-only actions tappable without scaling them like paragraphs. */
 [data-pane-header] {
@@ -2208,8 +2281,7 @@ article[aria-labelledby] > footer {
   }
 
   [data-pane-header] > .app-control,
-  [data-pane-actions] .app-control,
-  [data-composer-controls] :is(.vt-tool, [data-send-button], [data-send-later]) {
+  [data-pane-actions] .app-control {
     --app-touch-size: 44px;
     inline-size: 44px;
     block-size: 44px;
@@ -2223,7 +2295,20 @@ article[aria-labelledby] > footer {
   }
 
   [data-composer-controls] {
-    padding: min(8px, var(--space-sm));
+    padding: min(4px, var(--space-2xs)) min(8px, var(--space-sm));
+  }
+
+  /* Cap every tool equally, including an active DM timer and encryption lock.
+     Small desktop controls keep their size inside a narrow thread panel. */
+  [data-composer-controls] .app-icon-control {
+    --app-touch-size: 44px;
+    max-inline-size: 44px;
+    max-block-size: 44px;
+  }
+
+  [data-composer-tools] [data-dm-lock='always'] {
+    max-inline-size: 44px;
+    max-block-size: 44px;
   }
 
   [data-composer-input-row],
@@ -2233,10 +2318,14 @@ article[aria-labelledby] > footer {
   }
 }
 
+:is([data-composer-box], [data-pending-file]) .app-control:focus-visible {
+  outline-offset: -2px;
+}
+
 @media (width < 48rem) {
   [data-pane-header] {
-    column-gap: min(var(--space-md), 12px);
-    padding-inline: min(var(--space-lg), 16px);
+    column-gap: min(var(--space-sm), 8px);
+    padding-inline: min(var(--space-md), 12px);
   }
 
   [data-settings-page] [data-icon-only],

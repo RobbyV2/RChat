@@ -53,15 +53,17 @@ describe('the presets', () => {
     }
   })
 
-  test('Lively uses the gentle spring, the bouncy spring, or stays as Subtle, as the catalog says', () => {
-    const GENTLE: PlaySlot[] = ['dialog', 'menu', 'panel', 'drawer', 'thread', 'reorder']
+  test('Lively uses the timing assigned to each slot', () => {
+    const GENTLE: PlaySlot[] = ['dialog', 'menu', 'panel', 'thread', 'reorder']
     GENTLE.push('call.tile', 'palette', 'lightbox', 'lightbox.slide', 'banner.unread')
-    const BOUNCY: PlaySlot[] = ['sheet', 'message.arrive', 'toast']
+    const BOUNCY: PlaySlot[] = ['message.arrive', 'toast']
     const SAME: PlaySlot[] = ['tooltip', 'typing']
     for (const slot of PLAY_IDS) {
       const a = PRESETS.lively[slot]
       if (GENTLE.includes(slot)) expect(sprung(a, gentle)).toBe(true)
       else if (BOUNCY.includes(slot)) expect(sprung(a, bouncy)).toBe(true)
+      else if (slot === 'sheet' || slot === 'drawer')
+        expect(a.timing).toEqual({ duration: DURATIONS.long, easing: EASINGS.decelerate })
       else if (SAME.includes(slot)) expect(a).toEqual(PRESETS.subtle[slot])
       else {
         expect(a).not.toEqual(PRESETS.subtle[slot])
@@ -81,10 +83,24 @@ describe("the catalog's numbers", () => {
     expect(lively.dialog.keyframes).toEqual(subtle.dialog.keyframes)
   })
 
-  test('sheets slide up their own height and tooltips fade when they open', () => {
-    expect(first(subtle.sheet)).toEqual({ transform: 'translateY(100%)' })
-    expect(last(subtle.sheet)).toEqual({ transform: 'translateY(0)' })
-    expect(subtle.sheet.timing.easing).toBe(EASINGS.decelerate)
+  test('sheets and drawers stop at their edge without bouncing past it', () => {
+    for (const { sheet, drawer } of [subtle, lively]) {
+      expect(sheet.keyframes).toEqual([
+        { transform: 'translateY(100%)' },
+        { transform: 'translateY(0)' },
+      ])
+      expect(drawer.keyframes).toEqual([
+        { transform: 'translateX(-100%)' },
+        { transform: 'translateX(0)' },
+      ])
+      for (const a of [sheet, drawer]) {
+        expect([EASINGS.decelerate, EASINGS.standard]).toContain(a.timing.easing)
+        expect(a.timing.duration).toBeLessThanOrEqual(DURATIONS.long)
+      }
+    }
+  })
+
+  test('tooltips fade when they open', () => {
     expect(subtle.tooltip.timing).toEqual({ duration: 120, easing: EASINGS.standard })
     expect(subtle.tooltip.keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
   })
@@ -112,18 +128,21 @@ describe("the catalog's numbers", () => {
     expect(last(lively['message.remove'])).toEqual({ opacity: 0, transform: 'scale(0.98)' })
   })
 
-  test('reactions and badges pop from 0.8, and jiggle when Lively', () => {
+  test('reactions and badges pop from 0.9 and tilt slightly when Lively', () => {
     for (const slot of ['reaction.add', 'badge'] as const) {
       expect(subtle[slot].keyframes).toEqual([
-        { transform: 'scale(0.8)' },
+        { transform: 'scale(0.9)' },
         { transform: 'scale(1)' },
       ])
-      expect(first(lively[slot]).transform).toBe('scale(0.8) rotate(0deg)')
-      expect(lively[slot].keyframes.map(k => k.transform).join(' ')).toContain('rotate(-3deg)')
-      expect(last(lively[slot]).transform).toBe('scale(1) rotate(0deg)')
+      expect(lively[slot].keyframes.map(k => k.transform)).toEqual([
+        'scale(0.9) rotate(0deg)',
+        'scale(1) rotate(-1.5deg)',
+        'scale(1) rotate(1.5deg)',
+        'scale(1) rotate(0deg)',
+      ])
     }
-    expect(first(subtle['reaction.count']).transform).toBe('translateY(100%)')
-    expect(first(lively['reaction.count']).transform).toBe('translateY(100%) scale(0.8)')
+    expect(first(subtle['reaction.count']).transform).toBe('translateY(4px)')
+    expect(first(lively['reaction.count']).transform).toBe('translateY(4px) scale(0.9)')
   })
 
   test('reorders hold only their end state, the start is measured', () => {
@@ -131,9 +150,9 @@ describe("the catalog's numbers", () => {
     expect(lively.reorder.keyframes).toEqual(subtle.reorder.keyframes)
   })
 
-  test('the media viewer scales from 0.94, or springs from 0.9, and swaps sideways by 24 px', () => {
+  test('the media viewer scales from 0.94 and swaps sideways by 24 px', () => {
     expect(first(subtle.lightbox)).toEqual({ opacity: 0, transform: 'scale(0.94)' })
-    expect(first(lively.lightbox)).toEqual({ opacity: 0, transform: 'scale(0.9)' })
+    expect(first(lively.lightbox)).toEqual({ opacity: 0, transform: 'scale(0.94)' })
     expect(first(subtle['lightbox.slide'])).toEqual({ opacity: 0, transform: 'translateX(24px)' })
     expect(first(lively['lightbox.slide']).transform).toBe('translateX(24px) scale(0.98)')
   })
@@ -185,14 +204,15 @@ describe('the named animations', () => {
     expect(PRESETS.subtle.route).toEqual(BUILTINS['core.crossfade'])
   })
 
-  test('the jiggle turns 3 degrees each way, twice, in 240 ms', () => {
+  test('the jiggle tilts once from rest and returns to rest', () => {
     expect(BUILTINS['core.jiggle']).toEqual({
       keyframes: [
-        { transform: 'rotate(-3deg)' },
-        { transform: 'rotate(3deg)' },
+        { transform: 'rotate(0deg)' },
+        { transform: 'rotate(-1.5deg)' },
+        { transform: 'rotate(1.5deg)' },
         { transform: 'rotate(0deg)' },
       ],
-      timing: { duration: 240, iterations: 2 },
+      timing: { duration: DURATIONS.medium, easing: EASINGS.standard },
     })
   })
 

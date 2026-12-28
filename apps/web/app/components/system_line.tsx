@@ -71,14 +71,14 @@ export function LineInset({
         if (e.target === e.currentTarget && e.relatedTarget) releaseRowFocus(e.currentTarget)
       }}
       row
-      pad="lg"
+      pad="md"
       inset="line"
       gap="md"
       align="start"
       look="group hover:bg-surface-container-low -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
     >
       {icon}
-      <Stack gap="2xs" place="min-w-0 flex-1">
+      <Stack gap="2xs" place="min-w-0 flex-1" look="wrap-anywhere">
         {children}
         {!!reactions?.m.reactions?.length && (
           <ReactionBar

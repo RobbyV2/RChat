@@ -33,6 +33,19 @@ During a call, select the arrow beside the microphone. You can also right-click 
 
 Your account remembers your choices on this device. A guest’s choices last for the session. If a device disconnects, reconnect the device and choose **Retry**, or select another device. When the selected speakers disconnect, call audio pauses until they return or you choose another output.
 
+## Call sounds
+
+In **Settings → General → Voice and video**, choose the incoming ringtone, sounds for your own calls and sounds for other people joining or leaving. Preview each sound and adjust the volume separately from speech. Sound volume applies across accounts on this device.
+
+## Transcription and live captions
+
+Choose **CC** in a call or stage for captions of the people you can hear. Captions pause while you are deafened. Turn captions off to stop. Text stays in your view and is discarded when you close it. A transcript can miss words, especially when people talk over one another.
+
+In **Settings → Display and accessibility → Transcription and live captions**, choose a spoken language and how to transcribe.
+
+- **Whisper on this device** processes audio locally. The first time, confirm the download from Hugging Face. Tiny uses less storage and memory than Base. RChat keeps the selected model on the device for reuse. After it downloads, you can turn on **Start live captions automatically**. Choose **Remove model** to free its storage.
+- **Compatible API** sends audio to a service you choose. Enter its full OpenAI-compatible audio transcription URL, model name and optional API key. Use HTTPS, or HTTP on localhost for a service running on the same device. The service must accept requests from the app’s origin. RChat keeps the key in memory and asks before sending each clip or starting captions for a call. Make sure the other people agree before sharing their audio. The service may keep its own copy.
+
 ## Your microphone
 
 Settings → General → Input mode chooses between voice activity (microphone sends continuously during a call) and push to talk (microphone sends while holding a key).

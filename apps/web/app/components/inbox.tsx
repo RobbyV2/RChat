@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type FocusEvent,
   type KeyboardEvent,
 } from 'react'
 import {
@@ -167,6 +168,12 @@ type InboxTab = (typeof TABS)[number]
 type Tool = 'folders' | 'filter' | 'rules' | 'queue'
 const ALL_VIEW = { ...DEFAULT_VIEW, unread: false }
 
+// A browser can leave a partly visible choice at the edge when focus moves to it.
+function revealChoice({ target }: FocusEvent<HTMLElement>) {
+  if (target.matches(':focus-visible'))
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+}
+
 interface PanelProps {
   onClose?: (jumped: boolean) => void
   afterJump?: () => void
@@ -320,7 +327,15 @@ function Panel({ onClose, afterJump }: PanelProps) {
         selection.close()
       }}
     >
-      <Surface as="header" tone="plain" radius="none" pad="md" inset="bar" place="shrink-0">
+      <Surface
+        as="header"
+        tone="plain"
+        radius="none"
+        pad="md"
+        inset="line"
+        gap="2xs"
+        place="shrink-0"
+      >
         <Row gap="xs" wrap>
           <Row gap="xs">
             <span className="font-medium">Inbox</span>
@@ -342,13 +357,14 @@ function Panel({ onClose, afterJump }: PanelProps) {
             {onClose && <IconButton icon={X} label="Close inbox" onClick={() => onClose(false)} />}
           </Row>
         </Row>
-        <Row gap="xs" justify="between" wrap>
+        <Row gap="2xs">
           <Row
-            gap="none"
+            gap="3xs"
             role="tablist"
             aria-label="Inbox"
+            onFocus={revealChoice}
             onKeyDown={navigate}
-            place="max-w-full overflow-x-auto"
+            place="flex-1 overflow-x-auto"
           >
             {TABS.map(name => (
               <Tab
@@ -366,7 +382,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
             ))}
           </Row>
           {!reminders && !lettersTab && !selection.active && (
-            <Row gap="none">
+            <Row gap="none" place="shrink-0">
               {canEdit && (
                 <IconButton
                   ref={selectButton}
@@ -398,8 +414,9 @@ function Panel({ onClose, afterJump }: PanelProps) {
           <Row
             role="group"
             aria-label="Notification kinds"
+            onFocus={revealChoice}
             gap="2xs"
-            place="min-w-0 overflow-x-auto"
+            place="shrink-0 overflow-x-auto"
           >
             {KIND_FILTERS.filter(item => item.value !== 'following' || followsAvailable).map(
               item => (

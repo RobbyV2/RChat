@@ -36,6 +36,16 @@ export function accountHistoryState<T>(account: AccountSession, previous: T) {
   }
 }
 
+// Older touch browsers have no Navigation API to inspect the previous entry.
+// Remember only that this account pushed a route over one of its own pages.
+export function accountRouteState(account: AccountSession, nav: 'push' | 'replace') {
+  const state = accountHistoryState(account, null)
+  if (!state || window.navigation?.currentEntry || !window.navigator?.maxTouchPoints) return state
+  const before = window.history.state
+  if (before?.acct !== state.acct || before.rchatOrigin !== state.rchatOrigin) return state
+  return nav === 'push' || before.rchatBack === true ? { ...state, rchatBack: true } : state
+}
+
 function firstSavedLogin(book: Book) {
   for (const instance of book.instances) {
     if (isClientHost(instance.origin)) continue

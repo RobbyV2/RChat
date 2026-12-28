@@ -1,13 +1,16 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Message } from '../../lib/api/gen'
-import { mediaBlobOf } from '../../lib/asks'
+import { ask, mediaBlobOf, sendTo } from '../../lib/asks'
 import { useAccount, useStore } from '../../lib/client/react'
 import { unb64u } from '../../lib/e2ee/bytes'
-import { FILE_KEY, openFile, type FileKey } from '../../lib/e2ee/file_seal'
+import { FILE_CHUNK, FILE_KEY, openFile, type FileKey } from '../../lib/e2ee/file_seal'
 import { fileKind } from '../../lib/file_card'
 import { sharing } from '../../lib/platform'
+import { PREVIEW_MAX } from '../../lib/sniff'
+import { audioCandidate } from '../../lib/voice_note/playback'
 import { FileCard } from '../file_card'
+import { AudioAttachment } from '../voice_note/player'
 
 type Load = { kind: 'idle' | 'loading' | 'failed' } | { kind: 'open'; blob: Blob }
 
@@ -29,6 +32,7 @@ const shownImage = (k: FileKey) => k.mime.startsWith('image/') && !!k.w && !!k.h
 export function SealedFile({ m, file }: { m: Message; file: unknown }) {
   const acct = useAccount()
   const own = useStore(s => s.me?.username === m.author.username)
+  const previews = useStore(s => s.settings.asset_previews)
   const key = useMemo(() => {
     const read = FILE_KEY.parse(file)
     return read.ok ? read.value : null
@@ -74,6 +78,41 @@ export function SealedFile({ m, file }: { m: Message; file: unknown }) {
     void open().then(blob => {
       if (blob) sharing().saveBlob(key.name, blob)
     })
+  const footer =
+    load.kind === 'failed' ? (
+      <p className="text-xs text-error">This file couldn&apos;t be decrypted</p>
+    ) : undefined
+  if (
+    previews &&
+    !image &&
+    !media.spoiler &&
+    !m.unreadable &&
+    media.kind === 'server' &&
+    (!key.media_id || key.media_id === media.id) &&
+    audioCandidate(key.name, key.mime, key.size)
+  )
+    return (
+      <AudioAttachment
+        key={JSON.stringify([m.id, media.id, key.sha256])}
+        name={key.name}
+        size={key.size}
+        own={own}
+        save={save}
+        busy={load.kind === 'loading'}
+        expires={media.expires_at}
+        data={{ 'data-e2ee-file': load.kind }}
+        footer={footer}
+        load={async signal => {
+          // Allow the authentication tags on top of the preview limit.
+          const sealed = await sendTo(
+            acct,
+            ask.mediaBlob(media.id, undefined, signal, PREVIEW_MAX + FILE_CHUNK)
+          )
+          signal.throwIfAborted()
+          return openFile(sealed, key)
+        }}
+      />
+    )
   const src = fullUrl ?? thumbUrl
   return (
     <FileCard
@@ -98,11 +137,7 @@ export function SealedFile({ m, file }: { m: Message; file: unknown }) {
           />
         ) : undefined
       }
-      footer={
-        load.kind === 'failed' ? (
-          <p className="text-xs text-error">This file couldn&apos;t be decrypted</p>
-        ) : undefined
-      }
+      footer={footer}
     />
   )
 }

@@ -3,8 +3,14 @@ import { cleanFile } from '../photo_details'
 export const MAX_FILES = 10
 export const MAX_BYTES = 25 * 1024 * 1024
 
+const totalBytes = (files: readonly { size: number }[]) => files.reduce((n, f) => n + f.size, 0)
+
+export function nextFileLimit(files: readonly { size: number }[]) {
+  return files.length >= MAX_FILES ? 0 : Math.max(0, MAX_BYTES - totalBytes(files))
+}
+
 export function checkAttachments(files: readonly { size: number }[]) {
-  if (files.length > MAX_FILES || files.reduce((n, f) => n + f.size, 0) > MAX_BYTES)
+  if (files.length > MAX_FILES || totalBytes(files) > MAX_BYTES)
     throw new Error('Attach up to 10 files totalling 25 MiB.')
 }
 

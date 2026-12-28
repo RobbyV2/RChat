@@ -107,6 +107,11 @@ test('grid columns change only at the named widths', () => {
   has(gridLook(3, 'none'), 'grid-cols-3')
 })
 
+test('word and numbered phrase tracks fit the panel and scale with the root font', () => {
+  has(gridLook('words', 'sm'), 'grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))]')
+  has(gridLook('phrase', 'sm'), 'grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]')
+})
+
 test('a divided stack lines its children apart, and a surface lines one edge or all', () => {
   has(stackLook('none', 'stretch', 'start', true), 'divide-y', 'divide-outline-variant')
   expect(stackLook('sm').includes('divide')).toBe(false)

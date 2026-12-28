@@ -49,6 +49,7 @@ test('the trusted Letter address stays separate from the display name and remote
   const { card, state } = setup()
   const html = card()
   expect(html).toContain('aria-label="Remote account"')
+  expect(html).toContain('aria-label="View profile picture"')
   expect(html).toContain('Hosted by')
   expect(html).toContain('Letter address')
   expect(html).toContain(address)
@@ -79,6 +80,7 @@ test('masking and streamer mode suppress copying the raw address', async () => {
   const { state, card } = setup()
   state.streamer = true
   expect(card()).not.toContain('Copy address')
+  expect(card()).not.toContain('View profile picture')
   expect(card()).not.toContain('alt="' + address + '"')
   state.streamer = false
   resetMasking()

@@ -105,7 +105,7 @@ export type Target =
   | { kind: 'embed'; message: Message; ord: number; banner: boolean; download?: () => void }
   // A file card, hosted or P2P: `now` reads the card as it is, null once it is gone.
   | { kind: 'file'; now(): FileMenu | null }
-  | { kind: 'picture'; subject: PictureSubject }
+  | { kind: 'picture'; subject: PictureSubject; lifetime?: AbortSignal }
   // The composer's Send button: `now` reads the draft as it is when a row runs.
   | { kind: 'composer'; now(): ComposerDraft | null }
   // A row of a scheduled messages list, as it is when a row runs.

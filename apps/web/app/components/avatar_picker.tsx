@@ -6,7 +6,7 @@ import { useStore } from '../lib/store'
 import type { ReactNode } from 'react'
 import type { AvatarKind } from '../lib/types'
 import { ColorField } from './color_field'
-import { Row, Stack } from './layout'
+import { ActionGrid, Row, Stack } from './layout'
 import { UserAvatar } from './user_avatar'
 import { CardButton, ColorInput } from './controls'
 import { notAName } from '../lib/names'
@@ -45,7 +45,6 @@ export function AvatarPicker({
       column
       pad="md"
       pressed={kind === value}
-      place="flex-1"
     >
       {avatar ? (
         avatar(value, value === 'color' ? color : background)
@@ -59,18 +58,18 @@ export function AvatarPicker({
           size={48}
         />
       )}
-      <span className="text-xs text-on-surface-variant">{label}</span>
+      <span className="max-w-full text-xs wrap-anywhere text-on-surface-variant">{label}</span>
     </CardButton>
   )
   return (
     <Stack gap="sm">
       <span className="text-sm text-on-surface-variant">Avatar</span>
-      <Row gap="md" align="stretch">
+      <ActionGrid label="Avatar">
         {option('identicon', 'Identicon')}
         {option('color', 'Color')}
-      </Row>
+      </ActionGrid>
       {kind === 'color' && (
-        <Row as="label" gap="md">
+        <Row as="label" gap="md" wrap>
           <span className="text-sm text-on-surface-variant">Background color</span>
           <ColorInput named="outside" value={color} disabled={disabled} onChange={onColor} />
         </Row>

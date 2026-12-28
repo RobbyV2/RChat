@@ -36,7 +36,7 @@ export function AppPeople({ editor, members, back }: Members & { back(): void })
               : 'Remove member'
           return (
             <Row gap="sm" wrap key={person.uid}>
-              <Stack gap="xs" place="min-w-0 flex-1">
+              <Stack gap="2xs" place="grow basis-40" look="wrap-anywhere">
                 <Name of={personCalled(person.display_name)} />
                 <span className="text-sm text-on-surface-variant">
                   {person.role} · {person.state}

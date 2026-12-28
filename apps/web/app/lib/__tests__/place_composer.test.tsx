@@ -6,6 +6,7 @@ import { AccountProvider } from '../client/react'
 import { P2pProvider } from '../client/p2p_react'
 import {
   attachDraftGif,
+  attachDraftRecording,
   attachDraftText,
   hasAttachmentSlot,
   composer,
@@ -30,9 +31,60 @@ import { ComposerGate } from '../../components/composer_gate'
 import { Composer } from '../../components/composer'
 import { ComposerStatus } from '../../components/typing_indicator'
 import { AttachButton, ComposerFiles } from '../../components/composer_files'
+import { AttachmentChoices, composerFit } from '../../components/voice_note/attach'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 import { peerServerView } from './peer_fixture'
 import { OVERRIDE_LINES, type ReplyPreference } from '../reply_preference'
+
+test('a 390px phone keeps Add, the microphone, a full line of text and Send', () => {
+  const fixed = [44, 44] // Add and Send. The mic gets a third target if there is room.
+  const compact = (width: number, rem = 16) => composerFit(width, 4, fixed, 4, 44, rem, true)
+  // Allow 8px on either side of the composer and another 8px inside the field.
+  expect(compact(390 - 32)).toBe('compact')
+  expect(compact(320 - 32)).toBe('compact')
+  expect(compact(320 - 32, 32)).toBe('menu')
+  expect(compact(700)).toBe('all')
+  expect(composerFit(358, 4, [...fixed, 44, 44], 4, 44, 16, true)).toBe('compact')
+  expect(composerFit(288, 4, [...fixed, 44, 44], 4, 44, 16, true)).toBe('menu')
+  expect(composerFit(400, 4, [32, 32], 3, 32, 16, true)).toBe('all')
+})
+
+test('Add exposes just the available controls, even in text-only conversations', () => {
+  const menu = (record?: () => void) =>
+    renderToStaticMarkup(<AttachmentChoices attach={() => {}} record={record} close={() => {}} />)
+  expect(menu()).toContain('Attach files')
+  expect(menu()).not.toContain('Record voice message')
+  expect(menu(() => {})).toContain('Record voice message')
+  const textOnly = renderToStaticMarkup(
+    <AttachmentChoices close={() => {}} tools={{ emoji: () => {}, later: () => {} }} />
+  )
+  expect(textOnly).toContain('Emoji')
+  expect(textOnly).toContain('Send later')
+  for (const name of [
+    'Attach files',
+    'Record voice message',
+    'Create poll',
+    'Create embed',
+    'GIFs',
+  ])
+    expect(textOnly).not.toContain(name)
+  const full = renderToStaticMarkup(
+    <AttachmentChoices
+      close={() => {}}
+      tools={{
+        emoji: () => {},
+        gifs: () => {},
+        poll: () => {},
+        embed: { full: true, add() {} },
+        later: () => {},
+      }}
+      snippets={() => {}}
+    />
+  )
+  for (const name of ['Emoji', 'GIFs', 'Create poll', 'Create embed', 'Send later', 'Snippets'])
+    expect(full).toContain(name)
+  expect(full.match(/disabled=""/g)).toHaveLength(1)
+})
 
 // Ann's side with the conversation on screen and a thread open beside it, a draft in each, and
 // what the side is asked recorded.
@@ -611,7 +663,17 @@ placeContract(composer, (kind, world) => {
     )
     expect(html.match(/data-pending-file/g)?.length).toBe(1)
     expect(html).toContain('cat.png')
-    expect(html).toContain('aria-label="Remove file"')
+    // The spoiler and remove actions each need a full touch target in the card's flow.
+    const tools =
+      html.match(
+        /<button[^>]*aria-label="(?:Remove file|Mark as spoiler|Unmark spoiler)"[^>]*>/g
+      ) ?? []
+    expect(tools).toHaveLength(2)
+    for (const control of tools) {
+      expect(control).toContain('app-target')
+      expect(control).not.toContain('absolute')
+    }
+    expect(html.match(/<div[^>]*data-pending-file[^>]*>/)?.[0]).not.toMatch(/\sh-\d+/)
     expect(html).toContain('aria-label="Describe this image"')
     expect(html).toContain(hosted ? 'aria-label="Attach a file"' : 'aria-label="Attach files"')
     ann.account.store.setState({
@@ -874,6 +936,91 @@ placeContract(composer, (kind, world) => {
     })
   }
 
+  test('voice joins the chosen main or thread draft without sending or replacing a file', () => {
+    const { account, app, place } = world().ann
+    const thread = seat(world(), [], 'thread')
+    const main = gated(() => {})
+    account.store.setState(s => ({
+      settings: { ...s.settings, asset_uploads: true, p2p_attachments: false },
+    }))
+    const render = (list: ComposerList) => {
+      Object.assign(account.store.getInitialState(), account.store.getState())
+      if (app) Object.assign(app.useP2p.getInitialState(), app.useP2p.getState())
+      return renderToStaticMarkup(
+        <AccountProvider session={account}>
+          <P2pProvider identity={app}>
+            <PlaceProvider place={place}>
+              <Composer list={list} />
+            </PlaceProvider>
+          </P2pProvider>
+        </AccountProvider>
+      )
+    }
+    const sent: string[] = []
+    account.store.setState({
+      sendMessage: () => void sent.push('main'),
+      sendThreadMessage: () => void sent.push('thread'),
+    } as never)
+    if (app) Object.assign(app.p2pDm, { send: async () => void sent.push('peer') })
+    for (const list of ['main', 'thread'] as const) {
+      const at = list === 'main' ? main : thread
+      const key = list === 'main' ? mainKey() : threadKey()
+      const other = list === 'main' ? threadKey() : mainKey()
+      const html = render(list)
+      expect(html).toContain('aria-label="Record voice message"')
+      expect(html).not.toContain('Attach recording')
+      const text = at.getText()
+      const file = new File(['voice'], 'voice-20260101-010101.webm', { type: 'audio/webm' })
+      expect(attachDraftRecording(at, other, file)).toBe(false)
+      expect(at.files.get().held).toHaveLength(0)
+      expect(attachDraftRecording(at, key, file)).toBe(true)
+      expect(at.files.get().held[0].file).toBe(file)
+      expect(at.getText()).toBe(text)
+      expect(sent).toEqual([])
+      const pending = render(list)
+      expect(pending).toContain('>Voice message</span>')
+      expect(pending).toContain('aria-label="Remove file"')
+      if (hosted) {
+        expect(pending).not.toContain('Record voice message')
+        expect(attachDraftRecording(at, key, new File(['other'], 'other.m4a'))).toBe(false)
+        expect(at.files.get().held[0].file).toBe(file)
+      }
+    }
+  })
+
+  test('a stale recording cannot attach after file access or write access is withdrawn', () => {
+    const main = gated(() => {})
+    const { account, app } = world().ann
+    const file = new File(['voice'], 'voice-20260101-010101.m4a', { type: 'audio/mp4' })
+    const settings = account.store.getState().settings
+    account.store.setState({
+      settings: { ...settings, asset_uploads: false, p2p_attachments: false },
+    })
+    expect(attachDraftRecording(main, mainKey(), file)).toBe(false)
+    account.store.setState({ settings: { ...settings, asset_uploads: true } })
+    if (app) app.useP2p.setState({ elsewhere: true })
+    else account.store.setState({ guest: true } as never)
+    expect(attachDraftRecording(main, mainKey(), file)).toBe(false)
+    expect(main.files.get().held).toHaveLength(0)
+  })
+
+  if (kind === 'hostedDm')
+    test('a hosted encrypted DM needs room for the sealed recording on the server', () => {
+      const main = gated(() => {})
+      const { account } = world().ann
+      account.store.setState(s => ({
+        settings: { ...s.settings, asset_uploads: false, p2p_attachments: true },
+        e2ee: {
+          ...s.e2ee,
+          modes: withLocal(s.e2ee.modes, world().dmId, { encrypt: true, ever: true }),
+        },
+      }))
+      expect(main.files.get().recordingBytes).toBe(0)
+      expect(attachDraftRecording(main, mainKey(), new File(['voice'], 'voice.m4a'))).toBe(false)
+      account.store.setState(s => ({ settings: { ...s.settings, asset_uploads: true } }))
+      expect(main.files.get().recordingBytes).toBeGreaterThan(0)
+    })
+
   test('poll creation follows the destination’s site switch', () => {
     const main = writableSeat()
     const store = world().ann.account.store
@@ -913,8 +1060,21 @@ placeContract(composer, (kind, world) => {
       </AccountProvider>
     )
     expect(html).toContain(`data-composer="${hosted ? 'hosted' : 'p2p'}"`)
+    // Center a short draft against the taller touch targets. The buttons stay at
+    // the bottom of a multiline draft while the tools share one line.
+    const row = html.match(/<div[^>]*data-composer-input-row[^>]*>/)?.[0]
+    expect(row).toContain('flex-nowrap')
+    expect(row).toContain('items-center')
+    const input = html.match(/<textarea[^>]*data-composer=[^>]*>/)?.[0]
+    expect(input).toContain('self-center')
+    expect(input).toContain('field-sizing:content')
+    expect(input).not.toContain('basis-full')
+    expect(html).not.toContain('pointer-coarse:-mx-')
     expect(html).toContain('see you at noon')
     expect(html).toContain('aria-label="Send"')
+    expect(html.includes('aria-label="Record voice message"')).toBe(
+      hasAttachmentSlot(main.files.get()) && main.files.get().recordingBytes !== 0
+    )
     expect(html.includes('aria-label="Create poll"')).toBe(main.state.get().poll !== null)
     expect(
       /disabled=""[^>]*aria-label="Create poll"|aria-label="Create poll"[^>]*disabled=""/.test(html)

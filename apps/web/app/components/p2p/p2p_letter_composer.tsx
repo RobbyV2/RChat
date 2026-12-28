@@ -28,6 +28,7 @@ import {
 } from '../../lib/p2p/letters/objects'
 import { isContact, withheld } from '../../lib/p2p/letters/store'
 import { Button, IconButton, InputChip, Select, TextArea, TextField } from '../controls'
+import { LetterRecorder } from '../letters/compose_files'
 import { ForwardPreview, useForwardSelection } from '../letters/forward'
 import { Row, Stack, Surface } from '../layout'
 import { useAction } from '../loaded'
@@ -187,7 +188,7 @@ export function PeerComposer({
     draft.subject ||
     Object.values(accounts).some(Boolean)
   )
-  const textOnly = app.p2pHost.textOnly()
+  const textOnly = useStore(() => app.p2pHost.textOnly())
   const unavailable = chosen.some(a => !isAccount(a) && !roster.some(c => address(c.ik) === a))
   let destination: LetterDraft | undefined
   let invalid: string | null = null
@@ -199,6 +200,18 @@ export function PeerComposer({
   const forward = snapshot?.quotes.at(-1)?.source
   const id = slot?.id
   const mode = slot?.mode
+  const addFiles = (added: File[]) => {
+    if (!added.length || busy || discard || scheduling || snapshot || app.p2pHost.textOnly()) return
+    const next = [...files, ...added]
+    try {
+      checkAttachments(next)
+      setEdited(true)
+      setFileError(null)
+      setFiles(next)
+    } catch (error) {
+      setFileError(errorText(error))
+    }
+  }
   useEffect(() => {
     if (!id || !edited || last.current) return
     const row = {
@@ -562,15 +575,8 @@ export function PeerComposer({
                 className="hidden"
                 aria-label="P2P attachments"
                 onChange={e => {
-                  const next = [...files, ...Array.from(e.target.files ?? [])]
+                  addFiles(Array.from(e.target.files ?? []))
                   e.target.value = ''
-                  try {
-                    checkAttachments(next)
-                    setFileError(null)
-                    setFiles(next)
-                  } catch (error) {
-                    setFileError(errorText(error))
-                  }
                 }}
               />
               {!textOnly && (
@@ -578,6 +584,20 @@ export function PeerComposer({
                   <Button icon={Paperclip} onClick={() => input.current?.click()}>
                     Attach files
                   </Button>
+                  <LetterRecorder
+                    key={JSON.stringify([
+                      account.renderKey,
+                      app.localId,
+                      owner,
+                      id,
+                      draft.cid,
+                      draft.parent,
+                    ])}
+                    mode={mixed ? 'hosted' : 'peer'}
+                    files={files}
+                    disabled={busy || discard || scheduling}
+                    add={addFiles}
+                  />
                   <span className="text-xs text-on-surface-variant">
                     Up to 10 files, 25 MiB total
                   </span>

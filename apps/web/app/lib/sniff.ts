@@ -19,6 +19,9 @@ const MP4_BRANDS = new Set([
   'iso4',
   'iso5',
   'iso6',
+  'iso7',
+  'iso8',
+  'iso9',
   'mp41',
   'mp42',
   'avc1',
@@ -45,7 +48,8 @@ const ebmlDocType = (b: Uint8Array) => {
   return ''
 }
 
-// `audioHint` only picks between the two passive players for a WebM, whose container is the same.
+// MP4 and WebM can carry either audio or video. The hint only chooses the player
+// once the bytes have identified a supported container.
 export const sniff = (head: Uint8Array, audioHint = false): Sniffed | null => {
   const b = head
   if (starts(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
@@ -60,7 +64,9 @@ export const sniff = (head: Uint8Array, audioHint = false): Sniffed | null => {
   if (ascii(b, 4, 4) === 'ftyp') {
     const brand = ascii(b, 8, 4)
     if (brand === 'avif' || brand === 'avis') return { mime: 'image/avif', kind: 'image' }
-    if (MP4_BRANDS.has(brand)) return { mime: 'video/mp4', kind: 'video' }
+    if (brand === 'M4A ') return { mime: 'audio/mp4', kind: 'audio' }
+    if (MP4_BRANDS.has(brand))
+      return audioHint ? { mime: 'audio/mp4', kind: 'audio' } : { mime: 'video/mp4', kind: 'video' }
     return null
   }
   if (starts(b, [0x1a, 0x45, 0xdf, 0xa3]) && ebmlDocType(b) === 'webm')
@@ -262,6 +268,7 @@ const KINDS: Record<string, PreviewKind> = {
   'image/avif': 'image',
   'video/mp4': 'video',
   'video/webm': 'video',
+  'audio/mp4': 'audio',
   'audio/webm': 'audio',
   'audio/ogg': 'audio',
   'audio/mpeg': 'audio',
@@ -272,16 +279,23 @@ const KINDS: Record<string, PreviewKind> = {
 export const kindOf = (type: string): PreviewKind | null =>
   Object.hasOwn(KINDS, type) ? KINDS[type] : null
 
+// The recorder's portable name also identifies a note on paths that have no MIME.
+export const isVoiceNote = (filename: string) => /^voice-\d{8}-\d{6}\.(webm|m4a)$/i.test(filename)
+
+// A received letter can have a filename without a declared type.
+const audioName = (filename: string) => /\.(weba|m4a)$/i.test(filename) || isVoiceNote(filename)
+
 // What a file name suggests, only to decide whether a preview is worth fetching; the bytes still
 // decide what is shown.
 export const guessKind = (filename: string): PreviewKind | null => {
   const ext = /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase() ?? ''
   if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'].includes(ext)) return 'image'
+  if (audioName(filename)) return 'audio'
   if (['mp4', 'm4v', 'webm', 'mov'].includes(ext)) return 'video'
-  if (['mp3', 'ogg', 'oga', 'opus', 'wav', 'weba'].includes(ext)) return 'audio'
+  if (['mp3', 'ogg', 'oga', 'opus', 'wav'].includes(ext)) return 'audio'
   return null
 }
 
-// For a WebM, whether to use the audio player: an audio name or declared type.
+// For a shared container, whether to use the audio player.
 export const audioHint = (filename: string, declared: string | null) =>
-  /\.weba$/i.test(filename) || (declared ?? '').toLowerCase().startsWith('audio/')
+  audioName(filename) || (declared ?? '').toLowerCase().startsWith('audio/')

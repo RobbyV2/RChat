@@ -131,8 +131,8 @@ export function ApplicationTile({ app, open }: { app: ApplicationSummary; open()
   return (
     <Surface tone="low" pad="md" radius="lg">
       <Row gap="sm" wrap>
-        <Stack gap="xs" place="min-w-0 flex-1">
-          <strong className="break-words">
+        <Stack gap="2xs" place="grow basis-40" look="wrap-anywhere">
+          <strong>
             <Covered what="value">
               <Masked text={app.name} />
             </Covered>
@@ -162,7 +162,7 @@ function Directory({ select }: { select(id: string, secret?: string | null): voi
     list.refresh()
   }
   return (
-    <Stack gap="xl">
+    <Stack gap="lg">
       <Stack as="section" gap="sm">
         <h3 className="font-medium">Your applications</h3>
         <Loaded load={apps} what="your applications" empty="No applications yet.">

@@ -57,6 +57,7 @@ export const fileActions: Action[] = [
   extra('preview', 'file_show_preview', 120),
   extra('audio', 'file_play_audio', 130),
   extra('video', 'file_play_video', 130),
+  extra('transcript', 'file_view_transcript', 140),
   {
     id: 'file_copy_link',
     title: 'Copy link',
@@ -93,7 +94,7 @@ export const fileActions: Action[] = [
     icon: Copy,
     ...file,
     order: 210,
-    available: ctx => cardOf(ctx) !== null,
+    available: ctx => !!cardOf(ctx)?.name,
     run: ctx => {
       const card = cardOf(ctx)
       if (card) void copyText(card.name)

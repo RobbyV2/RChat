@@ -36,7 +36,7 @@ export function Customize({
     })
   return (
     <Dialog title="Channels and roles" full onClose={onClose}>
-      <Stack gap="xl" data-browse-channels>
+      <Stack gap="xl" look="wrap-anywhere" data-browse-channels>
         {!!questions.length && (
           <Stack gap="md">
             {questions.map(q => {

@@ -219,6 +219,7 @@ export class RemoteVoiceSeat {
       const source = {
         place: HostedServer.open(account, '\0remote' + placeKey(room)),
         sharingScreen: () => this.rtc.sharing,
+        remoteVoice: { me: this.me, view: this.view },
       }
       const claim = await client.calls.request(source, () => this.leave(), current)
       if (!current()) return claim?.release()

@@ -57,22 +57,23 @@ function NameField() {
   const identity = useP2pApp()!
   const { p2p } = identity
 
+  const id = useId()
   const name = useP2p(s => s.name)
   const [value, setValue] = useState(name)
   useEffect(() => setValue(name), [name])
   const clean = cleanName(value)
   return (
-    <Row gap="sm" align="stretch">
-      <NameInput
-        value={value}
-        maxLength={32}
-        onChange={e => setValue(e.target.value)}
-        aria-label="P2P display name"
-      />
-      <Button onClick={() => void p2p.setName(value)} disabled={!clean || clean === name}>
-        Save
-      </Button>
-    </Row>
+    <>
+      <label htmlFor={id} className="text-sm font-medium">
+        Name shown to contacts
+      </label>
+      <Row gap="sm" align="stretch">
+        <NameInput id={id} value={value} maxLength={32} onChange={e => setValue(e.target.value)} />
+        <Button onClick={() => void p2p.setName(value)} disabled={!clean || clean === name}>
+          Save
+        </Button>
+      </Row>
+    </>
   )
 }
 
@@ -266,7 +267,7 @@ function AutoSelect({
         {label}
       </label>
       <Select
-        fit
+        grow={false}
         surface="high"
         id={id}
         value={value}
@@ -629,8 +630,7 @@ function P2pSectionBody() {
             <p className="text-sm font-medium">Your contact code</p>
             <MyCode />
           </Surface>
-          <Surface pad="sm" inset="bar" gap="2xs" tone="plain" radius="none">
-            <p className="text-sm font-medium">Name shown to contacts</p>
+          <Surface pad="sm" inset="bar" gap="xs" tone="plain" radius="none">
             <NameField />
             <Name
               as="p"

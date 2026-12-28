@@ -178,6 +178,20 @@ test('settings search has one field and no inactive list for assistive tech to b
   expect(/id="row-name"[^>]+tabindex="-1"/.test(html)).toBe(true)
 })
 
+test('keyboard navigation leaves room for focus at the edges of both settings panes', () => {
+  const html = page('general')
+  for (const pane of ['nav', 'content']) {
+    const classes = html.split(`data-settings-scroll="${pane}" class="`)[1].split('"')[0]
+    expect(classes).toContain('scroll-py-1.5')
+  }
+  // Search can land on a whole section or on a row taller than its scroll pane.
+  for (const target of ['data-section-body="general"', 'id="row-name"']) {
+    const classes = html.split(target)[1].split('>')[0]
+    expect(classes).toContain('-outline-offset-2')
+    expect(classes).toContain('focus-visible:outline-2')
+  }
+})
+
 const grouped: PageSection[] = [
   {
     id: 'one',
@@ -364,7 +378,7 @@ test('groups stack on the space between groups, each heading over its rows, and 
     />
   )
   const outer = html.match(/^<div class="([^"]*)"/)?.[1] ?? ''
-  expect(outer.split(' ')).toContain('gap-(--space-xl)')
+  expect(outer.split(' ')).toContain('gap-(--space-lg)')
   expect(html.match(/<section /g)?.length).toBe(2)
   expect(html.indexOf('aria-label="First"')).toBeLessThan(html.indexOf('aria-label="All (5)"'))
   expect(html).toContain('<h2 class="')

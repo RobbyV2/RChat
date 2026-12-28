@@ -63,8 +63,8 @@ export function UnreadDivider() {
       aria-label="New messages"
       tone="plain"
       radius="none"
-      pad="lg"
-      inset="bar"
+      pad="md"
+      inset="line"
     >
       <Row gap="none">
         <div className="h-px flex-1 bg-danger/80" />

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Overlay, Sheet, TopDialog } from '../../components/ui'
+import { Overlay, Sheet, SheetGrip, TopDialog } from '../../components/ui'
 
 const attr = (html: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(html)?.[1]
 
@@ -56,7 +56,7 @@ test('a sheet is a labelled modal panel over a dim backdrop, on its layer', () =
     </Sheet>
   )
   expect(html).toContain(
-    'fixed inset-x-0 top-app h-app overflow-hidden overscroll-contain *:pointer-events-auto z-top'
+    'fixed inset-x-0 top-app h-app overflow-clip overscroll-contain *:pointer-events-auto z-top'
   )
   expect(html).toContain('data-backdrop')
   expect(html).toContain('bg-scrim/40')
@@ -65,6 +65,8 @@ test('a sheet is a labelled modal panel over a dim backdrop, on its layer', () =
   expect(panel).toContain('tabindex="-1"')
   expect(panel).toContain('aria-label="Inbox"')
   expect(panel).toContain('data-inbox=""')
+  expect(panel).toContain('absolute inset-x-0 bottom-0')
+  expect(panel).toContain('overflow-y-auto overscroll-contain')
   expect(panel).toContain('rounded-t-3xl')
   expect(panel).toContain('data-sheet=""')
   expect(html).toContain('pt-3 pb-2')
@@ -103,19 +105,23 @@ test('the backdrop dims the app area, as a dialog backdrop does', () => {
   expect(html).toContain('top-app h-app')
 })
 
-test('only a grip with drag handlers keeps touches from scrolling', () => {
+test('every sheet grip captures drags while the body can scroll', () => {
   const plain = renderToStaticMarkup(
     <Sheet role="menu" scroll onClose={() => {}}>
       body
     </Sheet>
   )
   expect(plain).toContain('pt-3 pb-2')
-  expect(plain).not.toContain('touch-none')
+  expect(plain).toContain('data-sheet-grip=""')
+  expect(plain).toContain('touch-none')
+  expect(panelOf(plain)).not.toContain('touch-none')
   const handle = renderToStaticMarkup(
-    <Sheet aria-label="Emoji" gripProps={{ onTouchStart: () => {} }} onClose={() => {}}>
-      body
+    <Sheet aria-label="Profile" grip={false} onClose={() => {}}>
+      <SheetGrip overBanner />
     </Sheet>
   )
+  expect(handle.match(/data-sheet-grip=/g)).toHaveLength(1)
+  expect(handle).toContain('absolute top-0 left-1/2 z-raised')
   expect(handle).toContain('touch-none')
 })
 

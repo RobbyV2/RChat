@@ -32,9 +32,7 @@ export function matchesMedia(head: Uint8Array, mime: string) {
   const type = safeType(head, kind === 'audio')
   if (mime === 'audio/mp4' || mime === 'video/mp4') {
     const brand = String.fromCharCode(...head.subarray(8, 12))
-    if (brand === 'M4A ' || /^iso[789]$/.test(brand))
-      return String.fromCharCode(...head.subarray(4, 8)) === 'ftyp'
-    return type === 'video/mp4' && !['qt  ', 'dash', 'mmp4'].includes(brand)
+    return type === mime && !['qt  ', 'dash', 'mmp4'].includes(brand)
   }
   if (type !== mime) return false
   if (mime !== 'audio/mpeg') return true
@@ -53,6 +51,22 @@ export function matchesMedia(head: Uint8Array, mime: string) {
 // A file is a replacement. An omitted change retains the existing photo, while
 // null explicitly removes it. The file stays local until the user submits.
 export type PhotoChange = File | null | undefined
+
+export type PostDraft = { body: string; photo?: PhotoChange; suggestedCaption?: boolean }
+
+// The server requires text even for an audio-only post. A writer's own text
+// survives attachment changes. The initial suggestion belongs to its recording.
+export function withPostAttachment(
+  draft: PostDraft,
+  photo: PhotoChange,
+  recorded = false
+): PostDraft {
+  if (draft.photo === photo) return draft
+  const body = draft.suggestedCaption ? '' : draft.body
+  return recorded && photo && !body.trim()
+    ? { body: 'Voice message', photo, suggestedCaption: true }
+    : { body, photo }
+}
 
 // Keep the composer and peer adapter's three-way change contract. Removing or
 // replacing the selected File also releases its description and companion files.

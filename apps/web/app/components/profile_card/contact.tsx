@@ -82,26 +82,24 @@ export function ContactActions({
   const mail = useStore(s => !!s.token && s.settingsLoaded && !s.policyPending && canOpenLetters(s))
   const recipient = local && mail ? localLetterRecipient(account, username) : null
   return (
-    <Stack gap="sm">
+    <Stack gap="xs">
       <Row role="group" aria-label="Contact" gap="xs" wrap>
         {follow && local && <FollowAuthor username={username} server={server} />}
         <Button
           variant="filled"
-          size="md"
           aria-expanded={!blocked && expanded}
           aria-controls={expanded ? id : undefined}
           disabled={!!blocked}
           aria-describedby={blocked ? id : undefined}
           onClick={() => expand(!expanded)}
-          place="grow min-w-0 max-w-full"
+          place="max-w-full"
         >
           Message
         </Button>
         {recipient && (
           <Button
             variant="tonal"
-            size="md"
-            place="grow min-w-0 max-w-full"
+            place="max-w-full"
             onClick={() => {
               if (session.aborted || localLetterRecipient(account, username) !== recipient) return
               close()

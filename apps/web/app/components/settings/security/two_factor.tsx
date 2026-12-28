@@ -21,7 +21,7 @@ import { sharing } from '../../../lib/platform'
 import { errorText } from '../../../lib/slices/ctx'
 import { ReAuthPrompt } from '../../backup_phrase/reauth_prompt'
 import { Button, CheckRow } from '../../controls'
-import { Row, Stack } from '../../layout'
+import { Grid, Row, Stack } from '../../layout'
 import { Loaded, useAccountSource } from '../../loaded'
 import { Name } from '../../name'
 import { useConfirmation } from '../../sso/use_confirmation'
@@ -47,18 +47,18 @@ export function RecoveryList({ codes, done }: { codes: string[]; done(): void })
     if (current()) setNote(ok ? success : failure)
   }
   return (
-    <Stack gap="md">
+    <Stack gap="md" look="@container">
       <p>
         Each code works once when you can’t use your authenticator app. Save them now. You won’t see
         this list again.
       </p>
-      <ol className="grid sm:grid-cols-2">
+      <Grid as="ol" cols={1} gap="sm" lineGap="2xs" look="@sm:grid-cols-2 wrap-anywhere">
         {codes.map((code, i) => (
           <li key={i} aria-label={recoveryLine(i, codes.length, code)}>
             <code className="select-all">{code}</code>
           </li>
         ))}
-      </ol>
+      </Grid>
       <Row gap="sm" wrap>
         <Button
           onClick={() =>
@@ -148,7 +148,7 @@ function Enrol({
   return (
     <Stack as="form" gap="md" onSubmit={submit}>
       <p>Scan this QR code with your authenticator app or enter the setup key.</p>
-      <Stack gap="md" rowFrom="md">
+      <Row gap="md" wrap>
         <svg
           role="img"
           aria-label="Authenticator setup QR code"
@@ -160,7 +160,7 @@ function Enrol({
           <rect fill="white" width={qr.size} height={qr.size} />
           <path fill="black" shapeRendering="crispEdges" d={qr.path} />
         </svg>
-        <Stack gap="sm" place="min-w-0">
+        <Stack gap="sm" place="grow basis-40" look="wrap-anywhere">
           {setup.uri.startsWith('otpauth://totp/') && (
             <a className="md:hidden text-primary underline" href={setup.uri} rel="noreferrer">
               Open in authenticator app
@@ -182,14 +182,14 @@ function Enrol({
             {issuerLabel(issuer, account.conn.host)} · Time based, 6 digits
           </p>
         </Stack>
-      </Stack>
+      </Row>
       <p>
         With codes on, your backup phrase alone can’t sign you in. Keep your recovery codes too.
       </p>
       <AuthenticatorField input={input} change={setInput} />
       <FieldError message={error} />
       <CheckRow label="Sign out my other sessions" checked={endOthers} onChange={setEndOthers} />
-      <Row gap="sm" justify="end">
+      <Row gap="sm" wrap justify="end">
         <Button disabled={busy} onClick={cancel}>
           Cancel
         </Button>

@@ -126,9 +126,9 @@ export function ScheduledLetters({
     )
   }
   return (
-    <Stack gap="sm" place="min-h-0 min-w-0 flex-1" data-letter-scroll="">
-      <Surface tone="plain" radius="none" pad="sm" inset="bar">
-        <Row gap="xs" justify="between">
+    <Stack gap="none" place="min-h-0 min-w-0 flex-1" data-letter-scroll="">
+      <Surface tone="plain" radius="none" pad="sm" inset="bar" gap="2xs">
+        <Row gap="xs" justify="between" wrap>
           <Button icon={ArrowLeft} onClick={close}>
             Back to letters
           </Button>

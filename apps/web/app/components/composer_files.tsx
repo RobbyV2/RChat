@@ -1,12 +1,12 @@
 'use client'
 
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import {
   Eye,
   EyeOff,
   File as FileIcon,
   Loader2,
-  Plus,
+  Mic,
   Server,
   Share2,
   Waypoints,
@@ -16,11 +16,18 @@ import { describableFile } from '../lib/alt_text'
 import type { UploadMode } from '../lib/attachments'
 import { fmtSize } from '../lib/bytes'
 import { FUNCTIONAL } from '../lib/motion/functional'
-import type { Compose, DraftFile } from '../lib/place/composer'
+import {
+  attachDraftRecording,
+  hasAttachmentSlot,
+  type Compose,
+  type DraftFile,
+} from '../lib/place/composer'
+import { useAccount } from '../lib/client/react'
+import { isHosted } from '../lib/place/place'
+import { FileAndVoiceButton, type ExtraTools } from './voice_note/attach'
 import { useLive, usePlace } from '../lib/place/react'
-import { downloadName } from '../lib/sniff'
+import { downloadName, isVoiceNote } from '../lib/sniff'
 import { SnippetContext } from './snippet_context'
-import { longPress } from './context_menu'
 import { AltField } from './alt_text'
 import { Chip, IconButton } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
@@ -53,71 +60,82 @@ function FileCard({ compose, f, peer }: { compose: Compose; f: DraftFile; peer: 
   const hint = useUploadHint(place?.kind === 'hostedServer' ? place.server : null)
   const thumb = useThumb(compose, f)
   const { mode, status } = f
+  const name = downloadName(f.file.name)
+  const voice = isVoiceNote(name) && f.file.type.startsWith('audio/')
+  const Icon = voice ? Mic : FileIcon
   return (
     <Surface
       data-pending-file
-      pad="sm"
+      pad="xs"
+      gap="2xs"
       tone="base"
       radius="lg"
-      justify="between"
-      look={`h-24 border ${peer ? 'border-dashed border-tertiary/60' : 'border-outline-variant'}`}
-      place="relative"
+      look={`border ${peer ? 'border-dashed border-tertiary/60' : 'border-outline-variant'}`}
     >
-      <IconButton
-        icon={X}
-        label="Remove file"
-        tone="filled-danger"
-        size="xs"
-        onClick={() => compose.detach(f.id)}
-        place="absolute -top-2 -right-2"
-      />
-      <Row gap="2xs" justify="between">
+      <Row gap="xs">
         {thumb ? (
-          <img src={thumb} alt="" aria-hidden className="h-10 w-14 rounded object-cover" />
+          <img src={thumb} alt="" aria-hidden className="h-10 w-14 shrink-0 rounded object-cover" />
         ) : (
-          <FileIcon size={20} className={peer ? 'text-tertiary' : 'text-primary'} />
-        )}
-        <Row gap="2xs">
-          {mode && (
-            <Chip
-              title={notAName(modeTitle(mode.now, mode.switchable, hint))}
-              onClick={() => compose.toggleMode(f.id)}
-              disabled={!mode.switchable}
-              on={mode.now === 'p2p'}
-              icon={mode.now === 'p2p' ? Share2 : Server}
-            >
-              {mode.now === 'p2p' ? 'P2P' : 'Server'}
-            </Chip>
-          )}
-          <IconButton
-            icon={f.spoiler ? EyeOff : Eye}
-            label={f.spoiler ? 'Unmark spoiler' : 'Mark as spoiler'}
-            size="sm"
-            pressed={f.spoiler}
-            onClick={() => compose.toggleSpoiler(f.id)}
+          <Icon
+            size={20}
+            aria-hidden
+            className={peer ? 'shrink-0 text-tertiary' : 'shrink-0 text-primary'}
           />
-        </Row>
-      </Row>
-      <span className="truncate text-xs">
-        {f.spoiler ? 'Spoiler · ' : ''}
-        {downloadName(f.file.name)}
-      </span>
-      {status && (
-        <Row as="span" gap="2xs">
-          {status.kind === 'preparing' && (
-            <Loader2 size={10} className={`text-on-surface-variant ${FUNCTIONAL.spinSafe}`} />
-          )}
-          <span
-            className={`text-2xs tabular-nums ${status.kind === 'failed' ? 'text-error' : 'text-on-surface-variant'}`}
-          >
-            {status.kind === 'failed'
-              ? status.why
-              : status.kind === 'ready'
-                ? fmtSize(status.bytes)
-                : `Preparing ${Math.floor(status.done * 100)}%`}
+        )}
+        <Stack gap="none" place="flex-1">
+          <span className="truncate text-xs" title={voice ? name : undefined}>
+            {f.spoiler ? 'Spoiler · ' : ''}
+            {voice ? 'Voice message' : name}
           </span>
-        </Row>
-      )}
+          {status && (
+            <Row as="span" gap="2xs">
+              {status.kind === 'preparing' && (
+                <Loader2
+                  size={10}
+                  className={`shrink-0 text-on-surface-variant ${FUNCTIONAL.spinSafe}`}
+                />
+              )}
+              <span
+                className={`min-w-0 text-2xs wrap-anywhere tabular-nums ${status.kind === 'failed' ? 'text-error' : 'text-on-surface-variant'}`}
+              >
+                {status.kind === 'failed'
+                  ? status.why
+                  : status.kind === 'ready'
+                    ? fmtSize(status.bytes)
+                    : `Preparing ${Math.floor(status.done * 100)}%`}
+              </span>
+            </Row>
+          )}
+        </Stack>
+      </Row>
+      <Row gap="2xs" wrap>
+        {mode && (
+          <Chip
+            title={notAName(modeTitle(mode.now, mode.switchable, hint))}
+            onClick={() => compose.toggleMode(f.id)}
+            disabled={!mode.switchable}
+            on={mode.now === 'p2p'}
+            icon={mode.now === 'p2p' ? Share2 : Server}
+          >
+            {mode.now === 'p2p' ? 'P2P' : 'Server'}
+          </Chip>
+        )}
+        <IconButton
+          icon={f.spoiler ? EyeOff : Eye}
+          label={f.spoiler ? 'Unmark spoiler' : 'Mark as spoiler'}
+          size="sm"
+          place="ml-auto"
+          pressed={f.spoiler}
+          onClick={() => compose.toggleSpoiler(f.id)}
+        />
+        <IconButton
+          icon={X}
+          label="Remove file"
+          tone="filled-danger"
+          size="sm"
+          onClick={() => compose.detach(f.id)}
+        />
+      </Row>
     </Surface>
   )
 }
@@ -128,16 +146,16 @@ export function ComposerFiles({ compose }: { compose: Compose }) {
   if (!held.length) return null
   return (
     <Surface
-      pad="sm"
+      pad="2xs"
       tone="plain"
       radius="none"
       align="start"
       place="w-full overflow-x-auto"
       aria-label="Files to send"
     >
-      <Row gap="md" align="stretch">
+      <Row gap="sm" align="stretch">
         {held.map(f => (
-          <div key={f.id} className="w-48 shrink-0">
+          <div key={f.id} className="w-52 shrink-0">
             <Stack gap="2xs">
               <FileCard compose={compose} f={f} peer={peer} />
               {describableFile(f.file.name, f.file.type) && (
@@ -168,49 +186,39 @@ export function ComposerFiles({ compose }: { compose: Compose }) {
   )
 }
 
-// The button that adds files to a draft; nothing where none can be added.
-export function AttachButton({ compose }: { compose: Compose }) {
-  const { add, disabledReason } = useLive(compose.files)
-  const input = useRef<HTMLInputElement>(null)
+// Recording follows the same destination and permission gates as an attached file.
+export function AttachButton({ compose, tools }: { compose: Compose; tools?: ExtraTools }) {
+  const account = useAccount()
+  const session = account.lifetime.sessionMark()
+  const place = usePlace()
+  const peer = place && !isHosted(place) ? place.app : null
+  const { key, listKey } = useLive(compose.state)
+  const files = useLive(compose.files)
+  const { add, disabledReason } = files
   const snippets = useContext(SnippetContext)
-  if (add === null && !snippets)
-    return disabledReason ? (
-      <IconButton icon={Plus} label="File attachments are off for your account." tight disabled />
-    ) : null
-  const attach = () => input.current?.click()
-  const open = () => (snippets ? snippets.open(add === null ? undefined : attach) : attach())
+  if (key === null || (!add && !snippets && !disabledReason && !tools)) return null
+  const current = () =>
+    !session.aborted &&
+    (!peer || (peer.isCurrent() && account.identities.viewed() === peer)) &&
+    compose.state.get().key === key
   return (
-    <>
-      <IconButton
-        icon={Plus}
-        label={
-          snippets
-            ? add
-              ? 'Add to message'
-              : 'Snippets'
-            : add === 'many'
-              ? 'Attach files'
-              : 'Attach a file'
-        }
-        tight
-        onClick={open}
-        aria-haspopup={snippets ? 'dialog' : undefined}
-        {...(snippets ? longPress(open) : {})}
-      />
-      {add && (
-        <input
-          ref={input}
-          type="file"
-          multiple={add === 'many'}
-          data-file-input
-          className="hidden"
-          onChange={e => {
-            compose.attach(Array.from(e.target.files ?? []))
-            e.target.value = ''
-          }}
-        />
-      )}
-    </>
+    <FileAndVoiceButton
+      key={JSON.stringify([account.renderKey, peer?.localId, listKey, key])}
+      snippets={snippets}
+      many={add === 'many'}
+      filesOff={!add}
+      disabledReason={disabledReason}
+      tools={tools}
+      canRecord={hasAttachmentSlot(files)}
+      maxBytes={files.recordingBytes}
+      select={chosen => {
+        if (current() && compose.files.get().add) compose.attach(chosen)
+      }}
+      recorded={file => {
+        if (!current() || !attachDraftRecording(compose, key, file))
+          throw new Error('The recording could not be added to this draft.')
+      }}
+    />
   )
 }
 

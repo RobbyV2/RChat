@@ -40,7 +40,8 @@ function filesUnder(root: string, prefix: string, skip: Set<string>) {
         if (/\.(?:map|br|gz)$/.test(name)) continue
         const relativePath = relative(root, path).split('\\').join('/')
         const url = prefix + relativePath
-        if (!skip.has(url)) files.push(url)
+        // The speech worker stores its runtime only after the user enables transcription.
+        if (!skip.has(url) && !url.startsWith('/transcription/')) files.push(url)
       }
     }
   }

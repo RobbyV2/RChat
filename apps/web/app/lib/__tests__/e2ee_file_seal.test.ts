@@ -9,6 +9,7 @@ import {
   FILE_CHUNK,
   THUMB_MAX,
   fileChunks,
+  sealedFileCapacity,
   fitThumb,
   openBytes,
   openFile,
@@ -34,6 +35,13 @@ const key = unhex(v14.in.key) as Uint8Array
 const prefix = unhex(v14.in.prefix) as Uint8Array
 const data = Uint8Array.from({ length: v14.in.size }, (_, i) => i % 251)
 const STEP = FILE_CHUNK + 16
+
+test('a recording must fit whole sealed chunks inside the upload limit', () => {
+  expect(sealedFileCapacity(STEP - 1)).toBe(0)
+  expect(sealedFileCapacity(STEP)).toBe(FILE_CHUNK)
+  expect(sealedFileCapacity(2 * STEP - 1)).toBe(FILE_CHUNK)
+  expect(sealedFileCapacity(2 * STEP)).toBe(2 * FILE_CHUNK)
+})
 
 test('files seal as the shared vector says', async () => {
   const sealed = await sealBytes(key, prefix, data)

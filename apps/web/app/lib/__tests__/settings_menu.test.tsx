@@ -178,7 +178,7 @@ describe('settings nav', () => {
 describe('where each request to open settings lands', () => {
   const CALLERS: [string, ActiveDialog, string][] = [
     ['the rail gear and the instance tile', { kind: 'settings' }, 'profile'],
-    ['Edit profile on the profile card', { kind: 'settings' }, 'profile'],
+    ['Edit profile on the profile card', { kind: 'settings', section: 'profile' }, 'profile'],
     ['Add a description on the profile card', { kind: 'settings', focus: 'bio' }, 'profile'],
     ['Change display name', { kind: 'settings', focus: 'display_name' }, 'profile'],
     ['the "settings" id', { kind: 'settings', section: 'settings' }, 'general'],
@@ -257,6 +257,20 @@ describe('Profile', () => {
     expect(html).toContain('Log out')
     expect(html).toContain('About <span class="streamer">Alpha</span>')
     expect(html).toContain('alpha-id')
+  })
+
+  test('the account card can show the full handle and host when the text is enlarged', () => {
+    const html = signedIn({ kind: 'settings' })
+    const card = html.slice(
+      html.indexOf('data-account-card'),
+      html.indexOf('aria-label="Account options"')
+    )
+    for (const label of ['@alice', 'chat.a.test']) {
+      expect(card).toContain(label)
+      const group = card.slice(0, card.indexOf(label)).split('<div').at(-1)
+      expect(group).toContain('wrap-anywhere')
+      expect(group).not.toContain('truncate')
+    }
   })
 
   test('the style and the choice per slot show only while animations are on', () => {

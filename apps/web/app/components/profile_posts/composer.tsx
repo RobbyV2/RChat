@@ -13,13 +13,7 @@ import {
   type PostSource,
   type SocialDraft,
 } from '../../lib/profile_posts/model'
-import {
-  mayAttach,
-  mediaKind,
-  photoLimit,
-  photoProblem,
-  type PhotoChange,
-} from '../../lib/profile_posts/photo'
+import { mayAttach, mediaKind, photoLimit, photoProblem } from '../../lib/profile_posts/photo'
 import { pollProblem, warningProblem, type ProfilePollInput } from '../../lib/profile_posts/polls'
 import {
   socialAccess,
@@ -31,6 +25,7 @@ import { Row, Stack } from '../layout'
 import { useAction } from '../loaded'
 import { DialogActions, FieldError } from '../ui'
 import { PollEditor } from './interaction/polls'
+import { usePostDraft } from './media_picker'
 import { PhotoPicker } from './photo'
 
 type EditorProps = {
@@ -96,7 +91,13 @@ export function PostEditor(props: EditorProps) {
       (source.kind === 'peer' || s.me?.username === source.viewer)
   )
   if (!current || !source.viewer || (original && original.author !== source.viewer)) return null
-  const key = [account.renderKey, source.kind, source.viewer, original?.id].join('/')
+  const key = JSON.stringify([
+    account.renderKey,
+    source.kind,
+    source.viewer,
+    source.server,
+    original?.id,
+  ])
   return source.kind === 'peer' ? (
     <Composer key={key} {...props} policy={null} />
   ) : (
@@ -134,8 +135,7 @@ function Composer({
   const account = useAccount()
   const [session] = useState(() => account.lifetime.sessionMark())
   const hosted = source.kind === 'hosted'
-  const [body, setBody] = useState(original?.body ?? '')
-  const [photo, choose] = useState<PhotoChange>()
+  const { body, write: setBody, photo, choose } = usePostDraft(original?.body)
   const [audience, setAudience] = useState<Audience>(
     original?.audience ?? (hosted ? 'private' : 'only_me')
   )
@@ -257,9 +257,9 @@ function Composer({
         original={original}
         max={max}
         value={photo}
-        choose={value => {
+        choose={(value, recorded) => {
           action.fail(null)
-          choose(value)
+          choose(value, recorded)
         }}
         busy={busy}
       />

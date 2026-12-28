@@ -264,7 +264,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const tipHere =
     tip && tip.key === key && tip.text === text && tip.session === session && !shut && !stuck
   const dock = (
-    <Dock gap="sm">
+    <Dock gap="2xs">
       {tipHere && (
         <Surface tone="low" pad="md" radius="lg" gap="sm">
           <p role="status" className="text-sm">
@@ -345,22 +345,24 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
         }}
         onPaste={e => compose.paste(pastedFiles(e))}
         embedsAsked={list === 'main'}
-        tools={
+        tools={extra => (
           <>
-            <AttachButton compose={compose} />
+            <AttachButton
+              compose={compose}
+              tools={{ ...extra, poll: poll ? () => setPollOpen(poll) : undefined }}
+            />
             {list === 'main' && <DmLock place={place} />}
             {list === 'main' && <DmTimerButton place={place} />}
             {poll && (
               <IconButton
                 icon={ChartColumn}
                 label="Create poll"
-                tight
                 data-create-poll
                 onClick={() => setPollOpen(poll)}
               />
             )}
           </>
-        }
+        )}
       />
     </Dock>
   )

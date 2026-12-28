@@ -62,7 +62,7 @@ export function PolicySummary({ policy }: { policy: AccountPolicy }) {
     return [{ key, title, description: `${value.toLocaleString()} ${unit}` }]
   })
   return (
-    <Stack gap="md">
+    <Stack gap="md" look="wrap-anywhere">
       {policy.label && (
         <Covered what="value" as="strong">
           {policy.label}
@@ -76,7 +76,7 @@ export function PolicySummary({ policy }: { policy: AccountPolicy }) {
       {policy.restricted.length === 0 && !rows.length && (
         <p className="text-sm text-on-surface-variant">No additional restrictions.</p>
       )}
-      <Stack as="dl" gap="xs">
+      <Stack as="dl" gap="xs" look="empty:hidden">
         {rows.map(({ key, title, description }) => (
           <Row key={key} gap="sm" wrap justify="between">
             <dt className="text-sm">{title}</dt>
@@ -110,16 +110,14 @@ export function AccountLimits() {
   if (!member) return null
   return (
     <PageRow id="user_limits">
-      <Stack gap="md">
-        <h3 className={sectionCls}>Limits on this account</h3>
-        {policy ? (
-          <PolicySummary policy={policy} />
-        ) : (
-          <p className="text-sm text-on-surface-variant">
-            {pending ? 'Loading account limits…' : 'Account limits are unavailable.'}
-          </p>
-        )}
-      </Stack>
+      <h3 className={sectionCls}>Limits on this account</h3>
+      {policy ? (
+        <PolicySummary policy={policy} />
+      ) : (
+        <p className="text-sm text-on-surface-variant">
+          {pending ? 'Loading account limits…' : 'Account limits are unavailable.'}
+        </p>
+      )}
     </PageRow>
   )
 }

@@ -17,7 +17,7 @@ import type { ForwardSelection } from '../../lib/letters/forward'
 import { ForwardPreview, useForwardSelection } from './forward'
 import { composing, laterKey } from '../../lib/keys'
 import { ComposeRecipients, type AddressMove } from './compose_recipients'
-import { AttachFiles, AttachedFiles, attachmentLimit } from './compose_files'
+import { AttachFiles, AttachedFiles, LetterRecorder, attachmentLimit } from './compose_files'
 import { useComposeDraft, ComposeConfirmation, type ComposePrompt } from './compose_draft'
 import { randomHex } from '../../lib/bytes'
 import { connections, remoteHosts } from '../../lib/fed/connections'
@@ -254,11 +254,8 @@ function Editor({
     reschedule === undefined && (sealed || mixed || !!files.length || !!snapshot || mixedParent)
   const canSchedule = onDevice ? !!onDeviceSchedule && (!sealed || !!review) : !!onSchedule
   const queue = !!onDeviceSchedule && !sealed && offlineNow
-  const fileError = attachmentLimit(
-    files,
-    sealed,
-    sealedFiles ? forward?.opened?.content.files : undefined
-  )
+  const included = sealedFiles ? forward?.opened?.content.files : undefined
+  const fileError = attachmentLimit(files, sealed, included)
   const unavailable =
     (parent && (parent.hidden || parent.request || parent.removed || parent.opened === null)) ||
     (forward && (forward.hidden || forward.request || forward.removed || !forward.opened))
@@ -325,11 +322,7 @@ function Editor({
     if (!canAttach) return fail('New attachments are unavailable for this letter.')
     if (fileBlock) return fail(fileBlock)
     const next = [...files, ...added]
-    const over = attachmentLimit(
-      next,
-      sealed,
-      sealedFiles ? forward?.opened?.content.files : undefined
-    )
+    const over = attachmentLimit(next, sealed, included)
     if (over) return fail(over)
     fail(null)
     setReview(null)
@@ -638,7 +631,7 @@ function Editor({
           <Surface
             as="header"
             tone="plain"
-            pad="md"
+            pad="sm"
             inset="bar"
             radius="none"
             border="bottom"
@@ -683,13 +676,13 @@ function Editor({
             </Row>
           </Surface>
           <Surface
-            pad="md"
+            pad="sm"
             radius="none"
             tone={dropping ? 'secondary' : 'plain'}
-            gap="md"
+            gap="sm"
             place="mx-auto w-full min-w-0 max-w-4xl flex-auto"
           >
-            <Stack as="fieldset" disabled={busy} gap="md" place="min-w-0 flex-auto">
+            <Stack as="fieldset" disabled={busy} gap="sm" place="min-w-0 flex-auto">
               {forwardAsText && (
                 <p className="text-sm text-on-surface-variant">
                   Only the subject and text were copied. Choose new recipients. This copy stays in
@@ -837,11 +830,21 @@ function Editor({
                   maxLength={20000}
                 />
               </Stack>
-              <Stack gap="xs">
+              <Stack gap="xs" look="empty:hidden">
                 {(canAttach || canSeal) && (
                   <Row wrap gap="xs">
                     {canAttach && (
-                      <AttachFiles sealed={sealed} disabled={!!fileBlock} add={addFiles} />
+                      <>
+                        <AttachFiles sealed={sealed} disabled={!!fileBlock} add={addFiles} />
+                        <LetterRecorder
+                          key={key}
+                          mode={sealed ? 'sealed' : 'hosted'}
+                          files={files}
+                          included={included}
+                          disabled={busy || !!prompt || scheduleOpen || !!blocked}
+                          add={addFiles}
+                        />
+                      </>
                     )}
                     {canSeal && (
                       <Button
@@ -914,7 +917,7 @@ function Editor({
               )}
               {preview && <ForwardPreview state={preview} filesAllowed={!fileBlock} />}
             </Stack>
-            <Stack gap="xs" ref={notice} place="min-w-0">
+            <Stack gap="xs" ref={notice} place="min-w-0" look="empty:hidden">
               {review && (
                 <Surface
                   tone={review.unverified.length ? 'secondary' : 'low'}
@@ -993,17 +996,16 @@ function Editor({
                 {reschedule !== undefined ? 'Save and schedule' : 'Send later'}
               </Button>
             )}
-            <Row gap="xs" place="ml-auto min-w-0 max-w-full">
-              {onClose && reschedule === undefined && (edited || saved || files.length > 0) && (
-                <IconButton
-                  icon={Trash2}
-                  tone="danger"
-                  label="Discard draft"
-                  disabled={busy}
-                  onClick={() => setPrompt(canDraft ? 'discard' : 'close')}
-                />
-              )}
-            </Row>
+            {onClose && reschedule === undefined && (edited || saved || files.length > 0) && (
+              <IconButton
+                place="ml-auto"
+                icon={Trash2}
+                tone="danger"
+                label="Discard draft"
+                disabled={busy}
+                onClick={() => setPrompt(canDraft ? 'discard' : 'close')}
+              />
+            )}
           </Row>
         </Surface>
       </Surface>

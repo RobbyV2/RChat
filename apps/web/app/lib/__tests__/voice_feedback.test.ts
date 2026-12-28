@@ -23,8 +23,8 @@ afterEach(() => {
 
 function setup() {
   const clock = testClock()
-  const tones: number[] = []
-  const destinations: unknown[] = []
+  const sounds: string[] = []
+  const players = new Set<object>()
   const waiting: (() => void)[] = []
   const routed: string[] = []
   let stopped = false
@@ -38,34 +38,24 @@ function setup() {
       },
     ],
   }
-  const destination = { stream }
   globals.Audio = class {
     srcObject = null
-    pause() {}
-    async play() {}
+    src = ''
+    pause() {
+      players.delete(this)
+    }
+    removeAttribute() {
+      this.src = ''
+    }
+    async play() {
+      if (this.src) sounds.push(this.src)
+      players.add(this)
+    }
   }
   globals.AudioContext = class {
     state = 'running'
     currentTime = 0
     async close() {}
-    createMediaStreamDestination() {
-      return destination
-    }
-    createOscillator() {
-      const frequency = { value: 0 }
-      return {
-        frequency,
-        start: () => tones.push(frequency.value),
-        stop() {},
-        connect: (next: unknown) => next,
-      }
-    }
-    createGain() {
-      return {
-        gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-        connect: (node: unknown) => destinations.push(node),
-      }
-    }
   }
   globals.AudioWorkletNode = undefined
   globals.navigator = { mediaDevices: { getUserMedia: async () => stream } }
@@ -85,29 +75,30 @@ function setup() {
   )
   return {
     clock,
-    tones,
+    sounds,
+    players,
     waiting,
     routed,
-    destinations,
-    destination,
     devices: new VoiceDevices(null, survey),
     stopped: () => stopped,
   }
 }
 
 test('talk feedback waits for the selected sink and skips stale button presses', async () => {
-  const { clock, tones, waiting, routed, destinations, destination, devices, stopped } = setup()
+  const { clock, sounds: played, waiting, routed, players, devices } = setup()
   await devices.choose('audiooutput', 'desk')
   const sounds = new TalkSounds(devices)
+  const on = '/sounds/call/talk-on.mp3'
+  const off = '/sounds/call/talk-off.mp3'
   sounds.tone(true)
   sounds.tone(false)
   await drain()
-  expect(tones).toEqual([])
+  expect(played).toEqual([])
   waiting[0]()
   await drain()
-  expect(tones).toEqual([660])
+  expect(played).toEqual([off])
   sounds.tone(true)
-  expect(tones).toEqual([660, 880])
+  expect(played).toEqual([off, on])
   await devices.choose('audiooutput', 'headphones')
   sounds.tone(false)
   await drain()
@@ -115,10 +106,9 @@ test('talk feedback waits for the selected sink and skips stale button presses',
   waiting[1]()
   await drain()
   expect(routed).toEqual(['desk', 'headphones'])
-  expect(tones).toEqual([660, 880])
-  expect(destinations).toEqual([destination, destination])
+  expect(played).toEqual([off, on])
   sounds.close()
-  expect(stopped()).toBe(true)
+  expect(players.size).toBe(0)
   expect(clock.pending).toBe(0)
 })
 

@@ -11,7 +11,7 @@ import {
   type DrawerSide,
 } from '../lib/drawer_drag'
 import { useSlotPlays } from '../lib/motion/use_motion'
-import { mobileOs } from '../lib/platform/desktop'
+import { gestureBlocked, iosGestures, takesOwnGesture } from '../lib/phone_swipe'
 import { time } from '../lib/platform/time'
 import type { Cancel } from '../lib/clock'
 
@@ -21,30 +21,6 @@ export const DrawerClose = createContext<() => void>(() => {})
 export const useDrawerClose = () => useContext(DrawerClose)
 
 const overlaySelector = '[aria-modal="true"], [role="menu"], [role="listbox"], [data-popover]'
-
-function takesOwnGesture(
-  target: Element,
-  root: HTMLElement,
-  scrolled: WeakMap<Element, number>,
-  at: number
-) {
-  if (
-    target.closest(
-      'input, textarea, select, [contenteditable="true"], [role="slider"], [role="separator"], audio, video'
-    )
-  )
-    return true
-  for (let el: Element | null = target; el && el !== root; el = el.parentElement) {
-    const last = scrolled.get(el)
-    if (last !== undefined && at - last < 120) return true
-    if (
-      el.scrollWidth > el.clientWidth + 1 &&
-      /auto|scroll|overlay/.test(getComputedStyle(el).overflowX)
-    )
-      return true
-  }
-  return false
-}
 
 export function useDrawerSwipe(
   enabled: boolean,
@@ -59,10 +35,7 @@ export function useDrawerSwipe(
   useLayoutEffect(() => {
     const host = root.current
     if (!host || !enabled) return
-    const ios =
-      mobileOs() === 'ios' ||
-      /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-      (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+    const ios = iosGestures()
     const available = { left: true, right: members }
     const scrolled = new WeakMap<Element, number>()
     let drag: DrawerDrag | null = null
@@ -72,11 +45,7 @@ export function useDrawerSwipe(
     let settling: Cancel | null = null
 
     const blocked = () => {
-      if (
-        document.getSelection()?.isCollapsed === false ||
-        document.documentElement.hasAttribute('data-dragging')
-      )
-        return true
+      if (gestureBlocked()) return true
       const own = host.querySelector('[data-drawer-panel]')
       return Array.from(document.querySelectorAll(overlaySelector)).some(
         el => el !== own && el.getClientRects().length > 0

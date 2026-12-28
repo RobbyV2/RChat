@@ -145,7 +145,6 @@ export function DmTimerButton({ place }: { place: Place | null }) {
       <IconButton
         icon={timer ? Timer : TimerOff}
         label={notAName(`Disappearing messages: ${timerLabel(timer)}`)}
-        tight
         tone={timer ? 'primary' : 'plain'}
         place={timer ? undefined : 'hidden md:inline-flex'}
         data-dm-timer={timer}

@@ -148,7 +148,7 @@ export function UnreadEdges({
         return (
           <div
             key={direction}
-            className={`pointer-events-none absolute inset-x-0 z-raised flex justify-center ${direction === 'top' ? 'top-1' : 'bottom-1'}`}
+            className={`@container/unread-notice pointer-events-none absolute inset-x-0 z-raised flex justify-center ${direction === 'top' ? 'top-1' : 'bottom-1'}`}
           >
             <Button
               data-unread-edge={direction}
@@ -162,10 +162,10 @@ export function UnreadEdges({
             >
               {rail ? (
                 <span className="sr-only">{label}</span>
-              ) : kind === 'mention' ? (
-                'New mentions'
               ) : (
-                'New messages'
+                <span data-unread-label>
+                  {kind === 'mention' ? 'New mentions' : 'New messages'}
+                </span>
               )}
             </Button>
           </div>

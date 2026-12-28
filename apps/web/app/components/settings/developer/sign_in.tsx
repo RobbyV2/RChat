@@ -75,7 +75,7 @@ function Permissions({ editor }: { editor: Editor }) {
         const isOptional = settings.optional_scopes?.includes(scope) ?? false
         return (
           <Row key={scope} gap="sm" wrap>
-            <Stack gap="xs" place="min-w-0 flex-1">
+            <Stack gap="2xs" place="grow basis-40" look="wrap-anywhere">
               <span className="text-sm">{definition?.line ?? scope}</span>
               <span className="text-xs text-on-surface-variant">
                 {scope} · {isOptional ? 'Optional' : 'Required'}
@@ -162,13 +162,13 @@ export function SignIn({ editor }: { editor: Editor }) {
   const [group, setGroup] = useState(subject_group)
   const external = !!serviceHost(application.id)
   return (
-    <Stack gap="xl">
+    <Stack gap="lg">
       {external && <p>This service publishes its own sign-in details.</p>}
       <Stack gap="sm">
         <h3 className="font-medium">Sign-in redirect addresses</h3>
         {settings.redirect_uris?.map(uri => (
           <Row gap="sm" key={uri} wrap>
-            <Covered what="address" place="min-w-0 flex-1" look="break-all">
+            <Covered what="address" place="min-w-0 grow basis-40" look="wrap-anywhere">
               {uri}
             </Covered>
             {owner && !external && (

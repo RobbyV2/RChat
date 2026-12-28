@@ -114,6 +114,7 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
   const own = useP2p(s => ownsP2pServer(v, s.me))
   const say = useNameLabels()
   const m = v?.members.find(x => x.ik === ik)
+  const blocked = useP2p(s => s.contacts.some(c => c.ik === ik && c.state === 'blocked'))
   if (!v || !m) return null
   const roles = m.roles.flatMap(id => v.roles.find(r => r.id === id) ?? [])
   const self = m.ik === me
@@ -126,6 +127,9 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
         <ProfileBanner
           rounded
           size="xs"
+          profile={ik}
+          available={!blocked}
+          room={room}
           data={{ 'data-p2p-member-banner': '' }}
           background={shownBanner(
             {
@@ -138,7 +142,7 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
         />
       )}
       <Row gap="sm">
-        <PictureMenu subject={{ kind: 'peer', room, ik }}>
+        <PictureMenu subject={{ kind: 'peer', room, ik }} available={!blocked}>
           <MemberAvatar members={v.members} ik={m.ik} size={40} animate />
         </PictureMenu>
         <span className="flex min-w-0 flex-1 flex-col">

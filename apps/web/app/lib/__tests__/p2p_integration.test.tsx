@@ -796,6 +796,19 @@ describe('P2P switched off on the instance', () => {
   })
 })
 
+test('P2P settings link the visible name and storage labels to their controls', () => {
+  Object.assign(initial, { me: me('bob') })
+  p2pState({ enabled: true, loading: false, account: 'bob', name: 'Bob', status: 'online' })
+  const html = render(<P2pSection />)
+  const labelled = (text: string) => {
+    const id = new RegExp(`<label [^>]*for="([^"]+)"[^>]*>${text}</label>`).exec(html)?.[1]
+    expect(id).toBeDefined()
+    return new RegExp(`<(?:input|select) [^>]*id="${id}"[^>]*>`).exec(html)?.[0]
+  }
+  expect(labelled('Name shown to contacts')).toContain('value="Bob"')
+  expect(labelled('Each conversation or server')).toContain('<select')
+})
+
 describe('removing P2P data while P2P is on', () => {
   const db = () => peerStorage(home, 'bob').db!
   const stored = async () => (await indexedDB.databases()).some(d => d.name === db())

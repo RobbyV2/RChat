@@ -80,6 +80,7 @@ describe('hosted scheduled letters', () => {
     expect(html).toContain('value="carol"')
     expect(html).not.toContain('type="submit"')
     expect(html).not.toContain('Seal this letter')
+    expect(html).not.toContain('Record voice message')
   })
 
   test('the Scheduled list explains undelivered mail and omits Bcc details from previews', () => {
@@ -146,6 +147,10 @@ describe('ordered letter rules', () => {
       )
     const hosted = render(false)
     const peer = render(true)
+    for (const html of [hosted, peer]) {
+      expect(html).toMatch(/max-w-full grow basis-\d+[^>]*><label[^>]*app-target/)
+      expect(html).toMatch(/flex-wrap[^>]*><button[^>]*aria-label="Move rule 1 up"/)
+    }
     for (const text of [
       'To includes',
       'Has files',

@@ -208,7 +208,9 @@ test('Drafts offers named actions and safe summaries only to the active account'
         />
       </AccountProvider>
     )
-  expect(render()).toContain('No drafts yet')
+  const empty = render()
+  expect(empty).toMatch(/data-empty-state=""[^>]*\bp-0\b/)
+  expect(empty).toContain('No drafts yet')
   saveDraft(storage, key('new'), { ...letter, to: [], cc: [] }, 5)
   saveDraft(storage, key('all:m1'), reply, 10)
   const html = render()

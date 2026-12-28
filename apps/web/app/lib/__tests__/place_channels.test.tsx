@@ -453,6 +453,11 @@ placeContract(channels, (kind, world) => {
       </AccountProvider>
     )
     expect(html).toContain('aria-label="New channel name"')
+    // Leave a usable input when the three channel types need a line of their own.
+    expect(html).toMatch(/<input[^>]*aria-label="New channel name"[^>]*grow basis-20/)
+    expect(html).toMatch(
+      /<span[^>]*flex-wrap[^>]*><span[^>]*flex-wrap[^>]*><button[^>]*aria-label="Text channel"/
+    )
     expect(html).toContain('aria-label="Voice channel"')
     expect(html.includes('Text only')).toBe(false)
     calls.length = 0

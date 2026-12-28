@@ -366,7 +366,7 @@ export function DmBlock({
           >
             {!peers && <FriendsEntry />}
             {label && (
-              <Surface pad="sm" inset="bar" tone="plain" radius="none">
+              <Surface pad="sm" inset="line" tone="plain" radius="none">
                 <Row gap="none" wrap>
                   <Row as="h2" gap="none" place="grow basis-24">
                     <SideRow
@@ -414,7 +414,7 @@ export function DmBlock({
                   >
                     <Surface
                       pad="lg"
-                      inset="bar"
+                      inset="line"
                       tone="low"
                       radius="none"
                       place={peers ? undefined : 'sticky top-0 z-raised'}
@@ -451,7 +451,7 @@ export function DmBlock({
                       </div>
                     </Surface>
                   ) : (
-                    <Surface pad="lg" inset="bar" tone="plain" radius="none">
+                    <Surface pad="lg" inset="line" tone="plain" radius="none">
                       <Row gap="3xs" wrap>
                         <Row
                           as={label ? 'h3' : 'h2'}
@@ -623,7 +623,7 @@ function DmSidebar({ dmId }: { dmId: number }) {
             {groups.map(g => (
               <div key={g.origin}>
                 {groups.length > 1 && (
-                  <Surface pad="lg" inset="bar" tone="plain" radius="none">
+                  <Surface pad="lg" inset="line" tone="plain" radius="none">
                     <Name
                       of={instanceName(g.name)}
                       as="h2"

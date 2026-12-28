@@ -348,7 +348,6 @@ export function IconButton<
   tone = 'plain',
   size = 'md',
   shape = 'round',
-  tight = false,
   grip = false,
   pressed,
   type = 'button',
@@ -364,7 +363,6 @@ export function IconButton<
     tone?: IconButtonTone
     size?: IconButtonSize
     shape?: IconButtonShape
-    tight?: boolean
     grip?: boolean
     pressed?: boolean
     ref?: Ref<HTMLButtonElement>
@@ -389,7 +387,7 @@ export function IconButton<
       {...look('press')}
       className={placed(
         'inline-flex',
-        `${iconButtonLook(tone, size, shape, tight)}${grip ? ' cursor-grab touch-none' : ''}`,
+        `${iconButtonLook(tone, size, shape)}${grip ? ' cursor-grab touch-none' : ''}`,
         place
       )}
     >

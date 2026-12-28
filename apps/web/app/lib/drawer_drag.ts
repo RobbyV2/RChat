@@ -17,6 +17,9 @@ export interface DrawerDrag {
   speed: number
 }
 
+// The phone reserves these strips for an inward Back gesture from either edge.
+export const backEdgeWidth = (ios: boolean) => (ios ? 20 : 32)
+
 export const startsInDrawerArea = (
   x: number,
   width: number,
@@ -24,7 +27,7 @@ export const startsInDrawerArea = (
   leftInset: number,
   rightInset: number
 ) => {
-  const edge = ios ? 20 : 32
+  const edge = backEdgeWidth(ios)
   return x > Math.max(edge, leftInset) && width - x > Math.max(edge, rightInset)
 }
 

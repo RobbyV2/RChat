@@ -3,7 +3,8 @@ import { avatarAnimatedUrlOf, avatarUrlOf, blobOf } from './asks'
 import { ANIMATION_TYPE, AVATAR_IMAGES, hasAnimation } from './avatar_images'
 import { picturesShown } from './avatar_setting'
 import type { AccountSession } from './client/session'
-import { shownUser } from './people'
+import { generatedAvatar, generatedBanner } from './generated_picture'
+import { identityPerson, shownUser } from './people'
 import type { P2pApp } from './p2p/app/runtime'
 import { parsePic, type P2pPic } from './p2p/pictures'
 import { memberState, serverIconImage } from './selectors'
@@ -12,7 +13,9 @@ import type { UserRef } from './types'
 
 // The person or server the viewer opened. A room may show a different picture for a member.
 export type PictureSubject =
-  | { kind: 'user'; user: UserRef; server: string | null }
+  | { kind: 'user'; user: UserRef; server: string | null; linked?: boolean }
+  | { kind: 'remote'; user: UserRef; blob: Blob | null }
+  | { kind: 'banner'; seed: string; background: string; room?: string }
   | { kind: 'server'; server: string }
   | { kind: 'peer'; ik: string; room?: string }
   | { kind: 'room'; room: string }
@@ -83,43 +86,77 @@ function peerPicture(
 export function originalPicture(
   account: AccountSession,
   peer: P2pApp | null,
-  subject: PictureSubject
+  subject: PictureSubject,
+  includeBuiltIn = false
 ): OriginalPicture | null {
   const s = account.store.getState()
-  if (
-    !picturesShown({
-      mode: s.avatarMode,
-      streamer: s.streamer,
-      served: s.settings.profile_pictures,
-    })
-  )
-    return null
+  const uploads = picturesShown({
+    mode: s.avatarMode,
+    streamer: s.streamer,
+    served: s.settings.profile_pictures,
+  })
+  if (s.streamer || (!uploads && !includeBuiltIn)) return null
   const animations = s.settings.animated_profile_pictures
   if (subject.kind === 'server') {
+    if (!uploads) return null
     const id = subject.server === 'rchat' ? null : serverIconImage(s, subject.server)
     return id ? hostedPicture(account, id, animations, subject.server) : null
   }
+  if (subject.kind === 'banner' && !subject.room) {
+    if (s.blocked[subject.seed]) return null
+    return generatedBanner(subject.seed, subject.background)
+  }
+  if (subject.kind === 'remote') {
+    const { user, blob } = subject
+    if (s.blocked[user.username] || !s.me || s.guest) return null
+    // Use only the bytes already checked and served by the Letter recipient's own host.
+    if (uploads && blob)
+      return {
+        key: user.username,
+        animated: blob.type === ANIMATION_TYPE,
+        read: async () => blob,
+      }
+    return includeBuiltIn ? generatedAvatar(user, s.avatarMode, s.theme) : null
+  }
   if (subject.kind === 'user') {
     const { server, user } = subject
+    if (s.blocked[user.username]) return null
     const card = s.profile?.user
     const member = server ? memberState(s, server, user.username) : null
-    const ref =
-      s.me?.username === user.username
+    // A public link shows only what its own request returned. A signed-in account or
+    // another open profile with the same username must never supply a different picture.
+    const ref = subject.linked
+      ? user
+      : s.me?.username === user.username
         ? s.me
         : (member ?? (card?.username === user.username ? card : user))
-    const id = shownUser(ref, server ? lookOf(s, { server }, user.username) : null).avatar_image
-    return id ? hostedPicture(account, id, animations, server ?? undefined) : null
+    const placed = shownUser(ref, server ? lookOf(s, { server }, user.username) : null)
+    if (uploads && placed.avatar_image)
+      return hostedPicture(account, placed.avatar_image, animations, server ?? undefined)
+    return includeBuiltIn ? generatedAvatar(placed, s.avatarMode, s.theme) : null
   }
   if (!peer || !s.settings.p2p || s.guest || account.identities.viewed() !== peer) return null
   const p = peer.useP2p.getState()
   if (subject.kind === 'room')
-    return peerPicture(peer, p.servers[subject.room]?.about.pic, animations)
-  if (subject.room) {
-    const member = p.servers[subject.room]?.members.find(m => m.ik === subject.ik)
-    if (!member) return null
-    const placed = roomLookOf(member)?.avatar_pic
-    if (placed !== undefined) return peerPicture(peer, placed, animations)
-  }
-  const pic = p.ik === subject.ik ? p.pic : parsePic(p.contacts.find(c => c.ik === subject.ik)?.pic)
-  return peerPicture(peer, pic, animations)
+    return uploads ? peerPicture(peer, p.servers[subject.room]?.about.pic, animations) : null
+  const ik = subject.kind === 'banner' ? subject.seed : subject.ik
+  const contact = p.contacts.find(c => c.ik === ik)
+  if (contact?.state === 'blocked') return null
+  const member = subject.room ? p.servers[subject.room]?.members.find(m => m.ik === ik) : null
+  if (subject.room && !member) return null
+  if (subject.kind === 'banner')
+    return member?.bn?.toLowerCase() === subject.background
+      ? generatedBanner(ik, subject.background)
+      : null
+  const look = roomLookOf(member ?? undefined)
+  const pic =
+    look?.avatar_pic !== undefined ? look.avatar_pic : p.ik === ik ? p.pic : parsePic(contact?.pic)
+  if (uploads && pic) return peerPicture(peer, pic, animations)
+  if (!includeBuiltIn || (!member && !contact && p.ik !== ik)) return null
+  return generatedAvatar(
+    shownUser(identityPerson(ik, 'contact'), look),
+    s.avatarMode,
+    s.theme,
+    true
+  )
 }

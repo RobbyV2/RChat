@@ -99,7 +99,7 @@ function Browser({
     <Stack
       as="section"
       aria-label={view?.id ? 'Post' : view ? 'Profile posts' : 'Following'}
-      gap="md"
+      gap="sm"
       look="wrap-anywhere"
     >
       <Row

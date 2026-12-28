@@ -126,6 +126,8 @@ import { useUploadLifetime } from './upload_expiry'
 import { ExpiryLine, FileCard } from './file_card'
 import { cardMenu, fileKind, type FileExtra } from '../lib/file_card'
 import { hostedVideo } from '../lib/video_attachment'
+import { audioCandidate } from '../lib/voice_note/playback'
+import { VoicePlayer } from './voice_note/player'
 import {
   useNearView,
   VideoAttachment,
@@ -870,9 +872,10 @@ export function P2pFile({
   )
 
   if (live && shown?.kind === 'audio') {
-    return (
+    return canPreview ? (
+      <VoicePlayer src={shown.url} card={{ ...card, kind: 'audio', progress, children: meta }} />
+    ) : (
       <FileCard {...card} progress={progress}>
-        <audio src={shown.url} controls className="msg-part-loose w-full" />
         {meta}
       </FileCard>
     )
@@ -955,7 +958,8 @@ export function P2pFile({
     ...(canPreview && guess !== 'image'
       ? [
           {
-            kind: guess === 'video' ? ('video' as const) : ('audio' as const),
+            kind: guess === 'video' && !audio ? ('video' as const) : ('audio' as const),
+            hint: autoLoad ? undefined : connects,
             run: () => run(false),
           },
         ]
@@ -1091,19 +1095,27 @@ export function MediaAttachment({
     return <SpoilerCover onReveal={() => setRevealed(true)} />
   }
   const footer = expires_at !== null && <ExpiryLine at={expires_at} />
-  const card = (
-    <FileCard
-      name={filename}
-      own={own}
-      fileMask
-      kind={fileKind(filename, media.mime)}
-      size={media.size}
-      progress={null}
-      primary={primary}
-      menu={menu}
-      footer={footer}
-    />
-  )
+  const file = {
+    name: filename,
+    own,
+    fileMask: true,
+    kind: fileKind(filename, media.mime),
+    size: media.size,
+    progress: null,
+    primary,
+    menu,
+    footer,
+  }
+  const card = <FileCard {...file} />
+  if (previews && audioCandidate(filename, media.mime, media.size))
+    return (
+      <VoicePlayer
+        key={account.media.key(mediaUrlOf(account, id), server, 'audio')}
+        card={file}
+        expires={expires_at}
+        load={signal => sendTo(account, ask.mediaBlob(id, server, signal, PREVIEW_MAX))}
+      />
+    )
   if (video !== null && videoSrc !== null)
     return (
       <div ref={nearRef} className="w-fit max-w-full">

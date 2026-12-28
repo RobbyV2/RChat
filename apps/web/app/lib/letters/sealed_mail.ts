@@ -76,7 +76,7 @@ export function sealedMail(account: AccountSession, username: string) {
     if (made) await sendTo(account, ask.call(ops.letters_put_key, { body: made }))
     return { me, binding }
   }
-  const file = async (message: Opened, ord: number) => {
+  const file = async (message: Opened, ord: number, signal?: AbortSignal) => {
     const d = device()
     const { core, id, content, forwarded } = message
     const index = ord - core.files.length
@@ -88,9 +88,12 @@ export function sealedMail(account: AccountSession, username: string) {
       account,
       ask.call(ops.letters_sealed_file, {
         path: { cid: core.cid || id, id, ord },
+        signal,
       })
     )
+    signal?.throwIfAborted()
     const blob = await fileContents(data, meta, secret)
+    signal?.throwIfAborted()
     if (device().openLetter !== d.openLetter) throw new Error(CANNOT_OPEN)
     return blob
   }

@@ -245,14 +245,14 @@ const BUTTON_TONE: Record<ButtonVariant, string> = {
 }
 
 const BUTTON_SIZE: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5',
-  md: 'px-4 py-2',
+  sm: 'px-2 py-1',
+  md: 'px-3 py-1.5',
 }
 
 // A text field, a select or a text area: its shape, 44 px high on a coarse pointer, and its edge,
 // in the error color while what it holds is wrong.
 export const fieldShapeLook =
-  'app-field vt-field min-w-0 flex-1 rounded-xl px-3 py-2 text-base outline-none md:text-sm'
+  'app-field vt-field min-w-0 flex-1 rounded-xl px-3 py-1.5 text-base outline-none md:text-sm'
 export const fieldEdge = (wrong: boolean) =>
   wrong ? 'edge-error' : 'edge-outline focus-visible:edge-primary'
 export const fieldLook = `${fieldShapeLook} ${fieldEdge(false)}`
@@ -359,9 +359,9 @@ export const fieldClassOf = (shape: FieldShape, fillByDefault: boolean) => {
 // The label above a field.
 export const fieldLabelLook = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 
-// A labelled button: pill shape, medium label, 32 px (`sm`) or 36 px (`md`) high.
+// A labelled button: pill shape, medium label, 28 px (`sm`) or 32 px (`md`) high with a mouse.
 export const buttonLook = (variant: ButtonVariant, size: ButtonSize) =>
-  `rounded-full ${BUTTON_SIZE[size]} wrap-anywhere text-sm font-medium ${BUTTON_TONE[variant]} ${LABELLED}`
+  `app-pill rounded-full ${BUTTON_SIZE[size]} wrap-anywhere text-sm font-medium ${BUTTON_TONE[variant]} ${LABELLED}`
 
 export const BUTTON_ICON: Record<ButtonSize, number> = { sm: 16, md: 18 }
 
@@ -411,15 +411,13 @@ export const iconBoxLook = (size: IconButtonSize) =>
 // icon in the middle. On a coarse pointer it reserves a full 44 px, including inside a chip.
 // `aria-pressed` shows it on, `aria-expanded` on
 // a button with a popup shows the popup open (the `pressed:` and `expanded:` variants of
-// globals.css). A `tight` one in a crowded row (the composer) grows into the gaps beside it on a
-// coarse pointer, so the row keeps its width.
+// globals.css). Hit boxes never extend into an adjacent control.
 export const iconButtonLook = (
   tone: IconButtonTone,
   size: IconButtonSize,
-  shape: IconButtonShape = 'round',
-  tight = false
+  shape: IconButtonShape = 'round'
 ) =>
-  `${ICON_BOX[size]} app-icon-control shrink-0 items-center justify-center ${shape === 'round' ? 'rounded-full' : 'rounded-lg'} ${ICON_TONE[tone]} ${tone === 'banner' ? FOCUS_BARE : FOCUS} expanded:bg-on-surface/8 ${ON} ${CHECKED} ${OFF} app-target${tight ? ' pointer-coarse:-mx-1.5' : ''}`
+  `${ICON_BOX[size]} app-icon-control shrink-0 items-center justify-center ${shape === 'round' ? 'rounded-full' : 'rounded-lg'} ${ICON_TONE[tone]} ${tone === 'banner' ? FOCUS_BARE : FOCUS} expanded:bg-on-surface/8 ${ON} ${CHECKED} ${OFF} app-target`
 
 const ROW_TONE: Record<RowTone, string> = {
   plain: 'text-on-surface',
@@ -431,8 +429,8 @@ const ROW_TONE: Record<RowTone, string> = {
 const ROW_VARIANT: Record<RowVariant, string> = {
   plain: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER}`,
   card: 'min-h-11 gap-3 rounded-xl bg-surface-container px-3 py-2 text-sm hover-idle:bg-surface-container-highest',
-  menu: `vt-menu-item gap-3 rounded-lg px-3 py-2 text-sm ${HOVER} expanded:bg-on-surface/8`,
-  'menu-touch': 'vt-menu-item min-h-13 shrink-0 gap-3 px-4 py-3 text-base active:bg-on-surface/8',
+  menu: `vt-menu-item gap-2 rounded-lg px-3 py-1.5 text-sm ${HOVER} expanded:bg-on-surface/8`,
+  'menu-touch': 'vt-menu-item min-h-11 shrink-0 gap-2 px-3 py-2 text-base active:bg-on-surface/8',
 }
 
 // A row of a list or menu: leading icon, label, trailing slot. A `card` row sits on its own
@@ -474,7 +472,7 @@ export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
           ? 'edge-primary bg-primary/15 text-primary'
           : 'border-transparent bg-surface-container-high text-on-surface-variant hover-idle:edge-outline-variant hover-idle:text-on-surface'
       }`
-    : `max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium ${LABELLED} ${
+    : `app-filter max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-2 py-1 text-sm font-medium ${LABELLED} ${
         on
           ? 'border-transparent bg-secondary-container text-on-secondary-container'
           : `edge-outline text-on-surface-variant ${HOVER}`
@@ -486,13 +484,13 @@ export const inputChipLook = `inline-flex max-w-full min-w-0 items-center gap-1 
 export const inputChipValueLook = 'min-w-0 truncate pl-3'
 
 // A tab of a tab list: the selected one is filled.
-export const tabLook = `items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-on-surface-variant ${HOVER} ${LABELLED} selected:bg-secondary-container selected:text-on-secondary-container`
+export const tabLook = `app-pill items-center justify-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium text-on-surface-variant ${HOVER} ${LABELLED} selected:bg-secondary-container selected:text-on-secondary-container`
 
 // What covers a secret until pressed: a dashed box the width of its place.
 export const coverLook = `app-target min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant px-3 py-2 text-center text-sm text-on-surface-variant ${HOVER} hover-idle:text-on-surface ${FOCUS}`
 
 export const sectionHeadingLook =
-  'pb-2 pt-5 text-xs font-medium uppercase tracking-wide text-on-surface-variant first:pt-0'
+  'pb-1.5 pt-4 text-xs font-medium uppercase tracking-wide text-on-surface-variant first:pt-0'
 
 const BADGE_TONE: Record<BadgeTone, string> = {
   danger: 'bg-danger text-on-danger',
@@ -538,7 +536,7 @@ export const messageToolbarLook =
   'group/bar pointer-events-none absolute -top-5 right-3 z-raised flex items-center gap-0.5 rounded-lg edge-outline-variant bg-surface-container p-0.5 opacity-0 shadow-elevation-1 group-hover:pointer-events-auto group-hover:opacity-100 data-open:pointer-events-auto data-open:opacity-100 pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100'
 
 // A field of the sign-in form: its border color says whether its value is valid.
-export const signInFieldLook = 'rounded-lg bg-transparent px-3 py-2 outline-none'
+export const signInFieldLook = 'w-full min-w-0 rounded-lg bg-transparent px-3 py-1.5 outline-none'
 
 // Someone in a voice channel, under its row in the sidebar.
 export const sideSeatLook =

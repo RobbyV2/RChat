@@ -148,12 +148,12 @@ export function ComposerStatus({ list = 'main' }: { list?: ComposerList }) {
     <Inset
       data-composer-status=""
       row
-      pad="lg"
+      pad="md"
       inset="sides"
-      gap="sm"
+      gap="xs"
       text="xs"
       ink="muted"
-      look="vt-status h-6 leading-4"
+      look="vt-status h-5 leading-4"
     >
       <Row as="span" gap="xs" place="min-w-0 flex-1" data-typing={parts.length ? '' : undefined}>
         {parts.length > 0 && (
@@ -162,7 +162,7 @@ export function ComposerStatus({ list = 'main' }: { list?: ComposerList }) {
           </span>
         )}
         {pictures.length > 0 && !say.hiding && (
-          <span aria-hidden className="shrink-0">
+          <span aria-hidden className="flex shrink-0">
             <AvatarStack
               people={pictures}
               keyOf={person => person.username}

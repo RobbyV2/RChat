@@ -8,6 +8,7 @@ import { cell } from '../place/live'
 import { hostedPosts } from '../profile_posts/hosted'
 import type { Post } from '../profile_posts/model'
 import { socialAccess } from '../profile_posts/social_access'
+import { holdMedia } from '../voice_note/playback'
 import { user } from './fixtures'
 import { testClock } from './helpers/test_clock'
 import { testAccount } from './test_account'
@@ -127,7 +128,7 @@ test('the current reader, session and live policy must permit a reveal', () => {
   expect(render()).toBe('')
 })
 
-test('native controls are passive, named and bounded, with video poster and readable captions', () => {
+test('post players are passive, named and bounded, with video poster and readable captions', () => {
   for (const kind of ['audio', 'video'] as const) {
     const html = renderToStaticMarkup(
       <NativePlayer
@@ -143,7 +144,12 @@ test('native controls are passive, named and bounded, with video poster and read
     )
     expect(html).toContain('<' + kind + ' ')
     expect(html).toContain('aria-label="' + video.alt + '"')
-    expect(html).toContain('controls=""')
+    expect(html.includes('controls=""')).toBe(kind === 'video')
+    if (kind === 'audio') {
+      expect(html).toContain('aria-label="Play voice message"')
+      expect(html).toContain('aria-label="View transcript"')
+      expect(html).toContain('aria-valuetext="0:00 of 1:05"')
+    }
     expect(html).toContain('preload="none"')
     expect(html).toContain('min-w-0 max-w-full')
     expect(html).not.toMatch(/autoplay|\bloop=/i)
@@ -168,24 +174,29 @@ test('a recording with no optional metadata keeps an accessible name and no empt
 
 test('hiding or replacing an active player stops playback when React detaches the element', () => {
   type MediaRef = { ref: (element: { pause: () => void }) => () => void }
-  for (const kind of ['audio', 'video'] as const) {
-    const player = NativePlayer({
-      kind,
-      src: 'blob:recording',
-      alt: '',
-      captions: '',
-      onError: () => {},
-    })
-    const node = Children.toArray(player.props.children)[0]
-    if (!isValidElement<MediaRef>(node) || node.type !== kind) throw new Error('Missing player')
-    let paused = false
-    const detach = node.props.ref({
-      pause: () => {
-        paused = true
-      },
-    })
-    expect(paused).toBe(false)
-    detach()
-    expect(paused).toBe(true)
+  const player = NativePlayer({
+    kind: 'video',
+    src: 'blob:recording',
+    alt: '',
+    captions: '',
+    onError: () => {},
+  })
+  const node = Children.toArray(player.props.children)[0]
+  if (!isValidElement<MediaRef>(node) || node.type !== 'video') throw new Error('Missing player')
+  let paused = 0
+  const element = {
+    pause: () => {
+      paused++
+    },
   }
+  const ref = { current: null as typeof element | null }
+  const video = node.props.ref(element)
+  const audio = holdMedia(element, ref)
+  expect(ref.current).toBe(element)
+  expect(paused).toBe(0)
+  audio?.()
+  expect(ref.current).toBeNull()
+  expect(paused).toBe(1)
+  video()
+  expect(paused).toBe(2)
 })

@@ -10,7 +10,7 @@ import {
   ReplyAll,
   TextQuote,
 } from 'lucide-react'
-import { useAccount } from '../../lib/client/react'
+import { useAccount, useStore } from '../../lib/client/react'
 import { canReplyAll, forwardText, type ReplyMode } from '../../lib/letters/compose'
 import { canForward, selectForward, type ForwardSelection } from '../../lib/letters/forward'
 import { mixedLabel, useCarriers, type Carriers } from '../../lib/letters/mixed_contacts'
@@ -20,6 +20,7 @@ import type { ConversationView, LetterNode } from '../../lib/letters/types'
 import { sharing } from '../../lib/platform'
 import { STAMP_MAX } from '../../lib/timestamps'
 import { sizeText } from '../../lib/upload_expiry'
+import { audioCandidate } from '../../lib/voice_note/playback'
 import { Button, LinkButton } from '../controls'
 import { Inset, Row, Stack } from '../layout'
 import { useAction } from '../loaded'
@@ -28,6 +29,7 @@ import { LetterAddress } from '../remote_profile'
 import { LetterReport } from '../reports/remote'
 import { MessageTime } from '../timestamp'
 import { Anchored, Masked, FieldError, PanelHeader } from '../ui'
+import { AudioAttachment } from '../voice_note/player'
 import { ForwardedMessages } from './forward'
 import { LetterTimeline } from './letter_timeline'
 import { CarrierReceipts, useCarrierReceipts } from './mixed_receipts'
@@ -47,36 +49,53 @@ function MixedFiles({
   offset?: number
 }) {
   const account = useAccount()
+  const previews = useStore(s => s.settings.asset_previews)
   const filesId = useId()
   const { busy, error, run } = useAction()
   if (!files?.length || node.request || node.removed || node.hidden || node.opened !== undefined)
     return null
   return (
     <Stack as="section" aria-label="Attachments" gap="xs">
-      {files.map((f, ord) => (
-        <Row key={ord} gap="sm" wrap justify="between">
-          <Stack as="span" id={filesId + ord} gap="3xs" place="max-w-full grow basis-40">
-            <span dir="auto" className="text-sm font-medium wrap-anywhere">
-              <Masked text={f.name} by={author} file />
-            </span>
-            <span className="text-xs text-on-surface-variant">{sizeText(f.size)}</span>
-          </Stack>
-          <Button
-            icon={Download}
-            variant="tonal"
-            aria-describedby={filesId + ord}
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const file = await downloadMixed(account, cid, node.id, offset + ord, f)
-                if (!sharing().saveBlob(f.name, file)) throw new Error('Could not save this file.')
-              })
-            }
-          >
-            Download
-          </Button>
-        </Row>
-      ))}
+      {files.map((f, ord) => {
+        const load = (signal?: AbortSignal) =>
+          downloadMixed(account, cid, node.id, offset + ord, f, signal)
+        const save = () =>
+          void run(async () => {
+            const file = await load()
+            if (!sharing().saveBlob(f.name, file)) throw new Error('Could not save this file.')
+          })
+        if (previews && audioCandidate(f.name, null, f.size))
+          return (
+            <AudioAttachment
+              key={JSON.stringify([cid, node.id, offset + ord, f.root])}
+              name={f.name}
+              size={f.size}
+              own={node.via === 'author' && node.author === author}
+              busy={busy}
+              load={load}
+              save={save}
+            />
+          )
+        return (
+          <Row key={ord} gap="sm" wrap justify="between">
+            <Stack as="span" id={filesId + ord} gap="3xs" place="max-w-full grow basis-40">
+              <span dir="auto" className="text-sm font-medium wrap-anywhere">
+                <Masked text={f.name} by={author} file />
+              </span>
+              <span className="text-xs text-on-surface-variant">{sizeText(f.size)}</span>
+            </Stack>
+            <Button
+              icon={Download}
+              variant="tonal"
+              aria-describedby={filesId + ord}
+              disabled={busy}
+              onClick={save}
+            >
+              Download
+            </Button>
+          </Row>
+        )
+      })}
       <FieldError message={error} />
     </Stack>
   )
@@ -222,13 +241,7 @@ function Actions({ actions }: { actions: NonNullable<ReturnType<typeof messageAc
             Forward <ChevronDown size={14} aria-hidden />
           </Button>
           {open && (
-            <Anchored
-              anchor={{ el: trigger }}
-              label="Forward message"
-              onClose={close}
-              isolated
-              dragToClose
-            >
+            <Anchored anchor={{ el: trigger }} label="Forward message" onClose={close} isolated>
               <PanelHeader
                 icon={Forward}
                 title="Forward message"

@@ -1,8 +1,7 @@
 'use client'
 
-import { policyOf } from '../lib/policy'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { FileX, HardDrive, MessagesSquare, Pause, Play, Server, Trash2 } from 'lucide-react'
+import { HardDrive, Trash2 } from 'lucide-react'
 import { fmtSize, plural } from '../lib/bytes'
 import { useAccount, useStore } from '../lib/client/react'
 import { accountLabel, instanceAddress, personName, serverCalled } from '../lib/names'
@@ -13,14 +12,12 @@ import type { Message } from '../lib/types'
 import type { Scope } from '../lib/offline/copy_layout'
 import { viewedHistory, viewedPart, type ViewedHistory } from '../lib/offline/viewed'
 import type { OfflineWindow, StoredScope } from '../lib/platform/offline_store'
-import type { Download } from '../lib/offline/download'
-import { requestPersistence, storageStatus } from '../lib/platform/offline_status'
+import { ownerOf } from '../lib/offline/owner'
 import { sharing } from '../lib/platform'
 import { saveStream, startFile } from '../lib/platform/save_stream'
-import { readableArchive, type MessageChoice, type ReadableOrigin } from '../lib/offline/readable'
 import { replaceSpoilers } from '../lib/spoilers'
 import { readBackup, writeBackup, type BackupSource } from '../lib/offline/backup'
-import { CHOICES, MIB, type Retention } from '../lib/offline/retention'
+import { CHOICES, type Retention } from '../lib/offline/retention'
 import { Button, IconButton, ListRow, Select } from './controls'
 import { Row, Stack } from './layout'
 import { Covered } from './covered'
@@ -28,12 +25,11 @@ import { Name } from './name'
 import { SettingSwitch } from './settings_fields'
 import { Dialog, FieldError, Masked } from './ui'
 import { OfflineLetters } from './letters/offline'
-import { DownloadedForum } from './forum/downloaded'
-import { DownloadedRoomEvents, savedCount } from './room/downloaded_room_events'
+import { Downloads } from './offline_downloads'
 
 export function OfflineStorage() {
   const account = useAccount()
-  const blocked = useStore(s => s.guest || s.streamer)
+  const blocked = useStore(s => s.guest || s.streamer || s.signedOut || s.authExpired)
   const device = useStore(s => (s.guest || s.streamer ? null : s.e2ee.device))
   const username = useStore(s => s.me?.username)
   const instance = useStore(s => s.instance)
@@ -42,46 +38,36 @@ export function OfflineStorage() {
   const [history, setHistory] = useState<ViewedHistory | null>(null)
   useEffect(() => {
     setOpen(false)
-    setHistory(viewedHistory(account))
-  }, [account, device, username, instance])
-  // Personal accounts on instances with E2EE disabled still have a valid local
-  // offline owner. In that mode no E2EE device is provisioned, so allow the
-  // fallback owner while continuing to exclude guests, streamers, and shared
-  // devices.
-  const deviceEligible = device
-    ? device.state === 'active' && device.shared === false
-    : !encryptionEnabled
-  if (blocked || !deviceEligible || !username || !instance || !history) return null
+    setHistory(blocked ? null : viewedHistory(account))
+  }, [account, blocked, device, username, instance, encryptionEnabled])
+  const binding = !blocked && ownerOf(account)
+  if (!binding || !username || !instance || !history?.matches(binding.key, binding.device))
+    return null
   return (
     <>
       <ListRow
         icon={HardDrive}
         label="Offline storage"
-        description="Recently viewed messages on this device"
+        description="Download conversations and manage saved text on this device."
+        wrap
         onClick={() => setOpen(true)}
         chevron
       />
       {open && (
         <Dialog top full title="Offline storage" onClose={() => setOpen(false)}>
           <Stack gap="md">
-            <Row gap="sm" wrap>
-              <Name of={accountLabel('@' + username)} fit />
-              <Name of={instanceAddress(instance.host)} fit />
+            <Row gap="sm" wrap look="wrap-anywhere">
+              <Name of={accountLabel('@' + username)} />
+              <Name of={instanceAddress(instance.host)} />
             </Row>
-            <OfflineLetters />
             <Downloads history={history} />
             <Copies history={history} />
+            <OfflineLetters />
           </Stack>
         </Dialog>
       )}
     </>
   )
-}
-
-const FILE_LIMITS = [0, MIB, 4 * MIB, 16 * MIB] as const
-
-function fileLimitLabel(value: number) {
-  return value === 0 ? 'No attachments' : `${fmtSize(value)} per download`
 }
 
 function retentionChoice(value: number) {
@@ -116,8 +102,7 @@ function RetentionControls({ history, disabled }: { history: ViewedHistory; disa
     <Stack gap="sm">
       <p className="text-sm font-medium text-on-surface">Automatic text retention</p>
       <p className="text-xs text-on-surface-variant">
-        These limits apply to messages opened in conversations. Manual downloads below are kept
-        until you remove them.
+        These limits apply only to recently viewed text. Downloads are separate.
       </p>
       <Row gap="sm" wrap>
         <Select
@@ -192,339 +177,6 @@ function RetentionControls({ history, disabled }: { history: ViewedHistory; disa
   )
 }
 
-function Downloads({ history }: { history: ViewedHistory }) {
-  const disabled = useStore(s => policyOf(s)?.values.bulk === false)
-  const account = useAccount()
-  const revision = useSyncExternalStore(history.subscribe, history.snapshot, history.snapshot)
-  const [rows, setRows] = useState<Download[] | null>(null)
-  const [status, setStatus] = useState<{
-    usage?: number
-    quota?: number
-    persistent?: boolean
-    canRequest?: boolean
-  } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [fileLimit, setFileLimit] = useState<number>(4 * MIB)
-  const view = useStore(s => s.view)
-  const servers = useStore(s => s.servers)
-  const instance = useStore(s => s.instance)
-  const me = useStore(s => s.me)
-  const serverNames = Object.keys(servers)
-  const currentServer = view?.kind === 'channel' ? view.server : null
-  const [selectedServer, setSelectedServer] = useState('')
-  const [opened, setOpened] = useState<Scope | null>(null)
-  const eventsEnabled = useStore(s => s.settings.room_events)
-  const schedule =
-    currentServer &&
-    view?.kind === 'channel' &&
-    eventsEnabled &&
-    servers[currentServer]?.channels.some(c => c.id === view.channelId && c.kind === 'voice')
-  const target = (() => {
-    if (!view) return null
-    if (view.kind === 'channel') return history.downloads.target(`c:${view.channelId}`, view.server)
-    if (view.kind === 'dm') return history.downloads.target(`d:${view.dmId}`, null)
-    return null
-  })()
-  const current = target && rows?.find(row => row.scope === target.scope)
-  const currentState = current ? history.downloads.state(current.scope) : null
-  const downloadServer =
-    (selectedServer && serverNames.includes(selectedServer) ? selectedServer : null) ||
-    (currentServer && serverNames.includes(currentServer) ? currentServer : null) ||
-    serverNames[0] ||
-    null
-  const serverTargets = downloadServer ? history.downloads.server(downloadServer) : []
-
-  useEffect(() => {
-    if (currentServer) setSelectedServer(currentServer)
-  }, [currentServer])
-
-  useEffect(() => {
-    let live = true
-    void Promise.all([history.downloads.list(), storageStatus()]).then(
-      ([list, next]) => {
-        if (!live) return
-        setRows(list)
-        setStatus(next)
-      },
-      () => live && setError('Could not read offline downloads.')
-    )
-    return () => {
-      live = false
-    }
-  }, [history, revision])
-
-  async function run(key: string, work: () => Promise<unknown>) {
-    setBusy(key)
-    setError(null)
-    try {
-      await work()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change the offline download.')
-    } finally {
-      setBusy(null)
-    }
-  }
-  async function refresh() {
-    setRows(await history.downloads.list())
-    setStatus(await storageStatus())
-  }
-  async function exportCopy(download: Download) {
-    if (!instance || !me) throw new Error('Sign in to export this download')
-    const id = Number(download.scope.slice(2))
-    const conversation: ReadableOrigin['conversation'] = download.server
-      ? { kind: 'channel', server: download.server, channel: id, thread: null }
-      : { kind: 'dm', dm: id, thread: null }
-    const origin: ReadableOrigin = {
-      origin: account.conn.origin,
-      host: instance.host,
-      instance: instance.id,
-      username: me.username,
-      conversation,
-    }
-    const out = await startFile(
-      sharing(account),
-      'rchat-offline-' + download.scope.replace(':', '-') + '.zip',
-      'application/zip'
-    )
-    if (!out) return
-    await saveStream(out, account.lifetime.sessionMark(), write =>
-      readableArchive(write, {
-        origin,
-        now: account.time.now(),
-        title: download.label,
-        encrypted: false,
-        rows: (async function* (): AsyncGenerator<MessageChoice> {
-          for await (const page of history.downloads.scan(download))
-            for (const message of page) yield { id: message.id, message }
-        })(),
-      })
-    )
-  }
-
-  return (
-    <Stack gap="sm">
-      <p className="text-sm font-medium text-on-surface">Conversation downloads</p>
-      {disabled && (
-        <p role="status" className="text-sm text-on-surface-variant">
-          New downloads are off for your account. You can still remove saved copies.
-        </p>
-      )}
-      <p className="text-sm text-on-surface-variant">
-        Manual downloads are kept until you remove them. Downloads stop on metered connections.
-        Automatic text storage is separate.
-      </p>
-      {status && (
-        <p className="text-xs text-on-surface-variant" role="status">
-          {status.usage !== undefined && status.quota !== undefined
-            ? `${fmtSize(status.usage)} used of ${fmtSize(status.quota)} available`
-            : 'Storage size is unavailable'}
-          {status.persistent === true ? ' · persistent storage' : ''}
-        </p>
-      )}
-      {status && status.persistent !== true && status.canRequest && (
-        <Button
-          onClick={() =>
-            void run('persist', async () => {
-              await requestPersistence()
-              await refresh()
-            })
-          }
-          disabled={busy !== null}
-        >
-          Keep offline data on this device
-        </Button>
-      )}
-      <FieldError message={error} />
-      <Select
-        label="Attachment limit"
-        value={String(fileLimit)}
-        disabled={busy !== null}
-        onChange={event => setFileLimit(Number(event.currentTarget.value))}
-      >
-        {FILE_LIMITS.map(limit => (
-          <option key={limit} value={limit}>
-            {fileLimitLabel(limit)}
-          </option>
-        ))}
-      </Select>
-      {downloadServer && (
-        <Select
-          label="Server to download"
-          value={downloadServer}
-          disabled={busy !== null}
-          onChange={event => setSelectedServer(event.currentTarget.value)}
-        >
-          {serverNames.map(server => (
-            <option key={server} value={server}>
-              {server}
-            </option>
-          ))}
-        </Select>
-      )}
-      <Row gap="sm" wrap>
-        {downloadServer && (
-          <Button
-            disabled={
-              busy !== null || !serverTargets.length || !history.downloads.available(downloadServer)
-            }
-            onClick={() =>
-              void run(`server:${downloadServer}`, async () => {
-                await history.downloads.enqueue(serverTargets, fileLimit, true)
-                await refresh()
-              })
-            }
-          >
-            <Server aria-hidden size={16} /> Download this server
-          </Button>
-        )}
-        <Button
-          disabled={busy !== null || !history.downloads.available(null)}
-          onClick={() =>
-            void run('all-dms', async () => {
-              const targets = await history.downloads.allDms()
-              await history.downloads.enqueue(targets, fileLimit, true)
-              await refresh()
-            })
-          }
-        >
-          <MessagesSquare aria-hidden size={16} /> Download all direct messages
-        </Button>
-      </Row>
-      {target && (
-        <Row gap="sm" wrap>
-          <Button
-            disabled={busy !== null || !history.downloads.available(target.server)}
-            onClick={() =>
-              void run(target.scope, async () => {
-                await history.downloads.enqueue([target], fileLimit, true)
-                await refresh()
-              })
-            }
-          >
-            {schedule
-              ? current?.saved
-                ? 'Refresh room schedule'
-                : 'Download room schedule'
-              : current
-                ? 'Resume this conversation'
-                : 'Download this conversation'}
-          </Button>
-          {current &&
-            currentState &&
-            (currentState === 'Downloading' || currentState === 'Queued') && (
-              <Button
-                disabled={busy !== null}
-                onClick={() =>
-                  void run(target.scope, async () => {
-                    history.downloads.pause(target.scope)
-                    await refresh()
-                  })
-                }
-              >
-                <Pause aria-hidden size={16} /> Pause
-              </Button>
-            )}
-        </Row>
-      )}
-      {!rows?.length && <p className="text-sm text-on-surface-variant">No manual downloads yet.</p>}
-      {rows?.map(download => {
-        const copy = download.saved ?? download.pending
-        if (!copy) return null
-        const state = history.downloads.state(download.scope)
-        const readable =
-          (!!copy.forum || (!!copy.schedule && eventsEnabled)) &&
-          !download.denied &&
-          !!history.downloads.target(download.scope, download.server)
-        return (
-          <Row key={download.scope} gap="xs" align="center">
-            <ListRow
-              label={download.label}
-              description={`${savedCount(copy)} · ${fmtSize(copy.bytes)} · ${
-                state ??
-                (download.pending
-                  ? 'paused or incomplete'
-                  : copy.schedule
-                    ? 'saved copy'
-                    : 'up to date')
-              }`}
-              disabled={!readable}
-              onClick={() => setOpened(download.scope)}
-              place="min-w-0 flex-1"
-            />
-            {readable && opened === download.scope && (
-              <Dialog top full title={download.label} onClose={() => setOpened(null)}>
-                {copy.schedule ? (
-                  <DownloadedRoomEvents copy={copy} />
-                ) : (
-                  <DownloadedForum reader={history.downloads} copy={download} />
-                )}
-              </Dialog>
-            )}
-            {download.pending && (
-              <IconButton
-                icon={state === 'Downloading' || state === 'Queued' ? Pause : Play}
-                label={
-                  state === 'Downloading' || state === 'Queued'
-                    ? 'Pause download'
-                    : 'Resume download'
-                }
-                disabled={
-                  busy !== null || (disabled && state !== 'Downloading' && state !== 'Queued')
-                }
-                onClick={() =>
-                  void run(download.scope, async () => {
-                    if (state === 'Downloading' || state === 'Queued')
-                      history.downloads.pause(download.scope)
-                    else {
-                      const target = history.downloads.target(download.scope, download.server)
-                      if (!target) throw new Error('Conversation is no longer available')
-                      await history.downloads.enqueue([target], copy.fileLimit, true)
-                    }
-                    await refresh()
-                  })
-                }
-              />
-            )}
-            {!copy.schedule && (
-              <IconButton
-                icon={HardDrive}
-                label="Export offline download"
-                disabled={busy !== null}
-                onClick={() => void run(download.scope, () => exportCopy(download))}
-              />
-            )}
-            {!!copy.files && (
-              <IconButton
-                icon={FileX}
-                label="Remove downloaded attachments"
-                disabled={busy !== null}
-                onClick={() =>
-                  void run(download.scope, async () => {
-                    await history.downloads.clearFiles(download)
-                    await refresh()
-                  })
-                }
-              />
-            )}
-            <IconButton
-              icon={Trash2}
-              label="Delete offline download"
-              disabled={busy !== null}
-              onClick={() =>
-                void run(download.scope, async () => {
-                  await history.downloads.remove(download)
-                  await refresh()
-                })
-              }
-            />
-          </Row>
-        )
-      })}
-    </Stack>
-  )
-}
-
 type Removal = { kind: 'one'; copy: StoredScope } | { kind: 'clear' | 'off' }
 
 function Copies({ history }: { history: ViewedHistory }) {
@@ -535,6 +187,7 @@ function Copies({ history }: { history: ViewedHistory }) {
   const [remove, setRemove] = useState<Removal | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [managing, setManaging] = useState(false)
   const [reading, setReading] = useState<Scope | null>(null)
   const [restore, setRestore] = useState<BackupSource | null>(null)
   const scope = useStore(() => viewedPart(account)?.scope)
@@ -581,14 +234,14 @@ function Copies({ history }: { history: ViewedHistory }) {
               Remove the saved text for <ScopeTitle copy={remove.copy} />?
             </>
           ) : remove.kind === 'off' ? (
-            'Turn off automatic keeping and remove the saved text for this account?'
+            'Stop saving recent text and remove it from this device?'
           ) : (
             'Remove all saved text for this account?'
           )}{' '}
-          The server keeps its messages.
+          Your downloads and the original messages stay intact.
         </p>
         <FieldError message={error} />
-        <Row gap="sm" justify="end">
+        <Row gap="sm" justify="end" wrap>
           <Button disabled={busy} onClick={() => setRemove(null)}>
             Cancel
           </Button>
@@ -629,7 +282,8 @@ function Copies({ history }: { history: ViewedHistory }) {
             The archive includes conversations marked sensitive. Keep this device private.
           </p>
         )}
-        <Row gap="sm" justify="end">
+        <FieldError message={error} />
+        <Row gap="sm" justify="end" wrap>
           <Button disabled={busy} onClick={() => setRestore(null)}>
             Cancel
           </Button>
@@ -648,122 +302,129 @@ function Copies({ history }: { history: ViewedHistory }) {
     <Stack gap="md">
       <SettingSwitch
         label="Keep recent text on this device"
+        hint="Automatically saves messages you open as plain text. This is separate from downloads."
         value={on}
         disabled={busy}
         onChange={next =>
           next ? void run(() => history.enable(true)) : setRemove({ kind: 'off' })
         }
       />
-      <p className="text-sm text-on-surface-variant">
-        Saves plain text you open according to the retention limits below. Anyone with access to
-        this browser profile may read it. Signing out removes it.
-      </p>
-      <p className="text-sm text-on-surface-variant">
-        Encrypted and disappearing messages, forwards, attachments and P2P stay out. Open a
-        conversation first to read its saved text here.
-      </p>
-      <p className="text-sm text-on-surface-variant">
-        Backups contain saved plain text for this account and never include private keys or
-        attachments. Keep the archive somewhere private.
-      </p>
-      <RetentionControls history={history} disabled={busy || !on} />
-      <Row gap="sm" wrap>
-        <Button
-          disabled={busy || !on}
-          onClick={() =>
-            void run(async () => {
-              const out = await startFile(
-                sharing(account),
-                'rchat-offline-backup-' +
-                  new Date(account.time.now()).toISOString().slice(0, 10) +
-                  '.zip',
-                'application/zip'
-              )
-              if (!out) return
-              const source = await history.backupSource()
-              await saveStream(out, account.lifetime.sessionMark(), write =>
-                writeBackup(write, source)
-              )
-            })
-          }
-        >
-          Back up saved text
-        </Button>
-        <Button
-          disabled={busy || !on}
-          onClick={() => {
-            const input = document.createElement('input')
-            input.type = 'file'
-            input.accept = '.zip,application/zip'
-            input.onchange = () => {
-              const file = input.files?.[0]
-              if (!file) return
-              setBusy(true)
-              setError(null)
-              void readBackup(file).then(
-                source => {
-                  try {
-                    history.checkBackup(source)
-                    setRestore(source)
-                  } catch (e) {
-                    setError(e instanceof Error ? e.message : 'This backup cannot be restored.')
-                  } finally {
-                    setBusy(false)
-                  }
-                },
-                e => {
-                  setError(e instanceof Error ? e.message : 'This backup cannot be read.')
-                  setBusy(false)
+      {on && (
+        <details open={managing} onToggle={event => setManaging(event.currentTarget.open)}>
+          <summary className="app-target cursor-pointer text-sm font-medium wrap-anywhere text-primary">
+            Recent text, limits and backups
+          </summary>
+          <Stack gap="sm">
+            <p className="text-xs text-on-surface-variant">
+              Open a conversation to read its saved text here. Encrypted and disappearing messages,
+              forwards, attachments and P2P are excluded. Backups contain only saved text for this
+              account. Keep the ZIP file private.
+            </p>
+            <RetentionControls history={history} disabled={busy} />
+            <Row gap="sm" wrap>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const out = await startFile(
+                      sharing(account),
+                      'rchat-offline-backup-' +
+                        new Date(account.time.now()).toISOString().slice(0, 10) +
+                        '.zip',
+                      'application/zip'
+                    )
+                    if (!out) return
+                    const source = await history.backupSource()
+                    await saveStream(out, account.lifetime.sessionMark(), write =>
+                      writeBackup(write, source)
+                    )
+                  })
                 }
+              >
+                Back up saved text
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  const input = document.createElement('input')
+                  input.type = 'file'
+                  input.accept = '.zip,application/zip'
+                  input.onchange = () => {
+                    const file = input.files?.[0]
+                    if (!file) return
+                    setBusy(true)
+                    setError(null)
+                    void readBackup(file).then(
+                      source => {
+                        try {
+                          history.checkBackup(source)
+                          setRestore(source)
+                        } catch (e) {
+                          setError(
+                            e instanceof Error ? e.message : 'This backup cannot be restored.'
+                          )
+                        } finally {
+                          setBusy(false)
+                        }
+                      },
+                      e => {
+                        setError(e instanceof Error ? e.message : 'This backup cannot be read.')
+                        setBusy(false)
+                      }
+                    )
+                  }
+                  input.click()
+                }}
+              >
+                Restore backup
+              </Button>
+            </Row>
+            {rows === null ? (
+              <p role="status">Loading saved text…</p>
+            ) : (
+              !rows.length && (
+                <p role="status">{after.length ? 'No more copies.' : 'No messages saved yet.'}</p>
               )
-            }
-            input.click()
-          }}
-        >
-          Restore backup
-        </Button>
-      </Row>
+            )}
+            {rows?.map(copy => (
+              <Row key={copy.scope} gap="xs">
+                <ListRow
+                  label={<ScopeTitle copy={copy} />}
+                  description={plural(copy.held, 'message') + ' · ' + fmtSize(copy.bytes)}
+                  disabled={scope !== copy.scope}
+                  place="min-w-0 flex-1"
+                  onClick={() => setReading(copy.scope)}
+                  chevron={scope === copy.scope}
+                  wrap
+                />
+                <IconButton
+                  icon={Trash2}
+                  label="Remove saved text"
+                  onClick={() => setRemove({ kind: 'one', copy })}
+                />
+              </Row>
+            ))}
+            <Row gap="sm" wrap>
+              {!!after.length && (
+                <Button onClick={() => setAfter(after.slice(0, -1))}>Previous</Button>
+              )}
+              {rows?.length === 50 && (
+                <Button onClick={() => setAfter([...after, rows[49].scope])}>More copies</Button>
+              )}
+            </Row>
+            {!!rows?.length && (
+              <Button variant="danger" disabled={busy} onClick={() => setRemove({ kind: 'clear' })}>
+                Remove all saved text
+              </Button>
+            )}
+          </Stack>
+        </details>
+      )}
       <FieldError
         message={error ?? (history.problem() ? 'Some messages could not be saved.' : null)}
       />
-      {on && (
-        <>
-          {rows === null ? (
-            <p role="status">Loading saved text…</p>
-          ) : (
-            !rows.length && (
-              <p role="status">{after.length ? 'No more copies.' : 'No messages saved yet.'}</p>
-            )
-          )}
-          {rows?.map(copy => (
-            <Row key={copy.scope} gap="xs">
-              <ListRow
-                label={<ScopeTitle copy={copy} />}
-                description={plural(copy.held, 'message') + ' · ' + fmtSize(copy.bytes)}
-                disabled={scope !== copy.scope}
-                place="min-w-0 flex-1"
-                onClick={() => setReading(copy.scope)}
-                chevron={scope === copy.scope}
-              />
-              <IconButton
-                icon={Trash2}
-                label="Remove saved text"
-                onClick={() => setRemove({ kind: 'one', copy })}
-              />
-            </Row>
-          ))}
-          <Row gap="sm" wrap>
-            {!!after.length && (
-              <Button onClick={() => setAfter(after.slice(0, -1))}>Previous</Button>
-            )}
-            {rows?.length === 50 && (
-              <Button onClick={() => setAfter([...after, rows[49].scope])}>More copies</Button>
-            )}
-          </Row>
-        </>
-      )}
-      {((on && !!rows?.length) || history.problem()) && (
-        <Button variant="danger" onClick={() => setRemove({ kind: 'clear' })}>
+      {(!on || !rows?.length) && history.problem() && (
+        <Button variant="danger" disabled={busy} onClick={() => setRemove({ kind: 'clear' })}>
           Remove all saved text
         </Button>
       )}

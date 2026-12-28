@@ -25,6 +25,7 @@ import { ProfileButton } from './profile_card'
 import { Button, IconButton, LinkButton } from './controls'
 import { Anchored, CloseButton, Masked, PaneCorner, useOwn } from './ui'
 import { ShownAvatar, ShownName } from './shown_user'
+import { noticeIconCls } from './grouped_row'
 import { Name } from './name'
 import { useAuthor } from '../lib/place/use_looks'
 import { MessageTime } from './timestamp'
@@ -90,7 +91,7 @@ export function PinLine({
         onMenu={onMenu}
         reactions={reactions}
         icon={
-          <span className="flex h-lh w-9 shrink-0 items-center justify-center text-on-surface-variant">
+          <span className={`${noticeIconCls} text-on-surface-variant`}>
             <Pin size={16} />
           </span>
         }

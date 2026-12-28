@@ -1,6 +1,6 @@
 'use client'
 
-import { keepTabInside } from '../lib/layer_focus'
+import { keepTabInside, layerAbove, markLayer } from '../lib/layer_focus'
 import { OverflowTip } from './tooltip'
 
 import { StillFrame, useGifPlays } from './media_motion'
@@ -41,7 +41,7 @@ import {
   ZoomOut,
   type LucideIcon,
 } from 'lucide-react'
-import { useAccount } from '../lib/client/react'
+import { useAccount, useStore } from '../lib/client/react'
 import type { AccountSession } from '../lib/client/session'
 import type { FileMenu } from '../lib/file_card'
 import {
@@ -81,7 +81,7 @@ import {
 } from '../lib/media_lightbox'
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { beside, plays, playsBehind, playsOn } from '../lib/motion/play'
-import { useSlotBlurs, useSlotPlays } from '../lib/motion/use_motion'
+import { useMotionAllowed, useSlotBlurs, useSlotPlays } from '../lib/motion/use_motion'
 import { copyText } from '../lib/clipboard'
 import { sharing } from '../lib/platform'
 import { useMask } from '../lib/store'
@@ -419,6 +419,11 @@ export function LightboxView({
   const moves = useSlotPlays('lightbox')
   const blurs = useSlotBlurs('lightbox')
   const { item, key } = entry
+  // Honor the profile animation preference in the viewer without flattening the saved file.
+  const animated = !!item.picture && animatedName(item.name)
+  const animate = useStore(s => s.animateMode !== 'never')
+  const motion = useMotionAllowed(animated && animate)
+  const still = animated && motion !== 'full'
   const count = open.keys.length
   const shown = useMask(item.own, item.fileMask)(item.name)
   const menu = entry.act()?.menu ?? null
@@ -432,6 +437,11 @@ export function LightboxView({
   const forwards = useMemo(() => scope?.forward(message) != null, [scope, message, listed])
   const close = () => shelf.close()
   const rootRef = useRef<HTMLDivElement>(null)
+  // A viewer over a profile must own Tab, Esc and outside presses until it closes.
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (root) return markLayer(root)
+  }, [])
   const describing = () => !!rootRef.current?.querySelector('[data-alt-text]')
   // Esc with the description open closes only the description (its pill handles that), as the
   // key found it before any handler ran.
@@ -444,7 +454,9 @@ export function LightboxView({
     return () => window.removeEventListener('keydown', note, true)
   }, [])
   useEscape(e => {
-    if (keepOpen.current !== e) close()
+    if (keepOpen.current === e || !rootRef.current || layerAbove(rootRef.current)) return
+    e.preventDefault()
+    close()
   }, 'dialog')
   const imgRef = useRef<HTMLImageElement>(null)
   const [linkCopied, flashLink] = useCopied()
@@ -905,8 +917,9 @@ export function LightboxView({
                       setNatural({ key, box: { w: w || 300, h: h || 150 } })
                     }}
                     onError={() => setFailed(key)}
-                    className="block h-full w-full max-w-none select-none"
+                    className={`block h-full w-full max-w-none select-none${still ? ' opacity-0' : ''}`}
                   />
+                  <StillFrame img={imgRef} shown={still} look="select-none" />
                 </div>
               )}
             </div>

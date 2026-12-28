@@ -63,7 +63,7 @@ export function LetterRulesEditor({
       close()
     })
   return (
-    <Stack gap="sm" place="min-w-0 min-h-0 flex-1" data-letter-rules data-letter-scroll="">
+    <Stack gap="none" place="min-w-0 min-h-0 flex-1" data-letter-rules data-letter-scroll="">
       <Surface tone="plain" pad="sm" inset="bar" radius="none">
         <Row gap="xs" justify="between" wrap>
           <Button icon={ArrowLeft} onClick={close} disabled={busy}>
@@ -76,7 +76,7 @@ export function LetterRulesEditor({
         <FieldError message={error} />
       </Surface>
       <Surface
-        pad="md"
+        pad="sm"
         tone="plain"
         gap="sm"
         place="min-h-0 flex-1 overflow-y-auto overscroll-contain"
@@ -91,31 +91,34 @@ export function LetterRulesEditor({
         {rules.map((rule, i) => (
           <Surface key={i} gap="sm" pad="md" radius="lg">
             <Row gap="xs" wrap>
-              <CheckRow
-                label={notAName(`Rule ${i + 1}`)}
-                checked={rule.enabled}
-                onChange={enabled => update(i, { enabled })}
-                disabled={busy}
-                place="flex-1"
-              />
-              <IconButton
-                label={notAName(`Move rule ${i + 1} up`)}
-                icon={ArrowUp}
-                disabled={busy || i === 0}
-                onClick={() => setRules(moveRule(rules, i, -1))}
-              />
-              <IconButton
-                label={notAName(`Move rule ${i + 1} down`)}
-                icon={ArrowDown}
-                disabled={busy || i + 1 === rules.length}
-                onClick={() => setRules(moveRule(rules, i, 1))}
-              />
-              <IconButton
-                label={notAName(`Delete rule ${i + 1}`)}
-                icon={Trash2}
-                disabled={busy}
-                onClick={() => setRules(rules.filter((_, j) => j !== i))}
-              />
+              <Stack gap="none" place="max-w-full grow basis-28">
+                <CheckRow
+                  label={notAName(`Rule ${i + 1}`)}
+                  checked={rule.enabled}
+                  onChange={enabled => update(i, { enabled })}
+                  disabled={busy}
+                />
+              </Stack>
+              <Row gap="2xs" justify="end" wrap place="ml-auto">
+                <IconButton
+                  label={notAName(`Move rule ${i + 1} up`)}
+                  icon={ArrowUp}
+                  disabled={busy || i === 0}
+                  onClick={() => setRules(moveRule(rules, i, -1))}
+                />
+                <IconButton
+                  label={notAName(`Move rule ${i + 1} down`)}
+                  icon={ArrowDown}
+                  disabled={busy || i + 1 === rules.length}
+                  onClick={() => setRules(moveRule(rules, i, 1))}
+                />
+                <IconButton
+                  label={notAName(`Delete rule ${i + 1}`)}
+                  icon={Trash2}
+                  disabled={busy}
+                  onClick={() => setRules(rules.filter((_, j) => j !== i))}
+                />
+              </Row>
             </Row>
             <Select
               label="When"

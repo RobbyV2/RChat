@@ -77,9 +77,9 @@ describe('button looks', () => {
       }
   })
 
-  test('the two sizes are 32 and 36 px high', () => {
-    has(buttonLook('text', 'sm'), 'px-3', 'py-1.5')
-    has(buttonLook('text', 'md'), 'px-4', 'py-2')
+  test('labelled buttons are 28 and 32 px high with a mouse', () => {
+    has(buttonLook('text', 'sm'), 'px-2', 'py-1')
+    has(buttonLook('text', 'md'), 'px-3', 'py-1.5')
   })
 
   test('every button shows focus and a disabled state', () => {
@@ -346,11 +346,8 @@ describe('placement', () => {
   })
 })
 
-test('a tight icon button grows into the gaps beside it on a coarse pointer', () => {
-  expect(iconButtonLook('plain', 'lg', 'round', true).split(' ')).toContain(
-    'pointer-coarse:-mx-1.5'
-  )
-  expect(iconButtonLook('plain', 'lg').includes('-mx-')).toBe(false)
+test('icon button targets leave the gaps beside them clear', () => {
+  for (const size of ICON_SIZES) expect(iconButtonLook('plain', size)).not.toContain('-mx-')
 })
 
 // The steps of the spacing scale as Tailwind numbers (quarter rems): 2, 4, 6, 8, 12, 16, 24, 32

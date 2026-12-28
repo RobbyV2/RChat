@@ -976,6 +976,7 @@ function FriendAction({
       tone={danger ? 'danger' : 'plain'}
       icon={icon}
       label={label}
+      wrap
     />
   )
 }

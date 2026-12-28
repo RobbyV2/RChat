@@ -15,9 +15,9 @@ export const DateDivider = memo(function DateDivider({ at }: { at: number }) {
       aria-label={label}
       data-date-divider={day}
       row
-      pad="lg"
-      inset="bar"
-      gap="md"
+      pad="md"
+      inset="line"
+      gap="sm"
       look="select-none"
     >
       <div className="h-px flex-1 bg-outline-variant/60" />

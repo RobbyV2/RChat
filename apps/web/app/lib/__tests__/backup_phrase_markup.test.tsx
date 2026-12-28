@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { PhraseWords } from '../../components/backup_phrase/phrase_words'
 import { PhraseHints, PhraseInput } from '../../components/backup_phrase/phrase_input'
 import { WordCheck } from '../../components/backup_phrase/word_check'
+import { gridLook } from '../layout'
 import { useStore } from '../store'
 
 const W =
@@ -26,6 +27,16 @@ const buttons = (html: string) =>
   [...html.matchAll(/<button[^>]*>(<span[^>]*>)[^<]*<\/span><\/button>/g)].map(m => m[1])
 
 describe('backup phrase markup', () => {
+  test('showing, entering and confirming the words use the same adaptive columns', () => {
+    setState({ streamer: false })
+    const shown = renderToStaticMarkup(<PhraseWords words={W} />)
+    const input = renderToStaticMarkup(<PhraseInput label="Backup phrase" onWords={() => {}} />)
+    const check = renderToStaticMarkup(<WordCheck words={W} onDone={() => {}} onSkip={() => {}} />)
+    for (const html of [shown, input, check]) expect(html).toContain(gridLook('phrase', 'sm'))
+    for (const [tag] of [...labelled(input), ...labelled(check)])
+      expect(classes(tag)).toContain('app-target')
+  })
+
   test('PhraseWords numbers the words 1 to 12', () => {
     setState({ streamer: false })
     const html = renderToStaticMarkup(<PhraseWords words={W} />)

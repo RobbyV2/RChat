@@ -24,6 +24,7 @@ import type { Message } from '../lib/types'
 import { Button, Select } from './controls'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { LineInset, type LineReactions } from './system_line'
+import { noticeIconCls } from './grouped_row'
 import { MessageTime } from './timestamp'
 import { ProfileButton } from './profile_card'
 import { FieldError } from './ui'
@@ -61,7 +62,7 @@ export function SystemNotice({
         onMenu={onMenu ? (x, y) => onMenu(m, x, y) : undefined}
         data-system={m.kind}
         icon={
-          <span className={`flex h-lh w-9 shrink-0 items-center justify-center ${tone}`}>
+          <span className={`${noticeIconCls} ${tone}`}>
             <Arrow size={16} aria-hidden />
           </span>
         }
@@ -92,11 +93,11 @@ export function AutomationNotice({ m, divider }: { m: Message; divider: ReactNod
   return (
     <div data-row data-mid={m.id}>
       {divider}
-      <Inset data-system="automation" row pad="lg" inset="line" gap="md" align="start">
-        <span className="flex h-lh w-9 shrink-0 items-center justify-center text-on-surface-variant">
+      <Inset data-system="automation" row pad="md" inset="line" gap="md" align="start">
+        <span className={`${noticeIconCls} text-on-surface-variant`}>
           <Bot size={16} aria-hidden />
         </span>
-        <Stack gap="2xs" place="min-w-0 flex-1">
+        <Stack gap="2xs" place="min-w-0 flex-1" look="wrap-anywhere">
           <p className="text-sm text-on-surface-variant">
             {before}
             <Name of={face.name} look="font-medium text-on-surface" />

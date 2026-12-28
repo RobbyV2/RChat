@@ -119,7 +119,7 @@ export function RememberedDevices() {
                       signed in.
                     </p>
                     <FieldError message={error} />
-                    <Row gap="sm" justify="end">
+                    <Row gap="sm" wrap justify="end">
                       <Button disabled={busy} onClick={() => select(null)}>
                         Cancel
                       </Button>

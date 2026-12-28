@@ -44,6 +44,8 @@ test('trust precedes any name, file or key and reservations stay with the signed
     const html = renderToStaticMarkup(<IdentityEnrollment account={owner} cancel={() => {}} />)
     expect(html).toContain('Keep your P2P identity in an app you trust')
     expect(html).toContain('I trust this app')
+    expect(html).toContain('Cancel')
+    expect(html).not.toContain('Attach to account')
     expect(html).not.toContain('Identity name')
     expect(html).not.toContain('.rchat')
     const first = await reserveIdentity(owner, 'Main')

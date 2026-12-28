@@ -28,9 +28,9 @@ export function ClosedComposer({ children, ...props }: FrameProps) {
   return (
     <Dock>
       <ComposerFrame {...props}>
-        <Inset pad="md" inset="bar" gap="sm" row>
-          <IconButton icon={Plus} label="Attach files" tight disabled />
-          <Row gap="sm" wrap place="min-w-0 flex-1" text="sm" ink="muted">
+        <Inset pad="sm" inset="line" gap="2xs" row>
+          <IconButton icon={Plus} label="Attach files" disabled />
+          <Row gap="xs" wrap place="min-w-0 flex-1" text="sm" ink="muted" look="wrap-anywhere">
             {typeof children === 'string' ? (
               <span
                 role="textbox"

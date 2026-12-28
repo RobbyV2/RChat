@@ -50,7 +50,7 @@ function Pages<T>({
   const update = (apply: (items: T[]) => T[]) =>
     source.change(page => ({ ...page, items: apply(page.items) }))
   return (
-    <Stack gap="md">
+    <Stack gap="sm">
       <Row gap="xs" justify="between" wrap>
         <h3 className="font-medium">{what}</h3>
         <Button icon={RefreshCw} onClick={() => (cursor ? move([]) : source.refresh())}>
@@ -124,7 +124,7 @@ function People({ client }: { client: ActivityPubClient }) {
   const [invalid, warn] = useState(false)
   const hint = useId()
   return (
-    <Stack gap="md">
+    <Stack gap="sm">
       {client.can.receive && (
         <Stack
           as="form"
@@ -137,7 +137,7 @@ function People({ client }: { client: ActivityPubClient }) {
           }}
         >
           <Row gap="sm" align="end" wrap>
-            <Stack as="label" gap="2xs" text="sm" place="min-w-0 flex-1">
+            <Stack as="label" gap="2xs" text="sm" place="max-w-full grow basis-44">
               ActivityPub address
               <NameInput
                 value={text}

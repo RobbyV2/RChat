@@ -11,7 +11,7 @@ import { useLive, useWatch } from '../../lib/place/react'
 import type { FeedReader } from '../../lib/profile_posts/readers'
 import { available } from '../../lib/profile_posts/timeline'
 import { Button, IconButton, Select } from '../controls'
-import { Inset, Row, Stack } from '../layout'
+import { Row, Stack } from '../layout'
 import { Loaded, useRefreshOn, useSource } from '../loaded'
 import { useNameLabels } from '../name'
 import { ChannelPicker } from './channel_picker'
@@ -236,13 +236,13 @@ function Content(props: Props) {
       )}
       {picking && <ChannelPicker account={reader.account} close={() => setPicking(false)} />}
       {!choices.length ? (
-        <Inset pad="lg" gap="sm" look="text-center">
+        <Stack gap="2xs" look="text-center wrap-anywhere">
           <h3 className="font-semibold">Keep up with your servers</h3>
           <p className="text-sm text-on-surface-variant">
             Choose text channels to see messages, announcements and mirrored posts here and in
             Following. Previews leave your unread markers in place.
           </p>
-        </Inset>
+        </Stack>
       ) : (
         !picking && <Selection key={JSON.stringify(choices)} {...props} choices={choices} />
       )}

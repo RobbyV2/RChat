@@ -3,14 +3,29 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { LetterComposer, LetterList, LetterView, rowFromSummary } from '../../components/letters'
 import { forwardText } from '../letters/compose'
 import { AccountProvider } from '../client/react'
+import { MAX_BYTES, MAX_FILES, nextFileLimit } from '../letters/attachments'
 import { draftKey, saveDraft } from '../letters/drafts'
 import { LetterMailbox } from '../letters/mailbox'
+import { checkFileBudget, nextSealedFileLimit } from '../letters/seal_files'
 import { testAccount } from './test_account'
 
 const home = 'https://a.test'
 const noChange = () => {}
 
 describe('Letters inbox', () => {
+  test('a recording fits the remaining space and slot count, including padded forwarded files', () => {
+    expect(nextFileLimit([{ size: MAX_BYTES - 111 }])).toBe(111)
+    expect(nextFileLimit([{ size: MAX_BYTES }])).toBe(0)
+    const full = Array.from({ length: MAX_FILES }, () => ({ size: 1 }))
+    expect(nextFileLimit(full)).toBe(0)
+    expect(nextSealedFileLimit(full)).toBe(0)
+    const existing = [{ size: 1 }, { size: 80000n }]
+    const size = nextSealedFileLimit(existing)
+    expect(size).toBeGreaterThan(0)
+    expect(() => checkFileBudget([...existing, { size }])).not.toThrow()
+    expect(() => checkFileBudget([...existing, { size: size + 1 }])).toThrow()
+    expect(nextSealedFileLimit([...existing, { size }])).toBe(0)
+  })
   test('snoozed and due rows explain when to return and when to follow up', () => {
     const account = testAccount('bob', home)
     const now = Math.floor(account.time.now() / 1000)
@@ -137,7 +152,9 @@ describe('Letters inbox', () => {
     const initial = render()
     expect(initial).toContain('alice@a.test')
     expect(initial).toContain('Cc / Bcc')
+    expect(initial).toContain('aria-label="Record voice message"')
     expect(initial).not.toContain('Hidden from other recipients')
+    expect(initial.split('<footer')[1]).not.toMatch(/<div[^>]*><\/div>/)
     saveDraft(
       drafts,
       draftKey(home, 'alice', 'new'),
@@ -156,6 +173,7 @@ describe('Letters inbox', () => {
     expect(restored).toContain('Tomorrow at noon')
     expect(restored).toContain('Draft saved in this tab')
     expect(restored).not.toContain('Cc / Bcc')
+    expect(restored).toMatch(/aria-label="Discard draft"[^>]*ml-auto/)
 
     // A fresh forward must never pick up unrelated addresses from a saved draft.
     const copy = renderToStaticMarkup(
@@ -176,5 +194,6 @@ describe('Letters inbox', () => {
     expect(copy).toContain('Choose new recipients')
     expect(copy).not.toContain('dana')
     expect(copy).not.toContain('Tomorrow at noon')
+    expect(copy).not.toContain('Record voice message')
   })
 })

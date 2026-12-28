@@ -1,16 +1,28 @@
 'use client'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { Volume2 } from 'lucide-react'
 import type { CallPlace } from '../lib/client/calls'
 import { audibleStreams, streamOwner } from '../lib/guest_voice'
 import { decodeLevel, playbackKey, readLevel, useVoiceLevel } from '../lib/voice_volume'
 import type { VoiceDevices } from '../lib/voice_devices'
 import { playVoice, VoiceOutput } from '../lib/voice_output'
+import type { LiveAudio } from '../lib/transcription/live'
 import { Button } from './controls'
 
 const noTrack = () => null
+export const CaptionInput = createContext<LiveAudio | null>(null)
 
 function RemoteAudio({
+  who,
   stream,
   muted,
   setting,
@@ -19,6 +31,7 @@ function RemoteAudio({
   setError,
   onAutoplay,
 }: {
+  who: string
   stream: MediaStream
   muted: boolean
   setting: string | null
@@ -29,7 +42,11 @@ function RemoteAudio({
 }) {
   const ref = useRef<HTMLAudioElement>(null)
   const [player, replacePlayer] = useState(0)
-  const route = useRef<ReturnType<VoiceOutput['adjust']> | null>(null)
+  const route = useRef<{
+    track: MediaStreamTrack
+    stream: MediaStream
+    adjusted: ReturnType<VoiceOutput['adjust']> | null
+  } | null>(null)
   const level = useVoiceLevel(setting)
   const adjusted = level.volume !== 100 && level.volume > 0
   const subscribe = useCallback(
@@ -44,6 +61,17 @@ function RemoteAudio({
     [stream]
   )
   const track = useSyncExternalStore(subscribe, () => stream.getAudioTracks()[0] ?? null, noTrack)
+  const quiet = muted || level.muted || level.volume === 0
+  const captions = useContext(CaptionInput)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!captions || !el || !track || quiet || who.endsWith(':screen')) return
+    const routed = () =>
+      route.current?.track === track &&
+      el.srcObject === route.current.stream &&
+      (!route.current.adjusted || !output.suspended)
+    return captions.listen({ who, track, stream, player: el, setting, routed })
+  }, [captions, player, who, track, stream, quiet, setting, adjusted, output])
   useEffect(() => {
     const el = ref.current
     if (!el || !track || track.readyState === 'ended') return
@@ -56,10 +84,14 @@ function RemoteAudio({
         setError?.('Couldn’t adjust call audio. Using system volume.')
       }
     }
-    route.current = applied
+    route.current = {
+      track,
+      stream: applied?.stream ?? new MediaStream([track]),
+      adjusted: applied,
+    }
     el.volume = applied ? 1 : Math.min(initial / 100, 1)
     const clear = () => onAutoplay(el, false)
-    const disconnect = playVoice(devices, el, applied?.stream ?? new MediaStream([track]), {
+    const disconnect = playVoice(devices, el, route.current.stream, {
       resume: async () => {
         if (!applied) return
         if (output.suspended && !el.muted) onAutoplay(el, true)
@@ -87,18 +119,10 @@ function RemoteAudio({
     }
   }, [track, adjusted, setting, output, devices, onAutoplay, setError, player])
   useEffect(() => {
-    if (route.current) route.current.level(level.volume)
+    if (route.current?.adjusted) route.current.adjusted.level(level.volume)
     else if (ref.current) ref.current.volume = Math.min(level.volume / 100, 1)
   }, [level.volume])
-  return (
-    <audio
-      key={player}
-      ref={ref}
-      data-remote-audio
-      autoPlay
-      muted={muted || level.muted || level.volume === 0}
-    />
-  )
+  return <audio key={player} ref={ref} data-remote-audio autoPlay muted={quiet} />
 }
 
 export function CallPlayback({
@@ -132,6 +156,10 @@ export function VoicePlayers({
 }) {
   const [output] = useState(() => new VoiceOutput())
   const [blocked, setBlocked] = useState(false)
+  const captions = useContext(CaptionInput)
+  useLayoutEffect(() => {
+    if (!blocked) captions?.refresh()
+  }, [blocked, captions])
   const players = useRef<HTMLDivElement>(null)
   const waiting = useRef(new Set<HTMLAudioElement>())
   const onAutoplay = useCallback((player: HTMLAudioElement, waitingForGesture: boolean) => {
@@ -176,6 +204,7 @@ export function VoicePlayers({
         {audible.map(({ key, stream, muted }) => (
           <RemoteAudio
             key={key}
+            who={key}
             stream={stream}
             muted={muted}
             output={output}

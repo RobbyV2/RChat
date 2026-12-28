@@ -28,8 +28,22 @@ export function uploadFile(host: string, channel: number, file: File, signal: Ab
 
 // Only the carrying message id is meaningful on this path. A remote media
 // id is never a browser URL or a key in the local instance's media store.
-export function downloadFile(host: string, message: number, signal: AbortSignal) {
-  return asked(ask.call(ops.remote_media, { path: { host, id: message }, signal }), response =>
-    response.blob()
-  )
+export function downloadFile(host: string, message: number, signal: AbortSignal, max?: number) {
+  return asked(ask.call(ops.remote_media, { path: { host, id: message }, signal }), response => {
+    if (max === undefined) return response.blob()
+    // A preview is bounded even if the remote instance understated the size.
+    if (!response.body || Number(response.headers.get('content-length')) > max) {
+      void response.body?.cancel().catch(() => {})
+      throw new Error('Attachment unavailable')
+    }
+    let received = 0
+    const limit = new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, out) {
+        received += chunk.byteLength
+        if (received > max) throw new Error('Attachment too large to preview')
+        out.enqueue(chunk)
+      },
+    })
+    return new Response(response.body.pipeThrough(limit, { signal })).blob()
+  })
 }

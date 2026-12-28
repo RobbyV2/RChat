@@ -61,7 +61,7 @@ function GuestDraftField({
         disabled={busy}
         {...assist.textarea}
         placeholder={label}
-        className={composerTextLook}
+        className={`${composerTextLook} self-center`}
         onKeyDown={e => {
           if (!assist.popupKey(e)) onKeyDown(e)
         }}
@@ -156,14 +156,14 @@ export function TextComposer({
           <LinkClipBar clip={linkClip} insert={href => insertPlace(field.current, href, change)} />
         )}
         {reply && (
-          <Inset row pad="md" inset="bar" gap="sm" justify="between" text="xs">
+          <Inset row pad="sm" inset="line" gap="xs" justify="between" text="xs">
             <span className="truncate">
               Reply to <Name of={reply} />
             </span>
             <LinkButton onClick={cancelReply}>Cancel reply</LinkButton>
           </Inset>
         )}
-        <Inset row pad="md" inset="bar" gap="sm" align="end" place="relative">
+        <Inset row pad="sm" inset="line" gap="xs" align="end" place="relative">
           {draftKey ? (
             <GuestDraftField
               draftKey={draftKey}
@@ -185,7 +185,7 @@ export function TextComposer({
               disabled={busy}
               onChange={e => change(e.target.value)}
               onKeyDown={sendKey}
-              className={composerTextLook}
+              className={`${composerTextLook} self-center`}
             />
           )}
           <Button

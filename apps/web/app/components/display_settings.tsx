@@ -23,6 +23,7 @@ import { Name } from './name'
 import { PageGroups, PageRow } from './settings_page'
 import { Choice, SettingNotes } from './settings_fields'
 import { useMotionAllowed } from '../lib/motion/use_motion'
+import { TranscriptionSettings } from './transcription'
 import { ManageMyGifs } from './gif_library'
 
 interface Sample {
@@ -262,6 +263,9 @@ export function DisplaySection() {
             },
           ]}
         />
+      </PageRow>
+      <PageRow id="user_captions">
+        <TranscriptionSettings />
       </PageRow>
       <PageRow id="user_display_announce">
         <SwitchRow

@@ -245,7 +245,7 @@ function P2pImportBody({
           wrap
         >
           <TextField
-            minWidth={48}
+            basis={48}
             type="password"
             autoComplete="current-password"
             value={pass}

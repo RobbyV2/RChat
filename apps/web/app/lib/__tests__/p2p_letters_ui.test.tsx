@@ -55,19 +55,21 @@ test('the Letters tab separates hosted and peer identities, and the composer off
     )
     expect(sources).toContain('Travel')
     expect(sources).toContain('Hosted letters')
-    const html = renderToStaticMarkup(
-      <AccountProvider session={account}>
-        <P2pProvider identity={app}>
-          <PeerComposer
-            letters={letters}
-            owner={p.node.ik}
-            close={() => {}}
-            sent={() => {}}
-            initial={null}
-          />
-        </P2pProvider>
-      </AccountProvider>
-    )
+    const compose = () =>
+      renderToStaticMarkup(
+        <AccountProvider session={account}>
+          <P2pProvider identity={app}>
+            <PeerComposer
+              letters={letters}
+              owner={p.node.ik}
+              close={() => {}}
+              sent={() => {}}
+              initial={null}
+            />
+          </P2pProvider>
+        </AccountProvider>
+      )
+    const html = compose()
     expect(html).toContain('Travel')
     expect(html).toContain('Friend')
     expect(html).toContain(address(contact.ik))
@@ -77,6 +79,7 @@ test('the Letters tab separates hosted and peer identities, and the composer off
     expect(html).toContain('Cc / Bcc')
     expect(html).toContain('30 days')
     expect(html).toContain('Send P2P letter')
+    expect(html).toContain('aria-label="Record voice message"')
     const quote = {
       source: 'selected',
       author: address(contact.ik),
@@ -108,6 +111,7 @@ test('the Letters tab separates hosted and peer identities, and the composer off
     expect(preview).toContain('Selected private text')
     expect(preview).not.toContain('Unselected earlier text')
     expect(preview).not.toContain('private-file.txt')
+    expect(preview).not.toContain('Record voice message')
     expect(preview).not.toContain('checked=""')
     const box = new LetterMailbox()
     const ownAddress = address(p.node.ik)
@@ -157,6 +161,10 @@ test('the Letters tab separates hosted and peer identities, and the composer off
     expect(card(true)).not.toContain('Selected private text')
     expect(card(true)).not.toContain('Forward')
     expect(card(false, true)).not.toContain('Cover message')
+    account.store.setState(s => ({
+      settings: { ...s.settings, asset_uploads: false, p2p_attachments: false },
+    }))
+    expect(compose()).not.toContain('Record voice message')
     app.useP2p.setState({ enabled: false })
     const disabled = renderToStaticMarkup(
       <AccountProvider session={account}>

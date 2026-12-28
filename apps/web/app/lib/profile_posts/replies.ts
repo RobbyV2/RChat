@@ -5,6 +5,7 @@ import type { AccountSession } from '../client/session'
 import { profileEditBlock } from '../policy'
 import { hostedPost } from './hosted'
 import { postProblem, type Post, type PostSource } from './model'
+import { mayAttach, mediaKind } from './photo'
 import { warningProblem } from './polls'
 import { socialAccess } from './social_access'
 
@@ -120,7 +121,8 @@ export async function publishReply(
   parent: Post,
   text: string,
   audience: ProfilePostAudience,
-  warning: string
+  warning: string,
+  recording?: File
 ) {
   const id = Number(parent.id)
   const state = account.store.getState()
@@ -141,7 +143,14 @@ export async function publishReply(
     throw new Error('Choose an audience no wider than the original post.')
   const problem = profileEditBlock(state) ?? warningProblem(warning) ?? postProblem(text)
   if (problem) throw new Error(problem)
-  await source.save(text.trim(), audience, undefined, undefined, {
+  if (
+    recording &&
+    (mediaKind(recording.type) !== 'audio' ||
+      !mayAttach(state, policy, 'audio') ||
+      !source.imagesEnabled())
+  )
+    throw new Error('Voice messages are unavailable for this reply.')
+  await source.save(text.trim(), audience, undefined, recording, {
     reply_to: id,
     ...(warning.trim() ? { content_warning: warning.trim() } : {}),
   })

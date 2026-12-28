@@ -1,135 +1,116 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { HardDrive } from 'lucide-react'
-import { useAccount } from '../lib/client/react'
+import { useAccount, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import { storedCredential } from '../lib/client/credentials'
 import { storedOwner } from '../lib/offline/owner'
 import { displayed, type Download } from '../lib/offline/download'
 import { openDownloads, type DownloadStore } from '../lib/platform/web_downloads'
-import { fmtSize } from '../lib/bytes'
+import { replaceSpoilers } from '../lib/spoilers'
 import { Button, ListRow, TextField } from './controls'
-import { Row, Surface } from './layout'
+import { Row, Stack, Surface } from './layout'
 import { OfflineLetters } from './letters/offline'
 import { DownloadedForum } from './forum/downloaded'
+import { useNameLabels } from './name'
+import { copyName, downloadSummary, hasContent } from './offline_copy'
+import { DownloadedMessages } from './offline_reader'
 import { DownloadedServers } from './server_browser/downloaded'
-import { DownloadedRoomEvents, savedCount } from './room/downloaded_room_events'
+import { DownloadedRoomEvents } from './room/downloaded_room_events'
+import { FieldError } from './ui'
+
+type Hit = { id: number; row: Download; author: string; content: string; at: number; post?: number }
 
 export function OfflineColdStart() {
   const account = useAccount()
-  const [store, setStore] = useState<DownloadStore | null>(null)
-  const [rows, setRows] = useState<Download[]>([])
-  const [selected, setSelected] = useState<Download | null>(null)
-  const [post, setPost] = useState<number>()
-  const [messages, setMessages] = useState<
-    {
-      id: number
-      scope: string
-      label: string
-      author: string
-      content: string
-      at: number
-      post?: number
-    }[]
-  >([])
+  const blocked = useStore(s => s.guest || s.streamer || s.signedOut || s.authExpired)
+  const book = useSyncExternalStore(
+    client.book.subscribe,
+    client.book.getState,
+    client.book.getState
+  )
+  const username =
+    !blocked && storedCredential(account.conn, book, account.credentialTarget)?.username
+  if (!username) return <OfflineFailure message="No saved account is available for offline use." />
+  return <OfflineLibrary key={username} username={username} />
+}
+
+function OfflineLibrary({ username }: { username: string }) {
+  const account = useAccount()
+  const say = useNameLabels()
+  const [library, setLibrary] = useState<{ store: DownloadStore; rows: Download[] } | null>(null)
+  const [selected, setSelected] = useState<{ row: Download; post?: number } | null>(null)
+  const [messages, setMessages] = useState<Hit[] | null>(null)
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
-  const username = useMemo(
-    () =>
-      storedCredential(account.conn, client.book.getState(), account.credentialTarget)?.username ??
-      null,
-    [account, retry]
-  )
-
+  const search = query.trim()
   useEffect(() => {
-    if (!username) return
     const controller = new AbortController()
-    const owner = storedOwner(account.conn, username, controller.signal)
-    if (!owner) return
-    let live = true
-    void openDownloads(owner).then(
-      async next => {
-        if (!live) return next.close()
-        setStore(next)
-        const copies = await next.list()
-        if (live) setRows(copies.filter(copy => !copy.denied))
-      },
-      e => live && setError(e instanceof Error ? e.message : 'Offline storage could not be opened.')
-    )
-    return () => {
-      live = false
-      controller.abort()
+    const signal = AbortSignal.any([controller.signal, account.lifetime.sessionMark()])
+    const owner = storedOwner(account.conn, username, signal)
+    if (!owner) {
+      setError('This account has no offline storage on this device.')
+      return
     }
+    void (async () => {
+      const store = await openDownloads(owner)
+      const copies = await store.list()
+      if (!signal.aborted)
+        setLibrary({
+          store,
+          rows: copies.filter(copy => !copy.denied && hasContent(displayed(copy))),
+        })
+    })().catch(() => {
+      if (!signal.aborted) setError('Offline storage could not be opened.')
+    })
+    return () => controller.abort()
   }, [account, username, retry])
 
   useEffect(() => {
-    if (
-      !store ||
-      (selected && (displayed(selected).forum || displayed(selected).schedule)) ||
-      (!selected && !query.trim())
-    ) {
-      setMessages([])
-      return
-    }
-    let live = true
+    if (!library || selected || !search) return
+    const request = new AbortController()
+    const { signal } = request
+    setMessages(null)
+    setError(null)
     void (async () => {
-      const all: {
-        id: number
-        scope: string
-        label: string
-        author: string
-        content: string
-        at: number
-        post?: number
-      }[] = []
-      const targets = selected ? [selected] : rows
-      for (const target of targets) {
-        const schedule = displayed(target).schedule
+      const all: Hit[] = []
+      for (const row of library.rows) {
+        const schedule = displayed(row).schedule
         if (schedule) {
           for (const event of schedule.events) {
             const content = [event.title, event.description].filter(Boolean).join('\n')
-            if (content.toLowerCase().includes(query.toLowerCase()))
-              all.push({
-                id: event.id,
-                scope: target.scope,
-                label: target.label,
-                author: 'Room event',
-                content,
-                at: event.starts_at,
-              })
+            if (content.toLowerCase().includes(search.toLowerCase()))
+              all.push({ id: event.id, row, author: 'Room event', content, at: event.starts_at })
             if (all.length >= 500) break
           }
-          if (all.length >= 500) break
-          continue
-        }
-        for await (const page of store.scan(target, { text: query })) {
-          for (const message of page)
-            all.push({
-              id: message.id,
-              scope: target.scope,
-              label: target.label,
-              author: message.author.display_name || message.author.username,
-              content: message.offlineForum?.post?.title || message.content,
-              at: message.created_at,
-              post: message.thread_root_id ?? message.offlineForum?.post?.id,
-            })
-          if (all.length >= 500) break
+        } else {
+          for await (const page of library.store.scan(row, { text: search, signal })) {
+            for (const message of page) {
+              all.push({
+                id: message.id,
+                row,
+                author: message.author.display_name || message.author.username,
+                content: message.offlineForum?.post?.title || message.content,
+                at: message.created_at,
+                post: message.thread_root_id ?? message.offlineForum?.post?.id,
+              })
+              if (all.length >= 500) break
+            }
+            if (all.length >= 500) break
+          }
         }
         if (all.length >= 500) break
       }
-      if (live) setMessages(all.reverse())
-    })().catch(
-      e => live && setError(e instanceof Error ? e.message : 'Offline messages could not be read.')
-    )
-    return () => {
-      live = false
-    }
-  }, [store, selected, query, rows])
+      if (!signal.aborted) setMessages(all.reverse())
+    })().catch(() => {
+      if (!signal.aborted) setError('Offline messages could not be read.')
+    })
+    return () => request.abort()
+  }, [library, selected, search])
 
-  if (!username) return <OfflineFailure message="No saved account is available for offline use." />
-  if (error && !store)
+  if (error && !library)
     return (
       <OfflineFailure
         message={error}
@@ -140,140 +121,97 @@ export function OfflineColdStart() {
       />
     )
 
+  const row = selected?.row
+  const copy = row && displayed(row)
   return (
-    <Surface tone="plain" gap="md" place="h-app overflow-auto" pad="xl">
-      <Surface tone="plain" gap="md" pad="xl">
-        <Row gap="sm" align="center">
-          <HardDrive aria-hidden />
-          <h1 className="text-lg font-medium text-on-surface">Offline copies</h1>
-        </Row>
-        <p role="status" className="text-sm text-on-surface-variant">
-          The instance is unavailable. These copies are stored on this device and may be stale.
-          Reconnect before trusting access or sending anything.
-        </p>
-        {error && <p className="text-sm text-error">{error}</p>}
-        <OfflineLetters cold={username} />
-        <TextField
-          label="Search all downloaded conversations"
-          value={query}
-          onChange={event => {
-            setSelected(null)
-            setQuery(event.target.value)
-          }}
-          placeholder="Search local messages and events"
-        />
-        {query && !selected && (
-          <p role="status" className="text-xs text-on-surface-variant">
-            Searching downloaded messages and events on this device only.
-          </p>
-        )}
-        {query && !selected && !messages.length && (
-          <p role="status" className="text-sm text-on-surface-variant">
-            No matching downloaded messages or events.
-          </p>
-        )}
-        {!rows.length && (
-          <p className="text-sm text-on-surface-variant">No manual conversations are downloaded.</p>
-        )}
-        {!query && !selected && (
-          <DownloadedServers
-            rows={rows}
-            open={row => {
-              setPost(undefined)
-              setSelected(row)
-            }}
-          />
-        )}
-        {!query &&
-          rows.map(download => {
-            const copy = download.saved ?? download.pending
-            if (!copy) return null
-            return (
-              <ListRow
-                key={download.scope}
-                icon={HardDrive}
-                label={download.label}
-                description={`${savedCount(copy)} · ${fmtSize(copy.bytes)} · ${download.pending ? 'partial' : 'complete'}`}
-                onClick={() => {
-                  setPost(undefined)
-                  setSelected(download)
-                }}
-                chevron
-              />
-            )
-          })}
-        {!selected &&
-          query &&
-          messages.map(message => (
-            <article
-              key={`${message.scope}:${message.id}`}
-              className="border-b border-outline-variant"
-              onClick={() => {
-                const next = rows.find(row => row.scope === message.scope)
-                if (next) {
-                  setPost(message.post)
-                  setSelected(next)
-                }
-              }}
-            >
-              <Surface tone="plain" gap="xs" pad="sm">
-                <p className="text-xs text-on-surface-variant">
-                  {message.label} · {message.author} ·{' '}
-                  {new Date(message.at * 1000).toLocaleString()}
-                </p>
-                <p dir="auto" className="whitespace-pre-wrap break-words text-sm text-on-surface">
-                  {message.content}
-                </p>
-              </Surface>
-            </article>
-          ))}
-      </Surface>
-      {selected && (
-        <Surface tone="plain" gap="md" pad="xl">
-          <Row gap="sm" align="center">
+    <Surface tone="plain" gap="md" place="h-app overflow-auto" pad="md" look="wrap-anywhere">
+      <Row gap="sm" wrap>
+        <HardDrive aria-hidden />
+        <h1 className="text-lg font-medium text-on-surface">Offline copies</h1>
+      </Row>
+      <p role="status" className="text-sm text-on-surface-variant">
+        The instance is unavailable. Copies on this device may be out of date.
+      </p>
+      {library && row && copy ? (
+        <Stack gap="md">
+          <Row gap="sm" wrap>
             <Button onClick={() => setSelected(null)}>All copies</Button>
-            <h2 className="text-lg font-medium text-on-surface">{selected.label}</h2>
+            <h2 className="text-lg font-medium text-on-surface">{copyName(say, row)}</h2>
           </Row>
-          {displayed(selected).schedule ? (
-            <DownloadedRoomEvents copy={displayed(selected)} />
-          ) : store && displayed(selected).forum ? (
+          {copy.schedule ? (
+            <DownloadedRoomEvents copy={copy} />
+          ) : copy.forum ? (
             <DownloadedForum
-              reader={store}
-              copy={selected}
-              key={selected.revision}
-              initialPost={post}
+              reader={library.store}
+              copy={row}
+              key={row.revision}
+              initialPost={selected.post}
             />
+          ) : (
+            <DownloadedMessages download={row} source={library.store} initialQuery={search} />
+          )}
+        </Stack>
+      ) : (
+        <>
+          <OfflineLetters cold={username} />
+          {!library ? (
+            <p role="status">Checking downloads…</p>
+          ) : !library.rows.length ? (
+            <p role="status">No conversations are available offline.</p>
           ) : (
             <>
               <TextField
-                label="Search this offline conversation"
+                label="Search all downloaded conversations"
                 value={query}
                 onChange={event => setQuery(event.target.value)}
-                placeholder="Search saved messages"
+                placeholder="Search local messages and events"
               />
-              {!messages.length && (
-                <p role="status" className="text-sm text-on-surface-variant">
-                  No matching messages.
-                </p>
+              {search ? (
+                error ? (
+                  <FieldError message={error} />
+                ) : !messages ? (
+                  <p role="status">Searching this device…</p>
+                ) : !messages.length ? (
+                  <p role="status">No matching downloaded messages or events.</p>
+                ) : (
+                  messages.map(message => (
+                    <ListRow
+                      key={`${message.row.scope}:${message.id}`}
+                      label={say.covered(
+                        replaceSpoilers(message.content, () => '[spoiler]'),
+                        'Saved message'
+                      )}
+                      description={
+                        <>
+                          {copyName(say, message.row)} · {say.covered(message.author, 'Author')} ·{' '}
+                          {new Date(message.at * 1000).toLocaleString()}
+                        </>
+                      }
+                      onClick={() => setSelected(message)}
+                      chevron
+                      wrap
+                    />
+                  ))
+                )
+              ) : (
+                <>
+                  <DownloadedServers rows={library.rows} open={row => setSelected({ row })} />
+                  {library.rows.map(download => (
+                    <ListRow
+                      key={download.scope}
+                      icon={HardDrive}
+                      label={copyName(say, download)}
+                      description={downloadSummary(download, null)}
+                      onClick={() => setSelected({ row: download })}
+                      chevron
+                      wrap
+                    />
+                  ))}
+                </>
               )}
-              {messages.map(message => (
-                <article key={message.id} className="border-b border-outline-variant">
-                  <Surface tone="plain" gap="xs" pad="sm">
-                    <p className="text-xs text-on-surface-variant">
-                      {message.author} · {new Date(message.at * 1000).toLocaleString()}
-                    </p>
-                    <p
-                      dir="auto"
-                      className="whitespace-pre-wrap break-words text-sm text-on-surface"
-                    >
-                      {message.content}
-                    </p>
-                  </Surface>
-                </article>
-              ))}
             </>
           )}
-        </Surface>
+        </>
       )}
     </Surface>
   )
@@ -281,14 +219,19 @@ export function OfflineColdStart() {
 
 function OfflineFailure({ message, retry }: { message: string; retry?: () => void }) {
   return (
-    <Surface tone="plain" gap="md" place="h-app" justify="center" align="center" pad="xl">
-      <Surface tone="plain" gap="md" pad="xl" align="center">
-        <HardDrive aria-hidden />
-        <p role="alert" className="text-center text-on-surface-variant">
-          {message}
-        </p>
-        {retry && <Button onClick={retry}>Try again</Button>}
-      </Surface>
+    <Surface
+      tone="plain"
+      gap="md"
+      place="h-app overflow-auto"
+      justify="center"
+      align="center"
+      pad="md"
+    >
+      <HardDrive aria-hidden />
+      <p role="alert" className="text-center text-on-surface-variant">
+        {message}
+      </p>
+      {retry && <Button onClick={retry}>Try again</Button>}
     </Surface>
   )
 }

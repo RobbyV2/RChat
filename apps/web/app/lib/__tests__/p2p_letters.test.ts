@@ -187,6 +187,8 @@ describe('P2P Letters over authenticated sessions', () => {
     await arrived(b, cid)
     const [message] = await heldPath(a.store.db, a.node.ik, cid)
     expect(a.node.readySessions(b.node.ik)[0].version).toBe(2)
+    expect(a.node.readySessions(b.node.ik)[0].protobuf).toBe(true)
+    expect(b.node.readySessions(a.node.ik)[0].protobuf).toBe(true)
     expect(frames.length).toBeGreaterThan(2)
     expect(frames.every(f => f[0] === 16)).toBe(true)
     const raw = frames.map(f => new TextDecoder().decode(f)).join('')

@@ -9,7 +9,7 @@ import { retentionText } from '../../lib/onboarding'
 import { DEFAULT_THEME } from '../../lib/theme/defaults'
 import { AvatarPicker } from '../avatar_picker'
 import { Button } from '../controls'
-import { Row, Stack } from '../layout'
+import { ActionGrid, Stack } from '../layout'
 import { DesktopSwitch } from '../notify_settings'
 import { SettingSwitch } from '../settings_fields'
 
@@ -95,7 +95,7 @@ export function Start({ finish }: { finish(): void }) {
   return (
     <Stack gap="lg">
       <p>Use an invite to meet up with friends, or come back to these choices from Home.</p>
-      <Row wrap gap="md">
+      <ActionGrid label="Get started">
         <Button variant="tonal" onClick={() => enter('join')}>
           Join by invite
         </Button>
@@ -111,7 +111,7 @@ export function Start({ finish }: { finish(): void }) {
             Open P2P
           </Button>
         )}
-      </Row>
+      </ActionGrid>
     </Stack>
   )
 }

@@ -16,7 +16,7 @@ import { Inset, Lift, Row, Stack, Surface } from './layout'
 import { Name } from './name'
 import { PictureMenu } from './picture_menu'
 import { ProfileBanner } from './profile_banner'
-import { CloseButton, Masked } from './ui'
+import { CloseButton, Masked, SheetGrip } from './ui'
 import { UserAvatar } from './user_avatar'
 import { ActorLabel, type useViewActor } from './view_actor'
 
@@ -67,6 +67,7 @@ interface Identity {
   named: boolean
   self: boolean
   banner: string
+  available?: boolean
   remote: string | null
   actor: ReturnType<typeof useViewActor>
   full: boolean
@@ -83,6 +84,7 @@ export function ProfileHero({
   named,
   self,
   banner,
+  available = true,
   remote,
   actor,
   full,
@@ -92,17 +94,21 @@ export function ProfileHero({
   const [copied, flash] = useCopied()
   return (
     <Stack as="header" gap="none" data-profile-identity={full ? 'full' : 'compact'}>
-      <ProfileBanner background={banner} size={full ? 'xl' : 'lg'} rounded={full} profile>
-        {sheet && !full && (
-          <div className="absolute top-2 left-1/2 h-1 w-8 -translate-x-1/2 rounded-full bg-surface-container-highest/80 ring-1 ring-outline-variant" />
-        )}
+      <ProfileBanner
+        background={banner}
+        size={full ? 'xl' : 'lg'}
+        rounded={full}
+        profile={placed.username}
+        available={available}
+      >
+        {sheet && !full && <SheetGrip overBanner />}
       </ProfileBanner>
       <Inset pad={full ? 'md' : 'lg'} inset="sides" gap="xs">
         <Row gap="sm" align="start" wrap>
           <Lift by={full ? '3xl' : '2xl'}>
             <Surface as="span" pad="2xs" tone="high" radius="full" place="shrink-0">
-              <PictureMenu subject={{ kind: 'user', user, server }}>
-                <UserAvatar person={placed} size={full ? 96 : 76} animate />
+              <PictureMenu subject={{ kind: 'user', user, server }} available={available}>
+                <UserAvatar person={placed} size={full ? 96 : 76} animate covered={self} />
               </PictureMenu>
             </Surface>
           </Lift>
@@ -182,7 +188,7 @@ export function ProfileBio({ bio, full, self }: { bio: string; full: boolean; se
   return (
     <Covered as="p" what="about" look="text-sm wrap-anywhere text-on-surface">
       {full ? (
-        <span className="whitespace-pre-wrap">
+        <span className="whitespace-break-spaces">
           <Masked text={bio} own={self} />
         </span>
       ) : (

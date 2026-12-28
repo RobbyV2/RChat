@@ -34,7 +34,7 @@ import {
   hostedLockMessage,
   hostedPolicyRevision,
 } from '../client/hosted_policy'
-import { accountHistoryState, routeOwnerFor } from '../client/account_paths'
+import { accountHistoryState, accountRouteState, routeOwnerFor } from '../client/account_paths'
 import { BOOK_COORDINATION_ERROR } from '../client/book_store'
 import { accountAdmission, addInstance, setGuest } from '../client/book'
 import {
@@ -1467,8 +1467,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (nav === 'none' || !ownsPage() || (nav !== 'push' && client.noticePending(acct))) return
     const path = viewPath(view, routeOwnerFor(acct), get())
     if (window.location.pathname !== path || client.noticePending(acct)) {
-      if (nav === 'push') window.history.pushState(accountHistoryState(acct, null), '', path)
-      else window.history.replaceState(accountHistoryState(acct, null), '', path)
+      const state = accountRouteState(acct, nav)
+      if (nav === 'push') window.history.pushState(state, '', path)
+      else window.history.replaceState(state, '', path)
     }
     client.commitNotice(acct)
   }

@@ -19,6 +19,7 @@ import { Masked, useOwn } from './ui'
 import { WebhookBadge } from './webhooks'
 import { isWebhookAuthor } from '../lib/webhooks'
 import { Row, Stack, Surface } from './layout'
+import { compactGutterCls, gutterCls } from './grouped_row'
 import type { ComposerList, Replying } from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { useCompose } from '../lib/place/use_composer'
@@ -89,7 +90,7 @@ export function ReplyPreview({
   onJump,
 }: {
   quote: ReplyRef
-  avatar: number
+  avatar: number | 'time'
   color?: string
   local?: boolean
   onJump: (id: number) => void
@@ -113,90 +114,88 @@ export function ReplyPreview({
       active: !local && !quote.partial && !quote.deleted && (!blocked || shown === authorKey),
     }
   )
-  const connector = (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute top-1/2 rounded-tl-md border-t-2 border-l-2 border-outline-variant"
-      style={{ left: avatar / 2 - 1, width: avatar / 2 + 6, height: 'calc(50% + 4px)' }}
-    />
-  )
-  const gutter = <span aria-hidden className="shrink-0" style={{ width: avatar + 12 }} />
-  if (quote.partial)
-    return (
-      <Row data-reply-to={quote.id} data-reply-loading gap="none" look="h-5" place="relative">
-        {connector}
-        {gutter}
-        <span className="h-2 w-32 rounded-full bg-surface-container-highest" />
-      </Row>
-    )
-  if (quote.deleted || !author)
-    return (
-      <Row data-reply-to={quote.id} gap="none" text="xs" ink="muted" look="h-5" place="relative">
-        {connector}
-        {gutter}
-        <span className="truncate italic">Original message was deleted</span>
-      </Row>
-    )
-  if (blocked && shown !== authorKey)
-    return (
-      <Row data-reply-to={quote.id} gap="none" text="xs" ink="muted" look="h-5" place="relative">
-        {connector}
-        {gutter}
-        <BlockedQuote onShow={() => setShown(authorKey)} />
-      </Row>
-    )
-  return (
-    <Row data-reply-to={quote.id} gap="none" text="xs" look="min-h-5" place="relative min-w-0">
-      {connector}
-      {gutter}
-      <PreviewRow
-        title="Jump to message"
-        onOpen={() => onJump(quote.id)}
-        className="min-w-0 rounded-sm text-xs text-on-surface-variant hover:text-on-surface"
-        contentClassName={inlineRowLook}
+  // Match the column below even when zoom changes the timestamp width. Blocked
+  // quotes must also leave room for the full height of the Show button.
+  const preview = (content: ReactNode) => (
+    <Row
+      data-reply-to={quote.id}
+      data-reply-loading={quote.partial || undefined}
+      gap={avatar === 'time' ? 'sm' : 'md'}
+      text="xs"
+      ink="muted"
+      look="min-h-5"
+    >
+      <span
+        aria-hidden
+        className={
+          avatar === 'time'
+            ? `relative self-stretch ${compactGutterCls}`
+            : `self-stretch ${gutterCls}`
+        }
+        style={avatar === 'time' ? undefined : { width: avatar }}
       >
-        <FaceAvatar peer={!!local} person={author} size={16} />
-        {local ? (
-          <Name
-            of={p2pName(author.display_name, own)}
-            titled={say(p2pKey(author.username))}
-            color={color}
-            before={quote.mention ? '@' : ''}
-            look="min-w-0 truncate font-medium text-on-surface"
-          />
-        ) : (
-          <span
-            style={{ color }}
-            className="flex max-w-2/5 min-w-0 shrink-0 font-medium text-on-surface"
-          >
-            <Name
-              of={personName(author, own)}
-              withUsername
-              fit="line"
-              before={quote.mention ? '@' : null}
-              place="flex min-w-0"
-            />
-          </span>
-        )}
-        {isWebhookAuthor(author.username) && <WebhookBadge />}
-        {quote.forwarded && <ForwardedTag />}
-        {copy.access === 'open' ? (
-          <Snippet
-            key={authorKey}
-            quote={
-              opened !== null
-                ? { ...quote, content: opened }
-                : quote.content.startsWith(PLACEHOLDER)
-                  ? { ...quote, content: 'Encrypted message' }
-                  : quote
-            }
-            own={own && !quote.forwarded}
-          />
-        ) : (
-          copy.target && <RevealChannelPreview target={copy.target} />
-        )}
-      </PreviewRow>
+        <span
+          className="pointer-events-none absolute top-1/2 left-1/2 w-1/2 rounded-tl-md border-t-2 border-l-2 border-outline-variant"
+          style={{ height: 'calc(50% + 4px)' }}
+        />
+      </span>
+      {content}
     </Row>
+  )
+  if (quote.partial)
+    return preview(<span className="h-2 w-32 rounded-full bg-surface-container-highest" />)
+  if (quote.deleted || !author)
+    return preview(<span className="truncate italic">Original message was deleted</span>)
+  if (blocked && shown !== authorKey)
+    return preview(<BlockedQuote onShow={() => setShown(authorKey)} />)
+  return preview(
+    <PreviewRow
+      title="Jump to message"
+      onOpen={() => onJump(quote.id)}
+      className="min-w-0 rounded-sm text-xs text-on-surface-variant hover:text-on-surface"
+      contentClassName={inlineRowLook}
+    >
+      <FaceAvatar peer={!!local} person={author} size={16} />
+      {local ? (
+        <Name
+          of={p2pName(author.display_name, own)}
+          titled={say(p2pKey(author.username))}
+          color={color}
+          before={quote.mention ? '@' : ''}
+          look="min-w-0 truncate font-medium text-on-surface"
+        />
+      ) : (
+        <span
+          style={{ color }}
+          className="flex max-w-2/5 min-w-0 shrink-0 font-medium text-on-surface"
+        >
+          <Name
+            of={personName(author, own)}
+            withUsername
+            fit="line"
+            before={quote.mention ? '@' : null}
+            place="flex min-w-0"
+          />
+        </span>
+      )}
+      {isWebhookAuthor(author.username) && <WebhookBadge />}
+      {quote.forwarded && <ForwardedTag />}
+      {copy.access === 'open' ? (
+        <Snippet
+          key={authorKey}
+          quote={
+            opened !== null
+              ? { ...quote, content: opened }
+              : quote.content.startsWith(PLACEHOLDER)
+                ? { ...quote, content: 'Encrypted message' }
+                : quote
+          }
+          own={own && !quote.forwarded}
+        />
+      ) : (
+        copy.target && <RevealChannelPreview target={copy.target} />
+      )}
+    </PreviewRow>
   )
 }
 
@@ -220,9 +219,9 @@ export function ComposerBar<const L extends string>({
     <Surface
       data-composer-bar
       row
-      pad="lg"
-      inset={layout === 'compact' ? 'chip' : 'line'}
-      gap="sm"
+      pad="sm"
+      inset="line"
+      gap="xs"
       tone="base"
       radius="hero"
       text="sm"
@@ -230,7 +229,7 @@ export function ComposerBar<const L extends string>({
       look="@container min-h-9 rounded-b-none"
     >
       <Row
-        gap="sm"
+        gap="xs"
         justify="end"
         wrap={wrapActions}
         place="w-full"
@@ -246,7 +245,7 @@ export function ComposerBar<const L extends string>({
           {children}
         </div>
         {wrapActions ? (
-          <Row gap="sm" justify="end" wrap place="max-w-full">
+          <Row gap="xs" justify="end" wrap place="max-w-full">
             {actions}
             {dismiss}
           </Row>

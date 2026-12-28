@@ -37,12 +37,12 @@ const slideFade = (axis: 'X' | 'Y', by: string, timing: Timing, from = 0) =>
     timing
   )
 const pop = (timing: Timing) =>
-  tween({ transform: 'scale(0.8)' }, { transform: 'scale(1)' }, timing)
+  tween({ transform: 'scale(0.9)' }, { transform: 'scale(1)' }, timing)
 const popJiggle = (): Animation => ({
   keyframes: [
-    { transform: 'scale(0.8) rotate(0deg)' },
-    { offset: 0.4, transform: 'scale(1) rotate(-3deg)' },
-    { offset: 0.7, transform: 'scale(1) rotate(3deg)' },
+    { transform: 'scale(0.9) rotate(0deg)' },
+    { offset: 0.4, transform: 'scale(1) rotate(-1.5deg)' },
+    { offset: 0.7, transform: 'scale(1) rotate(1.5deg)' },
     { transform: 'scale(1) rotate(0deg)' },
   ],
   timing: eased(medium),
@@ -61,11 +61,12 @@ export const BUILTINS: Record<BuiltinName, Animation> = {
   'core.pop': pop(eased(short)),
   'core.jiggle': {
     keyframes: [
-      { transform: 'rotate(-3deg)' },
-      { transform: 'rotate(3deg)' },
+      { transform: 'rotate(0deg)' },
+      { transform: 'rotate(-1.5deg)' },
+      { transform: 'rotate(1.5deg)' },
       { transform: 'rotate(0deg)' },
     ],
-    timing: { duration: 240, iterations: 2 },
+    timing: eased(medium),
   },
   'core.spring-scale': fadeScale(0.96, gentle()),
   'core.crossfade': fade(eased(short)),
@@ -84,7 +85,7 @@ const SUBTLE: Record<PlaySlot, Animation> = {
   'message.send': fade(eased(short), 0.6),
   'message.remove': tween({ opacity: 1 }, { opacity: 0 }, eased(short)),
   'reaction.add': pop(eased(short)),
-  'reaction.count': slideFade('Y', '100%', eased(short)),
+  'reaction.count': slideFade('Y', `${lift}px`, eased(short)),
   badge: pop(eased(short)),
   reorder: flip(eased(medium)),
   toast: slideFade('Y', `${slideBy}px`, eased(medium)),
@@ -99,11 +100,13 @@ const SUBTLE: Record<PlaySlot, Animation> = {
 
 const LIVELY: Record<PlaySlot, Animation> = {
   dialog: fadeScale(0.96, gentle()),
-  sheet: slide('Y', '100%', bouncy()),
+  // Edge panels travel their full size. A spring overshoots the edge and exposes
+  // the page behind the panel before it settles.
+  sheet: slide('Y', '100%', eased(long, decelerate)),
   menu: fadeScale(0.96, gentle()),
   tooltip: fade(eased(short)),
   panel: slideFade('X', `${slideBy}px`, gentle()),
-  drawer: slide('X', '-100%', gentle()),
+  drawer: slide('X', '-100%', eased(long, decelerate)),
   thread: slideFade('X', `${slideBy}px`, gentle()),
   route: slideFade('Y', `${lift}px`, eased(short)),
   'message.arrive': slideFade('Y', `${rise}px`, bouncy()),
@@ -115,7 +118,7 @@ const LIVELY: Record<PlaySlot, Animation> = {
   ),
   'reaction.add': popJiggle(),
   'reaction.count': tween(
-    { opacity: 0, transform: 'translateY(100%) scale(0.8)' },
+    { opacity: 0, transform: `translateY(${lift}px) scale(0.9)` },
     { opacity: 1, transform: 'translateY(0) scale(1)' },
     eased(short)
   ),
@@ -125,7 +128,7 @@ const LIVELY: Record<PlaySlot, Animation> = {
   typing: fade(eased(short)),
   'call.tile': fadeScale(0.96, gentle()),
   palette: fadeScale(0.98, gentle()),
-  lightbox: fadeScale(0.9, gentle()),
+  lightbox: fadeScale(0.94, gentle()),
   'lightbox.slide': tween(
     { opacity: 0, transform: `translateX(${swap}px) scale(0.98)` },
     { opacity: 1, transform: 'translateX(0) scale(1)' },

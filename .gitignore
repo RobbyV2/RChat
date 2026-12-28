@@ -70,6 +70,7 @@ values.private.yaml
 # WASM build output
 /apps/web/public/wasm/
 /apps/web/public/noise/
+/apps/web/public/transcription/
 
 # Docs build output and generated reference pages
 /docs/dist/

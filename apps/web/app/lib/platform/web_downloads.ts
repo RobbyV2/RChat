@@ -309,6 +309,17 @@ export async function openDownloads(owner: OfflineOwner) {
     return saved.blob
   }
 
+  // Only check the keys for a visible page. Reading, hashing and decoding
+  // the actual bytes can wait until the reader chooses a file.
+  async function fileIds(d: Download, ids: number[]) {
+    await current(d)
+    const copy = displayed(d)
+    const tx = db.transaction('files')
+    const keys = await Promise.all(ids.map(id => tx.store.getKey([d.scope, copy.id, id])))
+    await current(d)
+    return new Set(keys.flatMap(key => (key ? [key[2]] : [])))
+  }
+
   // Apply withdrawals to both generations so a refresh cannot restore a deleted row.
   async function change(
     d: Download,
@@ -424,6 +435,7 @@ export async function openDownloads(owner: OfflineOwner) {
     },
     scan,
     file,
+    fileIds,
     close,
     change,
     async list() {

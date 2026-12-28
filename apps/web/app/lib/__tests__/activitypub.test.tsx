@@ -280,6 +280,16 @@ test('the settings embed only manages connections and withdrawals regardless of 
   }
 })
 
+test('account lookup can wrap Find before squeezing the address field', () => {
+  const { client, show } = setup({ post_follows: false })
+  const html = show(<FederatedSections client={client} />)
+  expect(html).toMatch(
+    /flex-wrap[^>]*><label[^>]*max-w-full grow basis-\d+[^>]*>ActivityPub address/
+  )
+  expect(html).toContain('placeholder="@name@server.example"')
+  expect(html).toContain('>Find</button>')
+})
+
 test('untrusted posts remain inert, with original author and booster identities and explicit public replies', () => {
   const { show, client } = setup()
   const markup = show(
