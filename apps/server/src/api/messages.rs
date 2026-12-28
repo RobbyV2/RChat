@@ -8288,7 +8288,9 @@ mod tests {
         let cid = general_id(db).await;
         add_member(db, "rchat", "alice", 0, 0, now()).await;
         add_member(db, "rchat", "bob", 0, 0, now()).await;
+        let first_started = tokio::time::Instant::now();
         let root = send(&state, cid, "alice").await.expect("first").0.id;
+        let first_finished = tokio::time::Instant::now();
         let _ = send(&state, cid, "alice").await.expect("second");
         let reply = |who: &'static str| {
             send_thread_message(
@@ -8315,7 +8317,17 @@ mod tests {
             )
         };
         let _ = reply("alice").await.expect("third, in a thread");
-        assert_eq!(too_fast(send(&state, cid, "alice").await), 60);
+        // The minute begins when the first send is charged. Time spent
+        // completing the three writes counts toward the rounded-up retry time.
+        let longest = 60_u64.saturating_sub(first_finished.elapsed().as_secs());
+        let retry = too_fast(send(&state, cid, "alice").await);
+        let shortest = 60_u64
+            .saturating_sub(first_started.elapsed().as_secs())
+            .max(1);
+        assert!(
+            (shortest..=longest).contains(&retry),
+            "{retry} outside {shortest}..={longest}"
+        );
         too_fast(reply("alice").await);
         let dm: i64 =
             sqlx::query("INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob') RETURNING id")
