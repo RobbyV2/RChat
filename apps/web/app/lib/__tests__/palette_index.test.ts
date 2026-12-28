@@ -1,10 +1,11 @@
-import { flush } from './helpers/test_clock'
+import { flush, testClock } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { setBlobs, type BlobStore } from '../platform'
 import { webBlobs } from '../platform/web_blobs'
 import { PaletteIndex, parseDoc, parseManifest, tokenize, type IndexDoc } from '../palette_index'
 import {
   __sync,
+  clearIndex,
   docVisible,
   effectiveMode,
   indexDocs,
@@ -53,6 +54,16 @@ const memoryBlobs = () => {
     room: async () => null,
   }
   return { data, store }
+}
+
+// A single conversation bigger than a load slice, followed by a separate storage read.
+const savedHistory = async (store: BlobStore) => {
+  const saved = new PaletteIndex(1e9)
+  saved.add(Array.from({ length: 1200 }, (_, i) => doc(i + 10)))
+  saved.add([doc(2000, { bucket: 'c2', channel: 2, text: 'archived octopus' })])
+  saved.filled = { c1: 100, c2: 200 }
+  await saved.save(store, 'palette:alice:')
+  return saved
 }
 
 describe('the index', () => {
@@ -137,6 +148,136 @@ describe('the index', () => {
       buckets: ['a'],
       filled: { a: 1 },
     })
+  })
+
+  test('restoring a large conversation yields to tasks and publishes all results together', async () => {
+    const clock = testClock()
+    const { store } = memoryBlobs()
+    const saved = await savedHistory(store)
+    const ix = new PaletteIndex(1e9)
+    const loaded = ix.load(store, 'palette:alice:')
+    await flush()
+    expect(clock.step(0)).toBe(true)
+    await flush()
+    expect(clock.pending).toBe(1)
+    expect(ix.count).toBe(0)
+    await clock.pass(0)
+    expect(await loaded).toBe(saved.count)
+    expect(ix.count).toBe(saved.count)
+    expect(ix.bytes).toBe(saved.bytes)
+    expect(ix.dirtyBuckets).toEqual([])
+    expect(ix.docsIn('c1')).toEqual(saved.docsIn('c1'))
+    expect(ix.search('message')).toEqual(saved.search('message'))
+    expect(ix.search('octopus')).toEqual(saved.search('octopus'))
+  })
+
+  test('small buckets share a work budget and trim by age across the whole restore', async () => {
+    const clock = testClock()
+    const { store } = memoryBlobs()
+    const docs = Array.from({ length: 600 }, (_, i) => {
+      const channel = Math.floor(i / 50) + 1
+      return doc(i, { channel, bucket: 'c' + channel, at: 600 - i })
+    })
+    const saved = new PaletteIndex(1e9)
+    saved.add(docs)
+    await saved.save(store, 'p:')
+    const ix = new PaletteIndex(150_000)
+    const loaded = ix.load(store, 'p:')
+    await flush()
+    expect(clock.pending).toBe(1)
+    await clock.pass(0)
+    expect(await loaded).toBe(docs.length)
+    const expected = new PaletteIndex(ix.maxBytes)
+    expected.add(docs)
+    expect(ix.bytes).toBe(expected.bytes)
+    expect(ix.bucketNames()).toEqual(expected.bucketNames())
+    expect(ix.has('m0')).toBe(true)
+    expect(ix.has('m599')).toBe(false)
+    expect(ix.dirtyBuckets).toContain('c12')
+  })
+
+  test('the elapsed budget yields even when there are few documents', async () => {
+    const clock = testClock()
+    const { store } = memoryBlobs()
+    const saved = new PaletteIndex(1e9)
+    saved.add([doc(1)])
+    await saved.save(store, 'p:')
+    const get = store.get
+    store.get = async key => {
+      if (key === 'p:c1') clock.advance(20)
+      return get(key)
+    }
+    const ix = new PaletteIndex(1e9)
+    const loaded = ix.load(store, 'p:')
+    await flush()
+    expect(clock.pending).toBe(1)
+    expect(ix.count).toBe(0)
+    await clock.pass(0)
+    expect(await loaded).toBe(1)
+  })
+
+  test('a paused restore preserves edits, removals, access changes and pending saves', async () => {
+    const clock = testClock()
+    const { store, data } = memoryBlobs()
+    await savedHistory(store)
+    const prefix = 'palette:alice:'
+    const manifest = data.get(prefix + 'manifest')
+    const c1 = data.get(prefix + 'c1')
+    const ix = new PaletteIndex(1e9)
+    ix.add([doc(10, { text: 'newer' }), doc(9, { bucket: 'c3', channel: 3 })])
+    ix.filled.c1 = 300
+    const loaded = ix.load(store, prefix)
+    await flush()
+    expect(clock.pending).toBe(1)
+    ix.add([doc(11, { text: 'fresh' }), doc(12, { text: 'decrypted', memory: true })])
+    ix.remove(['m13', 'm1209'])
+    ix.reconcile('c1', [doc(14), doc(16)], [14, 16])
+    ix.dropWhere(d => d.msg === 1208)
+    ix.dropBucket('c2')
+    expect(ix.search('fresh').map(h => h.doc.id)).toEqual(['m11'])
+    await ix.save(store, prefix)
+    expect(data.get(prefix + 'manifest')).toBe(manifest)
+    expect(data.get(prefix + 'c1')).toBe(c1)
+    await clock.pass(0)
+    await loaded
+    expect(ix.get('m10')?.text).toBe('newer')
+    expect(ix.get('m11')?.text).toBe('fresh')
+    expect(ix.get('m12')?.memory).toBe(true)
+    for (const id of [13, 15, 1208, 1209, 2000]) expect(ix.has('m' + id)).toBe(false)
+    expect(ix.has('m1207')).toBe(true)
+    expect(ix.filled).toEqual({ c1: 300 })
+    expect(ix.dirtyBuckets.sort()).toEqual(['c1', 'c2', 'c3'])
+    await ix.save(store, prefix)
+    expect(data.has(prefix + 'c2')).toBe(false)
+    expect(data.has(prefix + 'c3')).toBe(true)
+    const text = await data.get(prefix + 'c1')!.text()
+    expect(text).toContain('fresh')
+    expect(text).not.toContain('decrypted')
+    expect(text).toContain('message 1207')
+  })
+
+  test('a stale read stops before the next bucket and leaves live data intact', async () => {
+    const clock = testClock()
+    const { store } = memoryBlobs()
+    await savedHistory(store)
+    const ix = new PaletteIndex(1e9)
+    let live = true
+    const reads: string[] = []
+    const get = store.get
+    store.get = async key => {
+      reads.push(key)
+      if (key.endsWith('c1')) live = false
+      return get(key)
+    }
+    const loaded = ix.load(store, 'palette:alice:', () => live)
+    ix.add([doc(8)])
+    await clock.pass(0)
+    expect(await loaded).toBe(0)
+    expect(reads).toEqual(['palette:alice:manifest', 'palette:alice:c1'])
+    expect(ix.count).toBe(1)
+    expect(ix.has('m8')).toBe(true)
+    expect(ix.dirtyBuckets).toEqual(['c1'])
+    expect(ix.filled).toEqual({})
   })
 })
 
@@ -425,6 +566,70 @@ describe('following the app', () => {
     expect(paletteIndex()).toBeNull()
     expect([...blobs.data.keys()].some(k => k.startsWith('palette:alice:'))).toBe(false)
   })
+
+  test('edits and deletions arriving mid-restore also apply to unloaded history', async () => {
+    const clock = testClock()
+    const saved = await savedHistory(blobs.store)
+    for (const b of ['c1', 'c2', 'c5', 'd9']) saved.filled[b] = clock.now()
+    await saved.save(blobs.store, 'palette:alice:')
+    start('full')
+    await tick()
+    expect(useIndexStatus.getState().state).toBe('loading')
+    expect(paletteIndex()!.has('m10')).toBe(false)
+    for (const [id, content] of [
+      [10, 'updated narwhal'],
+      [11, '   '],
+      [2000, 'updated turtle'],
+      [3000, 'unknown message'],
+    ] as const)
+      __sync.onEvent({
+        type: 'message_updated',
+        message: msg(id, { channel_id: id === 2000 ? 2 : 1, content }),
+      } as WsEvent)
+    __sync.onEvent({ type: 'message_deleted', id: 1209, thread_root_id: null } as WsEvent)
+    await clock.pass(0)
+    expect(useIndexStatus.getState().state).toBe('idle')
+    expect(ids('narwhal')).toEqual(['m10'])
+    expect(ids('octopus')).toEqual([])
+    expect(ids('turtle')).toEqual(['m2000'])
+    for (const id of [11, 1209, 3000]) expect(paletteIndex()!.has('m' + id)).toBe(false)
+    expect(paletteIndex()!.has('m1208')).toBe(true)
+    await clock.pass(1600)
+    await __sync.settled()
+    expect(await blobs.data.get('palette:alice:c2')?.text()).toContain('updated turtle')
+  })
+
+  for (const action of ['loaded', 'off', 'clear', 'logout', 'switch'] as const)
+    test(`a paused restore stops on ${action} and cannot recreate the device copy`, async () => {
+      const clock = testClock()
+      await savedHistory(blobs.store)
+      const reads: string[] = []
+      const get = blobs.store.get
+      blobs.store.get = async key => {
+        reads.push(key)
+        return get(key)
+      }
+      start('full')
+      await tick()
+      const old = paletteIndex()!
+      expect(useIndexStatus.getState().state).toBe('loading')
+      expect(reads).toEqual(['palette:alice:manifest', 'palette:alice:c1'])
+      indexDocs([doc(8, { text: 'live change' })])
+      if (action === 'logout') useStore.setState({ me: null, token: null })
+      else if (action === 'switch') useStore.setState({ me: me('bob') })
+      else if (action === 'clear') await clearIndex()
+      else setIndexModeNow(action)
+      await clock.pass(2000)
+      await __sync.settled()
+      expect(reads).not.toContain('palette:alice:c2')
+      expect(old.count).toBe(action === 'clear' ? 0 : 1)
+      expect(old.has('m8')).toBe(action !== 'clear')
+      expect(old.filled).toEqual({})
+      expect(aliceKeys()).toEqual([])
+      expect(fetched).toEqual([])
+      if (action === 'loaded' || action === 'clear') expect(paletteIndex()).toBe(old)
+      else expect(paletteIndex()).toBeNull()
+    })
 
   test('edits replace the indexed text, also where the conversation is not loaded', async () => {
     start('loaded')

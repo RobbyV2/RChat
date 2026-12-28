@@ -1,11 +1,22 @@
 import { describe, expect, test } from 'bun:test'
-import { EMPTY_NOTIFY, type NotifyPrefs } from '../notify'
+import { EMPTY_NOTIFY, setLevel, setMute, type NotifyPrefs } from '../notify'
 import type { Contact } from '../p2p/contacts'
 import { p2pTileCount } from '../p2p/alerts'
 import type { RoomSummary } from '../p2p/app/store'
-import type { PingCount } from '../pings'
-import { dmTile } from '../selectors'
+import { dmPings, scopePings, serverPings, totalPings, type PingCount } from '../pings'
+import {
+  allPings,
+  badgePings,
+  dmPingCount,
+  dmsUnread,
+  dmTile,
+  scopePingCount,
+  serverPingCount,
+  serverUnread,
+  unreadMentions,
+} from '../selectors'
 import { useStore } from '../store'
+import { testAccount } from './test_account'
 import type { RChatState } from '../store_types'
 
 const ping = (scope: string, n: number, server: string | null = null): PingCount => ({
@@ -34,6 +45,83 @@ const state = (over: Partial<RChatState> = {}): RChatState => ({
 const quiet = (room: string): NotifyPrefs => ({
   ...EMPTY_NOTIFY,
   p2p: { [room]: { level: 'nothing' } },
+})
+
+test('accounts with shared empty ping lists retain their own mention snapshot', () => {
+  const a = testAccount('alex').store.getState()
+  const b = testAccount('bea').store.getState()
+  expect(a.pings).toBe(b.pings)
+  const first = unreadMentions(a)
+  expect(unreadMentions(b)).not.toBe(first)
+  expect(unreadMentions(a)).toBe(first)
+})
+
+test('returning to an account keeps its badge, mention, unread and peer caches', () => {
+  let scans = 0
+  const reads = new Proxy(
+    { c1: { server: 'garden', lastRead: 0, latest: 12 }, d5: { lastRead: 0, latest: 7 } },
+    {
+      ownKeys: target => {
+        scans++
+        return Reflect.ownKeys(target)
+      },
+    }
+  )
+  const a = state({
+    reads,
+    groupPings: { c1: { server: 'garden', items: [{ message_id: 12, kinds: ['everyone'] }] } },
+  })
+  const b = state({
+    pings: a.pings,
+    groupPings: { c2: { server: 'den', items: [{ message_id: 14, kinds: ['role'] }] } },
+  })
+  const peer = { rooms: {}, contacts: [] }
+  const badge = badgePings(a)
+  const mentions = unreadMentions(a)
+  const tile = dmTile(a, peer)
+  expect(serverUnread(a, 'garden')).toBe(true)
+  expect(dmsUnread(a)).toBe(true)
+  const before = scans
+  expect(before).toBeGreaterThan(0)
+  expect(unreadMentions(b).servers.has('den')).toBe(true)
+  expect(dmTile(b, peer).unread).toBe(false)
+  expect(serverUnread(b, 'garden')).toBe(false)
+  expect(badgePings(a)).toBe(badge)
+  expect(unreadMentions(a)).toBe(mentions)
+  expect(dmTile(a, peer)).toBe(tile)
+  expect(dmsUnread(a)).toBe(true)
+  expect(serverUnread(a, 'garden')).toBe(true)
+  expect(scans).toBe(before)
+  expect(
+    dmsUnread({ ...a, notifyPrefs: setMute(EMPTY_NOTIFY, { kind: 'dm', id: 5 }, 'forever') })
+  ).toBe(false)
+  expect(badgePings({ ...a, reads: { c1: { ...reads.c1, lastRead: 12 } } })).toEqual({})
+})
+
+test('indexed counts match the visible DM, friend, thread, group and server pings', () => {
+  const s = state({
+    pings: {
+      friends: ping('friends', 3),
+      d1: ping('d1', 1),
+      t11: { ...ping('d1', 1), ids: [123] },
+      c3: ping('c3', 2, 'a'),
+      t17: ping('c3', 4, 'a'),
+      c4: ping('c4', 8, 'b'),
+    },
+    groupPings: { c3: { server: 'a', items: [{ message_id: 20, kinds: ['role'] }] } },
+  })
+  for (const state of [
+    s,
+    { ...s, notifyPrefs: setLevel(EMPTY_NOTIFY, { kind: 'server', name: 'a' }, 'nothing') },
+  ]) {
+    const shown = badgePings(state)
+    expect(allPings(state)).toBe(totalPings(shown))
+    expect(dmPingCount(state)).toBe(dmPings(shown) + scopePings(shown, 'friends'))
+    for (const scope of ['friends', 'd1', 'c3', 'c4', 'missing'])
+      expect(scopePingCount(state, scope)).toBe(scopePings(shown, scope))
+    for (const name of ['a', 'b', 'missing'])
+      expect(serverPingCount(state, name)).toBe(serverPings(shown, name))
+  }
 })
 
 describe('the DM tile count', () => {

@@ -92,6 +92,23 @@ describe('messageTime', () => {
   test('older shows the date', () => {
     expect(messageTime(MS, MS + 3 * 86400000, o)).toBe('10/29/2026 4:20 PM')
   })
+  test('the same message changes label at local midnight', () => {
+    const sent = new Date(2026, 11, 31, 23, 58).getTime()
+    const time = formatStamp(sent, 't', sent)
+    expect(messageTime(sent, sent + 60000)).toBe(time)
+    expect(messageTime(sent, new Date(2027, 0, 1).getTime())).toBe(`Yesterday at ${time}`)
+    expect(messageTime(sent, new Date(2027, 0, 2).getTime())).toBe(
+      `${formatStamp(sent, 'd', sent)} ${time}`
+    )
+  })
+  test('the day boundary follows each requested zone when alternating between them', () => {
+    const sent = Date.parse('2027-01-01T04:55:00Z')
+    const now = Date.parse('2027-01-01T05:05:00Z')
+    const ny = { locale: 'en-US', timeZone: 'America/New_York' }
+    expect(messageTime(sent, now, ny)).toBe('Yesterday at 11:55 PM')
+    expect(messageTime(sent, now, o)).toBe('4:55 AM')
+    expect(messageTime(sent, now, ny)).toBe('Yesterday at 11:55 PM')
+  })
 })
 
 describe('plainStamps', () => {

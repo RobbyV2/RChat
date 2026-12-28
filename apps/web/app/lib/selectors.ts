@@ -13,9 +13,15 @@ import {
   type NotifyPrefs,
   type NotifyScope,
 } from './notify'
-import { dmPings, scopePings, serverPings, shownPings, totalPings, type Pings } from './pings'
+import { NO_PINGS, pingCount, shownPings, type Pings } from './pings'
 import { markTargets } from './reads'
-import { groupBadges, groupHighlights, groupPillKeys, type GroupPings } from './group_pings'
+import {
+  NO_GROUP_PINGS,
+  groupBadges,
+  groupHighlights,
+  groupPillKeys,
+  type GroupPings,
+} from './group_pings'
 import { lockState } from './profile_reset'
 import { CAN_ALL, canOf, hostedMask, type ChannelCan } from './channel_perms'
 import { hasBit, type Rank } from './perms'
@@ -250,11 +256,29 @@ export const scopeUnread = (s: RChatState, scope: string): boolean =>
   isUnread(s, scope) &&
   unreadShown(s.notifyPrefs, scope, s.reads[scope]?.server ?? null, time().now())
 
-let unreadMemo: {
-  reads: RChatState['reads']
+// Each account has its own immutable set of read marks. Visiting another account
+// must not evict these results, or keep a signed-out account alive.
+interface UnreadMemo {
   prefs: NotifyPrefs
-  servers: Set<string>
-} | null = null
+  servers?: Set<string>
+  dms?: boolean
+  tiles?: WeakMap<
+    P2pConversations['rooms'],
+    {
+      pings: Pings
+      contacts: P2pConversations['contacts']
+      tile: DmTileCounts
+    }
+  >
+}
+const unreadByReads = new WeakMap<RChatState['reads'], UnreadMemo>()
+function unreadMemo(s: RChatState): UnreadMemo {
+  const known = unreadByReads.get(s.reads)
+  if (known?.prefs === s.notifyPrefs) return known
+  const memo = { prefs: s.notifyPrefs }
+  unreadByReads.set(s.reads, memo)
+  return memo
+}
 
 export const serverUnread = (s: RChatState, name: string): boolean => {
   const now = time().now()
@@ -265,30 +289,20 @@ export const serverUnread = (s: RChatState, name: string): boolean => {
     return detail.channels.some(
       c => c.kind === 'text' && isUnread(s, `c${c.id}`) && unreadShown(prefs, `c${c.id}`, name, now)
     )
-  if (unreadMemo?.reads !== s.reads || unreadMemo.prefs !== prefs)
-    unreadMemo = {
-      reads: s.reads,
-      prefs,
-      servers: unreadServers(s.reads, (scope, r) =>
-        unreadShown(prefs, scope, r.server ?? null, now)
-      ),
-    }
-  return unreadMemo.servers.has(name)
+  const memo = unreadMemo(s)
+  memo.servers ??= unreadServers(s.reads, (scope, r) =>
+    unreadShown(prefs, scope, r.server ?? null, now)
+  )
+  return memo.servers.has(name)
 }
 
-let dmUnreadMemo: { reads: RChatState['reads']; prefs: NotifyPrefs; unread: boolean } | null = null
-
 export const dmsUnread = (s: RChatState): boolean => {
-  const prefs = s.notifyPrefs
-  if (dmUnreadMemo?.reads !== s.reads || dmUnreadMemo.prefs !== prefs) {
+  const memo = unreadMemo(s)
+  if (memo.dms === undefined) {
     const now = time().now()
-    dmUnreadMemo = {
-      reads: s.reads,
-      prefs,
-      unread: anyDmUnread(s.reads, scope => unreadShown(prefs, scope, null, now)),
-    }
+    memo.dms = anyDmUnread(s.reads, scope => unreadShown(memo.prefs, scope, null, now))
   }
-  return dmUnreadMemo.unread
+  return memo.dms
 }
 
 // What "Mark as read" would send (see `markTargets`); empty means there is nothing to mark.
@@ -325,44 +339,52 @@ export const allMarkTargets = (s: RChatState) => {
   )
 }
 
-let pingMemo: {
-  pings: Pings
-  groups: GroupPings
-  reads: RChatState['reads']
-  prefs: NotifyPrefs
-  shown: Pings
-} | null = null
+// Either key can be shared by accounts. Keep results only while both inputs
+// are live, even when one is the shared empty ping list.
+function pairedMemo<A extends object, B extends object, V>() {
+  const cache = new WeakMap<A, WeakMap<B, V>>()
+  return (key: A) => {
+    let nested = cache.get(key)
+    if (!nested) {
+      nested = new WeakMap()
+      cache.set(key, nested)
+    }
+    return nested
+  }
+}
+
+const pingMemo = pairedMemo<
+  GroupPings,
+  Pings,
+  {
+    reads?: RChatState['reads']
+    prefs: NotifyPrefs
+    shown: Pings
+  }
+>()
 
 // The pings that badge: all of them except in scopes set to "Nothing", plus unread messages that
 // ping you through group mentions the server's suppress settings let through.
 export const badgePings = (s: RChatState): Pings => {
-  if (
-    pingMemo?.pings !== s.pings ||
-    pingMemo.prefs !== s.notifyPrefs ||
-    pingMemo.groups !== s.groupPings ||
-    (pingMemo.reads !== s.reads && Object.keys(s.groupPings).length > 0)
-  ) {
-    const prefs = s.notifyPrefs
-    const reads = s.reads
-    const groups = groupBadges(
-      s.groupPings,
-      scope => reads[scope]?.lastRead ?? 0,
-      (server, kinds) => groupKindsShown(prefs, server, kinds).length > 0
-    )
-    const all = Object.keys(groups).length ? { ...s.pings, ...groups } : s.pings
-    pingMemo = {
-      pings: s.pings,
-      groups: s.groupPings,
-      reads,
-      prefs,
-      shown: shownPings(all, (scope, server) => pingShown(prefs, scope, server)),
-    }
-  }
-  return pingMemo.shown
+  const { pings, groupPings, reads, notifyPrefs: prefs } = s
+  if (pings === NO_PINGS && groupPings === NO_GROUP_PINGS) return pings
+  const memo = pingMemo(groupPings)
+  const known = memo.get(pings)
+  if (known?.prefs === prefs && (!known.reads || known.reads === reads)) return known.shown
+  const groups = groupBadges(
+    groupPings,
+    scope => reads[scope]?.lastRead ?? 0,
+    (server, kinds) => groupKindsShown(prefs, server, kinds).length > 0
+  )
+  const all = Object.keys(groups).length ? { ...pings, ...groups } : pings
+  const shown = shownPings(all, (scope, server) => pingShown(prefs, scope, server))
+  memo.set(pings, { prefs, reads: Object.keys(groupPings).length ? reads : undefined, shown })
+  return shown
 }
 
-const mentionsByPings = new WeakMap<
+const mentionsByPings = pairedMemo<
   Pings,
+  RChatState['servers'],
   {
     prefs: NotifyPrefs
     details: RChatState['servers']
@@ -374,8 +396,9 @@ const mentionsByPings = new WeakMap<
 
 export function unreadMentions(s: RChatState) {
   const pings = badgePings(s)
-  const known = mentionsByPings.get(pings)
-  if (known?.prefs === s.notifyPrefs && known.details === s.servers) return known
+  const memo = mentionsByPings(pings)
+  const known = memo.get(s.servers)
+  if (known?.prefs === s.notifyPrefs) return known
   const scopes = new Set<string>()
   const servers = new Set<string>()
   let dm = false
@@ -390,7 +413,7 @@ export function unreadMentions(s: RChatState) {
     else if (p.scope.startsWith('d')) dm = true
   }
   const result = { prefs: s.notifyPrefs, details: s.servers, scopes, servers, dm }
-  mentionsByPings.set(pings, result)
+  memo.set(s.servers, result)
   return result
 }
 
@@ -412,15 +435,45 @@ export const groupPills = (s: RChatState, m: Message): string => {
   return groupPillKeys(m.group_mentions, server ? s.servers[server]?.roles : undefined)
 }
 
-export const scopePingCount = (s: RChatState, scope: string) => scopePings(badgePings(s), scope)
+// Server and channel rows all ask about the same visible pings. Index them once,
+// rolling thread and group buckets up to the scope stored on each ping.
+const totalsByPings = new WeakMap<
+  Pings,
+  {
+    scopes: Map<string, number>
+    servers: Map<string, number>
+    dms: number
+    all: number
+  }
+>()
 
-export const serverPingCount = (s: RChatState, name: string) => serverPings(badgePings(s), name)
+function pingTotals(s: RChatState) {
+  const pings = badgePings(s)
+  const known = totalsByPings.get(pings)
+  if (known) return known
+  const scopes = new Map<string, number>()
+  const servers = new Map<string, number>()
+  let dms = 0
+  let all = 0
+  for (const ping of Object.values(pings)) {
+    const { scope, server } = ping
+    const n = pingCount(ping)
+    scopes.set(scope, (scopes.get(scope) ?? 0) + n)
+    if (server !== null) servers.set(server, (servers.get(server) ?? 0) + n)
+    if (scope[0] === 'd' || scope === 'friends') dms += n
+    all += n
+  }
+  const totals = { scopes, servers, dms, all }
+  totalsByPings.set(pings, totals)
+  return totals
+}
+
+export const scopePingCount = (s: RChatState, scope: string) => pingTotals(s).scopes.get(scope) ?? 0
+
+export const serverPingCount = (s: RChatState, name: string) => pingTotals(s).servers.get(name) ?? 0
 
 // The DM button's count: DM pings plus friend requests and accepted requests.
-export const dmPingCount = (s: RChatState) => {
-  const p = badgePings(s)
-  return dmPings(p) + scopePings(p, 'friends')
-}
+export const dmPingCount = (s: RChatState) => pingTotals(s).dms
 
 // The P2P conversations the DM tile counts with the instance's.
 export type P2pConversations = Pick<P2pState, 'rooms' | 'contacts'>
@@ -432,44 +485,23 @@ export interface DmTileCounts {
   unread: boolean
 }
 
-let dmTileMemo: {
-  pings: Pings
-  reads: RChatState['reads']
-  prefs: NotifyPrefs
-  rooms: P2pConversations['rooms']
-  contacts: P2pConversations['contacts']
-  tile: DmTileCounts
-} | null = null
-
 // The DM tile's badge and dot, computed again only when what they count changes.
 export const dmTile = (s: RChatState, p2p: P2pConversations): DmTileCounts => {
   const pings = badgePings(s)
-  const m = dmTileMemo
-  if (
-    m?.pings === pings &&
-    m.reads === s.reads &&
-    m.prefs === s.notifyPrefs &&
-    m.rooms === p2p.rooms &&
-    m.contacts === p2p.contacts
-  )
-    return m.tile
+  const memo = unreadMemo(s)
+  memo.tiles ??= new WeakMap()
+  const known = memo.tiles.get(p2p.rooms)
+  if (known?.pings === pings && known.contacts === p2p.contacts) return known.tile
   const listed = listedPeers(p2p.contacts)
   const tile = {
     pings: dmPingCount(s) + p2pBadgePings(p2p.rooms, s.notifyPrefs, listed),
     unread: dmsUnread(s) || p2pDmUnread(p2p.rooms, s.notifyPrefs, listed),
   }
-  dmTileMemo = {
-    pings,
-    reads: s.reads,
-    prefs: s.notifyPrefs,
-    rooms: p2p.rooms,
-    contacts: p2p.contacts,
-    tile,
-  }
+  memo.tiles.set(p2p.rooms, { pings, contacts: p2p.contacts, tile })
   return tile
 }
 
-export const allPings = (s: RChatState) => totalPings(badgePings(s))
+export const allPings = (s: RChatState) => pingTotals(s).all
 
 export const messageServer = (s: RChatState, m: Message): string | null => {
   if (m.channel_id === null) return null

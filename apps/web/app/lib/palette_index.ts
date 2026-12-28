@@ -5,7 +5,9 @@
 // never holds more than `maxBytes` (the oldest messages go first). What may be shown is decided again at query time by the caller (`visible`).
 
 import MiniSearch from 'minisearch'
+import { sleep } from './clock'
 import type { BlobStore } from './platform/blobs'
+import { time } from './platform/time'
 import { anything, arr, fitting, jsonOr, lit, num, obj, orElse, parseJson } from './schema'
 
 export type DocKind = 'message' | 'member'
@@ -117,12 +119,19 @@ const newMini = () =>
     autoVacuum: { minDirtCount: 200, minDirtFactor: 0.2, batchSize: 1000, batchWait: 20 },
   })
 
+// Keep a budget across conversations, including stores that resolve every read in microtasks.
+const LOAD_SLICE_MS = 5
+const LOAD_SLICE_ITEMS = 512
+type LiveChange = (index: PaletteIndex) => void
+
 export class PaletteIndex {
   private mini = newMini()
   private docs = new Map<string, IndexDoc>()
   private sizes = new Map<string, number>()
   private buckets = new Map<string, Set<string>>()
   private dirty = new Set<string>()
+  // Live changes also apply to the saved copy being restored, even for rows not read yet.
+  private replay: LiveChange[] | null = null
   private total = 0
   filled: Record<string, number> = {}
 
@@ -179,6 +188,19 @@ export class PaletteIndex {
     this.dirty.add(doc.bucket)
   }
 
+  private insert(doc: IndexDoc) {
+    if (this.docs.has(doc.id)) this.unlink(doc.id)
+    const size = docBytes(doc)
+    this.docs.set(doc.id, doc)
+    this.sizes.set(doc.id, size)
+    this.total += size
+    let set = this.buckets.get(doc.bucket)
+    if (!set) this.buckets.set(doc.bucket, (set = new Set()))
+    set.add(doc.id)
+    this.mini.add(doc)
+    this.dirty.add(doc.bucket)
+  }
+
   // Adds or replaces documents. Returns how many changed.
   add(list: readonly IndexDoc[]) {
     let changed = 0
@@ -192,21 +214,26 @@ export class PaletteIndex {
         before.server === doc.server
       )
         continue
-      if (before) this.unlink(doc.id)
       const clean = { ...doc, text: doc.text.slice(0, TEXT_MAX) }
-      const size = docBytes(clean)
-      this.docs.set(doc.id, clean)
-      this.sizes.set(doc.id, size)
-      this.total += size
-      let set = this.buckets.get(doc.bucket)
-      if (!set) this.buckets.set(doc.bucket, (set = new Set()))
-      set.add(doc.id)
-      this.mini.add(clean)
-      this.dirty.add(doc.bucket)
+      this.insert(clean)
+      this.replay?.push(index => index.insert(clean))
       changed += 1
     }
     if (this.total > this.maxBytes) this.trim()
     return changed
+  }
+
+  // An edit only applies if we already indexed the message, possibly in the saved history.
+  update(id: string, edit: (before: IndexDoc) => IndexDoc | null) {
+    const before = this.docs.get(id)
+    if (!before) {
+      this.replay?.push(index => index.update(id, edit))
+      return false
+    }
+    const after = edit(before)
+    if (after) this.add([after])
+    else this.remove([id])
+    return true
   }
 
   // Drops the oldest messages until the index is under 90% of its cap.
@@ -233,22 +260,24 @@ export class PaletteIndex {
       if (id > hi) hi = id
     }
     const keep = new Set(docs.map(d => d.id))
-    let n = 0
-    for (const d of this.docsIn(bucket)) {
-      if (d.kind !== 'message' || d.msg === null || keep.has(d.id)) continue
-      if ((d.msg >= lo && d.msg <= hi) || (older && (d.msg < lo || !ids.length))) {
-        this.unlink(d.id)
-        n += 1
-      }
-    }
+    const n = this.dropIn(
+      bucket,
+      d =>
+        d.kind === 'message' &&
+        d.msg !== null &&
+        !keep.has(d.id) &&
+        ((d.msg >= lo && d.msg <= hi) || (older && (d.msg < lo || !ids.length)))
+    )
     return n + this.add(docs)
   }
 
   remove(ids: readonly string[]) {
+    this.replay?.push(index => index.remove(ids))
     for (const id of ids) this.unlink(id)
   }
 
   dropBucket(bucket: string) {
+    this.replay?.push(index => index.dropBucket(bucket))
     for (const id of [...(this.buckets.get(bucket) ?? [])]) this.unlink(id)
     this.dirty.add(bucket)
     delete this.filled[bucket]
@@ -256,6 +285,7 @@ export class PaletteIndex {
 
   // Documents of one bucket matching `pred`.
   dropIn(bucket: string, pred: (d: IndexDoc) => boolean) {
+    this.replay?.push(index => index.dropIn(bucket, pred))
     const gone = this.docsIn(bucket).filter(pred)
     for (const d of gone) this.unlink(d.id)
     return gone.length
@@ -263,6 +293,7 @@ export class PaletteIndex {
 
   // Every document matching `pred` (access lost to a server, a channel, a person).
   dropWhere(pred: (d: IndexDoc) => boolean) {
+    this.replay?.push(index => index.dropWhere(pred))
     const gone = [...this.docs.values()].filter(pred)
     for (const d of gone) this.unlink(d.id)
     for (const b of new Set(gone.map(d => d.bucket))) delete this.filled[b]
@@ -279,6 +310,7 @@ export class PaletteIndex {
   }
 
   clear() {
+    this.replay = null
     for (const b of this.buckets.keys()) this.dirty.add(b)
     this.mini = newMini()
     this.docs.clear()
@@ -315,6 +347,9 @@ export class PaletteIndex {
   // Writes the changed conversations and the manifest. Errors are left to the caller. It stops
   // (and each write is skipped) once `live` turns false: the device copy was removed meanwhile.
   async save(store: BlobStore, prefix: string, live: () => boolean = () => true) {
+    // A visibility change or timer can flush mid-restore. Leave the complete device copy and
+    // live dirty flags alone until the save that the indexer schedules after loading.
+    if (this.replay) return
     const dirty = [...this.dirty]
     this.dirty.clear()
     try {
@@ -327,6 +362,11 @@ export class PaletteIndex {
         else await store.remove(key)
       }
       if (!live()) return
+      // A timer or a visibility change can flush after Clear. Don't recreate an empty copy.
+      if (!this.buckets.size && !Object.keys(this.filled).length) {
+        await store.remove(`${prefix}manifest`)
+        return
+      }
       const manifest: Manifest = { v: 1, buckets: this.bucketNames(), filled: this.filled }
       await store.put(
         `${prefix}manifest`,
@@ -339,25 +379,82 @@ export class PaletteIndex {
     }
   }
 
-  // Reads what `save` wrote. Unreadable records are skipped.
-  async load(store: BlobStore, prefix: string) {
-    const blob = await store.get(`${prefix}manifest`)
-    const manifest = parseManifest(blob ? await blob.text() : null)
-    const docs: IndexDoc[] = []
-    for (const b of manifest.buckets) {
-      const part = await store.get(`${prefix}${encodeURIComponent(b)}`)
-      if (!part) continue
-      const list = parseJson(await part.text().catch(() => ''), arr(anything))
-      if (!list.ok) continue
-      for (const x of list.value) {
-        const d = parseDoc(x)
-        if (d && d.bucket === b) docs.push(d)
-      }
+  // Build off to the side. Searches keep seeing live changes, and cancelling a restore cannot
+  // leave partial history behind (including when switching from Full to Loaded only).
+  async load(store: BlobStore, prefix: string, live: () => boolean = () => true) {
+    if (!live()) return 0
+    const next = new PaletteIndex(this.maxBytes)
+    const initial = [...this.docs.values()]
+    const changes: LiveChange[] = []
+    this.replay = changes
+    const current = () => this.replay === changes && live()
+    const clock = time()
+    let deadline = clock.elapsed() + LOAD_SLICE_MS
+    let items = 0
+    const due = () => ++items >= LOAD_SLICE_ITEMS || clock.elapsed() >= deadline
+    const pause = async () => {
+      // A real task boundary lets input and paint run. Prefer the browser scheduler to avoid
+      // the minimum delay on nested timers when a single conversation spans many slices.
+      await (globalThis.scheduler?.yield?.() ?? sleep(clock, 0))
+      deadline = clock.elapsed() + LOAD_SLICE_MS
+      items = 0
     }
-    this.add(docs)
-    this.filled = { ...manifest.filled, ...this.filled }
-    this.dirty.clear()
-    for (const b of manifest.buckets) if (!this.buckets.has(b)) this.dirty.add(b)
-    return docs.length
+    try {
+      const blob = await store.get(`${prefix}manifest`)
+      if (!current()) return 0
+      const raw = blob ? await blob.text() : null
+      if (!current()) return 0
+      const manifest = parseManifest(raw)
+      let count = 0
+      for (const b of manifest.buckets) {
+        if (due()) await pause()
+        if (!current()) return 0
+        // Leave missing or unreadable records dirty so the next save removes them.
+        next.dirty.add(b)
+        const part = await store.get(`${prefix}${encodeURIComponent(b)}`)
+        if (!current()) return 0
+        if (!part) continue
+        const text = await part.text().catch(() => '')
+        if (!current()) return 0
+        const list = parseJson(text, arr(anything))
+        if (!list.ok) continue
+        for (const x of list.value) {
+          if (due()) {
+            await pause()
+            if (!current()) return 0
+          }
+          const d = parseDoc(x)
+          if (d && d.bucket === b) {
+            next.insert(d)
+            count += 1
+          }
+        }
+        if (next.buckets.has(b)) next.dirty.delete(b)
+      }
+      next.filled = { ...manifest.filled }
+      for (const d of initial) {
+        if (due()) await pause()
+        if (!current()) return 0
+        next.insert(d)
+      }
+      // Iterating the array also picks up changes arriving during a yield in this loop.
+      for (const change of changes) {
+        if (due()) await pause()
+        if (!current()) return 0
+        change(next)
+      }
+      if (next.total > this.maxBytes) next.trim()
+      if (!current()) return 0
+      this.mini = next.mini
+      this.docs = next.docs
+      this.sizes = next.sizes
+      this.buckets = next.buckets
+      this.total = next.total
+      this.filled = { ...next.filled, ...this.filled }
+      for (const b of next.dirty) this.dirty.add(b)
+      return count
+    } finally {
+      if (this.replay === changes) this.replay = null
+    }
   }
 }

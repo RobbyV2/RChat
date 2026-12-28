@@ -462,17 +462,16 @@ export function createPaletteIndexer(acct: AccountSession) {
           n = 1
           break
         }
-        const before = index.get(messageDocId(ev.message.id))
-        if (!before) return
-        const s = store.getState()
-        const server =
-          ev.message.channel_id === null
-            ? null
-            : (channelServers(s).get(ev.message.channel_id) ?? before.server)
-        const next = messageDoc(s, before.bucket, ev.message, server)
-        if (next) index.add([next])
-        else index.remove([before.id])
-        n = 1
+        const message = ev.message
+        const updated = index.update(messageDocId(message.id), before => {
+          const s = store.getState()
+          const server =
+            message.channel_id === null
+              ? null
+              : (channelServers(s).get(message.channel_id) ?? before.server)
+          return messageDoc(s, before.bucket, message, server)
+        })
+        if (updated) n = 1
         break
       }
       case 'message_deleted':
@@ -656,7 +655,7 @@ export function createPaletteIndexer(acct: AccountSession) {
     if (mode === 'full') {
       report({ state: 'loading', error: null })
       try {
-        await index.load(blobs(), ownerPrefix)
+        await index.load(blobs(), ownerPrefix, () => g === gen)
       } catch {
         if (g === gen) report({ error: "Couldn't read the saved index." })
       }

@@ -1,4 +1,5 @@
 import { inCode } from './autocomplete'
+import { localDayKey } from './date_dividers'
 import { time } from './platform/time'
 
 // Discord-style timestamp tokens: `<t:SECONDS>` or `<t:SECONDS:STYLE>`, shown in the reader's
@@ -117,8 +118,11 @@ export const fullTime = (ms: number, o: FormatOptions = {}) => dateFormat('full'
 
 export const fullTimeOf = (seconds: number) => fullTime(seconds * 1000)
 
-const dayKey = (ms: number, o: FormatOptions) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: o.timeZone }).format(ms)
+// Use the same local day as the list's dividers. Only an explicit zone needs a formatter.
+const dayKey = (ms: number, { timeZone }: FormatOptions) =>
+  timeZone === undefined
+    ? localDayKey(ms)
+    : dateFormat('d', { locale: 'en-CA', timeZone }).format(ms)
 
 // The calendar day before a `YYYY-MM-DD` key, independent of daylight saving.
 const dayBefore = (key: string) => {
@@ -130,8 +134,9 @@ const dayBefore = (key: string) => {
 export function messageTime(ms: number, now: number, o: FormatOptions = {}) {
   const time = dateFormat('t', o).format(ms)
   const day = dayKey(ms, o)
-  if (day === dayKey(now, o)) return time
-  if (day === dayBefore(dayKey(now, o)) && ms < now) return `Yesterday at ${time}`
+  const today = dayKey(now, o)
+  if (day === today) return time
+  if (day === dayBefore(today) && ms < now) return `Yesterday at ${time}`
   return `${dateFormat('d', o).format(ms)} ${time}`
 }
 
