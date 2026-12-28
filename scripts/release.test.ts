@@ -23,7 +23,7 @@ import {
   appVersion,
   fill,
   iosApp,
-  ipaPrivacy,
+  ipaPermissions,
   packagingValues,
   releaseMeta,
   tauriConfig,
@@ -879,7 +879,14 @@ describe('altstore source', () => {
   }
   const privacy = { NSCameraUsageDescription: 'Turn on your camera in video calls.' }
   const sha256 = 'ab'.repeat(32)
-  const input = { app, privacy, repo: 'RobbyV2/RChat', build: 812, size: 5356927, sha256 }
+  const input = {
+    app,
+    appPermissions: { entitlements: [], privacy },
+    repo: 'RobbyV2/RChat',
+    build: 812,
+    size: 5356927,
+    sha256,
+  }
   const date = '2026-11-16T05:20:31Z'
 
   test('a stable release', () => {
@@ -966,18 +973,44 @@ describe('altstore source', () => {
   }
   const ipa = (
     path: string,
-    info: Record<string, unknown> = { CFBundleName: 'RChat', ...usage }
+    info: Record<string, unknown> = { CFBundleName: 'RChat', ...usage },
+    share?: 'groups' | 'none' | 'truncated' | 'der-only'
   ) => {
     const code = `
-import json, plistlib, sys, zipfile
+import json, plistlib, struct, sys, zipfile
+
+# Minimal arm64 load command and signature index for reading the entitlement slot.
+def executable(entitlements=None):
+    signature = struct.pack('>3I', 0xfade0cc0, 12, 0)
+    if entitlements is not None:
+        xml = plistlib.dumps(entitlements)
+        blob = struct.pack('>II', 0xfade7171, 8 + len(xml)) + xml
+        slot = 7 if sys.argv[2] == 'der-only' else 5
+        signature = struct.pack('>5I', 0xfade0cc0, 20 + len(blob), 1, slot, 20) + blob
+    header = struct.pack('<8I', 0xfeedfacf, 0x100000c, 0, 2, 1, 16, 0, 0)
+    return header + struct.pack('<4I', 0x1d, 16, 48, len(signature)) + signature
+
 with zipfile.ZipFile(sys.argv[1], 'w') as archive:
     archive.writestr('Payload/RChat.app/LaunchScreen.storyboardc/Info.plist',
         plistlib.dumps({'NSMotionUsageDescription': 'Not the app plist.'}))
+    info = json.load(sys.stdin)
+    image = executable()
+    if sys.argv[2]:
+        with open(sys.argv[3], 'rb') as file:
+            groups = plistlib.load(file)
+        image = executable(groups if sys.argv[2] != 'none' else {})
+        if sys.argv[2] == 'truncated':
+            image = image[:-12]
+        # The share target and plist hint alone do not grant App Groups.
+        info['RChatShareGroup'] = groups['com.apple.security.application-groups'][0]
+        archive.writestr('Payload/RChat.app/PlugIns/RChatShare.appex/RChatShare', image)
+    info['CFBundleExecutable'] = 'RChat'
     archive.writestr('Payload/RChat.app/Info.plist',
-        plistlib.dumps(json.load(sys.stdin), fmt=plistlib.FMT_BINARY))
-    archive.writestr('Payload/RChat.app/RChat', 'binary')
+        plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+    archive.writestr('Payload/RChat.app/RChat', image)
 `
-    const out = spawnSync('python3', ['-I', '-c', code, path], {
+    const groups = join(import.meta.dir, '..', 'apps/desktop/mobile/ios/ShareGroup.entitlements')
+    const out = spawnSync('python3', ['-I', '-c', code, path, share ?? '', groups], {
       input: JSON.stringify(info),
       encoding: 'utf8',
     })
@@ -1002,12 +1035,12 @@ with zipfile.ZipFile(sys.argv[1], 'w') as archive:
     inDist(dist => {
       const path = join(dist, 'RChat_0.4.0_ios_sideload.ipa')
       ipa(path)
-      expect(Object.entries(ipaPrivacy(path))).toEqual([
+      expect(Object.entries(ipaPermissions(path).privacy)).toEqual([
         ['NSBluetoothAlwaysUsageDescription', 'Added by a plugin at build time.'],
         ['NSCameraUsageDescription', 'Turn on your camera in video calls.'],
       ])
       ipa(path, { CFBundleName: 'RChat' })
-      expect(ipaPrivacy(path)).toEqual({})
+      expect(ipaPermissions(path).privacy).toEqual({})
     }))
 
   test('the command reads the file: its size, its hash and its usage strings', () =>
@@ -1040,6 +1073,30 @@ with zipfile.ZipFile(sys.argv[1], 'w') as archive:
       expect(done.status).not.toBe(0)
       expect(done.stderr).toContain('RChat_0.4.0_ios_sideload.ipa')
       expect(existsSync(join(dist, 'altstore.json'))).toBe(false)
+    }))
+
+  test('the source declares App Groups once and only when present in the signed permissions', () =>
+    inDist(dist => {
+      const path = join(dist, 'RChat_0.9.1_ios_sideload.ipa')
+      for (const share of ['groups', 'none'] as const) {
+        ipa(path, undefined, share)
+        const done = run(dist, { ...stable, TAG: '0.9.1', VERSION: '0.9.1' })
+        expect(done.status).toBe(0)
+        const source = JSON.parse(readFileSync(join(dist, 'altstore.json'), 'utf8'))
+        expect(source.apps[0].appPermissions).toEqual({
+          entitlements: share === 'groups' ? ['com.apple.security.application-groups'] : [],
+          privacy: usage,
+        })
+      }
+    }))
+
+  test('unreadable entitlement metadata cannot silently publish an empty permission list', () =>
+    inDist(dist => {
+      for (const share of ['truncated', 'der-only'] as const) {
+        ipa(join(dist, 'RChat_0.4.0_ios_sideload.ipa'), undefined, share)
+        expect(run(dist).status).not.toBe(0)
+        expect(existsSync(join(dist, 'altstore.json'))).toBe(false)
+      }
     }))
 
   test('without the sideload IPA there is no source file', () =>

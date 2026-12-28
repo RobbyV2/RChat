@@ -351,27 +351,75 @@ export const iosApp = () => {
   }
 }
 
-const USAGE_STRINGS = `
-import json, plistlib, re, sys, zipfile
+const IPA_PERMISSIONS = `
+import json, plistlib, re, struct, sys, zipfile
+
+# The sideload build is one arm64 Mach-O. sideload-ipa.sh gives the containing
+# app and the share extension the same App Groups entitlement. Read the actual
+# XML entitlement slot from the app that mobile.yml already verified.
+def app_groups(image):
+    key = 'com.apple.security.application-groups'
+    magic, cpu, _, _, count, size = struct.unpack_from('<6I', image)
+    if (magic, cpu) != (0xfeedfacf, 0x100000c):
+        sys.exit('Expected an arm64 iOS executable.')
+    pos = 32
+    for _ in range(count):
+        command, length = struct.unpack_from('<II', image, pos)
+        if length < 8 or pos + length > 32 + size:
+            sys.exit('Invalid Mach-O load command.')
+        if command == 0x1d:  # LC_CODE_SIGNATURE
+            if length != 16:
+                sys.exit('Invalid code signature command.')
+            offset, length = struct.unpack_from('<II', image, pos + 8)
+            break
+        pos += length
+    else:
+        sys.exit('Missing code signature in sideload IPA.')
+    signature = image[offset:offset + length]
+    magic, size, slots = struct.unpack_from('>III', signature)
+    if magic != 0xfade0cc0 or size > len(signature) or 12 + 8 * slots > size:
+        sys.exit('Invalid code signature index.')
+    has_der = False
+    for i in range(slots):
+        slot, start = struct.unpack_from('>II', signature, 12 + 8 * i)
+        if slot == 7:  # CSSLOT_DER_ENTITLEMENTS
+            has_der = True
+        if slot != 5:  # CSSLOT_ENTITLEMENTS
+            continue
+        magic, length = struct.unpack_from('>II', signature, start)
+        if magic != 0xfade7171 or length < 8 or start + length > size:
+            sys.exit('Invalid entitlement record.')
+        groups = plistlib.loads(signature[start + 8:start + length]).get(key, [])
+        if not isinstance(groups, list) or not all(isinstance(g, str) and g for g in groups):
+            sys.exit('Invalid App Groups entitlement.')
+        return [key] if groups else []
+    if has_der:
+        sys.exit('Missing XML entitlement record for the signed permissions.')
+    return []
+
 with zipfile.ZipFile(sys.argv[1]) as archive:
     names = [name for name in archive.namelist() if re.fullmatch(r'Payload/[^/]+\\.app/Info\\.plist', name)]
     if len(names) != 1:
         sys.exit(f'Expected one app in Payload, found {len(names)}.')
     info = plistlib.loads(archive.read(names[0]))
-print(json.dumps({key: info[key] for key in sorted(info) if key.endswith('UsageDescription')}))
+    executable = names[0].removesuffix('Info.plist') + info['CFBundleExecutable']
+    entitlements = app_groups(archive.read(executable))
+privacy = {key: info[key] for key in sorted(info) if key.endswith('UsageDescription')}
+print(json.dumps({'privacy': privacy, 'entitlements': entitlements}))
 `
 
-// The usage strings in the IPA's own Info.plist, which can hold more than the app's
-// Info.ios.plist. The install is refused when the source misses one of them.
-export const ipaPrivacy = (path: string): Record<string, string> => {
-  const out = spawnSync('python3', ['-I', '-c', USAGE_STRINGS, path], { encoding: 'utf8' })
+// Read both permissions from the finished IPA. Xcode can add usage strings at build time.
+export const ipaPermissions = (
+  path: string
+): { privacy: Record<string, string>; entitlements: string[] } => {
+  const out = spawnSync('python3', ['-I', '-c', IPA_PERMISSIONS, path], { encoding: 'utf8' })
   if (out.status !== 0) throw new Error(`Can't read ${path}: ${out.stderr || out.error?.message}`)
   return JSON.parse(out.stdout)
 }
 
 type SourceInput = {
   app: ReturnType<typeof iosApp>
-  privacy: Record<string, string>
+  appPermissions: ReturnType<typeof ipaPermissions>
   channel: string
   repo: string
   tag: string
@@ -388,7 +436,7 @@ type SourceInput = {
 // which mobile.yml checks. The date must have no milliseconds.
 export const altstoreSource = ({
   app,
-  privacy,
+  appPermissions,
   channel,
   repo,
   tag,
@@ -422,7 +470,7 @@ export const altstoreSource = ({
             minOSVersion: app.minimum,
           },
         ],
-        appPermissions: { entitlements: [], privacy },
+        appPermissions,
       },
     ],
   }
@@ -564,7 +612,7 @@ const main = (args: string[]) => {
     }
     const source = altstoreSource({
       app: iosApp(),
-      privacy: ipaPrivacy(join(dist, file)),
+      appPermissions: ipaPermissions(join(dist, file)),
       channel: env('CHANNEL'),
       repo: env('GITHUB_REPOSITORY', 'RobbyV2/RChat'),
       tag: env('TAG'),
