@@ -774,6 +774,9 @@ pub(crate) fn wide() -> Limits {
         lookup_list_per_minute: 10_000,
         lookup_typeahead_per_minute: 10_000,
         lookup_search_per_minute: 1_000,
+        // Profile and message searches share a separate caller bucket. A
+        // refill between paired requests must not turn one answer into 429.
+        message_search_per_minute: 1_000,
         lookup_profile_per_minute: 10_000,
         lookup_misses_per_hour: 0,
         ..Limits::default()
