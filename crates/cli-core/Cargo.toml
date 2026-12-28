@@ -44,6 +44,7 @@ rchat-plugin-manifest = { path = "../plugin-manifest" }
 rchat-route = { path = "../route" }
 rchat-server = { path = "../../apps/server", optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["stream"] }
+roxmltree = "0.21.2"
 rqrr = "0.10"
 rusty-opus = "0.9.1"
 semver = "1"

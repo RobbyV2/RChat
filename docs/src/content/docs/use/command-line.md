@@ -9,6 +9,10 @@ Download the `rchat-cli` archive for your operating system from [RChat releases]
 
 To build the client from source, use `cargo build --locked --release -p rchat-cli-core --bin rchat-cli`. Add `--features serve` for the server commands. To embed the web app, set `RCHAT_CLI_WEB_DIR` to the static export directory containing `index.html` before building. In builds that include the server, `rchat-cli serve --help` lists the host options.
 
+## Find a command
+
+Run `rchat-cli catalog` without an account to browse the operations built into this version. Search for a feature with `rchat-cli catalog post` or `rchat-cli catalog letters`. Use `--admin` for the administrator catalog or `--json` to read the catalog in a script. [Find a CLI action](/docs/use/cli-actions/) covers shortcuts, arguments, output files and account requirements.
+
 ## Sign in
 
 Replace `chat.example` with your instance and `alex` with your username. A bare host uses HTTPS. HTTP is available only on the local loopback interface.
@@ -52,6 +56,21 @@ Use the full device ID from the list for `device rename ID LABEL` or `device rev
 To approve a private request from a screenshot, use `device approve --qr-image request.png` and review the device ID before confirming. Use `device rotate-dm dm:42` to rotate this device’s keys for one encrypted conversation, or `device resync-dm dm:42` to rejoin after a gap. A resync may leave older messages unreadable. `device backup-check` checks the hosted backup inventory without opening your keys. It cannot verify that your phrase will restore the backup.
 
 Run `rchat-cli device backup` on an approved device to back up history keys and trust. Set your account backup phrase in RChat first. To restore, sign in and enroll the destination device, then run `rchat-cli device restore`. On a pending device this also asks you to approve that device. Check its full ID before confirming. Enter the twelve words only at the hidden prompt. Keep another approved device available until you have verified the restored history.
+
+## Publish a post to another service
+
+Use a saved RChat account on an HTTPS instance. You can copy one of your own public posts that a signed-out reader can see. Replies and posts with sensitive content or a content warning are excluded. The CLI checks the post as you and as a guest, then repeats those checks before sending.
+
+Choose a [Matrix room](/docs/use/matrix/), [XMPP contact](/docs/use/xmpp/), [Mastodon account or PeerTube channel](/docs/use/fediverse-publishing/). Each guide describes the fields for one destination in the same TOML file. Give each destination a short name such as `garden`. Keep credentials in separate private files and use their absolute paths. On Unix, make both the configuration and credential files readable only by you, for example with `chmod 600 publish.toml matrix.token`.
+
+Preview post 42 for the destination called `garden`, then confirm it if the text, account and audience are right.
+
+```sh
+rchat-cli publish garden 42 --config publish.toml
+rchat-cli publish garden 42 --config publish.toml --send
+```
+
+The preview contacts your RChat instance only. With `--send`, type the destination name at the prompt. The CLI submits one copy. The other service controls retention, visibility and delivery. Replies stay there, and edits or deletions in RChat leave that copy unchanged. Check for a copy before retrying an unconfirmed submission.
 
 ## Local preferences
 

@@ -18,6 +18,7 @@ pub(super) enum View {
         limit: Option<u32>,
     },
     /// Show unread counts.
+    #[command(after_help = rchat_cli_core::api::READ_STATE_HELP)]
     Unread,
     /// Show notifications for this account.
     Inbox {

@@ -2,6 +2,8 @@
 //! RChat client commands, generated API access and local encryption approvals.
 #[path = "rchat-cli/actions.rs"]
 mod actions;
+#[path = "rchat-cli/catalog.rs"]
+mod catalog;
 #[path = "rchat-cli/config.rs"]
 mod config;
 #[path = "rchat-cli/daemon.rs"]
@@ -16,6 +18,8 @@ mod download;
 mod events;
 #[path = "rchat-cli/history.rs"]
 mod history;
+#[path = "rchat-cli/logout.rs"]
+mod logout;
 #[path = "rchat-cli/messages.rs"]
 mod messages;
 #[path = "rchat-cli/offline.rs"]
@@ -24,6 +28,8 @@ mod offline;
 mod p2p;
 #[path = "rchat-cli/plugin.rs"]
 mod plugin;
+#[path = "rchat-cli/publish.rs"]
+mod publish;
 #[path = "rchat-cli/qr.rs"]
 mod qr;
 #[path = "rchat-cli/recovery.rs"]
@@ -65,7 +71,7 @@ use std::{
     name = "rchat-cli",
     version,
     about = "Use RChat from a terminal",
-    after_help = "Start with rchat-cli --instance chat.example account login alice.\nList API calls with rchat-cli api. For scripts use a scoped personal token in RCHAT_TOKEN_FILE.\nHelp topics: accounts, places, backups, output, secrets, plugins, daemon, exit-codes."
+    after_help = "Start with rchat-cli --instance chat.example account login alice.\nFind commands with rchat-cli catalog <topic>. List API calls with rchat-cli api.\nFor scripts use a scoped personal token in RCHAT_TOKEN_FILE.\nHelp topics: accounts, places, backups, output, secrets, plugins, daemon, exit-codes."
 )]
 struct Options {
     /// Host or origin of the RChat account.
@@ -118,6 +124,10 @@ enum Command {
     Watch(watch::Args),
     /// List or clear local API operation names and outcomes.
     History(history::Args),
+    /// Find commands and API operations offline.
+    Catalog(catalog::Args),
+    /// Preview or send your public post to Matrix, XMPP, Mastodon or PeerTube.
+    Publish(publish::Args),
     /// Show a QR code, write a PNG or read a local QR image.
     Qr(qr::Args),
     #[command(flatten)]
@@ -716,6 +726,7 @@ fn unlock(
 
 async fn local_client(book: &LocalBook, local: &LocalAccount) -> Result<(Client, String)> {
     let base = Client::builder(&local.origin)
+        .session_label("cli")
         .data_dir(&local.data_dir)
         .storage_vault(unlock(book, local)?)
         .build()
@@ -729,24 +740,32 @@ async fn restored(book: &LocalBook, local: &LocalAccount) -> Result<Client> {
     restore_checked(base, local).await
 }
 
-async fn restore_checked(base: Client, local: &LocalAccount) -> Result<Client> {
-    let client = base
-        .restore_session()
+async fn saved_session(base: Client) -> Result<Client> {
+    base.restore_session()
         .await
         .map_err(requests::failure)?
         .ok_or_else(|| {
             eprintln!("Sign in first with rchat-cli account login <username>.");
             Exit::SignIn
-        })?;
-    let user = client.account().await.map_err(requests::failure)?;
+        })
+}
+
+fn check_owner(local: &LocalAccount, username: &str) -> Result<()> {
     if local
         .username
         .as_ref()
-        .is_some_and(|expected| expected != &user.username)
+        .is_some_and(|expected| expected != username)
     {
         eprintln!("The session does not belong to the selected account.");
         return Err(Exit::Refused);
     }
+    Ok(())
+}
+
+async fn restore_checked(base: Client, local: &LocalAccount) -> Result<Client> {
+    let client = saved_session(base).await?;
+    let user = client.account().await.map_err(requests::failure)?;
+    check_owner(local, &user.username)?;
     Ok(client)
 }
 
@@ -777,6 +796,7 @@ async fn run(options: Options) -> Result<()> {
             return action.run(instance, account, data_dir, guest, output).await;
         }
         Command::Qr(args) => return qr::run(args),
+        Command::Catalog(args) => return catalog::run(args),
         Command::Config(action) => return action.run(data_dir, instance, account, guest).await,
         Command::Web(args) => return web::run(args).await,
         Command::Daemon(args) => {
@@ -818,7 +838,7 @@ async fn run(options: Options) -> Result<()> {
         _ => {}
     }
     if guest || env::var_os("RCHAT_TOKEN").is_some() || env::var_os("RCHAT_TOKEN_FILE").is_some() {
-        eprintln!("Use an interactive local account for device management.");
+        eprintln!("Use a saved local account for this command.");
         return Err(Exit::Refused);
     }
     if let Command::History(args) = command {
@@ -936,33 +956,26 @@ async fn run(options: Options) -> Result<()> {
     };
     let local =
         requests::local_account(&book, instance.as_deref(), account.as_deref(), true, None)?;
+    if matches!(command, Command::Account(Account::Logout)) {
+        let (base, _) = local_client(&book, &local).await?;
+        let client = saved_session(base).await?;
+        return logout::run(&mut book, &local, &client, input).await;
+    }
     let client = restored(&book, &local).await?;
     let user = client.account().await.map_err(fail)?;
     eprintln!("Account {} on {}", name(&user.username), client.origin());
     match command {
+        Command::Publish(args) => {
+            check_owner(&local, &user.username)?;
+            drop(book);
+            publish::run(args, &client, &user.username).await
+        }
         Command::Apps(Apps::EncryptedAccess { app }) => {
             drop(book);
             let device = client.approved_encryption().await.map_err(fail)?;
             let outcome = authorize(&device, &app).await;
             device.close().await;
             outcome
-        }
-        Command::Account(Account::Logout) => {
-            if input("Type logout to sign out of this session.")? != "logout" {
-                return Err(Exit::Cancelled);
-            }
-            client.sign_out().await.map_err(fail)?;
-            let offline = offline::purge(&local);
-            let plugins = plugin::purge(&local);
-            if let Some(id) = local.id {
-                book.remove(&id)?;
-            }
-            if offline.is_err() || plugins.is_err() {
-                eprintln!("Signed out. Some offline copies or local plugins could not be removed.");
-                return Err(Exit::Partial);
-            }
-            eprintln!("Signed out.");
-            Ok(())
         }
         _ => Err(Exit::Usage),
     }
@@ -981,13 +994,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         });
     }
-    if env::args_os().len() == 3
-        && env::args_os().nth(1).is_some_and(|a| a == "help")
-        && let Some(topic) = env::args_os().nth(2).and_then(|a| docs::topic(a.to_str()?))
-    {
-        println!("{topic}");
-        return ExitCode::SUCCESS;
-    }
     if env::args_os().len() == 1 {
         if interactive()
             && io::stdout().is_terminal()
@@ -1003,21 +1009,9 @@ fn main() -> ExitCode {
         let _ = Options::command().print_help();
         return ExitCode::SUCCESS;
     }
-    // Clap cannot look up external subcommands on its own. Translate the help
-    // spelling to the operation's own parser without opening client storage.
-    let parsed = if env::args_os().len() == 4
-        && env::args_os().nth(1).is_some_and(|arg| arg == "help")
-        && let Some(group) = env::args_os().nth(2).and_then(|arg| arg.into_string().ok())
-        && (matches!(group.as_str(), "api" | "admin") || actions::GROUPS.contains(&group.as_str()))
-        && let Some(operation) = env::args_os().nth(3).and_then(|arg| arg.into_string().ok())
-        && !operation.starts_with('-')
-    {
-        Options::try_parse_from(["rchat-cli", &group, &operation, "--help"])
-    } else {
-        Options::try_parse()
-    };
-    let options = match parsed {
-        Ok(options) => options,
+    let options = match docs::parse() {
+        Ok(Some(options)) => options,
+        Ok(None) => return ExitCode::SUCCESS,
         Err(e) if !e.use_stderr() => e.exit(),
         Err(_) => {
             eprintln!("Invalid command. Run rchat-cli --help.");

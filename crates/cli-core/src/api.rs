@@ -120,6 +120,9 @@ pub struct Entry {
     pub summary: &'static str,
 }
 
+pub const READ_STATE_HELP: &str =
+    "Use a saved account in a terminal. Personal tokens cannot check or change read status.";
+
 pub fn entries(admin: bool) -> impl Iterator<Item = Entry> {
     OPS.iter().filter_map(move |op| {
         if op.path.starts_with("/admin/") != admin {
@@ -151,6 +154,10 @@ impl Entry {
         words(self.op.id)
     }
 
+    pub fn description(&self) -> &'static str {
+        self.spec["description"].as_str().unwrap_or(self.summary)
+    }
+
     pub fn skipped(&self) -> Option<&'static str> {
         if self.tag == "Instance protocol"
             || self.spec["x-rchat-cli"] == "none"
@@ -164,11 +171,27 @@ impl Entry {
         if self.guard().is_err() {
             return Some("Requires a reviewed confirmation policy");
         }
-        if self.op.path == "/ws" {
-            return Some("WebSocket stream");
+        // Generated HTTP calls neither upgrade the transport nor follow
+        // redirects. Keep ordinary requests available on mixed endpoints.
+        if let Some(responses) = self.spec["responses"].as_object()
+            && !responses.keys().any(|code| code.starts_with('2'))
+        {
+            if responses.contains_key("101") {
+                return Some("WebSocket stream (requires an HTTP 101 upgrade)");
+            }
+            if ["301", "302", "303", "307", "308"]
+                .iter()
+                .any(|code| responses.contains_key(*code))
+            {
+                return Some(match self.op.id {
+                    "start" | "callback" => "Browser redirect for OpenID Connect sign-in",
+                    "pow_pass" => "Browser redirect that sets a page access cookie",
+                    _ => "Requires a browser redirect",
+                });
+            }
         }
         if self.op.id == "backchannel_logout" {
-            return Some("Reserved for the provider");
+            return Some("Reserved for the OpenID Connect provider's logout notification");
         }
         if self.spec["requestBody"]["content"].is_object()
             && self.body_schema().is_none()
@@ -182,6 +205,14 @@ impl Entry {
     pub fn binary(&self) -> bool {
         self.spec["responses"].as_object().is_some_and(|responses| {
             responses.iter().any(|(k, res)| {
+                // Media and preview downloads stream the file's own type,
+                // with no fixed Content-Type in the API document.
+                if self.op.method == Method::GET
+                    && matches!(k.as_str(), "200" | "206")
+                    && res.get("content").is_none()
+                {
+                    return true;
+                }
                 k.starts_with('2')
                     && res["content"].is_object()
                     && res["content"].get("application/json").is_none()
@@ -208,14 +239,26 @@ impl Entry {
         })
     }
 
+    // The scope extension describes individual uses. The server's grant gate
+    // denies these mixed read-state routes before resolving a channel or DM.
+    pub fn session_requirement(&self) -> Option<&'static str> {
+        match self.op.id {
+            "unreads" | "unread_count" | "mark_read" | "mark_read_batch" | "mark_unread" => {
+                Some(READ_STATE_HELP)
+            }
+            _ => None,
+        }
+    }
+
     pub fn accepts_personal_token(&self) -> bool {
-        self.spec["x-rchat-scope"]
-            .as_object()
-            .is_some_and(|scopes| {
-                scopes
-                    .values()
-                    .any(|rule| rule.get("permissions").is_some())
-            })
+        self.session_requirement().is_none()
+            && self.spec["x-rchat-scope"]
+                .as_object()
+                .is_some_and(|scopes| {
+                    scopes
+                        .values()
+                        .any(|rule| rule.get("permissions").is_some())
+                })
     }
 
     pub fn accepts_bearer(&self) -> bool {
@@ -422,6 +465,9 @@ impl Entry {
                     .conflicts_with("output")
                     .help("Use JSON output"),
             );
+        if let Some(requirement) = self.session_requirement() {
+            cmd = cmd.after_help(requirement);
+        }
         if self.upload().is_some() {
             cmd = cmd.arg(
                 Arg::new("file")

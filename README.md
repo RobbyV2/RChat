@@ -86,6 +86,7 @@ Run `rchat-cli version --verbose` to check the installed build. Release packages
 List API operations with `rchat-cli api`. Use `rchat-cli admin` for the site administrator commands. These lists are available offline. Replace `chat.example` and `alice` with your own instance and username.
 
 ```sh
+rchat-cli catalog letters
 rchat-cli api --tag Letters
 rchat-cli --instance chat.example account login alice
 rchat-cli whoami
@@ -93,6 +94,8 @@ rchat-cli account list
 ```
 
 Enter passwords and authenticator codes only at the prompts. Use `rchat-cli account use <account-id>` to switch accounts and `rchat-cli account logout` to sign out. For automation, grant only the necessary permissions to a personal token and set `RCHAT_TOKEN_FILE` to the path of its private file.
+
+Browse [CLI actions](docs/src/content/docs/use/cli-actions.md) offline. To share your own guest-visible profile posts, configure a [Matrix room](docs/src/content/docs/use/matrix.md), [XMPP contact](docs/src/content/docs/use/xmpp.md), [Mastodon account or PeerTube channel](docs/src/content/docs/use/fediverse-publishing.md). Each copy requires a preview and confirmation.
 
 The Docker image includes the CLI at `/usr/local/bin/rchat-cli`. The [server commands](docs/src/content/docs/run/accounts-cli.md) manage the instance directly.
 

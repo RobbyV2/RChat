@@ -67,6 +67,99 @@ fn every_generated_endpoint_has_one_offline_command_or_a_skip_reason() {
 }
 
 #[test]
+fn offline_catalog_lists_each_operation_once_and_keeps_admin_routes_separate() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("no-accounts");
+    for admin in [false, true] {
+        let mut command = cli();
+        command.args(["catalog", "--json"]);
+        if admin {
+            command.arg("--admin");
+        }
+        let output = command
+            .env("RCHAT_DATA_DIR", &data)
+            .env("RCHAT_TOKEN_FILE", tmp.path().join("missing"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        let by_id = rows
+            .iter()
+            .map(|row| (row["id"].as_str().unwrap(), row))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(by_id.len(), rows.len());
+        assert_eq!(rows.len(), api::entries(admin).count());
+        let mut aliases = BTreeSet::new();
+        for entry in api::entries(admin) {
+            let item = by_id[entry.op.id];
+            assert_eq!(item["path"], entry.op.path);
+            assert_eq!(item["method"], entry.op.method.as_str());
+            assert_eq!(item["summary"], entry.summary);
+            assert_eq!(item["description"], entry.description());
+            assert_eq!(item["tag"], entry.tag);
+            assert_eq!(item["skipped"], json!(entry.skipped()));
+            let group = item["group"].as_str().unwrap();
+            let names = item["aliases"].as_array().unwrap();
+            assert_eq!(group == "admin", admin);
+            if entry.skipped().is_some() {
+                assert!(item["command"].is_null() && names.is_empty());
+                continue;
+            }
+            let prefix = if admin { "admin" } else { "api" };
+            assert_eq!(item["command"], format!("{prefix} {}", entry.name()));
+            assert_eq!(names.is_empty(), admin);
+            for name in names {
+                assert!(aliases.insert(name.as_str().unwrap()));
+            }
+            if !admin {
+                assert!(
+                    names
+                        .iter()
+                        .any(|name| name.as_str().unwrap().starts_with(&format!("{group} ")))
+                );
+            }
+        }
+    }
+    assert!(!data.exists());
+}
+
+#[test]
+fn protocol_operations_explain_why_a_generated_http_command_cannot_run() {
+    for id in [
+        "handler",
+        "group_handler",
+        "relay_socket",
+        "pipe",
+        "relay_stream",
+        "sfu_socket",
+    ] {
+        assert!(find(id).skipped().unwrap().contains("HTTP 101"), "{id}");
+    }
+    for id in ["callback", "start", "pow_pass"] {
+        assert!(
+            find(id).skipped().unwrap().contains("Browser redirect"),
+            "{id}"
+        );
+    }
+    assert!(
+        find("backchannel_logout")
+            .skipped()
+            .unwrap()
+            .contains("provider")
+    );
+    let output = cli()
+        .args(["api", "group-handler", "demo"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(Exit::Disabled as i32));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("WebSocket"));
+}
+
+#[test]
 fn commands_are_typed_and_path_and_body_names_do_not_shadow_each_other() {
     let entry = find("channel-messages");
     let args = parse(&entry, &["5", "--before", "200", "--limit", "20"]);
@@ -393,6 +486,187 @@ fn incoming_content_reaches_a_private_file_without_json_wrapping() {
     assert!(sent.starts_with("GET /api/v1/"));
     assert!(out.stdout.is_empty());
     assert_eq!(std::fs::read(path).unwrap(), b"plain bytes");
+}
+
+#[test]
+fn streamed_media_and_preview_aliases_require_private_file_output() {
+    for id in ["download_media", "preview_image", "link_preview_image"] {
+        let entry = find(id);
+        assert!(entry.binary(), "{id}");
+        assert!(
+            entry
+                .command()
+                .unwrap()
+                .get_arguments()
+                .any(|arg| arg.get_id() == "out" && arg.is_required_set())
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("media");
+    // Even a file containing valid JSON must be written byte for byte.
+    let bytes = "{ \"file\": true }\n";
+    let id = "af20b2bf244e25d074918ffd13a02780";
+    let (out, sent) = respond_command(
+        "200 OK",
+        bytes,
+        &["media", "download", id, "--out", dest.to_str().unwrap()],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(sent.starts_with(&format!("GET /api/v1/media/{id} ")));
+    assert!(out.stdout.is_empty());
+    assert_eq!(std::fs::read(dest).unwrap(), bytes.as_bytes());
+}
+
+#[test]
+fn offline_help_topics_and_operations_respect_global_options() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("no profile");
+    let help = |prefix: &[&str], path: &[&str]| {
+        cli()
+            .current_dir(tmp.path())
+            .env("RCHAT_DATA_DIR", &data)
+            .env("RCHAT_TOKEN_FILE", tmp.path().join("missing"))
+            .args(prefix)
+            .arg("help")
+            .args(path)
+            .output()
+            .unwrap()
+    };
+    for (topic, expected) in [
+        ("accounts", "account use"),
+        ("places", "dm:5"),
+        ("backups", "device restore"),
+        ("output", "ndjson"),
+        ("secrets", "stdin"),
+        ("plugins", "plugin inspect FILE"),
+        ("daemon", "daemon accounts"),
+        ("exit-codes", "11 Disabled"),
+    ] {
+        let plain = help(&[], &[topic]);
+        let explicit = help(&["--data-dir", data.to_str().unwrap()], &[topic]);
+        assert!(
+            plain.status.success() && explicit.status.success(),
+            "{topic}"
+        );
+        assert!(
+            String::from_utf8_lossy(&plain.stdout).contains(expected),
+            "{topic}"
+        );
+        assert_eq!(plain.stdout, explicit.stdout, "{topic}");
+    }
+    for (path, expected) in [
+        (["api", "channel-messages"], "--around"),
+        (["message", "delete"], "--confirm-delete"),
+        (["admin", "admin-overview"], "GET /admin/"),
+        (["account", "login"], "--no-device"),
+    ] {
+        let out = help(&["--data-dir=help", "-o", "plain", "--guest"], &path);
+        assert!(out.status.success(), "{path:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains(expected),
+            "{path:?}"
+        );
+    }
+    for out in [
+        help(&["--output", "invalid"], &["places"]),
+        help(&[], &["places", "extra"]),
+    ] {
+        assert_eq!(out.status.code(), Some(Exit::Usage as i32));
+        assert!(out.stdout.is_empty());
+    }
+    assert!(!data.exists());
+    assert!(!tmp.path().join("help").exists());
+}
+
+#[test]
+fn read_state_requires_a_saved_session_in_catalog_help_and_dispatch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("no profile");
+    let token = format!("rcp_{}", "A".repeat(43));
+    let run = |args: &[&str]| {
+        cli()
+            .current_dir(tmp.path())
+            .args(args)
+            .env("RCHAT_DATA_DIR", &data)
+            .env("RCHAT_TOKEN", &token)
+            .output()
+            .unwrap()
+    };
+    let catalog = run(&["catalog", "message", "--json"]);
+    let items: Vec<Value> = serde_json::from_slice(&catalog.stdout).unwrap();
+    for (id, args) in [
+        ("unreads", vec!["unread"]),
+        ("unread_count", vec!["api", "unread-count", "c2"]),
+        (
+            "mark_read",
+            vec![
+                "message",
+                "mark-read",
+                "--scope",
+                "c2",
+                "--last-read",
+                "4",
+                "--yes",
+            ],
+        ),
+        (
+            "mark_unread",
+            vec!["api", "mark-unread", "--from", "4", "--yes"],
+        ),
+        (
+            "mark_read_batch",
+            vec!["api", "mark-read-batch", "--scopes", "c2", "--yes"],
+        ),
+    ] {
+        let entry = find(id);
+        assert!(
+            entry.accepts_bearer() && !entry.accepts_personal_token(),
+            "{id}"
+        );
+        let item = items.iter().find(|item| item["id"] == id).unwrap();
+        assert!(item["skipped"].is_null());
+        assert_eq!(item["session_requirement"], api::READ_STATE_HELP);
+        let help = run(&["help", "api", &entry.name()]);
+        assert!(help.status.success(), "{id}");
+        assert!(
+            String::from_utf8_lossy(&help.stdout).contains("saved account"),
+            "{id}"
+        );
+        // Rejection precedes instance selection and network discovery.
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(Exit::Disabled as i32), "{id}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("saved account"),
+            "{id}"
+        );
+        assert!(!String::from_utf8_lossy(&out.stderr).contains(&token));
+    }
+    for args in [
+        &["unread", "--help"][..],
+        &["message", "mark-read", "--help"],
+        &["catalog", "api mark-unread"],
+    ] {
+        let out = run(args);
+        assert!(out.status.success(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("Personal tokens"),
+            "{args:?}"
+        );
+    }
+    for id in [
+        "channel_messages",
+        "dm_messages",
+        "thread_messages",
+        "send_channel_message",
+    ] {
+        assert!(find(id).accepts_personal_token(), "{id}");
+    }
+    assert!(!data.exists());
 }
 
 #[test]

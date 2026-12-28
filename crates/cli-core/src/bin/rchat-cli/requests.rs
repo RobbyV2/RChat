@@ -184,7 +184,12 @@ pub(super) async fn connect_for(
             return Err(Exit::Refused);
         }
         if !entry.accepts_personal_token() {
-            eprintln!("This operation requires a session or an application grant.");
+            eprintln!(
+                "{}",
+                entry
+                    .session_requirement()
+                    .unwrap_or("This operation requires a session or an application grant.")
+            );
             return Err(Exit::Disabled);
         }
         let base = Client::builder(site()?).build().map_err(failure)?;
@@ -198,7 +203,12 @@ pub(super) async fn connect_for(
         if entry.public() && read && account.is_none() {
             return Client::builder(site()?).build().map_err(failure);
         }
-        eprintln!("Interactive sign-in requires a terminal. Scripts use RCHAT_TOKEN_FILE.");
+        eprintln!(
+            "{}",
+            entry.session_requirement().unwrap_or(
+                "Interactive sign-in requires a terminal. Scripts use RCHAT_TOKEN_FILE."
+            )
+        );
         return Err(Exit::SignIn);
     }
     let book = LocalBook::open(&directory(data_dir)?)?;

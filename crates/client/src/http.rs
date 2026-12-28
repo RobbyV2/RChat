@@ -25,6 +25,7 @@ type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
 pub struct ClientBuilder {
     origin: String,
+    session_label: Option<&'static str>,
     token: Option<Secret<String>>,
     proxy: Option<Secret<String>>,
     data: Option<PathBuf>,
@@ -33,6 +34,13 @@ pub struct ClientBuilder {
 }
 
 impl ClientBuilder {
+    /// A display hint for the account's signed-in devices list. Only requests
+    /// that create sessions include it. It supplies no proof of identity.
+    pub fn session_label(mut self, label: &'static str) -> Self {
+        self.session_label = Some(label);
+        self
+    }
+
     pub fn token(mut self, token: Secret<String>) -> Self {
         self.token = Some(token);
         self
@@ -109,6 +117,7 @@ impl ClientBuilder {
             pace: Default::default(),
             places: Default::default(),
             managed: false,
+            session_label: self.session_label,
             via_proxy: self.proxy.is_some(),
             origin,
             data: self.data,
@@ -132,6 +141,7 @@ fn bearer(token: &Secret<String>) -> Result<HeaderValue> {
 
 struct Instance {
     origin: Origin,
+    session_label: Option<&'static str>,
     http: reqwest::Client,
     gateway: reqwest::Client,
     authorization: RwLock<Option<HeaderValue>>,
@@ -159,6 +169,7 @@ impl Client {
     pub fn builder(origin: impl Into<String>) -> ClientBuilder {
         ClientBuilder {
             origin: origin.into(),
+            session_label: None,
             token: None,
             data: None,
             vault: None,
@@ -196,6 +207,7 @@ impl Client {
             pace: Default::default(),
             places: Default::default(),
             managed: true,
+            session_label: self.0.session_label,
             via_proxy: self.0.via_proxy,
             clock: self.0.clock.clone(),
             data: self.0.data.clone(),
@@ -345,11 +357,20 @@ impl Client {
         // Discovery is public. It refuses scoped credentials, including personal
         // tokens used by the gateway and by message pacing to load these limits.
         let discovery = method == Method::GET && matches!(parts, ["instance"] | ["settings"]);
+        let creates_session = method == Method::POST
+            && matches!(
+                parts,
+                ["auth", "login" | "register" | "recovery" | "second_factor"]
+                    | ["auth", "oidc" | "forward", "exchange"]
+            );
         let mut request = self
             .0
             .http
             .request(method, url)
             .header("x-trust-client", self.trust().id());
+        if creates_session && let Some(label) = self.0.session_label {
+            request = request.header("x-rchat-client", label);
+        }
         if !discovery
             && let Some(header) = self
                 .0
@@ -446,4 +467,41 @@ fn refusal(status: u16, bytes: &[u8]) -> Error {
         api: wire::ApiError { status, body },
         kind,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::header::HeaderMap;
+
+    #[test]
+    fn session_label_is_opt_in_and_only_sent_on_session_creation() {
+        let make = || Client::builder("https://chat.example");
+        let cli = make().session_label("cli").build().unwrap();
+        let sdk = make().build().unwrap();
+        let label = |client: &Client, parts: &[&str]| {
+            let req = client
+                .prepare(Method::POST, parts, &[], HeaderMap::new(), Payload::Empty)
+                .unwrap();
+            req.headers().get("x-rchat-client").cloned()
+        };
+        for path in [
+            &["auth", "login"][..],
+            &["auth", "register"],
+            &["auth", "recovery"],
+            &["auth", "second_factor"],
+            &["auth", "oidc", "exchange"],
+            &["auth", "forward", "exchange"],
+        ] {
+            assert_eq!(label(&cli, path).unwrap(), "cli");
+            assert!(label(&sdk, path).is_none());
+        }
+        for path in [
+            &["auth", "logout"][..],
+            &["pow", "token"],
+            &["auth", "recovery", "challenge"],
+        ] {
+            assert!(label(&cli, path).is_none());
+        }
+    }
 }

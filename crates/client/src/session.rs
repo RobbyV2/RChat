@@ -260,22 +260,34 @@ impl Client {
         if !self.managed() {
             return Err(Error::Credential);
         }
-        let token = self.session().ok_or(Error::Credential)?;
         let reply = self.api().logout().send().await;
-        self.end();
-        if self.data_dir().is_some() {
-            self.with_storage(move |store, origin| {
-                let _lock = store.session_lock()?;
-                if let Some(saved) = store.load(origin)?
-                    && saved.expose() == token.expose()
-                {
-                    fs::remove_file(store.0.join(SESSION))?;
-                }
-                Ok(())
-            })
-            .await?;
-        }
+        self.forget_session().await?;
         reply.map(|_| ())
+    }
+
+    /// End this managed client locally, without calling the server. Returns
+    /// true only when its own saved session was removed. A caller cleaning
+    /// up other account data must leave it intact if the session changed.
+    pub async fn forget_session(&self) -> Result<bool> {
+        if !self.managed() {
+            return Err(Error::Credential);
+        }
+        let token = self.session().ok_or(Error::Credential)?;
+        self.end();
+        if self.data_dir().is_none() {
+            return Ok(false);
+        }
+        self.with_storage(move |store, origin| {
+            let _lock = store.session_lock()?;
+            if let Some(saved) = store.load(origin)?
+                && saved.expose() == token.expose()
+            {
+                fs::remove_file(store.0.join(SESSION))?;
+                return Ok(true);
+            }
+            Ok(false)
+        })
+        .await
     }
 
     async fn with_storage<T: Send + 'static>(

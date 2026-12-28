@@ -1,6 +1,6 @@
 //! Offline documentation uses the same tree and operation descriptions as execution.
 use super::{Exit, Options, Result};
-use clap::{Command, CommandFactory};
+use clap::{Arg, Command, CommandFactory, Parser};
 use rchat_cli_core::api;
 use std::{
     io::{self, Write},
@@ -152,7 +152,40 @@ pub(super) fn man(out: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn topic(name: &str) -> Option<&'static str> {
+// Clap's built-in help knows only the static command tree. Parse our extra
+// forms with the same global options, then leave all other help to Clap.
+pub(super) fn parse() -> clap::error::Result<Option<Options>> {
+    if std::env::args_os().any(|arg| arg == "help")
+        && let Ok(matches) = Options::command()
+            .disable_help_subcommand(true)
+            .subcommand(
+                Command::new("help")
+                    .arg(Arg::new("name").required(true))
+                    .arg(Arg::new("operation")),
+            )
+            .try_get_matches()
+        && let Some(help) = matches.subcommand_matches("help")
+        && let Some(name) = help.get_one::<String>("name")
+    {
+        match (help.get_one::<String>("operation"), topic(name)) {
+            (None, Some(text)) => {
+                println!("{text}");
+                return Ok(None);
+            }
+            (Some(op), _)
+                if !op.starts_with('-')
+                    && (matches!(name.as_str(), "api" | "admin")
+                        || super::actions::GROUPS.contains(&name.as_str())) =>
+            {
+                return Options::try_parse_from(["rchat-cli", name, op, "--help"]).map(Some);
+            }
+            _ => {}
+        }
+    }
+    Options::try_parse().map(Some)
+}
+
+fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "places" => {
             "Use a channel ID, channel:5, dm:5, thread:123, lobby#general or @bob. For read, pins, send, chat and tui you can also use a channel, DM, thread or message link such as https://chat.example/s/lobby/5/123/. A message link selects its conversation. A saved account must match the link's instance. Guests and scripts must set --instance HOST. Select --account name@host when several accounts match."
