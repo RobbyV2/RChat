@@ -10,6 +10,28 @@ use crate::ws::rewrite::{
     poll_for, presence_snapshot,
 };
 
+#[test]
+fn protobuf_caches_only_shared_frames_and_never_includes_routing_fields() {
+    let event = WsEvent::SiteAdminChanged {
+        username: Some(s("alice")),
+        uid: Some(42),
+        admin: true,
+    };
+    let fanned = crate::fanout::Fanned::new(event, 1);
+    let read = |name: &str| {
+        let frame = client_frame(&fanned, Some(name)).unwrap();
+        let bytes = fanned.protobuf(&frame).unwrap();
+        let text = rchat_fed::pb::realtime::decode_event(&bytes, 65536).unwrap();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    let personal = serde_json::json!({"type":"site_admin_changed","admin":true});
+    let shared = serde_json::json!({"type":"site_admin_changed","username":"alice","admin":true});
+    assert_eq!(read("alice"), personal);
+    assert_eq!(read("bob"), shared);
+    assert_eq!(read("alice"), personal);
+    assert_eq!(read("carol"), shared);
+}
+
 #[tokio::test]
 async fn after_vote_updates_carry_counts_only_for_voters() {
     let (state, path) = crate::api::test_util::temp_state("ws_poll_voters").await;

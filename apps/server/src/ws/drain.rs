@@ -52,6 +52,7 @@ impl Drain {
 }
 
 pub(super) async fn send(socket: &mut WebSocket, frame: Message) -> bool {
+    let frame = super::protocol::outgoing(frame, super::protocol::protobuf(socket));
     let close = matches!(frame, Message::Close(_));
     let result = tokio::time::timeout(Duration::from_secs(1), socket.send(frame)).await;
     !close && matches!(result, Ok(Ok(())))

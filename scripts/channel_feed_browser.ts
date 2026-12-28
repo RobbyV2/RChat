@@ -14,6 +14,7 @@ import type {
   Unreads,
 } from '../apps/web/app/lib/api/gen'
 import { apiTail } from '../apps/web/app/lib/api_version'
+import { requestBody } from './browser_api'
 import { withSite, type Site } from './identity/instance'
 
 const setupOnly = process.argv.includes('--setup-only')
@@ -146,7 +147,7 @@ async function checkChannels(
     if (request.method() !== 'POST') return
     const path = apiTail(new URL(request.url()).pathname)
     if (path === '/read' || path === '/read/batch') {
-      const body = request.postDataJSON() as ReadReq | ReadBatchReq
+      const body = requestBody<ReadReq | ReadBatchReq>(request)
       marks.push(...('scope' in body ? [body.scope] : body.scopes))
     }
   }

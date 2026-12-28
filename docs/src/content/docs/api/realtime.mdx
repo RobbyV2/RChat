@@ -8,7 +8,19 @@ sidebar:
 import RunAs from '../../../components/RunAs.astro'
 import Events from '../../../components/Events.astro'
 
-`GET /api/v1/ws` upgrades to a WebSocket on the instance's address. Every frame in both directions is a JSON object tagged by `type` in snake_case, and a frame holds at most 64 KiB. Client frames are defined in `apps/server/src/ws/protocol.rs` and server events in `apps/server/src/ws/event.rs`. Field lists of the payload types (`Message`, `Member`, `Channel` and others) are in the [REST API reference](/docs/reference/api/).
+`GET /api/v1/ws` upgrades to a WebSocket on the instance's address. Each client message can hold up to 64 KiB. The names below match the JSON `type` tags and the Protobuf case names. Field lists for `Message`, `Member`, `Channel` and other records are in the [REST API reference](/docs/reference/api/).
+
+## Choosing the encoding
+
+Offer `Sec-WebSocket-Protocol: rchat.protobuf.v1` on the upgrade. When the server selects it, send each command as one binary `rchat.realtime.v1.ClientFrame`, starting with `auth`. Each binary reply is one `rchat.realtime.v1.ServerFrame`. The WebSocket message boundary delimits the Protobuf data. No length prefix is needed. Negotiate each connection independently, including placement group sockets. Keep the token in the first command.
+
+On a widget socket, the binary greeting is `widget_auth` with the widget ticket, parent origin and any viewer credentials. A legacy widget still sends its untagged JSON greeting. The widget can receive `widget_ready`, `widget_refresh` and `widget_mutes` alongside the events permitted in its room.
+
+Clients that omit the subprotocol continue to send and receive JSON text frames. If a browser rejects the handshake because an older gateway ignored the offer, reconnect without a subprotocol. Even after negotiation, accept text frames for extensions and values that cannot be encoded losslessly. Ignore an unknown Protobuf case. The same access checks, per-viewer filters, limits and close codes apply to both encodings.
+
+The schemas in `proto/rchat/realtime/v1` cover all 25 public client commands and 124 server events, including all nine voice stage actions and three refusal targets. They also cover group handover, placement, resync cursors, trust renewal and reconnect notices. A list wrapper distinguishes a missing list from an empty one. Stream positions stay strings so both parts retain their full precision. Only open-ended objects such as signals, remote extensions and automation components use the structured `rchat.api.v1.Document` type.
+
+The generated browser types and Rust codec share 175 byte examples in `crates/fed/tests/vectors/realtime.json`. The schema test compares the public case names with the API definition. The native gateway also checks every populated client view in `apps/server/src/ws/tests/wire_vectors.json`.
 
 ## Watch your events
 
@@ -126,7 +138,13 @@ An upgrade past `WS_SOCKETS_PER_IP` connections from one address answers 429. A 
 
 ## Media server signaling
 
-`GET /api/v1/sfu/ws` is a second WebSocket, for calls through the media server. `GET /api/v1/sfu/ws` answers 404 unless `SFU_ENABLED` is on and the process has the `sfu` role. Frames are JSON objects tagged by `type`; unknown types and fields are ignored. A frame is at most 64 KiB plus 3 KiB for each participant `SFU_MAX_PARTICIPANTS` allows (364 KiB by default), and at most 4 MiB. Media goes over UDP to `SFU_PUBLIC_IP` on `SFU_PORT`.
+`GET /api/v1/sfu/ws` opens a second WebSocket for calls through the media server. It answers 404 unless a local media worker or a sealed connection to the site's SFU workers is available. Media goes over UDP to `SFU_PUBLIC_IP` on `SFU_PORT`.
+
+Offer `Sec-WebSocket-Protocol: rchat.sfu.v1` to use Protobuf. When the server selects it, each binary message carries one `rchat.sfu.v1.ClientFrame` or `rchat.sfu.v1.ServerFrame` from `proto/rchat/sfu/v1/sfu.proto`. The first message is a binary `auth`. The schema covers all six commands and all eight events below. Each name in the tables identifies a `oneof` alternative. The `target` selects a `channel_id`, `dm_id` or 32 raw `rid` bytes. For an unnamed P2P participant, `peer.user` is absent. SDP and its ICE candidates carry the original WebRTC text.
+
+Clients that omit the subprotocol use JSON text frames tagged by `type`. If an older server ignores the subprotocol and the browser rejects the upgrade, the web client retries once without it before sending credentials. The encoding is fixed after the upgrade. Each message fits in 64 KiB plus 3 KiB for each participant `SFU_MAX_PARTICIPANTS` allows (364 KiB by default), up to 4 MiB. Protobuf offers accept up to 520 receiver bindings and layer requests accept up to 256 wishes.
+
+On split installations, upgrade the API and SFU workers together. Their sealed signaling channel now uses version 2 and carries `WorkerPacket` messages. The worker rechecks the session handle and call membership independently. Federated seats use the narrower `RelayCommand` and `RelayEvent` messages on their existing signed stream. They have no separate authentication or call selection.
 
 | Client `type` | Fields                           | What it does                                                                                                                                                                                                                                                                                                                         |
 | ------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -137,7 +155,7 @@ An upgrade past `WS_SOCKETS_PER_IP` connections from one address answers 429. A 
 | `leave`       |                                  | Leaves the call.                                                                                                                                                                                                                                                                                                                     |
 | `layers`      | `rest`, `want`, `last`           | Sets which video the client gets. A `want` entry `{sid, q}` caps one publisher's camera and `{sid, q, screen: true}` caps the publisher's screen, with `q` set to `h`, `m`, `l` or `off`. Video without an entry gets `rest` (`h` when absent). `last` limits cameras to the `last` most recent speakers. At most 256 entries count. |
 
-`target` is `{"kind": "voice", "channel_id": n}` while the account is in channel `n`, `{"kind": "dm", "dm_id": n}` while the account is in the answered call of DM `n`, or `{"kind": "p2p", "rid": "<base64url of 32 bytes>"}` for a P2P call, which needs an account only. Anything else, guests and a site with the `sfu` switch off get `error` `Not found`.
+In JSON, `target` is `{"kind": "voice", "channel_id": n}` while the account is in channel `n`, `{"kind": "dm", "dm_id": n}` while the account is in the answered call of DM `n`, or `{"kind": "p2p", "rid": "<base64url of 32 bytes>"}` for a P2P call, which needs an account only. Anything else, guests and a site with the `sfu` switch off get `error` `Not found`.
 
 | Server `type`   | Fields                         | What it means                                                                                                                                                       |
 | --------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

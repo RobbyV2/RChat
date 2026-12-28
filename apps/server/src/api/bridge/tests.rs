@@ -433,6 +433,83 @@ async fn publications_follow_the_rooms_the_bridge_is_in() {
 }
 
 #[tokio::test]
+async fn protobuf_link_keeps_controls_separate_from_member_bytes() {
+    let (state, path) = temp_state("bridge_protobuf").await;
+    site_sets(&state, json!({"widget_bridge": true})).await;
+    state
+        .bridge
+        .configure(Some(Secret::new(SECRET.into())), None);
+    let served = serve(&state, None).await;
+    let mut request = format!("ws://{}/internal/bridge/link", served.addr)
+        .into_client_request()
+        .expect("request");
+    let headers = request.headers_mut();
+    headers.insert(
+        "authorization",
+        format!("Bearer {SECRET}").parse().expect("auth"),
+    );
+    headers.insert(wire::HEADER, wire::PROTOCOL.parse().expect("offer"));
+    let (mut link, response) = tokio_tungstenite::connect_async(request)
+        .await
+        .expect("link");
+    assert_eq!(response.headers()[wire::HEADER], wire::PROTOCOL);
+    let receive = async |ws: &mut Ws| {
+        let frame = bytes(ws).await.expect("binary control");
+        wire::decode_server(&frame).expect("server control")
+    };
+    assert_eq!(
+        receive(&mut link).await,
+        json!({"op":"config","on":true,"servers_max":50})
+    );
+    link.send(T::binary(wire::PREFIX.to_vec()))
+        .await
+        .expect("empty control");
+    let hello = wire::encode_client(&json!({"op":"hello","ik":IK,"peer":BRIDGE})).expect("hello");
+    link.send(T::binary(hello)).await.expect("identify");
+    until("the bridge is known", || state.bridge.hello().is_some()).await;
+
+    let runtime = state.bridge.clone();
+    let asking = tokio::spawn(async move { runtime.ask(ROOM, Question::View).await });
+    let ask = receive(&mut link).await;
+    assert_eq!(ask, json!({"op":"ask","n":1,"room":ROOM,"what":"view"}));
+    let data = json!({"name":"Library","channels":[],"future":{"n":u64::MAX,"next":null}});
+    let answer = wire::encode_client(&json!({"op":"answer","n":ask["n"],"ok":true,"data":data}))
+        .expect("answer");
+    link.send(T::binary(answer)).await.expect("answer sent");
+    assert_eq!(asking.await.expect("task").expect("answer"), data);
+
+    let mut member = dial(
+        served.addr,
+        "/p2p/pipe?id=rcp-ann&to=rcp-bridge&kind=bulk",
+        &[],
+    )
+    .await
+    .expect("pipe");
+    let open = receive(&mut link).await;
+    assert_eq!(
+        open,
+        json!({"op":"open","pipe":0,"src":"rcp-ann","kind":"bulk"})
+    );
+    // Even a byte-for-byte control inside a member's frame is opaque.
+    let close = wire::encode_client(&json!({"op":"close","pipe":0})).expect("close");
+    member
+        .send(T::binary(close.clone()))
+        .await
+        .expect("member data");
+    let up = bytes(&mut link).await.expect("member frame");
+    assert_eq!(up, [&0u32.to_be_bytes()[..], &close].concat());
+    link.send(T::binary(up)).await.expect("return member data");
+    assert_eq!(bytes(&mut member).await, Some(close.clone()));
+    link.send(T::binary(close)).await.expect("close pipe");
+    assert!(bytes(&mut member).await.is_none());
+    site_sets(&state, json!({"widget_bridge": false})).await;
+    assert_eq!(receive(&mut link).await["on"], false);
+    drop(link);
+    drop(served);
+    done(state, path).await;
+}
+
+#[tokio::test]
 async fn pipes_carry_frames_both_ways_within_their_caps() {
     let (state, path, _, link) = linked("bridge_pipes", None).await;
     drop(link);

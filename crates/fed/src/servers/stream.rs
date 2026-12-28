@@ -167,6 +167,10 @@ fn event_shape(event: &[u8]) -> bool {
     if event.is_empty() || event.len() > max::BATCH {
         return false;
     }
+    if crate::negotiate::Payload::detect(event) == crate::negotiate::Payload::Protobuf {
+        return pb::decode::<pb::RelayEvent>(event, max::FRAME)
+            .is_ok_and(|v| v.channel_id > 0 && v.event.is_some());
+    }
     serde_json::from_slice::<serde_json::Value>(event).is_ok_and(|value| {
         value
             .get("type")

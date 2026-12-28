@@ -56,7 +56,7 @@ import {
   signHcert,
   upgradeStatement,
 } from './keys'
-import type { Message } from './frames'
+import { PEER_PROTOBUF, type Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import { signListing, type ListingFields, type SignedListing } from './listing'
 import { RateWindow } from './rate'
@@ -1205,7 +1205,7 @@ export class P2pNode {
     )
     // Optional capabilities are ignored by older peers. Keep this outside the
     // Rust hello payload so protocol upgrades remain backwards compatible.
-    msg.caps = ['bulk1']
+    msg.caps = ['bulk1', PEER_PROTOBUF]
     const purpose = this.purposes.get(peer)
     if (purpose && !moved) Object.assign(msg, purpose)
     return msg

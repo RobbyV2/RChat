@@ -244,13 +244,13 @@ pub(super) fn deliver(state: &AppState, host: &str, delivery: Delivery<'_>) -> b
     let mut batch = Vec::new();
     let mut bytes = 0;
     for item in items {
-        bytes += item.event.len() * item.to.len();
-        if bytes > 8 * max::BATCH || item.event.len() > max::FRAME {
-            return false;
-        }
-        let Ok(ev) = serde_json::from_slice::<Value>(&item.event) else {
+        let Some((ev, cost)) = codec::decode_event(&item.event, media::decode_event) else {
             return false;
         };
+        bytes += cost * item.to.len();
+        if bytes > 8 * max::BATCH {
+            return false;
+        }
         let Some(channel) = ev["channel_id"].as_i64().filter(|id| *id > 0) else {
             return false;
         };
@@ -288,7 +288,12 @@ struct Worker {
 }
 
 impl Worker {
-    async fn send(&self, msg: Value, joined: bool) -> Result<Option<String>, ApiError> {
+    async fn send(
+        &self,
+        msg: Value,
+        joined: bool,
+        format: Payload,
+    ) -> Result<Option<String>, ApiError> {
         let state = &self.state;
         let actor = db::get_user(&state.db, &self.user)
             .await?
@@ -345,11 +350,10 @@ impl Worker {
         let frame = pb::Frame {
             username: self.user.clone(),
             conn: self.conn.to_vec(),
-            msg: serde_json::to_vec(&command).map_err(ApiError::internal)?,
+            msg: command
+                .encode(format, media::encode_command)
+                .ok_or_else(not_found)?,
         };
-        if frame.msg.len() > max::FRAME {
-            return Err(not_found());
-        }
         let payload = pb::RealtimeRequest {
             frames: vec![frame],
         }
@@ -361,11 +365,18 @@ impl Worker {
     }
 
     async fn run(self, mut rx: mpsc::Receiver<Value>) {
+        // Select the encoding once per connection. The holder mirrors this
+        // subscription for events, so no capability lookup is needed per frame.
+        let format = peers::read(&self.state.db, &self.host)
+            .await
+            .ok()
+            .flatten()
+            .map_or(Payload::Json, |peer| peer.payload("servers"));
         let mut msg = json!({"type":"subscribe"});
         let mut joined = false;
         loop {
             let kind = msg["type"].as_str().unwrap_or("").to_owned();
-            match self.send(msg, joined).await {
+            match self.send(msg, joined, format).await {
                 Ok(None) => {
                     if kind == "voice_join" {
                         joined = true;
@@ -399,7 +410,7 @@ impl Worker {
             }
             msg = next;
         }
-        let _ = self.send(json!({"type":"close"}), false).await;
+        let _ = self.send(json!({"type":"close"}), false, format).await;
     }
 }
 

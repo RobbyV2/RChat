@@ -1,0 +1,931 @@
+syntax = "proto3";
+
+package rchat.realtime.v1;
+
+import "rchat/api/v1/api.proto";
+
+// Nested client-visible records. Domain choices keep their wire spellings.
+// Optional list wrappers distinguish an absent value from an explicit empty
+// list (for example a poll vote or the servers affected by a resync).
+message Empty {}
+
+// WebRTC and encrypted signals, remote extensions and automation components
+// are open objects. Share the structured API codec only for those fields.
+message ExtensionObject {
+  rchat.api.v1.Document body = 1;
+}
+
+message NullableNumber {
+  optional int64 value = 1;
+}
+
+message RelaySet {
+  repeated string hosts = 1;
+  repeated string ids = 2;
+}
+
+message Message {
+  AnnotationList annotations = 1;
+  optional bool annotations_more = 2;
+  UserRef author = 3;
+  CallLog call = 4;
+  optional int64 channel_id = 5;
+  ComponentList components = 6;
+  string content = 7;
+  int64 created_at = 8;
+  optional int64 dm_id = 9;
+  MessageE2ee e2ee = 10;
+  optional int64 edited_at = 11;
+  repeated Embed embeds = 12;
+  optional bool embeds_hidden = 13;
+  optional int64 expires_at = 14;
+  MessageFollow follow = 15;
+  ForwardRef forward = 16;
+  GroupMentionList group_mentions = 17;
+  int64 id = 18;
+  string kind = 19;
+  MediaRef media = 20;
+  optional bool no_previews = 21;
+  optional int64 pin_message_id = 22;
+  optional int64 pinned_at = 23;
+  Poll poll = 24;
+  optional bool publish_missed = 25;
+  optional int64 published_at = 26;
+  ReactionList reactions = 27;
+  int64 reply_count = 28;
+  ReplyRef reply_to = 29;
+  RichEmbedList rich_embeds = 30;
+  optional int64 thread_root_id = 31;
+  optional bool unreadable = 32;
+  MessageWebhook webhook = 33;
+}
+
+message Annotation {
+  string author = 1;
+  int64 created_at = 2;
+  string device = 3;
+  string env = 4;
+  int64 epoch = 5;
+  string frank = 6;
+  string group = 7;
+  int64 id = 8;
+  string kind = 9;
+  int64 sender_leaf = 10;
+}
+
+message UserRef {
+  optional string avatar_color = 1;
+  optional string avatar_image = 2;
+  string avatar_kind = 3;
+  string display_name = 4;
+  optional string reply_preference = 5;
+  string username = 6;
+}
+
+message CallLog {
+  optional int64 answered_at = 1;
+  optional int64 ended_at = 2;
+  string from = 3;
+  optional string outcome = 4;
+  optional bool p2p = 5;
+  optional bool video = 6;
+}
+
+message MessageE2ee {
+  string device = 1;
+  string env = 2;
+  int64 epoch = 3;
+  optional int64 expires_at = 4;
+  string frank = 5;
+  string group = 6;
+  MediaRef media = 7;
+  int64 sender_leaf = 8;
+  int64 timer = 9;
+}
+
+message MediaRef {
+  optional string alt = 1;
+  optional int64 expires_at = 2;
+  string filename = 3;
+  optional string hoster = 4;
+  string id = 5;
+  string kind = 6;
+  optional string mime = 7;
+  FilePlaceholder placeholder = 8;
+  MediaPlacement placement = 9;
+  bool removed = 10;
+  bool removed_by_author = 11;
+  optional string sha256 = 12;
+  optional int64 size = 13;
+  bool spoiler = 14;
+}
+
+message FilePlaceholder {
+  int64 height = 1;
+  string thumbhash = 2;
+  int64 width = 3;
+}
+
+message MediaPlacement {
+  optional string cid = 1;
+  string class = 2;
+  string exposure = 3;
+  int64 padded_size = 4;
+  string store = 5;
+  optional string tier = 6;
+}
+
+message Embed {
+  bool banner_removed = 1;
+  optional string color = 2;
+  optional string description = 3;
+  optional string image_url = 4;
+  optional string media_kind = 5;
+  int64 ord = 6;
+  FilePlaceholder placeholder = 7;
+  optional string site_name = 8;
+  optional string title = 9;
+  string url = 10;
+  PreviewVideo video = 11;
+}
+
+message PreviewVideo {
+  bool looping = 1;
+  string url = 2;
+}
+
+message MessageFollow {
+  string channel = 1;
+  optional int64 follow_id = 2;
+  int64 published_at = 3;
+  string server = 4;
+  optional int64 source_id = 5;
+}
+
+message ForwardRef {
+  UserRef author = 1;
+  int64 created_at = 2;
+  optional string dropped = 3;
+  optional string origin = 4;
+  optional string origin_channel = 5;
+  optional int64 origin_channel_id = 6;
+  optional bool origin_dm = 7;
+  optional bool origin_sensitive = 8;
+  optional string origin_server = 9;
+  optional string origin_server_channel = 10;
+  optional string post_title = 11;
+  int64 source_id = 12;
+}
+
+message GroupMention {
+  string kind = 1;
+  optional int64 role_id = 2;
+}
+
+message Poll {
+  bool allow_add = 1;
+  bool allow_change = 2;
+  bool anonymous = 3;
+  bool closed = 4;
+  optional int64 closes_at = 5;
+  string kind = 6;
+  int64 max_choices = 7;
+  int64 min_choices = 8;
+  Int64List mine = 9;
+  repeated PollOption options = 10;
+  string question = 11;
+  PollResults results = 12;
+  optional int64 scale = 13;
+  string show_results = 14;
+  optional bool snapshot = 15;
+  int64 voters = 16;
+}
+
+message PollOption {
+  optional string emoji = 1;
+  int64 id = 2;
+  string text = 3;
+}
+
+message PollResults {
+  optional double average = 1;
+  repeated OptionCount counts = 2;
+  repeated int64 distribution = 3;
+  repeated RunoffRound rounds = 4;
+  optional int64 winner = 5;
+}
+
+message OptionCount {
+  int64 count = 1;
+  int64 option_id = 2;
+}
+
+message RunoffRound {
+  repeated OptionCount counts = 1;
+  optional int64 eliminated = 2;
+  int64 exhausted = 3;
+}
+
+message Reaction {
+  int64 count = 1;
+  string emoji = 2;
+  int64 first_at = 3;
+  bool me = 4;
+}
+
+message ReplyRef {
+  UserRef author = 1;
+  string content = 2;
+  bool deleted = 3;
+  ForwardRef forward = 4;
+  optional bool forwarded = 5;
+  bool has_media = 6;
+  int64 id = 7;
+  bool mention = 8;
+  optional bool partial = 9;
+}
+
+message RichEmbed {
+  EmbedAuthor author = 1;
+  optional int64 color = 2;
+  optional string description = 3;
+  EmbedFieldList fields = 4;
+  EmbedFooter footer = 5;
+  optional int64 timestamp = 6;
+  optional string title = 7;
+  optional string url = 8;
+}
+
+message EmbedAuthor {
+  string name = 1;
+  optional string url = 2;
+}
+
+message EmbedField {
+  optional bool inline = 1;
+  string name = 2;
+  string value = 3;
+}
+
+message EmbedFooter {
+  string text = 1;
+}
+
+message MessageWebhook {
+  RichEmbedList embeds = 1;
+  int64 id = 2;
+}
+
+message StreamPosition {
+  string stream = 1;
+  string id = 2;
+}
+
+message FollowCounts {
+  int64 ended = 1;
+  int64 live = 2;
+  int64 paused = 3;
+}
+
+message Channel {
+  optional bool announcement = 1;
+  optional bool auto_publish = 2;
+  optional int64 category_id = 3;
+  optional int64 disappear_seconds = 4;
+  FeatureChoiceList features = 5;
+  optional int64 followers = 6;
+  FollowCounts follows = 7;
+  optional int64 follows_max = 8;
+  int64 id = 9;
+  string kind = 10;
+  optional bool member_posts = 11;
+  optional int64 my_perms = 12;
+  string name = 13;
+  optional bool perm_sync = 14;
+  optional int64 position = 15;
+  optional bool restrict_send = 16;
+  optional bool restrict_view = 17;
+  optional bool sensitive = 18;
+  int64 slowmode_seconds = 19;
+  optional bool text_only = 20;
+  optional string topic = 21;
+  optional int64 user_limit = 22;
+}
+
+message FeatureChoice {
+  string key = 1;
+  bool on = 2;
+}
+
+message ServerSummaryLite {
+  optional string banner_color = 1;
+  optional string creator = 2;
+  optional string description = 3;
+  string display_name = 4;
+  FeatureChoiceList features = 5;
+  optional bool guest_chat = 6;
+  optional bool guest_voice = 7;
+  bool has_password = 8;
+  optional bool hide_members = 9;
+  optional string icon_image = 10;
+  optional string icon_kind = 11;
+  optional string join_mode = 12;
+  JoinPause joins_paused = 13;
+  optional bool listed = 14;
+  optional bool members_visible = 15;
+  optional bool mod_totp = 16;
+  string name = 17;
+  optional string name_color = 18;
+  optional string profiles_mode = 19;
+  optional bool public_read = 20;
+  SealView seal = 21;
+}
+
+message JoinPause {
+  optional int64 until = 1;
+}
+
+message SealView {
+  bool forced = 1;
+  bool on = 2;
+  optional bool own = 3;
+  optional bool server_forced = 4;
+}
+
+message Member {
+  optional string avatar_color = 1;
+  optional string avatar_image = 2;
+  string avatar_kind = 3;
+  string display_name = 4;
+  optional string reply_preference = 5;
+  string username = 6;
+  optional string invited_by = 7;
+  bool is_admin = 8;
+  bool is_creator = 9;
+  JoinedVia joined_via = 10;
+  bool online = 11;
+  int64 perms = 12;
+  MemberLook profile = 13;
+  repeated int64 role_ids = 14;
+  MemberTimeout timeout = 15;
+}
+
+message JoinedVia {
+  int64 id = 1;
+  optional string kind = 2;
+  optional string label = 3;
+}
+
+message MemberLook {
+  optional string avatar_color = 1;
+  optional string avatar_image = 2;
+  optional string avatar_kind = 3;
+  optional string name = 4;
+}
+
+message MemberTimeout {
+  optional string reason = 1;
+  int64 remaining = 2;
+  int64 until = 3;
+}
+
+message Role {
+  string color = 1;
+  bool color_names = 2;
+  optional int64 disappear_seconds = 3;
+  optional int64 display_position = 4;
+  bool hoist = 5;
+  optional string icon = 6;
+  int64 id = 7;
+  bool mentionable = 8;
+  string name = 9;
+  int64 perms = 10;
+  int64 position = 11;
+  optional bool requires_totp = 12;
+}
+
+message ChannelLayout {
+  repeated LayoutCategory categories = 1;
+  SeparatorList separators = 2;
+  repeated int64 uncategorized = 3;
+  int64 version = 4;
+}
+
+message LayoutCategory {
+  repeated int64 channels = 1;
+  int64 id = 2;
+  string name = 3;
+  optional string style = 4;
+}
+
+message Separator {
+  int64 after = 1;
+  optional int64 category_id = 2;
+  int64 id = 3;
+  string label = 4;
+  string style = 5;
+}
+
+message Ping {
+  UserRef actor = 1;
+  int64 created_at = 2;
+  optional string emoji = 3;
+  string excerpt = 4;
+  int64 id = 5;
+  string kind = 6;
+  int64 message_id = 7;
+  string scope = 8;
+  optional string server = 9;
+  optional int64 thread_root_id = 10;
+}
+
+message ThreadPings {
+  optional int64 mention_until = 1;
+  int64 pings = 2;
+  int64 pings_until = 3;
+  int64 root_id = 4;
+}
+
+message SeatAudio {
+  optional bool camera = 1;
+  bool deafened = 2;
+  bool muted = 3;
+  optional bool screen = 4;
+  string username = 5;
+}
+
+message RoomEvent {
+  bool can_manage = 1;
+  int64 channel_id = 2;
+  int64 created_at = 3;
+  optional string created_by = 4;
+  string description = 5;
+  optional int64 ends_at = 6;
+  int64 id = 7;
+  int64 interested = 8;
+  optional string kind = 9;
+  optional string location = 10;
+  bool mine = 11;
+  string server = 12;
+  optional int64 started_at = 13;
+  int64 starts_at = 14;
+  string status = 15;
+  string title = 16;
+}
+
+message VoiceStageState {
+  optional int64 event_id = 1;
+  repeated string hands = 2;
+  bool live = 3;
+  string mode = 4;
+  repeated string muted = 5;
+  repeated string speakers = 6;
+  repeated string spotlight = 7;
+  optional string topic = 8;
+}
+
+message CallPeer {
+  string peer_id = 1;
+  string user = 2;
+}
+
+message CallRelays {
+  repeated string hosts = 1;
+  string user = 2;
+}
+
+message Reason {
+  optional int64 channel = 1;
+  optional string control = 2;
+  optional string detail = 3;
+  optional string device = 4;
+  optional int64 epoch = 5;
+  optional string field = 6;
+  string kind = 7;
+  ProblemList problems = 8;
+  optional int64 retry_after = 9;
+  optional int64 until = 10;
+  optional int64 value = 11;
+}
+
+message Problem {
+  string path = 1;
+  string reason = 2;
+}
+
+message BlockedUser {
+  int64 blocked_at = 1;
+  UserRef user = 2;
+}
+
+message RoomMessage {
+  RoomAuthor author = 1;
+  string content = 2;
+  int64 created_at = 3;
+  optional int64 edited_at = 4;
+  optional int64 expires_at = 5;
+  string id = 6;
+  RoomQuote reply_to = 7;
+}
+
+message RoomAuthor {
+  optional bool guest = 1;
+  optional bool hook = 2;
+  string id = 3;
+  string name = 4;
+}
+
+message RoomQuote {
+  optional string author = 1;
+  optional string content = 2;
+  string id = 3;
+}
+
+message RoomVoiceUser {
+  optional bool deafened = 1;
+  optional bool guest = 2;
+  string id = 3;
+  optional bool muted = 4;
+  string name = 5;
+  optional bool silenced = 6;
+}
+
+message BulkJob {
+  int64 created_at = 1;
+  int64 deleted = 2;
+  optional string error = 3;
+  int64 estimate = 4;
+  optional int64 finished_at = 5;
+  int64 id = 6;
+  string scope = 7;
+  int64 skipped = 8;
+  string status = 9;
+}
+
+message Notice {
+  optional int64 channel_id = 1;
+  int64 created_at = 2;
+  int64 id = 3;
+  FeedbackJump jump = 4;
+  string kind = 5;
+  bool seen = 6;
+  optional string server = 7;
+  FeedbackSpanList spans = 8;
+  string text = 9;
+}
+
+message FeedbackJump {
+  int64 channel_id = 1;
+  optional int64 message_id = 2;
+}
+
+message FeedbackSpan {
+  string arg = 1;
+  int64 end = 2;
+  int64 start = 3;
+}
+
+message ScheduledMessage {
+  int64 at = 1;
+  optional int64 channel_id = 2;
+  string content = 3;
+  int64 created_at = 4;
+  optional int64 dm_id = 5;
+  RichEmbedList embeds = 6;
+  optional string error = 7;
+  int64 id = 8;
+  ScheduledMedia media = 9;
+  bool mention_reply = 10;
+  int64 next_at = 11;
+  ScheduledPlace place = 12;
+  PollReq poll = 13;
+  optional int64 reply_to = 14;
+  string scope = 15;
+  string status = 16;
+  optional int64 thread_root_id = 17;
+  int64 updated_at = 18;
+}
+
+message ScheduledMedia {
+  optional string alt = 1;
+  string filename = 2;
+  string id = 3;
+  bool spoiler = 4;
+}
+
+message ScheduledPlace {
+  optional string channel_name = 1;
+  UserRef dm_user = 2;
+  optional string server = 3;
+  optional string server_name = 4;
+}
+
+message PollReq {
+  optional bool allow_add = 1;
+  optional bool allow_change = 2;
+  optional bool anonymous = 3;
+  optional int64 duration_seconds = 4;
+  string kind = 5;
+  optional int64 max_choices = 6;
+  optional int64 min_choices = 7;
+  PollOptionReqList options = 8;
+  string question = 9;
+  optional int64 scale = 10;
+  optional string show_results = 11;
+}
+
+message PollOptionReq {
+  optional string emoji = 1;
+  string text = 2;
+}
+
+message SealJob {
+  int64 created_at = 1;
+  string direction = 2;
+  int64 done = 3;
+  optional int64 finished_at = 4;
+  optional int64 from = 5;
+  int64 id = 6;
+  string place = 7;
+  string state = 8;
+  int64 upto = 9;
+}
+
+message FriendRequest {
+  int64 created_at = 1;
+  bool incoming = 2;
+  UserRef user = 3;
+}
+
+message Friend {
+  bool online = 1;
+  int64 since = 2;
+  UserRef user = 3;
+}
+
+message Privacy {
+  string dms = 1;
+  string friend_requests = 2;
+  optional string profile = 3;
+  optional string profile_remote = 4;
+}
+
+message PublicSettings {
+  optional bool activitypub = 1;
+  optional bool animated_profile_pictures = 2;
+  optional bool app_links = 3;
+  optional bool application_admin_scope = 4;
+  optional bool application_encrypted_access = 5;
+  optional bool application_metadata_documents = 6;
+  optional string application_registration = 7;
+  optional bool apps_remote = 8;
+  bool asset_previews = 9;
+  bool asset_uploads = 10;
+  optional bool automations = 11;
+  optional bool backup_phrase = 12;
+  optional string builtin_server = 13;
+  optional bool bulk = 14;
+  optional bool calls = 15;
+  optional bool client_other_instances = 16;
+  optional bool custom_embeds = 17;
+  optional bool device_move = 18;
+  optional string device_sign_in = 19;
+  optional bool display_names = 20;
+  optional string dm_creation = 21;
+  optional bool dm_threads = 22;
+  optional bool docs = 23;
+  optional bool e2ee = 24;
+  optional bool e2ee_compliance = 25;
+  optional bool edits = 26;
+  optional bool fed = 27;
+  optional bool fed_allowlist = 28;
+  optional bool fed_directory = 29;
+  optional bool fed_invites = 30;
+  optional bool fed_profiles = 31;
+  optional bool fed_reports = 32;
+  optional string fed_servers_hold = 33;
+  optional string fed_servers_in = 34;
+  optional string fed_servers_out = 35;
+  optional int64 follow_deliveries_per_minute = 36;
+  optional int64 follow_publishes_per_minute = 37;
+  optional int64 follow_queue_max = 38;
+  optional int64 followers_per_channel = 39;
+  optional bool following = 40;
+  optional int64 follows_per_channel = 41;
+  optional int64 follows_per_server = 42;
+  optional bool forwarding = 43;
+  optional bool friend_requests = 44;
+  optional bool fun_effects = 45;
+  optional bool gifs = 46;
+  optional bool guest_chat_enabled = 47;
+  optional bool guest_posts = 48;
+  optional bool guest_voice_enabled = 49;
+  bool guests_enabled = 50;
+  optional bool incoming_webhooks = 51;
+  optional bool instance_reports = 52;
+  optional bool interactive_docs = 53;
+  optional bool member_lists = 54;
+  optional bool mention_everyone = 55;
+  optional bool message_search = 56;
+  optional bool oauth_provider = 57;
+  optional bool onboarding = 58;
+  optional bool outgoing_webhooks = 59;
+  optional bool p2p = 60;
+  optional bool p2p_attachments = 61;
+  optional bool p2p_backup = 62;
+  optional bool p2p_listings = 63;
+  optional string password_change = 64;
+  optional bool password_login = 65;
+  optional bool personal_tokens = 66;
+  optional bool personal_tokens_never_expire = 67;
+  optional bool pins = 68;
+  optional bool polls = 69;
+  optional bool post_audio = 70;
+  optional bool post_bookmarks = 71;
+  optional bool post_boosts = 72;
+  optional bool post_favorites = 73;
+  optional bool post_follows = 74;
+  optional bool post_media = 75;
+  optional bool post_notices = 76;
+  optional bool post_polls = 77;
+  optional bool post_replies = 78;
+  optional bool post_rss = 79;
+  optional bool post_search = 80;
+  optional bool post_tags = 81;
+  optional bool post_video = 82;
+  optional bool pow = 83;
+  optional bool pow_pages = 84;
+  optional bool pow_signin = 85;
+  optional string pow_who = 86;
+  bool profanity_filter = 87;
+  optional bool profanity_strict_file_names = 88;
+  ProfanityTargets profanity_targets = 89;
+  optional string profile_choices = 90;
+  optional bool profile_pictures = 91;
+  optional bool profile_posts = 92;
+  optional string profile_visibility = 93;
+  optional string protection_backup_phrase = 94;
+  optional int64 protection_backup_phrase_grace_hours = 95;
+  optional string protection_totp = 96;
+  optional int64 protection_totp_grace_hours = 97;
+  optional string proxy_apps = 98;
+  optional bool public_posts = 99;
+  optional bool public_reading = 100;
+  optional bool push = 101;
+  optional bool push_peer_wakes = 102;
+  optional bool reactions = 103;
+  optional bool recommendations = 104;
+  optional string registration = 105;
+  optional bool reminders = 106;
+  optional bool replies = 107;
+  optional bool room_events = 108;
+  optional bool scheduled_messages = 109;
+  optional bool screen_share = 110;
+  optional string server_creation = 111;
+  optional string server_joining = 112;
+  optional bool server_onboarding = 113;
+  optional bool server_profiles = 114;
+  optional bool server_reports = 115;
+  optional bool server_search = 116;
+  optional string session_addresses = 117;
+  optional bool sfu = 118;
+  optional bool social_feed = 119;
+  optional bool social_ranking = 120;
+  optional int64 temp_password_hours = 121;
+  optional bool threads = 122;
+  optional bool two_factor = 123;
+  optional int64 two_factor_remember_days = 124;
+  optional bool typing = 125;
+  optional int64 upload_expiry_max_days = 126;
+  optional bool vanity_links = 127;
+  optional bool video = 128;
+  optional bool widget_bridge = 129;
+  optional bool widget_chat = 130;
+  optional bool widget_read_links = 131;
+  optional bool widgets = 132;
+  optional bool workspace_apps = 133;
+  optional string e2ee_compliance_key = 134;
+  optional string encryption_ready = 135;
+  optional bool encryption_required = 136;
+  StringList guest_servers = 137;
+}
+
+message ProfanityTargets {
+  optional bool bios = 1;
+  optional bool category_names = 2;
+  bool channel_names = 3;
+  optional bool channel_topics = 4;
+  bool file_names = 5;
+  bool links = 6;
+  bool messages = 7;
+  bool role_names = 8;
+  bool server_names = 9;
+  bool usernames = 10;
+}
+
+message Brand {
+  string about = 1;
+  string app_name = 2;
+  map<string, string> assets = 3;
+  string instance_name = 4;
+  repeated Link links = 5;
+  string login_note = 6;
+  string short_name = 7;
+  Suggestions suggestions = 8;
+}
+
+message Link {
+  string label = 1;
+  string url = 2;
+}
+
+message Suggestions {
+  SuggestionList list = 1;
+  optional string mode = 2;
+}
+
+message Suggestion {
+  optional string label = 1;
+  string url = 2;
+}
+
+message Placement {
+  repeated Group groups = 1;
+}
+
+message Group {
+  string key = 1;
+  repeated string servers = 2;
+}
+
+message AnnotationList {
+  repeated Annotation values = 1;
+}
+
+message CallPeerList {
+  repeated CallPeer values = 1;
+}
+
+message CallRelaysList {
+  repeated CallRelays values = 1;
+}
+
+message EmbedFieldList {
+  repeated EmbedField values = 1;
+}
+
+message FeatureChoiceList {
+  repeated FeatureChoice values = 1;
+}
+
+message FeedbackSpanList {
+  repeated FeedbackSpan values = 1;
+}
+
+message GroupMentionList {
+  repeated GroupMention values = 1;
+}
+
+message Int64List {
+  repeated int64 values = 1;
+}
+
+message ComponentRowList {
+  repeated ExtensionObject values = 1;
+}
+
+message ComponentList {
+  repeated ComponentRowList values = 1;
+}
+
+message PollOptionReqList {
+  repeated PollOptionReq values = 1;
+}
+
+message ProblemList {
+  repeated Problem values = 1;
+}
+
+message ReactionList {
+  repeated Reaction values = 1;
+}
+
+message RichEmbedList {
+  repeated RichEmbed values = 1;
+}
+
+message SeatAudioList {
+  repeated SeatAudio values = 1;
+}
+
+message SeparatorList {
+  repeated Separator values = 1;
+}
+
+message StringList {
+  repeated string values = 1;
+}
+
+message SuggestionList {
+  repeated Suggestion values = 1;
+}

@@ -7,6 +7,7 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::extract::ws::{Message as Frame, WebSocket};
 use axum::http::HeaderMap;
+use rchat_p2p_proto::bridge as wire;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
@@ -21,7 +22,7 @@ use crate::state::AppState;
 /// The largest frame a member's pipe carries either way.
 pub(crate) const FRAME_MAX: usize = 64 * 1024;
 /// The largest frame of the bridge's link: a pipe frame with its header, or the list of rooms.
-pub(crate) const LINK_FRAME_MAX: usize = 4 * 1024 * 1024;
+pub(crate) const LINK_FRAME_MAX: usize = wire::LINK_MAX;
 /// Frames queued for the bridge, from every pipe together.
 const LINK_OUT: usize = 4096;
 /// Frames queued for one member that reads slowly; past it the pipe closes.
@@ -42,9 +43,11 @@ const ID_MAX: usize = 128;
 /// its room again.
 const FRAME_NOTICES: usize = 256;
 
-enum Out {
-    Text(String),
-    Bytes(Bytes),
+fn control(protobuf: bool, value: Value) -> Frame {
+    if protobuf && let Some(bytes) = wire::encode_server(&value) {
+        return Frame::Binary(bytes.into());
+    }
+    Frame::Text(value.to_string().into())
 }
 
 /// Who the bridge on the link says it is: its P2P identity and the peer id members reach.
@@ -133,7 +136,7 @@ pub(crate) enum Question<'a> {
     },
 }
 
-/// What the bridge sends as text over its link. Unknown ops and fields are ignored.
+/// Both encodings use the same dispatch. Unknown ops and fields are ignored.
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum FromBridge {
@@ -217,7 +220,8 @@ enum FromBridge {
 
 struct Link {
     conn: u64,
-    out: mpsc::Sender<Out>,
+    protobuf: bool,
+    out: mpsc::Sender<Frame>,
     hello: Option<Hello>,
     pipes: HashMap<u32, mpsc::Sender<Bytes>>,
     calls: HashMap<u64, oneshot::Sender<Answer>>,
@@ -227,7 +231,7 @@ struct Link {
 
 impl Link {
     fn say(&self, value: Value) -> bool {
-        self.out.try_send(Out::Text(value.to_string())).is_ok()
+        self.out.try_send(control(self.protobuf, value)).is_ok()
     }
 }
 
@@ -349,7 +353,7 @@ impl Seat {
             .link
             .as_ref()
             .filter(|l| l.conn == self.conn && l.pipes.contains_key(&self.pipe))
-            .is_some_and(|l| l.out.try_send(Out::Bytes(frame.into())).is_ok())
+            .is_some_and(|l| l.out.try_send(Frame::Binary(frame.into())).is_ok())
     }
 }
 
@@ -396,13 +400,14 @@ impl Runtime {
         self.inner().link.as_ref().map_or(0, |l| l.pipes.len())
     }
 
-    fn attach(&self) -> (u64, mpsc::Receiver<Out>) {
+    fn attach(&self, protobuf: bool) -> (u64, mpsc::Receiver<Frame>) {
         let (out, frames) = mpsc::channel(LINK_OUT);
         let mut inner = self.inner();
         inner.conns += 1;
         let conn = inner.conns;
         inner.link = Some(Link {
             conn,
+            protobuf,
             out,
             hello: None,
             pipes: HashMap::new(),
@@ -587,7 +592,9 @@ impl Runtime {
         }
         let pipe = (0..=u32::MAX)
             .map(|i| link.next_pipe.wrapping_add(i))
-            .find(|id| !link.pipes.contains_key(id))
+            .find(|id| {
+                (!link.protobuf || *id != wire::CONTROL_PIPE) && !link.pipes.contains_key(id)
+            })
             .ok_or(NoSeat::Busy)?;
         link.next_pipe = pipe.wrapping_add(1);
         let mut open = json!({"op": "open", "pipe": pipe, "src": src});
@@ -637,11 +644,8 @@ impl Runtime {
         }
     }
 
-    /// What the bridge sent as text over the link `conn`.
-    async fn heard(&self, state: &AppState, conn: u64, text: &str) {
-        let Ok(msg) = serde_json::from_str::<FromBridge>(text) else {
-            return;
-        };
+    /// What the bridge sent over the link `conn`.
+    async fn heard(&self, state: &AppState, conn: u64, msg: FromBridge) {
         match msg {
             FromBridge::Hello { ik, peer } => {
                 if crate::identity::p2p_key(&ik).is_none() || peer.is_empty() || peer.len() > ID_MAX
@@ -810,38 +814,49 @@ async fn sent(socket: &mut WebSocket, frame: Frame) -> bool {
 
 /// What the bridge is told about the instance: whether it serves, and how many rooms it may
 /// be in.
-async fn config(state: &AppState) -> Frame {
+async fn config(state: &AppState, protobuf: bool) -> Frame {
     let on = super::serves(&crate::api::Settings::load(&state.db).await);
-    let text = json!({
-        "op": "config",
-        "on": on,
-        "servers_max": state.limits.widget_bridge_servers_max,
-    })
-    .to_string();
-    Frame::Text(text.into())
+    control(
+        protobuf,
+        json!({
+            "op": "config",
+            "on": on,
+            "servers_max": state.limits.widget_bridge_servers_max,
+        }),
+    )
 }
 
 /// Serves the bridge's link until it closes or another link takes its place.
-pub(crate) async fn serve_link(state: AppState, _pass: LinkPass, mut socket: WebSocket) {
+pub(crate) async fn serve_link(
+    state: AppState,
+    _pass: LinkPass,
+    mut socket: WebSocket,
+    protobuf: bool,
+) {
     let runtime = Arc::clone(&state.bridge);
-    let (conn, mut frames) = runtime.attach();
+    let (conn, mut frames) = runtime.attach(protobuf);
     let mut changes = state.hub.settings_changes();
-    let first = config(&state).await;
+    let first = config(&state, protobuf).await;
     if sent(&mut socket, first).await {
         loop {
             tokio::select! {
                 out = frames.recv() => {
-                    let frame = match out {
-                        Some(Out::Text(text)) => Frame::Text(text.into()),
-                        Some(Out::Bytes(bytes)) => Frame::Binary(bytes),
-                        None => break,
-                    };
+                    let Some(frame) = out else { break };
                     if !sent(&mut socket, frame).await {
                         break;
                     }
                 }
                 got = socket.recv() => match got {
-                    Some(Ok(Frame::Text(text))) => runtime.heard(&state, conn, text.as_str()).await,
+                    Some(Ok(Frame::Text(text))) => {
+                        if let Ok(msg) = serde_json::from_str(&text) {
+                            runtime.heard(&state, conn, msg).await;
+                        }
+                    }
+                    Some(Ok(Frame::Binary(bytes))) if protobuf && bytes.starts_with(&wire::PREFIX) => {
+                        if let Some(msg) = wire::decode_client(&bytes).and_then(|v| serde_json::from_value(v).ok()) {
+                            runtime.heard(&state, conn, msg).await;
+                        }
+                    }
                     Some(Ok(Frame::Binary(bytes))) => runtime.down(conn, bytes),
                     Some(Ok(Frame::Ping(_) | Frame::Pong(_))) => {}
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => break,
@@ -850,7 +865,7 @@ pub(crate) async fn serve_link(state: AppState, _pass: LinkPass, mut socket: Web
                     if changed.is_err() {
                         break;
                     }
-                    let next = config(&state).await;
+                    let next = config(&state, protobuf).await;
                     if !sent(&mut socket, next).await {
                         break;
                     }

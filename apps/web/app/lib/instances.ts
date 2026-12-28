@@ -10,6 +10,7 @@ import { shellInfo } from './platform/desktop'
 import { cliWeb, hostedPage } from './platform/web_storage'
 import type { InstanceInfo } from './types'
 import { TO_REQUEST } from './secret'
+import { sendSfuFrame, SFU_PROTOCOL } from './sfu/protobuf'
 
 import { DEFAULT_INSTANCE_NAME } from './instance_label'
 import { limitsOf } from './instance_limits'
@@ -388,8 +389,12 @@ export class InstanceConnection {
   }
 
   private pinned = {
-    open: () => this.api.socket(versionedUrl(this.ends.url(), this.api.prefix)),
-    groups: () => ({ origin: this.ends.origin, open: (url: string) => this.api.socket(url) }),
+    open: (protocol?: string) =>
+      this.api.socket(versionedUrl(this.ends.url(), this.api.prefix), protocol),
+    groups: () => ({
+      origin: this.ends.origin,
+      open: (url: string, protocol?: string) => this.api.socket(url, protocol),
+    }),
     reachable: () => this.api.reachable(this.health()),
     timings: () => limitsOf(this.info),
     trust: () => this.trust.socketToken(),
@@ -415,13 +420,12 @@ export class InstanceConnection {
 
   // A socket to the instance's media server signaling, signed in as the realtime connection is:
   // its first frame carries the session credential.
-  sfuSocket(): WebSocket {
+  sfuSocket(legacy = false): WebSocket {
     const url = versionedUrl(this.ends.url(), this.api.prefix).replace(/\/ws$/, '/sfu/ws')
-    const ws = this.api.socket(url)
+    const ws = this.api.socket(url, legacy ? undefined : SFU_PROTOCOL)
+    ws.binaryType = 'arraybuffer'
     ws.addEventListener('open', () =>
-      ws.send(
-        JSON.stringify({ type: 'auth', token: this.ws.credential()?.reveal(TO_REQUEST) ?? null })
-      )
+      sendSfuFrame(ws, { type: 'auth', token: this.ws.credential()?.reveal(TO_REQUEST) ?? null })
     )
     return ws
   }

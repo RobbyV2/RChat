@@ -34,12 +34,12 @@ use super::protocol::{
     ClientMsg, close_frame, first_frame, refuse, setup_close,
 };
 use super::rewrite::{channel_for, event_frame, layout_for, own_timeout, presence_snapshot};
-use super::room_voice;
 use super::typing::{Typer, type_in};
 use super::{
     FRAME_MAX, LAG_REAUTH_EVERY, MSG_BURST, MSG_RATE, PING_EVERY, SILENT_LIMIT, authed_sub_ok,
     guest_sub_ok,
 };
+use super::{protocol, room_voice};
 use crate::api::bridge::voice::{Guest, ended};
 
 use crate::api::access::{
@@ -58,8 +58,11 @@ use crate::state::AppState;
 
 /// Open the realtime WebSocket
 ///
-/// Upgrades to a WebSocket carrying JSON text frames, each an object tagged by `type` in
-/// snake_case. The first frame must be `{"type": "auth", "token": "<token>"}`; leave out
+/// Offer the `rchat.protobuf.v1` WebSocket subprotocol for binary
+/// `rchat.realtime.v1.ClientFrame` and `ServerFrame` messages, including auth.
+/// Without negotiation use JSON text objects tagged by `type` in snake_case.
+/// Both sides also accept text extensions on negotiated sockets. The first
+/// command is `{"type": "auth", "token": "<token>"}`. Leave out
 /// `token` (or send an unknown one) to connect as a guest, which only works while guest access
 /// is on, otherwise the socket closes. Any other first frame also connects as a guest.
 ///
@@ -194,6 +197,7 @@ async fn upgrade(
     };
     let limits = &state.limits;
     let ws = ws
+        .protocols([rchat_fed::pb::realtime::PROTOCOL])
         .max_message_size(FRAME_MAX)
         .max_frame_size(FRAME_MAX)
         .read_buffer_size(limits.ws_read_buffer_kib * 1024)
@@ -232,6 +236,7 @@ pub(super) enum Sent {
 
 pub(super) struct Out {
     tx: mpsc::Sender<Frame>,
+    binary: bool,
 }
 
 impl Out {
@@ -241,6 +246,7 @@ impl Out {
         mut sink: SplitSink<WebSocket, Frame>,
         frames: usize,
         wait: std::time::Duration,
+        binary: bool,
     ) -> Out {
         let (tx, mut rx) = mpsc::channel::<Frame>(frames.max(1));
         tokio::spawn(async move {
@@ -252,7 +258,7 @@ impl Out {
             }
             let _ = tokio::time::timeout(wait, sink.close()).await;
         });
-        Out { tx }
+        Out { tx, binary }
     }
 
     fn push(&self, frame: Frame) -> Sent {
@@ -264,7 +270,16 @@ impl Out {
     }
 
     fn text(&self, text: Utf8Bytes) -> Sent {
-        self.push(Frame::Text(text))
+        self.push(protocol::outgoing(Frame::Text(text), self.binary))
+    }
+
+    fn projected(&self, fanned: &crate::fanout::Fanned, text: Utf8Bytes) -> Frame {
+        if self.binary
+            && let Some(bytes) = fanned.protobuf(&text)
+        {
+            return Frame::Binary(bytes);
+        }
+        Frame::Text(text)
     }
 
     pub(super) fn event(&self, ev: &WsEvent) -> Sent {
@@ -570,11 +585,13 @@ async fn run(
         return groups::run(&state, socket, conn, inbox, access, paying, key, binding).await;
     }
     state.hub.reconcile(conn, &access.topics(), 0);
+    let binary = protocol::protobuf(&socket);
     let (sink, mut stream) = socket.split();
     let out = Out::spawn(
         sink,
         state.limits.ws_out_frames,
         state.limits.ws_send_timeout(),
+        binary,
     );
     let mut through = 0;
     let mut frames = frame_bucket(Instant::now());
@@ -634,7 +651,7 @@ async fn run(
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(1), out.tx.send(frame)).await;
                     break;
                 }
-                if matches!(out.push(frame), Sent::Closed) {
+                if matches!(out.push(protocol::outgoing(frame, binary)), Sent::Closed) {
                     break;
                 }
             }
@@ -715,7 +732,7 @@ async fn run(
                             if split.is_some() {
                                 frame = fanned.positioned(frame);
                             }
-                            if !sent(&mut access, out.text(frame)) { break; }
+                            if !sent(&mut access, out.push(out.projected(&fanned, frame))) { break; }
                         }
                     }
                     // The settings entry on the bus already invalidates every
@@ -760,29 +777,24 @@ async fn run(
             }
             msg = stream.next() => {
                 heard = Instant::now();
-                if matches!(msg, Some(Ok(Frame::Text(_)))) {
-                    match admit_frame(&mut frames, heard) {
-                        Some(true) => {}
-                        Some(false) if split.is_some() && matches!(&msg, Some(Ok(Frame::Text(raw))) if GroupControl::parse(raw).is_some()) => {
-                            // Dropping a fallback silently could keep good
-                            // events off this main connection indefinitely.
-                            break;
-                        }
-                        Some(false) => continue,
-                        None => {
-                            debug!("closed a realtime connection that kept flooding messages");
-                            break;
-                        }
+                let Some(Ok(frame)) = msg else { break };
+                if matches!(frame, Frame::Close(_)) { break }
+                if matches!(frame, Frame::Text(_) | Frame::Binary(_)) {
+                    let Some(admitted) = admit_frame(&mut frames, heard) else {
+                        debug!("closed a realtime connection that kept flooding messages");
+                        break;
+                    };
+                    if !admitted && split.is_none() { continue; }
+                    let Some(text) = protocol::command(frame, binary) else { continue };
+                    if let Some(main) = &mut split
+                        && let Some(control) = GroupControl::parse(&text)
+                    {
+                        // Silently dropping a fallback could withhold events indefinitely.
+                        if !admitted || !groups::control(&state,conn,&mut access,main,&out,control).await { break; }
+                        continue;
                     }
-                }
-                if let (Some(main), Some(Ok(Frame::Text(text)))) = (&mut split, &msg)
-                    && let Some(control) = GroupControl::parse(text)
-                {
-                    if !groups::control(&state,conn,&mut access,main,&out,control).await { break; }
-                    continue;
-                }
-                match msg {
-                    Some(Ok(Frame::Text(text))) => match serde_json::from_str::<ClientMsg>(&text) {
+                    if !admitted { continue; }
+                    match serde_json::from_str::<ClientMsg>(&text) {
                         Ok(ClientMsg::Viewing { server: _ }) if !paying.viewing(&state) => {}
                         Ok(ClientMsg::Viewing { server }) => {
                             let seen = look(&state, conn, &mut access, server).await;
@@ -891,10 +903,7 @@ async fn run(
                                 }
                             }
                         }
-                    },
-                    Some(Ok(Frame::Close(_))) | None => break,
-                    Some(Ok(_)) => {}
-                    Some(Err(_)) => break,
+                    }
                 }
             }
             _ = placements.tick(), if split.is_some() => {

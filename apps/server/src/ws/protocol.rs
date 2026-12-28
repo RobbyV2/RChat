@@ -1,4 +1,5 @@
 use axum::extract::ws::{CloseFrame, Message as Frame, Utf8Bytes, WebSocket};
+use rchat_fed::pb::realtime;
 use tokio::time::Instant;
 use tracing::{debug, warn};
 
@@ -6,6 +7,32 @@ use super::access::AUTH_FAILED;
 use super::event::{RefusedRequest, WsEvent};
 use crate::api::{ApiError, Reason};
 pub(super) use rchat_wire::ClientMsg;
+
+pub(super) fn protobuf(socket: &WebSocket) -> bool {
+    socket.protocol().is_some_and(|p| p == realtime::PROTOCOL)
+}
+
+// Keep the existing auth, trust, rate and permission gates in one place
+// for both encodings. A binary frame is never interpreted as UTF-8 text.
+pub(super) fn command(frame: Frame, binary: bool) -> Option<Utf8Bytes> {
+    match frame {
+        Frame::Text(text) => Some(text),
+        Frame::Binary(bytes) if binary => {
+            realtime::decode_command(&bytes, super::FRAME_MAX).map(Into::into)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn outgoing(frame: Frame, binary: bool) -> Frame {
+    if binary
+        && let Frame::Text(text) = &frame
+        && let Some(bytes) = realtime::encode_event(text)
+    {
+        return Frame::Binary(bytes.into());
+    }
+    frame
+}
 
 /// What an `error` frame tells a client: the text and, when the error has one, its reason.
 #[derive(Debug, PartialEq)]
@@ -178,9 +205,13 @@ pub(super) struct First {
 }
 
 pub(super) async fn first_frame(socket: &mut WebSocket) -> Option<First> {
+    let binary = protobuf(socket);
     loop {
         match socket.recv().await {
-            Some(Ok(Frame::Text(text))) => {
+            Some(Ok(frame @ (Frame::Text(_) | Frame::Binary(_)))) => {
+                let Some(text) = command(frame, binary) else {
+                    continue;
+                };
                 return Some(match serde_json::from_str::<ClientMsg>(&text) {
                     Ok(ClientMsg::Auth {
                         token,

@@ -104,7 +104,13 @@ async fn signed_push_reaches_only_the_holder_scoped_connection() {
             } else {
                 vec![pb::Item {
                     seq,
-                    event: br#"{"type":"changed","channel_id":7}"#.to_vec(),
+                    event: codec::encode_event(
+                        Payload::Protobuf,
+                        &json!({"type":"changed","channel_id":7}),
+                        media::encode_event,
+                    )
+                    .unwrap()
+                    .0,
                     to: vec![conn.clone()],
                 }]
             },
@@ -245,4 +251,31 @@ async fn a_batch_spends_one_unit_per_frame_per_member_and_host() {
     );
     assert!(quota(&state, &other, &batch("alice", 1)).await.is_ok());
     done(state, path).await;
+}
+
+#[test]
+fn restricted_media_uses_the_same_verified_channel_in_both_envelopes() {
+    let request = Command {
+        channel: 7,
+        msg: json!({"type":"voice_sfu","channel_id":7,"link":"1234567890abcdef",
+            "camera":false,"screen":true,"frame":{"type":"join","sdp":"v=0\r\n"}}),
+    };
+    let bytes = request
+        .encode(Payload::Protobuf, media::encode_command)
+        .unwrap();
+    let (_, received) = Command::decode(&bytes, media::decode_command).unwrap();
+    assert_eq!(received.msg, request.msg);
+    let mut wrong = pb::RelayCommand::decode(bytes.as_slice()).unwrap();
+    wrong.channel = 8;
+    assert!(Command::decode(&wrong.encode_to_vec(), media::decode_command).is_none());
+
+    let ready = json!({"type":"voice_sfu","server":"club","channel_id":7,"ready":true});
+    let (bytes, _) = codec::encode_event(Payload::Protobuf, &ready, media::encode_event).unwrap();
+    assert_eq!(
+        codec::decode_event(&bytes, media::decode_event).unwrap().0,
+        ready
+    );
+    let mut wrong = pb::RelayEvent::decode(bytes.as_slice()).unwrap();
+    wrong.channel_id = 8;
+    assert!(codec::decode_event(&wrong.encode_to_vec(), media::decode_event).is_none());
 }

@@ -82,7 +82,7 @@ pub(super) async fn accept(
     frame: pb::Frame,
 ) -> Result<(), &'static str> {
     let id: Conn = frame.conn.try_into().map_err(|_| "invalid")?;
-    let command: Command = serde_json::from_slice(&frame.msg).map_err(|_| "invalid")?;
+    let (format, command) = Command::decode(&frame.msg, media::decode_command).ok_or("invalid")?;
     let channel = command.channel;
     let username = frame.username;
     let user = peer.qualified(&username).map_err(|_| "invalid")?;
@@ -122,6 +122,7 @@ pub(super) async fn accept(
                 channel,
                 conn: state.hub.next_conn(),
                 server: String::new(),
+                format,
             };
             tokio::spawn(socket.run(rx));
             send
@@ -146,6 +147,7 @@ struct Virtual {
     channel: i64,
     conn: u64,
     server: String,
+    format: Payload,
 }
 
 impl Virtual {
@@ -213,7 +215,7 @@ impl Virtual {
             .into_iter()
             .collect(),
         );
-        let Some(out) = delivery::sender(&self.state, &self.peer.0) else {
+        let Some(out) = delivery::sender(&self.state, &self.peer.0, self.format) else {
             return;
         };
         let mut in_voice = false;

@@ -1,5 +1,6 @@
 /* global URL, history, localStorage, fetch, console */
 import assert from 'node:assert/strict'
+import { responseBody } from './browser_api.ts'
 
 // Runs against the isolated two-instance fixture. Alpha/alice is its first registered user.
 export async function check({ actors, origins, fillCredentials }) {
@@ -225,7 +226,7 @@ export async function check({ actors, origins, fillCredentials }) {
     await page.goto('about:blank')
     const me = page.waitForResponse(r => r.ok() && r.url() === origins.Beta + '/api/v1/me')
     await page.goto(origins.Alpha + betaPath)
-    assert.equal((await (await me).json()).username, 'alice')
+    assert.equal((await responseBody(await me)).username, 'alice')
     await page.waitForFunction(id => history.state?.acct === id, 'alice@' + host('Beta'))
     await tile.waitFor()
     console.log(

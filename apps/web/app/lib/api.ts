@@ -65,6 +65,7 @@ import { TO_REQUEST, type Secret as Sealed } from './secret'
 import type { Secret } from './password'
 import { time } from './platform/time'
 import { readJson, writeJson } from './api/masks'
+import { ACCEPT, encodeBody, isProtobuf, MEDIA_TYPE, readProtobuf } from './api/protobuf'
 import type { HasKind } from './search_query'
 
 // The API root (`.../api`); clients call it through `versionedBase` (see `api_version.ts`).
@@ -142,6 +143,8 @@ export const RETRY_WAIT_MAX_S = 5
 
 export interface SendOptions {
   headers?: Record<string, string>
+  // Only for an operation whose instance has already answered in Protobuf.
+  protobuf?: boolean
   keepalive?: boolean
   timeoutMs?: number
   signal?: AbortSignal
@@ -166,7 +169,14 @@ export interface SendOptions {
 export const isJson = (res: Response) =>
   /^application\/(?:[\w.+-]*\+)?json\b/i.test(res.headers.get('content-type') ?? '')
 
-const bodyOf = async <T>(response: Response) => readJson(await response.text()) as T
+const bodyOf = async <T>(response: Response) => {
+  if (!isProtobuf(response)) return readJson(await response.text()) as T
+  try {
+    return (await readProtobuf(response)) as T
+  } catch {
+    throw new Refused(unavailable('answer', UNREADABLE))
+  }
+}
 
 // The answer of an operation sent outside `call`, read against the operation's schema.
 async function answered<R>(response: Response, o: Op<never, never, unknown, R, false>): Promise<R> {
@@ -241,6 +251,9 @@ const sessionPaths = new Set([
   '/auth/oidc/exchange',
 ])
 
+// Incoming integration requests have their own public body contracts.
+const webhookPaths = new Set([ops.execute.path, ops.execute_hook.path, ops.edit_hook_message.path])
+
 export class ApiClient {
   labelsSessions = false
   // The connection's trust tokens; none for a client that never solves.
@@ -248,6 +261,7 @@ export class ApiClient {
   private token: Sealed | null = null
   private grants: Record<string, Sealed> = {}
   private root = ''
+  private transport = { protobuf: false }
   // Set from the instance's discovery document (see `api_version.ts`).
   prefix: ApiPrefix = 'unversioned'
 
@@ -265,6 +279,31 @@ export class ApiClient {
 
   setBase(base: string) {
     this.root = apiRoot(base)
+    this.transport = { protobuf: false }
+  }
+
+  // Negotiate on the real operation. A legacy instance simply returns JSON.
+  // Snapshot the connection so an old answer cannot opt a new instance in.
+  private async operation(
+    method: string,
+    path: string,
+    body: unknown,
+    opts: SendOptions,
+    answer = true
+  ): Promise<Response> {
+    if (Object.keys(opts.headers ?? {}).some(k => /^(accept|content-type)$/i.test(k)))
+      return this.send(method, path, body, opts)
+    const transport = this.transport
+    const response = await this.send(method, path, body, {
+      ...opts,
+      headers: answer ? { ...opts.headers, Accept: ACCEPT } : opts.headers,
+      protobuf: transport.protobuf,
+    })
+    if (!response.redirected) {
+      if (response.status === 415) transport.protobuf = false
+      else if (answer && isProtobuf(response)) transport.protobuf = true
+    }
+    return response
   }
 
   async ssoExchange(body: ExchangeRequest): Promise<ExchangeResponse> {
@@ -285,7 +324,7 @@ export class ApiClient {
       : forward
         ? { code: body.code, verifier: body.verifier, username: body.username }
         : body
-    const response = await this.send('POST', path, payload, {
+    const response = await this.operation('POST', path, payload, {
       under: forward ? 'base' : 'root',
       as: 'nobody',
       cookies: 'omit',
@@ -294,7 +333,9 @@ export class ApiClient {
     })
     if (
       confirmation &&
-      (response.status === 404 || response.status === 405 || (response.ok && !isJson(response)))
+      (response.status === 404 ||
+        response.status === 405 ||
+        (response.ok && !isJson(response) && !isProtobuf(response)))
     )
       throw new ApiError(
         'Confirmation sign-in is unavailable. Go back to sign in with a normal login method.',
@@ -318,20 +359,19 @@ export class ApiClient {
     )
   }
 
-  // The instance's discovery document, on the unversioned path every version serves. Only a JSON
-  // answer counts; a redirect (into the web app on older instances) is not followed. The boot
+  // The instance's discovery document, on the unversioned path every version serves. Only an API
+  // answer counts. A redirect (into the web app on older instances) is not followed. The boot
   // waits for it, so it gives up after 3 s.
   async discovery(timeoutMs = 3000, cache?: RequestCache): Promise<InstanceInfo> {
-    const res = await this.send('GET', '/instance', undefined, {
+    const res = await this.operation('GET', '/instance', undefined, {
       under: 'root',
       as: 'nobody',
-      headers: { Accept: 'application/json' },
       redirect: 'manual',
       timeoutMs,
       cache,
       retry: false,
     })
-    if (!isJson(res)) throw new ApiError('No instance document', res.status)
+    if (!isJson(res) && !isProtobuf(res)) throw new ApiError('No instance document', res.status)
     const doc = await answered(res, ops.instance)
     return doc as InstanceInfo
   }
@@ -353,8 +393,8 @@ export class ApiClient {
 
   // The one place a socket to this instance is opened. Credentials go in its first message,
   // never in the address.
-  socket(url: string): WebSocket {
-    return new WebSocket(url)
+  socket(url: string, protocol?: string): WebSocket {
+    return protocol ? new WebSocket(url, protocol) : new WebSocket(url)
   }
 
   // Whether the instance answers at its health address. Carries no credentials.
@@ -456,14 +496,20 @@ export class ApiClient {
     )
     const stop = stops.length > 1 ? AbortSignal.any(stops) : stops[0]
     if (stop) init.signal = stop
-    if (body instanceof FormData) {
+    if (body instanceof FormData || body instanceof URLSearchParams) {
       init.body = body
     } else if (body instanceof Blob) {
       headers['Content-Type'] = body.type || 'application/octet-stream'
       init.body = body
     } else if (body !== undefined) {
-      headers['Content-Type'] = 'application/json'
-      init.body = writeJson(body)
+      const wire = opts.protobuf ? encodeBody(body) : null
+      if (wire && (!keepalive || wire.length <= 65536)) {
+        headers['Content-Type'] = MEDIA_TYPE
+        init.body = wire
+      } else {
+        headers['Content-Type'] = 'application/json'
+        init.body = writeJson(body)
+      }
     }
     // A request that refuses redirects fails like the network does when it meets one.
     const again =
@@ -504,7 +550,7 @@ export class ApiClient {
     headers: Record<string, string>,
     signal?: AbortSignal
   ): Promise<ChallengeAnswer> {
-    const res = await this.send('POST', ops.pow_challenge.path, ask, {
+    const res = await this.operation('POST', ops.pow_challenge.path, ask, {
       headers,
       signal,
       as: ask.class === 'signin' ? 'nobody' : 'session',
@@ -520,7 +566,7 @@ export class ApiClient {
     signin: boolean,
     signal?: AbortSignal
   ): Promise<TokenAnswer> {
-    const res = await this.send('POST', ops.pow_token.path, body, {
+    const res = await this.operation('POST', ops.pow_token.path, body, {
       headers,
       signal,
       as: signin ? 'nobody' : 'session',
@@ -582,13 +628,16 @@ export class ApiClient {
       for (const item of Array.isArray(value) ? value : [value])
         if (item !== undefined && item !== null) query.append(name, String(item))
     const url = query.size ? `${path}?${query}` : path
-    const response = await this.send(o.method, url, a.body, {
+    const options = {
       signal: a.signal,
       headers: a.headers,
       keepalive: a.keepalive,
       timeoutMs: a.timeoutMs,
       sent: a.sent,
-    })
+    }
+    const response = webhookPaths.has(o.path)
+      ? await this.send(o.method, url, a.body, options)
+      : await this.operation(o.method, url, a.body, options, o.ok !== null)
     if (!response.ok) return failed(response)
     if (!o.ok) return response as ResultOf<O>
     const read = o.ok.parse(await bodyOf<unknown>(response))

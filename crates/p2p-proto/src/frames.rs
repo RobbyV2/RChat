@@ -1,6 +1,6 @@
 //! The frames of a P2P session: a 5-byte header (type, payload length), handshake frames, and
-//! data frames that carry AES-256-GCM ciphertext under a per-direction counter. Messages are
-//! JSON with a type `t`, cut into chunks that fit a frame.
+//! data frames that carry AES-256-GCM ciphertext under a per-direction counter. The encrypted
+//! hello negotiates the application codec before a message is cut into chunks.
 
 use rchat_crypto::aead::{self, Aead};
 use serde_json::Value;
@@ -44,6 +44,7 @@ pub enum FrameError {
     ChunkFlag,
     MessageTooLarge,
     NotJson,
+    BadProtobuf,
     NoType,
     NoKeys,
     UnknownEpoch,
@@ -67,6 +68,7 @@ impl FrameError {
             FrameError::ChunkFlag => "bad chunk flag",
             FrameError::MessageTooLarge => "message too large",
             FrameError::NotJson => "message is not JSON",
+            FrameError::BadProtobuf => "invalid peer protobuf",
             FrameError::NoType => "message has no type",
             FrameError::NoKeys => "no keys",
             FrameError::UnknownEpoch => "unknown epoch",

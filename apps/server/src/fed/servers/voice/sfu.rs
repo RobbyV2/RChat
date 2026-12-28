@@ -6,10 +6,9 @@ use super::{
 };
 use crate::sfu::{
     Admitted, Sfu,
-    signal::relay::{self, Frame, Participant},
+    signal::relay::{self, Frame, MAX_CONTROL, Participant, Request},
 };
 use rchat_settings::features::Sfu as MediaServer;
-use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     sync::{Arc, Weak},
@@ -21,39 +20,11 @@ use tokio::{
 };
 
 const RENEW_WITHIN: Duration = Duration::from_secs(40);
-// Leave room for the authenticated stream and WebSocket envelopes.
-const MAX_CONTROL: usize = rchat_fed::limits::relay::FRAME - 2048;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Request {
-    #[serde(rename = "type")]
-    kind: String,
-    channel_id: i64,
-    link: String,
-    frame: Frame,
-    #[serde(default)]
-    camera: bool,
-    #[serde(default)]
-    screen: bool,
-}
 
 fn read(channel: i64, value: Value) -> Result<Request, ApiError> {
-    let request: Request = serde_json::from_value(value).map_err(|_| not_found())?;
-    if request.kind != "voice_sfu"
-        || request.channel_id != channel
-        || channel <= 0
-        || request.link.len() != 16
-        || !request.link.bytes().all(|b| b.is_ascii_hexdigit())
-        || !request.frame.valid()
-        || serde_json::to_vec(&request)
-            .map_err(ApiError::internal)?
-            .len()
-            > MAX_CONTROL
-    {
-        return Err(not_found());
-    }
-    Ok(request)
+    Request::parse(&value)
+        .filter(|request| request.channel_id == channel)
+        .ok_or_else(not_found)
 }
 
 /// The account-side worker already checked the exact active membership and

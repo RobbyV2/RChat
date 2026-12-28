@@ -104,7 +104,7 @@ async fn serve(state: &AppState, caller: &Caller, local: &mut Local, pipe: &mut 
                 _ => return,
             },
             event = local.next() => match event {
-                Some(text) => Reply::Event(text),
+                Some(signal) => Reply::Event(signal),
                 None => return,
             }
         };

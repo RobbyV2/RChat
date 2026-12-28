@@ -7,6 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{Extensions, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
+use rchat_p2p_proto::bridge as wire;
 use rchat_settings::features::{P2pFeature, WidgetBridge};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -472,9 +473,20 @@ pub(crate) async fn link(
     let (Some(pass), Ok(ws)) = (state.bridge.admit(&headers), ws) else {
         return not_found().into_response();
     };
-    ws.max_message_size(relay::LINK_FRAME_MAX)
+    let protobuf = headers
+        .get(wire::HEADER)
+        .is_some_and(|v| v == wire::PROTOCOL);
+    let mut response = ws
+        .max_message_size(relay::LINK_FRAME_MAX)
         .max_frame_size(relay::LINK_FRAME_MAX)
-        .on_upgrade(move |socket| relay::serve_link(state, pass, socket))
+        .on_upgrade(move |socket| relay::serve_link(state, pass, socket, protobuf));
+    if protobuf {
+        response.headers_mut().insert(
+            wire::HEADER,
+            axum::http::HeaderValue::from_static(wire::PROTOCOL),
+        );
+    }
+    response
 }
 
 /// Who opens a pipe and to whom.

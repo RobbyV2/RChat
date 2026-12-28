@@ -25,7 +25,7 @@ import { VoiceDevices } from './voice_devices'
 import { micGate } from './mic_gate'
 import { PLAIN_SHARE } from './screen'
 import type { PressAction } from './voice_input'
-import { readJson } from './api/masks'
+import { WS_PROTOCOL, readSocket, sendCommand } from './ws_protobuf'
 import type { QuickAnswers } from './onboarding_steps'
 import { decode, ops, type WidgetForumPage } from './api/gen'
 import { arr, int, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
@@ -97,6 +97,7 @@ export class WidgetConnection {
     redeem: (body, headers, signin, signal) => this.api.trustToken(body, headers, signin, signal),
   })
   private socket: WebSocket | null = null
+  private legacy = false
   private opening = 0
   // The trust token the socket signed in with.
   private socketTrust: string | null = null
@@ -486,14 +487,19 @@ export class WidgetConnection {
     const url = new URL('/api/v1/ws', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     url.searchParams.set('widget', this.id)
-    const ws = this.api.socket(url.href)
+    const ws = this.api.socket(url.href, this.legacy ? undefined : WS_PROTOCOL)
+    ws.binaryType = 'arraybuffer'
     this.socket = ws
     this.socketTrust = trust
     let restarting = false
+    let opened = false
     ws.onopen = () => {
       if (this.socket !== ws) return
-      ws.send(
+      opened = true
+      sendCommand(
+        ws,
         JSON.stringify({
+          ...(ws.protocol === WS_PROTOCOL ? { type: 'widget_auth' } : {}),
           ticket: this.ticket,
           parent: this.parent,
           token: this.token?.reveal(TO_REQUEST) ?? null,
@@ -507,7 +513,7 @@ export class WidgetConnection {
       if (this.socket !== ws) return
       let raw: unknown
       try {
-        raw = readJson(e.data as string)
+        raw = readSocket(ws, e.data)
       } catch {
         return
       }
@@ -586,6 +592,11 @@ export class WidgetConnection {
       if (this.socket !== ws) return
       this.restart.clear()
       this.socket = null
+      if (!opened && !this.legacy && !this.stopped) {
+        this.legacy = true
+        this.open(trust)
+        return
+      }
       this.name = ''
       this.roomVoice.lost()
       if (this.inVoice || this.joining) {
@@ -599,7 +610,7 @@ export class WidgetConnection {
   }
   private signal(msg: VoiceMsg | RoomVoiceMsg) {
     if (this.socket?.readyState !== OPEN) return false
-    this.socket.send(JSON.stringify(msg))
+    sendCommand(this.socket, JSON.stringify(msg))
     return true
   }
   private updateMutes(users: string[]) {

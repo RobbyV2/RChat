@@ -12,7 +12,7 @@ variable "hostname" {
 
 variable "image" {
   type    = string
-  default = "ghcr.io/robbyv2/rchat:0.9.1"
+  default = "ghcr.io/robbyv2/rchat:0.9.2"
 }
 
 variable "data_device" {

@@ -10,7 +10,7 @@ export interface Subscription {
 // A listener can request 256 videos. Each screen may carry sound, and
 // the server keeps receivers ready for up to eight recent speakers.
 export const LAYERS_MAX = 256
-const TRACKS_MAX = 2 * LAYERS_MAX + 8
+export const TRACKS_MAX = 2 * LAYERS_MAX + 8
 
 export function subscriptions(raw: unknown): Subscription[] | null {
   if (!Array.isArray(raw) || raw.length > TRACKS_MAX) return null
@@ -97,6 +97,6 @@ export class Receivers {
       track: publication.track,
       mid: transceiver.mid,
     }))
-    return { type: 'offer', sdp, bindings }
+    return { type: 'offer' as const, sdp, bindings }
   }
 }

@@ -1,6 +1,7 @@
 /* global URL, console */
 // Two-instance acceptance callback. Both participants and the posted links exist on real servers.
 import assert from 'node:assert/strict'
+import { responseBody } from './browser_api.ts'
 
 export async function check({ actors, origins, dms, fillCredentials, signIn }) {
   const page = actors.get('Alpha/alice').page
@@ -103,7 +104,7 @@ export async function check({ actors, origins, dms, fillCredentials, signIn }) {
     await card.getByRole('button', { name: 'Load preview' }).click()
     const settings = bob.waitForResponse(r => r.url() === origins.Beta + '/api/v1/settings')
     await card.getByRole('button', { name: 'Open on ' + betaHost }).click()
-    const guests = (await (await settings).json()).guests_enabled
+    const guests = (await responseBody(await settings)).guests_enabled
     await bob.getByRole('button', { name: 'I trust this app' }).click()
     await bob.getByLabel('Password', { exact: true }).waitFor()
     const guest = bob.getByRole('button', { name: 'Browse as a guest' })

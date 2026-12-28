@@ -410,7 +410,7 @@ impl Worker {
                     }
                 }
                 _ = async { if let Some(at) = restart { sleep_until(at).await } else { std::future::pending().await } } => {
-                    let _ = socket.close(None).await;
+                    socket.close().await;
                     return Ok(close::RESTART.0);
                 }
                 Some(frame) = async {

@@ -1,3 +1,5 @@
+mod apps;
+
 use super::*;
 use crate::limits::relay as max;
 use prost::Message;

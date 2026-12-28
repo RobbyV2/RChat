@@ -1,0 +1,212 @@
+syntax = "proto3";
+
+package rchat.realtime.v1;
+
+import "rchat/realtime/v1/records.proto";
+
+// One binary WebSocket message, including the first auth. The subprotocol
+// rchat.protobuf.v1 is selected independently on the main and group sockets.
+message ClientFrame {
+  oneof command {
+    AuthCommand auth = 1;
+    TrustCommand trust = 2;
+    RemoteCommand remote = 3;
+    ViewingCommand viewing = 4;
+    SubscribeCommand subscribe = 5;
+    VoiceJoinCommand voice_join = 6;
+    Empty voice_leave = 7;
+    VoiceAudioCommand voice_audio = 8;
+    VoiceStageCommand voice_stage = 9;
+    CallStartCommand call_start = 10;
+    P2pHostingCommand p2p_hosting = 11;
+    P2pWhoCommand p2p_who = 12;
+    P2pPeerCommand p2p_peer = 13;
+    CallAcceptCommand call_accept = 14;
+    DirectMessageCommand call_decline = 15;
+    DirectMessageCommand call_leave = 16;
+    RtcSignalCommand rtc_signal = 17;
+    TypingCommand typing = 18;
+    TypingCommand typing_stop = 19;
+    RoomFollowCommand room_follow = 20;
+    RoomVoiceJoinCommand room_voice_join = 21;
+    Empty room_voice_leave = 22;
+    RoomRtcCommand room_rtc = 23;
+    E2eeVerifyCommand e2ee_verify = 24;
+    E2eeCallCommand e2ee_call = 25;
+    GroupReadyCommand group_ready = 26;
+    GroupFallbackCommand group_fallback = 27;
+    WidgetAuthCommand widget_auth = 28;
+  }
+}
+
+message AuthCommand {
+  repeated string caps = 1;
+  optional string client = 2;
+  optional string token = 3;
+  optional string trust = 4;
+  optional string tab = 5;
+}
+
+message TrustCommand {
+  string trust = 1;
+}
+
+message RemoteCommand {
+  int64 channel_id = 1;
+  string host = 2;
+  ExtensionObject msg = 3;
+}
+
+message ViewingCommand {
+  optional string server = 1;
+}
+
+message SubscribeCommand {
+  map<string, string> grants = 1;
+  repeated string servers = 2;
+}
+
+message VoiceJoinCommand {
+  int64 channel_id = 1;
+  optional bool deafened = 2;
+  optional bool muted = 3;
+}
+
+message VoiceAudioCommand {
+  optional bool camera = 1;
+  optional bool deafened = 2;
+  optional bool muted = 3;
+  optional bool screen = 4;
+}
+
+message VoiceStageCommand {
+  VoiceStageAction action = 1;
+  int64 channel_id = 2;
+}
+
+message CallStartCommand {
+  optional uint64 attempt_id = 1;
+  int64 dm_id = 2;
+  optional bool p2p = 3;
+  optional string peer_id = 4;
+  repeated string relays = 5;
+  optional bool video = 6;
+}
+
+message P2pHostingCommand {
+  repeated string ids = 1;
+  string peer_id = 2;
+  repeated RelaySet relay_sets = 3;
+  map<string, StringList> relays = 4;
+}
+
+message P2pWhoCommand {
+  repeated string hosters = 1;
+}
+
+message P2pPeerCommand {
+  int64 message_id = 1;
+  string peer_id = 2;
+}
+
+message CallAcceptCommand {
+  optional uint64 attempt_id = 1;
+  int64 dm_id = 2;
+  optional string peer_id = 3;
+  repeated string relays = 4;
+}
+
+message DirectMessageCommand {
+  int64 dm_id = 1;
+}
+
+message RtcSignalCommand {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  ExtensionObject payload = 3;
+  string to = 4;
+}
+
+message TypingCommand {
+  string scope = 1;
+}
+
+message RoomFollowCommand {
+  repeated string publications = 1;
+}
+
+message RoomVoiceJoinCommand {
+  string channel = 1;
+  string publication = 2;
+}
+
+message RoomRtcCommand {
+  ExtensionObject payload = 1;
+  string to = 2;
+}
+
+message E2eeVerifyCommand {
+  optional string device = 1;
+  ExtensionObject payload = 2;
+  string to = 3;
+  string txn = 4;
+}
+
+message E2eeCallCommand {
+  ExtensionObject payload = 1;
+  string scope = 2;
+}
+
+message GroupReadyCommand {
+  string group = 1;
+  repeated string servers = 2;
+  string from = 3;
+}
+
+message GroupFallbackCommand {
+  string group = 1;
+  optional string after = 2;
+}
+
+// The first command on a socket scoped to a widget. The session ticket is
+// bound to the widget and parent site even for a signed-in viewer.
+message WidgetAuthCommand {
+  string ticket = 1;
+  string parent = 2;
+  optional string token = 3;
+  optional string grant = 4;
+  optional string trust = 5;
+  optional string client = 6;
+}
+
+message VoiceStageAction {
+  oneof action {
+    Empty raise_hand = 1;
+    Empty lower_hand = 2;
+    StageTarget invite = 3;
+    StageTarget move_up = 4;
+    StageTarget move_down = 5;
+    MuteAction mute = 6;
+    SpotlightAction spotlight = 7;
+    StartAction start = 8;
+    Empty end = 9;
+  }
+}
+
+message StageTarget {
+  string username = 1;
+}
+
+message MuteAction {
+  bool muted = 1;
+  string username = 2;
+}
+
+message SpotlightAction {
+  repeated string users = 1;
+}
+
+message StartAction {
+  optional int64 event_id = 1;
+  string topic = 2;
+}

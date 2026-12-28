@@ -1,6 +1,7 @@
 //! Remote accounts are qualified by the authenticated caller. No account type
 //! here carries a local session, a guest grant or site privileges.
 
+pub mod relay;
 pub mod stream;
 
 use std::collections::BTreeSet;

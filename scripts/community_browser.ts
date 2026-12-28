@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { responseBody } from './browser_api'
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
 const PASSWORD = 'community-check-password-9'
@@ -493,7 +494,7 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await looked(A, 'p2p-visitors-desktop-dark')
     const publication = A.waitForResponse(r => r.url().includes('/bridge/publications/') && r.ok())
     await button(visitors, 'Copy public link').click()
-    const { id } = await (await publication).json()
+    const { id } = await responseBody<{ id: string }>(await publication)
     await A.keyboard.press('Escape')
     const guest = await browser.newPage({ serviceWorkers: 'block' })
     guest.on('pageerror', e => errors.push(e.message))

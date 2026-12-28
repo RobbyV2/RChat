@@ -18,6 +18,8 @@ On **each** instance, set `PUBLIC_URL` to its own public HTTPS origin, such as `
 3. Open `/.well-known/rchat` on each site. Check `public_url`, `jwks_uri` and the `fed` section. The federation endpoint ends in `/fed/`. Discovery describes capabilities. The instances also exchange signed Hello messages and check the current rules before using a service.
 4. In **Site administration → Features → Other instances**, check **Instance protocol** on both sites. The default is `FEATURE_FED=on`. If **Allow list only** (`FEATURE_FED_ALLOWLIST`) is on, allow the other host in **Site administration → Other instances** as well.
 
+Instances negotiate live server updates, remote apps and app links separately in the signed Hello exchange. When both sites support level 2 of a feature, they use typed Protobuf payloads for it. Level 1 peers keep using JSON inside the signed calls. During an upgrade each live connection keeps its original format until it reconnects. No proxy or site setting needs to change.
+
 The same page has separate controls for invite previews, public server search, profiles and incoming reports. A search can show only public results the other site offers. Turning off incoming reports still lets people here choose to forward a report. Letters follow the site's remote Letters setting and recipient preferences. The [settings reference](/docs/reference/settings/) lists the individual limits.
 
 **Features → This site's app → Other instances in this site's app** controls whether people can add accounts in the web app this site serves. It operates separately from the instance protocol.

@@ -12,7 +12,7 @@ use super::access::Access;
 use super::calls::{VoiceWait, finalize_call_log, voice_cmd};
 use super::conn::{admit_frame, frame_bucket};
 use super::guests::guest_name;
-use super::protocol::{ClientMsg, Refused};
+use super::protocol::{self, ClientMsg, Refused};
 use super::room_voice;
 use crate::api::access::{Proof, not_found};
 use crate::api::bridge::voice::{GUESTS_NO_VOICE, Guest, SeatHeld, ended};
@@ -79,8 +79,9 @@ async fn send(socket: &mut WebSocket, value: impl serde::Serialize, wait: Durati
     let Ok(text) = serde_json::to_string(&value) else {
         return false;
     };
+    let frame = protocol::outgoing(Frame::Text(text.into()), protocol::protobuf(socket));
     matches!(
-        tokio::time::timeout(wait, socket.send(Frame::Text(text.into()))).await,
+        tokio::time::timeout(wait, socket.send(frame)).await,
         Ok(Ok(()))
     )
 }
@@ -396,7 +397,11 @@ pub(super) async fn run(
         }
         auth = tokio::time::timeout(state.hub.auth_wait(), socket.recv()) => auth,
     };
-    let Ok(Some(Ok(Frame::Text(first)))) = auth else {
+    let binary = protocol::protobuf(&socket);
+    let Ok(Some(Ok(first))) = auth else {
+        return;
+    };
+    let Some(first) = protocol::command(first, binary) else {
         return;
     };
     let Ok(hello) = serde_json::from_str::<Hello>(&first) else {
@@ -503,8 +508,10 @@ pub(super) async fn run(
                 frame = socket.recv() => {
                     heard = Instant::now();
                     match frame {
-                        Some(Ok(Frame::Text(text))) => {
-                            if admit_frame(&mut frames, heard) != Some(true) || !seat.command(&access, &mut socket, &text).await { break; }
+                        Some(Ok(data @ (Frame::Text(_) | Frame::Binary(_)))) => {
+                            if admit_frame(&mut frames, heard) != Some(true) { break; }
+                            let Some(text) = protocol::command(data, binary) else { break };
+                            if !seat.command(&access, &mut socket, &text).await { break; }
                         }
                         Some(Ok(Frame::Pong(_) | Frame::Ping(_))) => {}
                         _ => break,
@@ -627,6 +634,7 @@ async fn watch(
     let mut held: Option<SeatHeld> = None;
     let mut notices = state.bridge.frame_notices();
     let wait = state.limits.ws_send_timeout();
+    let binary = protocol::protobuf(&socket);
     let mut frames = frame_bucket(Instant::now());
     let mut check = tokio::time::interval_at(Instant::now() + RECHECK_EVERY, RECHECK_EVERY);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -648,8 +656,9 @@ async fn watch(
                 frame = socket.recv() => {
                     heard = Instant::now();
                     match frame {
-                        Some(Ok(Frame::Text(text))) => {
+                        Some(Ok(data @ (Frame::Text(_) | Frame::Binary(_)))) => {
                             if admit_frame(&mut frames, heard) != Some(true) { break; }
+                            let Some(text) = protocol::command(data, binary) else { break };
                             let Some((name, addr)) = &guest else { continue };
                             match serde_json::from_str::<ClientMsg>(&text) {
                                 Ok(ClientMsg::RoomVoiceJoin { publication: _, channel: _ }) => {

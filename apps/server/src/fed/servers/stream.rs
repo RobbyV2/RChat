@@ -3,11 +3,13 @@
 
 #![allow(clippy::result_large_err)]
 use super::*;
-use crate::{fanout::Topic, ws::WsEvent};
+use crate::{fanout::Topic, sfu::signal::relay as media, ws::WsEvent};
 use rchat_fed::{
     limits::relay as max,
+    negotiate::Payload,
     servers::{
         PUSH, REALTIME,
+        relay::{self as codec, Command},
         stream::{Conn, Cursor, Delivery, StreamId},
     },
 };
@@ -206,19 +208,6 @@ fn channel_msg(channel: i64, msg: &Value) -> Option<ClientMsg> {
         _ => false,
     };
     ok.then_some(command)
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Command {
-    channel: i64,
-    msg: Value,
-}
-
-impl Command {
-    fn kind(&self) -> &str {
-        self.msg.get("type").and_then(Value::as_str).unwrap_or("")
-    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,750 @@
+syntax = "proto3";
+
+package rchat.p2p.v1;
+
+// The encrypted hello advertises "pb1". When both ends advertise it, a
+// reassembled DATA message (also a control message on a bound bulk pipe)
+// is exactly one PeerFrame. The handshake, authenticated chunks, epochs,
+// counters and binary file blocks keep their original formats.
+message PeerFrame {
+  oneof body {
+    Empty ping = 1;
+    Empty pong = 2;
+    Empty bye = 3;
+    Rekey rk1 = 4;
+    Rekey rk2 = 5;
+    Rekey rk3 = 6;
+    Profile profile = 7;
+    Devices yours = 8;
+    Verification verified = 9;
+    Sas sas = 10;
+    Wake peer_wake_route = 11;
+
+    LetterHave letter_have = 12;
+    LetterWant letter_want = 13;
+    LetterPush letter_push = 14;
+    LetterAck letter_ack = 15;
+
+    // Separate DM and server cases keep their admission paths distinct.
+    Heads heads = 16;
+    Want want = 17;
+    Get get = 18;
+    Events events = 19;
+    Push push = 20;
+    Ack ack = 21;
+    Typing typing = 22;
+    Ranges rs = 23;
+    Ranges rsa = 24;
+    CheckpointRequestPart cpq = 25;
+    CheckpointPart cp = 26;
+    Heads sheads = 27;
+    Want swant = 28;
+    Get sget = 29;
+    Events sevents = 30;
+    Push spush = 31;
+    Ack sack = 32;
+    Typing styping = 33;
+    Ranges srs = 34;
+    Ranges srsa = 35;
+    CheckpointRequestPart scpq = 36;
+    CheckpointPart scp = 37;
+
+    Links grlink = 38;
+    LinkAnswer grlink_ok = 39;
+    Rooms grlink_drop = 40;
+    Rooms ghide = 41;
+    Presence gpresence = 42;
+    PresenceDelta gpd = 43;
+    SignedPresence gps = 44;
+    ChannelTyping gtyping = 45;
+    ChannelTyping ttyping = 46;
+
+    BlobHas blob_has = 47;
+    BlobHasAnswer blob_has_ok = 48;
+    BlobMeta blob_meta = 49;
+    BlobMetaAnswer blob_meta_ok = 50;
+    BlobBlock blob_get = 51;
+    BlobBlock blob_cancel = 52;
+    BlobRefusal blob_no = 53;
+
+    ReadPosts posts_read = 54;
+    PostPage posts_page = 55;
+    Empty posts_changed = 56;
+
+    Call call = 57;
+    Rtc rtc = 58;
+    Voice gvoice = 59;
+    Rtc gvrtc = 60;
+    VoiceRefusal gvrefuse = 61;
+    Guest gvguest = 62;
+    VoiceKey gvkey = 63;
+    Stage gstage = 64;
+    Present gpresent = 65;
+    StagePull gpull = 66;
+    Accept gaccept = 67;
+
+    Redeem gredeem = 68;
+    Admission gredeemed = 69;
+    Join gjoin = 70;
+    Admission gjoined = 71;
+    Invite ginvite = 72;
+    Push gmember = 73;
+    Bundle gbundle = 74;
+    BundleAnswer gbundled = 75;
+    Room gxfer = 76;
+    TransferAnswer gxfered = 77;
+    Cosign gcosign = 78;
+    CosignAnswer gcosigned = 79;
+    Warning gwarn = 80;
+    WarningAck gwarned = 81;
+    Report greport = 82;
+    ReportAnswer greported = 83;
+    Room wbkey = 84;
+    WidgetKeys wbkeyed = 85;
+    Onboarding onb_answer = 86;
+    OnboardingAnswer onb_answered = 87;
+  }
+}
+
+message Empty {}
+
+// Wrappers retain an explicitly empty list, e.g. a full empty frontier
+// instead of a delta, or an empty set of relays.
+message TextList {
+  repeated string values = 1;
+}
+
+message ByteList {
+  repeated bytes values = 1;
+}
+
+// Immutable preimage of an existing P2P signature or digest. The verifier
+// requires the exact canonical encoding, including all future signed fields.
+message CanonicalRecord {
+  bytes preimage = 1;
+}
+
+message Rekey {
+  bytes handshake = 1;
+}
+
+message PictureFile {
+  bytes hash = 1;
+  uint32 size = 2;
+}
+
+message Picture {
+  PictureFile small = 1;
+  PictureFile large = 2;
+  PictureFile animation = 3;
+}
+
+message Profile {
+  CanonicalRecord profile = 1;
+  optional string binding = 2;
+  Picture picture = 3;
+  optional string reply_preference = 4;
+}
+
+message Devices {
+  repeated CanonicalRecord certificates = 1;
+  repeated CanonicalRecord revocations = 2;
+}
+
+message Verification {
+  string nonce = 1;
+}
+
+message Sas {
+  string transaction = 1;
+  SasStep step = 2;
+}
+
+message SasStep {
+  string kind = 1;
+  optional string transaction = 2;
+  optional string from_device = 3;
+  optional bytes commit = 4;
+  optional bytes responder_key = 5;
+  optional bytes initiator_key = 6;
+  optional bytes account_mac = 7;
+  optional bytes device_mac = 8;
+  optional string reason = 9;
+}
+
+message Wake {
+  CanonicalRecord route = 1;
+}
+
+// LetterObject and Snapshot are signed with their original bytes. Forward
+// those bytes intact, including unknown fields. A blind recipient is a
+// 22-character prefix, not a complete base64url-encoded byte sequence.
+enum RecipientField {
+  RECIPIENT_FIELD_UNSPECIFIED = 0;
+  RECIPIENT_FIELD_TO = 1;
+  RECIPIENT_FIELD_CC = 2;
+  RECIPIENT_FIELD_BCC = 3;
+}
+
+message LetterHave {
+  repeated bytes digest = 1;
+}
+
+message LetterWant {
+  repeated bytes ids = 1;
+}
+
+message LetterAck {
+  repeated bytes ids = 1;
+  optional bool unsupported = 2;
+}
+
+message LetterPush {
+  LetterBundle bundle = 1;
+}
+
+message LetterBundle {
+  bytes id = 1;
+  string to = 2;
+  RecipientField via = 3;
+  uint32 start = 4;
+  repeated bytes objects = 5;
+  bool more = 6;
+  ByteList snapshots = 7;
+  optional uint32 snapshot_start = 8;
+  optional bool snapshot_more = 9;
+  optional string carrier = 10;
+}
+
+// The event id covers the full canonical core. The content digest inside
+// that core covers the optional content. A stub has no content.
+message SignedEvent {
+  CanonicalRecord core = 1;
+  CanonicalRecord content = 2;
+  bytes device_signature = 3;
+  optional bytes identity_signature = 4;
+  optional bytes identity_key = 5;
+}
+
+message Heads {
+  string room = 1;
+  TextList caps = 2;
+  optional bool ask = 3;
+  optional bytes digest = 4;
+  ByteList heads = 5;
+  ByteList state = 6;
+  ByteList heads_added = 7;
+  ByteList heads_removed = 8;
+  ByteList state_added = 9;
+  ByteList state_removed = 10;
+}
+
+message Want {
+  string room = 1;
+  uint64 rid = 2;
+  repeated bytes from = 3;
+  repeated bytes have = 4;
+  uint32 limit = 5;
+  optional bytes have_filter = 6;
+  optional bool state = 7;
+  optional bool bulk = 8;
+}
+
+message Get {
+  string room = 1;
+  uint64 rid = 2;
+  repeated bytes ids = 3;
+}
+
+message Events {
+  string room = 1;
+  uint64 rid = 2;
+  repeated SignedEvent events = 3;
+  bool more = 4;
+  optional bool denied = 5;
+}
+
+message Push {
+  string room = 1;
+  SignedEvent event = 2;
+}
+
+message Ack {
+  string room = 1;
+  repeated bytes ids = 2;
+  ByteList drop = 3;
+  ByteList full = 4;
+  ByteList later = 5;
+}
+
+message Typing {
+  string room = 1;
+  bool on = 2;
+  optional string thread = 3;
+}
+
+message Ranges {
+  string room = 1;
+  uint64 rid = 2;
+  repeated IdRange ranges = 3;
+}
+
+message IdRange {
+  string lo = 1;
+  optional string hi = 2;
+  optional string fingerprint = 3;
+  ByteList ids = 4;
+}
+
+message CheckpointRequestPart {
+  string room = 1;
+  uint32 at = 2;
+}
+
+message CheckpointPart {
+  string room = 1;
+  uint32 at = 2;
+  uint32 count = 3;
+  // A fragment of the signed checkpoint archive, reassembled before use.
+  string data = 4;
+}
+
+message Links {
+  repeated string rooms = 1;
+  TextList caps = 2;
+}
+
+message LinkAnswer {
+  repeated string rooms = 1;
+  repeated string busy = 2;
+  TextList caps = 3;
+}
+
+message Rooms {
+  repeated string rooms = 1;
+}
+
+message Presence {
+  string room = 1;
+  repeated string online = 2;
+}
+
+message PresenceEntry {
+  string identity = 1;
+  uint64 age = 2;
+  uint32 hops = 3;
+}
+
+message PresenceDelta {
+  string room = 1;
+  repeated PresenceEntry online = 2;
+}
+
+message SignedClaim {
+  string identity = 1;
+  uint64 age = 2;
+  uint32 hops = 3;
+  uint64 stamp = 4;
+  string device = 5;
+  bytes signature = 6;
+}
+
+message SignedPresence {
+  string room = 1;
+  repeated SignedClaim online = 2;
+}
+
+message ChannelTyping {
+  string room = 1;
+  string channel = 2;
+  optional string root = 3;
+  bool on = 4;
+  optional string identity = 5;
+}
+
+message BlobHas {
+  uint64 rid = 1;
+  repeated bytes hashes = 2;
+}
+
+message BlobHasAnswer {
+  uint64 rid = 1;
+  repeated bytes have = 2;
+  repeated BlobMetadata metas = 3;
+  uint32 credit = 4;
+}
+
+message BlobMetadata {
+  bytes hash = 1;
+  uint64 size = 2;
+  repeated bytes blocks = 3;
+  TextList pictures = 4;
+}
+
+message BlobMeta {
+  uint64 rid = 1;
+  bytes hash = 2;
+  uint32 from = 3;
+}
+
+message BlobMetaAnswer {
+  uint64 rid = 1;
+  bytes hash = 2;
+  uint64 size = 3;
+  uint32 from = 4;
+  repeated bytes blocks = 5;
+  bool more = 6;
+  uint32 credit = 7;
+}
+
+message BlobBlock {
+  bytes hash = 1;
+  uint32 block = 2;
+}
+
+message BlobRefusal {
+  optional uint64 rid = 1;
+  optional bytes hash = 2;
+  optional uint32 block = 3;
+  string reason = 4;
+}
+
+message ReadPosts {
+  bytes request = 1;
+  optional string id = 2;
+  optional string before = 3;
+  optional bytes image = 4;
+}
+
+message PostPage {
+  bytes request = 1;
+  repeated Post items = 2;
+  optional string next = 3;
+  optional bytes thumbnail = 4;
+}
+
+message Post {
+  string author = 1;
+  string id = 2;
+  string body = 3;
+  string audience = 4;
+  uint64 created = 5;
+  optional uint64 edited = 6;
+  PostImage image = 7;
+}
+
+message PostImage {
+  bytes id = 1;
+  string mime = 2;
+  uint32 size = 3;
+  uint32 width = 4;
+  uint32 height = 5;
+}
+
+message Call {
+  string room = 1;
+  string id = 2;
+  string op = 3;
+  optional bool video = 4;
+  TextList relays = 5;
+}
+
+message Rtc {
+  string to = 1;
+  RtcTarget target = 2;
+  optional string call = 3;
+  RtcPayload payload = 4;
+  optional string guest = 5;
+}
+
+message RtcTarget {
+  string room = 1;
+  optional string channel = 2;
+}
+
+message RtcPayload {
+  Description description = 1;
+  Candidate candidate = 2;
+  optional bool muted = 3;
+  optional bool cam = 4;
+  optional bool screen = 5;
+  optional bool restart = 6;
+  optional string sid = 7;
+  optional string rsid = 8;
+  optional string preview = 9;
+  Sources sources = 10;
+  Sources watch = 11;
+  FrameKey frame_key = 12;
+}
+
+message Description {
+  string kind = 1;
+  optional string sdp = 2;
+}
+
+message Candidate {
+  string candidate = 1;
+  optional string sdp_mid = 2;
+  optional uint32 sdp_mline_index = 3;
+  optional string username_fragment = 4;
+}
+
+message Sources {
+  optional string camera = 1;
+  optional string screen = 2;
+}
+
+message FrameKey {
+  uint32 id = 1;
+  bytes key = 2;
+}
+
+message Voice {
+  string room = 1;
+  string channel = 2;
+  bool on = 3;
+  uint64 stamp = 4;
+  optional bool video = 5;
+  TextList relays = 6;
+  optional string identity = 7;
+  string device = 8;
+  bytes signature = 9;
+  VoiceAudio audio = 10;
+  VoiceVideo visual = 11;
+  VoiceSeat seat = 12;
+  VoiceSfu sfu = 13;
+}
+
+message VoiceAudio {
+  optional bool muted = 1;
+  optional bool deafened = 2;
+  bytes signature = 3;
+}
+
+message VoiceVideo {
+  optional bool camera = 1;
+  optional bool screen = 2;
+  bytes signature = 3;
+}
+
+message VoiceSeat {
+  uint64 joined = 1;
+  bytes signature = 2;
+}
+
+message VoiceSfu {
+  string host = 1;
+  optional string rid = 2;
+  optional uint64 sid = 3;
+  bytes signature = 4;
+}
+
+message VoiceRefusal {
+  string room = 1;
+  string channel = 2;
+  repeated string relays = 3;
+}
+
+message Guest {
+  string room = 1;
+  string channel = 2;
+  string guest = 3;
+  bool on = 4;
+  uint64 stamp = 5;
+  optional bool hushed = 6;
+}
+
+message VoiceKey {
+  string room = 1;
+  string channel = 2;
+  uint32 id = 3;
+  bytes key = 4;
+}
+
+message Stage {
+  string room = 1;
+  string channel = 2;
+  repeated StageRecord records = 3;
+}
+
+message StageRecord {
+  CanonicalRecord record = 1;
+  string device = 2;
+  bytes signature = 3;
+}
+
+message Present {
+  string room = 1;
+  string channel = 2;
+  string identity = 3;
+  string sid = 4;
+  string device = 5;
+  uint64 stamp = 6;
+  bool hand = 7;
+  string digest = 8;
+  bytes signature = 9;
+}
+
+message StagePull {
+  string room = 1;
+  string channel = 2;
+  string sid = 3;
+}
+
+message Accept {
+  string room = 1;
+  string channel = 2;
+  string identity = 3;
+  string sid = 4;
+  string device = 5;
+  uint64 stamp = 6;
+  string invitation = 7;
+  bytes signature = 8;
+}
+
+message Room {
+  string room = 1;
+}
+
+message Redeem {
+  string room = 1;
+  optional string code = 2;
+  string secret = 3;
+  CanonicalRecord profile = 4;
+}
+
+message Join {
+  string room = 1;
+  CanonicalRecord profile = 2;
+  optional bytes password_key = 3;
+}
+
+message PasswordSettings {
+  bytes salt = 1;
+  uint32 memory = 2;
+  uint32 iterations = 3;
+  uint32 parallelism = 4;
+}
+
+message Admission {
+  string room = 1;
+  bool ok = 2;
+  optional string why = 3;
+  SignedEvent event = 4;
+  PasswordSettings password = 5;
+}
+
+message Invite {
+  string room = 1;
+  string name = 2;
+  Picture picture = 3;
+  SignedEvent event = 4;
+}
+
+message Bundle {
+  string room = 1;
+  CanonicalRecord genesis = 2;
+}
+
+message Certificate {
+  bytes device_certificate = 1;
+}
+
+message BundleAnswer {
+  string room = 1;
+  bool ok = 2;
+  Certificate bundle = 3;
+}
+
+message TransferAnswer {
+  string room = 1;
+  bool ok = 2;
+  SignedEvent successor = 3;
+}
+
+message Cosign {
+  string room = 1;
+  SignedEvent successor = 2;
+  SignedEvent genesis = 3;
+}
+
+message Cosignature {
+  bytes signature = 1;
+  optional bytes identity_key = 2;
+}
+
+message CosignAnswer {
+  string room = 1;
+  bool ok = 2;
+  Cosignature signature = 3;
+}
+
+message Warning {
+  string room = 1;
+  string id = 2;
+  string reason = 3;
+}
+
+message WarningAck {
+  string room = 1;
+  string id = 2;
+}
+
+message Report {
+  string room = 1;
+  string id = 2;
+  string form = 3;
+  string reason = 4;
+  optional string note = 5;
+  ReportSubject about = 6;
+  optional string auto = 7;
+  optional string aid = 8;
+  ReportSource via = 9;
+}
+
+message ReportSubject {
+  string kind = 1;
+  optional string id = 2;
+  optional string channel = 3;
+  optional string identity = 4;
+}
+
+message ReportSource {
+  string auto = 1;
+}
+
+message ReportAnswer {
+  string room = 1;
+  string id = 2;
+  bool ok = 3;
+}
+
+message WidgetLink {
+  string frame = 1;
+  string id = 2;
+  optional string key = 3;
+}
+
+message WidgetKeys {
+  string room = 1;
+  bool ok = 2;
+  repeated WidgetLink frames = 3;
+}
+
+message Application {
+  map<string, string> fields = 1;
+}
+
+message Onboarding {
+  string room = 1;
+  optional uint32 version = 2;
+  map<string, TextList> answers = 3;
+  // An empty application clears a submission. Absence leaves it alone.
+  Application application = 4;
+}
+
+message OnboardingAnswer {
+  string room = 1;
+  bool ok = 2;
+  TextList left = 3;
+}

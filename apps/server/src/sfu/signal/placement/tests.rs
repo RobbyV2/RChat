@@ -19,7 +19,7 @@ fn worker() -> (Arc<Sfu>, mpsc::Receiver<Cmd>) {
 }
 
 #[tokio::test]
-async fn standalone_dispatch_keeps_the_worker_sid_and_original_wire() {
+async fn standalone_dispatch_keeps_the_worker_sid_and_typed_signals() {
     let (state, path) = temp_state("sfu_local_dispatch").await;
     let (media, mut rx) = worker();
     let state = state.with_sfu(Some(media));
@@ -49,11 +49,7 @@ async fn standalone_dispatch_keeps_the_worker_sid_and_original_wire() {
     let (mut peer, answer) = joined.unwrap();
     assert_eq!((peer.sid, answer.as_str()), (17, "answer"));
     out.send(Signal::Gone { sid: 44 }).await.unwrap();
-    let text = peer.next().await.unwrap();
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&text).unwrap(),
-        json!({"type":"gone","sid":44})
-    );
+    assert_eq!(peer.next().await, Some(Signal::Gone { sid: 44 }));
     assert!(peer.command(&state, Control::Answer("next".into())).await);
     assert!(matches!(rx.recv().await, Some(Cmd::Answer { sid:17, sdp }) if sdp == "next"));
     assert!(peer.renew(&state, admit()).await);
@@ -130,43 +126,6 @@ async fn the_owner_requires_the_exact_live_session_and_current_voice_seat() {
         .unwrap();
     assert!(caller.admit(&state).await.is_err());
     done(state, path).await;
-}
-
-#[test]
-fn control_frames_have_no_bearer_or_client_selectable_worker_sid() {
-    let open = Body::Open(Open {
-        handle: "1".repeat(32),
-        uid: 3,
-        target: SfuTarget::Dm { dm_id: 7 },
-        offer: "offer".into(),
-        subscriptions: true,
-    });
-    let serialized = serde_json::to_value(open).unwrap();
-    assert_eq!(
-        serialized,
-        json!({"Open":{
-            "handle":"1".repeat(32),"uid":3,"target":{"kind":"dm","dm_id":7},
-            "offer":"offer","subscriptions":true
-        }})
-    );
-    let offer: Binding =
-        serde_json::from_value(json!({"sid":7, "mid":"0","track":"audio"})).unwrap();
-    let outgoing = Body::Command(Control::Offer("sdp".into(), vec![offer]));
-    let encoded = serde_json::to_vec(&outgoing).unwrap();
-    let decoded: Body = serde_json::from_slice(&encoded).unwrap();
-    assert!(matches!(decoded, Body::Command(Control::Offer(sdp,b)) if sdp=="sdp" && b.len()==1));
-    for reason in [
-        Refusal::NotFound,
-        Refusal::Full,
-        Refusal::CallFull,
-        Refusal::BadOffer,
-        Refusal::TooMany,
-    ] {
-        let encoded = serde_json::to_vec(&Reply::Rejected(reason)).unwrap();
-        assert!(
-            matches!(serde_json::from_slice::<Reply>(&encoded), Ok(Reply::Rejected(r)) if r == reason)
-        );
-    }
 }
 
 #[tokio::test]
@@ -395,10 +354,7 @@ async fn sealed_dispatch_reaches_the_remote_worker_and_stops_on_revocation() {
         let (mut peer, answer) = joined.unwrap();
         assert_eq!((peer.sid, answer.as_str()), (17, "answer"));
         out.send(Signal::Gone { sid: 44 }).await.unwrap();
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&peer.next().await.unwrap()).unwrap(),
-            json!({"type":"gone","sid":44})
-        );
+        assert_eq!(peer.next().await, Some(Signal::Gone { sid: 44 }));
         assert!(peer.command(&edge, Control::Answer("updated".into())).await);
         assert!(matches!(rx.recv().await, Some(Cmd::Answer {sid:17,sdp}) if sdp=="updated"));
         assert!(peer.renew(&edge, caller.admit(&edge).await.unwrap()).await);

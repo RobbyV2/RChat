@@ -14,31 +14,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use prost::Message;
+pub(crate) use rchat_fed::apps::Method;
 use rchat_fed::{
+    apps::{AUTH, RESPONSE},
     call::{Call, Envelope, Origin, Ports, sign_call},
-    pb,
 };
 use serde_json::Value;
 use sqlx::AnyConnection;
-
-const REQUEST: usize = 1024 * 1024;
-const RESPONSE: usize = 2 * REQUEST;
-const AUTH: usize = 16 * 1024;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Method {
-    Open,
-    Page,
-    Write,
-    Run,
-    Signal,
-    DocState,
-    DocEdit,
-    Subscribe,
-    Push,
-    Revoked,
-}
 
 fn unavailable() -> ApiError {
     ApiError::unavailable_at(
@@ -58,80 +40,6 @@ pub(crate) async fn identity(conn: &mut AnyConnection, peer: &Origin) -> Result<
 async fn enabled(state: &AppState) -> bool {
     let settings = Settings::cached(&state.db).await;
     settings.fed && settings.workspace_apps && settings.apps_remote
-}
-
-macro_rules! calls {
-    ($($method:ident => $request:ident, $response:ident);+ $(;)?) => {
-        impl Method {
-            const ALL: &'static [Self] = &[$(Self::$method),+];
-
-            fn path(self) -> &'static str {
-                match self {
-                    $(Self::$method => concat!("/rchat.fed.v1.AppsService/",stringify!($method))),+
-                }
-            }
-
-            fn reply_path(self) -> &'static str {
-                // Never a routable call. A reply signature therefore cannot
-                // authorize a request with the same JSON and nonce.
-                match self {
-                    $(Self::$method => concat!("/rchat.fed.v1.AppsService/",stringify!($method),"/Reply")),+
-                }
-            }
-
-            fn encode(self, nonce: [u8;16], payload:Vec<u8>) -> Result<Vec<u8>,ApiError> {
-                if payload.is_empty() || payload.len() > REQUEST {
-                    return Err(ApiError::invalid("Keep the request within 1 MiB.", "input"));
-                }
-                Ok(match self {
-                    $(Self::$method => pb::$request { nonce:nonce.to_vec(), payload }.encode_to_vec()),+
-                })
-            }
-
-            fn read(self, body:&[u8]) -> Option<([u8;16],Value)> {
-                let (nonce, payload) = match self {
-                    $(Self::$method => {
-                        let msg = pb::decode::<pb::$request>(body,REQUEST + 64).ok()?;
-                        (msg.nonce,msg.payload)
-                    }),+
-                };
-                if payload.len() > REQUEST {return None}
-                let request:Value = serde_json::from_slice(&payload).ok()?;
-                request.is_object().then_some((nonce.try_into().ok()?,request))
-            }
-
-            fn answer(self, authorization:String, payload:Vec<u8>) -> Vec<u8> {
-                match self {
-                    $(Self::$method => pb::$response { authorization, payload }.encode_to_vec()),+
-                }
-            }
-
-            fn unpack(self, body:&[u8]) -> Result<(String,Vec<u8>),ApiError> {
-                let (authorization,payload) = match self {
-                    $(Self::$method => {
-                        let msg = pb::decode::<pb::$response>(body, RESPONSE + AUTH + 64).map_err(|_| unavailable())?;
-                        (msg.authorization,msg.payload)
-                    }),+
-                };
-                if authorization.is_empty() || authorization.len() > AUTH || payload.is_empty() || payload.len() > RESPONSE {
-                    return Err(unavailable());
-                }
-                Ok((authorization,payload))
-            }
-        }
-    };
-}
-calls! {
-    Open => AppsServiceOpenRequest, AppsServiceOpenResponse;
-    Page => AppsServicePageRequest, AppsServicePageResponse;
-    Write => AppsServiceWriteRequest, AppsServiceWriteResponse;
-    Run => AppsServiceRunRequest, AppsServiceRunResponse;
-    Signal => AppsServiceSignalRequest, AppsServiceSignalResponse;
-    DocState => AppsServiceDocStateRequest, AppsServiceDocStateResponse;
-    DocEdit => AppsServiceDocEditRequest, AppsServiceDocEditResponse;
-    Subscribe => AppsServiceSubscribeRequest, AppsServiceSubscribeResponse;
-    Push => AppsServicePushRequest, AppsServicePushResponse;
-    Revoked => AppsServiceRevokedRequest, AppsServiceRevokedResponse;
 }
 
 pub(super) fn protocol_routes() -> Router<AppState> {
@@ -154,7 +62,7 @@ async fn receive(state: &AppState, headers: &HeaderMap, body: &[u8], method: Met
         Ok(peer) => peer,
         Err(error) => return error,
     };
-    let Some((nonce, request)) = method.read(body) else {
+    let Some((nonce, format, request)) = method.read(body) else {
         return incoming::invalid(state, &peer, headers, method.path()).await;
     };
     let Some(local) = hello::local(state) else {
@@ -186,12 +94,9 @@ async fn receive(state: &AppState, headers: &HeaderMap, body: &[u8], method: Met
         Err(e) if e.failed() => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
         Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
-    let Ok(payload) = serde_json::to_vec(&value) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    if payload.len() > RESPONSE {
+    let Some(payload) = method.reply_payload(format, &value) else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    }
+    };
     let signed = sign_call(
         &hello::signer(state, &local),
         &Call {
@@ -222,10 +127,13 @@ pub(crate) async fn send(
     }
     let local = hello::local(state).ok_or_else(not_found)?;
     let nonce = rchat_crypto::random::array::<16>().map_err(ApiError::internal)?;
-    let payload = method.encode(
-        nonce,
-        serde_json::to_vec(&request).map_err(ApiError::internal)?,
-    )?;
+    let row = peers::read(&state.db, peer.authority())
+        .await?
+        .filter(|row| apps::permitted(row) == Some(instance))
+        .ok_or_else(not_found)?;
+    let payload = method
+        .encode(nonce, row.payload("apps"), &request)
+        .ok_or_else(|| ApiError::invalid("Keep the request within 1 MiB.", "input"))?;
     let body = outgoing::pinned_call(
         state,
         peer,
@@ -260,7 +168,7 @@ fn checked(
     body: &[u8],
     now: i64,
 ) -> Result<Value, ApiError> {
-    let (authorization, payload) = method.unpack(body)?;
+    let (authorization, payload) = method.unpack(body).ok_or_else(unavailable)?;
     let env =
         Envelope::read(Some(&authorization), &Ports::Any, audience).map_err(|_| unavailable())?;
     let h = env.head();
@@ -277,11 +185,7 @@ fn checked(
         .map_err(|_| unavailable())?;
     env.check_signature(&row.keys())
         .map_err(|_| unavailable())?;
-    let value: Value = serde_json::from_slice(&payload).map_err(|_| unavailable())?;
-    if !value.is_object() {
-        return Err(unavailable());
-    }
-    Ok(value)
+    method.read_reply(&payload).ok_or_else(unavailable)
 }
 
 #[cfg(test)]
@@ -291,31 +195,7 @@ mod tests {
         api::test_util::{done, temp_state},
         instance::Instance,
     };
-    use rchat_fed::levels::Service;
-
-    #[test]
-    fn only_calls_are_routable_and_each_codec_checks_bounds() {
-        for &method in Method::ALL {
-            assert_eq!(Service::of_method(method.path()), Some(Service::Apps));
-            assert_eq!(Service::of_method(method.reply_path()), None);
-            let bytes = method.encode([9; 16], br#"{"app":42}"#.to_vec()).unwrap();
-            let (nonce, value) = method.read(&bytes).unwrap();
-            assert_eq!(nonce, [9; 16]);
-            assert_eq!(value["app"], 42);
-            assert!(method.read(&[]).is_none());
-            assert!(
-                method
-                    .read(&method.encode([1; 16], b"null".to_vec()).unwrap())
-                    .is_none()
-            );
-            assert!(method.encode([0; 16], vec![0; REQUEST + 1]).is_err());
-            assert!(
-                method
-                    .unpack(&method.answer(String::new(), b"{}".to_vec()))
-                    .is_err()
-            );
-        }
-    }
+    use rchat_fed::negotiate::Payload;
 
     #[tokio::test]
     async fn a_signed_lease_reply_is_bound_to_its_method_peer_and_exact_request() {
@@ -332,7 +212,10 @@ mod tests {
         let audience = "https://member.example";
         let now = home.clock.unix();
         let nonce = [8; 16];
-        let payload = br#"{"lease":"granted"}"#.to_vec();
+        let value =
+            serde_json::json!({"data":{"signals":[]}, "lease":"granted", "expires_at":now + 60});
+        let payload = method.reply_payload(Payload::Protobuf, &value).unwrap();
+        assert_eq!(Payload::detect(&payload), Payload::Protobuf);
         let answer = sign_call(
             &signer,
             &Call {
@@ -355,7 +238,11 @@ mod tests {
         assert!(checked(&row, audience, Method::Push, nonce, &wire, now).is_err());
         assert!(checked(&row, audience, method, [0; 16], &wire, now).is_err());
         assert!(checked(&row, "https://other.example", method, nonce, &wire, now).is_err());
-        let changed = method.answer(answer.authorization, b"{}".to_vec());
+        // Even a valid level-1 projection of the same answer has different signed bytes.
+        let changed = method.answer(
+            answer.authorization,
+            method.reply_payload(Payload::Json, &value).unwrap(),
+        );
         assert!(checked(&row, audience, method, nonce, &changed, now).is_err());
         row.health.id = Some("a replacement".to_owned());
         assert!(checked(&row, audience, method, nonce, &wire, now).is_err());

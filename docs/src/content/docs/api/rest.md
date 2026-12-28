@@ -10,9 +10,30 @@ The [REST API reference](/docs/reference/api/) lists every endpoint with paramet
 ## Conventions
 
 - Paths start with `/api/v1`. `/api/...` without a version is the latest version.
-- Bodies are JSON. Timestamps are Unix seconds unless a field says otherwise.
+- JSON is the default for structured bodies. Clients can also negotiate Protobuf. Timestamps are Unix seconds unless a field says otherwise.
 - Server names and usernames match case-insensitively by their lowercase form. Answers carry the lowercase `name` or `username` and a `display_name`.
 - List endpoints answer with a JSON array. When more items follow, the `X-Next-Cursor` header holds an opaque cursor for the `cursor` query parameter of the next page. The header is absent on the last page. Each endpoint lists a page size.
+
+## Protobuf bodies
+
+Use the same HTTP method, URL, credentials, trust tokens, and OpenAPI fields. To request a binary answer, include this header on an ordinary API call.
+
+```http
+Accept: application/vnd.rchat.v1+protobuf, application/json;q=0.9
+```
+
+Read the response's `Content-Type` on each call, including errors. The web client, Rust and Python libraries, and CLI send JSON until the instance returns a Protobuf answer. They then send supported bodies with `Content-Type: application/vnd.rchat.v1+protobuf`. A JSON request can receive a binary answer and vice versa. A 415 switches subsequent requests back to JSON. Clients never repeat a write to negotiate a format. Status codes, pagination, retry headers and permission checks are unchanged.
+
+The [client libraries](/docs/api/client-library/) handle negotiation automatically. Rust's `client.api().call` and Python's `raw=True` still return JSON bytes for structured responses and the original bytes for file downloads.
+
+The body is one `rchat.api.v1.Document` from `proto/rchat/api/v1/api.proto`. Its field names and values follow the operation's existing schema. For example, `{"ok":true}` has one name, `ok`, and two nodes. The root declares an object of size one and the next node has name index 1 and Boolean value true.
+
+- Encode fields in ascending tag order with the generated Protobuf encoders. Use one unique table entry per field name, in first-use order. Names and string values contain strict UTF-8, preserving a leading U+FEFF.
+- Write the root and its descendants in preorder. Objects and arrays count immediate children. Each object member has a one-based name index. The root and array elements have index zero. Omit absent fields and encode explicit null with `null_value = true`.
+- Use unsigned integers for nonnegative whole numbers, signed integers for negative ones, and doubles for finite fractional numbers. Integer fields keep all 64 bits. A repeated object key or singular wire field, an unknown tag, an invalid reference or an incomplete tree is rejected.
+- A document allows up to 65,536 nodes, 8,192 names and 48 levels below its root. Both the wire body and its expanded JSON representation must fit in 4 MiB. Each route's existing limits also apply. A large or unrepresentable answer can still arrive as JSON.
+
+Multipart uploads, raw files, forms, streams, signed bodies, compressed and ETag-protected responses, incoming webhooks and external protocols retain their own formats. An upload can still receive a binary API result. Discovery through `/.well-known/rchat` stays JSON.
 
 ## Application permissions
 

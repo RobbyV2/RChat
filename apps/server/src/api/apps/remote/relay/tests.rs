@@ -489,10 +489,9 @@ async fn bearer_route_and_signed_push_and_revocation_use_distinct_channels() {
         http::{Request, StatusCode, header},
         routing::post,
     };
-    use prost::Message;
     use rchat_fed::{
         call::{Call, sign_call},
-        pb,
+        negotiate::Payload,
     };
     use tower::ServiceExt;
 
@@ -538,26 +537,36 @@ async fn bearer_route_and_signed_push_and_revocation_use_distinct_channels() {
     let (route, _) = start(&member, &owner, &session, &token).await;
     let hint = push(&session, &token, 1);
     let revoke = json!({"member":route.member,"app":APP,"session":session});
-    for (name, notice, expected) in [
-        ("Push", hint.clone(), StatusCode::OK),
-        ("Push", hint.clone(), StatusCode::NOT_FOUND),
-        ("Revoked", revoke.clone(), StatusCode::OK),
-        ("Revoked", revoke, StatusCode::OK),
-        ("Push", hint, StatusCode::NOT_FOUND),
+    for (operation, format, notice, expected) in [
+        (
+            Method::Push,
+            Payload::Protobuf,
+            hint.clone(),
+            StatusCode::OK,
+        ),
+        (
+            Method::Push,
+            Payload::Json,
+            hint.clone(),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::Revoked,
+            Payload::Protobuf,
+            revoke.clone(),
+            StatusCode::OK,
+        ),
+        (Method::Revoked, Payload::Json, revoke, StatusCode::OK),
+        (Method::Push, Payload::Protobuf, hint, StatusCode::NOT_FOUND),
     ] {
-        let method = format!("/rchat.fed.v1.AppsService/{name}");
-        let nonce = rchat_crypto::random::array::<16>().unwrap().to_vec();
-        let payload = serde_json::to_vec(&notice).unwrap();
-        let body = match name {
-            "Push" => pb::AppsServicePushRequest { nonce, payload }.encode_to_vec(),
-            "Revoked" => pb::AppsServiceRevokedRequest { nonce, payload }.encode_to_vec(),
-            _ => unreachable!(),
-        };
+        let method = operation.path();
+        let nonce = rchat_crypto::random::array::<16>().unwrap();
+        let body = operation.encode(nonce, format, &notice).unwrap();
         let signed = sign_call(
             &signer,
             &Call {
                 aud: LOCAL,
-                method: &method,
+                method,
                 body: &body,
                 now: member.clock.unix(),
                 jti: rchat_crypto::random::array().unwrap(),
@@ -573,7 +582,15 @@ async fn bearer_route_and_signed_push_and_revocation_use_distinct_channels() {
         let response = Box::pin(crate::fed::routes(member.clone()).oneshot(request))
             .await
             .unwrap();
-        assert_eq!(response.status(), expected, "{name}");
+        assert_eq!(response.status(), expected, "{operation:?}");
+        if expected == StatusCode::OK {
+            let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let (_, payload) = operation.unpack(&bytes).unwrap();
+            assert_eq!(Payload::detect(&payload), format);
+            assert_eq!(operation.read_reply(&payload), Some(json!({"ok":true})));
+        }
     }
     done(member, mp).await;
     done(home, hp).await;

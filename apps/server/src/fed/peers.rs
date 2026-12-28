@@ -12,7 +12,7 @@ use rchat_fed::{
     keys::{self, Jwk, KeySet},
     levels::Service,
     limits::{call::JTI_KEEP, hello},
-    negotiate::{Caps, Level},
+    negotiate::{Caps, Level, Payload},
     pb::CallHead,
     registry,
 };
@@ -34,7 +34,7 @@ pub(super) fn local_caps() -> &'static Caps {
                 if !features.iter().any(|level: &Level| level.name == *name) {
                     features.push(Level {
                         name: name.to_string(),
-                        level: 1,
+                        level: Payload::level(name),
                         min: 1,
                     });
                 }
@@ -81,6 +81,13 @@ pub(super) struct Record {
 }
 
 impl Record {
+    pub(super) fn payload(&self, feature: &str) -> Payload {
+        match &self.health.caps {
+            Some(caps) if self.negotiated => Payload::negotiated(feature, local_caps(), caps),
+            _ => Payload::Json,
+        }
+    }
+
     pub(super) fn new(host: &str) -> Self {
         Self {
             health: health::fresh(host, None),

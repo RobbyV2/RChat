@@ -9,7 +9,7 @@ use super::peer::{OutMedia, OutState, Peer};
 use super::video::Role;
 use super::{Sid, Signal};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Source {
     Audio,
@@ -18,18 +18,19 @@ pub(super) enum Source {
     Screen,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Subscription {
-    sid: Sid,
-    track: String,
-    source: Source,
+    pub(super) sid: Sid,
+    pub(super) track: String,
+    pub(super) source: Source,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub(crate) struct Binding {
-    sid: Sid,
-    track: String,
-    mid: String,
+    pub(super) sid: Sid,
+    pub(super) track: String,
+    pub(super) mid: String,
 }
 
 impl Peer {

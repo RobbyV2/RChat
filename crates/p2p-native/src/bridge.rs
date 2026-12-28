@@ -1,10 +1,10 @@
-//! The bridge end of the instance's relay. One private WebSocket carries JSON control
-//! messages and opaque binary frames prefixed with a big-endian 32-bit pipe number.
+//! The bridge end of the instance's relay. One private WebSocket carries negotiated
+//! controls and opaque binary frames prefixed with a big-endian 32-bit pipe number.
 use crate::socket::{self, Socket};
 use futures_util::{SinkExt, StreamExt};
 use rchat_p2p::{
     host::{Channel, LinkId, LinkInput, Links, Local, Signal},
-    proto::limits,
+    proto::{bridge as wire, limits},
 };
 use serde_json::{Value, json};
 use std::{
@@ -34,7 +34,7 @@ pub use {config::Config, service::run};
 #[cfg(test)]
 mod tests;
 
-const LINK_MAX: usize = 4 * 1024 * 1024;
+const LINK_MAX: usize = wire::LINK_MAX;
 const FRAME_MAX: usize = 64 * 1024;
 const QUEUE_BYTES: usize = 8 * 1024 * 1024;
 const QUEUE: usize = 256;
@@ -63,6 +63,7 @@ struct Out {
 
 struct State {
     peer: String,
+    protobuf: bool,
     online: bool,
     serving: bool,
     listening: bool,
@@ -91,6 +92,11 @@ impl State {
     }
 
     fn say(&mut self, value: Value) -> Result<(), Local> {
+        if self.protobuf
+            && let Some(bytes) = wire::encode_client(&value)
+        {
+            return self.send(Message::Binary(bytes.into()), None);
+        }
         self.send(Message::Text(value.to_string().into()), None)
     }
 
@@ -178,6 +184,7 @@ impl State {
             value["pipe"]
                 .as_u64()
                 .filter(|&n| u32::try_from(n).is_ok())
+                .filter(|&n| !self.protobuf || n != u64::from(wire::CONTROL_PIPE))
                 .map(LinkId)
         };
         match value["op"].as_str()? {
@@ -216,6 +223,9 @@ impl State {
             Message::Text(text) => serde_json::from_str(&text)
                 .ok()
                 .and_then(|v| self.control(v, &mut events)),
+            Message::Binary(data) if self.protobuf && data.starts_with(&wire::PREFIX) => {
+                wire::decode_server(&data).and_then(|v| self.control(v, &mut events))
+            }
             Message::Binary(data) if (4..=FRAME_MAX + 4).contains(&data.len()) => {
                 let link = LinkId(u32::from_be_bytes(data[..4].try_into().unwrap()).into());
                 self.buffered.contains_key(&link).then(|| {
@@ -246,11 +256,12 @@ impl BridgeLink {
     ) -> Result<(Self, mpsc::Receiver<Event>), Local> {
         let url = socket::endpoint(instance, "/api/v1/internal/bridge/link")?;
         let wait = Duration::from_millis(limits.whole("transport.dialMs"));
-        let socket = socket::connect(url, Some(secret), LINK_MAX, wait).await?;
+        let (socket, protobuf) = socket::upgrade(url, Some(secret), LINK_MAX, wait).await?;
         let (out, writes) = mpsc::channel(QUEUE);
         let (events, input) = mpsc::channel(QUEUE);
         let link = Self(Arc::new(Mutex::new(State {
             peer: peer.into(),
+            protobuf,
             online: true,
             serving: false,
             listening: false,

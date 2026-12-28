@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import process from 'node:process'
 import { chromium } from 'playwright-core'
+import { responseBody } from '../browser_api.ts'
 const [clientOrigin, instance, username] = process.argv.slice(2)
 const mobile = process.env.RCHAT_SSO_MOBILE === '1'
 const browser = await chromium.launch()
@@ -143,7 +144,7 @@ try {
   const prompt = await standalone
   const me = page.waitForResponse(r => r.url().endsWith('/auth/oidc/exchange') && r.ok())
   await prompt.getByRole('button', { name: 'Allow' }).click()
-  const response = await (await me).json()
+  const response = await responseBody(await me)
   assert.equal(response.user.username, username)
   await page.waitForURL(
     u => u.pathname === '/@' + username + '@' + new globalThis.URL(instance).host + '/'

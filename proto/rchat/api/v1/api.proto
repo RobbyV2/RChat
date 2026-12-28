@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package rchat.api.v1;
+
+// One structured request, answer or refusal. The operation in the OpenAPI
+// document determines the shape. The flat representation lets readers bound
+// allocations and nesting before building the tree. Field names appear only
+// once, even in a page with hundreds of records of the same shape.
+message Document {
+  // Strict UTF-8 bytes preserve a leading U+FEFF in a key or string value.
+  // Some Protobuf string decoders discard it as a byte-order mark.
+  repeated bytes names = 1;
+  // Exactly one root followed by its descendants in depth-first preorder.
+  repeated Node nodes = 2;
+}
+
+message Node {
+  // One-based index in names for object members, zero for the root and array
+  // elements. Each object may contain a given name only once.
+  uint32 name = 1;
+  oneof value {
+    // Always true. Null, missing, false, zero and empty containers are distinct.
+    bool null_value = 2;
+    bool boolean = 3;
+    sint64 signed = 4;
+    uint64 unsigned = 5;
+    double number = 6;
+    bytes text_utf8 = 7;
+    // Number of immediate children, excluding their descendants.
+    uint32 array_size = 8;
+    uint32 object_size = 9;
+  }
+}

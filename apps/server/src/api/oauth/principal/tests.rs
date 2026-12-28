@@ -658,6 +658,29 @@ async fn application_admin_cannot_change_proof_of_work() {
                 "insufficient_scope"
             );
         }
+        // The same body-dependent denial must run before applying *any*
+        // setting when the input and the refusal are negotiated as Protobuf.
+        use rchat_fed::pb::api::{ACCEPT, MEDIA_TYPE, decode, encode};
+        let patch = br#"{"application_admin_scope":false,"p2p":false}"#;
+        let request = Request::builder()
+            .method("PATCH")
+            .uri("/api/v1/admin/settings")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, MEDIA_TYPE)
+            .header(header::ACCEPT, ACCEPT)
+            .extension(ConnectInfo("127.0.0.1:5555".parse::<SocketAddr>().unwrap()))
+            .body(Body::from(encode(patch, 4096).unwrap()))
+            .unwrap();
+        let res = app.clone().call(request).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        assert_eq!(res.headers()[header::CONTENT_TYPE], MEDIA_TYPE);
+        assert_eq!(
+            res.headers()[header::WWW_AUTHENTICATE],
+            r#"Bearer error="insufficient_scope""#
+        );
+        let bytes = to_bytes(res.into_body(), 4096).await.unwrap();
+        let refusal: Value = serde_json::from_slice(&decode(&bytes, 4096).unwrap()).unwrap();
+        assert_eq!(refusal["error"], "insufficient_scope");
         let user = as_user(&state, &token).await;
         let direct = patch_pow(
             State(state.clone()),

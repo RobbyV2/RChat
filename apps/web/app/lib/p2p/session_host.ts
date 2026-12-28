@@ -110,7 +110,7 @@ export class PortSession extends SessionView {
     try {
       const accepted = await (this.opts.admit?.(remote, version) ?? true)
       if (this.state === 'handshake')
-        this.out.post({ op: 'admit', hello: accepted ? this.opts.hello(remote) : null })
+        this.out.post({ op: 'admit', hello: accepted ? this.localHello(remote) : null })
     } catch {
       this.close('refused')
     }
@@ -119,7 +119,7 @@ export class PortSession extends SessionView {
   private async handle(msg: Message) {
     let accepted = true
     try {
-      if (msg.t === 'hello') accepted = await this.opts.onHello(msg, this)
+      if (msg.t === 'hello') accepted = await this.receiveHello(msg)
       else await this.deliver(msg)
     } catch {
       accepted = false
@@ -169,7 +169,7 @@ export class PortSession extends SessionView {
     if (this.state !== 'ready' && this.state !== 'open') return
     // RTCSessionDescription and other browser objects supply their wire
     // representation via toJSON. Structured cloning would drop that contract.
-    const sent = await this.request({ op: 'send', bytes: encodeMessage(msg) })
+    const sent = await this.request({ op: 'send', bytes: encodeMessage(msg, this.protobuf) })
     if (!sent && !this.finished) throw new FrameError('message too large')
   }
 

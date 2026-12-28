@@ -176,6 +176,44 @@ async fn world(tag: &str) -> (AppState, std::path::PathBuf) {
 }
 
 #[tokio::test]
+async fn protobuf_widget_greeting_binds_the_ticket_to_its_parent() {
+    use rchat_fed::pb::realtime;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let (state, path) = world("widget_protobuf").await;
+    let (id, ticket) = widget(&state, general(&state.db).await, "public_chat").await;
+    let (addr, server) = serve(&state).await;
+    for parent in ["https://elsewhere.example", HOST] {
+        let mut request = format!("ws://{addr}/ws?widget={id}")
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(
+            "sec-websocket-protocol",
+            realtime::PROTOCOL.parse().unwrap(),
+        );
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let hello = serde_json::json!({"type":"widget_auth","ticket":ticket,"parent":parent});
+        let bytes = realtime::encode_command(&hello.to_string()).unwrap();
+        socket.send(Wire::Binary(bytes.into())).await.unwrap();
+        let first = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .unwrap();
+        if parent == HOST {
+            let Some(Ok(Wire::Binary(bytes))) = first else {
+                panic!("expected binary widget greeting")
+            };
+            let text = realtime::decode_event(&bytes, 65536).unwrap();
+            let event: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(event["type"], "widget_ready");
+        } else {
+            assert!(matches!(first, None | Some(Err(_) | Ok(Wire::Close(_)))));
+        }
+    }
+    server.abort();
+    done(state, path).await;
+}
+
+#[tokio::test]
 async fn a_voice_frame_follows_guest_voice_and_ends_revoked_seats() {
     let (state, path) = world("widget_socket_voice").await;
     let db = &state.db;

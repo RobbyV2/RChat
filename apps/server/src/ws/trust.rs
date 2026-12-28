@@ -70,7 +70,7 @@ pub(super) async fn refuse(socket: &mut axum::extract::ws::WebSocket) {
         request: None,
     };
     if let Ok(text) = serde_json::to_string(&refused) {
-        let _ = socket.send(Frame::Text(text.into())).await;
+        let _ = super::drain::send(socket, Frame::Text(text.into())).await;
     }
     let _ = socket.send(super::protocol::close_frame(CLOSE_TRUST)).await;
 }

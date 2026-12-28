@@ -124,11 +124,12 @@ async fn a_hybrid_session_reassembles_messages_and_rotates_its_bulk_keys() {
     assert_eq!(a.epoch(), Some(1));
     assert_eq!(a.bulk_keys(1).unwrap().0, b.bulk_keys(1).unwrap().1);
     assert_ne!(a.bulk_keys(1), a.bulk_keys(0));
-    let msg = json!({"t":"push","content":"x".repeat(70000)});
+    assert!(a.format() == Format::Protobuf && b.format() == Format::Protobuf);
+    let msg = json!({"t":"push","room":"room","ev":{"ev":{"v":1},"c":{"body":"x".repeat(70000)},"sig":b64u(&[3;64])}});
     a.send(&msg).unwrap();
     assert!(a.links.frames.borrow().len() > 1);
     assert!(matches!(deliver(&a,&mut b).await,Some(Incoming::Message(m)) if m==msg));
-    b.send(&json!({"t":"ack"})).unwrap();
+    b.send(&json!({"t":"ack","room":"room","ids":[]})).unwrap();
     assert!(matches!(deliver(&b,&mut a).await,Some(Incoming::Message(m)) if m["t"]=="ack"));
 }
 
@@ -187,7 +188,10 @@ async fn a_paused_file_rechecks_access_before_the_next_frame() {
     let (send, recv) = client.bulk_keys(epoch).unwrap();
     bulk.install(&send, &recv).unwrap();
     let get = json!({"t":"blob_get","h":file.root(),"block":0});
-    for frame in bulk.message(&serde_json::to_vec(&get).unwrap()).unwrap() {
+    for frame in bulk
+        .message(&client.format().encode(&get).unwrap())
+        .unwrap()
+    {
         holder
             .receive(&server, &frame, &storage, allowed)
             .await
@@ -215,7 +219,10 @@ async fn a_paused_file_rechecks_access_before_the_next_frame() {
     let Incoming::Message(reply) = bulk.receive(&pop().unwrap()) else {
         panic!("expected refusal")
     };
-    assert_eq!(frames::decode_message(&reply).unwrap()["t"], "blob_no");
+    assert_eq!(
+        client.format().decode(&reply).unwrap().unwrap()["t"],
+        "blob_no"
+    );
     holder.pump(&server, &storage, allowed).await.unwrap();
     assert!(pop().is_none());
 }

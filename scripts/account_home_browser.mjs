@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { inflateRawSync } from 'node:zlib'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import { requestBody } from './browser_api.ts'
 import { measure } from './layout_audit_measure.ts'
 
 export async function check({ actors, origins, dms, signIn, fillCredentials }) {
@@ -51,7 +52,7 @@ export async function check({ actors, origins, dms, signIn, fillCredentials }) {
     await message('bob@' + host('Alpha'))
     const response = await created
     assert.ok(response.ok())
-    assert.equal(response.request().postDataJSON().username, 'bob')
+    assert.equal(requestBody(response.request()).username, 'bob')
     await p.getByText(dms.Alpha[0].marker, { exact: true }).first().waitFor()
     await openHome()
     const wrongSends = []

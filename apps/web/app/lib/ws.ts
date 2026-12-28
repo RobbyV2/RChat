@@ -10,7 +10,7 @@ import type { ClientMsg } from './api/gen'
 import { TO_REQUEST, type Secret } from './secret'
 import { cause, label, logError, logWarn } from './log'
 import { time } from './platform/time'
-import { readJson } from './api/masks'
+import { WS_MESSAGE_MAX, WS_PROTOCOL, readSocket, sendCommand } from './ws_protobuf'
 import { decode } from './api/gen'
 import type { Cancel } from './clock'
 import { renewsOn, reopen, trustFrame, trustRulesLoaded } from './trust/rules'
@@ -32,8 +32,7 @@ export function wsUrlFrom(
   return `${l.protocol === 'https:' ? 'wss' : 'ws'}://${l.host}${basePath}/api/ws`
 }
 
-// The server closes the connection on a larger message (ws.rs FRAME_MAX).
-export const WS_MESSAGE_MAX = 64 * 1024
+export { WS_MESSAGE_MAX }
 
 // The message as sent, or null (and logged) when it is too large to send.
 export const wsText = (msg: unknown): string | null => {
@@ -54,7 +53,7 @@ const OPEN = 1
 
 export interface WsEndpoints {
   // A new socket to the instance's gateway.
-  open: () => WebSocket
+  open: (protocol?: string) => WebSocket
   // Only instance connections may open an additional receive socket.
   groups?: () => GroupEndpoint
   // Whether the instance answers plain requests.
@@ -73,6 +72,7 @@ const CAPS = ['e2ee1']
 
 export class WsClient {
   private ws: WebSocket | null = null
+  private legacy = false
   private token: Secret | null = null
   private viewing: string | null = null
   private subs = new Set<string>()
@@ -86,7 +86,7 @@ export class WsClient {
       if (!this.token || this.stopped || this.ws?.readyState !== OPEN) return false
       const text = wsText(this.authFrame(tab))
       if (!text) return false
-      socket.send(text)
+      sendCommand(socket, text)
       return true
     },
     deliver: event => this.onEvent(event),
@@ -141,6 +141,7 @@ export class WsClient {
 
   start(token: Secret | null) {
     this.stop()
+    this.legacy = false
     this.stopped = false
     this.token = token
     this.connect()
@@ -275,14 +276,14 @@ export class WsClient {
     if (this.ws?.readyState !== OPEN) return false
     const text = wsText(payload)
     if (text === null) return false
-    this.ws.send(text)
+    sendCommand(this.ws, text)
     return true
   }
 
   // Moves the open socket to a new trust token.
   renewTrust(token: string): boolean {
     if (this.ws?.readyState !== OPEN || !trustRulesLoaded()) return false
-    this.ws.send(trustFrame(token))
+    sendCommand(this.ws, trustFrame(token))
     this.trustToken = token
     return true
   }
@@ -316,13 +317,16 @@ export class WsClient {
   private open(trust: string | null) {
     this.trustRefused = false
     this.trustToken = trust
-    const ws = this.endpoints.open()
+    const ws = this.endpoints.open(this.legacy ? undefined : WS_PROTOCOL)
+    ws.binaryType = 'arraybuffer'
+    let opened = false
     this.ws = ws
     this.connectTimer = time().after(5_000, () => {
       if (this.ws === ws && ws.readyState !== OPEN) ws.close()
     })
     ws.onopen = () => {
       if (this.ws !== ws) return
+      opened = true
       this.connectTimer?.()
       this.connectTimer = null
       this.openedAt = time().now()
@@ -339,7 +343,8 @@ export class WsClient {
     ws.onmessage = e => {
       if (this.ws !== ws) return
       try {
-        const raw = readJson(e.data as string)
+        const raw = readSocket(ws, e.data)
+        if (raw === undefined) return
         const type = typeof raw === 'object' && raw !== null && 'type' in raw ? raw.type : null
         if (typeof type === 'string' && trustRulesLoaded() && renewsOn(type)) {
           this.onTrustLow(this.trustToken)
@@ -370,6 +375,9 @@ export class WsClient {
     }
     ws.onclose = e => {
       if (this.ws !== ws || this.stopped) return
+      // Browsers fail the handshake if an old gateway ignores the offered
+      // subprotocol. Use the ordinary reconnect policy and offer none next.
+      if (!opened) this.legacy = true
       this.groups.disconnect()
       this.restart.clear()
       this.finishGap(false)

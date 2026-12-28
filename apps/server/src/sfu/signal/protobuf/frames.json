@@ -1,0 +1,159 @@
+{
+  "client": [
+    {
+      "frame": {
+        "type": "auth",
+        "token": "test-only"
+      },
+      "hex": "0a0b0a09746573742d6f6e6c79"
+    },
+    {
+      "frame": {
+        "type": "join",
+        "target": {
+          "kind": "voice",
+          "channel_id": 123
+        },
+        "sdp": "v=0\r\na=ice-ufrag:abc\r\n",
+        "subscriptions": true
+      },
+      "hex": "121e0a02087b1216763d300d0a613d6963652d75667261673a6162630d0a1801"
+    },
+    {
+      "frame": {
+        "type": "answer",
+        "sdp": "v=0\r\na=ice-ufrag:abc\r\n"
+      },
+      "hex": "1a180a16763d300d0a613d6963652d75667261673a6162630d0a"
+    },
+    {
+      "frame": {
+        "type": "offer",
+        "sdp": "v=0\r\na=ice-ufrag:abc\r\n",
+        "bindings": [
+          {
+            "sid": 99,
+            "track": "screen",
+            "mid": "7"
+          }
+        ]
+      },
+      "hex": "22270a16763d300d0a613d6963652d75667261673a6162630d0a120d0863120673637265656e1a0137"
+    },
+    {
+      "frame": {
+        "type": "leave"
+      },
+      "hex": "2a00"
+    },
+    {
+      "frame": {
+        "type": "layers",
+        "last": 0,
+        "rest": "off",
+        "want": [
+          {
+            "sid": 99,
+            "q": "l"
+          },
+          {
+            "sid": 100,
+            "q": "m"
+          },
+          {
+            "sid": 99,
+            "q": "h",
+            "screen": true
+          }
+        ]
+      },
+      "hex": "3218080010011a04086310021a04086410031a06086310041801"
+    }
+  ],
+  "server": [
+    {
+      "frame": {
+        "type": "joined",
+        "sid": 7,
+        "sdp": "v=0\r\na=ice-ufrag:abc\r\n",
+        "subscriptions": true
+      },
+      "hex": "0a1c08071216763d300d0a613d6963652d75667261673a6162630d0a1801"
+    },
+    {
+      "frame": {
+        "type": "offer",
+        "sdp": "v=0\r\na=ice-ufrag:abc\r\n"
+      },
+      "hex": "12180a16763d300d0a613d6963652d75667261673a6162630d0a"
+    },
+    {
+      "frame": {
+        "type": "answer",
+        "sdp": "v=0\r\na=ice-ufrag:abc\r\n"
+      },
+      "hex": "1a180a16763d300d0a613d6963652d75667261673a6162630d0a"
+    },
+    {
+      "frame": {
+        "type": "peer",
+        "sid": 99,
+        "user": null,
+        "subscriptions": true
+      },
+      "hex": "220408631801"
+    },
+    {
+      "frame": {
+        "type": "gone",
+        "sid": 99
+      },
+      "hex": "2a020863"
+    },
+    {
+      "frame": {
+        "type": "subscriptions",
+        "tracks": [
+          {
+            "sid": 99,
+            "track": "0",
+            "source": "audio"
+          },
+          {
+            "sid": 99,
+            "track": "1",
+            "source": "camera"
+          },
+          {
+            "sid": 99,
+            "track": "2",
+            "source": "screen"
+          },
+          {
+            "sid": 99,
+            "track": "3",
+            "source": "screen_audio"
+          }
+        ]
+      },
+      "hex": "32240a07086312013018010a07086312013118020a07086312013218030a0708631201331804"
+    },
+    {
+      "frame": {
+        "type": "error",
+        "message": "This call is full",
+        "reason": {
+          "kind": "capacity",
+          "control": "sfu_max_participants"
+        }
+      },
+      "hex": "3a350a11546869732063616c6c2069732066756c6c12200a08636170616369747912147366755f6d61785f7061727469636970616e7473"
+    },
+    {
+      "frame": {
+        "type": "left"
+      },
+      "hex": "4200"
+    }
+  ]
+}

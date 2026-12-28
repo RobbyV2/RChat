@@ -2,6 +2,7 @@
 // Callback for the two-instance Chromium fixture. The provider and exchange stay on loopback.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { requestBody, responseBody } from '../browser_api.ts'
 export async function check({ actors, origins, newContext, dms }) {
   const context = await newContext()
   const authenticated = actors.get('Alpha/alice').page
@@ -22,7 +23,7 @@ export async function check({ actors, origins, newContext, dms }) {
         const upstream = await r.fetch()
         await r.fulfill({
           json: {
-            ...(await upstream.json()),
+            ...(await responseBody(upstream)),
             auth: { providers: [provider], password_login: false, registration: 'sso' },
           },
         })
@@ -35,7 +36,7 @@ export async function check({ actors, origins, newContext, dms }) {
       await r.fulfill({ status: 302, headers: { location: origin + '/sso/?code=abc123' } })
     })
     await context.route(origin + '/api/auth/oidc/exchange', async r => {
-      const body = r.request().postDataJSON()
+      const body = requestBody(r.request())
       assert.equal(body.code, 'abc123')
       assert.equal(createHash('sha256').update(body.verifier).digest('base64url'), challenge)
       exchanges++

@@ -1,7 +1,7 @@
 // Extra receive-only sockets negotiated by one authenticated main connection.
 // All ordinary commands still go through WsClient. The only outbound frame
 // on an extra socket is auth, constructed by WsClient after the URL check.
-import { readJson } from './api/masks'
+import { WS_PROTOCOL, readSocket } from './ws_protobuf'
 import { isRecord, toBase64Url } from './bytes'
 import type { Cancel } from './clock'
 import { GroupEvents, type Delivery } from './group_socket/events'
@@ -23,7 +23,7 @@ import { Restart } from './ws_restart'
 
 export type GroupEndpoint = {
   origin: string
-  open(url: string): WebSocket
+  open(url: string, protocol?: string): WebSocket
 }
 
 type Control =
@@ -83,6 +83,7 @@ export class GroupSockets {
   private readonly groups = new Map<string, Group>()
   readonly events: GroupEvents
   private main: GroupEndpoint | null = null
+  private protocol: string | undefined
   private base: string | null = null
   private tab: string | null = null
   private negotiated = false
@@ -109,6 +110,7 @@ export class GroupSockets {
     }
     this.base = base
     this.main = endpoint
+    this.protocol = socket.protocol === WS_PROTOCOL ? WS_PROTOCOL : undefined
     this.negotiated = false
     // On a reconnect through an older gateway there may be no hello.
     if (this.groups.size) this.handshake = time().after(HELLO_WAIT, () => this.stop())
@@ -326,7 +328,8 @@ export class GroupSockets {
     const tab = this.tab
     let socket: WebSocket
     try {
-      socket = this.main.open(url)
+      socket = this.main.open(url, this.protocol)
+      socket.binaryType = 'arraybuffer'
     } catch {
       this.lost(group, 1006)
       return
@@ -354,7 +357,7 @@ export class GroupSockets {
     socket.onmessage = e => {
       if (group.socket !== socket || !authenticated) return
       try {
-        if (typeof e.data === 'string' && this.receive(group, socket, readJson(e.data))) return
+        if (this.receive(group, socket, readSocket(socket, e.data))) return
       } catch {
         // A failed delivery cannot be treated as a completed replay.
         this.hooks.resync([...group.assigned])

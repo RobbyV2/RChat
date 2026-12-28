@@ -5,6 +5,11 @@
 // Supply RCHAT_TEST_SQLITE_PATH to age one fixture message immediately. Otherwise the test waits for the channel grouping window.
 import { identiconBackground, identiconSvg } from '../apps/web/app/lib/identicon.ts'
 import { GROUP_WINDOW } from '../apps/web/app/lib/message_groups.ts'
+import { fromBinary } from '@bufbuild/protobuf'
+import { toValue } from '../apps/web/app/lib/api/protobuf.ts'
+import { ClientFrameSchema } from '../apps/web/app/lib/fed/gen/rchat/realtime/v1/client_pb.ts'
+import { decodeEvent } from '../apps/web/app/lib/ws_protobuf.ts'
+import { requestBody, responseBody } from './browser_api.ts'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -227,7 +232,7 @@ try {
       if (url.origin === base && url.pathname.endsWith('/locations'))
         lookups.push({
           path: url.pathname,
-          ids: req.postDataJSON()?.ids,
+          ids: requestBody(req)?.ids,
           revision: req.headers()['x-widget-room-revision'],
         })
       if (
@@ -243,8 +248,8 @@ try {
       if (!new URL(socket.url()).searchParams.has('widget')) return
       content.push('socket')
       socket.on('framereceived', ({ payload }) => {
-        const event = JSON.parse(payload)
-        if (event.type === 'widget_ready') name = event.name
+        const event = typeof payload === 'string' ? JSON.parse(payload) : decodeEvent(payload)
+        if (event?.type === 'widget_ready') name = event.name
       })
     })
     let releaseDiscovery, metadata, handledDiscovery
@@ -262,7 +267,7 @@ try {
           try {
             const response = await route.fetch()
             assert.equal(response.status(), 200)
-            metadata = await response.json()
+            metadata = await responseBody(response)
             await paused
             await route.fulfill({ response }).catch(() => {})
           } finally {
@@ -368,7 +373,7 @@ try {
     const response = await pending
     assert.equal(response.request().headers()['x-widget-room-revision'], id + '.0')
     assert.equal(response.status(), 412)
-    assert.equal((await response.json()).error, 'Room information changed')
+    assert.equal((await responseBody(response)).error, 'Room information changed')
     await x.f.getByRole('dialog', { name: 'Open sensitive channel?' }).waitFor()
     assert.equal(await x.f.locator('article, audio, [aria-label="Voice room"]').count(), 0)
     assert.equal(await x.document().evaluate(() => window.widgetTestMedia.requests), 0)
@@ -767,7 +772,7 @@ try {
         !new URL(res.url()).pathname.endsWith('/widgets/' + chat.id + '/messages')
       )
         return
-      if (!req.postDataJSON()?.content.startsWith(match)) return
+      if (!requestBody(req)?.content.startsWith(match)) return
       const headers = req.headers()
       attempts.push({
         code: res.status(),
@@ -1136,16 +1141,27 @@ try {
   )
   await ok('DELETE', path + '/voice/' + encodeURIComponent(name) + '/mute', undefined, manager)
   // Hold one real peer status update until the other guest has left the room.
-  await two.document().evaluate(to => {
-    const send = WebSocket.prototype.send
-    WebSocket.prototype.send = function (data) {
+  await two.p.exposeFunction('isPeerMute', data => {
+    if (typeof data === 'string') {
       const msg = JSON.parse(data)
-      if (msg.type === 'rtc_signal' && msg.to === to && msg.payload.muted === true) {
+      return msg.type === 'rtc_signal' && msg.to === name && msg.payload.muted === true
+    }
+    const { command } = fromBinary(ClientFrameSchema, Uint8Array.from(data))
+    return (
+      command.case === 'rtcSignal' &&
+      command.value.to === name &&
+      toValue(command.value.payload.body).muted === true
+    )
+  })
+  await two.document().evaluate(() => {
+    const send = WebSocket.prototype.send
+    WebSocket.prototype.send = async function (data) {
+      if (await window.isPeerMute(typeof data === 'string' ? data : Array.from(data))) {
         WebSocket.prototype.send = send
         window.releasePeerStatus = () => send.call(this, data)
       } else send.call(this, data)
     }
-  }, name)
+  })
   await on(two.f, 'Mute').click()
   await until(
     () => two.document().evaluate(() => !!window.releasePeerStatus),

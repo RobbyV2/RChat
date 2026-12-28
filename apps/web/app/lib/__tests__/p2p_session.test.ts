@@ -371,7 +371,7 @@ test('the real clock clears a timer it set, and nothing for one never set', () =
 })
 
 describe('session worker', () => {
-  const linked = (admit = true) => {
+  const linked = (admit = true, workerCaps?: string[], localCaps?: string[]) => {
     const a = device()
     const b = device(1)
     const pipes = pipePair(a.peer, b.peer)
@@ -382,7 +382,7 @@ describe('session worker', () => {
       pipe: pipes.a,
       me: a,
       admit: () => admit,
-      hello: () => ({ t: 'hello' }),
+      hello: () => ({ t: 'hello', caps: workerCaps }),
       onHello: () => true,
     }
     const { port1, port2 } = new MessageChannel()
@@ -396,6 +396,7 @@ describe('session worker', () => {
       pipe: pipes.b,
       me: b,
       admit: () => true,
+      hello: () => ({ t: 'hello', caps: localCaps }),
     })
     first.on('text', m => {
       got.push(String(m.body))
@@ -431,6 +432,44 @@ describe('session worker', () => {
       port2.close()
     }
   })
+
+  test('the worker and local session switch formats only on matching hellos', async () => {
+    for (const compatible of [false, true]) {
+      const { first, second } = linked(true, ['pb1'], compatible ? ['bulk1', 'pb1'] : ['bulk1'])
+      try {
+        await waitFor(() => first.state === 'ready' && second.state === 'ready', 'ready', 5000)
+        expect(first.protobuf).toBe(compatible)
+        expect(second.protobuf).toBe(compatible)
+        const received: unknown[] = []
+        first.on('letter_push', m => void received.push(m))
+        second.on('letter_ack', m => void received.push(m))
+        const id = b64u(new Uint8Array(32))
+        const push = {
+          t: 'letter_push',
+          bundle: {
+            id,
+            to: 'abcdefghijklmnopqrstuv',
+            via: 'bcc',
+            start: 0,
+            more: false,
+            objects: [b64u(new Uint8Array(50_000).fill(0xfe))],
+          },
+        }
+        await second.send(push)
+        await waitFor(() => received.length === 1, 'multi-frame letter', 3000)
+        await first.rekey()
+        await waitFor(() => first.epoch === 1 && second.epoch === 1, 'rekey', 5000)
+        const ack = { t: 'letter_ack', ids: [id], unsupported: false }
+        await first.send(ack)
+        await waitFor(() => received.length === 2, 'acknowledgement', 3000)
+        expect(received).toEqual([push, ack])
+        expect(first.strikes + second.strikes).toBe(0)
+      } finally {
+        first.close()
+        second.close()
+      }
+    }
+  }, 30000)
 
   test('the worker and local engines exchange messages, rekey and flush before closing', async () => {
     const { first, second, got, released } = linked()

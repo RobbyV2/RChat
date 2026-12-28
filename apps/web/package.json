@@ -1,7 +1,7 @@
 {
   "name": "@rchat/web",
   "description": "RChat web client",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -41,6 +41,7 @@
     "@rchat/plugin": "workspace:*"
   },
   "devDependencies": {
+    "@huggingface/transformers": "4.4.0",
     "@sapphi-red/web-noise-suppressor": "0.4.2",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^26.6.5",

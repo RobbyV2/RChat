@@ -3,11 +3,13 @@ import { b64u, fromB64u } from './canonical'
 import { answer, core, type SessionCore } from './core_load'
 import {
   decodeFrame,
-  decodeMessage,
+  decodeApplication,
   encodeMessage,
   FrameError,
   FrameType,
   knownFrame,
+  PEER_PROTOBUF,
+  readCaps,
   HANDSHAKE_WIRE_MAX,
   WIRE_MAX,
   type Message,
@@ -114,6 +116,8 @@ export abstract class SessionView {
   private release: (() => void) | null = null
   // Bytes of received frames not yet read.
   queued = 0
+  private offeredProtobuf = false
+  private negotiatedProtobuf = false
   constructor(protected opts: SessionOpts) {
     this.clock = opts.clock ?? realClock
     this.limits = { ...LOCAL.session, ...opts.limits }
@@ -121,6 +125,22 @@ export abstract class SessionView {
 
   get peer() {
     return this.opts.pipe.remote
+  }
+
+  get protobuf() {
+    return this.negotiatedProtobuf
+  }
+
+  protected localHello(remote: Remote) {
+    const msg = this.opts.hello(remote)
+    this.offeredProtobuf = readCaps(msg.caps)?.includes(PEER_PROTOBUF) === true
+    return msg
+  }
+
+  protected receiveHello(msg: Message) {
+    this.negotiatedProtobuf =
+      this.offeredProtobuf && readCaps(msg.caps)?.includes(PEER_PROTOBUF) === true
+    return this.opts.onHello(msg, this)
   }
 
   // The handshake version this side offered, as the initiator.
@@ -326,15 +346,15 @@ export class LocalSession extends SessionView {
     this.lastHeard = this.clock.now()
     for (const fn of this.heardFns) fn()
     if (!(await this.throttle())) return
-    let msg: Message
+    let msg: Message | null
     try {
       const whole = this.c.assemble(pt)
       if (!whole) return
-      msg = decodeMessage(whole)
+      msg = decodeApplication(whole, this.protobuf)
     } catch {
       return this.strike(malformed('message'))
     }
-    await this.dispatch(msg)
+    if (msg) await this.dispatch(msg)
   }
 
   // Takes one token, first waiting for the bucket to refill when it is empty. False once the
@@ -378,7 +398,7 @@ export class LocalSession extends SessionView {
     this.lastUseful = this.openedAt
     this.heartbeat()
     for (const fn of this.openFns) fn(this)
-    void this.send(this.opts.hello(r.remote))
+    void this.send(this.localHello(r.remote))
   }
 
   // The bulk keys of a key epoch (copies), or null when it is unknown or long gone.
@@ -457,7 +477,7 @@ export class LocalSession extends SessionView {
       if (this.state !== 'open') return this.strike(unentitled('hello'))
       let ok: boolean
       try {
-        ok = await this.opts.onHello(msg, this)
+        ok = await this.receiveHello(msg)
       } catch {
         ok = false
       }
@@ -481,7 +501,7 @@ export class LocalSession extends SessionView {
   send(msg: Message): Promise<void> {
     if (this.state === 'closed' || this.state === 'handshake') return Promise.resolve()
     try {
-      return this.sendEncoded(encodeMessage(msg))
+      return this.sendEncoded(encodeMessage(msg, this.protobuf))
     } catch {
       return Promise.reject(new FrameError('invalid message'))
     }
@@ -558,7 +578,9 @@ export class LocalSession extends SessionView {
     this.flushTo = this.queuedSends
     // A goodbye, so the other side sees us leave at once instead of after the ping timeout.
     if (this.c.hasKeys() && (this.state === 'ready' || this.state === 'open')) {
-      const [bye] = answer<string[]>(this.c.seal(encodeMessage({ t: 'bye' }))).map(fromB64u)
+      const [bye] = answer<string[]>(this.c.seal(encodeMessage({ t: 'bye' }, this.protobuf))).map(
+        fromB64u
+      )
       this.txChain = this.txChain.then(() => this.opts.pipe.send(bye)).catch(() => {})
     }
     const pipe = this.opts.pipe

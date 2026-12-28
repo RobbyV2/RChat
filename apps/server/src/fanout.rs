@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use axum::body::Bytes;
 use axum::extract::ws::Utf8Bytes;
 use tokio::sync::{OnceCell, mpsc};
 
@@ -21,6 +22,8 @@ pub struct Fanned {
     pub(crate) group_marker: Option<Box<(Id, Vec<String>)>>,
     json: OnceLock<Option<Utf8Bytes>>,
     positioned: OnceLock<Utf8Bytes>,
+    binary: OnceLock<Option<Bytes>>,
+    positioned_binary: OnceLock<Option<Bytes>>,
     order: OnceCell<Arc<Vec<i64>>>,
 }
 
@@ -33,6 +36,8 @@ impl Fanned {
             group_marker: None,
             json: OnceLock::new(),
             positioned: OnceLock::new(),
+            binary: OnceLock::new(),
+            positioned_binary: OnceLock::new(),
             order: OnceCell::new(),
         }
     }
@@ -85,6 +90,20 @@ impl Fanned {
             self.positioned.get_or_init(|| at.annotate(frame)).clone()
         } else {
             at.annotate(frame)
+        }
+    }
+
+    /// Encode the exact authorized view. As for positions, only an identical
+    /// shared buffer can reuse a cached result. Never cache a viewer's rewrite.
+    pub(crate) fn protobuf(&self, frame: &Utf8Bytes) -> Option<Bytes> {
+        let encode = || rchat_fed::pb::realtime::encode_event(frame).map(Bytes::from);
+        let same = |shared: &Utf8Bytes| std::ptr::eq(shared.as_str(), frame.as_str());
+        if self.json.get().and_then(Option::as_ref).is_some_and(same) {
+            self.binary.get_or_init(encode).clone()
+        } else if self.positioned.get().is_some_and(same) {
+            self.positioned_binary.get_or_init(encode).clone()
+        } else {
+            encode()
         }
     }
 }

@@ -43,6 +43,8 @@ export interface StampArgs {
 // The crates, and the files outside them that their sources include.
 const WASM_IN = [
   'crates',
+  'proto',
+  'apps/server/src/ws/tests/wire_vectors.json',
   'assets/*_cases.json',
   'assets/avatar_images.json',
   'assets/p2p',

@@ -267,19 +267,11 @@ impl SessionCore {
         }
     }
 
-    /// The message a chunk completes, as its JSON value and bytes. A chunk that breaks the
-    /// order or a message that is not one starts the next message afresh.
-    pub fn assemble(&mut self, pt: &[u8]) -> Result<Option<(Value, Vec<u8>)>, FrameError> {
-        let whole = match self.reasm.push(pt) {
-            Ok(Some(whole)) => whole,
-            Ok(None) => return Ok(None),
-            Err(e) => {
-                self.reasm = Reassembler::default();
-                return Err(e);
-            }
-        };
-        match frames::decode_message(&whole) {
-            Ok(msg) => Ok(Some((msg, whole))),
+    /// Reassemble before choosing the application codec. The caller decodes
+    /// once using the capabilities exchanged by this authenticated session.
+    pub fn assemble_bytes(&mut self, pt: &[u8]) -> Result<Option<Vec<u8>>, FrameError> {
+        match self.reasm.push(pt) {
+            Ok(whole) => Ok(whole),
             Err(e) => {
                 self.reasm = Reassembler::default();
                 Err(e)
@@ -287,7 +279,14 @@ impl SessionCore {
         }
     }
 
-    /// The data frames of a message (its JSON bytes) under the current keys.
+    /// For older hosts that only use the original JSON format.
+    pub fn assemble(&mut self, pt: &[u8]) -> Result<Option<(Value, Vec<u8>)>, FrameError> {
+        self.assemble_bytes(pt)?
+            .map(|whole| Ok((frames::decode_message(&whole)?, whole)))
+            .transpose()
+    }
+
+    /// The data frames of an encoded message under the current keys.
     pub fn seal(&mut self, msg: &[u8]) -> Result<Vec<Vec<u8>>, FrameError> {
         let parts = chunk(msg)?;
         let tx = self.tx.as_mut().ok_or(FrameError::NoKeys)?;

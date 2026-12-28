@@ -2,6 +2,7 @@
 // Run with the two-instance fixture and SSO_STATIC_URL pointing at its static client export.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { requestBody } from '../browser_api.ts'
 export async function check({ newContext, origins, staticOrigin, signIn, dms }) {
   const app = staticOrigin ?? process.env.SSO_STATIC_URL,
     origin = origins.Beta
@@ -46,7 +47,7 @@ export async function check({ newContext, origins, staticOrigin, signIn, dms }) 
           )
             return r.fulfill({ json: discovery, headers: cors })
           if (u.pathname === '/api/auth/oidc/exchange') {
-            const { code, verifier } = r.request().postDataJSON()
+            const { code, verifier } = requestBody(r.request())
             assert.equal(code, 'abc123')
             assert.equal(createHash('sha256').update(verifier).digest('base64url'), challenge)
             return r.fulfill({

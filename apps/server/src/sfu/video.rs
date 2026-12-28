@@ -122,9 +122,9 @@ impl Wish {
 /// A `layers` frame, read field by field: `None` keeps what a malformed field would have set.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Layers {
-    last: Option<Option<usize>>,
-    rest: Option<Wish>,
-    want: Option<Vec<((Sid, Role), Wish)>>,
+    pub(super) last: Option<Option<usize>>,
+    pub(super) rest: Option<Wish>,
+    pub(super) want: Option<Vec<((Sid, Role), Wish)>>,
 }
 
 impl Layers {

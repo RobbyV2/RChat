@@ -15,10 +15,50 @@ use serde_json::Value;
 use std::sync::Weak;
 use tokio::{sync::mpsc, time::Instant};
 
+mod protobuf;
+pub(crate) use protobuf::{decode_command, decode_event, encode_command, encode_event};
+
+// Leave room for the authenticated stream and WebSocket envelopes.
+pub(crate) const MAX_CONTROL: usize = rchat_fed::limits::relay::FRAME - 2048;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Request {
+    #[serde(rename = "type")]
+    kind: String,
+    pub(crate) channel_id: i64,
+    pub(crate) link: String,
+    pub(crate) frame: Frame,
+    #[serde(default)]
+    pub(crate) camera: bool,
+    #[serde(default)]
+    pub(crate) screen: bool,
+}
+
+fn valid_link(link: &str) -> bool {
+    link.len() == 16 && link.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl Request {
+    pub(crate) fn parse(value: &Value) -> Option<Self> {
+        let request = Self::deserialize(value).ok()?;
+        request.valid().then_some(request)
+    }
+
+    fn valid(&self) -> bool {
+        self.kind == "voice_sfu"
+            && self.channel_id > 0
+            && valid_link(&self.link)
+            && self.frame.valid()
+            && serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() <= MAX_CONTROL)
+    }
+}
+
 pub(crate) const RECHECK: std::time::Duration = RECHECK_EVERY;
 // A screen can carry audio. Keep the same allowance for recent speakers as
 // the receiver negotiation in the hosted client.
-const MAX_BINDINGS: usize = 2 * crate::sfu::video::WANT_MAX + 2 * crate::sfu::forward::LOUDEST;
+pub(super) const MAX_BINDINGS: usize =
+    2 * crate::sfu::video::WANT_MAX + 2 * crate::sfu::forward::LOUDEST;
 
 pub(crate) fn pace() -> Single {
     Single::new(

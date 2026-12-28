@@ -481,6 +481,58 @@ async fn viewing_socket(addr: std::net::SocketAddr, name: &str) -> Client {
     ws
 }
 
+#[tokio::test]
+async fn protobuf_negotiates_before_auth_and_shares_the_viewing_gate_with_json() {
+    use rchat_fed::pb::realtime;
+    use tokio_tungstenite::tungstenite::{Message as T, client::IntoClientRequest};
+
+    let (state, path, addr) = live("ws_protobuf").await;
+    socket_account(&state, "alice", 0).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        realtime::PROTOCOL.parse().unwrap(),
+    );
+    let (mut ws, response) = tokio_tungstenite::connect_async(request).await.unwrap();
+    assert_eq!(
+        response.headers()["sec-websocket-protocol"],
+        realtime::PROTOCOL
+    );
+    let command = |text| T::Binary(realtime::encode_command(text).unwrap().into());
+    ws.send(command(r#"{"type":"auth","token":"alice-token"}"#))
+        .await
+        .unwrap();
+    // An unknown client case is ignored before the next valid command.
+    ws.send(T::Binary(vec![0xf2, 0x7f, 0].into()))
+        .await
+        .unwrap();
+    ws.send(command(r#"{"type":"viewing","server":"rchat"}"#))
+        .await
+        .unwrap();
+    let snapshot = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match ws.next().await.unwrap().unwrap() {
+                T::Binary(bytes) => {
+                    let text = realtime::decode_event(&bytes, 8 << 20).unwrap();
+                    let event: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    if event["type"] == "presence_snapshot" {
+                        break event;
+                    }
+                }
+                T::Ping(_) | T::Pong(_) => {}
+                _ => panic!("expected a binary event"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(snapshot["server"], "rchat");
+    ws.close(None).await.unwrap();
+    let mut legacy = viewing_socket(addr, "alice").await;
+    legacy.close(None).await.unwrap();
+    crate::api::test_util::done(state, path).await;
+}
+
 async fn layout_names(ws: &mut Client) -> Vec<String> {
     let mut names = Vec::new();
     loop {

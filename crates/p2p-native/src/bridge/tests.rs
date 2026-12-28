@@ -35,7 +35,7 @@ async fn event(input: &mut mpsc::Receiver<Event>) -> Event {
     clippy::result_large_err,
     reason = "tungstenite requires an HTTP response as the handshake callback error"
 )]
-async fn bridge() -> (Server, BridgeLink, mpsc::Receiver<Event>) {
+async fn connected(protobuf: bool) -> (Server, BridgeLink, mpsc::Receiver<Event>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let instance = Url::parse(&format!("http://{addr}/ignore?unused=true#fragment")).unwrap();
@@ -43,19 +43,30 @@ async fn bridge() -> (Server, BridgeLink, mpsc::Receiver<Event>) {
     let accept = async {
         let (tcp, _) = listener.accept().await.unwrap();
         tcp.set_nodelay(true).unwrap();
-        accept_hdr_async(tcp, |request: &Request, response: Response| {
+        accept_hdr_async(tcp, |request: &Request, mut response: Response| {
             assert_eq!(request.uri().to_string(), "/api/v1/internal/bridge/link");
             assert_eq!(request.headers()["authorization"], "Bearer local-test");
+            assert_eq!(request.headers()[wire::HEADER], wire::PROTOCOL);
+            if protobuf {
+                response
+                    .headers_mut()
+                    .insert(wire::HEADER, wire::PROTOCOL.parse().unwrap());
+            }
             Ok(response)
         })
         .await
         .unwrap()
     };
-    let (mut ws, client) = tokio::join!(
+    let (ws, client) = tokio::join!(
         accept,
         BridgeLink::connect(&instance, "local-test", "ik", "bridge", &limits)
     );
-    let (link, mut input) = client.unwrap();
+    let (link, input) = client.unwrap();
+    (ws, link, input)
+}
+
+async fn bridge() -> (Server, BridgeLink, mpsc::Receiver<Event>) {
+    let (mut ws, link, mut input) = connected(false).await;
     assert_eq!(
         control(&mut ws).await,
         json!({"op":"hello","ik":"ik","peer":"bridge"})
@@ -67,6 +78,66 @@ async fn bridge() -> (Server, BridgeLink, mpsc::Receiver<Event>) {
     send(&mut ws, config.clone()).await;
     assert_eq!(event(&mut input).await, Event::Control(config));
     (ws, link, input)
+}
+
+#[tokio::test]
+async fn negotiated_hello_dial_and_controls_leave_pipe_payloads_opaque() {
+    let (mut ws, link, mut input) = connected(true).await;
+    let read = async |ws: &mut Server| {
+        let Message::Binary(data) = receive(ws).await else {
+            panic!("expected binary control")
+        };
+        wire::decode_client(&data).unwrap()
+    };
+    let write = async |ws: &mut Server, value: Value| {
+        ws.send(Message::binary(wire::encode_server(&value).unwrap()))
+            .await
+            .unwrap();
+    };
+    assert_eq!(
+        read(&mut ws).await,
+        json!({"op":"hello","ik":"ik","peer":"bridge"})
+    );
+    link.listen("bridge").await.unwrap();
+    ws.send(Message::binary(wire::PREFIX.to_vec()))
+        .await
+        .unwrap();
+    let config = json!({"op":"config","on":true,"servers_max":5});
+    write(&mut ws, config.clone()).await;
+    assert_eq!(event(&mut input).await, Event::Control(config));
+    write(
+        &mut ws,
+        json!({"op":"open","pipe":wire::CONTROL_PIPE,"src":"ignored"}),
+    )
+    .await;
+    let pending = tokio::spawn(link.dial("bridge", "peer", Channel::Bulk));
+    let dial = read(&mut ws).await;
+    assert_eq!(dial, json!({"op":"dial","n":1,"to":"peer","kind":"bulk"}));
+    write(
+        &mut ws,
+        json!({"op":"open","pipe":0,"answer":dial["n"],"src":"peer","kind":"bulk"}),
+    )
+    .await;
+    let id = timeout(WAIT, pending).await.unwrap().unwrap().unwrap();
+    assert_eq!(id, LinkId(0));
+    let data = wire::encode_server(&json!({"op":"close","pipe":0})).unwrap();
+    link.send(id, data.clone()).unwrap();
+    let frame = receive(&mut ws).await;
+    assert_eq!(
+        frame,
+        Message::binary([&0u32.to_be_bytes()[..], &data].concat())
+    );
+    ws.send(frame).await.unwrap();
+    assert_eq!(
+        event(&mut input).await,
+        Event::Link(LinkInput::Data {
+            link: id,
+            frames: vec![data]
+        })
+    );
+    link.close(id);
+    assert_eq!(read(&mut ws).await, json!({"op":"close","pipe":0}));
+    link.disconnect();
 }
 
 #[tokio::test]

@@ -1,0 +1,203 @@
+syntax = "proto3";
+
+package rchat.p2p.v1;
+
+import "rchat/api/v1/api.proto";
+import "rchat/p2p/v1/peer.proto";
+import "rchat/realtime/v1/records.proto";
+
+// Private, authenticated instance link. With x-rchat-bridge: rchat.bridge.v1
+// selected, the reserved big-endian pipe number 0xffffffff introduces one
+// control. All other pipe numbers introduce unchanged, opaque P2P bytes.
+// The directions have disjoint tags so a reflected command cannot be an event.
+message BridgeClientControl {
+  oneof body {
+    BridgeHello hello = 1;
+    BridgeRooms rooms = 2;
+    BridgeReply reply = 3;
+    BridgeDial dial = 4;
+    BridgeClose close = 5;
+    BridgeAnswer answer = 6;
+    BridgeFrames frames = 7;
+    BridgePaused paused = 8;
+    BridgeContent content = 9;
+    BridgeVoiceState vstate = 10;
+    BridgeMemberRtc vrtc = 11;
+    BridgeGuest vout = 12;
+    BridgeVoiced voiced = 13;
+  }
+}
+
+message BridgeServerControl {
+  oneof body {
+    BridgeConfig config = 16;
+    BridgeJoin join = 17;
+    Room leave = 18;
+    BridgeOpen open = 19;
+    BridgeClose close = 20;
+    BridgeDialed dialed = 21;
+    BridgeAsk ask = 22;
+    BridgeGuest vleave = 23;
+    BridgeHush vhush = 24;
+    BridgeGuestRtc vrtc = 25;
+    BridgeFramed framed = 26;
+  }
+}
+
+message BridgeConfig {
+  bool on = 1;
+  uint32 servers_max = 2;
+}
+
+message BridgeHello {
+  string ik = 1;
+  string peer = 2;
+}
+
+message BridgeJoin {
+  uint64 n = 1;
+  string code = 2;
+}
+
+message BridgeReply {
+  uint64 n = 1;
+  bool ok = 2;
+  optional string room = 3;
+  optional string name = 4;
+  optional string why = 5;
+}
+
+message BridgeRooms {
+  repeated BridgePublication rooms = 1;
+}
+
+message BridgePublication {
+  string room = 1;
+  string name = 2;
+  bool read = 3;
+  bool chat = 4;
+  bool voice = 5;
+}
+
+message BridgeDial {
+  uint64 n = 1;
+  string to = 2;
+  optional string kind = 3;
+}
+
+message BridgeDialed {
+  uint64 n = 1;
+  bool ok = 2;
+}
+
+message BridgeOpen {
+  uint32 pipe = 1;
+  string src = 2;
+  optional string kind = 3;
+  optional uint64 answer = 4;
+}
+
+message BridgeClose {
+  uint32 pipe = 1;
+}
+
+// The question determines which of the optional inputs accompany the room.
+message BridgeAsk {
+  uint64 n = 1;
+  string what = 2;
+  string room = 3;
+  optional string ch = 4;
+  optional string before = 5;
+  optional string frame = 6;
+  optional string post = 7;
+  optional string body = 8;
+  optional string reply = 9;
+  optional string g = 10;
+  optional bool hushed = 11;
+}
+
+message BridgeAnswer {
+  uint64 n = 1;
+  bool ok = 2;
+  // Projected room, forum, page or action result, including extensions.
+  rchat.api.v1.Document data = 3;
+}
+
+message BridgeContent {
+  string room = 1;
+  optional string ch = 2;
+  string kind = 3;
+  rchat.realtime.v1.RoomMessage message = 4;
+}
+
+message BridgeFrames {
+  string room = 1;
+  repeated BridgeFrame frames = 2;
+}
+
+message BridgeFrame {
+  string id = 1;
+  string ch = 2;
+  string mode = 3;
+  bool on = 4;
+  bool composer = 5;
+  repeated string origins = 6;
+  int64 rev = 7;
+}
+
+message BridgeFramed {
+  string room = 1;
+  repeated WidgetLink frames = 2;
+}
+
+message BridgePaused {
+  string room = 1;
+  repeated BridgePause guests = 2;
+}
+
+message BridgePause {
+  string g = 1;
+  int64 until = 2;
+}
+
+message BridgeVoiced {
+  string room = 1;
+  repeated BridgeModeration guests = 2;
+}
+
+message BridgeModeration {
+  string g = 1;
+  optional int64 out = 2;
+  optional int64 muted = 3;
+}
+
+message BridgeVoiceState {
+  string room = 1;
+  string ch = 2;
+  repeated rchat.realtime.v1.RoomVoiceUser users = 3;
+}
+
+message BridgeGuest {
+  string room = 1;
+  string g = 2;
+}
+
+message BridgeHush {
+  string room = 1;
+  string g = 2;
+  bool on = 3;
+}
+
+message BridgeMemberRtc {
+  string room = 1;
+  string g = 2;
+  string from = 3;
+  rchat.api.v1.Document payload = 4;
+}
+
+message BridgeGuestRtc {
+  string room = 1;
+  string g = 2;
+  string to = 3;
+  rchat.api.v1.Document payload = 4;
+}

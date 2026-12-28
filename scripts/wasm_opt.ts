@@ -9,21 +9,21 @@ import { writeWasmOutput } from './wasm_js'
 const root = resolve(import.meta.dir, '..')
 export const OPT_FLAGS = ['-O3', '--strip-debug', '--strip-producers'] as const
 export const SIZE_FLAGS = ['-Oz', '--strip-debug', '--strip-producers'] as const
+// Shorten the indices of frequent calls and locals, then merge identical
+// specializations after the inlining decisions for each module.
+const COMPACT = [
+  '--reorder-functions',
+  '--reorder-locals',
+  '--merge-similar-functions',
+  '--duplicate-function-elimination',
+  '--remove-unused-module-elements',
+] as const
 export const OPTIMIZED = {
   rchat_crypto_wasm: OPT_FLAGS,
   rchat_e2ee_wasm: OPT_FLAGS,
-  // Assign shorter indices to frequent calls and locals, then deduplicate
-  // Rust specializations after the hot paths have been inlined.
-  rchat_p2p_wasm: [
-    ...OPT_FLAGS,
-    '--reorder-functions',
-    '--reorder-locals',
-    '--merge-similar-functions',
-    '--duplicate-function-elimination',
-    '--remove-unused-module-elements',
-  ],
+  rchat_p2p_wasm: [...OPT_FLAGS, ...COMPACT],
   rchat_picture_wasm: OPT_FLAGS,
-  rchat_wasm: SIZE_FLAGS,
+  rchat_wasm: [...SIZE_FLAGS, ...COMPACT],
   rchat_automation_wasm: SIZE_FLAGS,
   rchat_media_strip_wasm: SIZE_FLAGS,
   rchat_network_wasm: SIZE_FLAGS,

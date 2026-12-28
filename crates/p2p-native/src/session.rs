@@ -5,6 +5,7 @@ use rchat_p2p::{
     host::{LinkId, Links, Local},
     node::hello,
     proto::{
+        application::Format,
         bytes::{b64u, from_b64u},
         frames::{self, FrameError},
         handshake::{Me, Remote},
@@ -46,6 +47,8 @@ pub struct Session<T: Links> {
     link: LinkId,
     peer: String,
     phase: Phase,
+    offered_protobuf: bool,
+    format: Format,
     limits: limits::Local,
     start: Instant,
     deadline: Instant,
@@ -79,6 +82,8 @@ impl<T: Links> Session<T> {
             link,
             peer: peer.into(),
             phase: Phase::Handshake,
+            offered_protobuf: false,
+            format: Format::Legacy,
             deadline: start + Duration::from_millis(limits.whole("session.handshakeMs")),
             start,
             ping: start,
@@ -106,6 +111,7 @@ impl<T: Links> Session<T> {
             self.link,
             link,
             self.limits.clone(),
+            self.format,
         ))
     }
 
@@ -119,6 +125,10 @@ impl<T: Links> Session<T> {
 
     pub fn epoch(&self) -> Option<u8> {
         self.core.epoch()
+    }
+
+    pub fn format(&self) -> Format {
+        self.format
     }
 
     pub fn bulk_keys(&self, epoch: u8) -> Option<([u8; 32], [u8; 32])> {
@@ -190,8 +200,7 @@ impl<T: Links> Session<T> {
     }
 
     fn send_inner(&mut self, msg: &Value) -> Result<(), Local> {
-        let bytes = serde_json::to_vec(msg).map_err(crate::local)?;
-        frames::decode_message(&bytes).map_err(failure)?;
+        let bytes = self.format.encode(msg).map_err(failure)?;
         for frame in self.core.seal(&bytes).map_err(failure)? {
             // The counter already advanced. A lost frame makes further sends unsafe.
             if let Err(e) = self.links.send(self.link, frame) {
@@ -251,9 +260,10 @@ impl<T: Links> Session<T> {
                 Step::Send(data) => self.links.send(self.link, data)?,
                 Step::Fail => return Err(Local::new("P2P handshake failed")),
                 Step::Done(last, established) => {
-                    let msg = admit(&established.remote, established.version)
+                    let mut msg = admit(&established.remote, established.version)
                         .filter(|m| m["t"] == "hello")
                         .ok_or_else(|| Local::new("P2P peer refused"))?;
+                    self.offered_protobuf = Format::advertise(&mut msg);
                     if let Some(data) = last {
                         self.links.send(self.link, data)?;
                     }
@@ -285,8 +295,11 @@ impl<T: Links> Session<T> {
         if self.phase == Phase::Ready {
             self.deadline = self.after("session.deadMs");
         }
-        let msg = match self.core.assemble(&pt) {
-            Ok(Some((msg, _))) => msg,
+        let msg = match self.core.assemble_bytes(&pt).and_then(|bytes| match bytes {
+            Some(bytes) => self.format.decode(&bytes),
+            None => Ok(None),
+        }) {
+            Ok(Some(msg)) => msg,
             Ok(None) => return Ok(None),
             Err(_) => {
                 self.strike()?;
@@ -311,6 +324,9 @@ impl<T: Links> Session<T> {
                 )
                 .filter(|_| msg.get("moved").is_none())
                 .ok_or_else(|| Local::new("P2P hello refused"))?;
+                if self.offered_protobuf && Format::advertises(&msg) {
+                    self.format = Format::Protobuf;
+                }
                 self.phase = Phase::Admitting;
                 return Ok(Some(Incoming::Hello {
                     checked,

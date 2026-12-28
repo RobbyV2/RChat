@@ -1085,6 +1085,76 @@ fn not_found(frame: &Value) -> bool {
 }
 
 #[tokio::test]
+async fn negotiated_signaling_preserves_admission_and_sdp() {
+    use prost::Message;
+    use rchat_fed::pb::sfu::{
+        self as pb, client_frame::Kind as Client, server_frame::Kind as Server,
+    };
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    async fn dial_binary(addr: SocketAddr) -> Ws {
+        let mut request = format!("ws://{addr}/sfu/ws").into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("sec-websocket-protocol", "rchat.sfu.v1".parse().unwrap());
+        let (socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
+        assert_eq!(response.headers()["sec-websocket-protocol"], "rchat.sfu.v1");
+        socket
+    }
+
+    async fn send(ws: &mut Ws, kind: Client) {
+        let frame = pb::ClientFrame { kind: Some(kind) };
+        ws.send(T::binary(frame.encode_to_vec())).await.unwrap();
+    }
+
+    async fn receive(ws: &mut Ws) -> Server {
+        let frame = tokio::time::timeout(Duration::from_secs(10), ws.next())
+            .await
+            .unwrap();
+        let Some(Ok(T::Binary(bytes))) = frame else {
+            panic!("expected a binary SFU frame")
+        };
+        pb::ServerFrame::decode(bytes).unwrap().kind.unwrap()
+    }
+
+    let (state, path, addr) = sfu_state("sfu_protobuf").await;
+    let ann = account(&state, "ann").await;
+    account(&state, "bo").await;
+    let (channel_id, _) = voice_world(&state).await;
+    let (mut rtc, _socket, pending, sdp, _) = offerer(AUDIO).await;
+    let join = || {
+        Client::Join(pb::Join {
+            target: Some(SfuTarget::Voice { channel_id }.into()),
+            sdp: sdp.clone(),
+            subscriptions: false,
+        })
+    };
+    let mut ws = dial_binary(addr).await;
+    send(&mut ws, Client::Auth(pb::Auth { token: Some(ann) })).await;
+    send(&mut ws, join()).await;
+    assert!(matches!(receive(&mut ws).await, Server::Error(e)
+        if e.message == "Not found" && e.reason.is_none()));
+    state.hub.voice_join("ann", 1, "hall", channel_id).await;
+    // A text message cannot switch protocols or join the socket.
+    ws.send(T::text(
+        json!({"type":"join","target":{"kind":"dm","dm_id":5},"sdp":"invalid"}).to_string(),
+    ))
+    .await
+    .unwrap();
+    send(&mut ws, join()).await;
+    let Server::Joined(joined) = receive(&mut ws).await else {
+        panic!("admitted voice participant")
+    };
+    assert!(joined.sid > 0);
+    rtc.sdp_api()
+        .accept_answer(pending, SdpAnswer::from_sdp_string(&joined.sdp).unwrap())
+        .unwrap();
+    send(&mut ws, Client::Leave(pb::Empty {})).await;
+    assert!(matches!(receive(&mut ws).await, Server::Left(_)));
+    done(state, path).await;
+}
+
+#[tokio::test]
 async fn guest_and_no_access_get_the_same_refusal() {
     let (state, path, addr) = sfu_state("sfu_refusals").await;
     let ann = account(&state, "ann").await;

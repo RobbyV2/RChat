@@ -130,7 +130,7 @@ impl Drop for Pipe {
 }
 
 fn topic(prefix: &str, recipient: u32) -> String {
-    format!("{prefix}:sfu:signal:v1:{recipient}")
+    format!("{prefix}:sfu:signal:v2:{recipient}")
 }
 
 impl Pipe {
@@ -149,14 +149,14 @@ impl Pipe {
         let bus = state.bus.as_ref().ok_or(Refusal::Full)?;
         let (conn, prefix) = bus.placement_connection();
         let channel = topic(prefix, self.key.other);
-        let plain = serde_json::to_vec(&Packet {
+        let plain = Packet {
             from: state.hub.instance(),
             seat: self.key.seat.clone(),
             seq: self.seq,
             at: state.clock.unix_ms(),
             body,
-        })
-        .map_err(|_| Refusal::BadOffer)?;
+        }
+        .encode();
         if plain.len() > MAX_PACKET - crate::crypt::OVERHEAD {
             return Err(Refusal::BadOffer);
         }
@@ -209,7 +209,7 @@ pub(crate) fn follow(state: AppState, client: redis::Client) -> AbortHandle {
                     let Ok(plain) = bus.frames().open(Stream::Hub, &channel, bytes).await else {
                         continue;
                     };
-                    let Ok(packet) = serde_json::from_slice::<Packet>(&plain) else {
+                    let Some(packet) = Packet::decode(&plain) else {
                         continue;
                     };
                     if !packet.valid(here, state.clock.unix_ms()) {
@@ -258,7 +258,7 @@ mod tests {
         let mut front = routes.reserve(8, seat.clone(), true, 1).unwrap();
         let mut worker = routes.reserve(8, seat.clone(), false, 1).unwrap();
         assert!(routes.reserve(8, seat.clone(), false, 1).is_none());
-        let event = || Body::Response(Reply::Event("peer".into()));
+        let event = || Body::Response(Reply::Event(crate::sfu::Signal::Gone { sid: 3 }));
         routes.deliver(packet(9, &seat, 0, event()));
         routes.deliver(packet(8, &"4".repeat(32), 0, event()));
         routes.deliver(packet(8, &seat, 1, Body::Command(Control::Leave)));

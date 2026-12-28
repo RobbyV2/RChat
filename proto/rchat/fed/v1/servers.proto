@@ -118,6 +118,7 @@ message Frame {
   string username = 1;
   // Eight random bytes per socket and holder.
   bytes conn = 2;
+  // RelayCommand at servers level 2, a JSON object at level 1.
   bytes msg = 3;
 }
 
@@ -165,6 +166,8 @@ message BindResponse {}
 
 message Item {
   uint64 seq = 1;
+  // RelayEvent at servers level 2. Match the subscription's encoding
+  // per connection. A batch can also contain level-1 JSON objects.
   bytes event = 2;
   repeated bytes to = 3;
 }

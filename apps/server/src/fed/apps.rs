@@ -16,6 +16,7 @@ use axum::{
 };
 use prost::Message;
 use rchat_fed::{
+    apps::{link_payload, link_statement},
     call::{Origin, Ports},
     levels::Service,
     pb,
@@ -163,7 +164,11 @@ async fn receive(state: &AppState, headers: &HeaderMap, body: &[u8], step: Step)
         Ok(peer) => peer,
         Err(error) => return error,
     };
-    let Ok(statement) = step.statement(body) else {
+    let Some(statement) = step
+        .statement(body)
+        .ok()
+        .and_then(|bytes| link_statement(step == Step::Send, bytes))
+    else {
         return incoming::invalid(state, &peer, headers, step.method()).await;
     };
     let settings = Settings::cached(&state.db).await;
@@ -198,7 +203,9 @@ pub(crate) async fn send(
     if !available(state, &settings) || permitted(&row) != Some(instance) {
         return Err(not_found());
     }
-    let Some(request) = step.encode(statement) else {
+    let Some(request) = link_payload(row.payload("apps.links"), step == Step::Send, statement)
+        .and_then(|statement| step.encode(statement))
+    else {
         return Err(ApiError::invalid(
             "The link description is too large.",
             "name",

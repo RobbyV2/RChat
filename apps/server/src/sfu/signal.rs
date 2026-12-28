@@ -1,6 +1,7 @@
 pub(crate) mod placement;
 
 use crate::api::SettingsExt as _;
+use std::borrow::Cow;
 use std::time::Duration;
 
 use axum::extract::State;
@@ -15,7 +16,7 @@ use tokio::time::Instant;
 use utoipa::ToSchema;
 
 use super::video::Role;
-use super::{Refusal, Sid, Signal};
+use super::{Layers, Refusal, Sid, Signal};
 use crate::api::access::perms::held;
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, acting_refusal, not_found, resolve_channel, resolve_dm};
@@ -29,6 +30,7 @@ use placement::{Control, Peer};
 use rchat_access_policy::Switch;
 use rchat_settings::features::{Calls, P2pFeature, ScreenShare, Sfu as SfuFeature, Video};
 
+mod protobuf;
 pub(crate) mod relay;
 mod stage;
 
@@ -225,7 +227,31 @@ async fn still(state: &AppState, token: &str, joined: &Joined) -> Option<Admitte
     }
 }
 
+// An invalid target follows the same denial path as a hidden channel.
+fn legacy_target<'de, D: Deserializer<'de>>(d: D) -> Result<Option<SfuTarget>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+impl<'de> Deserialize<'de> for Layers {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Fields {
+            last: Option<serde_json::Value>,
+            rest: Option<serde_json::Value>,
+            want: Option<serde_json::Value>,
+        }
+        let fields = Fields::deserialize(d)?;
+        Ok(Self::parse(
+            fields.last.as_ref(),
+            fields.rest.as_ref(),
+            fields.want.as_ref(),
+        ))
+    }
+}
+
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ClientFrame {
     Auth {
@@ -233,7 +259,8 @@ enum ClientFrame {
         token: Option<String>,
     },
     Join {
-        target: serde_json::Value,
+        #[serde(deserialize_with = "legacy_target")]
+        target: Option<SfuTarget>,
         sdp: String,
         #[serde(default)]
         subscriptions: bool,
@@ -247,23 +274,16 @@ enum ClientFrame {
         bindings: Vec<super::subscriptions::Binding>,
     },
     Leave,
-    Layers {
-        #[serde(default)]
-        last: Option<serde_json::Value>,
-        #[serde(default)]
-        rest: Option<serde_json::Value>,
-        #[serde(default)]
-        want: Option<serde_json::Value>,
-    },
+    Layers(Layers),
     #[serde(other)]
     Other,
 }
 
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum ServerFrame<'a> {
     Subscriptions {
-        tracks: &'a [super::subscriptions::Subscription],
+        tracks: Cow<'a, [super::subscriptions::Subscription]>,
     },
     Joined {
         sid: Sid,
@@ -287,7 +307,7 @@ enum ServerFrame<'a> {
     Error {
         message: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
-        reason: Option<&'a Reason>,
+        reason: Option<Box<Reason>>,
     },
     Left,
 }
@@ -296,13 +316,15 @@ impl<'a> ServerFrame<'a> {
     fn error(e: &'a ApiError) -> ServerFrame<'a> {
         ServerFrame::Error {
             message: e.error(),
-            reason: e.reason(),
+            reason: e.reason().cloned().map(Box::new),
         }
     }
 
     fn of(signal: &'a Signal, refused: &'a mut Option<ApiError>) -> ServerFrame<'a> {
         match signal {
-            Signal::Subscriptions(tracks) => ServerFrame::Subscriptions { tracks },
+            Signal::Subscriptions(tracks) => ServerFrame::Subscriptions {
+                tracks: Cow::Borrowed(tracks),
+            },
             Signal::Offer(sdp) => ServerFrame::Offer { sdp },
             Signal::Answer(sdp) => ServerFrame::Answer { sdp },
             Signal::Peer {
@@ -345,8 +367,9 @@ const FRAMES_PER_SEC: f64 = 10.0;
 /// Signaling for calls through the media server.
 ///
 /// Off (404) unless a local media worker or sealed signaling to the site's
-/// SFU workers is available. Frames are JSON
-/// objects tagged by `type`; unknown types and fields are ignored. The client sends `auth`
+/// SFU workers is available. With the `rchat.sfu.v1` subprotocol, each binary message carries
+/// a Protobuf `ClientFrame` or `ServerFrame`. Without it, frames are JSON objects tagged by
+/// `type`. The encoding stays fixed for the connection. The client sends `auth`
 /// `{token}` first, then `join` `{target, sdp}` with its SDP offer (`target` is
 /// `{"kind": "voice", "channel_id": n}`, `{"kind": "dm", "dm_id": n}` or
 /// `{"kind": "p2p", "rid": "<base64url of 32 bytes>"}`), `answer` `{sdp}` to each server offer,
@@ -385,37 +408,45 @@ pub async fn sfu_socket(
     };
     let longest = frame_max(capacity);
     let domain = SocketDomain::capture(&state);
-    ws.max_message_size(longest)
+    ws.protocols([protobuf::PROTOCOL])
+        .max_message_size(longest)
         .max_frame_size(longest)
         .on_upgrade(move |socket| Box::pin(domain.run(session(state, socket))))
 }
 
 async fn send(socket: &mut WebSocket, frame: &ServerFrame<'_>) -> bool {
-    let Ok(text) = serde_json::to_string(frame) else {
-        return false;
+    let message = if socket.protocol().is_some() {
+        Frame::Binary(frame.protobuf().into())
+    } else {
+        let Ok(text) = serde_json::to_string(frame) else {
+            return false;
+        };
+        Frame::Text(text.into())
     };
-    send_text(socket, text).await
-}
-
-async fn send_text(socket: &mut WebSocket, text: String) -> bool {
     matches!(
-        tokio::time::timeout(SEND_WAIT, socket.send(Frame::Text(text.into()))).await,
+        tokio::time::timeout(SEND_WAIT, socket.send(message)).await,
         Ok(Ok(()))
     )
 }
 
+fn decode(binary: bool, frame: Frame) -> Option<ClientFrame> {
+    match frame {
+        Frame::Binary(bytes) if binary => ClientFrame::protobuf(&bytes),
+        Frame::Text(text) if !binary => serde_json::from_str(&text).ok(),
+        _ => None,
+    }
+}
+
 async fn first_token(socket: &mut WebSocket) -> Option<Option<String>> {
     loop {
-        match socket.next().await? {
-            Ok(Frame::Text(text)) => {
-                return match serde_json::from_str::<ClientFrame>(&text) {
-                    Ok(ClientFrame::Auth { token }) => Some(token),
-                    Ok(_) | Err(_) => None,
-                };
-            }
-            Ok(Frame::Ping(_) | Frame::Pong(_)) => {}
-            Ok(Frame::Binary(_) | Frame::Close(_)) | Err(_) => return None,
+        let message = socket.next().await?.ok()?;
+        if matches!(message, Frame::Ping(_) | Frame::Pong(_)) {
+            continue;
         }
+        return match decode(socket.protocol().is_some(), message)? {
+            ClientFrame::Auth { token } => Some(token),
+            _ => None,
+        };
     }
 }
 
@@ -426,7 +457,7 @@ struct Joined {
     target: SfuTarget,
 }
 
-async fn next_signal(joined: &mut Option<Joined>) -> Option<String> {
+async fn next_signal(joined: &mut Option<Joined>) -> Option<Signal> {
     match joined {
         Some(j) => j.peer.next().await,
         None => std::future::pending().await,
@@ -459,9 +490,9 @@ async fn session(state: AppState, mut socket: WebSocket) {
     loop {
         tokio::select! {
             frame = socket.next() => {
-                let text = match frame {
-                    Some(Ok(Frame::Text(text))) => text,
-                    Some(Ok(Frame::Ping(_) | Frame::Pong(_) | Frame::Binary(_))) => continue,
+                let message = match frame {
+                    Some(Ok(data @ (Frame::Text(_) | Frame::Binary(_)))) => data,
+                    Some(Ok(Frame::Ping(_) | Frame::Pong(_))) => continue,
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => break,
                 };
                 match frames.spend(1.0, Instant::now()) {
@@ -469,7 +500,7 @@ async fn session(state: AppState, mut socket: WebSocket) {
                     left if left < -FRAME_BURST => break,
                     _ => continue,
                 }
-                let Ok(frame) = serde_json::from_str::<ClientFrame>(&text) else {
+                let Some(frame) = decode(socket.protocol().is_some(), message) else {
                     continue;
                 };
                 let go_on = Box::pin(client_frame(
@@ -481,8 +512,9 @@ async fn session(state: AppState, mut socket: WebSocket) {
                 }
             }
             signal = next_signal(&mut joined) => {
-                if let Some(text) = signal {
-                    if !send_text(&mut socket, text).await {
+                if let Some(signal) = signal {
+                    let mut refused = None;
+                    if !send(&mut socket, &ServerFrame::of(&signal, &mut refused)).await {
                         break;
                     }
                 } else {
@@ -541,8 +573,8 @@ async fn client_frame(
                 return send(socket, &ServerFrame::error(&not_found())).await;
             };
             let uid = user.uid;
-            let admitted = match serde_json::from_value::<SfuTarget>(target) {
-                Ok(target) if uid == original.uid => admit(state, Some(&user), target).await,
+            let admitted = match target {
+                Some(target) if uid == original.uid => admit(state, Some(&user), target).await,
                 _ => Err(not_found()),
             };
             let admitted = match admitted {
@@ -594,12 +626,9 @@ async fn client_frame(
             }
             true
         }
-        ClientFrame::Layers { last, rest, want } => {
+        ClientFrame::Layers(layers) => {
             if let Some(j) = joined {
-                return j
-                    .peer
-                    .command(state, Control::Layers { last, rest, want })
-                    .await;
+                return j.peer.command(state, Control::Layers(layers)).await;
             }
             true
         }

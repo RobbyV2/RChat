@@ -144,7 +144,7 @@ impl Pace {
             }
             let backup = request.try_clone();
             let response = if parts.first() == Some(&"pow") {
-                client.exchange(request).await?
+                client.exchange(parts, request).await?
             } else {
                 client.trust().send(client, parts, request).await?
             };

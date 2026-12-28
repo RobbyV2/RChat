@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package rchat.fed.v1;
+
+import "rchat/realtime/v1/client.proto";
+import "rchat/realtime/v1/records.proto";
+import "rchat/realtime/v1/server.proto";
+import "rchat/sfu/v1/sfu.proto";
+
+// Servers level 2, inside Frame.msg. The outer frame binds the verified
+// account and connection. No socket authentication or DM operations.
+message RelayCommand {
+  int64 channel = 1;
+  oneof msg {
+    RelaySubscription subscribe = 2;
+    RelaySubscription keep = 3;
+    rchat.realtime.v1.Empty close = 4;
+    rchat.realtime.v1.TypingCommand typing = 5;
+    rchat.realtime.v1.TypingCommand typing_stop = 6;
+    rchat.realtime.v1.VoiceJoinCommand voice_join = 7;
+    rchat.realtime.v1.Empty voice_leave = 8;
+    rchat.realtime.v1.VoiceAudioCommand voice_audio = 9;
+    rchat.realtime.v1.VoiceStageCommand voice_stage = 10;
+    rchat.realtime.v1.RtcSignalCommand rtc_signal = 11;
+    rchat.sfu.v1.RelayCommand voice_sfu = 12;
+  }
+}
+
+// Visibility is set by the member's instance from its current account policy.
+message RelaySubscription {
+  bool visible = 1;
+  int64 revision = 2;
+}
+
+// Inside Item.event. A channel refresh sends at most a visible head id.
+// History, including redactions, is fetched through the normal read gate.
+message RelayEvent {
+  int64 channel_id = 1;
+  oneof event {
+    RelayChanged changed = 2;
+    rchat.realtime.v1.Empty resync = 3;
+    RelayPresence presence = 4;
+    rchat.realtime.v1.TypingEvent typing = 5;
+    rchat.realtime.v1.VoiceStateEvent voice_state = 6;
+    rchat.realtime.v1.VoiceMutedEvent voice_muted = 7;
+    rchat.realtime.v1.VoiceAudioEvent voice_audio = 8;
+    rchat.realtime.v1.VoiceStageEvent voice_stage = 9;
+    rchat.realtime.v1.VoiceEndedEvent voice_ended = 10;
+    rchat.realtime.v1.RtcSignalEvent rtc_signal = 11;
+    rchat.sfu.v1.RelayEvent voice_sfu = 12;
+  }
+}
+
+message RelayChanged {
+  optional int64 head = 1;
+}
+
+message RelayPresence {
+  string server = 1;
+  // Omitted for a refresh without a count. Zero is an exact count.
+  optional uint32 online_count = 2;
+}

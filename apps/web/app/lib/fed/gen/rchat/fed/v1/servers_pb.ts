@@ -413,6 +413,8 @@ export type Frame = Message<"rchat.fed.v1.Frame"> & {
   conn: Uint8Array;
 
   /**
+   * RelayCommand at servers level 2, a JSON object at level 1.
+   *
    * @generated from field: bytes msg = 3;
    */
   msg: Uint8Array;
@@ -593,6 +595,9 @@ export type Item = Message<"rchat.fed.v1.Item"> & {
   seq: bigint;
 
   /**
+   * RelayEvent at servers level 2. Match the subscription's encoding
+   * per connection. A batch can also contain level-1 JSON objects.
+   *
    * @generated from field: bytes event = 2;
    */
   event: Uint8Array;

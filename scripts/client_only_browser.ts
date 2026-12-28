@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { chromium } from 'playwright-core'
+import { responseBody } from './browser_api'
 
 const [site, api] = process.argv.slice(2).map(s => new URL(s))
 assert(
@@ -75,8 +76,8 @@ try {
   )
   await page.goto(site.origin + prefix)
   const response = await (await restored).response()
-  assert(response?.ok())
-  assert.equal((await response.json()).username, username)
+  assert(response && response.ok())
+  assert.equal((await responseBody<{ username: string }>(response)).username, username)
   await page.goto(site.origin)
   await page.waitForURL(url => url.pathname === prefix)
   const deep = prefix + 's/rchat/'

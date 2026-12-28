@@ -1,0 +1,149 @@
+{
+  "client": [
+    { "msg": { "op": "hello", "ik": "ik", "peer": "peer" }, "wire": "_____woKCgJpaxIEcGVlcg" },
+    {
+      "msg": {
+        "op": "rooms",
+        "rooms": [{ "room": "r", "name": "Book club", "read": true, "chat": false, "voice": true }]
+      },
+      "wire": "_____xIUChIKAXISCUJvb2sgY2x1YhgBKAE"
+    },
+    {
+      "msg": { "op": "reply", "n": 1, "ok": true, "room": "r", "name": "Book club" },
+      "wire": "_____xoSCAEQARoBciIJQm9vayBjbHVi"
+    },
+    {
+      "msg": { "op": "dial", "n": 2, "to": "peer", "kind": "bulk" },
+      "wire": "_____yIOCAISBHBlZXIaBGJ1bGs"
+    },
+    { "msg": { "op": "close", "pipe": 0 }, "wire": "_____yoA" },
+    {
+      "msg": {
+        "op": "answer",
+        "n": 3,
+        "ok": true,
+        "data": { "messages": [{ "id": "a", "text": "﻿hello" }], "next": null }
+      },
+      "wire": "_____zJJCAMQARpDCghtZXNzYWdlcwoCaWQKBHRleHQKBG5leHQSAkgCEgQIAUABEgJIAhIFCAI6AWESDAgDOgjvu79oZWxsbxIECAQQAQ"
+    },
+    {
+      "msg": {
+        "op": "frames",
+        "room": "r",
+        "frames": [
+          {
+            "id": "f",
+            "ch": "c",
+            "mode": "read_link",
+            "on": true,
+            "composer": false,
+            "origins": ["https://example.org"],
+            "rev": 2
+          }
+        ]
+      },
+      "wire": "_____zovCgFyEioKAWYSAWMaCXJlYWRfbGluayABMhNodHRwczovL2V4YW1wbGUub3JnOAI"
+    },
+    {
+      "msg": {
+        "op": "paused",
+        "room": "r",
+        "guests": [{ "g": "0123456789abcdef", "until": 1007 }]
+      },
+      "wire": "_____0IaCgFyEhUKEDAxMjM0NTY3ODlhYmNkZWYQ7wc"
+    },
+    {
+      "msg": {
+        "op": "content",
+        "room": "r",
+        "ch": "c",
+        "kind": "message",
+        "message": {
+          "author": { "id": "u", "name": "J", "guest": true },
+          "content": "hello",
+          "created_at": 1001,
+          "id": "m",
+          "reply_to": { "id": "a", "author": "Q", "content": "Hi" }
+        }
+      },
+      "wire": "_____0o0CgFyEgFjGgdtZXNzYWdlIiMKCAgBGgF1IgFKEgVoZWxsbxjpBzIBbToKCgFREgJIaRoBYQ"
+    },
+    {
+      "msg": {
+        "op": "vstate",
+        "room": "r",
+        "ch": "c",
+        "users": [{ "id": "u", "name": "J", "guest": true, "silenced": true }]
+      },
+      "wire": "_____1ISCgFyEgFjGgoQARoBdSoBSjAB"
+    },
+    {
+      "msg": {
+        "op": "vrtc",
+        "room": "r",
+        "g": "0123456789abcdef",
+        "from": "peer",
+        "payload": { "sid": "123" }
+      },
+      "wire": "_____1ovCgFyEhAwMTIzNDU2Nzg5YWJjZGVmGgRwZWVyIhIKA3NpZBICSAESBwgBOgMxMjM"
+    },
+    {
+      "msg": { "op": "vout", "room": "r", "g": "0123456789abcdef" },
+      "wire": "_____2IVCgFyEhAwMTIzNDU2Nzg5YWJjZGVm"
+    },
+    {
+      "msg": {
+        "op": "voiced",
+        "room": "r",
+        "guests": [{ "g": "0123456789abcdef", "out": 1007, "muted": 1100 }]
+      },
+      "wire": "_____2odCgFyEhgKEDAxMjM0NTY3ODlhYmNkZWYQ7wcYzAg"
+    }
+  ],
+  "server": [
+    { "msg": { "op": "config", "on": false, "servers_max": 50 }, "wire": "_____4IBAhAy" },
+    { "msg": { "op": "join", "n": 1, "code": "invite" }, "wire": "_____4oBCggBEgZpbnZpdGU" },
+    { "msg": { "op": "leave", "room": "r" }, "wire": "_____5IBAwoBcg" },
+    {
+      "msg": { "op": "open", "pipe": 0, "src": "peer", "kind": "bulk", "answer": 2 },
+      "wire": "_____5oBDhIEcGVlchoEYnVsayAC"
+    },
+    { "msg": { "op": "close", "pipe": 0 }, "wire": "_____6IBAA" },
+    { "msg": { "op": "dialed", "n": 2, "ok": false }, "wire": "_____6oBAggC" },
+    {
+      "msg": {
+        "op": "ask",
+        "n": 3,
+        "what": "post",
+        "room": "r",
+        "ch": "c",
+        "body": "Salut ☀",
+        "reply": "m",
+        "g": "0123456789abcdef"
+      },
+      "wire": "_____7IBLggDEgRwb3N0GgFyIgFjQglTYWx1dCDimIBKAW1SEDAxMjM0NTY3ODlhYmNkZWY"
+    },
+    {
+      "msg": { "op": "vleave", "room": "r", "g": "0123456789abcdef" },
+      "wire": "_____7oBFQoBchIQMDEyMzQ1Njc4OWFiY2RlZg"
+    },
+    {
+      "msg": { "op": "vhush", "room": "r", "g": "0123456789abcdef", "on": false },
+      "wire": "_____8IBFQoBchIQMDEyMzQ1Njc4OWFiY2RlZg"
+    },
+    {
+      "msg": {
+        "op": "vrtc",
+        "room": "r",
+        "g": "0123456789abcdef",
+        "to": "peer",
+        "payload": { "candidate": { "extra": null, "sdpMid": "0" } }
+      },
+      "wire": "_____8oBTgoBchIQMDEyMzQ1Njc4OWFiY2RlZhoEcGVlciIxCgljYW5kaWRhdGUKBWV4dHJhCgZzZHBNaWQSAkgBEgQIAUgCEgQIAhABEgUIAzoBMA"
+    },
+    {
+      "msg": { "op": "framed", "room": "r", "frames": [{ "frame": "f", "id": "rid", "key": "k" }] },
+      "wire": "_____9IBEAoBchILCgFmEgNyaWQaAWs"
+    }
+  ]
+}

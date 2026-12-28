@@ -12,6 +12,7 @@ import type {
   RoomEventPeople,
 } from '../apps/web/app/lib/api/gen'
 import { apiTail } from '../apps/web/app/lib/api_version'
+import { responseBody } from './browser_api'
 import { withSite, type Site } from './identity/instance'
 
 const button = (scope: Page | Locator, name: string) =>
@@ -117,7 +118,7 @@ async function submit(page: Page, action: Locator, method: string, endpoint: str
     action.click(),
   ])
   assert.equal(saved.status(), 200, method + ' ' + endpoint)
-  return (await saved.json()) as RoomEvent
+  return responseBody<RoomEvent>(saved)
 }
 
 const iso = (at: number) => new Date(at * 1000).toISOString()

@@ -87,6 +87,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
+        .layer(axum::middleware::from_fn(super::protobuf::negotiate))
 }
 
 #[cfg(test)]

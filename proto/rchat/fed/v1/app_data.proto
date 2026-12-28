@@ -1,0 +1,243 @@
+syntax = "proto3";
+
+package rchat.fed.v1;
+
+import "rchat/api/v1/api.proto";
+
+// Feature apps level 2. These are the exact bytes in the existing AppsService
+// payload fields. Check the signed method against the selected oneof case.
+// Only app-defined values have an open shape.
+message AppCall {
+  int64 app = 1;
+  string member = 2;
+  string session = 3;
+  optional string lease = 4;
+  oneof input {
+    AppEmpty open = 5;
+    AppPage page = 6;
+    AppWrites write = 7;
+    AppRun run = 8;
+    AppSignal signal = 9;
+    AppDocState doc_state = 10;
+    AppDocEdit doc_edit = 11;
+    AppSubscribe subscribe = 12;
+    AppPush push = 13;
+    AppEmpty revoked = 14;
+  }
+}
+
+message AppResult {
+  // Only Subscribe may issue a lease.
+  optional int64 expires_at = 1;
+  optional string lease = 2;
+  oneof data {
+    AppDescription open = 3;
+    AppRecords page = 4;
+    AppWritten write = 5;
+    AppActionResult run = 6;
+    AppReceipt signal = 7;
+    AppDocument doc_state = 8;
+    AppDocument doc_edit = 9;
+    AppSignals subscribe = 10;
+    AppReceipt push = 11;
+    AppReceipt revoked = 12;
+  }
+}
+
+message AppEmpty {}
+
+message AppValue {
+  rchat.api.v1.Document document = 1;
+}
+
+message AppDescription {
+  int64 id = 1;
+  string name = 2;
+  int64 revision = 3;
+  repeated string roles = 4;
+}
+
+message AppPage {
+  string collection = 1;
+  optional string cursor = 2;
+  optional int64 limit = 3;
+  optional string q = 4;
+}
+
+message AppRecord {
+  string id = 1;
+  string collection = 2;
+  string author = 3;
+  int64 created_at = 4;
+  int64 updated_at = 5;
+  int64 version = 6;
+  AppValue values = 7;
+}
+
+message AppRecords {
+  repeated AppRecord records = 1;
+  optional string cursor = 2;
+  bool more = 3;
+}
+
+message AppWrites {
+  repeated AppWrite writes = 1;
+}
+
+message AppWrite {
+  oneof change {
+    AppCreate create = 1;
+    AppUpdate update = 2;
+    AppDelete delete = 3;
+  }
+}
+
+message AppCreate {
+  string collection = 1;
+  AppValue values = 2;
+  optional string cid = 3;
+}
+
+message AppUpdate {
+  string id = 1;
+  int64 version = 2;
+  AppValue values = 3;
+}
+
+message AppDelete {
+  string id = 1;
+  int64 version = 2;
+}
+
+message AppWritten {
+  map<string, string> ids = 1;
+  repeated AppRecord records = 2;
+}
+
+message AppRun {
+  string name = 1;
+  AppValue args = 2;
+  optional string record = 3;
+  optional int64 version = 4;
+  optional int64 revision = 5;
+  optional bool confirmed = 6;
+  optional bool dry_run = 7;
+}
+
+message AppActionResult {
+  AppValue result = 1;
+  uint64 writes = 2;
+  bool confirmed = 3;
+  int64 revision = 4;
+}
+
+message AppSignal {
+  string name = 1;
+  AppValue values = 2;
+}
+
+message AppDocState {
+  string rec = 1;
+  string field = 2;
+  optional string since = 3;
+}
+
+// The document base and Yjs v1 strings are opaque application tokens.
+message AppDocEdit {
+  string rec = 1;
+  string field = 2;
+  int64 version = 3;
+  AppValue value = 4;
+  optional string base = 5;
+  optional string update = 6;
+}
+
+message AppDocument {
+  int64 version = 1;
+  AppValue value = 2;
+  optional string base = 3;
+  string state = 4;
+  string vector = 5;
+  string update = 6;
+  bool reset = 7;
+}
+
+message AppSubscribe {
+  optional string after = 1;
+}
+
+message AppSignals {
+  repeated AppSignalEvent signals = 1;
+}
+
+message AppSignalEvent {
+  string id = 1;
+  string name = 2;
+  string from = 3;
+  AppValue values = 4;
+}
+
+// Invalidations can carry no record, value or sender.
+message AppPush {
+  int64 seq = 1;
+  bool reload = 2;
+}
+
+message AppReceipt {
+  bool ok = 1;
+}
+
+// Feature apps.links level 2. Offer, Describe, Accept, Pause and End use
+// AppLinkStatement. Only Send may carry an AppLinkTransfer.
+message AppLinkStatement {
+  int64 from = 1;
+  int64 to = 2;
+  string name = 3;
+  int64 generation = 4;
+  int64 revision = 5;
+  int64 other_generation = 6;
+  int64 other_revision = 7;
+  AppLinkDescription description = 8;
+  AppLinkDescription reviewed = 9;
+}
+
+message AppLinkDescription {
+  string title = 1;
+  string server = 2;
+  repeated AppLinkRoute sends = 3;
+  repeated AppLinkRoute accepts = 4;
+}
+
+message AppLinkRoute {
+  string collection = 1;
+  repeated string fields = 2;
+  string into = 3;
+  string see = 4;
+  string readers = 5;
+  optional int64 records = 6;
+  optional int64 members = 7;
+}
+
+message AppLinkTransfer {
+  int64 from = 1;
+  int64 to = 2;
+  string name = 3;
+  int64 generation = 4;
+  int64 revision = 5;
+  int64 other_generation = 6;
+  int64 other_revision = 7;
+  AppLinkPhase phase = 8;
+  string ticket = 9;
+  string collection = 10;
+  int64 until = 11;
+  // Present only on Data, subject to the reviewed field mask.
+  AppValue values = 12;
+}
+
+enum AppLinkPhase {
+  APP_LINK_PHASE_UNSPECIFIED = 0;
+  APP_LINK_PHASE_PROBE = 1;
+  APP_LINK_PHASE_PERMIT = 2;
+  APP_LINK_PHASE_DATA = 3;
+  APP_LINK_PHASE_RECEIPT = 4;
+}

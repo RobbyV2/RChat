@@ -1,0 +1,890 @@
+syntax = "proto3";
+
+package rchat.realtime.v1;
+
+import "rchat/realtime/v1/records.proto";
+
+// One event in the authorized client view. Bus-only routing and moderation
+// metadata never appear here. The final cases are transport controls.
+message ServerFrame {
+  oneof event {
+    RemoteEvent remote = 1;
+    MessageEvent message = 2;
+    MessageUpdatedEvent message_updated = 3;
+    MessageDeletedEvent message_deleted = 4;
+    MessagesDeletedEvent messages_deleted = 5;
+    MediaRemovedEvent media_removed = 6;
+    EmbedsResolvedEvent embeds_resolved = 7;
+    EmbedsRemovedEvent embeds_removed = 8;
+    E2eeAnnotationEvent e2ee_annotation = 9;
+    E2eeAnnotationRemovedEvent e2ee_annotation_removed = 10;
+    ReactionEvent reaction_added = 11;
+    ReactionEvent reaction_removed = 12;
+    PollUpdatedEvent poll_updated = 13;
+    FollowsChangedEvent follows_changed = 14;
+    FollowersChangedEvent followers_changed = 15;
+    MessagePublishedEvent message_published = 16;
+    MessageUnpublishedEvent message_unpublished = 17;
+    MessagePinnedEvent message_pinned = 18;
+    MessageUnpinnedEvent message_unpinned = 19;
+    ChannelDetailsEvent channel_created = 20;
+    ChannelDetailsEvent channel_renamed = 21;
+    ChannelDetailsEvent channel_updated = 22;
+    ChannelEvent channel_deleted = 23;
+    ServerDetailsEvent server_created = 24;
+    ServerRenamedEvent server_renamed = 25;
+    ServerDetailsEvent server_updated = 26;
+    NameEvent server_deleted = 27;
+    MemberJoinedEvent member_joined = 28;
+    MemberEvent member_left = 29;
+    ServerOnlyEvent members_changed = 30;
+    MemberKickedEvent member_kicked = 31;
+    ServerOnlyEvent members_purged = 32;
+    AdminChangedEvent admin_changed = 33;
+    ServerOnlyEvent roles_changed = 34;
+    RoleUpdatedEvent role_updated = 35;
+    RolesReorderedEvent roles_reordered = 36;
+    MemberRolesChangedEvent member_roles_changed = 37;
+    ServerOnlyEvent upload_expiry_changed = 38;
+    VersionEvent onboarding_changed = 39;
+    ChannelEvent channel_perms_changed = 40;
+    ChannelsPermsChangedEvent channels_perms_changed = 41;
+    LayoutChangedEvent layout_changed = 42;
+    UserEvent user_updated = 43;
+    UserEvent user_registered = 44;
+    PresenceChangedEvent presence_changed = 45;
+    PresenceModeEvent presence_mode = 46;
+    PresenceChoiceEvent presence_choice = 47;
+    PresenceSnapshotEvent presence_snapshot = 48;
+    MemberEvent server_banned = 49;
+    ReadUpdatedEvent read_updated = 50;
+    ReadMarkedUnreadEvent read_marked_unread = 51;
+    PingEvent ping = 52;
+    PingCountEvent ping_count = 53;
+    VoiceStateEvent voice_state = 54;
+    VoiceMutedEvent voice_muted = 55;
+    VoiceAudioEvent voice_audio = 56;
+    RoomScheduleEvent room_event = 57;
+    InboxEvent inbox = 58;
+    VoiceStageEvent voice_stage = 59;
+    MemberTimeoutEvent member_timeout = 60;
+    MemberProfileEvent member_profile = 61;
+    PendingCountEvent pending_count = 62;
+    VersionEvent commands_changed = 63;
+    VersionEvent automations_changed = 64;
+    ReportsChangedEvent reports_changed = 65;
+    CallStateEvent call_state = 66;
+    P2pAvailabilityEvent p2p_availability = 67;
+    RtcSignalEvent rtc_signal = 68;
+    VoiceEndedEvent voice_ended = 69;
+    ErrorEvent error = 70;
+    NameEvent guest_name = 71;
+    DmCreatedEvent dm_created = 72;
+    DmUpdatedEvent dm_updated = 73;
+    DirectMessageEvent dm_closed = 74;
+    DirectMessageEvent dm_reopened = 75;
+    GroupPingsSeenEvent group_pings_seen = 76;
+    UserBlockedEvent user_blocked = 77;
+    UserUnblockedEvent user_unblocked = 78;
+    PollVotedEvent poll_voted = 79;
+    P2pHookQueuedEvent p2p_hook_queued = 80;
+    RoomContentEvent room_content = 81;
+    RoomUpdatedEvent room_updated = 82;
+    RoomVoiceEvent room_voice = 83;
+    RoomRtcEvent room_rtc = 84;
+    BulkDeleteProgressEvent bulk_delete_progress = 85;
+    NoticeEvent notice = 86;
+    SecurityNoticeEvent security_notice = 87;
+    ScheduledUpdatedEvent scheduled_updated = 88;
+    ScheduledRemovedEvent scheduled_removed = 89;
+    StaffViewOpenedEvent staff_view_opened = 90;
+    MemberGateEvent member_gate = 91;
+    SealJobProgressEvent seal_job_progress = 92;
+    FriendRequestAddedEvent friend_request_added = 93;
+    FriendRequestRemovedEvent friend_request_removed = 94;
+    FriendAddedEvent friend_added = 95;
+    FriendRemovedEvent friend_removed = 96;
+    FriendPresenceEvent friend_presence = 97;
+    ApplicationChangedEvent application_changed = 98;
+    AccountEvent grants_changed = 99;
+    AccountEvent sessions_changed = 100;
+    ProtectionsChangedEvent protections_changed = 101;
+    TwoFactorChangedEvent two_factor_changed = 102;
+    PrivacyChangedEvent privacy_changed = 103;
+    UserShownEvent user_shown = 104;
+    AccountEvent banned = 105;
+    SettingsChangedEvent settings_changed = 106;
+    PolicyChangedEvent policy_changed = 107;
+    SiteAdminChangedEvent site_admin_changed = 108;
+    BrandChangedEvent brand_changed = 109;
+    AccountEvent tokens_revoked = 110;
+    E2eeDeviceEvent e2ee_device = 111;
+    E2eeIdentityEvent e2ee_identity = 112;
+    E2eeHandshakeEvent e2ee_handshake = 113;
+    E2eeWelcomeEvent e2ee_welcome = 114;
+    E2eeCommitRequestEvent e2ee_commit_request = 115;
+    E2eeCreateRequestEvent e2ee_create_request = 116;
+    E2eeApprovalEvent e2ee_approval = 117;
+    E2eeVerifyEvent e2ee_verify = 118;
+    E2eeCallEvent e2ee_call = 119;
+    E2eeKeypackagesLowEvent e2ee_keypackages_low = 120;
+    P2pHostedEvent p2p_hosted = 121;
+    P2pPeerEvent p2p_peer = 122;
+    ResyncEvent resync = 123;
+    TypingEvent typing = 124;
+    HelloEvent hello = 125;
+    PlacementChangedEvent placement_changed = 126;
+    Empty trust_low = 127;
+    ReconnectEvent reconnect = 128;
+    NameEvent widget_ready = 129;
+    Empty widget_refresh = 130;
+    WidgetMutesEvent widget_mutes = 131;
+  }
+}
+
+message RemoteEvent {
+  int64 channel_id = 1;
+  ExtensionObject ev = 2;
+  string host = 3;
+}
+
+message MessageEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  Message message = 5;
+  StreamPosition at = 6;
+}
+
+message MessageUpdatedEvent {
+  optional int64 channel_id = 1;
+  optional string server = 2;
+  Message message = 3;
+  optional int64 id = 4;
+  optional bool stub = 5;
+  optional int64 thread_root_id = 6;
+  optional int64 edited_at = 7;
+  StreamPosition at = 8;
+}
+
+message MessageDeletedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  int64 id = 5;
+  optional int64 thread_root_id = 6;
+  StreamPosition at = 7;
+}
+
+message MessagesDeletedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  repeated int64 ids = 5;
+  optional int64 thread_root_id = 6;
+  StreamPosition at = 7;
+}
+
+message MediaRemovedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  int64 message_id = 5;
+  bool removed_by_author = 6;
+  StreamPosition at = 7;
+}
+
+message EmbedsResolvedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  repeated Embed embeds = 5;
+  int64 message_id = 6;
+  StreamPosition at = 7;
+}
+
+message EmbedsRemovedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  bool banner = 5;
+  int64 message_id = 6;
+  int64 ord = 7;
+  StreamPosition at = 8;
+}
+
+message E2eeAnnotationEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  Annotation annotation = 5;
+  int64 message_id = 6;
+}
+
+message E2eeAnnotationRemovedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  int64 id = 5;
+  int64 message_id = 6;
+}
+
+message ReactionEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  int64 count = 5;
+  string emoji = 6;
+  int64 message_id = 7;
+  optional int64 thread_root_id = 8;
+  string username = 9;
+  StreamPosition at = 10;
+}
+
+message PollUpdatedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  int64 created_at = 5;
+  int64 message_id = 6;
+  Poll poll = 7;
+  optional int64 thread_root_id = 8;
+  StreamPosition at = 9;
+}
+
+message FollowsChangedEvent {
+  int64 channel_id = 1;
+  FollowCounts counts = 2;
+  string server = 3;
+}
+
+message FollowersChangedEvent {
+  int64 channel_id = 1;
+  int64 count = 2;
+  string server = 3;
+}
+
+message MessagePublishedEvent {
+  int64 channel_id = 1;
+  int64 id = 2;
+  int64 published_at = 3;
+  string server = 4;
+}
+
+message MessageUnpublishedEvent {
+  int64 channel_id = 1;
+  int64 id = 2;
+  string server = 3;
+}
+
+message MessagePinnedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  int64 message_id = 5;
+  int64 pinned_at = 6;
+  string pinned_by = 7;
+  StreamPosition at = 8;
+}
+
+message MessageUnpinnedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  int64 message_id = 5;
+  StreamPosition at = 6;
+}
+
+message ChannelDetailsEvent {
+  Channel channel = 1;
+  string server = 2;
+}
+
+message ChannelEvent {
+  int64 channel_id = 1;
+  string server = 2;
+}
+
+message ServerOnlyEvent {
+  string server = 1;
+}
+
+message ServerDetailsEvent {
+  ServerSummaryLite server = 1;
+}
+
+message ServerRenamedEvent {
+  string old_name = 1;
+  ServerSummaryLite server = 2;
+}
+
+message NameEvent {
+  string name = 1;
+}
+
+message MemberJoinedEvent {
+  Member member = 1;
+  string server = 2;
+}
+
+message MemberEvent {
+  string server = 1;
+  string username = 2;
+}
+
+message MemberKickedEvent {
+  bool banned = 1;
+  string server = 2;
+  string username = 3;
+}
+
+message AdminChangedEvent {
+  bool is_admin = 1;
+  int64 perms = 2;
+  string server = 3;
+  string username = 4;
+}
+
+message RoleUpdatedEvent {
+  Role role = 1;
+  string server = 2;
+}
+
+message RolesReorderedEvent {
+  repeated NullableNumber display = 1;
+  repeated int64 order = 2;
+  string server = 3;
+  int64 version = 4;
+}
+
+message MemberRolesChangedEvent {
+  repeated int64 role_ids = 1;
+  string server = 2;
+  string username = 3;
+}
+
+message VersionEvent {
+  string server = 1;
+  int64 version = 2;
+}
+
+message ChannelsPermsChangedEvent {
+  repeated int64 channel_ids = 1;
+  string server = 2;
+}
+
+message LayoutChangedEvent {
+  ChannelLayout layout = 1;
+  string server = 2;
+}
+
+message UserEvent {
+  UserRef user = 1;
+}
+
+message PresenceChangedEvent {
+  bool online = 1;
+  int64 online_count = 2;
+  string server = 3;
+  string username = 4;
+}
+
+message PresenceModeEvent {
+  bool appear_offline = 1;
+  string username = 2;
+}
+
+message PresenceChoiceEvent {
+  string choice = 1;
+  string server = 2;
+  string username = 3;
+}
+
+message PresenceSnapshotEvent {
+  repeated string online = 1;
+  int64 online_count = 2;
+  string server = 3;
+}
+
+message ReadUpdatedEvent {
+  int64 last_read = 1;
+  int64 pings_until = 2;
+  string scope = 3;
+  string username = 4;
+}
+
+message ReadMarkedUnreadEvent {
+  int64 last_read = 1;
+  string scope = 2;
+  string username = 3;
+}
+
+message PingEvent {
+  Ping ping = 1;
+  optional string username = 2;
+  // On a group socket, a watermark in place of a notification.
+  optional string at = 3;
+}
+
+message PingCountEvent {
+  optional int64 mention_until = 1;
+  int64 pings = 2;
+  int64 pings_until = 3;
+  string scope = 4;
+  repeated ThreadPings thread_pings = 5;
+  string username = 6;
+}
+
+message VoiceStateEvent {
+  SeatAudioList audio = 1;
+  int64 channel_id = 2;
+  string server = 3;
+  repeated string users = 4;
+}
+
+message VoiceMutedEvent {
+  int64 channel_id = 1;
+  bool muted = 2;
+  string server = 3;
+  optional bool staff = 4;
+  string username = 5;
+}
+
+message VoiceAudioEvent {
+  optional bool camera = 1;
+  int64 channel_id = 2;
+  bool deafened = 3;
+  bool muted = 4;
+  optional bool screen = 5;
+  string server = 6;
+  string username = 7;
+}
+
+message RoomScheduleEvent {
+  int64 channel_id = 1;
+  RoomEvent event = 2;
+  int64 id = 3;
+  string server = 4;
+}
+
+message InboxEvent {
+  int64 channel_id = 1;
+  int64 id = 2;
+  string server = 3;
+  string title = 4;
+  string username = 5;
+  string what = 6;
+}
+
+message VoiceStageEvent {
+  int64 channel_id = 1;
+  string server = 2;
+  VoiceStageState stage = 3;
+}
+
+message MemberTimeoutEvent {
+  optional string reason = 1;
+  int64 remaining = 2;
+  string server = 3;
+  optional int64 until = 4;
+  string username = 5;
+}
+
+message MemberProfileEvent {
+  bool bio = 1;
+  MemberLook profile = 2;
+  string server = 3;
+  string username = 4;
+}
+
+message PendingCountEvent {
+  int64 count = 1;
+  string server = 2;
+}
+
+message ReportsChangedEvent {
+  optional string server = 1;
+}
+
+message CallStateEvent {
+  optional int64 answered_at = 1;
+  optional string call_id = 2;
+  int64 dm_id = 3;
+  repeated string dm_users = 4;
+  string from = 5;
+  string kind = 6;
+  CallPeerList peers = 7;
+  CallRelaysList relays = 8;
+  string state = 9;
+  optional bool video = 10;
+}
+
+message P2pAvailabilityEvent {
+  string hoster = 1;
+  repeated string ids = 2;
+  bool online = 3;
+  optional string peer_id = 4;
+}
+
+message RtcSignalEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  string from = 3;
+  ExtensionObject payload = 4;
+  string to = 5;
+}
+
+message VoiceEndedEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  string reason = 5;
+}
+
+message ErrorEvent {
+  string message = 1;
+  Reason reason = 2;
+  RefusedRequest request = 3;
+}
+
+message DmCreatedEvent {
+  int64 dm_id = 1;
+  repeated string dm_users = 2;
+}
+
+message DmUpdatedEvent {
+  int64 dm_id = 1;
+  repeated string dm_users = 2;
+  SealView seal = 3;
+}
+
+message DirectMessageEvent {
+  int64 dm_id = 1;
+  string username = 2;
+}
+
+message GroupPingsSeenEvent {
+  repeated int64 message_ids = 1;
+  string scope = 2;
+  string username = 3;
+}
+
+message UserBlockedEvent {
+  BlockedUser blocked = 1;
+  string username = 2;
+}
+
+message UserUnblockedEvent {
+  string blocked = 1;
+  string username = 2;
+}
+
+message PollVotedEvent {
+  int64 message_id = 1;
+  string username = 2;
+}
+
+message P2pHookQueuedEvent {
+  int64 hook_id = 1;
+  int64 pending = 2;
+  string username = 3;
+}
+
+message RoomContentEvent {
+  string channel = 1;
+  RoomMessage message = 2;
+  string publication = 3;
+}
+
+message RoomUpdatedEvent {
+  string publication = 1;
+}
+
+message RoomVoiceEvent {
+  string channel = 1;
+  optional string ended = 2;
+  bool hushed = 3;
+  string publication = 4;
+  string to = 5;
+  repeated RoomVoiceUser users = 6;
+}
+
+message RoomRtcEvent {
+  string channel = 1;
+  string from = 2;
+  ExtensionObject payload = 3;
+  string publication = 4;
+  string to = 5;
+}
+
+message BulkDeleteProgressEvent {
+  BulkJob job = 1;
+  string username = 2;
+}
+
+message NoticeEvent {
+  Notice notice = 1;
+  string username = 2;
+}
+
+message SecurityNoticeEvent {
+  string kind = 1;
+  string username = 2;
+}
+
+message ScheduledUpdatedEvent {
+  ScheduledMessage scheduled = 1;
+  string username = 2;
+}
+
+message ScheduledRemovedEvent {
+  int64 id = 1;
+  optional int64 sent_message_id = 2;
+  string username = 3;
+}
+
+message StaffViewOpenedEvent {
+  int64 channel_id = 1;
+  string username = 2;
+}
+
+message MemberGateEvent {
+  repeated string missing = 1;
+  string server = 2;
+  string state = 3;
+  string username = 4;
+}
+
+message SealJobProgressEvent {
+  SealJob job = 1;
+  string username = 2;
+}
+
+message FriendRequestAddedEvent {
+  FriendRequest request = 1;
+  string username = 2;
+}
+
+message FriendRequestRemovedEvent {
+  string other = 1;
+  string username = 2;
+}
+
+message FriendAddedEvent {
+  Friend friend = 1;
+  string username = 2;
+}
+
+message FriendRemovedEvent {
+  string friend = 1;
+  string username = 2;
+}
+
+message FriendPresenceEvent {
+  string friend = 1;
+  bool online = 2;
+  string username = 3;
+}
+
+message ApplicationChangedEvent {
+  string application = 1;
+  string username = 2;
+}
+
+message AccountEvent {
+  string username = 1;
+}
+
+message ProtectionsChangedEvent {
+  optional string next = 1;
+  bool restricted = 2;
+  string username = 3;
+}
+
+message TwoFactorChangedEvent {
+  bool on = 1;
+  string username = 2;
+}
+
+message PrivacyChangedEvent {
+  Privacy privacy = 1;
+  string username = 2;
+}
+
+message UserShownEvent {
+  bool online = 1;
+  string username = 2;
+}
+
+message SettingsChangedEvent {
+  PublicSettings settings = 1;
+}
+
+message PolicyChangedEvent {
+  string scope = 1;
+}
+
+message SiteAdminChangedEvent {
+  bool admin = 1;
+  optional string username = 2;
+}
+
+message BrandChangedEvent {
+  Brand brand = 1;
+}
+
+message E2eeDeviceEvent {
+  string device_id = 1;
+  string state = 2;
+  string username = 3;
+}
+
+message E2eeIdentityEvent {
+  int64 identity_seq = 1;
+  string username = 2;
+}
+
+message E2eeHandshakeEvent {
+  int64 bytes = 1;
+  optional string data = 2;
+  int64 epoch = 3;
+  string group = 4;
+  int64 id = 5;
+  string kind = 6;
+}
+
+message E2eeWelcomeEvent {
+  string device_id = 1;
+  int64 epoch = 2;
+  string group = 3;
+  int64 id = 4;
+}
+
+message E2eeCommitRequestEvent {
+  int64 after = 1;
+  int64 deadline = 2;
+  string device_id = 3;
+  int64 epoch = 4;
+  string group = 5;
+  string reason = 6;
+  repeated string refs = 7;
+}
+
+message E2eeCreateRequestEvent {
+  string audience = 1;
+  bool compliance = 2;
+  int64 deadline = 3;
+  string device_id = 4;
+  string group = 5;
+  bool public = 6;
+  string space = 7;
+}
+
+message E2eeApprovalEvent {
+  string device_id = 1;
+}
+
+message E2eeVerifyEvent {
+  string device = 1;
+  string from = 2;
+  ExtensionObject payload = 3;
+  optional string to_device = 4;
+  string txn = 5;
+}
+
+message E2eeCallEvent {
+  string device = 1;
+  string from = 2;
+  ExtensionObject payload = 3;
+  string scope = 4;
+}
+
+message E2eeKeypackagesLowEvent {
+  int64 count = 1;
+  string device_id = 2;
+}
+
+message P2pHostedEvent {
+  repeated string checked = 1;
+  string key = 2;
+  repeated string live = 3;
+  int64 now = 4;
+  string peer_id = 5;
+}
+
+message P2pPeerEvent {
+  optional string error = 1;
+  optional int64 expires_at = 2;
+  int64 message_id = 3;
+  optional string peer_id = 4;
+  StringList relays = 5;
+  optional string token = 6;
+}
+
+message ResyncEvent {
+  StringList servers = 1;
+}
+
+message TypingEvent {
+  optional int64 channel_id = 1;
+  optional int64 dm_id = 2;
+  StringList dm_users = 3;
+  optional string server = 4;
+  string display_name = 5;
+  string scope = 6;
+  int64 until = 7;
+  string username = 8;
+  StreamPosition at = 9;
+}
+
+message HelloEvent {
+  Placement placement = 1;
+  optional string group = 2;
+  StringList servers = 3;
+  optional string from = 4;
+}
+
+message PlacementChangedEvent {
+  optional string server = 1;
+  optional string group = 2;
+  string realtime = 3;
+  optional string from = 4;
+}
+
+message ReconnectEvent {
+  int64 after_ms = 1;
+}
+
+message WidgetMutesEvent {
+  repeated string users = 1;
+  StringList staff = 2;
+}
+
+message RefusedRequest {
+  oneof request {
+    CallRefusal call = 1;
+    VoiceJoinRefusal voice_join = 2;
+    Empty other = 3;
+  }
+}
+
+message CallRefusal {
+  uint64 attempt_id = 1;
+}
+
+message VoiceJoinRefusal {
+  int64 channel_id = 1;
+}

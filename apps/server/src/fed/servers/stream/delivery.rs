@@ -10,12 +10,16 @@ use tokio::sync::Semaphore;
 struct Queued {
     id: Conn,
     bytes: Vec<u8>,
+    cost: usize,
     at: Instant,
     _memory: tokio::sync::OwnedSemaphorePermit,
 }
 
 #[derive(Clone)]
 pub(super) struct Sender {
+    // Mirror each connection's signed subscription, including when old and
+    // new sockets share the same ordered stream during a rolling upgrade.
+    format: Payload,
     send: mpsc::Sender<Queued>,
     overflow: Arc<AtomicBool>,
     memory: Arc<Semaphore>,
@@ -24,27 +28,25 @@ pub(super) struct Sender {
 impl Sender {
     pub(super) fn put(&self, id: Conn, channel: i64, mut event: Value) {
         event["channel_id"] = channel.into();
-        let Ok(bytes) = serde_json::to_vec(&event) else {
-            return;
-        };
-        let Ok(permit) = self
-            .memory
-            .clone()
-            .try_acquire_many_owned(bytes.len() as u32)
+        let Some((bytes, cost)) = codec::encode_event(self.format, &event, media::encode_event)
         else {
             self.overflow.store(true, Ordering::Release);
             return;
         };
-        if bytes.len() > max::FRAME
-            || self
-                .send
-                .try_send(Queued {
-                    id,
-                    bytes,
-                    at: Instant::now(),
-                    _memory: permit,
-                })
-                .is_err()
+        let Ok(permit) = self.memory.clone().try_acquire_many_owned(cost as u32) else {
+            self.overflow.store(true, Ordering::Release);
+            return;
+        };
+        if self
+            .send
+            .try_send(Queued {
+                id,
+                bytes,
+                cost,
+                at: Instant::now(),
+                _memory: permit,
+            })
+            .is_err()
         {
             self.overflow.store(true, Ordering::Release);
         }
@@ -79,14 +81,18 @@ impl Sender {
     }
 }
 
-pub(super) fn sender(state: &AppState, peer: &Origin) -> Option<Sender> {
+pub(super) fn sender(state: &AppState, peer: &Origin, format: Payload) -> Option<Sender> {
     let mut streams = state.remote_streams.streams.lock().unwrap();
     if let Some(sender) = streams.get(peer.authority()) {
-        return Some(sender.clone());
+        return Some(Sender {
+            format,
+            ..sender.clone()
+        });
     }
     let id: StreamId = rchat_crypto::random::array().ok()?;
     let (send, rx) = mpsc::channel(state.limits.fed_server_stream_events.max(1));
     let tx = Sender {
+        format,
         send,
         overflow: Arc::default(),
         memory: Arc::new(Semaphore::new(32 * 1024 * 1024)),
@@ -143,10 +149,10 @@ fn expired(batch: &pb::PushRequest, age: Duration, max_age: Duration) -> bool {
         return true;
     }
     age >= Duration::from_secs(3)
-        && batch.items.iter().any(|item| {
-            !serde_json::from_slice::<Value>(&item.event)
-                .is_ok_and(|value| matches!(value["type"].as_str(), Some("changed" | "resync")))
-        })
+        && batch
+            .items
+            .iter()
+            .any(|item| !codec::refresh_hint(&item.event))
 }
 
 // Smooth traffic within the negotiated window. outgoing::call still
@@ -202,19 +208,19 @@ async fn run(
             let mut groups = Groups::default();
             groups.add(&mut batch, first.id, &first.bytes, &mut seq);
             let deadline = oldest + Duration::from_millis(25);
-            let mut bytes = first.bytes.len();
+            let mut bytes = first.cost;
             let mut recipients = 1;
             while batch.items.len() < max::ITEMS && recipients < max::TO {
                 let Ok(Some(next)) = tokio::time::timeout_at(deadline, rx.recv()).await else {
                     break;
                 };
                 if batch.encoded_len() + next.bytes.len() + 64 > max::BATCH
-                    || bytes + next.bytes.len() > 8 * max::BATCH
+                    || bytes + next.cost > 8 * max::BATCH
                 {
                     held = Some(next);
                     break;
                 }
-                bytes += next.bytes.len();
+                bytes += next.cost;
                 recipients += 1;
                 groups.add(&mut batch, next.id, &next.bytes, &mut seq);
             }

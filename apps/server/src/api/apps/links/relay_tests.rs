@@ -15,12 +15,22 @@ use axum::{
 use prost::Message;
 use rchat_fed::{
     call::{Call as FedCall, Signer, sign_call},
+    negotiate::Payload,
     pb,
 };
 use serde_json::json;
 use tower::ServiceExt;
 
 async fn push(to: &AppState, signer: &Signer, verb: &str, statement: Vec<u8>) {
+    // Pair one legacy sender with one typed sender. This exercises both
+    // encodings through the signed router, including the replayed data.
+    let format = if signer.origin == "https://sender.example" {
+        Payload::Protobuf
+    } else {
+        Payload::Json
+    };
+    let statement = rchat_fed::apps::link_payload(format, verb == "Send", statement).unwrap();
+    assert_eq!(Payload::detect(&statement), format);
     let method = format!("/rchat.fed.v1.LinksService/{verb}");
     let body = match verb {
         "Offer" => pb::LinksServiceOfferRequest { statement }.encode_to_vec(),

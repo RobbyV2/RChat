@@ -35,7 +35,10 @@ pub(super) fn interval(conn: u64, spread: u64) -> tokio::time::Interval {
 
 async fn text(out: &Out, value: Value) -> bool {
     out.tx
-        .send(Frame::Text(value.to_string().into()))
+        .send(protocol::outgoing(
+            Frame::Text(value.to_string().into()),
+            out.binary,
+        ))
         .await
         .is_ok()
 }
@@ -169,7 +172,7 @@ pub(super) async fn control(
                             && entry.position.is_some()
                             && out
                                 .tx
-                                .send(Frame::Text(entry.positioned(frame)))
+                                .send(out.projected(&entry, entry.positioned(frame)))
                                 .await
                                 .is_err()
                         {
@@ -332,7 +335,7 @@ impl Group {
             if deliver && let Some(frame) = event_frame(state, access, event).await {
                 return out
                     .tx
-                    .send(Frame::Text(event.positioned(frame)))
+                    .send(out.projected(event, event.positioned(frame)))
                     .await
                     .is_ok();
             }
@@ -476,11 +479,13 @@ pub(super) async fn run(
     let every = state.trust.rent_every();
     let mut rent = tokio::time::interval_at(heard + every, every);
     let mut check = tokio::time::interval(Duration::from_secs(2));
+    let binary = protocol::protobuf(&socket);
     let (sink, mut stream) = socket.split();
     let out = Out::spawn(
         sink,
         state.limits.ws_out_frames,
         state.limits.ws_send_timeout(),
+        binary,
     );
     if !group.update(state, &mut access, &out, true).await {
         group.seat.finish(state).await;
@@ -518,7 +523,7 @@ pub(super) async fn run(
             }
             frame = drain.next() => {
                 let close = matches!(frame, Frame::Close(_));
-                if out.tx.send(frame).await.is_err() || close { break }
+                if out.tx.send(protocol::outgoing(frame, binary)).await.is_err() || close { break }
             }
             _ = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => continue,
             _ = rent.tick() => match paying.tick(state).await {
@@ -549,12 +554,13 @@ pub(super) async fn run(
             frame = stream.next() => {
                 heard = Instant::now();
                 match frame {
-                    Some(Ok(Frame::Text(raw))) => {
+                    Some(Ok(data @ (Frame::Text(_) | Frame::Binary(_)))) => {
                         match admit_frame(&mut frames, heard) {
                             Some(true) => {}
                             Some(false) => continue,
                             None => break,
                         }
+                        let Some(raw) = protocol::command(data, binary) else { continue };
                         // A subscribe may prompt a recheck after a join. It
                         // cannot widen this socket with public/guest grants.
                         if let Ok(ClientMsg::Subscribe { mut servers, .. }) = serde_json::from_str(&raw) {
@@ -647,7 +653,7 @@ mod tests {
     async fn group_messages_follow_channel_checks_and_revocation_without_forwarding_state() {
         let (state, path) = temp_state("placement_socket_gate").await;
         let (tx, mut rx) = mpsc::channel(8);
-        let out = Out { tx };
+        let out = Out { tx, binary: false };
         let mut access = member();
         let mut group = receiver(&state.hub);
         for key in [None, Some("another")] {
@@ -695,7 +701,7 @@ mod tests {
     async fn a_kick_removes_group_delivery_before_the_next_message() {
         let (state, path) = temp_state("placement_socket_kick").await;
         let (tx, mut rx) = mpsc::channel(8);
-        let out = Out { tx };
+        let out = Out { tx, binary: false };
         let mut access = member();
         let mut group = receiver(&state.hub);
         let kick = Fanned::new(

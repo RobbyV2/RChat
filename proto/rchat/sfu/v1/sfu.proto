@@ -1,0 +1,241 @@
+syntax = "proto3";
+
+package rchat.sfu.v1;
+
+// One binary WebSocket message per frame on the rchat.sfu.v1 subprotocol.
+// Authentication is the first frame. SDP (including ICE) stays byte-for-byte
+// as supplied by WebRTC. The media itself never travels on this connection.
+message ClientFrame {
+  oneof kind {
+    Auth auth = 1;
+    Join join = 2;
+    Description answer = 3;
+    Offer offer = 4;
+    Empty leave = 5;
+    Layers layers = 6;
+  }
+}
+
+message ServerFrame {
+  oneof kind {
+    Joined joined = 1;
+    Description offer = 2;
+    Description answer = 3;
+    Peer peer = 4;
+    Gone gone = 5;
+    Subscriptions subscriptions = 6;
+    Error error = 7;
+    Empty left = 8;
+  }
+}
+
+message Empty {}
+
+message Auth {
+  optional string token = 1;
+}
+
+message Target {
+  oneof kind {
+    int64 channel_id = 1;
+    int64 dm_id = 2;
+    // A P2P room is exactly 32 bytes.
+    bytes rid = 3;
+  }
+}
+
+message Join {
+  Target target = 1;
+  string sdp = 2;
+  bool subscriptions = 3;
+}
+
+message Joined {
+  uint64 sid = 1;
+  string sdp = 2;
+  bool subscriptions = 3;
+}
+
+message Description {
+  string sdp = 1;
+}
+
+message Offer {
+  string sdp = 1;
+  repeated Binding bindings = 2;
+}
+
+message Binding {
+  uint64 sid = 1;
+  string track = 2;
+  string mid = 3;
+}
+
+message Peer {
+  uint64 sid = 1;
+  // Absent for a P2P call. The server does not name its participants.
+  optional string user = 2;
+  bool subscriptions = 3;
+}
+
+message Gone {
+  uint64 sid = 1;
+}
+
+message Subscriptions {
+  repeated Subscription tracks = 1;
+}
+
+message Subscription {
+  uint64 sid = 1;
+  string track = 2;
+  Source source = 3;
+}
+
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  SOURCE_AUDIO = 1;
+  SOURCE_CAMERA = 2;
+  SOURCE_SCREEN = 3;
+  SOURCE_SCREEN_AUDIO = 4;
+}
+
+message Layers {
+  // Omission removes the speaker limit. Zero requests no cameras.
+  optional uint64 last = 1;
+  // Omission requests the highest quality.
+  optional Quality rest = 2;
+  repeated Wish want = 3;
+}
+
+message Wish {
+  uint64 sid = 1;
+  Quality q = 2;
+  bool screen = 3;
+}
+
+enum Quality {
+  QUALITY_UNSPECIFIED = 0;
+  QUALITY_OFF = 1;
+  QUALITY_LOW = 2;
+  QUALITY_MEDIUM = 3;
+  QUALITY_HIGH = 4;
+}
+
+message Error {
+  string message = 1;
+  // A denial about a hidden call has no reason.
+  Reason reason = 2;
+}
+
+message Reason {
+  string kind = 1;
+  optional string control = 2;
+  optional uint32 value = 3;
+  optional uint64 retry_after = 4;
+  optional string field = 5;
+  optional int64 until = 6;
+  optional int64 channel = 7;
+  repeated Problem problems = 8;
+  optional string device = 9;
+  optional int64 epoch = 10;
+  optional string detail = 11;
+}
+
+message Problem {
+  string path = 1;
+  string reason = 2;
+}
+
+// Sealed API-to-worker traffic uses an independent packet type. It can
+// reference a session handle but has no bearer or client-chosen worker SID.
+message WorkerPacket {
+  uint32 from = 1;
+  string seat = 2;
+  uint64 seq = 3;
+  int64 at = 4;
+  oneof body {
+    Open open = 5;
+    Description answer = 6;
+    Offer offer = 7;
+    LayerUpdate layers = 8;
+    Empty refresh = 9;
+    Empty leave = 10;
+    WorkerJoined joined = 11;
+    Refusal rejected = 12;
+    Description server_offer = 13;
+    Description server_answer = 14;
+    Peer peer = 15;
+    Gone gone = 16;
+    Subscriptions subscriptions = 17;
+    Refusal error = 18;
+    Empty refreshed = 19;
+    Empty left = 20;
+  }
+}
+
+message Open {
+  string handle = 1;
+  int64 uid = 2;
+  Target target = 3;
+  string offer = 4;
+  bool subscriptions = 5;
+}
+
+// A malformed field in a legacy request leaves that selection unchanged.
+message LayerUpdate {
+  Layers selection = 1;
+  bool keep_last = 2;
+  bool keep_rest = 3;
+  bool keep_want = 4;
+}
+
+message WorkerJoined {
+  uint64 sid = 1;
+  string answer = 2;
+}
+
+enum Refusal {
+  REFUSAL_UNSPECIFIED = 0;
+  REFUSAL_NOT_FOUND = 1;
+  REFUSAL_CALL_FULL = 2;
+  REFUSAL_FULL = 3;
+  REFUSAL_TOO_MANY = 4;
+  REFUSAL_BAD_OFFER = 5;
+}
+
+// A federated control belongs to an existing verified seat. No variant
+// conveys credentials, a new call target or a publishing identity. The home
+// instance supplies the camera and screen switches after checking policy.
+message RelayCommand {
+  int64 channel_id = 1;
+  string link = 2;
+  bool camera = 3;
+  bool screen = 4;
+  oneof frame {
+    Description join = 5;
+    Description answer = 6;
+    Offer offer = 7;
+    RelayLayers layers = 8;
+    Empty keep = 9;
+    Empty leave = 10;
+  }
+}
+
+message RelayLayers {
+  repeated Wish want = 1;
+}
+
+message RelayEvent {
+  string server = 1;
+  int64 channel_id = 2;
+  oneof kind {
+    Empty ready = 3;
+    Delivery delivery = 4;
+  }
+}
+
+message Delivery {
+  string link = 1;
+  ServerFrame frame = 2;
+}

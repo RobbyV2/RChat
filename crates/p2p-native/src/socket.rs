@@ -1,6 +1,6 @@
 //! WebSocket client shared by signaling and the two endpoints of a bridge pipe.
 use crate::{blocking, local};
-use rchat_p2p::host::Local;
+use rchat_p2p::{host::Local, proto::bridge};
 use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs};
 use std::{sync::Arc, time::Duration};
 use tokio::{net::TcpStream, sync::OnceCell, time::timeout};
@@ -64,6 +64,19 @@ pub(crate) async fn connect(
     max: usize,
     wait: Duration,
 ) -> Result<Socket, Local> {
+    upgrade(url, bearer, max, wait)
+        .await
+        .map(|(socket, _)| socket)
+}
+
+/// The private bridge is the only caller with a bearer. A server that
+/// ignores its protocol offer still completes a single, usable upgrade.
+pub(crate) async fn upgrade(
+    url: Url,
+    bearer: Option<&str>,
+    max: usize,
+    wait: Duration,
+) -> Result<(Socket, bool), Local> {
     let mut request = url
         .as_str()
         .into_client_request()
@@ -76,6 +89,9 @@ pub(crate) async fn connect(
             .map_err(|_| Local::new("invalid bridge secret"))?;
         header.set_sensitive(true);
         request.headers_mut().insert(AUTHORIZATION, header);
+        request
+            .headers_mut()
+            .insert(bridge::HEADER, HeaderValue::from_static(bridge::PROTOCOL));
     }
     let connector = match url.scheme() {
         "wss" => Connector::Rustls(tls().await?),
@@ -95,6 +111,13 @@ pub(crate) async fn connect(
     .await
     .map_err(|_| Local::new("WebSocket connect timeout"))?;
     result
-        .map(|(socket, _)| socket)
+        .map(|(socket, response)| {
+            let protobuf = bearer.is_some()
+                && response
+                    .headers()
+                    .get(bridge::HEADER)
+                    .is_some_and(|value| value == bridge::PROTOCOL);
+            (socket, protobuf)
+        })
         .map_err(|_| Local::new("WebSocket connection failed"))
 }

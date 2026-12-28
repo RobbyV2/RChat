@@ -39,8 +39,10 @@ const buf = (args: string[], cwd = proto) => {
 const files = (dir: string) =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile())
-    .map(entry => relative(dir, join(entry.parentPath, entry.name)))
+    .map(entry => relative(dir, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
     .sort()
+
+const schemas = () => files(join(proto, 'rchat')).map(name => `rchat/${name}`)
 
 // A fresh generation of `input` (the schema itself, or a changed copy), compared with the
 // committed files: the names of the files that differ or exist on one side only.
@@ -121,6 +123,7 @@ type Image = {
     name: string
     package: string
     syntax?: string
+    messageType?: { name: string; field?: { name: string }[] }[]
     service?: { name: string; method?: { name: string }[] }[]
   }[]
 }
@@ -133,15 +136,18 @@ const image = (): Image =>
     return JSON.parse(readFileSync(out, 'utf8')) as Image
   })
 
-describe('instance protocol schema', () => {
+describe('protocol schemas', () => {
   test('the workspace holds the schema files and nothing else', () => {
     expect(readdirSync(proto).sort()).toEqual(
       [...(existsSync(baselines) ? ['baseline'] : []), 'buf.gen.yaml', 'buf.yaml', 'rchat'].sort()
     )
+    for (const name of schemas()) expect(name).toMatch(/^rchat\/[a-z0-9]+\/v1\/[a-z0-9_]+\.proto$/)
     expect(readdirSync(pkg).sort()).toEqual(
       [
+        'app_data.proto',
         'apps.proto',
         'posts.proto',
+        'relay.proto',
         'servers.proto',
         'rooms.proto',
         ...Object.keys(FIRST_VERSION),
@@ -165,23 +171,55 @@ describe('instance protocol schema', () => {
     })
   })
 
-  test('every file is proto3 in package rchat.fed.v1', () => {
+  test('every proto3 package matches its versioned directory', () => {
     for (const file of image().file) {
       expect({ name: file.name, package: file.package, syntax: file.syntax }).toEqual({
         name: file.name,
-        package: 'rchat.fed.v1',
+        package: file.name.split('/').slice(0, -1).join('.'),
         syntax: 'proto3',
       })
     }
   })
 
-  test('the services and their methods, with the apps slot reserved and empty', () => {
+  test('the federation services and their methods', () => {
     const services = Object.fromEntries(
       image()
-        .file.flatMap(file => file.service ?? [])
+        .file.filter(file => file.package === 'rchat.fed.v1')
+        .flatMap(file => file.service ?? [])
         .map(service => [service.name, (service.method ?? []).map(method => method.name)])
     )
     expect(services).toEqual(SERVICES)
+  })
+
+  test('every public socket variant has a typed case, including nested actions and refusals', () => {
+    const { schemas: api } = JSON.parse(
+      readFileSync(join(root, 'assets/openapi.json'), 'utf8')
+    ).components
+    const messages = image()
+      .file.filter(f => f.package === 'rchat.realtime.v1')
+      .flatMap(f => f.messageType ?? [])
+    type Variant = { properties?: Record<string, { enum?: string[] }>; allOf?: Variant[] }
+    const check = (name: string, wire: string, controls: string[] = [], key = 'type') => {
+      const tagged = api[name].oneOf.map(
+        (variant: Variant) =>
+          (variant.allOf ?? [variant]).find(part => part.properties?.[key]?.enum)?.properties?.[key]
+            ?.enum?.[0]
+      )
+      const cases = messages.find(m => m.name === wire)?.field?.map(f => f.name)
+      expect(cases?.sort()).toEqual([...tagged, ...controls].sort())
+    }
+    check('ClientMsg', 'ClientFrame', ['group_ready', 'group_fallback', 'widget_auth'])
+    check('WsEvent', 'ServerFrame', [
+      'hello',
+      'placement_changed',
+      'reconnect',
+      'trust_low',
+      'widget_ready',
+      'widget_refresh',
+      'widget_mutes',
+    ])
+    check('VoiceStageAction', 'VoiceStageAction', [], 'action')
+    check('RefusedRequest', 'RefusedRequest')
   })
 
   test('buf breaking follows the evolution rules: a field is added freely, removed only with its number and name reserved, and never renumbered or retyped', () => {
@@ -244,8 +282,8 @@ describe('instance protocol schema', () => {
 describe('generated TypeScript', () => {
   test('one committed file per schema file', () => {
     expect(files(gen)).toEqual(
-      readdirSync(pkg)
-        .map(name => `rchat/fed/v1/${name.replace(/\.proto$/, '_pb.ts')}`)
+      schemas()
+        .map(name => name.replace(/\.proto$/, '_pb.ts'))
         .sort()
     )
   })

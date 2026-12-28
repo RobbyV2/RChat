@@ -96,6 +96,8 @@ Members on other instances do not connect to the bridge. They sync with the serv
 
 Run `server bridge` as one process with a persistent, private data directory. The container accepts `/app/start.sh bridge` as its command. Use the same `BRIDGE_SECRET` on the server and bridge, or mount it as a file and set `BRIDGE_SECRET_FILE`. Keep the connection to the server on loopback or a private network. The bridge listens on no port.
 
+On the private WebSocket upgrade, the bridge offers `X-RChat-Bridge: rchat.bridge.v1`. If the server echoes it, both ends send Protobuf controls defined in `proto/rchat/p2p/v1/bridge.proto` under the reserved pipe number `0xffffffff`. Older versions keep using JSON controls. The server forwards encrypted member frames unchanged in either case.
+
 When upgrading from the Bun bridge, stop the old process, keep its entire `BRIDGE_DATA_DIR` volume, and start the new process with that volume. The first start imports the identity, contacts, rooms, codes and publication list into `member/` and leaves the old SQLite files in place. Keep a member online while the bridge retrieves room history. Once created, the new store stays authoritative. If the original identity cannot be read, startup stops so you can restore the data before retrying.
 
 | Setting                     | Default                             | Meaning                                                                                                           |

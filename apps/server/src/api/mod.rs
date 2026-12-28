@@ -83,6 +83,7 @@ pub mod presses;
 pub mod preview_images;
 pub(crate) mod profile_posts;
 pub mod profiles;
+mod protobuf;
 pub mod push;
 pub mod rare;
 pub mod reactions;
@@ -2107,6 +2108,7 @@ fn guarded(router: Router<AppState>, state: AppState, key: ClientIp) -> Router<A
             let key = key.clone();
             move |req: Request, next: Next| trust::gate::gate(state.clone(), key.clone(), req, next)
         }))
+        .layer(from_fn(protobuf::negotiate))
         .layer(from_fn(move |req: Request, next: Next| {
             let ip = key.exact(req.extensions(), req.headers());
             let budget_ip = ip

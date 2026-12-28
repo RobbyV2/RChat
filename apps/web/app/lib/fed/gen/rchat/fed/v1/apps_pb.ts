@@ -659,6 +659,9 @@ export const LinksServiceSendResponseSchema: GenMessage<LinksServiceSendResponse
 /**
  * Feature apps. An approved member uses a short-lived, account-bound lease.
  * Only signed callbacks and replies may change a lease or deliver records.
+ * At level 2 use AppCall and AppResult from app_data.proto in payload.
+ * Verify a reply signature over payload exactly as received. Level 1 uses
+ * JSON objects. A level-2 reader also accepts bounded level-1 payloads.
  *
  * @generated from service rchat.fed.v1.AppsService
  */
@@ -749,6 +752,8 @@ export const AppsService: GenService<{
 /**
  * Feature apps.links. Both owners confirm a link through signed statements.
  * An acknowledgement is a receipt only. It never confers access to records.
+ * At level 2 Send carries an AppLinkTransfer in statement. Other methods
+ * carry AppLinkStatement. Level 1 uses JSON objects in the same fields.
  *
  * @generated from service rchat.fed.v1.LinksService
  */

@@ -25,6 +25,12 @@ Devices running release 0.3.0 speak only the classical version of the handshake 
 
 After the handshake, frames are `type (1 byte) | length (4 bytes) | payload`. Data frames use AES-256-GCM with a 96-bit counter nonce per direction, and a frame whose counter is not exactly the next one is refused: frames can't be replayed, dropped or reordered unnoticed (`crates/p2p-proto/src/frames.rs`). Both sides then exchange `hello` and typed messages. A device that sends malformed frames or abuses the session collects strikes and is dropped. Fields, operations and kinds a device does not know are ignored without a strike.
 
+## Peer messages
+
+The encrypted `hello` uses the original JSON encoding so older devices can read it. When both devices list `pb1` in `caps`, the session sends each supported message as one binary Protobuf `PeerFrame` before chunking and encryption. Attachment control messages use the same format as their session. File blocks keep their binary layout. A session with an older device keeps using JSON, as do extensions that the schema cannot represent.
+
+The schema in `proto/rchat/p2p/v1/peer.proto` gives each operation its own tag. A letter page carries the original signed object and snapshot bytes. A room event carries the canonical bytes used for its id and content hash, plus its signatures. After decoding, the recipient still checks the sender, signatures, room access and delivery permissions. A file holder checks access again when a paused transfer resumes.
+
 ## DMs
 
 A P2P DM is a room of two identities whose events form a DAG: each event lists seen room heads in `prev`, and both devices sync missing events when connected. DM calls are signaled over the encrypted session (`crates/p2p-proto/src/signal.rs`), binding media keys to device keys.

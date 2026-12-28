@@ -5,6 +5,7 @@ import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
+import { responseBody } from '../browser_api'
 import type { RegisteredApplication } from '../../apps/web/app/lib/api/gen'
 import { encryptedPair } from './encrypted_client'
 import { layoutCheck, scenarios } from './browser'
@@ -153,7 +154,7 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
         { timeout: 120_000 }
       )
       await a.getByRole('button', { name: 'Confirm password', exact: true }).click()
-      const result = (await (await decision).json()) as { redirect_to: string }
+      const result = await responseBody<{ redirect_to: string }>(await decision)
       const encryptedResponse = await encryptedApproval
       if (!encryptedResponse.ok()) {
         const detail = await encryptedResponse.text().catch(() => '')

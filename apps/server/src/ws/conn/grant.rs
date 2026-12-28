@@ -18,7 +18,7 @@ use crate::api::oauth::principal::{self, Grant, Principal};
 use crate::fanout::{Fanned, Route, Target, route};
 use crate::ws::drain::{Drain, send};
 use crate::ws::event::Updated;
-use crate::ws::{scope_map, trust};
+use crate::ws::{protocol, scope_map, trust};
 
 const ENDED: (u16, &str) = (4401, "Token expired or revoked");
 
@@ -215,6 +215,7 @@ pub(super) async fn run(
     upgrade: &trust::Upgrade,
     e2ee: bool,
 ) {
+    let binary = protocol::protobuf(socket);
     let Some(sub) = Subscription::resolve(state, token).await else {
         send(socket, close_frame(ENDED)).await;
         return;
@@ -300,8 +301,9 @@ pub(super) async fn run(
                 heard=Instant::now();
                 let Some(Ok(frame))=incoming else{return};
                 if matches!(frame, Frame::Close(_)){return}
-                let Frame::Text(text)=frame else{continue};
+                if !matches!(frame,Frame::Text(_) | Frame::Binary(_)){continue}
                 match admit_frame(&mut frames,heard){Some(true)=>{},Some(false)=>continue,None=>return}
+                let Some(text) = protocol::command(frame, binary) else {continue};
                 match serde_json::from_str::<ClientMsg>(&text){
                     Ok(ClientMsg::Trust{trust})=>{paying.renew(state,&trust).await;},
                     Ok(ClientMsg::Viewing{server:Some(server)}) if sub.picks(&server) && access.member_servers.contains(&server) && sub.grant.scopes.contains("servers.read") && paying.viewing(state)=>{

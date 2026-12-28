@@ -9,6 +9,7 @@ use axum::{
     routing::get,
 };
 use futures_util::{SinkExt, StreamExt};
+use rchat_fed::pb::realtime;
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
@@ -45,7 +46,14 @@ async fn subscriptions_survive_limits_and_delivery_overlaps_recovery() {
             get(
                 move |headers: reqwest::header::HeaderMap, ws: WebSocketUpgrade| async move {
                     assert!(!headers.contains_key("authorization"));
+                    assert_eq!(headers["sec-websocket-protocol"], realtime::PROTOCOL);
                     let n = attempts.fetch_add(1, Ordering::SeqCst);
+                    // Reconnect through a mix of old and new gateways.
+                    let ws = if n % 2 == 1 {
+                        ws.protocols([realtime::PROTOCOL])
+                    } else {
+                        ws
+                    };
                     ws.on_upgrade(move |socket| serve(socket, codes[n], n == 1))
                 },
             ),
@@ -104,9 +112,12 @@ async fn subscriptions_survive_limits_and_delivery_overlaps_recovery() {
 }
 
 async fn serve(mut socket: axum::extract::ws::WebSocket, code: u16, duplicate: bool) {
+    let binary = socket.protocol().is_some();
     for expected in ["auth", "viewing", "subscribe"] {
-        let Message::Text(raw) = socket.recv().await.unwrap().unwrap() else {
-            panic!()
+        let raw = match socket.recv().await.unwrap().unwrap() {
+            Message::Text(text) if !binary => text.to_string(),
+            Message::Binary(bytes) if binary => realtime::decode_command(&bytes, 65536).unwrap(),
+            _ => panic!("wrong frame encoding"),
         };
         let frame: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(frame["type"], expected);
@@ -123,10 +134,9 @@ async fn serve(mut socket: axum::extract::ws::WebSocket, code: u16, duplicate: b
     if duplicate {
         let duplicate =
             json!({"type":"message","server":"room","channel_id":1,"message":message(105)});
-        socket
-            .send(Message::Text(duplicate.to_string().into()))
-            .await
-            .unwrap();
+        assert!(binary);
+        let bytes = realtime::encode_event(&duplicate.to_string()).unwrap();
+        socket.send(Message::Binary(bytes.into())).await.unwrap();
     }
     socket
         .send(Message::Close(Some(CloseFrame {
@@ -135,4 +145,70 @@ async fn serve(mut socket: axum::extract::ws::WebSocket, code: u16, duplicate: b
         })))
         .await
         .unwrap();
+}
+
+#[test]
+fn every_public_realtime_vector_roundtrips_through_the_native_wire_types() {
+    let all: Value =
+        serde_json::from_str(include_str!("../../../fed/tests/vectors/realtime.json")).unwrap();
+    for pair in all["commands"].as_array().unwrap() {
+        let raw = &pair[1];
+        let kind = raw["type"].as_str().unwrap();
+        if !matches!(kind, "group_ready" | "group_fallback" | "widget_auth") {
+            let msg = serde_json::from_value::<ClientMsg>(raw.clone())
+                .unwrap_or_else(|e| panic!("{kind}: {e}"));
+            let text = serde_json::to_string(&msg).unwrap();
+            let bytes = realtime::encode_command(&text).unwrap_or_else(|| panic!("{kind}"));
+            let decoded = realtime::decode_command(&bytes, 65536).unwrap();
+            let got = serde_json::from_str::<ClientMsg>(&decoded).unwrap();
+            assert_eq!(
+                serde_json::to_value(got).unwrap(),
+                serde_json::to_value(msg).unwrap(),
+                "{kind}"
+            );
+        }
+    }
+    for pair in all["events"].as_array().unwrap() {
+        let raw = &pair[1];
+        let kind = raw["type"].as_str().unwrap();
+        if matches!(
+            kind,
+            "hello" | "placement_changed" | "reconnect" | "trust_low"
+        ) || kind.starts_with("widget_")
+            || (kind == "ping" && raw.get("at").is_some())
+        {
+            continue;
+        }
+        let event = serde_json::from_value::<WsEvent>(raw.clone())
+            .unwrap_or_else(|e| panic!("{kind}: {e}"));
+        let text = serde_json::to_string(&event).unwrap();
+        let bytes = realtime::encode_event(&text).unwrap_or_else(|| panic!("{kind}"));
+        let decoded = realtime::decode_event(&bytes, 65536).unwrap();
+        let got =
+            serde_json::from_str::<WsEvent>(&decoded).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        assert_eq!(
+            serde_json::to_value(got).unwrap(),
+            serde_json::to_value(event).unwrap(),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn fully_populated_server_events_keep_the_same_client_view() {
+    // These existing server fixtures include every public nested field and
+    // a separate bus view with the private routing fields.
+    let all: Value = serde_json::from_str(include_str!(
+        "../../../../apps/server/src/ws/tests/wire_vectors.json"
+    ))
+    .unwrap();
+    for (name, views) in all.as_object().unwrap() {
+        let view = views["client"].as_str().unwrap();
+        let encoded =
+            realtime::encode_event(view).unwrap_or_else(|| panic!("{name}: fell back to text"));
+        let decoded = realtime::decode_event(&encoded, 8 << 20).unwrap();
+        let event: WsEvent =
+            serde_json::from_str(&decoded).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(serde_json::to_string(&event).unwrap(), view, "{name}");
+    }
 }

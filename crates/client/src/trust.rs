@@ -178,7 +178,7 @@ impl Trust {
                 header.set_sensitive(true);
                 next.headers_mut().insert("x-trust-token", header);
             }
-            let response = client.exchange(next).await?;
+            let response = client.exchange(parts, next).await?;
             let headers = response.headers();
             let (updated, step) = state.answered(
                 response.status().as_u16(),
@@ -227,8 +227,9 @@ async fn bootstrap<T: DeserializeOwned>(
         Payload::Empty => Method::GET,
         _ => Method::POST,
     };
-    let request = client.prepare(method, &["pow", route], &[], HeaderMap::new(), payload)?;
-    let response = client.exchange(request).await?;
+    let parts = ["pow", route];
+    let request = client.prepare(method, &parts, &[], HeaderMap::new(), payload)?;
+    let response = client.exchange(&parts, request).await?;
     json(Client::response(response).await?.value)
 }
 

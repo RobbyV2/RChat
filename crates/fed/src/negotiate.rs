@@ -19,6 +19,41 @@ impl Caps {
     }
 }
 
+/// The three level-2 features retain their original signed bytes fields.
+/// Select the payload before signing, never by retrying a failed write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Payload {
+    Json,
+    Protobuf,
+}
+
+impl Payload {
+    pub fn level(feature: &str) -> u32 {
+        match feature {
+            "apps" | "apps.links" | "servers" => 2,
+            _ => 1,
+        }
+    }
+
+    pub fn negotiated(feature: &str, ours: &Caps, theirs: &Caps) -> Self {
+        match service_use(&["core", feature], ours, theirs) {
+            Ok(levels) if levels.get(feature) == Some(&2) => Self::Protobuf,
+            _ => Self::Json,
+        }
+    }
+
+    /// Level 1 is always a JSON object. The level-2 top-level messages
+    /// start with a varint or a length-delimited field numbered 2 or above.
+    /// Invalid binary is never retried as JSON or vice versa.
+    pub fn detect(bytes: &[u8]) -> Self {
+        if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
+            Self::Json
+        } else {
+            Self::Protobuf
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gap {
     Major,

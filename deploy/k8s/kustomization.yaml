@@ -21,7 +21,7 @@ resources:
 
 images:
   - name: ghcr.io/robbyv2/rchat
-    newTag: "0.9.1"
+    newTag: "0.9.2"
 
 # Keep the generated portable routes, dropping the legacy controller's
 # extra regex Ingresses and annotations. A Gateway needs neither patch.

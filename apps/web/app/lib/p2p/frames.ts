@@ -1,6 +1,7 @@
 import { anything, parseJson } from '../schema'
-import { fromB64u, jsonText } from './canonical'
+import { CanonicalError, fromB64u, jsonText } from './canonical'
 import { answer, core, type FrameCipher, type Reassembler as Joiner } from './core_load'
+import { decodePeer, encodePeer, InvalidPeerFrame } from './protobuf'
 
 // Wire framing for P2P sessions. Every frame is type (1 byte) | length (4 bytes, big endian) |
 // payload. Handshake frames carry the SIGMA-I messages; data frames are AES-256-GCM with a
@@ -143,7 +144,30 @@ export interface Message {
 const enc = new TextEncoder()
 const dec = new TextDecoder('utf-8', { fatal: true })
 
-export const encodeMessage = (m: Message) => enc.encode(JSON.stringify(m))
+export const PEER_PROTOBUF = 'pb1'
+
+// A hello uses the original framing. A mutually advertised capability
+// switches the subsequent session and its authenticated bulk control pipe.
+// Extensions with no lossless representation keep the original framing,
+// including malformed input that must reach the normal strike checks as-is.
+export function encodeMessage(m: Message, protobuf = false) {
+  if (protobuf) {
+    try {
+      const wire = encodePeer(m)
+      if (wire) return wire
+    } catch (error) {
+      if (!(error instanceof InvalidPeerFrame || error instanceof CanonicalError)) throw error
+    }
+  }
+  return enc.encode(JSON.stringify(m))
+}
+
+export function decodeApplication(b: Uint8Array, protobuf: boolean): Message | null {
+  if (b.length > MESSAGE_MAX) return fail('message too large')
+  // '{' cannot begin a length-delimited oneof. Never retry broken Protobuf
+  // as another format. Unknown Protobuf cases cost rate but no strike.
+  return protobuf && b[0] !== 0x7b ? framed(() => decodePeer(b)) : decodeMessage(b)
+}
 
 export const decodeMessage = (b: Uint8Array): Message => {
   const fault = core().messageFault(b)

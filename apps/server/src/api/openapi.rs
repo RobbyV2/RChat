@@ -1,3 +1,5 @@
+pub(super) mod operations;
+
 use std::sync::LazyLock;
 
 use axum::Json;

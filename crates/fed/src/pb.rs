@@ -10,7 +10,14 @@ use crate::limits::ranges::{
     NAME_MAX, NOTE_MAX, QUERY_MAX, REF_BYTES, REPORT_IDS_MAX, SHA256_BYTES, USERNAMES_MAX,
 };
 
-include!(concat!(env!("OUT_DIR"), "/rchat.fed.v1.rs"));
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/packages.rs"));
+}
+
+pub use generated::rchat::{fed::v1::*, p2p::v1 as p2p, sfu::v1 as sfu};
+pub mod api;
+mod bridge;
+pub mod realtime;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Malformed {

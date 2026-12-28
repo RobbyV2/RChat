@@ -1,0 +1,605 @@
+[
+  { "msg": { "t": "ping" }, "wire": "CgA" },
+  { "msg": { "t": "pong" }, "wire": "EgA" },
+  { "msg": { "t": "bye" }, "wire": "GgA" },
+  { "msg": { "t": "rk1", "h": "gP8" }, "wire": "IgQKAoD_" },
+  { "msg": { "t": "rk2", "h": "gP8" }, "wire": "KgQKAoD_" },
+  { "msg": { "t": "rk3", "h": "gP8" }, "wire": "MgQKAoD_" },
+  {
+    "msg": {
+      "t": "profile",
+      "profile": { "name": "Sam", "sig": "AwQ" },
+      "pic": { "s": ["AQI", 42], "l": ["gP8", 95] },
+      "binding": "token",
+      "rpref": "no_mention"
+    },
+    "wire": "OkMKHAoaeyJuYW1lIjoiU2FtIiwic2lnIjoiQXdRIn0SBXRva2VuGhAKBgoCAQIQKhIGCgKA_xBfIgpub19tZW50aW9u"
+  },
+  {
+    "msg": {
+      "t": "yours",
+      "certs": [{ "dk": "d", "sig": "AwQ" }],
+      "revs": [{ "old": "d", "sig": "AwQ" }]
+    },
+    "wire": "QjUKGAoWeyJkayI6ImQiLCJzaWciOiJBd1EifRIZChd7Im9sZCI6ImQiLCJzaWciOiJBd1EifQ"
+  },
+  { "msg": { "t": "verified", "n": "n" }, "wire": "SgMKAW4" },
+  {
+    "msg": { "t": "sas", "txn": "abc", "f": { "kind": "accept", "B_eph_pub": "AQI" } },
+    "wire": "UhMKA2FiYxIMCgZhY2NlcHQqAgEC"
+  },
+  {
+    "msg": {
+      "t": "peer_wake_route",
+      "route": { "v": 1, "origin": "https://example.invalid", "proof": "AwQ" }
+    },
+    "wire": "WjwKOgo4eyJvcmlnaW4iOiJodHRwczovL2V4YW1wbGUuaW52YWxpZCIsInByb29mIjoiQXdRIiwidiI6MX0"
+  },
+  { "msg": { "t": "letter_have", "digest": ["AQI"] }, "wire": "YgQKAgEC" },
+  { "msg": { "t": "letter_want", "ids": ["AQI"] }, "wire": "agQKAgEC" },
+  {
+    "msg": {
+      "t": "letter_push",
+      "bundle": {
+        "id": "AQI",
+        "to": "aZ_1234567890123456789",
+        "via": "bcc",
+        "start": 0,
+        "objects": ["AQI", "gP8"],
+        "more": false,
+        "snapshots": ["AwQ"],
+        "snapshotStart": 0,
+        "snapshotMore": false,
+        "carrier": "token"
+      }
+    },
+    "wire": "cjkKNwoCAQISFmFaXzEyMzQ1Njc4OTAxMjM0NTY3ODkYAyoCAQIqAoD_OgQKAgMEQABIAFIFdG9rZW4"
+  },
+  { "msg": { "t": "letter_ack", "ids": ["AQI"], "unsupported": true }, "wire": "egYKAgECEAE" },
+  {
+    "msg": {
+      "t": "heads",
+      "room": "r",
+      "caps": ["hd", "rs"],
+      "ask": true,
+      "heads": [],
+      "state": ["gP8"],
+      "hd": "AQI"
+    },
+    "wire": "ggEbCgFyEggKAmhkCgJycxgBIgIBAioAMgQKAoD_"
+  },
+  {
+    "msg": {
+      "t": "want",
+      "room": "r",
+      "rid": 4294967297,
+      "from": ["AQI"],
+      "have": ["gP8"],
+      "limit": 9,
+      "hf": "AQI",
+      "state": true,
+      "bulk": true
+    },
+    "wire": "igEbCgFyEIGAgIAQGgIBAiICgP8oCTICAQI4AUAB"
+  },
+  {
+    "msg": { "t": "get", "room": "r", "rid": 4294967297, "ids": ["AQI"] },
+    "wire": "kgENCgFyEIGAgIAQGgIBAg"
+  },
+  {
+    "msg": {
+      "t": "events",
+      "room": "r",
+      "rid": 4294967297,
+      "evs": [
+        {
+          "ev": { "v": 2, "t": "msg", "text": "é✅", "future": [] },
+          "c": { "body": "one" },
+          "sig": "AwQ",
+          "isig": "AwQ",
+          "ikh": "AQI"
+        }
+      ],
+      "more": true,
+      "denied": false
+    },
+    "wire": "mgFdCgFyEIGAgIAQGk4KLgoseyJmdXR1cmUiOltdLCJ0IjoibXNnIiwidGV4dCI6IsOp4pyFIiwidiI6Mn0SEAoOeyJib2R5Ijoib25lIn0aAgMEIgIDBCoCAQIgASgA"
+  },
+  {
+    "msg": { "t": "push", "room": "r", "ev": { "ev": { "v": 1 }, "c": null, "sig": "AwQ" } },
+    "wire": "ogEUCgFyEg8KCQoHeyJ2IjoxfRoCAwQ"
+  },
+  {
+    "msg": {
+      "t": "ack",
+      "room": "r",
+      "ids": ["gP8"],
+      "drop": ["AQI"],
+      "full": [],
+      "later": ["AwQ"]
+    },
+    "wire": "qgEVCgFyEgKA_xoECgIBAiIAKgQKAgME"
+  },
+  { "msg": { "t": "typing", "room": "r", "on": true, "thread": "t" }, "wire": "sgEICgFyEAEaAXQ" },
+  {
+    "msg": {
+      "t": "rs",
+      "room": "r",
+      "rid": 4294967297,
+      "ranges": [
+        { "lo": "", "hi": null, "fp": "f" },
+        { "lo": "a", "hi": "b", "ids": [] }
+      ]
+    },
+    "wire": "ugEYCgFyEIGAgIAQGgMaAWYaCAoBYRIBYiIA"
+  },
+  {
+    "msg": {
+      "t": "rsa",
+      "room": "r",
+      "rid": 4294967297,
+      "ranges": [
+        { "lo": "", "hi": null, "fp": "f" },
+        { "lo": "a", "hi": "b", "ids": [] }
+      ]
+    },
+    "wire": "wgEYCgFyEIGAgIAQGgMaAWYaCAoBYRIBYiIA"
+  },
+  { "msg": { "t": "cpq", "room": "r", "at": 0 }, "wire": "ygEDCgFy" },
+  {
+    "msg": { "t": "cp", "room": "r", "at": 2, "n": 3, "data": "…part" },
+    "wire": "0gEQCgFyEAIYAyIH4oCmcGFydA"
+  },
+  {
+    "msg": {
+      "t": "sheads",
+      "room": "r",
+      "ha": ["AQI"],
+      "hr": ["gP8"],
+      "sa": [],
+      "sr": ["gP8"],
+      "hd": "gP8"
+    },
+    "wire": "2gEbCgFyIgKA_zoECgIBAkIECgKA_0oAUgQKAoD_"
+  },
+  {
+    "msg": {
+      "t": "swant",
+      "room": "r",
+      "rid": 4294967297,
+      "from": ["AQI"],
+      "have": ["gP8"],
+      "limit": 9,
+      "hf": "AQI",
+      "state": true,
+      "bulk": true
+    },
+    "wire": "4gEbCgFyEIGAgIAQGgIBAiICgP8oCTICAQI4AUAB"
+  },
+  {
+    "msg": { "t": "sget", "room": "r", "rid": 4294967297, "ids": ["AQI"] },
+    "wire": "6gENCgFyEIGAgIAQGgIBAg"
+  },
+  {
+    "msg": {
+      "t": "sevents",
+      "room": "r",
+      "rid": 4294967297,
+      "evs": [
+        {
+          "ev": { "v": 2, "t": "msg", "text": "é✅", "future": [] },
+          "c": { "body": "one" },
+          "sig": "AwQ",
+          "isig": "AwQ",
+          "ikh": "AQI"
+        }
+      ],
+      "more": true,
+      "denied": false
+    },
+    "wire": "8gFdCgFyEIGAgIAQGk4KLgoseyJmdXR1cmUiOltdLCJ0IjoibXNnIiwidGV4dCI6IsOp4pyFIiwidiI6Mn0SEAoOeyJib2R5Ijoib25lIn0aAgMEIgIDBCoCAQIgASgA"
+  },
+  {
+    "msg": {
+      "t": "spush",
+      "room": "r",
+      "ev": {
+        "ev": { "v": 2, "t": "msg", "text": "é✅", "future": [] },
+        "c": { "body": "one" },
+        "sig": "AwQ",
+        "isig": "AwQ",
+        "ikh": "AQI"
+      }
+    },
+    "wire": "-gFTCgFyEk4KLgoseyJmdXR1cmUiOltdLCJ0IjoibXNnIiwidGV4dCI6IsOp4pyFIiwidiI6Mn0SEAoOeyJib2R5Ijoib25lIn0aAgMEIgIDBCoCAQI"
+  },
+  {
+    "msg": {
+      "t": "sack",
+      "room": "r",
+      "ids": ["gP8"],
+      "drop": ["AQI"],
+      "full": [],
+      "later": ["AwQ"]
+    },
+    "wire": "ggIVCgFyEgKA_xoECgIBAiIAKgQKAgME"
+  },
+  { "msg": { "t": "styping", "room": "r", "on": true, "thread": "t" }, "wire": "igIICgFyEAEaAXQ" },
+  {
+    "msg": {
+      "t": "srs",
+      "room": "r",
+      "rid": 4294967297,
+      "ranges": [
+        { "lo": "", "hi": null, "fp": "f" },
+        { "lo": "a", "hi": "b", "ids": [] }
+      ]
+    },
+    "wire": "kgIYCgFyEIGAgIAQGgMaAWYaCAoBYRIBYiIA"
+  },
+  {
+    "msg": {
+      "t": "srsa",
+      "room": "r",
+      "rid": 4294967297,
+      "ranges": [
+        { "lo": "", "hi": null, "fp": "f" },
+        { "lo": "a", "hi": "b", "ids": [] }
+      ]
+    },
+    "wire": "mgIYCgFyEIGAgIAQGgMaAWYaCAoBYRIBYiIA"
+  },
+  { "msg": { "t": "scpq", "room": "r", "at": 0 }, "wire": "ogIDCgFy" },
+  {
+    "msg": { "t": "scp", "room": "r", "at": 2, "n": 3, "data": "…part" },
+    "wire": "qgIQCgFyEAIYAyIH4oCmcGFydA"
+  },
+  { "msg": { "t": "grlink", "rooms": ["r"], "caps": ["cap"] }, "wire": "sgIKCgFyEgUKA2NhcA" },
+  {
+    "msg": { "t": "grlink_ok", "rooms": ["r"], "busy": ["z"], "caps": [] },
+    "wire": "ugIICgFyEgF6GgA"
+  },
+  { "msg": { "t": "grlink_drop", "rooms": ["r"] }, "wire": "wgIDCgFy" },
+  { "msg": { "t": "ghide", "rooms": ["r"] }, "wire": "ygIDCgFy" },
+  { "msg": { "t": "gpresence", "room": "r", "on": ["ik"] }, "wire": "0gIHCgFyEgJpaw" },
+  { "msg": { "t": "gpd", "room": "r", "on": [["ik", 25, 0]] }, "wire": "2gILCgFyEgYKAmlrEBk" },
+  {
+    "msg": { "t": "gps", "room": "r", "on": [["ik", 25, 1, 1719000000000, "dk", "AwQ"]] },
+    "wire": "4gIcCgFyEhcKAmlrEBkYASCAzInjgzIqAmRrMgIDBA"
+  },
+  {
+    "msg": { "t": "gtyping", "room": "r", "ch": "chan", "on": true, "ik": "i" },
+    "wire": "6gIOCgFyEgRjaGFuIAEqAWk"
+  },
+  {
+    "msg": { "t": "ttyping", "room": "r", "ch": "chan", "root": "t", "on": true },
+    "wire": "8gIOCgFyEgRjaGFuGgF0IAE"
+  },
+  { "msg": { "t": "blob_has", "rid": 4294967297, "hs": ["gP8"] }, "wire": "-gIKCIGAgIAQEgKA_w" },
+  {
+    "msg": {
+      "t": "blob_has_ok",
+      "rid": 4294967297,
+      "have": ["gP8"],
+      "metas": [{ "h": "gP8", "size": 42, "blocks": ["gP8"], "pictures": ["p"] }],
+      "credit": 2
+    },
+    "wire": "ggMdCIGAgIAQEgKA_xoPCgKA_xAqGgKA_yIDCgFwIAI"
+  },
+  {
+    "msg": { "t": "blob_meta", "rid": 4294967297, "h": "gP8", "from": 0 },
+    "wire": "igMKCIGAgIAQEgKA_w"
+  },
+  {
+    "msg": {
+      "t": "blob_meta_ok",
+      "rid": 4294967297,
+      "h": "gP8",
+      "size": 17180000000,
+      "from": 1,
+      "blocks": ["AQI", "gP8"],
+      "more": false,
+      "credit": 3
+    },
+    "wire": "kgMcCIGAgIAQEgKA_xiA_oeAQCABKgIBAioCgP84Aw"
+  },
+  { "msg": { "t": "blob_get", "h": "gP8", "block": 0 }, "wire": "mgMECgKA_w" },
+  { "msg": { "t": "blob_cancel", "h": "gP8", "block": 0 }, "wire": "ogMECgKA_w" },
+  {
+    "msg": { "t": "blob_no", "h": "gP8", "why": "busy", "block": 0 },
+    "wire": "qgMMEgKA_xgAIgRidXN5"
+  },
+  {
+    "msg": { "t": "posts_read", "request": "AQI", "id": null, "before": "before" },
+    "wire": "sgMMCgIBAhoGYmVmb3Jl"
+  },
+  {
+    "msg": {
+      "t": "posts_page",
+      "request": "AQI",
+      "items": [
+        {
+          "author": "a",
+          "id": "9",
+          "body": "hi",
+          "audience": "contacts",
+          "created": 1719000000000,
+          "edited": null,
+          "image": { "id": "gP8", "type": "image/png", "size": 23, "width": 1, "height": 2 }
+        }
+      ],
+      "next": null,
+      "thumbnail": "gP8"
+    },
+    "wire": "ugM8CgIBAhIyCgFhEgE5GgJoaSIIY29udGFjdHMogMyJ44MyOhUKAoD_EglpbWFnZS9wbmcYFyABKAIiAoD_"
+  },
+  { "msg": { "t": "posts_changed" }, "wire": "wgMA" },
+  {
+    "msg": {
+      "t": "call",
+      "room": "r",
+      "op": "ring",
+      "id": "call",
+      "video": false,
+      "relays": ["relay.example"]
+    },
+    "wire": "ygMiCgFyEgRjYWxsGgRyaW5nIAAqDwoNcmVsYXkuZXhhbXBsZQ"
+  },
+  {
+    "msg": {
+      "t": "rtc",
+      "to": "you",
+      "target": { "p2pRoom": "r" },
+      "call": "call",
+      "payload": {
+        "description": { "type": "offer", "sdp": "v=0\r\n" },
+        "candidate": {
+          "candidate": "cand",
+          "sdpMid": "0",
+          "sdpMLineIndex": 0,
+          "usernameFragment": "one"
+        },
+        "muted": false,
+        "watch": { "camera": null, "screen": "on" },
+        "fk": { "id": 7, "k": "gP8" }
+      }
+    },
+    "wire": "0gNECgN5b3USAwoBchoEY2FsbCIyCg4KBW9mZmVyEgV2PTANChIQCgRjYW5kEgEwGAAiA29uZRgAWgQSAm9uYgYIBxICgP8"
+  },
+  {
+    "msg": {
+      "t": "gvoice",
+      "room": "r",
+      "ch": "chan",
+      "on": true,
+      "n": 42,
+      "ik": "i",
+      "dk": "d",
+      "sig": "AwQ",
+      "relays": [],
+      "video": false,
+      "aud": { "m": true, "sig": "AwQ" },
+      "vid": { "s": true, "sig": "AwQ" },
+      "seat": { "joined": 41, "sig": "AwQ" },
+      "sfu": { "host": "example.org", "sid": 1, "sig": "AwQ" }
+    },
+    "wire": "2gNICgFyEgRjaGFuGAEgKigAMgA6AWlCAWRKAgMEUgYIARoCAwRaBhABGgIDBGIGCCkSAgMEahMKC2V4YW1wbGUub3JnGAEiAgME"
+  },
+  {
+    "msg": {
+      "t": "gvrtc",
+      "to": "i",
+      "g": "g",
+      "target": { "p2pRoom": "r", "ch": "c" },
+      "payload": { "screen": false, "restart": true, "preview": "123", "sid": "1" }
+    },
+    "wire": "4gMcCgFpEgYKAXISAWMiDCgAMAE6ATFKAzEyMyoBZw"
+  },
+  {
+    "msg": { "t": "gvrefuse", "room": "r", "ch": "chan", "relays": ["refused"] },
+    "wire": "6gMSCgFyEgRjaGFuGgdyZWZ1c2Vk"
+  },
+  {
+    "msg": { "t": "gvguest", "room": "r", "ch": "chan", "g": "g", "on": true, "n": 31, "h": true },
+    "wire": "8gMSCgFyEgRjaGFuGgFnIAEoHzAB"
+  },
+  {
+    "msg": { "t": "gvkey", "room": "r", "ch": "chan", "id": 2, "k": "gP8" },
+    "wire": "-gMPCgFyEgRjaGFuGAIiAoD_"
+  },
+  {
+    "msg": {
+      "t": "gstage",
+      "room": "r",
+      "ch": "chan",
+      "recs": [{ "rec": { "v": 1, "op": "end" }, "dk": "d", "sig": "AwQ" }]
+    },
+    "wire": "ggQoCgFyEgRjaGFuGh0KFAoSeyJvcCI6ImVuZCIsInYiOjF9EgFkGgIDBA"
+  },
+  {
+    "msg": {
+      "t": "gpresent",
+      "room": "r",
+      "ch": "chan",
+      "ik": "i",
+      "sid": "s",
+      "dk": "d",
+      "n": 12345,
+      "sig": "AwQ",
+      "hand": true,
+      "dg": "dg"
+    },
+    "wire": "igQfCgFyEgRjaGFuGgFpIgFzKgFkMLlgOAFCAmRnSgIDBA"
+  },
+  {
+    "msg": { "t": "gpull", "room": "r", "ch": "chan", "sid": "s" },
+    "wire": "kgQMCgFyEgRjaGFuGgFz"
+  },
+  {
+    "msg": {
+      "t": "gaccept",
+      "room": "r",
+      "ch": "chan",
+      "ik": "i",
+      "sid": "s",
+      "dk": "d",
+      "n": 12345,
+      "sig": "AwQ",
+      "inv": "invite"
+    },
+    "wire": "mgQhCgFyEgRjaGFuGgFpIgFzKgFkMLlgOgZpbnZpdGVCAgME"
+  },
+  {
+    "msg": {
+      "t": "gredeem",
+      "room": "r",
+      "code": "id",
+      "secret": "test",
+      "profile": { "name": "Sam", "sig": "AwQ" }
+    },
+    "wire": "ogQrCgFyEgJpZBoEdGVzdCIcChp7Im5hbWUiOiJTYW0iLCJzaWciOiJBd1EifQ"
+  },
+  {
+    "msg": {
+      "t": "gredeemed",
+      "room": "r",
+      "ok": true,
+      "ev": {
+        "ev": { "v": 2, "t": "msg", "text": "é✅", "future": [] },
+        "c": { "body": "one" },
+        "sig": "AwQ",
+        "isig": "AwQ",
+        "ikh": "AQI"
+      }
+    },
+    "wire": "qgRVCgFyEAEiTgouCix7ImZ1dHVyZSI6W10sInQiOiJtc2ciLCJ0ZXh0Ijoiw6ninIUiLCJ2IjoyfRIQCg57ImJvZHkiOiJvbmUifRoCAwQiAgMEKgIBAg"
+  },
+  {
+    "msg": { "t": "gjoin", "room": "r", "profile": { "name": "Sam", "sig": "AwQ" }, "pw": "gP8" },
+    "wire": "sgQlCgFyEhwKGnsibmFtZSI6IlNhbSIsInNpZyI6IkF3USJ9GgKA_w"
+  },
+  {
+    "msg": {
+      "t": "gjoined",
+      "room": "r",
+      "ok": false,
+      "why": "password",
+      "pw": { "salt": "AQI", "m": 65536, "t": 2, "p": 1 }
+    },
+    "wire": "ugQbCgFyGghwYXNzd29yZCoMCgIBAhCAgAQYAiAB"
+  },
+  {
+    "msg": {
+      "t": "ginvite",
+      "room": "r",
+      "name": "Room",
+      "pic": { "s": ["AQI", 42], "l": ["gP8", 95] },
+      "ev": {
+        "ev": { "v": 2, "t": "msg", "text": "é✅", "future": [] },
+        "c": { "body": "one" },
+        "sig": "AwQ",
+        "isig": "AwQ",
+        "ikh": "AQI"
+      }
+    },
+    "wire": "wgRrCgFyEgRSb29tGhAKBgoCAQIQKhIGCgKA_xBfIk4KLgoseyJmdXR1cmUiOltdLCJ0IjoibXNnIiwidGV4dCI6IsOp4pyFIiwidiI6Mn0SEAoOeyJib2R5Ijoib25lIn0aAgMEIgIDBCoCAQI"
+  },
+  {
+    "msg": { "t": "gmember", "room": "r", "ev": { "ev": { "v": 1 }, "c": null, "sig": "AwQ" } },
+    "wire": "ygQUCgFyEg8KCQoHeyJ2IjoxfRoCAwQ"
+  },
+  {
+    "msg": { "t": "gbundle", "room": "r", "g": { "nonce": "AQI", "extra": "bind" } },
+    "wire": "0gQlCgFyEiAKHnsiZXh0cmEiOiJiaW5kIiwibm9uY2UiOiJBUUkifQ"
+  },
+  {
+    "msg": { "t": "gbundled", "room": "r", "ok": true, "b": { "dcert": "AQI" } },
+    "wire": "2gQLCgFyEAEaBAoCAQI"
+  },
+  { "msg": { "t": "gxfer", "room": "r" }, "wire": "4gQDCgFy" },
+  {
+    "msg": {
+      "t": "gxfered",
+      "room": "r",
+      "ok": true,
+      "g": {
+        "ev": { "v": 2, "t": "msg", "text": "é✅", "future": [] },
+        "c": { "body": "one" },
+        "sig": "AwQ",
+        "isig": "AwQ",
+        "ikh": "AQI"
+      }
+    },
+    "wire": "6gRVCgFyEAEaTgouCix7ImZ1dHVyZSI6W10sInQiOiJtc2ciLCJ0ZXh0Ijoiw6ninIUiLCJ2IjoyfRIQCg57ImJvZHkiOiJvbmUifRoCAwQiAgMEKgIBAg"
+  },
+  {
+    "msg": {
+      "t": "gcosign",
+      "room": "r",
+      "g": {
+        "ev": { "v": 2, "t": "msg", "text": "é✅", "future": [] },
+        "c": { "body": "one" },
+        "sig": "AwQ",
+        "isig": "AwQ",
+        "ikh": "AQI"
+      },
+      "genesis": {
+        "ev": { "v": 2, "t": "msg", "text": "é✅", "future": [] },
+        "c": { "body": "one" },
+        "sig": "AwQ",
+        "isig": "AwQ",
+        "ikh": "AQI"
+      }
+    },
+    "wire": "8gSjAQoBchJOCi4KLHsiZnV0dXJlIjpbXSwidCI6Im1zZyIsInRleHQiOiLDqeKchSIsInYiOjJ9EhAKDnsiYm9keSI6Im9uZSJ9GgIDBCICAwQqAgECGk4KLgoseyJmdXR1cmUiOltdLCJ0IjoibXNnIiwidGV4dCI6IsOp4pyFIiwidiI6Mn0SEAoOeyJib2R5Ijoib25lIn0aAgMEIgIDBCoCAQI"
+  },
+  {
+    "msg": { "t": "gcosigned", "room": "r", "ok": true, "sig": { "s": "AwQ", "k": "gP8" } },
+    "wire": "-gQPCgFyEAEaCAoCAwQSAoD_"
+  },
+  {
+    "msg": { "t": "gwarn", "room": "r", "id": "AQI", "reason": "why" },
+    "wire": "ggUNCgFyEgNBUUkaA3doeQ"
+  },
+  { "msg": { "t": "gwarned", "room": "r", "id": "AQI" }, "wire": "igUICgFyEgNBUUk" },
+  {
+    "msg": {
+      "t": "greport",
+      "room": "r",
+      "id": "AQI",
+      "form": "message",
+      "reason": "reason",
+      "note": "note",
+      "about": { "kind": "message", "id": "AQI", "ch": "c" },
+      "auto": "a",
+      "aid": "b",
+      "via": { "auto": "a" }
+    },
+    "wire": "kgU9CgFyEgNBUUkaB21lc3NhZ2UiBnJlYXNvbioEbm90ZTIRCgdtZXNzYWdlEgNBUUkaAWM6AWFCAWJKAwoBYQ"
+  },
+  { "msg": { "t": "greported", "room": "r", "id": "AQI", "ok": false }, "wire": "mgUICgFyEgNBUUk" },
+  { "msg": { "t": "wbkey", "room": "r" }, "wire": "ogUDCgFy" },
+  {
+    "msg": {
+      "t": "wbkeyed",
+      "room": "r",
+      "ok": true,
+      "frames": [{ "frame": "wf", "id": "wi", "key": "wk" }]
+    },
+    "wire": "qgUTCgFyEAEaDAoCd2YSAndpGgJ3aw"
+  },
+  {
+    "msg": {
+      "t": "onb_answer",
+      "room": "r",
+      "v": 1,
+      "answers": { "pick": ["yes"] },
+      "application": { "description": "test" }
+    },
+    "wire": "sgUrCgFyEAEaDQoEcGljaxIFCgN5ZXMiFQoTCgtkZXNjcmlwdGlvbhIEdGVzdA"
+  },
+  {
+    "msg": { "t": "onb_answered", "room": "r", "ok": true, "left": ["one"] },
+    "wire": "ugUMCgFyEAEaBQoDb25l"
+  }
+]

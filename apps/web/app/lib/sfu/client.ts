@@ -8,6 +8,7 @@ import type { Cancel } from '../clock'
 import { time } from '../platform/time'
 import { VOICE_USER_LIMIT_MAX } from '../voice_capacity'
 import { jsonObject, jsonOr } from '../schema'
+import { binarySfuFrame, sendSfuFrame, SFU_PROTOCOL } from './protobuf'
 
 // What a call through the media server belongs to, as the server's `join` frame names it.
 export type SfuTargetJson =
@@ -28,6 +29,7 @@ export interface SfuKeys extends FrameKeys {
 // camera, or of its screen, and `rest` of every video track without an entry ('off': none).
 export type Quality = 'h' | 'm' | 'l' | 'off'
 export interface Layers {
+  last?: number
   rest: Quality
   want: { sid: number; q: Quality; screen?: true }[]
 }
@@ -88,7 +90,8 @@ export const LAYERS_EVERY_MS = 250
 export type SfuEnd = { why: 'left' } | { why: 'refused'; message: string } | { why: 'closed' }
 
 export interface SocketLike {
-  send(data: string): void
+  readonly protocol?: string
+  send(data: string | Uint8Array<ArrayBuffer>): void
   close(): void
   onopen: (() => void) | null
   onmessage: ((e: { data: unknown }) => void) | null
@@ -97,7 +100,7 @@ export interface SocketLike {
 
 export interface SfuDeps {
   // A socket to the media server, signed in: it sends the session's `auth` frame itself.
-  socket(): SocketLike
+  socket(legacy?: boolean): SocketLike
   peer(config: RTCConfiguration): RTCPeerConnection
 }
 
@@ -116,10 +119,14 @@ const int = (x: unknown): x is number => typeof x === 'number' && Number.isSafeI
 const text = (x: unknown, max = FRAME_MAX): x is string =>
   typeof x === 'string' && x.length > 0 && x.length <= max
 
-export const readSfuFrame = (raw: unknown): SfuFrame | null => {
+function textSfuFrame(raw: unknown) {
   if (!text(raw)) return null
   if (raw.length * 3 > FRAME_MAX && new TextEncoder().encode(raw).length > FRAME_MAX) return null
-  const v = jsonOr(raw, jsonObject, null)
+  return jsonOr(raw, jsonObject, null)
+}
+
+export const readSfuFrame = (raw: unknown, protocol?: string): SfuFrame | null => {
+  const v = protocol === SFU_PROTOCOL ? binarySfuFrame(raw, FRAME_MAX) : textSfuFrame(raw)
   if (!v) return null
   const selected = v.subscriptions === true ? { subscriptions: true as const } : {}
   switch (v.type) {
@@ -249,10 +256,17 @@ export class SfuClient {
     }
     pc.onconnectionstatechange = () => this.connection()
     const ws = this.deps.socket()
-    this.ws = ws
     this.deadline = time().after(JOIN_TIMEOUT_MS, failed)
     const joined = new Promise<void>((done, fail) => (this.joined = { done, fail }))
+    this.signal(ws, pc, target)
+    return joined
+  }
+
+  private signal(ws: SocketLike, pc: RTCPeerConnection, target: SfuTargetJson, legacy = false) {
+    this.ws = ws
+    let opened = false
     ws.onopen = () => {
+      opened = true
       this.step(async () => {
         const offer = await pc.createOffer()
         if (this.ended) return
@@ -260,15 +274,26 @@ export class SfuClient {
         const sdp = pc.localDescription?.sdp
         if (this.ended) return
         if (!sdp) throw new Error('No offer')
-        ws.send(JSON.stringify({ type: 'join', target, sdp, subscriptions: true }))
+        sendSfuFrame(ws, { type: 'join', target, sdp, subscriptions: true })
       })
     }
     ws.onmessage = e => {
-      const frame = readSfuFrame(e.data)
+      const frame = readSfuFrame(e.data, ws.protocol)
       if (frame) this.frame(frame)
     }
-    ws.onclose = () => this.end({ why: 'closed' })
-    return joined
+    ws.onclose = () => {
+      if (this.ended || this.ws !== ws) return
+      // Browsers reject an upgrade if an old server ignores the offered
+      // protocol. Retry only before auth, within the original join deadline.
+      if (!opened && !legacy && ws.protocol === '') {
+        try {
+          return this.signal(this.deps.socket(true), pc, target, true)
+        } catch {
+          // The connection may already be gone.
+        }
+      }
+      this.end({ why: 'closed' })
+    }
   }
 
   private outgoing(pc: RTCPeerConnection, source: FrameSource) {
@@ -321,7 +346,7 @@ export class SfuClient {
   layers(l: Layers) {
     if (this.ended || this.sid === null) return
     try {
-      this.ws?.send(JSON.stringify({ type: 'layers', ...l }))
+      if (this.ws) sendSfuFrame(this.ws, { type: 'layers', ...l })
     } catch {
       this.end({ why: 'closed' })
     }
@@ -330,7 +355,7 @@ export class SfuClient {
   leave() {
     if (this.ended) return
     try {
-      this.ws?.send(JSON.stringify({ type: 'leave' }))
+      if (this.ws) sendSfuFrame(this.ws, { type: 'leave' })
     } catch {
       // Already closed.
     }
@@ -387,7 +412,7 @@ export class SfuClient {
       },
       addedSender
     )
-    if (offer && !this.ended) ws.send(JSON.stringify(offer))
+    if (offer && !this.ended) sendSfuFrame(ws, offer)
   }
 
   private frame(f: SfuFrame) {
@@ -418,7 +443,7 @@ export class SfuClient {
           if (this.ended) return
           await pc.setLocalDescription(answer)
           const sdp = pc.localDescription?.sdp
-          if (sdp && !this.ended) ws.send(JSON.stringify({ type: 'answer', sdp }))
+          if (sdp && !this.ended) sendSfuFrame(ws, { type: 'answer', sdp })
         })
         return
       case 'subscriptions':

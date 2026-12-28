@@ -9,6 +9,7 @@ use rchat_p2p::{
     },
     host::{LinkId, Links, Local},
     proto::{
+        application::Format,
         bytes::bytes_of,
         frames::{self, FrameError},
         hashing::{HASH_PAGE, block_count},
@@ -37,6 +38,7 @@ pub struct Holder<T: Links> {
     session: LinkId,
     link: LinkId,
     bulk: bulk::Link,
+    format: Format,
     open: bool,
     expires: Instant,
     limits: limits::Local,
@@ -48,12 +50,19 @@ fn failure(e: FrameError) -> Local {
 }
 
 impl<T: Links> Holder<T> {
-    pub(crate) fn new(links: T, session: LinkId, link: LinkId, limits: limits::Local) -> Self {
+    pub(crate) fn new(
+        links: T,
+        session: LinkId,
+        link: LinkId,
+        limits: limits::Local,
+        format: Format,
+    ) -> Self {
         Self {
             links,
             session,
             link,
             bulk: bulk::Link::new(false, SystemRng.bytes()),
+            format,
             open: false,
             expires: Instant::now() + Duration::from_millis(limits.whole("bulk.openMs")),
             limits,
@@ -80,7 +89,7 @@ impl<T: Links> Holder<T> {
     }
 
     fn send(&mut self, msg: Value) -> Result<(), Local> {
-        let bytes = serde_json::to_vec(&msg).map_err(crate::local)?;
+        let bytes = self.format.encode(&msg).map_err(failure)?;
         for frame in self.bulk.message(&bytes).map_err(failure)? {
             self.links.send(self.link, frame)?;
         }
@@ -115,7 +124,10 @@ impl<T: Links> Holder<T> {
         }
         let msg = match self.bulk.receive(raw) {
             Incoming::Ignore => return Ok(()),
-            Incoming::Message(bytes) => frames::decode_message(&bytes).map_err(failure)?,
+            Incoming::Message(bytes) => match self.format.decode(&bytes).map_err(failure)? {
+                Some(msg) => msg,
+                None => return Ok(()),
+            },
             _ => return Err(Local::new("invalid holder frame")),
         };
         let permission = |root: &str| allowed(root).filter(|file| file.root() == root);

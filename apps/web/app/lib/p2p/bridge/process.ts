@@ -1,6 +1,7 @@
 import { loadPermissionRules } from '../../perms_load'
 import { bridgeEnv, linkUrl } from './config'
 import type { LinkSocket } from './link'
+import { BRIDGE_HEADER, BRIDGE_PROTOCOL } from './protobuf'
 import { installRuntime } from './runtime'
 
 // The bridge process, beside the server of its instance. It reads its settings from the
@@ -23,7 +24,8 @@ export const runBridge = async (
   const { startBridge } = await import('./bridge')
   const url = linkUrl(env.apiUrl)
   const bridge = await startBridge({
-    open: () => sockets(url, { Authorization: `Bearer ${env.secret}` }),
+    open: () =>
+      sockets(url, { Authorization: `Bearer ${env.secret}`, [BRIDGE_HEADER]: BRIDGE_PROTOCOL }),
   })
   say(`bridge ${bridge.parts.node.peerId} started`)
   return () => bridge.stop()

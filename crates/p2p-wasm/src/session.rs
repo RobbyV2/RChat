@@ -235,10 +235,7 @@ impl SessionCore {
 
     /// The bytes of the message a chunk completes.
     pub fn assemble(&mut self, pt: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
-        self.core
-            .assemble(pt)
-            .map(|m| m.map(|(_, bytes)| bytes))
-            .map_err(err)
+        self.core.assemble_bytes(pt).map_err(err)
     }
 
     /// The data frames of a message, as JSON base64url texts.

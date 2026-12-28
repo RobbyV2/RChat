@@ -17,6 +17,8 @@ use zeroize::Zeroizing;
 
 use super::{Error, ReasonKind, Refusal, Result, Secret, wire};
 
+mod protobuf;
+
 const AGENT: &str = concat!("rchat-client/", env!("CARGO_PKG_VERSION"));
 const JSON_LIMIT: usize = 32 * 1024 * 1024;
 const ERROR_LIMIT: usize = 1024 * 1024;
@@ -110,6 +112,7 @@ impl ClientBuilder {
         let id = storage::client_id(storage.as_ref()).map_err(|_| Error::Storage)?;
         Ok(Client(Arc::new(Instance {
             trust: Trust::new(id),
+            protobuf: Default::default(),
             http,
             gateway,
             authorization: RwLock::new(authorization),
@@ -144,6 +147,7 @@ struct Instance {
     session_label: Option<&'static str>,
     http: reqwest::Client,
     gateway: reqwest::Client,
+    protobuf: protobuf::Negotiation,
     authorization: RwLock<Option<HeaderValue>>,
     ended: tokio::sync::watch::Sender<bool>,
     managed: bool,
@@ -201,6 +205,7 @@ impl Client {
             origin: self.0.origin.clone(),
             http: self.0.http.clone(),
             gateway: self.0.gateway.clone(),
+            protobuf: self.0.protobuf.clone(),
             trust: self.0.trust.new_session(),
             authorization: RwLock::new(Some(bearer(token)?)),
             ended: tokio::sync::watch::Sender::new(false),
@@ -392,13 +397,20 @@ impl Client {
         request.build().map_err(|_| Error::Encode)
     }
 
-    pub(crate) async fn exchange(&self, request: reqwest::Request) -> Result<reqwest::Response> {
-        let response = self
+    pub(crate) async fn exchange(
+        &self,
+        parts: &[&str],
+        mut request: reqwest::Request,
+    ) -> Result<reqwest::Response> {
+        // Trust has already read the sign-in username from the original JSON.
+        let asked = self.0.protobuf.prepare(parts, &mut request);
+        let mut response = self
             .0
             .http
             .execute(request)
             .await
             .map_err(|_| Error::Transport)?;
+        self.0.protobuf.received(asked, &mut response);
         let headers = response.headers();
         if let Some(sample) = headers
             .get(DATE)
@@ -412,16 +424,19 @@ impl Client {
     }
 
     pub(crate) async fn response(mut response: reqwest::Response) -> Result<Response<Vec<u8>>> {
+        let protobuf = response.extensions_mut().remove::<protobuf::Negotiation>();
         let headers = response.headers();
         let next_cursor = headers
             .get("x-next-cursor")
             .map(|h| h.to_str().map(str::to_owned).map_err(|_| Error::Decode))
             .transpose()?;
         let status = response.status();
-        let limit = if status.is_success() {
-            JSON_LIMIT
-        } else {
+        let limit = if !status.is_success() {
             ERROR_LIMIT
+        } else if protobuf.is_some() {
+            rchat_fed::pb::api::MAX_BYTES
+        } else {
+            JSON_LIMIT
         };
         if response.content_length().is_some_and(|n| n > limit as u64) {
             return Err(Error::TooLarge);
@@ -432,6 +447,9 @@ impl Client {
                 return Err(Error::TooLarge);
             }
             bytes.extend_from_slice(&chunk);
+        }
+        if let Some(negotiated) = protobuf {
+            bytes = negotiated.decode(status, &bytes, limit)?;
         }
         if !status.is_success() {
             return Err(refusal(status.as_u16(), &bytes));

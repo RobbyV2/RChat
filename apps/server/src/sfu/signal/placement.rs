@@ -7,7 +7,7 @@ mod tests;
 mod transport;
 mod wire;
 
-use super::{Admitted, Refusal, ServerFrame, SfuTarget, Sid, Signal};
+use super::{Admitted, Refusal, SfuTarget, Sid, Signal};
 use crate::infrastructure::placement::voice::Lease;
 use crate::sfu::{Layers, SIGNALS, Sfu, subscriptions::Binding};
 use crate::state::AppState;
@@ -95,23 +95,18 @@ impl Local {
         }
     }
 
-    async fn next(&mut self) -> Option<String> {
-        let signal = self.signals.recv().await?;
-        if signal == Signal::Left {
-            return None;
-        }
-        let mut refused = None;
-        serde_json::to_string(&ServerFrame::of(&signal, &mut refused)).ok()
+    async fn next(&mut self) -> Option<Signal> {
+        self.signals
+            .recv()
+            .await
+            .filter(|signal| *signal != Signal::Left)
     }
 
     async fn command(&self, control: Control) {
         match control {
             Control::Answer(sdp) => self.sfu.answer(self.sid, sdp).await,
             Control::Offer(sdp, bindings) => self.sfu.offer(self.sid, sdp, bindings).await,
-            Control::Layers { last, rest, want } => {
-                let layers = Layers::parse(last.as_ref(), rest.as_ref(), want.as_ref());
-                self.sfu.layers(self.sid, layers).await;
-            }
+            Control::Layers(layers) => self.sfu.layers(self.sid, layers).await,
             Control::Leave | Control::Refresh => {}
         }
     }
@@ -249,12 +244,12 @@ impl Peer {
         }
     }
 
-    pub(super) async fn next(&mut self) -> Option<String> {
+    pub(super) async fn next(&mut self) -> Option<Signal> {
         match &mut self.destination {
             Destination::Local(local) => local.next().await,
             Destination::Remote { pipe, until } => loop {
                 match timeout_at(*until, pipe.recv()).await {
-                    Ok(Some(Body::Response(Reply::Event(text)))) => return Some(text),
+                    Ok(Some(Body::Response(Reply::Event(signal)))) => return Some(signal),
                     Ok(Some(Body::Response(Reply::Refreshed))) => *until = Instant::now() + SILENCE,
                     _ => return None,
                 }

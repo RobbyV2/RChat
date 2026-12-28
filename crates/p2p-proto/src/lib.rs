@@ -7,6 +7,8 @@
 //! [`parse::Strike`] only for what the four constructors of [`parse::Strike`] name.
 
 pub mod acl_content;
+pub mod application;
+pub mod bridge;
 pub mod bytes;
 pub mod canonical;
 pub mod card;

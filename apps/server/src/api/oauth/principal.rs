@@ -1,8 +1,8 @@
 //! Authority attached to the account for a single request. A token always gets
 //! the intersection of its original permissions and the grant as it stands now.
 
-use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, LazyLock};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::{MatchedPath, Request};
@@ -252,64 +252,8 @@ pub(crate) async fn resolve(
     }))
 }
 
-/// Axum records the template it actually matched, including the nesting prefix.
-/// Route parameter names need not be identical in the declaration and the router.
-fn pattern(path: &str) -> String {
-    path.strip_prefix("/api/v1")
-        .unwrap_or(path)
-        .split('/')
-        .map(|piece| {
-            if piece.starts_with('{') && piece.ends_with('}') {
-                "{}"
-            } else {
-                piece
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-static OPERATIONS: LazyLock<HashMap<(Method, String), String>> = LazyLock::new(|| {
-    let doc = crate::threads::run(
-        "token-routes",
-        64 * 1024 * 1024,
-        crate::api::openapi::ApiDoc::full,
-    )
-    .expect("build API route index");
-    let mut routes = HashMap::new();
-    for (path, item) in doc.paths.paths {
-        let path = pattern(&path);
-        for (method, operation) in [
-            (Method::GET, item.get),
-            (Method::POST, item.post),
-            (Method::PUT, item.put),
-            (Method::DELETE, item.delete),
-            (Method::PATCH, item.patch),
-            (Method::HEAD, item.head),
-            (Method::OPTIONS, item.options),
-            (Method::TRACE, item.trace),
-        ] {
-            if let Some(id) = operation.and_then(|op| op.operation_id) {
-                assert!(
-                    routes.insert((method, path.clone()), id).is_none(),
-                    "duplicate route {path}"
-                );
-            }
-        }
-    }
-    routes
-});
-
 pub(crate) fn operation(method: &Method, template: &str) -> Option<&'static str> {
-    let key = (method.clone(), pattern(template));
-    OPERATIONS
-        .get(&key)
-        .or_else(|| {
-            (*method == Method::HEAD)
-                .then(|| OPERATIONS.get(&(Method::GET, key.1)))
-                .flatten()
-        })
-        .map(String::as_str)
+    crate::api::openapi::operations::lookup(method, template).map(|op| op.id.as_str())
 }
 
 /// The settings patch is the one admin operation where the keys themselves

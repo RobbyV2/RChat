@@ -14,6 +14,7 @@ import {
 import type { Clock, Pipe } from '../session'
 import { TransportError, type Transport } from '../node'
 import type { FrameLink } from '../room_frames'
+import { CONTROL_PIPE, decodeControl, encodeControl } from './protobuf'
 
 // The bridge's one connection to the server of its instance: what the instance allows, requests
 // to join and leave rooms, the rooms the bridge is published in, and the pipes of member devices,
@@ -164,6 +165,7 @@ const facts = arr(obj({ room: str(), name: str(), read: bool, chat: bool, voice:
 export class BridgeLink {
   private ws: LinkSocket | null = null
   private up = false
+  private protobuf = false
   private stopped = false
   private retry: unknown = null
   private pipes = new Map<number, Open>()
@@ -201,11 +203,6 @@ export class BridgeLink {
     }
     this.ws = ws
     ws.binaryType = 'arraybuffer'
-    ws.onopen = () => {
-      if (this.ws !== ws) return
-      this.up = true
-      this.deps.onUp()
-    }
     ws.onmessage = ev => {
       if (this.ws !== ws) return
       if (typeof ev.data === 'string') this.heard(ev.data)
@@ -234,6 +231,7 @@ export class BridgeLink {
   private down() {
     this.ws = null
     this.up = false
+    this.protobuf = false
     for (const id of [...this.pipes.keys()]) this.shut(id)
     for (const [n, d] of [...this.dials]) {
       this.dials.delete(n)
@@ -245,7 +243,7 @@ export class BridgeLink {
   private say(msg: Record<string, unknown>) {
     if (!this.up || !this.ws) return false
     try {
-      this.ws.send(JSON.stringify(msg))
+      this.ws.send((this.protobuf ? encodeControl(msg) : null) ?? JSON.stringify(msg))
       return true
     } catch {
       return false
@@ -309,10 +307,21 @@ export class BridgeLink {
     if (this.serving) this.say({ op: 'content', ...ev })
   }
 
-  private heard(text: string) {
-    const read = parseJson(text, FROM_SERVER)
+  private heard(data: string | Uint8Array) {
+    const read =
+      typeof data === 'string'
+        ? parseJson(data, FROM_SERVER)
+        : FROM_SERVER.parse(decodeControl(data))
     if (!read.ok) return
     const msg: FromServer = read.value
+    // Bun does not expose upgrade response headers. The server always
+    // sends its config first, so the hello uses the selected encoding.
+    if (!this.up) {
+      if (msg.op !== 'config') return
+      this.protobuf = typeof data !== 'string'
+      this.up = true
+      this.deps.onUp()
+    }
     switch (msg.op) {
       case 'config':
         return this.deps.onConfig({ on: msg.on, serversMax: msg.servers_max })
@@ -369,6 +378,7 @@ export class BridgeLink {
   private frame(data: Uint8Array) {
     if (data.length < 4) return
     const id = new DataView(data.buffer, data.byteOffset, 4).getUint32(0)
+    if (id === CONTROL_PIPE && (this.protobuf || !this.up)) return this.heard(data)
     const p = this.pipes.get(id)
     if (!p || p.closed) return
     const body = data.slice(4)
@@ -385,6 +395,7 @@ export class BridgeLink {
   }
 
   private opened(id: number, src: string, kind: 'bulk' | undefined, answer: number | undefined) {
+    if (this.protobuf && id === CONTROL_PIPE) return
     if (this.pipes.has(id)) return
     if (!this.serving) return void this.say({ op: 'close', pipe: id })
     const state: Open = { remote: src, dataFns: [], closeFns: [], closed: false }

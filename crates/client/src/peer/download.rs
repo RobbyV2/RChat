@@ -11,7 +11,7 @@ use rchat_p2p_native::{
         },
         host::{LinkId, Links},
         proto::{
-            frames,
+            application::Format,
             hashing::{HASH_PAGE, block_count},
             rng::{Rng, SystemRng},
         },
@@ -90,6 +90,7 @@ pub(super) struct Download {
     pub fetch: Fetch,
     pub expires: Instant,
     pipe: bulk::Link,
+    format: Format,
     link: LinkId,
     open: bool,
     metadata: Option<Metadata>,
@@ -112,6 +113,7 @@ impl Download {
             expires: Instant::now() + Duration::from_secs(60),
             link,
             pipe,
+            format: session.format(),
             open: false,
             metadata: Some(meta),
             body: Body {
@@ -136,7 +138,7 @@ impl Download {
         } else {
             json!({"t":"blob_get","h":self.body.root,"block":self.body.index})
         };
-        let bytes = serde_json::to_vec(&msg).map_err(|_| Error::Encode)?;
+        let bytes = self.format.encode(&msg).map_err(|_| Error::Encode)?;
         for frame in self.pipe.message(&bytes).map_err(|_| Error::Attachment)? {
             peer.send(self.link, frame).map_err(|_| Error::Transport)?;
         }
@@ -164,7 +166,9 @@ impl Download {
         match self.pipe.receive(raw) {
             bulk::Incoming::Ignore => (),
             bulk::Incoming::Message(bytes) => {
-                let msg = frames::decode_message(&bytes).map_err(|_| Error::Attachment)?;
+                let Some(msg) = self.format.decode(&bytes).map_err(|_| Error::Attachment)? else {
+                    return Ok(false);
+                };
                 match msg["t"].as_str() {
                     Some("blob_no") => return Err(Error::Attachment),
                     Some("blob_meta_ok") if msg["rid"] == 1 => {

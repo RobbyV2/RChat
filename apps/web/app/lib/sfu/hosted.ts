@@ -32,7 +32,7 @@ export const hostedSfu = (
     const target = targetOf(t)
     if (!target) throw new Error('Not a hosted call')
     const client = new SfuClient({
-      socket: () => conn.sfuSocket() as unknown as SocketLike,
+      socket: legacy => conn.sfuSocket(legacy) as unknown as SocketLike,
       peer: config => openSfuPeer(ice, config),
     })
     return sfuLink(client, target, events, seal ? { seal } : {})

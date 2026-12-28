@@ -1,3 +1,4 @@
+pub mod apps;
 pub mod blobs;
 pub mod call;
 pub mod connect;
