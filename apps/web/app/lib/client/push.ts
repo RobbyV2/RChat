@@ -1,6 +1,7 @@
 import { statusOf } from '../api_errors'
 import { retryWakeRemoval } from '../p2p/wake_receipts'
 import { notifications } from '../platform'
+import { allowNotifications } from '../platform/notifications'
 import { mobileSubscription, nativePushShell } from '../platform/mobile_push'
 import { ops, type PushConfig } from '../api/gen'
 import { operation, sendTo } from '../asks'
@@ -37,8 +38,14 @@ export function finishPeerWakeRemoval(account: AccountSession, username: string,
 }
 
 type DeviceAction =
-  | { kind: 'enable' | 'disable' | 'dismiss' | 'invite' | 'resume' }
+  | { kind: 'enable' | 'disable' | 'dismiss' | 'resume' }
   | { kind: 'previews' | 'sound'; value: boolean }
+
+export async function enableDevicePush(account: AccountSession) {
+  const session = account.lifetime.sessionMark()
+  await allowNotifications(notifications(), nativePushShell())
+  if (!session.aborted) await changePushDevice(account, { kind: 'enable' })
+}
 
 export async function changePushDevice(account: AccountSession, action: DeviceAction) {
   const username = account.store.getState().me?.username
@@ -66,7 +73,6 @@ export async function changePushDevice(account: AccountSession, action: DeviceAc
     const save = (update: Partial<PushDevice>) =>
       savePushDevice(origin, username, { ...device, ...update })
     if (action.kind === 'dismiss') return save({ dismissed: true })
-    if (action.kind === 'invite') return save({ dismissed: false })
 
     async function unregister() {
       if (!signedIn()) return

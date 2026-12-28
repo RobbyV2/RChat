@@ -1,6 +1,7 @@
 import { previewText } from './invite'
 import { plainStamps } from './timestamps'
 import type { UserRef } from './types'
+import type { NotifyScope, PushKind } from './notify'
 import { pauseTimer, resumeTimer, timeLeft, toastTimer, type NoticeTimer } from './toast_timer'
 
 export { pauseTimer, resumeTimer, timeLeft, type NoticeTimer } from './toast_timer'
@@ -12,8 +13,16 @@ export { pauseTimer, resumeTimer, timeLeft, type NoticeTimer } from './toast_tim
 export const NOTICE_MS = 5000
 export const NOTICES_MAX = 3
 
+// OS alerts outlive toasts. Keep their read markers local to the receiving account.
+export interface AlertReceipt {
+  scope: NotifyScope | null
+  kind: PushKind | null
+  read: { key: string; message: number } | { key: string; ping: number }
+}
+
 export interface AlertInput {
   key: string
+  receipt?: AlertReceipt
   actor: UserRef | null
   // What the actor did, after their name ("mentioned you"); empty for a plain message.
   action: string

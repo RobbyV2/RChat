@@ -62,21 +62,19 @@ export const desktopNotifier = (call: Invoke, mobile = false, register = listen)
       })),
     show: ({ title, body, tag, onClick, signal }) => {
       if (state !== 'granted' || signal?.aborted) return null
-      if (mobile) {
-        void call('notify', { title, body }).catch(refresh)
-        return { close: () => {} }
-      }
       for (const notice of active.values()) {
         if (notice.tag === tag) notice.finish('close')
       }
       if (active.size >= MAX_ACTIVE) active.values().next().value?.finish('close')
       nextId = (nextId % 0x7fffffff) + 1
-      const id = nextId
+      // Scheduled mobile reminders own the positive ids, including after a restart.
+      const id = mobile ? -nextId : nextId
       let sent = false
+      const remove = () => void call('notify_close', { id }).catch(() => {})
       const finish: Active['finish'] = why => {
         if (!active.delete(id)) return
         signal?.removeEventListener('abort', close)
-        if (sent && why !== 'gone') void call('notify_close', { id }).catch(() => {})
+        if (sent && why !== 'gone') remove()
         if (why === 'click') onClick()
       }
       const close = () => finish('close')
@@ -84,9 +82,11 @@ export const desktopNotifier = (call: Invoke, mobile = false, register = listen)
       signal?.addEventListener('abort', close, { once: true })
       void actions().then(async () => {
         if (!active.has(id)) return
-        sent = true
         try {
-          if (!(await call<boolean>('notify', { title, body, id }))) finish('gone')
+          sent = await call<boolean>('notify', { title, body, id })
+          if (!sent) finish('gone')
+          // A read, replacement or sign-out can land while the OS is posting it.
+          else if (!active.has(id)) remove()
         } catch {
           finish('gone')
           refresh()

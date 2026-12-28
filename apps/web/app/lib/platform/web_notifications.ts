@@ -45,17 +45,32 @@ export const webNotifier: Notifier = {
       return current()
     }
   },
-  show: ({ title, body, tag, icon, renotify, onClick }) => {
+  show: ({ title, body, tag, icon, renotify, onClick, signal }) => {
     const N = api()
-    if (!N || N.permission !== 'granted') return null
+    if (!N || N.permission !== 'granted' || signal?.aborted) return null
     try {
       const n = new N(title, { body, tag, icon, renotify } as NotificationOptions)
-      n.onclick = () => {
-        window.focus()
+      let active = true
+      const forget = () => {
+        active = false
+        signal?.removeEventListener('abort', close)
+        n.onclick = n.onclose = null
+      }
+      const close = () => {
+        if (!active) return
+        forget()
         n.close()
+      }
+      signal?.addEventListener('abort', close, { once: true })
+      n.onclose = forget
+      n.onclick = () => {
+        if (!active) return
+        close()
+        if (N.permission !== 'granted') return
+        window.focus()
         onClick()
       }
-      return { close: () => n.close() }
+      return { close }
     } catch {
       return null
     }

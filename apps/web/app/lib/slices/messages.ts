@@ -3363,6 +3363,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const actor = shownActor(get, dm_id === null ? ev.server : null, m.author)
       const alert = (body: string) => ({
         key: scope,
+        receipt: {
+          scope: target,
+          kind: dm_id !== null ? ('dms' as const) : null,
+          read: { key: shownIn, message: m.id },
+        },
         actor,
         action: '',
         body: m.expires_at == null ? body : 'Disappearing message',

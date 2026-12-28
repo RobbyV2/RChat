@@ -1,4 +1,5 @@
 import { openAccountNotice } from '../client/notice_owner'
+import { activeNotices } from '../client/active_notices'
 import { resolveNoticeActor } from '../client/view_actor'
 import { accountNoticeLabel } from '../instance_label'
 import { accountNoticeTag } from '../client/tab_lock'
@@ -371,6 +372,7 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
   }
 
   let noticeId = 0
+  const systemNotices = activeNotices(acct)
   let noticeTimer: Cancel | null = null
   const scheduleNotices = () => {
     noticeTimer?.()
@@ -425,11 +427,13 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
         const state = get()
         if (!state.notifyPrefs.desktop || system.permission() !== 'granted') return
         if (inForeground()) return
-        const { title, body } = desktopText(notice, state.streamer)
+        // Mobile alerts can appear on the lock screen. Match the generic push preview there.
+        const privateText = state.streamer || !!system.reminder
+        const { title, body } = desktopText(notice, privateText)
         const mask = maskOf(state)
         const recipient = resolveNoticeActor(client.book.getState(), acct, notice.key)
         let label = ''
-        if (!state.streamer && !('recipient' in notice && notice.recipient)) {
+        if (!privateText && !('recipient' in notice && notice.recipient)) {
           if (recipient) {
             const { row, name } = recipient
             label = row.local
@@ -439,7 +443,7 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
             label = accountNoticeLabel(username, get().instance ?? acct.conn.info, acct.conn.host)
           }
         }
-        system.show({
+        systemNotices.show(notice.receipt, {
           title: mask(label ? label + ' · ' + title : title),
           body: notice.file ? maskOf(state, false, true)(body) : maskOutsideCode(body, mask),
           tag: accountNoticeTag(acct, notice.key),
@@ -470,6 +474,7 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
   }
 
   const forget = () => {
+    systemNotices.clear()
     errorTimer?.()
     toastTimer?.()
     limitedAt = 0

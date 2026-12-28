@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { decode } from '../api/gen'
-import { allowsSealedPreviews, changePushDevice } from '../client/push'
+import { allowsSealedPreviews, changePushDevice, enableDevicePush } from '../client/push'
 import { devicePush } from '../push_device_settings'
 import { notifications, setNotifier } from '../platform'
 import { Secret } from '../secret'
@@ -113,6 +113,29 @@ test('mobile presentation choices, read cursors and opens belong to the current 
   expect(f.requests.filter(([cmd]) => cmd.endsWith('|display')).length).toBe(1)
 })
 
+test('a permission prompt cannot enroll a replacement session or a denied device', async () => {
+  const account = testAccount('mobile-user', 'https://push-permission.example')
+  own(notifications(), setNotifier)
+  let calls = 0
+  account.api.call = (async () => {
+    calls++
+    throw new Error('Unexpected enrollment')
+  }) as typeof account.api.call
+  setNotifier({ ...notifications(), permission: () => 'denied' })
+  await expect(enableDevicePush(account)).rejects.toThrow('site settings')
+  const permission = Promise.withResolvers<'granted'>()
+  setNotifier({
+    ...notifications(),
+    permission: () => 'default',
+    requestPermission: () => permission.promise,
+  })
+  const enrolling = enableDevicePush(account)
+  account.lifetime.endSession()
+  permission.resolve('granted')
+  await enrolling
+  expect(calls).toBe(0)
+})
+
 test('the installed app enrolls through its account, applies stricter local choices first, and removes that device', async () => {
   const origin = 'https://mobile-push.example',
     user = 'mobile-user'
@@ -164,7 +187,7 @@ test('the installed app enrolls through its account, applies stricter local choi
   expect(native.requests.some(([cmd]) => cmd.endsWith('|token'))).toBe(false)
   expect(devicePush.read(origin, user)?.enabled).toBe(false)
   project = 'own-android-project'
-  await changePushDevice(account, { kind: 'enable' })
+  await enableDevicePush(account)
   const bound = devicePush.read(origin, user)!
   expect(bound.enabled).toBe(true)
   expect(rows[0]).toEqual({

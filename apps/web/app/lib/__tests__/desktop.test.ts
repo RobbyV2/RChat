@@ -260,6 +260,45 @@ describe('desktop notifier', () => {
     expect(clicks).toEqual([])
   })
 
+  test('mobile local taps route once, with ids separate from scheduled reminders', async () => {
+    const { call, calls } = fakeInvoke({ notify_permission: () => 'granted', notify: () => true })
+    let receive: ((payload?: unknown) => void) | undefined
+    const n = desktopNotifier(call, true, async (_, cb) => {
+      receive = cb
+      return () => {}
+    })
+    await flush()
+    let opened = 0
+    n.show({ title: 'New message', body: '', tag: 'd1', onClick: () => void opened++ })
+    await flush()
+    const id = (calls.find(c => c.cmd === 'notify')?.args as { id: number }).id
+    expect(id).toBeLessThan(0)
+    receive?.([-id, true])
+    expect(opened).toBe(0)
+    receive?.([id, true])
+    receive?.([id, true])
+    expect(opened).toBe(1)
+    expect(calls.filter(c => c.cmd === 'notify_close').map(c => c.args)).toEqual([{ id }])
+  })
+
+  test('a read during a native post removes the alert after delivery completes', async () => {
+    const posted = Promise.withResolvers<boolean>()
+    const { call, calls } = fakeInvoke({
+      notify_permission: () => 'granted',
+      notify: () => posted.promise,
+    })
+    const n = desktopNotifier(call, false, async () => () => {})
+    await flush()
+    const handle = n.show({ title: 'Private', body: '', tag: 'd1', onClick: () => {} })
+    await flush()
+    const id = (calls.find(c => c.cmd === 'notify')?.args as { id: number }).id
+    handle?.close()
+    expect(calls.some(c => c.cmd === 'notify_close')).toBe(false)
+    posted.resolve(true)
+    await flush()
+    expect(calls.filter(c => c.cmd === 'notify_close').map(c => c.args)).toEqual([{ id }])
+  })
+
   test('a denied permission stops notices and tells listeners', async () => {
     let answer = 'default'
     const { call, calls } = fakeInvoke({

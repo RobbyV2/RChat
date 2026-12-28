@@ -83,6 +83,8 @@ struct Shell {
     settings: Mutex<Settings>,
     links: Mutex<links::PendingLinks>,
     saves: files::Saves,
+    #[cfg(mobile)]
+    notification_listener: Mutex<bool>,
     #[cfg(desktop)]
     documents: Mutex<activation::Documents>,
     #[cfg(desktop)]
@@ -120,6 +122,8 @@ impl Shell {
             settings: Mutex::new(settings),
             links: Mutex::default(),
             saves: files::Saves::default(),
+            #[cfg(mobile)]
+            notification_listener: Mutex::default(),
             #[cfg(desktop)]
             documents: Mutex::default(),
             #[cfg(desktop)]
@@ -343,22 +347,36 @@ fn set_desktop_settings(app: AppHandle, settings: settings::PageSettings) -> Res
 
 // Only an opaque delivery id returns to the page. The owning account and destination
 // stay in the document that created the notice.
-#[cfg(desktop)]
 fn notification_actions(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
     let main = app.clone();
     app.notification().on_action(move |action| {
-        if action.action_id() == "tap"
-            && let Some(notice) = action.notification()
-        {
-            show_main(&main);
-            let _ = main.emit_to(MAIN, "notification-action", (notice.id(), true));
+        let Some(notice) = action.notification() else {
+            return;
+        };
+        // Mobile reminders use positive ids. Only local, immediate alerts have a page callback.
+        #[cfg(mobile)]
+        if notice.id() >= 0 {
+            return;
         }
+        let clicked = match action.action_id() {
+            "tap" => true,
+            "dismiss" => false,
+            _ => return,
+        };
+        #[cfg(desktop)]
+        if clicked {
+            show_main(&main);
+        }
+        let _ = main.emit_to(MAIN, "notification-action", (notice.id(), clicked));
     })
 }
 
-#[cfg(desktop)]
 #[tauri::command]
 async fn notify_close(app: AppHandle, id: i32) -> Result<(), String> {
+    #[cfg(mobile)]
+    if id >= 0 {
+        return Ok(());
+    }
     tauri::async_runtime::spawn_blocking(move || app.notification().remove_active(vec![id]))
         .await
         .map_err(|e| plain(e, "Could not close the notification"))?
@@ -378,6 +396,15 @@ fn notify(
 ) -> Result<bool, String> {
     if shell.settings().mute_notifications {
         return Ok(false);
+    }
+    // Register off the mobile UI thread, before the first alert. A listener failure
+    // must not prevent delivery. The next alert retries it.
+    #[cfg(mobile)]
+    {
+        let mut ready = lock(&shell.notification_listener);
+        if !*ready {
+            *ready = notification_actions(&app).is_ok();
+        }
     }
     // A NUL anywhere rejects a D-Bus string. Freedesktop notification bodies
     // also support markup, including links and images supplied by the sender.
@@ -1069,7 +1096,6 @@ pub fn run() {
             desktop_settings,
             set_desktop_settings,
             notify,
-            #[cfg(desktop)]
             notify_close,
             notify_permission,
             notify_request,

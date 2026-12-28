@@ -291,6 +291,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     const channelId = m.channel_id
     alertUser({
       key: scope,
+      receipt: { scope: target, kind: 'mentions', read: { key: scope, message: m.id } },
       actor: m.author,
       action: groupAction(shown, role),
       body: m.expires_at == null ? m.content : 'Disappearing message',
@@ -545,6 +546,11 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       const actor = shownActor(get, ping.scope[0] === 'd' ? null : ping.server, ping.actor)
       alertUser({
         key: pingKey(ping),
+        receipt: {
+          scope: target,
+          kind: ping.kind === 'reply' ? 'replies' : 'mentions',
+          read: { key: pingKey(ping), ping: ping.id },
+        },
         actor,
         action: pingAction(ping, null),
         body: ping.excerpt,

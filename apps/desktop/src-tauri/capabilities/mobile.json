@@ -11,6 +11,7 @@
     "core:app:allow-remove-listener",
     "core:app:allow-exit",
     "allow-notify",
+    "allow-notify-close",
     "allow-notify-permission",
     "allow-notify-request",
     "allow-notify-reminder",

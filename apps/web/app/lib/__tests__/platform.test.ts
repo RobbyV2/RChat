@@ -3,7 +3,7 @@ import { notifications, setNotifier, setSharing, sharing } from '../platform'
 import { asPng, webSharing } from '../platform/web_sharing'
 import { desktopSharing } from '../platform/desktop_sharing'
 import { mobileSharing } from '../platform/mobile'
-import { permissionOf } from '../platform/notifications'
+import { allowNotifications, permissionOf } from '../platform/notifications'
 import { webNotifier } from '../platform/web_notifications'
 import { fakeNotifier } from './fake_notifier'
 
@@ -64,6 +64,25 @@ describe('registry', () => {
     expect(permissionOf('prompt')).toBe('default')
     expect(permissionOf(undefined)).toBe('default')
   })
+
+  test('an opt-in prompts only while undecided and gives platform-specific recovery', async () => {
+    const system = fakeNotifier('denied')
+    let requests = 0
+    system.requestPermission = async () => {
+      requests++
+      system.grant('granted')
+      return 'granted'
+    }
+    await expect(allowNotifications(system, true)).rejects.toThrow('device settings')
+    await expect(allowNotifications(system, false)).rejects.toThrow('site settings')
+    system.grant('unsupported')
+    await expect(allowNotifications(system, false)).rejects.toThrow('secure connection')
+    expect(requests).toBe(0)
+    system.grant('default')
+    await allowNotifications(system, false)
+    await allowNotifications(system, false)
+    expect(requests).toBe(1)
+  })
 })
 
 describe('web adapter', () => {
@@ -105,6 +124,34 @@ describe('web adapter', () => {
     expect(webNotifier.permission()).toBe('denied')
     expect(webNotifier.show({ title: 't', body: '', tag: 'x', onClick: () => {} })).toBeNull()
     expect(FakeNotification.made).toEqual([])
+  })
+
+  test('closing or signing out retires even a queued click on a browser alert', () => {
+    g.Notification = FakeNotification
+    FakeNotification.permission = 'granted'
+    FakeNotification.made = []
+    let clicks = 0
+    g.window = { focus: () => {} }
+    const session = new AbortController()
+    const show = () =>
+      webNotifier.show({
+        title: 'RChat',
+        body: '',
+        tag: 'd1',
+        signal: session.signal,
+        onClick: () => void clicks++,
+      })
+    const first = show()
+    const queued = FakeNotification.made[0].onclick
+    first?.close()
+    queued?.()
+    show()
+    const stale = FakeNotification.made[1].onclick
+    session.abort()
+    stale?.()
+    expect(show()).toBeNull()
+    expect(FakeNotification.made.map(n => n.closed)).toEqual([true, true])
+    expect(clicks).toBe(0)
   })
 
   test('a revoked permission is reported through the Permissions API', async () => {

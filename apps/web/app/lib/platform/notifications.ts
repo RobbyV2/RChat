@@ -49,3 +49,24 @@ export interface Notifier {
 
 export const permissionOf = (raw: unknown): Permission =>
   raw === 'granted' || raw === 'denied' || raw === 'default' ? raw : 'default'
+
+export function notificationBlock(permission: Permission, native: boolean) {
+  if (permission === 'denied')
+    return native
+      ? 'Allow notifications for RChat in your device settings.'
+      : 'Allow notifications in your browser’s site settings.'
+  if (permission === 'unsupported')
+    return native
+      ? 'Notifications are unavailable on this device.'
+      : 'Notifications need a supported browser and a secure connection.'
+}
+
+// Call directly from the user's gesture, before starting work that can lose activation.
+export async function allowNotifications(system: Notifier, native: boolean) {
+  let permission = system.permission()
+  if (permission === 'default') permission = await system.requestPermission()
+  if (permission !== 'granted')
+    throw new Error(
+      notificationBlock(permission, native) ?? 'Notification permission was not granted.'
+    )
+}

@@ -759,6 +759,65 @@ describe('desktop notifications', () => {
     ])
   })
 
+  test('reads retire just the latest matching alert, including a ping read on another device', () => {
+    const dmTag = accountNoticeTag(client.shown(), 'd4')
+    const channelTag = accountNoticeTag(client.shown(), 'c1')
+    dispatch(inDm(11))
+    dispatch(inDm(12))
+    dispatch(pinged(ping({ id: 6 })))
+    expect(fake.closed).toEqual([dmTag])
+    dispatch({ type: 'read_updated', username: 'bob', scope: 'd4', last_read: 11, pings_until: 0 })
+    dispatch({ type: 'read_updated', username: 'bob', scope: 'c1', last_read: 10, pings_until: 5 })
+    expect(fake.closed).toEqual([dmTag])
+    dispatch({ type: 'read_updated', username: 'bob', scope: 'c1', last_read: 10, pings_until: 6 })
+    expect(fake.closed).toEqual([dmTag, channelTag])
+    dispatch({ type: 'read_updated', username: 'bob', scope: 'd4', last_read: 12, pings_until: 0 })
+    expect(fake.closed).toEqual([dmTag, channelTag, dmTag])
+  })
+
+  test('muting a server, covering previews and turning alerts off retire outstanding notices', () => {
+    dispatch(pinged(ping()))
+    dispatch(inDm(11))
+    st().muteScope(server, 'forever')
+    expect(fake.closed).toEqual([accountNoticeTag(client.shown(), 'c1')])
+    useStore.setState({ streamer: true })
+    expect(fake.closed.at(-1)).toBe(accountNoticeTag(client.shown(), 'd4'))
+    dispatch(inDm(12))
+    st().setDesktopNotify(false)
+    expect(fake.closed).toHaveLength(3)
+    const original = st().openDm
+    let opened = false
+    try {
+      useStore.setState({
+        openDm: async () => {
+          opened = true
+        },
+      })
+      fake.shown[1].onClick()
+      fake.shown[2].onClick()
+      expect(opened).toBe(false)
+    } finally {
+      useStore.setState({ openDm: original })
+    }
+  })
+
+  test('an immediate mobile alert shows no names, account or message text', () => {
+    fake.reminder = async () => {}
+    dispatch(inDm(11, 'private message'))
+    expect(fake.shown.map(n => [n.title, n.body])).toEqual([['New message', '']])
+  })
+
+  test('revoking system access removes outstanding alerts, with no replay after granting it', () => {
+    dispatch(inDm(11))
+    fake.grant('denied')
+    expect(fake.closed).toEqual([accountNoticeTag(client.shown(), 'd4')])
+    dispatch(inDm(12))
+    fake.grant('granted')
+    expect(fake.shown).toHaveLength(1)
+    dispatch(inDm(13))
+    expect(fake.shown).toHaveLength(2)
+  })
+
   test('only one tab alerts per account, and clicking a background account opens its own DM', () => {
     const holder = testAccount('bob', 'http://localhost:8888')
     const follower = testAccount('bob', holder.conn.origin)
