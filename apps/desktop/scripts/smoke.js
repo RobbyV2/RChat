@@ -167,10 +167,17 @@
 
     settings.click()
     if (info.os === 'linux') {
-      await wait('notification settings', () => {
-        document.querySelector('[data-settings-section="notifications"]')?.click()
-        return exact('button', 'Send test notification')
-      })
+      const notifications = await wait('notification settings', () =>
+        document.querySelector('[data-settings-section="notifications"]')
+      )
+      notifications.click()
+      // OS permission and the guest's alert preference are separate. Click
+      // once outside the polling loop while the preference change settles.
+      const alerts = await wait('desktop notification switch', () =>
+        document.querySelector('button[role="switch"][aria-label="Desktop notifications"]:enabled')
+      )
+      if (alerts.getAttribute('aria-checked') === 'false') alerts.click()
+      await wait('test notification button', () => exact('button', 'Send test notification'))
       await invoke('set_mute_notifications', { on: true })
       await wait('global mute', () => find('p', 'Notifications are muted for all accounts.'))
       if (await invoke('notify', { id: 42, title: 'Muted', body: 'Muted' }))

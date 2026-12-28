@@ -2,7 +2,7 @@ import type { Brand } from '../types'
 import assert from 'node:assert/strict'
 import { expect, test } from 'bun:test'
 import { endpointsFrom, setMediaCookie } from '../instances'
-import { me, memoryStorage } from './fixtures'
+import { logoutAnswer, me, memoryStorage } from './fixtures'
 import { client } from '../client/client'
 import { accountStorage } from '../client/keys'
 import { testAccount } from './test_account'
@@ -13,10 +13,22 @@ import { plain } from './helpers/secret'
 import { ops } from '../api/gen'
 import { answerOp } from './helpers/api_stub'
 
+// Disposing an in-flight sign-in revokes the token when it arrives. Reusing
+// the auth response for logout would leave retries running in later tests.
+function pendingSignIn() {
+  const account = testAccount('alice')
+  account.store.setState({ me: null })
+  const revoked: (string | null)[] = []
+  account.api.logout = async token => {
+    revoked.push(plain(token))
+    return logoutAnswer
+  }
+  return { account, revoked }
+}
+
 test('authentication completing after disposal cannot start the socket or install credentials', async () => {
   for (const action of ['login', 'register'] as const) {
-    const account = testAccount('alice')
-    account.store.setState({ me: null })
+    const { account, revoked } = pendingSignIn()
     const response = Promise.withResolvers<Response>()
     account.api.send = () => response.promise
     let starts = 0
@@ -28,6 +40,7 @@ test('authentication completing after disposal cannot start the socket or instal
     account.store.dispose()
     response.resolve(Response.json({ token: 'late', user: me('alice') }))
     await pending
+    expect(revoked).toEqual(['late'])
     expect(account.store.getState().token).toBeNull()
     expect(account.store.getState().me).toBeNull()
     expect(starts).toBe(0)
@@ -79,8 +92,7 @@ test('bootstrap ignores a saved account response received after disposal', async
 
 test('authentication cannot commit between a completed response and a queued disposal', async () => {
   for (const action of ['login', 'register'] as const) {
-    const account = testAccount('alice')
-    account.store.setState({ me: null })
+    const { account, revoked } = pendingSignIn()
     const body = Promise.withResolvers<unknown>()
     const reading = Promise.withResolvers<void>()
     const response = Response.json({})
@@ -107,6 +119,7 @@ test('authentication cannot commit between a completed response and a queued dis
       })
     )
     await pending
+    expect(revoked).toEqual(['saved'])
     expect(disposed).toBe(true)
     expect(lateStarts).toBe(0)
     expect(plain(account.store.getState().token)).toBe(tokenAtDisposal)
