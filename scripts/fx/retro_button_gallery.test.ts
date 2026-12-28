@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   VGA,
+  anywhere,
   profileRetroButtons,
   retroButtonLabel,
   serverRetroButtons,
@@ -26,9 +27,9 @@ describe('one web button', () => {
     const html = buttonHtml(since)
     expect(html).toContain('role="img"')
     expect(html).toContain(`aria-label="${retroButtonLabel(since)}"`)
-    expect(html).toContain('aria-label="Since 2024"')
+    expect(html).toContain('aria-label="Since March 2024"')
     expect(count(html, 'aria-hidden="true"')).toBe(2)
-    expect(html).toContain('<span>SINCE</span><span>2024</span>')
+    expect(html).toContain('<span>SINCE</span><span>MAR 2024</span>')
   })
 
   test('is DOM text in its VGA colors: no image, canvas or drawing', () => {
@@ -46,15 +47,15 @@ describe('one web button', () => {
   })
 
   test('one line and no emblem when it has none', () => {
-    const plain: RetroButton = { ...since, line2: null, emblem: null }
+    const plain: RetroButton = { ...anywhere(), line2: null }
     const html = buttonHtml(plain)
-    expect(html).toContain('<span>SINCE</span></span>')
+    expect(html).toContain('<span>BEST VIEWED</span></span>')
     expect(html.includes('retro-emblem')).toBe(false)
     expect(count(html, 'aria-hidden="true"')).toBe(1)
   })
 
   test('text is escaped', () => {
-    const odd: RetroButton = { ...since, line1: 'A&B <1>', line2: '"x"', emblem: null }
+    const odd: RetroButton = { ...anywhere(), line1: 'A&B <1>', line2: '"x"' }
     const html = buttonHtml(odd)
     expect(html).toContain('<span>A&amp;B &lt;1&gt;</span><span>&quot;x&quot;</span>')
     expect(html).toContain('aria-label="A&amp;b &lt;1&gt; &quot;x&quot;"')
@@ -91,13 +92,13 @@ describe('the gallery', () => {
     const words = buttons.map(b => [b.line1, b.line2].filter(Boolean).join(' '))
     expect(new Set(words).size).toBe(words.length)
     for (const want of [
-      'SINCE 2024',
+      'SINCE MAR 2024',
       '1 YEAR TODAY',
       '2 YEARS TODAY',
-      'MEMBER 2025',
+      'MEMBER APR 2025',
       'FRIEND',
       'CONTACT',
-      'EST. 2024',
+      'EST. MAR 2024',
       '1 MEMBER',
       '12 MEMBERS',
       '1,234 MEMBERS',
@@ -215,7 +216,7 @@ describe('the screenshots', () => {
 
 describe('what a measured button must hold', () => {
   const ok: Measured = {
-    label: 'Since 2024',
+    label: 'Since March 2024',
     width: 88,
     height: 31,
     clipped: false,
@@ -234,29 +235,31 @@ describe('what a measured button must hold', () => {
 
   test('at the default size every button is exactly 88 by 31 in Silkscreen', () => {
     expect(faults(plain, [ok])).toEqual([])
-    expect(faults(plain, [{ ...ok, width: 96 }])).toEqual(['dark: Since 2024 is 96x31, not 88x31'])
+    expect(faults(plain, [{ ...ok, width: 96 }])).toEqual([
+      'dark: Since March 2024 is 96x31, not 88x31',
+    ])
     expect(faults(plain, [{ ...ok, height: 30.5 }])).toEqual([
-      'dark: Since 2024 is 88x30.5, not 88x31',
+      'dark: Since March 2024 is 88x30.5, not 88x31',
     ])
     expect(faults(plain, [{ ...ok, font: 'Roboto' }])).toEqual([
-      'dark: Since 2024 is set in Roboto, not Silkscreen',
+      'dark: Since March 2024 is set in Roboto, not Silkscreen',
     ])
   })
 
   test('with text at 200% every button grows and none clips', () => {
     expect(faults(zoomed, [{ ...ok, width: 150, height: 48 }])).toEqual([])
     expect(faults(zoomed, [ok])).toEqual([
-      'dark-text-200: Since 2024 did not grow with its text (88x31)',
+      'dark-text-200: Since March 2024 did not grow with its text (88x31)',
     ])
     expect(faults(zoomed, [{ ...ok, width: 150, height: 48, clipped: true }])).toEqual([
-      'dark-text-200: Since 2024 clips its text',
+      'dark-text-200: Since March 2024 clips its text',
     ])
   })
 
   test('an emblem never has the color of its own block', () => {
     const white = 'rgb(255, 255, 255)'
     expect(faults(plain, [{ ...ok, emblem: { color: white, background: white } }])).toEqual([
-      'dark: Since 2024 has an emblem the color of its block',
+      'dark: Since March 2024 has an emblem the color of its block',
     ])
     expect(faults(plain, [{ ...ok, emblem: null }])).toEqual([])
   })
@@ -283,7 +286,9 @@ describe('what a measured button must hold', () => {
   })
 
   test('nothing clips in any variant', () => {
-    expect(faults(plain, [{ ...ok, clipped: true }])).toEqual(['dark: Since 2024 clips its text'])
+    expect(faults(plain, [{ ...ok, clipped: true }])).toEqual([
+      'dark: Since March 2024 clips its text',
+    ])
   })
 
   test('in forced colors the outline stands in and the colors are the system ones', () => {
@@ -291,10 +296,10 @@ describe('what a measured button must hold', () => {
     const good = { ...ok, background: system.canvas, color: system.text, outline: 'solid' }
     expect(faults(forced, [good], system)).toEqual([])
     expect(faults(forced, [{ ...good, outline: 'none' }], system)).toEqual([
-      'dark-forced-colors: Since 2024 has no outline',
+      'dark-forced-colors: Since March 2024 has no outline',
     ])
     expect(faults(forced, [{ ...good, background: 'rgb(0, 0, 128)' }], system)).toEqual([
-      'dark-forced-colors: Since 2024 keeps its own colors',
+      'dark-forced-colors: Since March 2024 keeps its own colors',
     ])
   })
 })

@@ -26,6 +26,40 @@ const every = (): RetroButton[] => [
 ]
 
 describe('derived web buttons', () => {
+  test('the account, server and membership each show their own month and year', () => {
+    const now = at(2026, 6, 1)
+    const joinedAt = at(2025, 9, 7)
+    const [since, member] = profileRetroButtons({ createdAt: created, now, member: { joinedAt } })
+    const [est] = serverRetroButtons({ createdAt: at(2023, 5, 5), now, members: 10 })
+    expect([since.line2, member.line2, est.line2]).toEqual(['NOV 2024', 'SEP 2025', 'MAY 2023'])
+    expect([since, member, est].map(retroButtonLabel)).toEqual([
+      'Since November 2024',
+      'Member since September 2025',
+      'Established May 2023',
+    ])
+  })
+  test('all twelve months have compact uppercase names', () => {
+    const labels = Array.from(
+      { length: 12 },
+      (_, i) => profileRetroButtons({ createdAt: at(2024, i + 1, 1), now: at(2026, 6, 2) })[0].line2
+    )
+    expect(labels).toEqual(
+      'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ').map(m => m + ' 2024')
+    )
+  })
+  test('use the offset at each event, including across UTC month and year boundaries', () => {
+    const made = Date.UTC(2024, 11, 31, 23, 30) / 1000
+    const joinedAt = Date.UTC(2025, 2, 1, 0, 30) / 1000
+    const now = at(2026, 5, 18)
+    const facts = { createdAt: made, member: { joinedAt }, now }
+    const offset = (s: number) => (s === made ? 60 : s === joinedAt ? -60 : 0)
+    expect(profileRetroButtons(facts).map(b => b.line2)).toEqual(['DEC 2024', 'MAR 2025'])
+    expect(profileRetroButtons(facts, offset).map(b => b.line2)).toEqual(['JAN 2025', 'FEB 2025'])
+    const [est] = serverRetroButtons({ createdAt: made, now, members: 1 }, offset)
+    expect(retroButtonLabel(est)).toBe('Established January 2025')
+    const [member] = profileRetroButtons({ member: { joinedAt: made + 3600 }, now }, -60)
+    expect(retroButtonLabel(member)).toBe('Member since December 2024')
+  })
   test('profile: since, the anniversary cake, membership', () => {
     const ids = profileRetroButtons({
       createdAt: created,
@@ -48,6 +82,13 @@ describe('derived web buttons', () => {
       'contact',
     ])
     expect(profileRetroButtons({ createdAt: null, now: at(2026, 11, 9) })).toEqual([])
+  })
+  test('skip out-of-range dates without hiding other facts or the Unix epoch', () => {
+    const now = at(2026, 11, 9)
+    const profile = profileRetroButtons({ createdAt: 1e20, now, member: { joinedAt: 0 } })
+    expect(profile.map(retroButtonLabel)).toEqual(['Member since January 1970'])
+    const server = serverRetroButtons({ createdAt: Number.NaN, now, members: 5 })
+    expect(server.map(b => b.id)).toEqual(['members', 'any'])
   })
 
   test('29 February anniversaries show on 28 February in other years', () => {
@@ -90,7 +131,7 @@ describe('derived web buttons', () => {
 describe('never like a security marker', () => {
   test('no security or identity word, no security emblem', () => {
     for (const b of every()) {
-      const text = `${b.line1} ${b.line2 ?? ''}`.toLowerCase()
+      const text = `${b.line1} ${b.line2 ?? ''} ${retroButtonLabel(b)}`.toLowerCase()
       for (const w of SECURITY_WORDS)
         expect([b.id, w, new RegExp(`\\b${w}`).test(text)]).toEqual([b.id, w, false])
       expect([b.id, SECURITY_EMBLEMS.includes(b.emblem ?? '')]).toEqual([b.id, false])
@@ -108,9 +149,7 @@ describe('readable', () => {
     for (const b of every())
       expect([b.id, contrast(VGA[b.fg], VGA[b.bg]) >= 4.5]).toEqual([b.id, true])
   })
-  test('labels read as words', () => {
-    const est = serverRetroButtons({ createdAt: created, now: at(2026, 6, 1), members: 3 })[0]
-    expect(retroButtonLabel(est)).toBe('Established 2024')
-    expect(retroButtonLabel({ line1: 'SINCE', line2: '2024' })).toBe('Since 2024')
+  test('other labels read as words', () => {
+    expect(retroButtonLabel({ line1: '1 YEAR', line2: 'TODAY' })).toBe('1 year today')
   })
 })

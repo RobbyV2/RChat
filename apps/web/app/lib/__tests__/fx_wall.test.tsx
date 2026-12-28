@@ -16,7 +16,9 @@ test('a profile wall is text pictures in a separate labelled list, never actions
     />
   )
   expect(html).toContain('Web buttons')
-  expect(html).toContain('aria-label="Since 2024"')
+  expect(html).toContain('aria-label="Since May 2024"')
+  expect(html).toContain('aria-label="Member since May 2024"')
+  expect(html).toContain('<span>MEMBER</span><span>MAY 2024</span>')
   expect(html).toContain('aria-label="2 years today"')
   expect(html).toContain('aria-label="Friend"')
   expect(html.match(/role="listitem"/g)).toHaveLength(4)
@@ -33,7 +35,8 @@ test('the server wall keeps historical facts with moments off', () => {
       moments={false}
     />
   )
-  expect(html).toContain('aria-label="Established 2024"')
+  expect(html).toContain('aria-label="Established May 2024"')
+  expect(html).toContain('<span>EST.</span><span>MAY 2024</span>')
   expect(html).toContain('aria-label="12k members"')
   expect(html).not.toContain('BIRTHDAY')
   expect(html).toContain('ANYWHERE')

@@ -41,6 +41,8 @@ export interface RetroButton {
   id: string
   line1: string
   line2: string | null
+  // Dates have room for an abbreviated month on the face, but can be read in full.
+  label?: string
   emblem: string | null
   bg: number
   fg: number
@@ -74,6 +76,48 @@ const ymd = (s: number, offset: Offset) => {
   const d = new Date((s + minutes * 60) * 1000)
   return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }
 }
+
+const months = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+const dates = {
+  since: { line1: 'SINCE', prefix: 'Since', emblem: '🕰️', bg: 4 },
+  member: { line1: 'MEMBER', prefix: 'Member since', emblem: '🏠', bg: 6 },
+  est: { line1: 'EST.', prefix: 'Established', emblem: '🏛️', bg: 4 },
+}
+
+function addDate(
+  buttons: RetroButton[],
+  id: keyof typeof dates,
+  seconds: number | null | undefined,
+  offset: Offset
+) {
+  if (seconds == null) return
+  const { y, m } = ymd(seconds, offset)
+  const month = months[m - 1]
+  if (!month) return
+  const { prefix, ...face } = dates[id]
+  buttons.push({
+    id,
+    ...face,
+    line2: `${month.slice(0, 3).toUpperCase()} ${y}`,
+    label: `${prefix} ${month} ${y}`,
+    fg: 15,
+    style: 'split',
+  })
+}
+
 // The yearly day of `from` (29 February counts on 28 February in other years).
 const anniversary = (from: number, now: number, off: Offset) => {
   const a = ymd(from, off)
@@ -88,20 +132,8 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
 export function profileRetroButtons(f: ProfileFacts, offsetMin: Offset = 0): RetroButton[] {
   const made = f.createdAt ?? null
-  const out: RetroButton[] =
-    made === null
-      ? []
-      : [
-          {
-            id: 'since',
-            line1: 'SINCE',
-            line2: String(ymd(made, offsetMin).y),
-            emblem: '🕰️',
-            bg: 4,
-            fg: 15,
-            style: 'split',
-          },
-        ]
+  const out: RetroButton[] = []
+  addDate(out, 'since', made, offsetMin)
   const years = made === null ? 0 : anniversary(made, f.now, offsetMin)
   if (years > 0)
     out.push({
@@ -113,16 +145,7 @@ export function profileRetroButtons(f: ProfileFacts, offsetMin: Offset = 0): Ret
       fg: 0,
       style: 'bevel',
     })
-  if (f.member)
-    out.push({
-      id: 'member',
-      line1: 'MEMBER',
-      line2: String(ymd(f.member.joinedAt, offsetMin).y),
-      emblem: '🏠',
-      bg: 6,
-      fg: 15,
-      style: 'split',
-    })
+  addDate(out, 'member', f.member?.joinedAt, offsetMin)
   if (f.friend)
     out.push({
       id: 'friend',
@@ -147,26 +170,17 @@ export function profileRetroButtons(f: ProfileFacts, offsetMin: Offset = 0): Ret
 }
 
 export function serverRetroButtons(f: ServerFacts, offsetMin: Offset = 0): RetroButton[] {
-  const out: RetroButton[] = [
-    {
-      id: 'est',
-      line1: 'EST.',
-      line2: String(ymd(f.createdAt, offsetMin).y),
-      emblem: '🏛️',
-      bg: 4,
-      fg: 15,
-      style: 'split',
-    },
-    {
-      id: 'members',
-      line1: count(f.members),
-      line2: plural(f.members, 'MEMBER', 'MEMBERS'),
-      emblem: null,
-      bg: 0,
-      fg: 10,
-      style: 'flat',
-    },
-  ]
+  const out: RetroButton[] = []
+  addDate(out, 'est', f.createdAt, offsetMin)
+  out.push({
+    id: 'members',
+    line1: count(f.members),
+    line2: plural(f.members, 'MEMBER', 'MEMBERS'),
+    emblem: null,
+    bg: 0,
+    fg: 10,
+    style: 'flat',
+  })
   if (anniversary(f.createdAt, f.now, offsetMin) > 0)
     out.push({
       id: 'cake',
@@ -192,11 +206,11 @@ export const anywhere = (): RetroButton => ({
 })
 
 // The accessible name: the button's text as words.
-export const retroButtonLabel = (b: Pick<RetroButton, 'line1' | 'line2'>) =>
+export const retroButtonLabel = (b: Pick<RetroButton, 'line1' | 'line2' | 'label'>) =>
+  b.label ??
   [b.line1, b.line2]
     .filter(Boolean)
     .join(' ')
-    .replace(/\bEST\./, 'Established')
     .toLowerCase()
     .replace(/^./, c => c.toUpperCase())
 
