@@ -157,8 +157,16 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-35' \
-            'system-images;android-35;google_apis;x86_64'
+          # The system image is a large download. Retry interrupted transfers before
+          # creating the AVD, without retrying a failed application test.
+          for attempt in 1 2 3; do
+            if sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-35' \
+              'system-images;android-35;google_apis;x86_64'; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep "$((attempt * 10))"
+          done
           echo "no" | avdmanager create avd --force --name rchat-ci \
             --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
       - name: Start emulator and launch RChat
