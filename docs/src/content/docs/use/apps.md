@@ -29,9 +29,9 @@ The Android and iOS apps keep their data out of device backups and transfers, so
 
 ## Android updates
 
-Install the APK from [GitHub Releases](https://github.com/RobbyV2/RChat/releases). Android accepts an in-place update when the signing certificate matches and the build number increases. Stable and weekly builds share a signing certificate going forward. If you switch from a weekly build to stable, wait for a newer stable build.
+Install the APK from [GitHub Releases](https://github.com/RobbyV2/RChat/releases). Stable and weekly APKs share a signing certificate. If you switch from a weekly build to stable, wait for a stable build with a higher Android build number.
 
-**Before removing an older installation**, confirm you can sign back into each account and export any [P2P identities](/docs/use/p2p/#your-p2p-identity) you need through **Settings → Sync config**. Uninstalling deletes local data. The 0.9.0 and 0.9.1 APKs used temporary signing keys, so the first build with the permanent key requires a fresh install.
+If your installed APK used a temporary signing key, Android will reject the update because the certificates differ. A fresh install is required. **Before uninstalling**, confirm you can sign back into each account and export any [P2P identities](/docs/use/p2p/#your-p2p-identity) you need through **Settings → Sync config**. Uninstalling deletes local data.
 
 ## On a computer
 
