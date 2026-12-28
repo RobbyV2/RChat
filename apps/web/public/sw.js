@@ -12,9 +12,13 @@ const SHELL_MANIFEST = Array.isArray(self.__RCHAT_SHELL_MANIFEST)
   ? self.__RCHAT_SHELL_MANIFEST
   : ['/', '/login/']
 const SHELL_FILES = Array.isArray(self.__RCHAT_SHELL_FILES) ? self.__RCHAT_SHELL_FILES : []
-const CACHE = /^[a-f0-9]{32}$/.test(self.__RCHAT_SHELL_BUILD || '')
-  ? 'rchat-shell-' + self.__RCHAT_SHELL_BUILD
-  : 'rchat-v4'
+const FALLBACK_CACHE = 'rchat-v4'
+const buildCache = /^rchat-shell-[a-f0-9]{32}$/
+const shell = 'rchat-shell-' + (self.__RCHAT_SHELL_BUILD || '')
+const CACHE = buildCache.test(shell) ? shell : FALLBACK_CACHE
+
+// Cache Storage is shared with push workers and other apps on this origin.
+const obsoleteShell = name => name !== CACHE && (name === FALLBACK_CACHE || buildCache.test(name))
 
 const asset = url =>
   url.pathname.startsWith('/_next/static') ||
@@ -53,11 +57,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches
       .keys()
-      .then(keys =>
-        Promise.all(
-          keys.filter(k => k !== CACHE && k !== 'rchat-push-device-v1').map(k => caches.delete(k))
-        )
-      )
+      .then(keys => Promise.all(keys.filter(obsoleteShell).map(k => caches.delete(k))))
       .then(() => expireShares())
       .then(() => self.clients.claim())
   )

@@ -123,7 +123,10 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
   // open chat once it keeps failing.
   const sendMark = (key: string, lastRead: number, until: number) => {
     const at = sessionMark()
-    void persistently(acct.time, () => api.postRead(key, lastRead, false, until), {
+    // A ping still needs acknowledgement after Mark Unread, at the rewound position.
+    const send = () =>
+      api.postRead(key, Math.min(lastRead, get().reads[key]?.lastRead ?? 0), false, until)
+    void persistently(acct.time, send, {
       live: () => at === sessionMark() && !!get().token,
     }).then(marks.came, error => {
       if (at === sessionMark()) marks.refused(error)
@@ -425,7 +428,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
           const at = reads[key]?.lastRead ?? 0
           if (key[0] === 't') {
             if (failed) sendMark(key, 0, seenPings.get(key) ?? 0)
-          } else if (at > 0) {
+          } else if (at > 0 && (get().reads[key]?.lastRead ?? 0) >= at) {
             if (failed) readQueue.mark(key, at)
             else readQueue.seen(key, at)
           }

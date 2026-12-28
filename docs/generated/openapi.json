@@ -16306,7 +16306,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Only threads whose root text, or the root author's username, display name or webhook\nname, contains this, ignoring case. Case folding depends on the database: Postgres folds\nevery letter, SQLite only ASCII letters (other letters match in the same case); the text\nof a root stored encrypted is matched once read, folding every letter. A page can hold\nfewer threads than 50 while `X-Next-Cursor` says more follow. At most 200 characters, no\nNUL. Blank lists every thread.",
+            "description": "Only threads whose root text, or the root author's username, display name or webhook\nname, contains this, ignoring case. PostgreSQL follows the database locale. Choose a\nUnicode-aware locale for non-ASCII case folding. SQLite folds only ASCII letters.\nEncrypted root text uses Unicode case folding after decryption. A page can hold\nfewer threads than 50 while `X-Next-Cursor` says more follow. At most 200 characters, no\nNUL. Blank lists every thread.",
             "required": false,
             "schema": {
               "type": [
@@ -18857,7 +18857,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Only threads whose root text, or the root author's username, display name or webhook\nname, contains this, ignoring case. Case folding depends on the database: Postgres folds\nevery letter, SQLite only ASCII letters (other letters match in the same case); the text\nof a root stored encrypted is matched once read, folding every letter. A page can hold\nfewer threads than 50 while `X-Next-Cursor` says more follow. At most 200 characters, no\nNUL. Blank lists every thread.",
+            "description": "Only threads whose root text, or the root author's username, display name or webhook\nname, contains this, ignoring case. PostgreSQL follows the database locale. Choose a\nUnicode-aware locale for non-ASCII case folding. SQLite folds only ASCII letters.\nEncrypted root text uses Unicode case folding after decryption. A page can hold\nfewer threads than 50 while `X-Next-Cursor` says more follow. At most 200 characters, no\nNUL. Blank lists every thread.",
             "required": false,
             "schema": {
               "type": [
@@ -116145,7 +116145,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A session token from `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/recovery` or `POST /api/v1/auth/oidc/exchange`, sent as `Authorization: Bearer <token>`. Tokens do not expire; `POST /api/v1/auth/logout` revokes one, a password change revokes all others, and a recovery revokes every earlier one. An unknown token on an endpoint that also allows guests is treated as no token."
+        "description": "A session token from `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/recovery` or `POST /api/v1/auth/oidc/exchange`, sent as `Authorization: Bearer <token>`. Sessions can expire after an idle period or a maximum lifetime set by the instance or account policy. `POST /api/v1/auth/logout` revokes one session, a password change revokes all others, and recovery revokes every earlier session. An unknown token on an endpoint that also allows guests is treated as no token."
       },
       "metrics": {
         "type": "http",

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { createContext, runInContext } from 'node:vm'
+import { createContext, runInContext, runInNewContext } from 'node:vm'
+import { IDBFactory } from 'fake-indexeddb'
 import fixture from './fixtures/push_sealed_preview.json'
 
 const publicDir = new URL('../../../public/', import.meta.url)
@@ -36,6 +37,16 @@ function worker(
   const messages: unknown[] = []
   const scope = origin + '/push/' + id + '/'
   const imported: string[] = []
+  const held = new Map<string, Response>()
+  if (prefs) held.set('rchat-push-device-v1', Response.json(prefs))
+  if (seed) held.set('rchat-push-key-v1', new Response(seed))
+  const caches = {
+    open: async (name: string) => ({
+      match: async (at: string) => (at === scope ? held.get(name)?.clone() : undefined),
+    }),
+    keys: async () => [...held.keys()],
+    delete: async (name: string) => held.delete(name),
+  }
   const realmGlobals: Record<string, unknown> = {
     URL,
     URLSearchParams,
@@ -50,15 +61,7 @@ function worker(
         runInContext(readFileSync(new URL(url, publicDir), 'utf8'), context)
       }
     },
-    caches: {
-      open: async (name: string) => ({
-        match: async (at: string) => {
-          if (at !== scope) return undefined
-          if (name === 'rchat-push-device-v1') return prefs ? Response.json(prefs) : undefined
-          if (name === 'rchat-push-key-v1') return seed ? new Response(seed) : undefined
-        },
-      }),
-    },
+    caches,
     self: {
       location: new URL(origin + '/push-sw.js'),
       registration: {
@@ -96,6 +99,8 @@ function worker(
     await done
   }
   return {
+    held,
+    caches,
     notices,
     windows,
     messages,
@@ -106,6 +111,58 @@ function worker(
     refresh: () => fire('pushsubscriptionchange', {}),
   }
 }
+
+test('shell activation retires only obsolete shell caches and keeps sealed previews working', async () => {
+  const shell = readFileSync(new URL('sw.js', publicDir), 'utf8')
+  const prefs = { previews: true, covered: false, sound: true }
+  const payload = JSON.stringify(fixture.payload)
+  for (const build of [a, undefined]) {
+    const sw = worker(fixture.device, prefs, true, { seed: fromB64u(fixture.seed) })
+    const active = build ? 'rchat-shell-' + build : 'rchat-v4'
+    for (const name of [
+      'rchat-v4',
+      'rchat-shell-' + a,
+      'rchat-shell-' + b,
+      'rchat-shell-other',
+      'other',
+    ])
+      sw.held.set(name, new Response(name))
+    const handlers = new Map<string, (event: object) => void>()
+    let claimed = false
+    runInNewContext(shell, {
+      caches: sw.caches,
+      indexedDB: new IDBFactory(),
+      self: {
+        __RCHAT_SHELL_BUILD: build,
+        addEventListener: (kind: string, handle: (event: object) => void) =>
+          handlers.set(kind, handle),
+        clients: {
+          claim: () => {
+            claimed = true
+          },
+        },
+      },
+    })
+    await sw.push(payload)
+    let done: Promise<void> | undefined
+    handlers.get('activate')!({
+      waitUntil: (p: Promise<void>) => {
+        done = p
+      },
+    })
+    await done
+    expect(claimed).toBe(true)
+    await sw.push(payload)
+    expect(sw.notices.map(n => n.options.body)).toEqual([fixture.preview, fixture.preview])
+    expect([...sw.held.keys()]).toEqual([
+      'rchat-push-device-v1',
+      'rchat-push-key-v1',
+      active,
+      'rchat-shell-other',
+      'other',
+    ])
+  }
+})
 
 test('two accounts keep separate notification tags, click destinations and subscription refreshes', async () => {
   for (const id of [a, b]) {

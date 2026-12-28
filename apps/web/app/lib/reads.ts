@@ -44,10 +44,10 @@ export const createReadQueue = (opts: {
   const retryDelay =
     opts.retryDelay ?? (attempt => backoffDelay(attempt, Math.random, 1_000, READ_RETRY_CAP))
   const sent = new Map<string, number>()
+  const active = new Map<string, object>()
   const queue = new Map<string, { id: number; since: number; at?: number }>()
   const failures = new Map<string, number>()
   let timer: Cancel | null = null
-  let gen = 0
   let troubled = false
 
   const settled = (scope: string) => {
@@ -59,13 +59,16 @@ export const createReadQueue = (opts: {
 
   const send = (scope: string, id: number) => {
     sent.set(scope, id)
-    const mine = gen
+    // After a rewind even a read of the same message is a new request.
+    const request = {}
+    active.set(scope, request)
+    const finish = () => active.get(scope) === request && active.delete(scope)
     return opts.send(scope, id).then(
       () => {
-        if (mine === gen && (queue.get(scope)?.id ?? 0) <= id) settled(scope)
+        if (finish() && (queue.get(scope)?.id ?? 0) <= id) settled(scope)
       },
       (err: unknown) => {
-        if (mine !== gen) return
+        if (!finish()) return
         if (sent.get(scope) === id) sent.delete(scope)
         if (permanent(err)) {
           settled(scope)
@@ -137,7 +140,7 @@ export const createReadQueue = (opts: {
     },
     flush,
     clear: () => {
-      gen += 1
+      active.clear()
       timer?.()
       timer = null
       queue.clear()
@@ -147,6 +150,7 @@ export const createReadQueue = (opts: {
     queued: () => queue.size,
     pending: scope => Math.max(queue.get(scope)?.id ?? 0, sent.get(scope) ?? 0),
     rewind: (scope, id) => {
+      active.delete(scope)
       queue.delete(scope)
       failures.delete(scope)
       if ((sent.get(scope) ?? 0) > id) sent.set(scope, id)
