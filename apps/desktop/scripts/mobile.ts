@@ -8,6 +8,7 @@
 
 import { iosShareProject } from './ios_share'
 import { iosPushProject } from './ios_push'
+import { DEFAULT_THEME_COLOR } from '../../web/app/lib/theme/defaults'
 import { spawnSync } from 'node:child_process'
 import {
   copyFileSync,
@@ -26,7 +27,7 @@ const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const tauri = join(desktop, 'src-tauri')
 const overlay = join(desktop, 'mobile')
 const gen = join(tauri, 'gen')
-const background = '#141218'
+const background = DEFAULT_THEME_COLOR
 const logo = resolve(desktop, '../../assets/rchat_r.png')
 
 const run = (args: string[]) => {

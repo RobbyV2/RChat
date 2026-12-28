@@ -11,6 +11,7 @@ import MobileBridge from './components/mobile_bridge'
 import { NetworkChanges } from './components/network_changes'
 import { DisplayHost } from './components/display_host'
 import { ActionToasts } from './components/action_toasts'
+import { DEFAULT_THEME, DEFAULT_THEME_COLOR, EARLY_THEME } from './lib/theme/defaults'
 import { EARLY_ZOOM } from './lib/display'
 import { EARLY_STYLE } from './lib/fx/style'
 
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  themeColor: '#141218',
+  themeColor: DEFAULT_THEME_COLOR,
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
@@ -36,12 +37,14 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-theme={DEFAULT_THEME} suppressHydrationWarning>
       <body className="antialiased">
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{var d=window.__RCHAT_DESKTOP__;if(d&&d.os)document.documentElement.dataset.chrome=d.os}catch(e){}try{var t=localStorage.getItem('rchat_theme')||'dark';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=\"theme-color\"]');if(m)m.setAttribute('content',t==='light'?'#fef7ff':t==='black'?'#000000':'#141218');var c=localStorage.getItem('rchat_theme_active_css'),i=localStorage.getItem('rchat_theme_active_id'),a=localStorage.getItem('rchat_theme_active');if(c&&i&&a===i){var s=document.createElement('style');s.id='rchat-custom-theme';s.textContent=c;document.head.appendChild(s);document.documentElement.dataset.rchatCustomTheme=i}}catch(e){}" +
+              'try{var d=window.__RCHAT_DESKTOP__;if(d&&d.os)document.documentElement.dataset.chrome=d.os}catch(e){}' +
+              EARLY_THEME +
+              "try{var c=localStorage.getItem('rchat_theme_active_css'),i=localStorage.getItem('rchat_theme_active_id'),a=localStorage.getItem('rchat_theme_active');if(c&&i&&a===i){var s=document.createElement('style');s.id='rchat-custom-theme';s.textContent=c;document.head.appendChild(s);document.documentElement.dataset.rchatCustomTheme=i}}catch(e){}" +
               EARLY_ZOOM +
               EARLY_STYLE,
           }}

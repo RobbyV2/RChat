@@ -6,10 +6,15 @@ import { resetSessionCaches, useStore } from '../store'
 
 afterEach(resetSessionCaches)
 
-test('the theme toggle is named for screen readers as it is on hover, in both themes', () => {
-  for (const theme of ['dark', 'light'] as const) {
-    // Server rendering reads the store's initial state.
-    Object.assign(useStore.getInitialState(), { theme })
-    expect(controlHasTip(renderToStaticMarkup(<ThemeToggle />), 'Toggle theme')).toBe(true)
+test('the theme toggle has the same screen-reader name and tooltip in every built-in theme', () => {
+  const initial = useStore.getInitialState()
+  const previous = initial.theme
+  try {
+    for (const theme of ['black', 'dark', 'light'] as const) {
+      initial.theme = theme
+      expect(controlHasTip(renderToStaticMarkup(<ThemeToggle />), 'Toggle theme')).toBe(true)
+    }
+  } finally {
+    initial.theme = previous
   }
 })

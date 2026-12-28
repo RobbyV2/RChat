@@ -1,6 +1,7 @@
 import { contrast, hex, toHex, type Rgb } from './color'
 import { hctOf, solve } from './hct'
 import { anything, jsonOr, obj, orElse } from '../schema'
+import { DEFAULT_THEME, themeOrDefault } from './defaults'
 
 export type Mode = 'light' | 'dark' | 'black'
 export type PaletteName = 'p' | 's' | 't' | 'n' | 'nv' | 'e'
@@ -306,7 +307,7 @@ export interface LookV2 {
 }
 export const DEFAULT_LOOK: LookV2 = {
   v: 2,
-  mode: 'dark',
+  mode: DEFAULT_THEME,
   light: 'core.standard',
   dark: 'core.standard',
   black: 'core.standard',
@@ -335,7 +336,7 @@ const storedLook = obj({
 
 // The stored look. Version 1 kept Black as the dark theme `core.black`.
 export const parseLook = (raw: string | null, legacyTheme: string | null): LookV2 => {
-  const base: LookV2 = { ...DEFAULT_LOOK, mode: legacyTheme === 'light' ? 'light' : 'dark' }
+  const base: LookV2 = { ...DEFAULT_LOOK, mode: themeOrDefault(legacyTheme) }
   const o = jsonOr(raw, storedLook, null)
   if (!o) return base
   const str = (v: unknown, d: string) => (typeof v === 'string' && v.length <= 200 ? v : d)

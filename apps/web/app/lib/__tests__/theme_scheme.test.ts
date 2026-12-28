@@ -455,7 +455,9 @@ describe('modes and the stored look', () => {
     expect(l.mode).toBe('dark')
     expect(schemeFor(l.accent, resolveMode(l.mode, dev).mode)).toEqual(TODAY.dark)
     expect(parseLook(null, 'light').mode).toBe('light')
-    expect(parseLook('{bad json', null).mode).toBe('dark')
+    expect(parseLook(null, 'black').mode).toBe('black')
+    expect(parseLook('{bad json', null).mode).toBe('black')
+    expect(DEFAULT_LOOK.mode).toBe('black')
     expect(parseLook(null, null)).toEqual(DEFAULT_LOOK)
   })
 
@@ -524,7 +526,11 @@ describe('modes and the stored look', () => {
         }),
         null
       )
-    ).toMatchObject({ mode: 'dark', accent: '#6750a4', outline: { kind: 'preset', id: 'neutral' } })
+    ).toMatchObject({
+      mode: 'black',
+      accent: '#6750a4',
+      outline: { kind: 'preset', id: 'neutral' },
+    })
   })
 
   test('anything that is not a look falls back to the legacy mode', () => {

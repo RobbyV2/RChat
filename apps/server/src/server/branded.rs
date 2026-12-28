@@ -15,7 +15,7 @@ const BUILT_APPLE_TITLE: &str = "<meta name=\"apple-mobile-web-app-title\" conte
 const PAGE_MAX: usize = 8 * 1024 * 1024;
 
 /// The colors of the installed app's frame, as the web app's own manifest has them.
-const THEME_COLOR: &str = "#141218";
+const THEME_COLOR: &str = "#000000";
 
 /// The brand image that answers a path of the web app's own icons.
 fn icon_for(path: &str) -> Option<Asset> {

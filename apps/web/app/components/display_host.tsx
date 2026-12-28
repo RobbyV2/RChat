@@ -5,15 +5,13 @@ import { displayVars, themeVars, zoomKey } from '../lib/display'
 import { isDisplayKey, useDisplay } from '../lib/display_store'
 import { isApple } from '../lib/shortcuts'
 import type { Theme } from '../lib/types'
+import { DEFAULT_THEME, themeOrDefault } from '../lib/theme/defaults'
 
-const themeOf = (): Theme => {
-  const value = document.documentElement.dataset.theme
-  return value === 'light' || value === 'black' ? value : 'dark'
-}
+const themeOf = () => themeOrDefault(document.documentElement.dataset.theme)
 
 // The theme this page shows, followed as it changes.
 function usePageTheme() {
-  const [theme, setTheme] = useState<Theme>('dark')
+  const [theme, setTheme] = useState<Theme>(DEFAULT_THEME)
   useEffect(() => {
     setTheme(themeOf())
     const seen = new MutationObserver(() => setTheme(themeOf()))

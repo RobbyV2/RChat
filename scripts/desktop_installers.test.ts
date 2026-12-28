@@ -1,11 +1,21 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DEFAULT_THEME_COLOR } from '../apps/web/app/lib/theme/defaults'
 
 const native = join(import.meta.dir, '..', 'apps/desktop/src-tauri')
 const read = (path: string) => readFileSync(join(native, path), 'utf8')
 const base = JSON.parse(read('tauri.conf.json'))
 const linux = JSON.parse(read('tauri.linux.conf.json'))
+
+test('the native window and iOS launch screen match the initial web background', () => {
+  expect(DEFAULT_THEME_COLOR).toBe('#000000')
+  for (const config of [base, JSON.parse(read('tauri.macos.conf.json'))])
+    expect(config.app.windows[0].backgroundColor).toBe(DEFAULT_THEME_COLOR)
+  expect(read('../mobile/ios/LaunchScreen.storyboard')).toContain(
+    'key="backgroundColor" red="0" green="0" blue="0" alpha="1"'
+  )
+})
 
 describe('Linux desktop identity', () => {
   test('the GTK app, launcher, X11 class and hicolor icons use one ID', () => {

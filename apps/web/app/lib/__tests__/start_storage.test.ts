@@ -7,6 +7,7 @@ import { useStore, resetSessionCaches } from '../store'
 import { keptSession, restoreStreamer, restoreTheme, startApp } from '../start'
 import { brandAnswer, drain, inviteAnswer, logoutAnswer, me, memoryStorage } from './fixtures'
 import { client } from '../client/client'
+import { DEFAULT_THEME } from '../theme/defaults'
 import { plain } from './helpers/secret'
 import { callMediaChoices } from '../features/switches'
 import { hostedSwitches } from '../place/features'
@@ -113,7 +114,7 @@ beforeEach(() => {
     error: null,
     view: null,
     home: false,
-    theme: 'dark',
+    theme: DEFAULT_THEME,
     streamer: false,
   })
 })
@@ -129,7 +130,7 @@ afterEach(() => {
     error: null,
     view: null,
     home: false,
-    theme: 'dark',
+    theme: DEFAULT_THEME,
     streamer: false,
   })
   Object.defineProperty(globalThis, 'localStorage', {
@@ -155,7 +156,7 @@ for (const [browser, storage] of BROWSERS)
       restoreTheme()
       await st().bootstrap()
       expect([st().theme, st().streamer, st().token, st().guest, st().error]).toEqual([
-        'dark',
+        'black',
         false,
         null,
         false,
@@ -241,6 +242,21 @@ for (const [browser, storage] of BROWSERS)
   })
 
 describe('start-up with working storage', () => {
+  test('a direct start uses Black until a theme is chosen, without saving a default', async () => {
+    install({ value: memoryStorage })
+    memoryStorage.clear()
+    await startApp(() => {})
+    expect(st().theme).toBe('black')
+    expect(memoryStorage.getItem('rchat_theme')).toBeNull()
+    for (const theme of ['light', 'dark', 'black']) {
+      memoryStorage.setItem('rchat_theme', theme)
+      await startApp(() => {})
+      expect(st().theme).toBe(theme)
+      expect(memoryStorage.getItem('rchat_theme')).toBe(theme)
+    }
+    memoryStorage.clear()
+  })
+
   test('a cold DM updates its media choices once the shared rules finish loading', async () => {
     install({ value: memoryStorage })
     unload()

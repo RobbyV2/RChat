@@ -14,6 +14,7 @@ import type { Theme } from '../types'
 import type { AvatarMode } from '../avatar_setting'
 import { AVATARS_KEY, AVATAR_MOTION_KEY, STREAMER_KEY, THEME_KEY, showTheme } from '../theme/device'
 import { applyActiveTheme } from '../theme/library'
+import { DEFAULT_THEME } from '../theme/defaults'
 import { parseAnimateMode, type AnimateMode } from '../avatar_motion'
 import type { AccountId, AccountSession } from './session'
 
@@ -92,7 +93,7 @@ function createClient() {
         if (pushLocks.get(key) === run) pushLocks.delete(key)
       })
     },
-    theme: 'dark' as Theme,
+    theme: DEFAULT_THEME as Theme,
     streamer: false,
     streamerRevision: 0,
     avatarMode: 'pictures' as AvatarMode,

@@ -29,7 +29,7 @@
         "minHeight": 520,
         "decorations": true,
         "dragDropEnabled": false,
-        "backgroundColor": "#141218",
+        "backgroundColor": "#000000",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {

@@ -6,6 +6,7 @@ import { useStore } from '../../lib/client/react'
 import { avatarColorFor, avatarDraft } from '../../lib/identicon'
 import { limitsOf } from '../../lib/instance_limits'
 import { retentionText } from '../../lib/onboarding'
+import { DEFAULT_THEME } from '../../lib/theme/defaults'
 import { AvatarPicker } from '../avatar_picker'
 import { Button } from '../controls'
 import { Row, Stack } from '../layout'
@@ -75,7 +76,7 @@ export function Yours() {
       <SettingSwitch
         label="Light theme"
         value={theme === 'light'}
-        onChange={light => setTheme(light ? 'light' : 'dark')}
+        onChange={light => setTheme(light ? 'light' : DEFAULT_THEME)}
       />
       <DesktopSwitch />
     </Stack>

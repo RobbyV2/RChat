@@ -19,7 +19,7 @@ const keptAvatarMode = () => {
 }
 
 // Puts the kept theme, streamer mode or avatar choice in place; with nothing kept, this tab's
-// stays (dark, off and pictures at first).
+// stays (Black, off and pictures at first).
 export const restoreTheme = (account = client.shown()) => {
   client.device.applyAppearance({ theme: keptTheme() ?? account.store.getState().theme })
 }
@@ -73,6 +73,8 @@ export const keptSession = (conn = client.shown().conn, target?: string | null) 
 // invite, config link, hosted profile or public post can open signed out. Other links go to `toLogin`.
 export const startApp = async (toLogin: () => void, account = client.shown()) => {
   const st = account.store.getState()
+  // A direct link can open before the rail and its theme toggle are mounted.
+  restoreTheme(account)
   restoreStreamer(account)
   if (awaitingInstance(account.conn)) {
     toLogin()
