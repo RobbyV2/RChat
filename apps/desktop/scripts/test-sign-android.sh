@@ -36,8 +36,9 @@ XML
   jar --create --no-manifest --file "$work/app.aab" -C "$work" base
   VERSION=$version bash "$signer" "$work" "$work/signed"
   base="$work/signed/RChat_${version}_android"
-  "$tools/apksigner" verify --print-certs "$base.apk" > "$work/signers"
-  grep -Fx "Signer #1 certificate SHA-256 digest: $ANDROID_CERT_SHA256" "$work/signers"
+  "$tools/apksigner" verify --print-certs-pem "$base.apk" > "$work/verified.pem"
+  actual=$(openssl x509 -in "$work/verified.pem" -outform DER | sha256sum | cut -d ' ' -f 1)
+  [[ "$actual" == "$ANDROID_CERT_SHA256" ]]
   jarsigner -verify -strict "${store[@]}" "$base.aab" fixture
 done
 

@@ -15,7 +15,8 @@ ks="$work/release.p12"
 printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$ks"
 unset ANDROID_KEYSTORE
 store=(-keystore "$ks" -storepass:env ANDROID_KEYSTORE_PASSWORD)
-cert=$(keytool -exportcert "${store[@]}" -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d ' ' -f 1)
+keytool -exportcert "${store[@]}" -alias "$ANDROID_KEY_ALIAS" > "$work/expected.der"
+cert=$(sha256sum "$work/expected.der" | cut -d ' ' -f 1)
 if [[ "$cert" != "$ANDROID_CERT_SHA256" ]]; then
   echo 'Android signing certificate changed. Restore the original release keystore.' >&2
   exit 1
@@ -43,9 +44,10 @@ aab="$work/RChat_${VERSION}_android.aab"
   --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
   --out "$apk" "$work/aligned.apk"
 "$tools/zipalign" -c -P 16 4 "$apk"
-verified=$("$tools/apksigner" verify --print-certs "$apk")
-signers=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$verified")
-if [[ "$signers" != "$cert" ]]; then
+# The signer labels vary between Build Tools releases. Compare the certificate itself.
+"$tools/apksigner" verify --print-certs-pem "$apk" > "$work/verified.pem"
+if [[ $(grep -c '^-----BEGIN CERTIFICATE-----' "$work/verified.pem") != 1 ]] ||
+  ! openssl x509 -in "$work/verified.pem" -outform DER | cmp -s "$work/expected.der" -; then
   echo 'The APK does not have the expected release signer.' >&2
   exit 1
 fi
