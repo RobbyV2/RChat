@@ -121,7 +121,7 @@ jobs:
           out=apps/desktop/src-tauri/gen/android/app/build/outputs
           apk=$(find "$out/apk" -name '*release*.apk' | head -n 1)
           aab=$(find "$out/bundle" -name '*release*.aab' | head -n 1)
-          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           ks="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$ks"' EXIT
           if [ -n "$ANDROID_KEYSTORE" ]; then
@@ -137,7 +137,7 @@ jobs:
           fi
           export ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
           mkdir -p dist
-          "$tools/zipalign" -f -p 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -f -P 16 4 "$apk" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
             --out "dist/RChat_${VERSION}_android.apk" "$RUNNER_TEMP/aligned.apk"
@@ -146,6 +146,23 @@ jobs:
               -signedjar "dist/RChat_${VERSION}_android.aab" "$aab" "$ANDROID_KEY_ALIAS"
           fi
           ls -l dist
+      - name: Check 16 KiB Android page alignment
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          packages=(dist/*.apk)
+          for apk in "${packages[@]}"; do
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          if [[ "$RELEASE" == true ]]; then
+            # Check the generated bundle even when no signed AAB is published.
+            shopt -s globstar
+            packages+=(apps/desktop/src-tauri/gen/android/app/build/outputs/bundle/**/*.aab)
+          fi
+          shopt -s nullglob
+          python3 -B apps/desktop/scripts/test_android_alignment.py
+          python3 -B apps/desktop/scripts/android_alignment.py "${packages[@]}" dist/*.aab
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-android

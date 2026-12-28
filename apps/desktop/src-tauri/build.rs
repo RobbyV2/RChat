@@ -1,4 +1,10 @@
 fn main() {
+    // The NDK r27 linker defaults to 4 KiB. Set both page sizes on the
+    // Android shared library for every ABI, in debug and release builds.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
+        println!("cargo:rustc-link-arg-cdylib=-Wl,-z,common-page-size=16384");
+    }
     let commands = &[
         "desktop_settings",
         "set_desktop_settings",
