@@ -10,11 +10,12 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::rows::{self, ServerStorage};
-use super::{Choice, MediaPlacement, Policy};
+use super::{Choice, Policy};
 use crate::api::access::grants::ServerManager;
 use crate::api::access::{Proof, not_found, resolve_channel, resolve_server};
 use crate::api::{self, ApiError, ApiErrorBody, Authed, Settings, SettingsExt};
 use crate::state::AppState;
+use rchat_wire::MediaPlacement;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -234,7 +235,7 @@ pub(crate) async fn media_where(
     if grant.is_some_and(|until| until <= now) {
         return Err(api::access::missing(api::access::Missing::Media));
     }
-    MediaPlacement::read(&db, &id, now).await.map(Json)
+    super::media::read(&db, &id, now).await.map(Json)
 }
 
 /// Read a server's storage rules

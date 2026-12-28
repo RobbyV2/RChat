@@ -6,88 +6,51 @@ use std::io::{self, Write};
 
 use rchat_placement::{Class, Exposure, KeyHome, Level, Placement, Store};
 use rchat_stores::{Error, Stage, StoredRef};
-use serde::Serialize;
+use rchat_wire::MediaPlacement;
 use sqlx::{AnyConnection, Row};
-use utoipa::ToSchema;
 
 use super::{Choice, Policy};
+use crate::api::ApiError;
 use crate::api::access::{Missing, missing};
 use crate::api::media::stored::Stored;
-use crate::api::{ApiError, MediaRef};
 use crate::db::{self, Db};
 
-/// A successful upload keeps the ordinary media reference at the top level.
-#[derive(Serialize)]
-pub(crate) struct UploadedMedia {
-    /// The reference used to attach the file to a message.
-    #[serde(flatten)]
-    pub(crate) media: MediaRef,
-    /// Where the accepted bytes live and how they are protected.
-    pub(crate) placement: MediaPlacement,
+pub(crate) fn upload_placement(placement: &Placement) -> MediaPlacement {
+    instance(
+        placement.class(),
+        placement.exposure() != Exposure::Clear,
+        placement.size(),
+    )
 }
 
-/// A reader's view of one file. No secret or operator address is included.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct MediaPlacement {
-    /// The file type whose storage rule was used.
-    #[schema(value_type = String)]
-    class: Class,
-    /// The destination. Both database chunks and operator S3 use instance.
-    #[schema(value_type = String)]
-    store: Store,
-    /// Clear for plain bytes, ciphertext for sealed or end-to-end bytes.
-    exposure: &'static str,
-    /// Content identifier, absent on the instance backend.
-    cid: Option<String>,
-    /// Storage tier, absent on the instance backend.
-    tier: Option<String>,
-    /// File size in bytes after public-store padding. Instance files have no padding.
-    padded_size: u64,
+fn instance(class: Class, encrypted: bool, size: u64) -> MediaPlacement {
+    MediaPlacement {
+        class,
+        store: Store::Instance,
+        exposure: if encrypted { "ciphertext" } else { "clear" }.into(),
+        cid: None,
+        tier: None,
+        padded_size: size,
+    }
 }
 
-impl MediaPlacement {
-    pub(crate) fn of(placement: &Placement) -> Self {
-        Self::instance(
-            placement.class(),
-            placement.exposure() != Exposure::Clear,
-            placement.size(),
-        )
-    }
-
-    fn instance(class: Class, encrypted: bool, size: u64) -> Self {
-        Self {
-            class,
-            store: Store::Instance,
-            exposure: if encrypted { "ciphertext" } else { "clear" },
-            cid: None,
-            tier: None,
-            padded_size: size,
-        }
-    }
-
-    /// Read the live seal state. An earlier plain upload can become sealed
-    /// when attached to a message or when the place changes its settings.
-    pub(super) async fn read(db: &Db, id: &str, now: i64) -> Result<Self, ApiError> {
-        let row = sqlx::query(
-            "SELECT m.size, m.seal_key, m.e2ee, p.class FROM media m
+/// Read the live seal state. An earlier plain upload can become sealed
+/// when attached to a message or when the place changes its settings.
+pub(super) async fn read(db: &Db, id: &str, now: i64) -> Result<MediaPlacement, ApiError> {
+    let row = sqlx::query(
+        "SELECT m.size, m.seal_key, m.e2ee, p.class FROM media m
              LEFT JOIN media_placement p ON p.media_id = m.id
              WHERE m.id = $1 AND (m.disappear_at IS NULL OR
              (m.disappear_at > $2 AND m.disappear_at > (SELECT instant FROM message_clock)))",
-        )
-        .bind(id)
-        .bind(now)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(|| missing(Missing::Media))?;
-        let size = u64::try_from(row.try_get::<i64, _>(0)?).map_err(ApiError::internal)?;
-        let encrypted =
-            row.try_get::<Option<i64>, _>(1)?.is_some() || row.try_get::<i64, _>(2)? != 0;
-        Ok(Self::instance(
-            file_class(row.try_get(3)?)?,
-            encrypted,
-            size,
-        ))
-    }
+    )
+    .bind(id)
+    .bind(now)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| missing(Missing::Media))?;
+    let size = u64::try_from(row.try_get::<i64, _>(0)?).map_err(ApiError::internal)?;
+    let encrypted = row.try_get::<Option<i64>, _>(1)?.is_some() || row.try_get::<i64, _>(2)? != 0;
+    Ok(instance(file_class(row.try_get(3)?)?, encrypted, size))
 }
 
 fn file_class(class: Option<String>) -> Result<Class, ApiError> {

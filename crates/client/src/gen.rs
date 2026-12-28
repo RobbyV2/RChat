@@ -52,6 +52,7 @@ pub use rchat_wire::{
     Level,
     Link,
     MediaKind,
+    MediaPlacement,
     MediaRef,
     Member,
     MemberLook,
@@ -65,6 +66,7 @@ pub use rchat_wire::{
     OptionCount,
     Ping,
     PingKind,
+    PolicyScope,
     Poll,
     PollKind,
     PollOption,
@@ -89,6 +91,7 @@ pub use rchat_wire::{
     RefusedRequest,
     Registration,
     RelaySet,
+    RemoteProfilePolicy,
     ReplyPreference,
     ReplyRef,
     RequestPolicy,
@@ -5206,18 +5209,6 @@ pub struct MediaCookie {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct MediaPlacement {
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
-    pub cid: Option<Option<String>>,
-    pub class: String,
-    pub exposure: String,
-    pub padded_size: i64,
-    pub store: String,
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
-    pub tier: Option<Option<String>>,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct MemberCounter {
     pub name: String,
     pub value: i64,
@@ -6831,13 +6822,6 @@ pub struct PolicyChanges {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub enum PolicyScope {
-    #[serde(rename = "account")] Account,
-    #[serde(rename = "profile")] Profile,
-    #[serde(rename = "all")] All,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct PollVoter {
     pub user: UserRef,
     pub voted_at: i64,
@@ -7938,13 +7922,6 @@ pub struct RemoteProfileAddress {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct RemoteProfileFollow {
     pub account: String,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-pub enum RemoteProfilePolicy {
-    #[serde(rename = "known")] Known,
-    #[serde(rename = "everyone")] Everyone,
-    #[serde(rename = "nobody")] Nobody,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

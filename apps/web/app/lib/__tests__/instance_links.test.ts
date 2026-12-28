@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 import { selectLinkOwner } from '../client/link_selection'
 import { client } from '../client/client'
 import { messageInstanceTarget, routeInstanceLink } from '../client/instance_links'
-import { testAccount } from './test_account'
+import { endpointsFrom, InstanceConnection } from '../instances'
+import { testAccount, testSession } from './test_account'
 import { loginHref } from '../../login/account_login'
 
 test('zero, one and multiple candidates, remembered owner, actor, and recency ties', () => {
@@ -33,6 +34,47 @@ test('ordinary links require an exact recognized origin and an app route', () =>
     origin: 'https://other.test',
     path: '/i/abc234/',
   })
+})
+
+test('a guest link leaving login writes the account entry without scheduling a router update', async () => {
+  const origin = 'http://127.0.0.1:3470'
+  const source = testAccount('alice', 'https://source.test')
+  const guest = testSession(new InstanceConnection(endpointsFrom(origin, null)))
+  guest.store.setState({ guest: true })
+  const steps: unknown[] = []
+  class BrowserHistory {
+    pushState(state: unknown, _title: string, path: string) {
+      steps.push([state, path])
+    }
+  }
+  // Next wraps the instance method to queue another history write after the current event.
+  const history = Object.assign(new BrowserHistory(), {
+    pushState: () => steps.push('router update'),
+  })
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const shown = client.shown
+  try {
+    client.shown = () => source
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        History: BrowserHistory,
+        history,
+        location: Object.assign(new URL('/login/', source.conn.origin), {
+          reload: () => steps.push('reload'),
+        }),
+      },
+    })
+    await routeInstanceLink(source, { origin, path: '/' }, guest)
+    expect(steps).toEqual([
+      [{ acct: '~guest@127.0.0.1:3470', rchatOrigin: origin }, '/@127.0.0.1:3470/'],
+      'reload',
+    ])
+  } finally {
+    client.shown = shown
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
 })
 
 test('post links stay on known instances and private peer ids stay out of login queries', () => {

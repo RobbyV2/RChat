@@ -1,14 +1,9 @@
 use utoipa::OpenApi;
 
-use crate::infrastructure::stores::{MediaPlacement, PlacementSchema};
-
 /// The realtime frames: the events the server sends (`WsEvent`, the `error` frame among them)
 /// and the frames clients send (`ClientMsg`). No route serves this document.
 #[derive(OpenApi)]
-#[openapi(
-    components(schemas(super::event::WsEvent, super::protocol::ClientMsg, MediaPlacement)),
-    modifiers(&PlacementSchema)
-)]
+#[openapi(components(schemas(super::event::WsEvent, super::protocol::ClientMsg)))]
 pub struct EventDoc;
 
 #[cfg(test)]

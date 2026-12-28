@@ -33,6 +33,26 @@ pub struct MessageFollow {
     pub published_at: i64,
 }
 
+/// A reader's view of one file. No secret or operator address is included.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct MediaPlacement {
+    /// The file type whose storage rule was used.
+    #[cfg_attr(feature = "schema", schema(value_type = String))]
+    pub class: rchat_placement::Class,
+    /// The destination. Both database chunks and operator S3 use instance.
+    #[cfg_attr(feature = "schema", schema(value_type = String))]
+    pub store: rchat_placement::Store,
+    /// Clear for plain bytes, ciphertext for sealed or end-to-end bytes.
+    pub exposure: String,
+    /// Content identifier, absent on the instance backend.
+    pub cid: Option<String>,
+    /// Storage tier, absent on the instance backend.
+    pub tier: Option<String>,
+    /// File size in bytes after public-store padding. Instance files have no padding.
+    pub padded_size: u64,
+}
+
 /// A file attached to a message, stored on the server or shared peer to peer.
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -80,6 +100,10 @@ pub struct MediaRef {
     /// files of older uploads and P2P files (whose message carries its own).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<FilePlaceholder>,
+    /// Storage information returned with a successful upload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schema(value_type = MediaPlacement, required = false))]
+    pub placement: Option<Box<MediaPlacement>>,
 }
 
 impl MediaRef {
@@ -104,6 +128,7 @@ impl MediaRef {
             spoiler,
             alt: None,
             placeholder: None,
+            placement: None,
         }
     }
 }

@@ -26,7 +26,7 @@ pub(crate) mod tiers;
 
 pub(crate) use handlers::routes;
 pub(crate) use media::{
-    MediaPlacement, UploadedMedia, at_send, level, prepare, record, require_instance, upload_plan,
+    at_send, level, prepare, record, require_instance, upload_placement, upload_plan,
 };
 
 const CONTROL: &str = rchat_settings::items::STORAGE_PLACEMENT.key();
@@ -220,27 +220,4 @@ pub(crate) async fn status(state: &AppState) -> Result<StorageStatus, ApiError> 
         placement: SiteStorage { v: 1, rows },
         overridden_servers,
     })
-}
-
-/// Uploads extend the ordinary media reference. Keep the shared reference
-/// type for existing SDKs and mark the additional response field optional.
-pub(crate) struct PlacementSchema;
-
-impl utoipa::Modify for PlacementSchema {
-    fn modify(&self, doc: &mut utoipa::openapi::OpenApi) {
-        use utoipa::openapi::{Ref, RefOr, Schema};
-
-        let Some(RefOr::T(Schema::Object(media))) = doc
-            .components
-            .as_mut()
-            .and_then(|c| c.schemas.get_mut("MediaRef"))
-        else {
-            return;
-        };
-        let mut placement = Ref::from_schema_name("MediaPlacement");
-        placement.description = "Storage information returned with a successful upload.".into();
-        media
-            .properties
-            .insert("placement".into(), RefOr::Ref(placement));
-    }
 }

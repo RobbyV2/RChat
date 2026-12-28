@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 use sqlx::Connection;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 
+use crate::crypt::ring::{KeyConfig, Ring};
+
 pub(crate) mod schedule;
 
 pub const FORMAT: u32 = 1;
@@ -345,11 +347,100 @@ fn checked(text: &[u8]) -> anyhow::Result<Manifest> {
     Ok(manifest)
 }
 
-/// Opens `input` with `identities` and reads it through: the manifest, and every file checked
-/// against it. With `to`, the files are written there (each new and owner-only, never beside
-/// SQLite files left there), once `held` (the root key ids at hand) and the keys inside cover
-/// every key the data needs. On any error nothing it wrote is left.
-pub fn open(
+fn check_destination(dir: &Path, manifest: &Manifest) -> anyhow::Result<()> {
+    let listed = manifest.files.iter().map(|f| f.path.as_str());
+    let names = listed
+        .clone()
+        .map(str::to_owned)
+        .chain(listed.map(|name| format!("{name}.partial")))
+        .chain(BESIDE.iter().map(|s| format!("{DATABASE}{s}")));
+    for name in names {
+        let there = dir.join(name);
+        if there.exists() {
+            anyhow::bail!("{} exists already", there.display());
+        }
+    }
+    Ok(())
+}
+
+/// Check the archive and each file against its manifest without requiring the root keys.
+pub fn verify(
+    input: &Path,
+    identities: &[Box<dyn age::Identity + Send + Sync>],
+) -> anyhow::Result<Manifest> {
+    open(input, identities, None, &[])
+}
+
+/// Use the startup check on the staged copy without migrating it or creating any keys.
+async fn check_keys(copy: &Path, ring: &Ring) -> anyhow::Result<()> {
+    let path = copy
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("invalid database path"))?;
+    let Some((mut conn, true)) = super::pool::read_only(Some(path)).await? else {
+        anyhow::bail!("cannot open the restored database for key validation");
+    };
+    // Backups from before encrypted storage have no data_keys table.
+    let keyed =
+        sqlx::query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'data_keys'")
+            .fetch_optional(&mut conn)
+            .await?
+            .is_some();
+    let checked = if keyed {
+        ring.check_on(&mut conn).await
+    } else {
+        Ok(Vec::new())
+    };
+    conn.close().await?;
+    // ENCRYPTION_ALLOW_LOST can permit a degraded start, never a successful restore.
+    if !checked?.is_empty() {
+        anyhow::bail!("the supplied root keys cannot open every data key in the backup");
+    }
+    Ok(())
+}
+
+/// Publish the database last, after authenticating every non-destroyed data key.
+pub async fn restore(
+    input: &Path,
+    identities: &[Box<dyn age::Identity + Send + Sync>],
+    to: &Path,
+    config: &KeyConfig,
+) -> anyhow::Result<Manifest> {
+    let database = to.join(DATABASE);
+    let keys = to.join(KEYS);
+    let held = Ring::load(config, database.to_str())?;
+    let stage = Scratch::new(to.join(format!(
+        ".rchat.restore-{}",
+        hex::encode(rand::random::<[u8; 6]>())
+    )))?;
+    let manifest = open(input, identities, Some(&stage.0), &held.held_ids())?;
+    check_destination(to, &manifest)?;
+    let copy = stage.0.join(DATABASE);
+    let carried = stage.0.join(KEYS);
+    // Match startup precedence: operator keys override the adjacent key file.
+    let ring = if carried.exists() && config.keys_file.as_ref().is_none_or(|path| path == &keys) {
+        let mut staged = config.clone();
+        staged.keys_file = Some(carried.clone());
+        Ring::load(&staged, database.to_str())?
+    } else {
+        held
+    };
+    check_keys(&copy, &ring).await?;
+    let with_keys = carried.exists();
+    if with_keys {
+        settle(&carried, &keys)?;
+    }
+    if let Err(error) = settle(&copy, &database) {
+        if with_keys {
+            let _ = std::fs::remove_file(keys);
+        }
+        return Err(error);
+    }
+    Ok(manifest)
+}
+
+/// Check the manifest and optionally unpack into private staging. Key IDs here only
+/// provide an early diagnostic for missing keys. Restore checks the actual keys.
+fn open(
     input: &Path,
     identities: &[Box<dyn age::Identity + Send + Sync>],
     to: Option<&Path>,
@@ -382,18 +473,7 @@ pub fn open(
             checked(&text)?
         };
         if let Some(dir) = to {
-            let listed = manifest.files.iter().map(|f| f.path.as_str());
-            let names = listed
-                .clone()
-                .map(str::to_owned)
-                .chain(listed.map(|name| format!("{name}.partial")))
-                .chain(BESIDE.iter().map(|s| format!("{DATABASE}{s}")));
-            for name in names {
-                let there = dir.join(name);
-                if there.exists() {
-                    anyhow::bail!("{} exists already", there.display());
-                }
-            }
+            check_destination(dir, &manifest)?;
         }
         let mut seen: Vec<&str> = Vec::new();
         let mut keys_inside: Vec<String> = Vec::new();

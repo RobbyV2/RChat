@@ -5,7 +5,9 @@ use sha2::{Digest, Sha256};
 use sqlx::Connection;
 use zeroize::Zeroizing;
 
-use super::{DATABASE, KEYS, Recipient, SMALL, backup, identities, is_age, open, recipients};
+use super::{
+    DATABASE, KEYS, Recipient, SMALL, backup, identities, is_age, open, recipients, restore, verify,
+};
 use crate::api::controls::ControlSeeds;
 use crate::config::AppConfig;
 use crate::crypt::Purpose;
@@ -132,23 +134,26 @@ async fn a_backup_opens_with_its_identity_and_restores_the_database() {
     assert_eq!(made.sealed.state, "plain");
     is_age(&out).expect("an age file");
     let ids = identities(&secret).expect("identity");
-    assert_eq!(open(&out, &ids, None, &[]).expect("verify"), made);
+    assert_eq!(verify(&out, &ids).expect("verify"), made);
     let to = dir.join("restored");
     std::fs::create_dir(&to).expect("to");
-    open(&out, &ids, Some(&to), &[]).expect("restore");
+    let config = KeyConfig::default();
+    restore(&out, &ids, &to, &config).await.expect("restore");
     assert_eq!(names(&to), [DATABASE], "keys are left out by default");
     #[cfg(unix)]
     assert_eq!(mode(&to.join(DATABASE)), 0o600);
     assert_eq!(users(&to.join(DATABASE)).await, 2);
     assert!(
-        open(&out, &ids, Some(&to), &[]).is_err(),
+        restore(&out, &ids, &to, &config).await.is_err(),
         "a restore never writes over a file"
     );
     assert_eq!(users(&to.join(DATABASE)).await, 2);
     let beside = dir.join("beside");
     std::fs::create_dir(&beside).expect("beside");
     std::fs::write(beside.join("rchat.db-wal"), b"old").expect("wal");
-    let refused = open(&out, &ids, Some(&beside), &[]).expect_err("a WAL file is there");
+    let refused = restore(&out, &ids, &beside, &config)
+        .await
+        .expect_err("a WAL file is there");
     assert!(refused.to_string().contains("rchat.db-wal"), "{refused}");
     assert_eq!(names(&beside), ["rchat.db-wal"]);
     crate::db::close(&db).await;
@@ -259,12 +264,29 @@ async fn a_backup_says_which_keys_it_needs_and_carries_them_when_asked() {
         .expect_err("k1 missing");
     assert!(refused.to_string().contains("the key k1"), "{refused}");
     assert!(names(&to).is_empty(), "nothing is written");
+    let other = crate::crypt::Kek::generate("k1").encoded();
+    let mut wrong = config(&path, Some(&other));
+    let refused = run(&wrong, restore(&bare, &to))
+        .await
+        .expect_err("same id, different key");
+    assert!(refused.to_string().contains("different key"));
+    assert!(!refused.to_string().contains(other.as_str()));
+    assert!(names(&to).is_empty());
+    wrong.encryption.allow_lost = true;
+    assert!(run(&wrong, restore(&bare, &to)).await.is_err());
+    assert!(names(&to).is_empty());
+    wrong.encryption.allow_lost = false;
     run(&keyed, restore(&bare, &to))
         .await
         .expect("with k1 at hand");
     assert_eq!(names(&to), [DATABASE]);
     let beside = dir.join("beside");
     std::fs::create_dir(&beside).expect("beside");
+    crate::crypt::ring::write_new_file(&beside.join(KEYS), other.as_bytes()).expect("other key");
+    assert!(run(&plain, restore(&bare, &beside)).await.is_err());
+    assert_eq!(names(&beside), [KEYS]);
+    assert!(std::fs::read(beside.join(KEYS)).unwrap() == other.as_bytes());
+    std::fs::remove_file(beside.join(KEYS)).unwrap();
     crate::crypt::ring::write_new_file(&beside.join(KEYS), K1.as_bytes()).expect("key file");
     run(&plain, restore(&bare, &beside))
         .await
@@ -292,6 +314,10 @@ async fn a_backup_says_which_keys_it_needs_and_carries_them_when_asked() {
     .expect("verify");
     assert!(said.ends_with(", with the root keys."), "{said}");
     let to = dir.join("carried");
+    run(&wrong, restore(&carried, &to))
+        .await
+        .expect_err("an operator key with the same id would override the carried key");
+    assert!(names(&to).is_empty());
     run(&plain, restore(&carried, &to))
         .await
         .expect("the keys inside cover it");

@@ -495,6 +495,7 @@ fn row_message(
             spoiler: false,
             alt,
             placeholder: None,
+            placement: None,
         }),
         (None, None) => None,
         (Some(id), filename) => {
@@ -520,6 +521,7 @@ fn row_message(
                     _ => None,
                 },
                 placeholder: None,
+                placement: None,
             })
         }
     };
@@ -1541,6 +1543,7 @@ async fn p2p_media(
         spoiler,
         alt: None,
         placeholder: None,
+        placement: None,
     })
 }
 
@@ -2444,6 +2447,7 @@ async fn forwarded(
                 spoiler: row.try_get::<i64, _>(5)? != 0,
                 alt,
                 placeholder: None,
+                placement: None,
             };
             (stored.then_some(media), None)
         }

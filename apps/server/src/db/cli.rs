@@ -134,7 +134,7 @@ pub async fn execute(config: &AppConfig, command: DbCommand) -> anyhow::Result<(
             with_keys,
         } => backed_up(config, &path, &recipients, with_keys).await,
         DbCommand::Verify { path, identity } => verified(&path, identity.as_deref()),
-        DbCommand::Restore { path, identity, to } => restored(config, &path, &identity, &to),
+        DbCommand::Restore { path, identity, to } => restored(config, &path, &identity, &to).await,
     }?;
     Ok((message, 0))
 }
@@ -253,7 +253,7 @@ fn verified(path: &Path, identity: Option<&Path>) -> anyhow::Result<String> {
         ));
     };
     let identities = super::backup::identities(&read(identity, "identity file")?)?;
-    let manifest = super::backup::open(path, &identities, None, &[])?;
+    let manifest = super::backup::verify(path, &identities)?;
     let keys = match manifest.files.iter().any(|f| f.path == super::backup::KEYS) {
         true => ", with the root keys",
         false => "",
@@ -272,13 +272,17 @@ fn verified(path: &Path, identity: Option<&Path>) -> anyhow::Result<String> {
     ))
 }
 
-fn restored(config: &AppConfig, path: &Path, identity: &Path, to: &Path) -> anyhow::Result<String> {
+async fn restored(
+    config: &AppConfig,
+    path: &Path,
+    identity: &Path,
+    to: &Path,
+) -> anyhow::Result<String> {
     let identities = super::backup::identities(&read(identity, "identity file")?)?;
     std::fs::create_dir_all(to)
         .map_err(|e| anyhow::anyhow!("{} can't be made: {e}", to.display()))?;
     let database = to.join(super::backup::DATABASE);
-    let held = Ring::load(&config.encryption, database.to_str())?.held_ids();
-    let manifest = super::backup::open(path, &identities, Some(to), &held)?;
+    let manifest = super::backup::restore(path, &identities, to, &config.encryption).await?;
     let names: Vec<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
     Ok(format!(
         "Restored {} into {}. Start the server with DATABASE_URL={}.",

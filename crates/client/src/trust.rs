@@ -21,6 +21,7 @@ use crate::{
     Client, Error, Result, Secret,
     api::{ChallengeAnswer, ChallengeAsk, SolutionBody, TokenAnswer, TrustStatus},
     call::{Payload, json},
+    wire,
 };
 
 pub(crate) type Token = Arc<Secret<String>>;
@@ -46,6 +47,13 @@ pub(crate) struct Trust {
 
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
+}
+
+fn pow_is_off(error: &wire::ApiError) -> bool {
+    error.status == 404
+        && error.body.reason.as_ref().is_some_and(|reason| {
+            reason.kind == wire::ReasonKind::OffSite && reason.control.as_deref() == Some("pow")
+        })
 }
 
 impl Trust {
@@ -151,10 +159,13 @@ impl Trust {
         // A streaming upload cannot be replayed. Ask about the gate before sending its bytes.
         let mut wanted = self.slot(kind).lock().await.wanted;
         if !wanted && request.try_clone().is_none() {
-            let status: TrustStatus = bootstrap(client, "status", Payload::Empty).await?;
-            wanted = match kind {
-                Kind::General => status.needs.general,
-                Kind::Signin => status.needs.signin,
+            wanted = match bootstrap::<TrustStatus>(client, "status", Payload::Empty).await {
+                Ok(status) => match kind {
+                    Kind::General => status.needs.general,
+                    Kind::Signin => status.needs.signin,
+                },
+                Err(Error::Api(e)) if pow_is_off(&e.api) => false,
+                Err(error) => return Err(error),
             };
         }
         let mut state = Retry::new(kind, wanted);

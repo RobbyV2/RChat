@@ -126,7 +126,10 @@ async function openTarget(owner: AccountSession, target: InstanceTarget) {
   const linked = parsePlaceLink(new URL(target.path, target.origin).href, [target.origin])
   const page = accountPath(target.path, routeOwnerFor(owner))
   if (typeof window !== 'undefined' && /^\/login\/?$/.test(window.location.pathname)) {
-    window.history.pushState(accountHistoryState(owner, null), '', page)
+    // This entry needs a full reload with its account and origin. Next wraps history.pushState
+    // and queues a second write that WebKit can reject once the login document is unloading.
+    const entry = accountHistoryState(owner, null)
+    window.History.prototype.pushState.call(window.history, entry, '', page)
     window.location.reload()
     return
   }

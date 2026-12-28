@@ -13,6 +13,7 @@ events = [
   "dep:rchat-notify",
   "dep:rchat-perms",
   "dep:rchat-place",
+  "dep:rchat-placement",
   "dep:rchat-settings",
   "dep:time",
 ]
@@ -34,6 +35,7 @@ rchat-content = { path = "../content", optional = true }
 rchat-notify = { path = "../notify", optional = true }
 rchat-perms = { path = "../perms", optional = true }
 rchat-place = { path = "../place", optional = true }
+rchat-placement = { path = "../placement", optional = true }
 rchat-settings = { path = "../settings", optional = true }
 time = { version = "0.3", features = ["parsing"], optional = true }
 serde = { version = "1", features = ["derive", "rc"] }

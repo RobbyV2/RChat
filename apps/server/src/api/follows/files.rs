@@ -103,6 +103,7 @@ impl Carried {
             spoiler,
             alt: live.and(alt),
             placeholder: None,
+            placement: None,
         }
     }
 }

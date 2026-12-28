@@ -100,6 +100,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
+      # Bound peak memory while compiling and linking the server on hosted runners.
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,6 +133,10 @@ jobs:
   test-integration:
     runs-on: ubuntu-latest
     env:
+      # Bound peak memory while compiling and linking the server on hosted runners.
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,7 +159,9 @@ jobs:
             export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env TMPDIR=$test_tmp"
             echo "Using $test_tmp for Rust test files"
           fi
-          cargo test -p rchat-server --tests
+          # The separate unit job already runs --lib. Build only the binary and
+          # integration targets here, including every new file under tests/.
+          cargo test -p rchat-server --bins --test '*'
 
   test-crates:
     runs-on: ubuntu-latest

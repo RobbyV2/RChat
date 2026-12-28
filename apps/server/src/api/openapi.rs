@@ -10,7 +10,6 @@ use utoipa::{Modify, OpenApi};
 use utoipa_swagger_ui::SwaggerUi;
 
 use super::oauth::scope_map::Permissions;
-use crate::infrastructure::stores::PlacementSchema;
 use crate::state::AppState;
 
 struct Bearer;
@@ -214,7 +213,7 @@ impl Modify for Bearer {
                     HttpBuilder::new()
                         .scheme(HttpAuthScheme::Bearer)
                         .description(Some(
-                            "A session token from `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/recovery` or `POST /api/v1/auth/oidc/exchange`, sent as `Authorization: Bearer <token>`. Tokens do not expire; `POST /api/v1/auth/logout` revokes one, a password change revokes all others, and a recovery revokes every earlier one. An unknown token on an endpoint that also allows guests is treated as no token.",
+                            "A session token from `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/recovery` or `POST /api/v1/auth/oidc/exchange`, sent as `Authorization: Bearer <token>`. Sessions can expire after an idle period or a maximum lifetime set by the instance or account policy. `POST /api/v1/auth/logout` revokes one session, a password change revokes all others, and recovery revokes every earlier session. An unknown token on an endpoint that also allows guests is treated as no token.",
                         ))
                         .build(),
                 ),
@@ -1056,7 +1055,7 @@ impl Modify for Bearer {
         super::reports::export::Format
     )),
     servers((url = "/", description = "The instance serving this document")),
-    modifiers(&Bearer, &Busy, &AuditReason, &Discriminators, &Permissions, &PlacementSchema),
+    modifiers(&Bearer, &Busy, &AuditReason, &Discriminators, &Permissions),
     info(
         title = "RChat API",
         version = env!("CARGO_PKG_VERSION"),

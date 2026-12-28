@@ -6,10 +6,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "password_login",
-      "keywords": [
-        "login",
-        "log in"
-      ],
+      "keywords": ["login", "log in"],
       "label": "Password sign-in",
       "line": "Lets people sign in and sign up with a password.",
       "off": "Password sign-in is off unless a profile or account setting allows it.",
@@ -148,9 +145,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "backup_phrase",
-      "keywords": [
-        "recovery"
-      ],
+      "keywords": ["recovery"],
       "label": "Backup phrase",
       "line": "Lets people set or reset a backup phrase.",
       "off": "Existing phrases still work.",
@@ -169,12 +164,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "two_factor",
-      "keywords": [
-        "two-factor",
-        "2fa",
-        "totp",
-        "mfa"
-      ],
+      "keywords": ["two-factor", "2fa", "totp", "mfa"],
       "label": "Authenticator codes",
       "line": "Lets people set up authenticator codes.",
       "off": "No new set-ups. Codes already on are still asked.",
@@ -193,12 +183,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "oauth_provider",
-      "keywords": [
-        "oauth",
-        "openid connect",
-        "provider",
-        "applications"
-      ],
+      "keywords": ["oauth", "openid connect", "provider", "applications"],
       "label": "Sign in to other services",
       "line": "Let people connect applications to their account. Requires a public URL and the web client there.",
       "off": "Existing applications stop working until you turn this back on.",
@@ -217,11 +202,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "application_admin_scope",
-      "keywords": [
-        "oauth",
-        "admin",
-        "permissions"
-      ],
+      "keywords": ["oauth", "admin", "permissions"],
       "label": "Site administration through applications",
       "line": "Let approved applications ask site admins for permission to administer this site.",
       "off": "Existing applications lose this permission.",
@@ -241,12 +222,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "application_encrypted_access",
-      "keywords": [
-        "oauth",
-        "applications",
-        "encrypted",
-        "e2ee"
-      ],
+      "keywords": ["oauth", "applications", "encrypted", "e2ee"],
       "label": "Application access to encrypted chats",
       "line": "Let people choose which encrypted chats an application can read.",
       "off": "Existing applications lose encrypted chat access.",
@@ -266,11 +242,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "application_metadata_documents",
-      "keywords": [
-        "oauth",
-        "metadata",
-        "registration"
-      ],
+      "keywords": ["oauth", "metadata", "registration"],
       "label": "Application metadata documents",
       "line": "Let people register an application from the description published on its website.",
       "off": "Applications registered this way cannot sign people in.",
@@ -290,10 +262,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "personal_tokens",
-      "keywords": [
-        "api",
-        "access token"
-      ],
+      "keywords": ["api", "access token"],
       "label": "Personal tokens",
       "line": "Let people make scoped tokens for scripts and other clients.",
       "off": "Existing tokens stop working. People can still remove them.",
@@ -350,10 +319,7 @@
       "dms": false,
       "group": "Servers",
       "key": "server_search",
-      "keywords": [
-        "discovery",
-        "browse"
-      ],
+      "keywords": ["discovery", "browse"],
       "label": "Server search",
       "line": "Lets people find servers by name.",
       "off": "Browsing and join suggestions are hidden. Servers stay reachable by name or invite.",
@@ -391,9 +357,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "asset_uploads",
-      "keywords": [
-        "attachments"
-      ],
+      "keywords": ["attachments"],
       "label": "File uploads",
       "line": "Lets people upload files to this site.",
       "off": "Files already uploaded stay.",
@@ -432,17 +396,12 @@
       "dms": false,
       "group": "Messages and files",
       "key": "attachments",
-      "keywords": [
-        "attachments",
-        "uploads"
-      ],
+      "keywords": ["attachments", "uploads"],
       "label": "Files",
       "line": "Attach files to messages.",
       "off": "Nobody can attach files here. Files already posted stay until they expire.",
       "p2p": {
-        "parts": [
-          "att"
-        ]
+        "parts": ["att"]
       },
       "p2p_site": false,
       "place": "files",
@@ -462,9 +421,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "asset_previews",
-      "keywords": [
-        "embeds"
-      ],
+      "keywords": ["embeds"],
       "label": "Link previews",
       "line": "Shows a preview of links in messages.",
       "off": "No previews are made for new messages. Existing ones stay.",
@@ -528,9 +485,7 @@
       "dms": false,
       "group": "Calls",
       "key": "calls",
-      "keywords": [
-        "voice"
-      ],
+      "keywords": ["voice"],
       "label": "Calls",
       "line": "Voice channels and calls through this site.",
       "off": "Running calls end and nobody can start one. Voice channels stay. P2P calls follow Peer-to-peer.",
@@ -552,9 +507,7 @@
       "dms": false,
       "group": "Calls",
       "key": "sfu",
-      "keywords": [
-        "sfu"
-      ],
+      "keywords": ["sfu"],
       "label": "Media server",
       "line": "Sends calls through the media server when it runs.",
       "p2p": "no",
@@ -591,10 +544,7 @@
       "dms": false,
       "group": "P2P",
       "key": "p2p_listings",
-      "keywords": [
-        "listing",
-        "discovery"
-      ],
+      "keywords": ["listing", "discovery"],
       "label": "P2P servers in search",
       "line": "Lets members list P2P servers in server search. Their names and descriptions are not checked or filtered here.",
       "p2p": "no",
@@ -739,9 +689,7 @@
       "dms": false,
       "group": "Encryption",
       "key": "e2ee",
-      "keywords": [
-        "e2ee"
-      ],
+      "keywords": ["e2ee"],
       "label": "Encryption",
       "line": "Lets servers and DMs turn on end-to-end encryption.",
       "p2p": "no",
@@ -958,11 +906,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "gifs",
-      "keywords": [
-        "gif",
-        "giphy",
-        "klipy"
-      ],
+      "keywords": ["gif", "giphy", "klipy"],
       "label": "GIF picker",
       "line": "Lets people search for GIFs to send. Needs GIF_API_KEY; searches and files go through this server.",
       "off": "The picker is hidden here. New GIF links stay as links.",
@@ -986,17 +930,12 @@
       "dms": false,
       "group": "Messages and files",
       "key": "custom_embeds",
-      "keywords": [
-        "cards",
-        "webhooks"
-      ],
+      "keywords": ["cards", "webhooks"],
       "label": "Custom embeds",
       "line": "Attach cards with text and links to messages.",
       "off": "Members and webhooks cannot post new cards. Existing cards stay.",
       "p2p": {
-        "parts": [
-          "emb"
-        ]
+        "parts": ["emb"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1017,17 +956,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "threads",
-      "keywords": [
-        "discussion",
-        "replies"
-      ],
+      "keywords": ["discussion", "replies"],
       "label": "Threads",
       "line": "Start discussions alongside a message.",
       "off": "Existing threads can be read. Nobody can start one or add replies.",
       "p2p": {
-        "parts": [
-          "thread"
-        ]
+        "parts": ["thread"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1046,10 +980,7 @@
       "dms": true,
       "group": "Messages and files",
       "key": "dm_threads",
-      "keywords": [
-        "discussion",
-        "replies"
-      ],
+      "keywords": ["discussion", "replies"],
       "label": "Threads in DMs",
       "line": "Start threads and add replies in direct messages.",
       "off": "Existing threads in direct messages can be read.",
@@ -1071,16 +1002,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "replies",
-      "keywords": [
-        "quotes"
-      ],
+      "keywords": ["quotes"],
       "label": "Replies",
       "line": "Quote another message when replying.",
       "off": "Existing quotes stay visible. New messages cannot quote another message.",
       "p2p": {
-        "parts": [
-          "reply"
-        ]
+        "parts": ["reply"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1101,16 +1028,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "forwarding",
-      "keywords": [
-        "copies"
-      ],
+      "keywords": ["copies"],
       "label": "Forwarding",
       "line": "Copy messages to another channel or direct message.",
       "off": "Existing copies stay visible. Messages cannot be forwarded from or into this place.",
       "p2p": {
-        "parts": [
-          "fwd"
-        ]
+        "parts": ["fwd"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1131,16 +1054,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "reactions",
-      "keywords": [
-        "emoji"
-      ],
+      "keywords": ["emoji"],
       "label": "Reactions",
       "line": "Add emoji reactions to messages.",
       "off": "Existing reactions stay visible. People can remove their own reactions.",
       "p2p": {
-        "parts": [
-          "react_on"
-        ]
+        "parts": ["react_on"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1161,16 +1080,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "pins",
-      "keywords": [
-        "pinned messages"
-      ],
+      "keywords": ["pinned messages"],
       "label": "Pins",
       "line": "Pin messages to a channel or direct message.",
       "off": "Existing pins stay in the pinned list. People with permission can still unpin them.",
       "p2p": {
-        "parts": [
-          "pin_on"
-        ]
+        "parts": ["pin_on"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1191,17 +1106,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "polls",
-      "keywords": [
-        "votes",
-        "surveys"
-      ],
+      "keywords": ["votes", "surveys"],
       "label": "Polls",
       "line": "Create polls and vote in them.",
       "off": "Existing results stay visible. People can close an open poll.",
       "p2p": {
-        "parts": [
-          "poll"
-        ]
+        "parts": ["poll"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1222,19 +1132,12 @@
       "dms": false,
       "group": "Messages and files",
       "key": "mention_everyone",
-      "keywords": [
-        "mentions",
-        "pings",
-        "everyone",
-        "here"
-      ],
+      "keywords": ["mentions", "pings", "everyone", "here"],
       "label": "Mentions of everyone and here",
       "line": "Notify a channel with @everyone or @here.",
       "off": "Messages keep the text without notifying the channel. Individual and role mentions still work.",
       "p2p": {
-        "parts": [
-          "everyone"
-        ]
+        "parts": ["everyone"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1255,17 +1158,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "edits",
-      "keywords": [
-        "editing",
-        "corrections"
-      ],
+      "keywords": ["editing", "corrections"],
       "label": "Message edits",
       "line": "Edit the text of a sent message.",
       "off": "Existing edits stay visible. Image descriptions can be changed.",
       "p2p": {
-        "parts": [
-          "edit_body"
-        ]
+        "parts": ["edit_body"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1286,10 +1184,7 @@
       "dms": true,
       "group": "Messages and files",
       "key": "typing",
-      "keywords": [
-        "typing",
-        "indicators"
-      ],
+      "keywords": ["typing", "indicators"],
       "label": "Typing indicators",
       "line": "Shows who is typing.",
       "off": "Nobody sees who is typing.",
@@ -1313,10 +1208,7 @@
       "dms": true,
       "group": "Calls",
       "key": "video",
-      "keywords": [
-        "camera",
-        "video"
-      ],
+      "keywords": ["camera", "video"],
       "label": "Video",
       "line": "Share your camera in calls and voice channels.",
       "off": "Cameras turn off. Everyone can still use voice.",
@@ -1340,11 +1232,7 @@
       "dms": true,
       "group": "Calls",
       "key": "screen_share",
-      "keywords": [
-        "screen",
-        "share",
-        "presentation"
-      ],
+      "keywords": ["screen", "share", "presentation"],
       "label": "Screen share",
       "line": "Share your screen and its audio in calls and voice channels.",
       "off": "Running screen shares stop. Everyone can still use voice.",
@@ -1368,11 +1256,7 @@
       "dms": true,
       "group": "Messages and files",
       "key": "message_search",
-      "keywords": [
-        "search",
-        "find",
-        "history"
-      ],
+      "keywords": ["search", "find", "history"],
       "label": "Message search",
       "line": "Find messages by text, author, channel or date.",
       "off": "Messages can still be read by scrolling.",
@@ -1413,10 +1297,7 @@
       "dms": false,
       "group": "Servers",
       "key": "following",
-      "keywords": [
-        "announcement",
-        "publish"
-      ],
+      "keywords": ["announcement", "publish"],
       "label": "Channel following",
       "line": "Announcement channels and follows between servers.",
       "off": "No new follows. Existing follows pause and resume when it is on again.",
@@ -1435,13 +1316,7 @@
       "dms": false,
       "group": "Servers",
       "key": "server_onboarding",
-      "keywords": [
-        "rules",
-        "questions",
-        "waiting room",
-        "welcome",
-        "join"
-      ],
+      "keywords": ["rules", "questions", "waiting room", "welcome", "join"],
       "label": "Server onboarding",
       "line": "Lets servers ask people who join to agree to rules, answer questions or wait for a moderator.",
       "off": "Every setup is kept. Waiting members are let in until it is on again. Members a moderator holds stay held.",
@@ -1460,13 +1335,7 @@
       "dms": false,
       "group": "Servers",
       "key": "automations",
-      "keywords": [
-        "bots",
-        "auto moderation",
-        "role panels",
-        "tickets",
-        "commands"
-      ],
+      "keywords": ["bots", "auto moderation", "role panels", "tickets", "commands"],
       "label": "Automations",
       "line": "Lets servers set up rules that welcome, moderate, give roles and post for them.",
       "off": "Every automation is kept and none starts. Roles, locks and bans set for a time still end.",
@@ -1485,12 +1354,7 @@
       "dms": false,
       "group": "Servers",
       "key": "workspace_apps",
-      "keywords": [
-        "forms",
-        "boards",
-        "sheets",
-        "documents"
-      ],
+      "keywords": ["forms", "boards", "sheets", "documents"],
       "label": "Workspace apps",
       "line": "Server managers can install shared apps. Members can use the apps and edit records.",
       "off": "Apps and their records are kept. Nobody can open or change them.",
@@ -1509,11 +1373,7 @@
       "dms": false,
       "group": "Servers",
       "key": "app_links",
-      "keywords": [
-        "workspace",
-        "sharing",
-        "collections"
-      ],
+      "keywords": ["workspace", "sharing", "collections"],
       "label": "App links",
       "line": "Owners may approve links that copy selected fields between installed apps here or on allowed instances.",
       "off": "Links are kept. New transfers stop.",
@@ -1532,11 +1392,7 @@
       "dms": false,
       "group": "Servers",
       "key": "apps_remote",
-      "keywords": [
-        "workspace",
-        "federation",
-        "members"
-      ],
+      "keywords": ["workspace", "federation", "members"],
       "label": "Remote app members",
       "line": "Server owners can grant named accounts on allowed instances access to a specific app.",
       "off": "Remote app access and renewals are disabled.",
@@ -1555,11 +1411,7 @@
       "dms": false,
       "group": "Servers",
       "key": "room_events",
-      "keywords": [
-        "stages",
-        "schedule",
-        "notify me"
-      ],
+      "keywords": ["stages", "schedule", "notify me"],
       "label": "Room events",
       "line": "Moderators can schedule stages and members can ask for a reminder.",
       "off": "Scheduled events are hidden. People keep their reminder choices.",
@@ -1578,9 +1430,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "reminders",
-      "keywords": [
-        "remind me"
-      ],
+      "keywords": ["remind me"],
       "label": "Reminders",
       "line": "Lets people ask this site to remind them of a message or a note later.",
       "off": "Nobody can set new reminders. Waiting ones still arrive.",
@@ -1599,13 +1449,7 @@
       "dms": true,
       "group": "Messages and files",
       "key": "fun_effects",
-      "keywords": [
-        "confetti",
-        "seasons",
-        "holidays",
-        "easter eggs",
-        "animations"
-      ],
+      "keywords": ["confetti", "seasons", "holidays", "easter eggs", "animations"],
       "label": "Fun effects",
       "line": "Seasonal rain, confetti and easter eggs in the app.",
       "off": "Nothing plays. People keep their own choices for later.",
@@ -1627,11 +1471,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "device_move",
-      "keywords": [
-        "transfer",
-        "new phone",
-        "qr"
-      ],
+      "keywords": ["transfer", "new phone", "qr"],
       "label": "Move to another device",
       "line": "Lets people move their accounts, settings and P2P identities to a new device through this site.",
       "off": "New moves can't start here. Moving with a file still works.",
@@ -1650,13 +1490,7 @@
       "dms": false,
       "group": "Safety",
       "key": "pow",
-      "keywords": [
-        "pow",
-        "puzzle",
-        "trust",
-        "bots",
-        "abuse"
-      ],
+      "keywords": ["pow", "puzzle", "trust", "bots", "abuse"],
       "label": "Proof of work",
       "line": "Clients solve a short puzzle to get a token the API needs.",
       "off": "No request needs a token.",
@@ -1675,12 +1509,7 @@
       "dms": false,
       "group": "Safety",
       "key": "pow_pages",
-      "keywords": [
-        "pow",
-        "puzzle",
-        "crawlers",
-        "interstitial"
-      ],
+      "keywords": ["pow", "puzzle", "crawlers", "interstitial"],
       "label": "Page check",
       "line": "Browsers solve the puzzle before the site's pages load.",
       "p2p": "no",
@@ -1743,12 +1572,7 @@
       "dms": false,
       "group": "Servers",
       "key": "appear_offline",
-      "keywords": [
-        "status",
-        "presence",
-        "online",
-        "invisible"
-      ],
+      "keywords": ["status", "presence", "online", "invisible"],
       "label": "Members can appear offline",
       "line": "Lets members hide that they are online here.",
       "off": "Everyone connected shows as online here, whatever their own status setting.",
@@ -1769,10 +1593,7 @@
       "dms": false,
       "group": "Other instances",
       "key": "fed",
-      "keywords": [
-        "federation",
-        "remote"
-      ],
+      "keywords": ["federation", "remote"],
       "label": "Instance protocol",
       "line": "Lets this site send and receive calls from other instances, including letters.",
       "off": "Calls stop in both directions. Queued items wait.",
@@ -1791,10 +1612,7 @@
       "dms": false,
       "group": "Other instances",
       "key": "fed_allowlist",
-      "keywords": [
-        "federation",
-        "remote"
-      ],
+      "keywords": ["federation", "remote"],
       "label": "Allow list only",
       "line": "Limits each service to the instances you allow for it.",
       "off": "Blocked instances stay blocked.",
@@ -1814,10 +1632,7 @@
       "dms": false,
       "group": "Other instances",
       "key": "fed_invites",
-      "keywords": [
-        "federation",
-        "remote"
-      ],
+      "keywords": ["federation", "remote"],
       "label": "Invite previews for other instances",
       "line": "Lets this site request and provide invite previews.",
       "off": "People can still load previews directly from the other instance.",
@@ -1837,10 +1652,7 @@
       "dms": false,
       "group": "Other instances",
       "key": "fed_profiles",
-      "keywords": [
-        "federation",
-        "remote"
-      ],
+      "keywords": ["federation", "remote"],
       "label": "Profiles for other instances",
       "line": "Lets this site request and share profiles according to each person's privacy settings.",
       "p2p": "no",
@@ -1859,10 +1671,7 @@
       "dms": false,
       "group": "Other instances",
       "key": "fed_reports",
-      "keywords": [
-        "federation",
-        "remote"
-      ],
+      "keywords": ["federation", "remote"],
       "label": "Reports from other instances",
       "line": "Accepts reports about accounts here from other instances.",
       "off": "People here can still forward reports to other instances.",
@@ -1882,10 +1691,7 @@
       "dms": false,
       "group": "Other instances",
       "key": "fed_directory",
-      "keywords": [
-        "federation",
-        "remote"
-      ],
+      "keywords": ["federation", "remote"],
       "label": "Server search for other instances",
       "line": "Lets people search for public servers on other instances and makes public servers here searchable there.",
       "p2p": "no",
@@ -1904,10 +1710,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "profile_posts",
-      "keywords": [
-        "social",
-        "publishing"
-      ],
+      "keywords": ["social", "publishing"],
       "label": "Profile posts",
       "line": "Lets people write and read posts on profiles hosted here. Profile visibility and each post's audience still apply.",
       "off": "Authors can still remove posts or withdraw permission to share them.",
@@ -1926,11 +1729,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "guest_posts",
-      "keywords": [
-        "anonymous",
-        "signed out",
-        "profile"
-      ],
+      "keywords": ["anonymous", "signed out", "profile"],
       "label": "Guest viewing of public posts",
       "line": "Guests can read public posts when the author allows guest viewing and the profile is visible to them. Guests cannot post or interact.",
       "off": "Reading profile posts requires an account.",
@@ -1950,10 +1749,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "public_posts",
-      "keywords": [
-        "visibility",
-        "audience"
-      ],
+      "keywords": ["visibility", "audience"],
       "label": "Public profile posts",
       "line": "Lets authors choose a public audience for individual posts. Each profile's visibility still applies.",
       "off": "Authors can still take posts out of public view.",
@@ -1973,12 +1769,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "post_media",
-      "keywords": [
-        "photos",
-        "attachments",
-        "video",
-        "audio"
-      ],
+      "keywords": ["photos", "attachments", "video", "audio"],
       "label": "Media in profile posts",
       "line": "Allows images, video and audio in posts. Readers need access to the post to open its media.",
       "off": "Images, video and audio in profile posts are unavailable.",
@@ -1997,10 +1788,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_rss",
-      "keywords": [
-        "syndication",
-        "public"
-      ],
+      "keywords": ["syndication", "public"],
       "label": "RSS feeds for profile posts",
       "line": "Lets authors offer an RSS feed of public posts that guests can read.",
       "off": "Feed readers can keep copies they have already downloaded.",
@@ -2020,10 +1808,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_follows",
-      "keywords": [
-        "following",
-        "subscriptions"
-      ],
+      "keywords": ["following", "subscriptions"],
       "label": "Following profiles",
       "line": "Lets people follow profiles for new posts they can already read.",
       "off": "People can still unfollow profiles.",
@@ -2043,10 +1828,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_replies",
-      "keywords": [
-        "comments",
-        "conversation"
-      ],
+      "keywords": ["comments", "conversation"],
       "label": "Replies to profile posts",
       "line": "Lets people reply to profile posts they can read.",
       "p2p": "no",
@@ -2065,10 +1847,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_boosts",
-      "keywords": [
-        "share",
-        "repost"
-      ],
+      "keywords": ["share", "repost"],
       "label": "Boosts of profile posts",
       "line": "Lets people reshare a post with readers who can see the original.",
       "off": "People can still undo their boosts.",
@@ -2088,11 +1867,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_favorites",
-      "keywords": [
-        "likes",
-        "favourites",
-        "stars"
-      ],
+      "keywords": ["likes", "favourites", "stars"],
       "label": "Favorites on profile posts",
       "line": "Lets people mark a profile post as a favorite.",
       "off": "People can still remove favorites.",
@@ -2112,12 +1887,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "social_feed",
-      "keywords": [
-        "home",
-        "following",
-        "timeline",
-        "social"
-      ],
+      "keywords": ["home", "following", "timeline", "social"],
       "label": "Profile post feeds",
       "line": "Shows posts from multiple profiles in one timeline. Readers see only posts they can open.",
       "off": "People can still read posts on individual profiles when allowed.",
@@ -2136,11 +1906,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "social_ranking",
-      "keywords": [
-        "ranking",
-        "chronological",
-        "timeline"
-      ],
+      "keywords": ["ranking", "chronological", "timeline"],
       "label": "Personalized feed order",
       "line": "Lets readers choose a personalized order for posts in their feeds.",
       "off": "Feeds show the newest posts first.",
@@ -2160,11 +1926,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "recommendations",
-      "keywords": [
-        "suggestions",
-        "discovery",
-        "for you"
-      ],
+      "keywords": ["suggestions", "discovery", "for you"],
       "label": "Post recommendations",
       "line": "Lets readers receive suggested public posts. Authors must opt in and choose each post for recommendations.",
       "p2p": "no",
@@ -2183,12 +1945,7 @@
       "dms": false,
       "group": "Other instances",
       "key": "activitypub",
-      "keywords": [
-        "federation",
-        "fediverse",
-        "Mastodon",
-        "remote posts"
-      ],
+      "keywords": ["federation", "fediverse", "Mastodon", "remote posts"],
       "label": "ActivityPub",
       "line": "Lets people opt in separately to receiving remote posts and sharing public posts with other sites. Authors must also choose each post to share.",
       "off": "Other sites may keep copies of posts they already received.",
@@ -2207,10 +1964,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "post_video",
-      "keywords": [
-        "clips",
-        "captions"
-      ],
+      "keywords": ["clips", "captions"],
       "label": "Video in profile posts",
       "line": "Lets people attach and play videos in profile posts, including available captions.",
       "p2p": "no",
@@ -2229,10 +1983,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "post_audio",
-      "keywords": [
-        "sound",
-        "recordings"
-      ],
+      "keywords": ["sound", "recordings"],
       "label": "Audio in profile posts",
       "line": "Lets people attach and play audio in profile posts.",
       "p2p": "no",
@@ -2251,10 +2002,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_tags",
-      "keywords": [
-        "topics",
-        "tags"
-      ],
+      "keywords": ["topics", "tags"],
       "label": "Hashtags in profile posts",
       "line": "Lets people use hashtags to group profile posts by topic.",
       "p2p": "no",
@@ -2273,11 +2021,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_search",
-      "keywords": [
-        "find",
-        "topics",
-        "discovery"
-      ],
+      "keywords": ["find", "topics", "discovery"],
       "label": "Profile post search",
       "line": "Lets people search posts they can read. Finding topics also requires hashtags.",
       "p2p": "no",
@@ -2296,9 +2040,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_polls",
-      "keywords": [
-        "voting"
-      ],
+      "keywords": ["voting"],
       "label": "Polls in profile posts",
       "line": "Lets people add polls to profile posts and vote in polls they can access.",
       "p2p": "no",
@@ -2317,11 +2059,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_notices",
-      "keywords": [
-        "alerts",
-        "mentions",
-        "notices"
-      ],
+      "keywords": ["alerts", "mentions", "notices"],
       "label": "Profile post notifications",
       "line": "Lets people receive notifications about activity on profile posts.",
       "p2p": "no",
@@ -2340,10 +2078,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "post_bookmarks",
-      "keywords": [
-        "saved",
-        "read later"
-      ],
+      "keywords": ["saved", "read later"],
       "label": "Private post bookmarks",
       "line": "Lets people bookmark posts privately. Opening a bookmark still requires access to the post.",
       "off": "People can still remove bookmarks.",
@@ -8441,10 +8176,7 @@
       "env": "APP_MODE",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "full",
-        "api-only"
-      ]
+      "words": ["full", "api-only"]
     },
     {
       "default": "127.0.0.1",
@@ -8682,10 +8414,7 @@
       "env": "DATABASE_LIGHT_COMMITS",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "async",
-        "sync"
-      ]
+      "words": ["async", "sync"]
     },
     {
       "default": 256,
@@ -8766,30 +8495,21 @@
       "env": "ENCRYPTION_ALLOW_LOST",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "off",
-        "on"
-      ]
+      "words": ["off", "on"]
     },
     {
       "default": "off",
       "env": "ENCRYPTION_REQUIRED",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "off",
-        "on"
-      ]
+      "words": ["off", "on"]
     },
     {
       "default": "keyed",
       "env": "SEARCH_SEALED",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "keyed",
-        "scan"
-      ]
+      "words": ["keyed", "scan"]
     },
     {
       "env": "BACKUP_RECIPIENTS",
@@ -8822,13 +8542,7 @@
       "env": "APPS_PARTITIONS",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "0",
-        "8",
-        "16",
-        "32",
-        "64"
-      ]
+      "words": ["0", "8", "16", "32", "64"]
     },
     {
       "env": "TOR_MIRROR",
@@ -8865,10 +8579,7 @@
       "env": "FILECOIN_NETWORK",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "mainnet",
-        "calibration"
-      ]
+      "words": ["mainnet", "calibration"]
     },
     {
       "env": "FILECOIN_PDP_URL",
@@ -8940,10 +8651,7 @@
       "env": "AWS_STS_REGIONAL_ENDPOINTS",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "regional",
-        "legacy"
-      ]
+      "words": ["regional", "legacy"]
     },
     {
       "default": 25,
@@ -9403,11 +9111,7 @@
       "env": "PROXY_PROTOCOL",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "off",
-        "required",
-        "optional"
-      ]
+      "words": ["off", "required", "optional"]
     },
     {
       "env": "PROXY_PROTOCOL_PEERS",
@@ -9553,12 +9257,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": [
-        "both",
-        "guests",
-        "accounts",
-        "none"
-      ]
+      "words": ["both", "guests", "accounts", "none"]
     },
     {
       "default": "on",
@@ -10169,13 +9868,7 @@
       "env": "FORWARD_AUTH_PRESET",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "custom",
-        "authelia",
-        "oauth2-proxy",
-        "authentik",
-        "pomerium"
-      ]
+      "words": ["custom", "authelia", "oauth2-proxy", "authentik", "pomerium"]
     },
     {
       "default": "proxy",
@@ -10260,11 +9953,7 @@
       "env": "FORWARD_AUTH_TWO_FACTOR",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "rchat",
-        "amr",
-        "provider"
-      ]
+      "words": ["rchat", "amr", "provider"]
     },
     {
       "env": "OIDC_PROVIDERS",
@@ -10350,21 +10039,14 @@
       "env": "OIDC_ID_TWO_FACTOR",
       "kind": "choice",
       "scope": "provider",
-      "words": [
-        "rchat",
-        "amr",
-        "provider"
-      ]
+      "words": ["rchat", "amr", "provider"]
     },
     {
       "default": "basic",
       "env": "OIDC_ID_TOKEN_AUTH",
       "kind": "choice",
       "scope": "provider",
-      "words": [
-        "basic",
-        "post"
-      ]
+      "words": ["basic", "post"]
     },
     {
       "env": "SCIM_TOKEN",
@@ -10376,10 +10058,7 @@
       "env": "SCIM_DELETE",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "deactivate",
-        "delete"
-      ]
+      "words": ["deactivate", "delete"]
     },
     {
       "env": "SCIM_PROVIDER",
@@ -10438,11 +10117,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "everyone",
-        "nobody",
-        "some"
-      ]
+      "words": ["everyone", "nobody", "some"]
     },
     {
       "default": "",
@@ -10475,11 +10150,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "everyone",
-        "invites",
-        "nobody"
-      ]
+      "words": ["everyone", "invites", "nobody"]
     },
     {
       "default": "on",
@@ -10568,11 +10239,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "off",
-        "listed",
-        "any"
-      ]
+      "words": ["off", "listed", "any"]
     },
     {
       "default": "any",
@@ -10581,11 +10248,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "off",
-        "listed",
-        "any"
-      ]
+      "words": ["off", "listed", "any"]
     },
     {
       "default": "off",
@@ -10594,11 +10257,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "off",
-        "listed",
-        "any"
-      ]
+      "words": ["off", "listed", "any"]
     },
     {
       "default": 2048,
@@ -11031,11 +10690,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "everyone",
-        "friends",
-        "nobody"
-      ]
+      "words": ["everyone", "friends", "nobody"]
     },
     {
       "default": "on",
@@ -11228,11 +10883,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "everyone",
-        "public_servers",
-        "shared"
-      ]
+      "words": ["everyone", "public_servers", "shared"]
     },
     {
       "default": "any",
@@ -11241,11 +10892,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "any",
-        "narrower",
-        "site"
-      ]
+      "words": ["any", "narrower", "site"]
     },
     {
       "default": "open",
@@ -11255,12 +10902,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": [
-        "open",
-        "codes",
-        "sso",
-        "closed"
-      ]
+      "words": ["open", "codes", "sso", "closed"]
     },
     {
       "default": "on",
@@ -11279,10 +10921,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": [
-        "required",
-        "encouraged"
-      ]
+      "words": ["required", "encouraged"]
     },
     {
       "default": 72,
@@ -11358,11 +10997,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "full",
-        "truncated",
-        "off"
-      ]
+      "words": ["full", "truncated", "off"]
     },
     {
       "env": "SESSION_GEOIP_FILE",
@@ -11463,10 +11098,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": [
-        "admins",
-        "off"
-      ]
+      "words": ["admins", "off"]
     },
     {
       "default": "on",
@@ -11476,11 +11108,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": [
-        "on",
-        "not_admins",
-        "off"
-      ]
+      "words": ["on", "not_admins", "off"]
     },
     {
       "default": "everyone",
@@ -11490,11 +11118,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": [
-        "everyone",
-        "nobody",
-        "some"
-      ]
+      "words": ["everyone", "nobody", "some"]
     },
     {
       "default": "",
@@ -11566,11 +11190,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": [
-        "off",
-        "admins",
-        "everyone"
-      ]
+      "words": ["off", "admins", "everyone"]
     },
     {
       "default": 72,
@@ -11591,11 +11211,7 @@
       "public": true,
       "scope": "live",
       "security": true,
-      "words": [
-        "off",
-        "admins",
-        "everyone"
-      ]
+      "words": ["off", "admins", "everyone"]
     },
     {
       "default": 72,
@@ -11875,10 +11491,7 @@
       "env": "GIF_PROVIDER",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "klipy",
-        "giphy"
-      ]
+      "words": ["klipy", "giphy"]
     },
     {
       "env": "GIF_API_KEY",
@@ -11890,12 +11503,7 @@
       "env": "GIF_RATING",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "g",
-        "pg",
-        "pg-13",
-        "r"
-      ]
+      "words": ["g", "pg", "pg-13", "r"]
     },
     {
       "default": "on",

@@ -1,3 +1,7 @@
+// The combined CLI and server build instantiates deeply nested MQTT and
+// storage futures on the Rust toolchain used by the container image.
+#![recursion_limit = "256"]
+
 pub(crate) mod activitypub;
 pub mod api;
 pub mod automations;

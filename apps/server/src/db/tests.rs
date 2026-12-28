@@ -6920,8 +6920,9 @@ const REPORT_INDEXES: [&str; 9] = [
     "idx_report_pace_last",
 ];
 
-const REPORT_TABLES: [&str; 6] = [
+const REPORT_TABLES: [&str; 7] = [
     "automation_cards",
+    "fed_report_forwards",
     "report_events",
     "report_mutes",
     "instance_report_mutes",
@@ -8653,6 +8654,7 @@ async fn separators_and_category_styles_are_added_to_an_old_database() {
             "INSERT INTO channel_categories(server, name, position, created_at) VALUES('club', 'Team', 0, 1)".to_string(),
             "INSERT INTO channels(server, name, kind, created_at, category_id, position) SELECT 'club', 'plans', 'text', 1, id, 3 FROM channel_categories WHERE name = 'Team'".to_string(),
             "DROP INDEX idx_channel_separators_server".to_string(),
+            "DROP TABLE fed_room_separators".to_string(),
             "DROP TABLE channel_separators".to_string(),
             "ALTER TABLE channel_categories DROP COLUMN style".to_string(),
             format!(
@@ -11433,7 +11435,10 @@ async fn onboarding_is_added_to_an_old_database_and_every_member_stays_in() {
             "DROP TABLE member_onboarding",
             "DROP TABLE server_onboarding",
             "DROP INDEX idx_members_gated",
-            "DROP TRIGGER app_link_member_change",
+            match is_sqlite(&db) {
+                true => "DROP TRIGGER app_link_member_change",
+                false => "DROP TRIGGER app_link_member_change ON members",
+            },
             "ALTER TABLE members DROP COLUMN gate",
             "ALTER TABLE servers DROP COLUMN raid_until",
             "INSERT INTO servers(name, display_name, creator, created_at, joins_paused_until) VALUES('club', 'Club', 'alice', 7, 99)",
@@ -11654,6 +11659,8 @@ async fn automation_posts_are_added_to_an_old_database_and_keep_its_messages() {
     on_each_database("automation_posts_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE component_entries",
+            "DROP TABLE giveaways",
             "DROP TABLE automation_posts",
             "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)",
             "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'general', 'text', 7)",
@@ -12135,7 +12142,7 @@ async fn p2p_out_hook_tables_are_added_to_an_old_database() {
 
 #[tokio::test]
 async fn e2ee_schema_upgrades_from_previous() {
-    const TABLES: [&str; 25] = [
+    const TABLES: [&str; 26] = [
         "e2ee_accounts",
         "e2ee_identity_rotations",
         "e2ee_devices",
@@ -12161,6 +12168,7 @@ async fn e2ee_schema_upgrades_from_previous() {
         "e2ee_backups",
         "e2ee_backup_items",
         "e2ee_problems",
+        "letter_keys",
     ];
     const INDEXES: [&str; 29] = [
         "idx_e2ee_devices_username",
@@ -12827,7 +12835,10 @@ async fn authenticator_tables_are_added_to_an_old_database_and_keep_its_accounts
             "DROP TABLE account_factors",
             "DROP TABLE recovery_codes",
             "DROP INDEX idx_users_totp",
-            "DROP TRIGGER app_link_account",
+            match is_sqlite(&db) {
+                true => "DROP TRIGGER app_link_account",
+                false => "DROP TRIGGER app_link_account ON users",
+            },
             "ALTER TABLE users DROP COLUMN totp_at",
             "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 5)",
         ] {

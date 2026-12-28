@@ -8783,6 +8783,7 @@ dependencies = [
  "rchat-notify",
  "rchat-perms",
  "rchat-place",
+ "rchat-placement",
  "rchat-settings",
  "serde",
  "serde_json",

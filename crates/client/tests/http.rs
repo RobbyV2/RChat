@@ -1,8 +1,11 @@
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect};
-use axum::{Json, Router, routing::get};
-use rchat_client::{Client, Error, Method, ReasonKind, Secret, wire};
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
+use rchat_client::{Client, Error, Method, ReasonKind, Secret, multipart::Form, wire};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -159,4 +162,81 @@ async fn requests_stay_on_the_chosen_instance_and_keep_structured_refusals() {
     ));
     assert_eq!(followed.load(Ordering::SeqCst), 0);
     task.abort();
+}
+
+#[tokio::test]
+async fn multipart_uploads_only_proceed_after_a_definite_trust_answer() {
+    let disabled = json!({"error":"Disabled","reason":{"kind":"off_site","control":"pow"}});
+    let needs = |general: bool| json!({"enabled":true,"needs":{"general":general,"signin":true}});
+    for (status, body, refusal) in [
+        (404, disabled.clone(), None),
+        (200, needs(false), None),
+        (404, json!({"error":"Not found"}), Some(404)),
+        (
+            404,
+            json!({"error":"Disabled","reason":{"kind":"off_site","control":"uploads"}}),
+            Some(404),
+        ),
+        (
+            404,
+            json!({"error":"Denied","reason":{"kind":"perm","control":"pow"}}),
+            Some(404),
+        ),
+        (403, disabled.clone(), Some(403)),
+        (
+            429,
+            json!({"error":"Wait","reason":{"kind":"rate"}}),
+            Some(429),
+        ),
+        // The same 404 from /pow/challenge must not override a required token.
+        (200, needs(true), Some(404)),
+    ] {
+        let uploads = Arc::new(AtomicUsize::new(0));
+        let received = uploads.clone();
+        let challenge = disabled.clone();
+        let app = Router::new()
+            .route(
+                "/api/v1/pow/status",
+                get(move || async move { (StatusCode::from_u16(status).unwrap(), Json(body)) }),
+            )
+            .route(
+                "/api/v1/pow/challenge",
+                post(move || async move { (StatusCode::NOT_FOUND, Json(challenge)) }),
+            )
+            .route(
+                "/api/v1/media",
+                post(move |headers: HeaderMap| async move {
+                    received.fetch_add(1, Ordering::SeqCst);
+                    assert!(!headers.contains_key("x-trust-token"));
+                    Json(wire::MediaRef::server(
+                        "ab".repeat(16),
+                        "file".into(),
+                        4,
+                        false,
+                        None,
+                    ))
+                }),
+            );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::builder(format!("http://{}", listener.local_addr().unwrap()))
+            .build()
+            .unwrap();
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let result = client
+            .api()
+            .upload_media(&Default::default(), Form::new().text("file", "data"))
+            .send()
+            .await;
+        assert_eq!(
+            uploads.load(Ordering::SeqCst),
+            usize::from(refusal.is_none())
+        );
+        match refusal {
+            None => {
+                result.unwrap();
+            }
+            Some(code) => assert!(matches!(result, Err(Error::Api(e)) if e.api.status == code)),
+        }
+        task.abort();
+    }
 }

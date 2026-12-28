@@ -25,9 +25,9 @@ pub const THREADS_QUERY_MAX: usize = 200;
 #[derive(Default, Deserialize, IntoParams)]
 pub struct ThreadsQuery {
     /// Only threads whose root text, or the root author's username, display name or webhook
-    /// name, contains this, ignoring case. Case folding depends on the database: Postgres folds
-    /// every letter, SQLite only ASCII letters (other letters match in the same case); the text
-    /// of a root stored encrypted is matched once read, folding every letter. A page can hold
+    /// name, contains this, ignoring case. PostgreSQL follows the database locale. Choose a
+    /// Unicode-aware locale for non-ASCII case folding. SQLite folds only ASCII letters.
+    /// Encrypted root text uses Unicode case folding after decryption. A page can hold
     /// fewer threads than 50 while `X-Next-Cursor` says more follow. At most 200 characters, no
     /// NUL. Blank lists every thread.
     q: Option<String>,
@@ -513,11 +513,27 @@ mod tests {
                     "{q}"
                 );
             }
-            // Other letters in another case: Postgres folds them, SQLite folds only ASCII.
-            for (q, want) in [("ärger", arger), ("привет", privet), ("BÜRO", arger)] {
-                let found = match crate::db::is_sqlite(db) {
-                    true => vec![],
-                    false => vec![(want, 1)],
+            // Even a UTF-8 PostgreSQL database can use the ASCII-only C locale.
+            // Compare each letter independently, since locale support can differ by script.
+            for (q, want, original) in [
+                ("ärger", arger, "Ärger"),
+                ("привет", privet, "Привет"),
+                ("BÜRO", arger, "Büro"),
+            ] {
+                let folded: String = sqlx::query_scalar("SELECT lower($1)")
+                    .bind(original)
+                    .fetch_one(db)
+                    .await
+                    .unwrap();
+                let pattern: String = sqlx::query_scalar("SELECT lower($1)")
+                    .bind(q)
+                    .fetch_one(db)
+                    .await
+                    .unwrap();
+                let found = if folded == pattern {
+                    vec![(want, 1)]
+                } else {
+                    vec![]
                 };
                 assert_eq!(
                     dm_list(&state, "alice", dm, &format!("q={}", enc(q))).await,

@@ -23,7 +23,7 @@ use crate::crypt::media::{Facts, MediaKey, chunk_len, chunks};
 use crate::db::media as files;
 use crate::db::{Db, MediaKind, User, now};
 use crate::infrastructure::placement::buckets::{self, Stores, Target};
-use crate::infrastructure::stores::{self, Choice, MediaPlacement, UploadedMedia};
+use crate::infrastructure::stores::{self, Choice};
 use crate::outbound::storage::Storage as _;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -1334,7 +1334,7 @@ pub(crate) async fn upload_media(
         details,
     }): Query<UploadQuery>,
     UploadForm(mut multipart, watch): UploadForm,
-) -> Result<Json<UploadedMedia>, ApiError> {
+) -> Result<Json<MediaRef>, ApiError> {
     let charge = Charge::own(&user.username);
     let rules = content::upload(&state, charge, budget()).await?;
     let switches = Switches::site(&rules.settings);
@@ -1432,15 +1432,15 @@ pub(crate) async fn upload_media(
         key.as_ref(),
     )
     .await?;
-    Ok(Json(UploadedMedia {
-        media: MediaRef::server(
+    Ok(Json(MediaRef {
+        placement: Some(Box::new(stores::upload_placement(&placement))),
+        ..MediaRef::server(
             id,
             filename,
             stored.len() as i64,
             false,
             Some(uploaded_at + MEDIA_TTL_SECS),
-        ),
-        placement: MediaPlacement::of(&placement),
+        )
     }))
 }
 

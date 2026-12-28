@@ -295,6 +295,7 @@ async fn hosting_broadcasts_reach_others_only_through_p2p_who() {
         spoiler: false,
         alt: None,
         placeholder: None,
+        placement: None,
     });
     let created = WsEvent::Message {
         at: crate::ws::At {

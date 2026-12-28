@@ -3,6 +3,7 @@ use axum::{
     Json, Router,
     body::Bytes,
     extract::Query,
+    http::StatusCode,
     routing::{get, post},
 };
 use rchat_crypto::hash::sha256;
@@ -25,7 +26,12 @@ async fn client(app: Router) -> Client {
     let address = listener.local_addr().unwrap();
     let app = app.route(
         "/api/v1/pow/status",
-        get(|| async { Json(json!({"enabled":false,"needs":{"general":false,"signin":false}})) }),
+        get(|| async {
+            (
+                StatusCode::NOT_FOUND,
+                Json(json!({"error":"Disabled","reason":{"kind":"off_site","control":"pow"}})),
+            )
+        }),
     );
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     Client::builder(format!("http://{address}"))

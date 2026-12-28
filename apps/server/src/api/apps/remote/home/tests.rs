@@ -191,10 +191,13 @@ async fn fixture(state: &AppState) {
             {"name":"private","fields":[],"send":rule,"receive":"me.member"}],
         "actions":[preview()]
     });
-    sqlx::query(
+    sqlx::query(if db::is_sqlite(&state.db) {
         "INSERT INTO installed_apps(id,server,app_key,definition,created_at)
-        VALUES($1,'club','notes',$2,1)",
-    )
+        VALUES($1,'club','notes',$2,1)"
+    } else {
+        "INSERT INTO installed_apps(id,server,app_key,definition,created_at)
+        OVERRIDING SYSTEM VALUE VALUES($1,'club','notes',$2,1)"
+    })
     .bind(APP)
     .bind(def.to_string())
     .execute(&state.db)
