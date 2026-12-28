@@ -338,6 +338,8 @@ jobs:
         working-directory: dist
         run: |
           test -s "rchat-client_${VERSION}.tar.gz"
+          test -s "RChat_${VERSION}_android.apk"
+          test -s "RChat_${VERSION}_android.aab"
           for target in linux_x86_64 linux_aarch64 macos_universal; do
             test -s "rchat-cli_${VERSION}_${target}.tar.gz"
           done

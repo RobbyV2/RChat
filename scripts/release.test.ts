@@ -690,7 +690,7 @@ else:
     expect(image).toContain('CMD ["/app/start.sh"]')
   })
 
-  test('the checksum step requires every CLI package for each channel', () => {
+  test('checksums require the client, both Android packages and every CLI package on each channel', () => {
     const workflow = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8')
     const checks = workflow
       .split('- name: Checksums')[1]
@@ -701,6 +701,8 @@ else:
       try {
         const names = [
           `rchat-client_${version}.tar.gz`,
+          `RChat_${version}_android.apk`,
+          `RChat_${version}_android.aab`,
           `rchat-cli_${version}_linux_x86_64.tar.gz`,
           `rchat-cli_${version}_linux_aarch64.tar.gz`,
           `rchat-cli_${version}_macos_universal.tar.gz`,
@@ -716,10 +718,12 @@ else:
             env: { ...process.env, VERSION: version },
             encoding: 'utf8',
           })
-        for (const name of names.slice(0, -1)) writeFileSync(join(dist, name), name)
-        expect(runChecks().status).not.toBe(0)
-        const last = names[names.length - 1]
-        writeFileSync(join(dist, last), last)
+        for (const name of names) writeFileSync(join(dist, name), name)
+        for (const name of names) {
+          rmSync(join(dist, name))
+          expect(runChecks().status, `allowed a release without ${name}`).not.toBe(0)
+          writeFileSync(join(dist, name), name)
+        }
         const result = runChecks()
         expect(result.status, result.stderr).toBe(0)
         const sums = readFileSync(join(dist, 'SHA256SUMS'), 'utf8')

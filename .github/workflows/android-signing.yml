@@ -1,0 +1,62 @@
+name: Android signing
+
+# A manual run checks the configured identity without building or publishing an app.
+# Only mobile.yml passes a version and an unsigned artifact from the current run.
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      retention-days:
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    environment: android-release
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/desktop/scripts
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: inputs.version
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android
+          path: unsigned
+      - name: Verify release identity and sign the APK and bundle when present
+        env:
+          VERSION: ${{ inputs.version }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # A different certificate breaks upgrades for everyone who installed the APK.
+          ANDROID_CERT_SHA256: '7060d471012438d67aa067068868cdec6eff52bd8239e11e7942fed51eb99541'
+        run: |
+          if [[ -z "$VERSION" ]]; then
+            bash apps/desktop/scripts/sign-android.sh --check
+          else
+            bash apps/desktop/scripts/sign-android.sh unsigned dist
+          fi
+      - name: Check 16 KiB Android page alignment
+        if: inputs.version
+        run: python3 -B apps/desktop/scripts/android_alignment.py dist/*.apk dist/*.aab
+      - if: inputs.version
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-android
+          path: dist/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days || 14 }}

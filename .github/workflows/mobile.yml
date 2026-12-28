@@ -2,7 +2,7 @@ name: mobile
 
 # Android and iOS builds. The native projects are generated here from apps/desktop/src-tauri and
 # apps/desktop/mobile; they are never committed. ci.yml calls this for test builds (debug APK,
-# sideload IPA), release.yml for release builds (signed when the secrets exist).
+# sideload IPA). All release APKs and bundles go through the same isolated signing job.
 on:
   workflow_call:
     inputs:
@@ -106,69 +106,45 @@ jobs:
         run: |
           bun ../../../scripts/release.ts tauri-config "$RUNNER_TEMP/tauri.ci.json"
           bun run tauri android build --ci --apk --aab --target aarch64 armv7 x86_64 --config "$RUNNER_TEMP/tauri.ci.json"
-      # With the keystore secrets the APK and AAB are signed with the release key. Without them
-      # the APK is signed with a key made for this run (it installs, but cannot update a
-      # previous install) and no AAB is published, since stores need the real key.
-      - name: Sign
-        if: inputs.release
-        env:
-          VERSION: ${{ inputs.version }}
-          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          out=apps/desktop/src-tauri/gen/android/app/build/outputs
-          apk=$(find "$out/apk" -name '*release*.apk' | head -n 1)
-          aab=$(find "$out/bundle" -name '*release*.aab' | head -n 1)
-          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          ks="$RUNNER_TEMP/release.jks"
-          trap 'rm -f "$ks"' EXIT
-          if [ -n "$ANDROID_KEYSTORE" ]; then
-            echo "Android signing: release key"
-            printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$ks"
-          else
-            echo "Android signing: one-off key (no ANDROID_KEYSTORE)"
-            ANDROID_KEYSTORE_PASSWORD=$(openssl rand -hex 16)
-            ANDROID_KEY_PASSWORD=$ANDROID_KEYSTORE_PASSWORD
-            ANDROID_KEY_ALIAS=rchat
-            keytool -genkeypair -keystore "$ks" -storetype PKCS12 -alias rchat -keyalg RSA -keysize 4096 \
-              -validity 10000 -dname CN=RChat -storepass "$ANDROID_KEYSTORE_PASSWORD"
-          fi
-          export ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
-          mkdir -p dist
-          "$tools/zipalign" -f -P 16 4 "$apk" "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
-            --out "dist/RChat_${VERSION}_android.apk" "$RUNNER_TEMP/aligned.apk"
-          if [ -n "$ANDROID_KEYSTORE" ]; then
-            jarsigner -keystore "$ks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" \
-              -signedjar "dist/RChat_${VERSION}_android.aab" "$aab" "$ANDROID_KEY_ALIAS"
-          fi
-          ls -l dist
+          out=gen/android/app/build/outputs
+          mkdir -p "$GITHUB_WORKSPACE/unsigned"
+          cp "$out/apk/universal/release/app-universal-release-unsigned.apk" "$GITHUB_WORKSPACE/unsigned/app.apk"
+          cp "$out/bundle/universalRelease/app-universal-release.aab" "$GITHUB_WORKSPACE/unsigned/app.aab"
+      # Only the signer can produce the mobile-android artifact consumed by release.yml.
+      - if: inputs.release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-android
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 1
       - name: Check 16 KiB Android page alignment
-        env:
-          RELEASE: ${{ inputs.release }}
+        if: ${{ !inputs.release }}
         run: |
           tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          packages=(dist/*.apk)
-          for apk in "${packages[@]}"; do
+          for apk in dist/*.apk; do
             "$tools/zipalign" -c -P 16 4 "$apk"
           done
-          if [[ "$RELEASE" == true ]]; then
-            # Check the generated bundle even when no signed AAB is published.
-            shopt -s globstar
-            packages+=(apps/desktop/src-tauri/gen/android/app/build/outputs/bundle/**/*.aab)
-          fi
-          shopt -s nullglob
-          python3 -B apps/desktop/scripts/test_android_alignment.py
-          python3 -B apps/desktop/scripts/android_alignment.py "${packages[@]}" dist/*.aab
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          python3 -B apps/desktop/scripts/android_alignment.py dist/*.apk
+      - run: python3 -B apps/desktop/scripts/test_android_alignment.py
+      - name: Test Android signing with a disposable fixture
+        if: ${{ !inputs.release }}
+        run: bash apps/desktop/scripts/test-sign-android.sh
+      - if: ${{ !inputs.release }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-android
           path: dist/*
           if-no-files-found: error
           retention-days: ${{ inputs.retention-days || 14 }}
+
+  sign-android:
+    if: inputs.release
+    needs: mobile-android
+    uses: ./.github/workflows/android-signing.yml
+    with:
+      version: ${{ inputs.version }}
+      retention-days: ${{ inputs.retention-days }}
 
   # Launch the same debug APK that the build job publishes. This catches
   # package, manifest and WebView startup failures without requiring a device.

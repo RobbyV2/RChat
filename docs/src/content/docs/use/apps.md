@@ -27,6 +27,12 @@ Stable releases and weekly pre-releases (`weekly-YYYY-MM-DD`, every Monday) are 
 
 The Android and iOS apps keep their data out of device backups and transfers, so encryption keys stay on the phone that made them.
 
+## Android updates
+
+Install the APK from [GitHub Releases](https://github.com/RobbyV2/RChat/releases). Android accepts an in-place update when the signing certificate matches and the build number increases. Stable and weekly builds share a signing certificate going forward. If you switch from a weekly build to stable, wait for a newer stable build.
+
+**Before removing an older installation**, confirm you can sign back into each account and export any [P2P identities](/docs/use/p2p/#your-p2p-identity) you need through **Settings → Sync config**. Uninstalling deletes local data. The 0.9.0 and 0.9.1 APKs used temporary signing keys, so the first build with the permanent key requires a fresh install.
+
 ## On a computer
 
 On Windows, choose the setup program for your account or the MSI for a managed installation. On macOS, open the disk image and drag the app to Applications. On Linux, install the package for your distribution or put the AppImage in a permanent folder and make the file executable.
