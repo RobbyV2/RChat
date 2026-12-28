@@ -11,6 +11,7 @@ import { eraseLetters } from '../platform/web_letters'
 import { eraseOfflineStore } from '../platform/web_offline_store'
 import { jsonOr, lit, obj, str } from '../schema'
 import { readLocal, writeLocal } from '../settings'
+import { hostedEventChannel } from '../room_event_navigation'
 
 const marker = obj({
   v: lit(1),
@@ -96,7 +97,9 @@ export function channelAllowed(
     !target ||
     !account.viewing.canView(target) ||
     !s.me?.servers.some(row => row.name === server) ||
-    (schedule ? kind !== 'voice' || !s.settings.room_events : kind !== 'text' && kind !== 'forum')
+    (schedule
+      ? hostedEventChannel(account, server, channel)?.kind !== 'voice'
+      : kind !== 'text' && kind !== 'forum')
   )
     return false
   const mask = channelMask(s, server, channel)

@@ -294,10 +294,10 @@ CREATE TABLE IF NOT EXISTS room_events(
   status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','live','ended','cancelled')),
   interested {INT} NOT NULL DEFAULT 0, created_by TEXT, created_at {INT} NOT NULL, started_at {INT},
   reminded {INT} NOT NULL DEFAULT 0, notice TEXT, notice_at {INT}, notice_after TEXT NOT NULL DEFAULT '',
-  revision {INT} NOT NULL DEFAULT 0);
+  revision {INT} NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'stage' CHECK(kind IN ('stage','voice','channel','external')), location TEXT);
 CREATE INDEX IF NOT EXISTS idx_room_events_server ON room_events(server, status, starts_at, id);
 CREATE INDEX IF NOT EXISTS idx_room_events_channel ON room_events(channel_id, starts_at);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_room_events_live ON room_events(channel_id) WHERE status = 'live';
 CREATE INDEX IF NOT EXISTS idx_room_events_due ON room_events(status, reminded, starts_at);
 CREATE INDEX IF NOT EXISTS idx_room_events_notice ON room_events(notice_at, id) WHERE notice IS NOT NULL;
 CREATE TABLE IF NOT EXISTS room_event_interest(

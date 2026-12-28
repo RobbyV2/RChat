@@ -4462,6 +4462,71 @@ pub(crate) async fn event_viewers(
     channel_viewers(db, server, channel, names, None).await
 }
 
+/// A scheduled event needs ordinary membership at delivery. Match the actual event or
+/// the recipient's current inbox stamp on the writer, including the hosting channel's
+/// present type and sensitivity. A staff grant cannot stand in for a member's view.
+pub(crate) async fn ws_sees_room_event(
+    _: &crate::ws::Layer,
+    db: &Db,
+    username: &str,
+    event: &crate::ws::WsEvent,
+) -> sqlx::Result<bool> {
+    use crate::api::rooms::events::CHANNEL_MATCH;
+    use crate::ws::WsEvent;
+
+    let settings = crate::api::Settings::cached(db).await;
+    if !settings.room_events {
+        return Ok(false);
+    }
+    let (server, channel, id, kind, title, matches) = match event {
+        WsEvent::RoomEvent { server, channel_id, id, event } => {
+            let (kind, title) = match event.as_deref() {
+                Some(e) if e.id == *id && e.channel_id == *channel_id && &e.server == server
+                    && !e.mine && !e.can_manage => (e.kind.as_str(), e.title.as_str()),
+                Some(_) => return Ok(false),
+                None => ("", ""),
+            };
+            (server, channel_id, id, kind, title,
+             "e.id = $4 AND (($5 = '' AND e.status IN ('cancelled', 'ended'))
+                 OR (e.kind = $5 AND e.title = $6 AND e.status IN ('scheduled', 'live')))")
+        }
+        WsEvent::Inbox { username: owner, server, channel_id, id, what, title } if owner == username => {
+            (server, channel_id, id, what.as_str(), title.as_str(),
+             "EXISTS (
+                SELECT 1 FROM room_event_pings p WHERE p.username = m.username
+                  AND p.event_id = e.id AND COALESCE(p.stamp, p.id) = $4 AND p.what = $5 AND p.seen = 0)
+              AND e.title = $6
+              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker = m.username AND b.blocked = e.created_by)")
+        }
+        _ => return Ok(false),
+    };
+    let waiting = Joined::waiting_sql(&settings);
+    // As in ws_channel_policy, channels without any view restriction need no per-user
+    // role lookup. Evaluate the others with the ordinary member evaluator.
+    let restricted = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
+        "SELECT CASE WHEN {} THEN 1 ELSE 0 END
+         FROM room_events e JOIN channels c ON c.id = e.channel_id
+         JOIN members m ON m.server = e.server
+         JOIN users u ON u.username = m.username AND u.password_hash <> '!purging'
+         WHERE e.server = $1 AND e.channel_id = $2 AND m.username = $3 AND {CHANNEL_MATCH}
+           AND m.gate BETWEEN 0 AND 3 AND m.gate NOT IN {waiting} AND {matches}",
+        private_sql()
+    )))
+    .bind(server)
+    .bind(channel)
+    .bind(username)
+    .bind(id)
+    .bind(kind)
+    .bind(title)
+    .fetch_optional(db)
+    .await?;
+    match restricted {
+        None => Ok(false),
+        Some(0) => Ok(true),
+        Some(_) => member_views(db, server, *channel, username).await,
+    }
+}
+
 /// The channel rights of `user` across the servers it is a member of (unread counts, the
 /// inbox), for the channels where they are not simply the rights of everyone: channels with rules
 /// or restrictions, every channel of a server whose @everyone lacks View, Send or Read history,

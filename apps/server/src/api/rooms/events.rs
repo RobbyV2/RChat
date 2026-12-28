@@ -1,4 +1,4 @@
-//! Scheduled stages. Scheduling never starts a microphone or joins a call.
+//! Scheduled server events. Scheduling never starts a microphone or joins a call.
 //! The job cursor lives on the event so edits can replace pending notifications
 //! atomically and a new jobs process can resume a partially delivered batch.
 use std::collections::HashSet;
@@ -6,13 +6,14 @@ use std::collections::HashSet;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use rchat_wire::{RoomEvent, VoiceStageAction};
+use rchat_wire::{RoomEvent, RoomEventKind, VoiceStageAction};
 use serde::{Deserialize, Serialize};
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 use utoipa::{IntoParams, ToSchema};
 
 use super::controls::announcement;
+use crate::api::access::joining::Joined;
 use crate::api::access::perms::Perm;
 use crate::api::access::switches::Switches;
 use crate::api::access::{
@@ -23,7 +24,7 @@ use crate::api::{
     ApiError, Authed, OkResp, Settings, SettingsExt as _, UserRef, cursor_int, decode_cursor,
     encode_cursor, ok, placeholders, user_from, user_refs,
 };
-use crate::db::{ChannelKind, Db, User, lock_server};
+use crate::db::{ChannelKind, Db, User, begin_write, lock_server};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -31,15 +32,42 @@ mod delivery;
 pub(crate) mod moderation;
 pub(crate) use delivery::run_due;
 #[cfg(test)]
+mod scheduled_tests;
+#[cfg(test)]
 mod tests;
 
 const GRACE: i64 = 2 * 3600;
 const PAGE: usize = 50;
-const FIELDS: &str = "e.id, e.server, e.channel_id, e.title, e.description, e.starts_at, e.ends_at, e.status, e.interested, e.created_by, e.created_at, e.started_at";
+// Both the scheduler's RETURNING rows and the API's joined SELECTs use this order.
+const EVENT_COLUMNS: &str = "id, server, channel_id, title, description, starts_at, ends_at, status, interested, created_by, created_at, started_at, kind, location";
 
-/// Details a room moderator supplies when scheduling a stage.
+fn fields() -> String {
+    format!("e.{}", EVENT_COLUMNS.replace(", ", ", e."))
+}
+
+// Recheck the hosting channel on each read, including after a text channel
+// becomes sensitive or is converted to another kind of channel.
+pub(crate) const CHANNEL_MATCH: &str = "c.server = e.server AND (
+    (c.kind = 'voice' AND e.kind IN ('stage','voice')) OR
+    (c.kind = 'text' AND c.subkind = '' AND c.sensitive = 0 AND e.kind IN ('channel','external'))
+)";
+
+pub(crate) struct Automatic(());
+
+/// A scheduled server event. Omit kind to schedule a moderated stage.
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct NewRoomEvent {
+    /// Stage and voice use a voice channel. Channel and external use a text channel.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub kind: RoomEventKind,
+    /// Required for external events only. Plain text, 1 to 100 characters.
+    pub location: Option<String>,
+    /// Up to eleven additional start times in strictly increasing order. Each
+    /// occurrence has the same planned duration and can be edited independently.
+    #[serde(default)]
+    #[schema(max_items = 11, required = false)]
+    pub repeat_starts: Vec<i64>,
     /// The event title and default stage topic, 1 to 120 characters after trimming.
     pub title: String,
     #[serde(default)]
@@ -47,20 +75,26 @@ pub struct NewRoomEvent {
     pub description: String,
     /// Unix seconds, five minutes to one year ahead.
     pub starts_at: i64,
-    /// Optional planned end in Unix seconds, later than the start. A moderator ends the stage.
+    /// Planned end in Unix seconds, later than the start. Required except for stages.
     pub ends_at: Option<i64>,
 }
 
 /// Changes to a scheduled event. Fields left out retain their previous values.
 #[derive(Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditRoomEvent {
+    /// Set to `live` to start a scheduled non-stage event or `ended` to end a live one.
+    /// Send this field alone. Use the stage controls for moderated stages.
+    pub status: Option<String>,
+    /// Replacement location for an upcoming external event, 1 to 100 characters.
+    pub location: Option<String>,
     /// The new title, 1 to 120 characters after trimming.
     pub title: Option<String>,
     /// The new description, up to 1,000 characters. An empty string clears it.
     pub description: Option<String>,
     /// New start in Unix seconds. A changed time must be five minutes to one year ahead.
     pub starts_at: Option<i64>,
-    /// Planned end in Unix seconds, later than the start. Send null to remove it.
+    /// Planned end in Unix seconds. A stage can clear this field with null.
     #[serde(default, deserialize_with = "end_time")]
     #[schema(value_type = Option<i64>, required = false)]
     pub ends_at: Option<Option<i64>>,
@@ -70,7 +104,7 @@ fn end_time<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i64>
     Option::<i64>::deserialize(d).map(Some)
 }
 
-/// Pagination for upcoming stages and lists of interested members.
+/// Pagination for upcoming events and lists of interested members.
 #[derive(Deserialize, IntoParams, Default)]
 #[into_params(parameter_in = Query)]
 pub struct RoomEventQuery {
@@ -78,12 +112,16 @@ pub struct RoomEventQuery {
     pub cursor: Option<String>,
 }
 
-/// One page of upcoming and live stages visible to the signed-in member.
+/// One page of upcoming and live events visible to the signed-in member.
 #[derive(Serialize, ToSchema)]
 pub struct RoomEventPage {
+    /// Supports timed voice, channel and external events and repeated dates.
+    /// Servers without this flag accept individual stages only.
+    #[schema(required = false)]
+    pub timed: bool,
     /// Up to 50 events in order of start time, with ties ordered by event id.
     pub events: Vec<RoomEvent>,
-    /// Visible rooms where this member can schedule a stage, including empty rooms.
+    /// Visible channels in which this member can schedule events, including empty channels.
     pub manageable: Vec<i64>,
     /// Cursor for the next page of events, or null on the last page.
     pub next: Option<String>,
@@ -132,6 +170,26 @@ impl NewRoomEvent {
                 "starts_at",
             ));
         }
+        if self.kind != RoomEventKind::Stage && self.ends_at.is_none() {
+            return Err(ApiError::invalid("Choose an end time", "ends_at"));
+        }
+        if self.kind == RoomEventKind::External {
+            let place = self.location.as_deref().unwrap_or_default().trim();
+            if !(1..=100).contains(&place.chars().count())
+                || place.chars().any(crate::api::names::hidden_char)
+            {
+                return Err(ApiError::invalid(
+                    "Enter a location of 1 to 100 characters",
+                    "location",
+                ));
+            }
+            self.location = Some(place.to_owned());
+        } else if self.location.is_some() {
+            return Err(ApiError::invalid(
+                "Only external events have a location",
+                "location",
+            ));
+        }
         if self
             .ends_at
             .is_some_and(|end| end <= self.starts_at || end > 253402300799)
@@ -141,7 +199,38 @@ impl NewRoomEvent {
                 "ends_at",
             ));
         }
+        if self.repeat_starts.len() > 11 {
+            return Err(ApiError::invalid(
+                "Choose at most 11 additional starts",
+                "repeat_starts",
+            ));
+        }
+        let mut previous = self.starts_at;
+        for &start in &self.repeat_starts {
+            if start <= previous || !(300..=365 * 86400).contains(&start.saturating_sub(now)) {
+                return Err(ApiError::invalid(
+                    "Choose increasing start times within the next year",
+                    "repeat_starts",
+                ));
+            }
+            self.end_at(start)?;
+            previous = start;
+        }
         Ok(())
+    }
+
+    fn end_at(&self, start: i64) -> Result<Option<i64>, ApiError> {
+        self.ends_at
+            .map(|end| {
+                start
+                    .checked_sub(self.starts_at)
+                    .and_then(|offset| end.checked_add(offset))
+                    .filter(|end| *end <= 253402300799)
+                    .ok_or_else(|| {
+                        ApiError::invalid("The last occurrence ends too late", "ends_at")
+                    })
+            })
+            .transpose()
     }
 }
 
@@ -163,6 +252,9 @@ fn event(r: &AnyRow) -> sqlx::Result<RoomEvent> {
         created_by: r.try_get(9)?,
         created_at: r.try_get(10)?,
         started_at: r.try_get(11)?,
+        kind: RoomEventKind::from_text(r.try_get::<&str, _>(12)?)
+            .ok_or_else(|| sqlx::Error::Protocol("invalid event kind".into()))?,
+        location: r.try_get(13)?,
         mine: false,
         can_manage: false,
     })
@@ -193,7 +285,11 @@ async fn room(db: &Db, user: &User, id: i64) -> Result<ResolvedChannel, ApiError
     enabled(db).await?;
     let channel = resolve_channel(db, id, Some(&user.plain()), &Proof::none()).await?;
     channel.server().member()?;
-    if channel.kind() != ChannelKind::Voice || !channel.rights().view() {
+    if channel.server().joined().waits()
+        || !channel.rights().view()
+        || !matches!(channel.kind(), ChannelKind::Voice | ChannelKind::Text)
+        || (channel.kind() == ChannelKind::Text && channel.sensitive())
+    {
         return Err(not_found());
     }
     Ok(channel)
@@ -204,12 +300,53 @@ pub(super) async fn managed(
     access: &ServerAccess,
     user: &str,
 ) -> Result<HashSet<i64>, ApiError> {
-    access.member()?;
-    let bits = match access.member_own_perms(db).await? {
-        Some(bits) => bits,
-        None => access.perms(db).await?,
-    };
+    let bits = own_bits(db, access).await?;
     managed_for(db, access, user, bits).await
+}
+
+async fn own_bits(db: &Db, access: &ServerAccess) -> Result<i64, ApiError> {
+    access.member()?;
+    match access.member_own_perms(db).await? {
+        Some(bits) => Ok(bits),
+        None => access.perms(db).await,
+    }
+}
+
+fn manages_text(access: &ServerAccess, user: &str, bits: i64) -> bool {
+    bits & Perm::ManageChannels as i64 != 0 || access.lite().creator.as_deref() == Some(user)
+}
+
+// This union is for the calendar only. Voice moderation and rank checks use
+// managed_for and never gain authority over a text channel.
+async fn event_managers(
+    db: &Db,
+    access: &ServerAccess,
+    user: &str,
+) -> Result<HashSet<i64>, ApiError> {
+    let bits = own_bits(db, access).await?;
+    let mut ids = managed_for(db, access, user, bits).await?;
+    if manages_text(access, user, bits) {
+        ids.extend(sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM channels WHERE server=$1 AND kind='text' AND subkind='' AND sensitive=0"
+        ).bind(access.name()).fetch_all(db).await?);
+    }
+    Ok(ids)
+}
+
+async fn organizer(db: &Db, channel: &ResolvedChannel, user: &str) -> Result<(), ApiError> {
+    if channel.kind() == ChannelKind::Voice {
+        return moderator(db, channel, user).await;
+    }
+    let access = channel.server();
+    access.joined().check()?;
+    channel.timeout_gate(db).await?;
+    if !manages_text(access, user, own_bits(db, access).await?) {
+        return Err(ApiError::perm(
+            "Manage channels is required to schedule events here",
+            "ManageChannels",
+        ));
+    }
+    Ok(())
 }
 
 async fn managed_for(
@@ -234,6 +371,10 @@ pub(crate) async fn moderator(
     channel: &ResolvedChannel,
     user: &str,
 ) -> Result<(), ApiError> {
+    if channel.kind() != ChannelKind::Voice {
+        return Err(not_found());
+    }
+    channel.server().joined().check()?;
     channel.timeout_gate(db).await?;
     if !managed(db, channel.server(), user)
         .await?
@@ -248,11 +389,14 @@ pub(crate) async fn moderator(
 }
 
 async fn event_room(db: &Db, user: &User, id: i64) -> Result<ResolvedChannel, ApiError> {
-    let cid = sqlx::query_scalar("SELECT channel_id FROM room_events WHERE id = $1")
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(not_found)?;
+    let cid = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT e.channel_id FROM room_events e JOIN channels c ON c.id=e.channel_id
+         WHERE e.id=$1 AND {CHANNEL_MATCH}"
+    )))
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(not_found)?;
     room(db, user, cid).await
 }
 
@@ -271,6 +415,10 @@ async fn list(
             (cursor_int(&parts[0])?, cursor_int(&parts[1])?)
         }
     };
+    if access.joined().waits() {
+        return Err(not_found());
+    }
+    let fields = fields();
     let rights = access.channel_rights(db).await?;
     // A list entry or ownership must not bypass a timeout or a pending gate.
     // Keep the schedule readable without offering a write the API will refuse.
@@ -280,7 +428,7 @@ async fn list(
     {
         HashSet::new()
     } else {
-        managed(db, access, username).await?
+        event_managers(db, access, username).await?
     };
     let mut manageable: Vec<_> = managers
         .iter()
@@ -290,21 +438,23 @@ async fn list(
     manageable.sort_unstable();
     let mut events = Vec::new();
     // Page through hidden rows too, without exposing them in a cursor or leaving gaps.
+    let now = state.clock.unix();
     let mut cursor = (start, id);
     while events.len() <= PAGE {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {FIELDS}, i.username FROM room_events e LEFT JOIN room_event_interest i ON i.event_id = e.id AND i.username = $2
-             WHERE e.server = $1 AND (e.status = 'live' OR (e.status = 'scheduled' AND e.starts_at > $3))
+            "SELECT {fields}, i.username AS subscriber FROM room_events e JOIN channels c ON c.id = e.channel_id AND {CHANNEL_MATCH} LEFT JOIN room_event_interest i ON i.event_id = e.id AND i.username = $2
+             WHERE e.server = $1 AND ((e.kind = 'stage' AND (e.status = 'live' OR (e.status = 'scheduled' AND e.starts_at > $3)))
+                OR (e.kind <> 'stage' AND e.status IN ('scheduled','live') AND e.ends_at > $7))
              AND ($4 = 0 OR e.channel_id = $4) AND (e.starts_at > $5 OR (e.starts_at = $5 AND e.id > $6))
              ORDER BY e.starts_at, e.id LIMIT 51"
-        ))).bind(access.name()).bind(username).bind(state.clock.unix() - GRACE)
-            .bind(only.unwrap_or(0)).bind(cursor.0).bind(cursor.1).fetch_all(db).await?;
+        ))).bind(access.name()).bind(username).bind(now - GRACE)
+            .bind(only.unwrap_or(0)).bind(cursor.0).bind(cursor.1).bind(now).fetch_all(db).await?;
         for r in &rows {
             let mut item = event(r)?;
             cursor = (item.starts_at, item.id);
             if rights.shows(item.channel_id) {
                 item.can_manage = managers.contains(&item.channel_id);
-                item.mine = r.try_get::<Option<String>, _>(12)?.is_some();
+                item.mine = r.try_get::<Option<String>, _>("subscriber")?.is_some();
                 events.push(item);
             }
         }
@@ -318,13 +468,14 @@ async fn list(
     });
     events.truncate(PAGE);
     Ok(Json(RoomEventPage {
+        timed: true,
         events,
         manageable,
         next,
     }))
 }
 
-/// The next few stages across this account's servers for Home.
+/// The next few events across this account's servers for Home.
 ///
 /// Returns up to eight upcoming or live events, soonest first, across servers the signed-in
 /// member has joined. Rooms the member cannot view are excluded. Use the server or room list to
@@ -337,6 +488,9 @@ pub(crate) async fn upcoming_events(
 ) -> Result<Json<Vec<RoomEvent>>, ApiError> {
     let db = &state.db;
     enabled(db).await?;
+    let fields = fields();
+    let now = state.clock.unix();
+    let waiting = Joined::waiting_sql(&Settings::cached(db).await);
     let rights = crate::api::access::member_channel_rights(db, &user.plain()).await?;
     let hidden = rights
         .iter()
@@ -349,26 +503,29 @@ pub(crate) async fn upcoming_events(
         format!(" AND e.channel_id NOT IN ({})", hidden.join(","))
     };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {FIELDS}, i.username FROM room_events e
+        "SELECT {fields}, i.username AS subscriber FROM room_events e
+         JOIN channels c ON c.id=e.channel_id AND {CHANNEL_MATCH}
          JOIN members m ON m.server = e.server AND m.username = $1
          LEFT JOIN room_event_interest i ON i.event_id = e.id AND i.username = $1
-         WHERE (e.status = 'live' OR (e.status = 'scheduled' AND e.starts_at > $2)){exclude}
+         WHERE m.gate NOT IN {waiting} AND ((e.kind = 'stage' AND (e.status = 'live' OR (e.status = 'scheduled' AND e.starts_at > $2)))
+            OR (e.kind <> 'stage' AND e.status IN ('scheduled','live') AND e.ends_at > $3)){exclude}
          ORDER BY e.starts_at, e.id LIMIT 8"
     )))
     .bind(&user.username)
-    .bind(state.clock.unix() - GRACE)
+    .bind(now - GRACE)
+    .bind(now)
     .fetch_all(db)
     .await?;
     let mut out = Vec::new();
     for row in &rows {
         let mut item = event(row)?;
-        item.mine = row.try_get::<Option<String>, _>(12)?.is_some();
+        item.mine = row.try_get::<Option<String>, _>("subscriber")?.is_some();
         out.push(item);
     }
     Ok(Json(out))
 }
 
-/// List upcoming and live stages in rooms the member can see, soonest first.
+/// List upcoming and live events in channels the member can see, soonest first.
 ///
 /// Lists up to 50 upcoming and live events in this server per page. Only members can read the
 /// schedule. Each event includes the caller's reminder choice and management rights.
@@ -387,10 +544,10 @@ pub(crate) async fn server_events(
     list(&state, &access, &user.username, None, q).await
 }
 
-/// List upcoming and live stages in one room.
+/// List upcoming and live events in one channel.
 ///
-/// Returns up to 50 events for a voice room the signed-in member can view. The manageable list
-/// includes the room when the caller can schedule a stage there, even if its schedule is empty.
+/// Returns up to 50 events for a channel the signed-in member can view. The manageable list
+/// includes the channel when the caller can schedule an event there, even if its schedule is empty.
 #[utoipa::path(get, path = "/api/v1/channels/{id}/events", tag = "Servers",
     params(("id" = i64, Path, description = "Room id"), RoomEventQuery),
     responses((status = 200, description = "Up to 50 events", body = RoomEventPage), (status = 401, description = "Sign in with a valid bearer token", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
@@ -409,35 +566,89 @@ async fn record(
     channel: &ResolvedChannel,
     action: Action,
     id: i64,
+    status: &str,
 ) -> Result<(), ApiError> {
-    let at = audit::channel_ref(&mut *conn, channel.id())
-        .await?
-        .ok_or_else(not_found)?;
     let server = channel.server();
-    audit::record(
+    record_change(
         conn,
-        audit::channel_entry(server.name(), &server.channel_actor(false), action, &at)
-            .details(Details::new().channel(&at).set("event_id", id)),
+        server.name(),
+        channel.id(),
+        id,
+        status,
+        action,
+        &server.channel_actor(false),
     )
     .await?;
     Ok(())
 }
 
-async fn loaded(conn: &mut AnyConnection, id: i64, username: &str) -> sqlx::Result<RoomEvent> {
+async fn automatic_change(
+    conn: &mut AnyConnection,
+    server: &str,
+    channel: i64,
+    id: i64,
+    status: &str,
+) -> sqlx::Result<()> {
+    let action = if status == "cancelled" {
+        Action::EventCancel
+    } else {
+        Action::EventUpdate
+    };
+    record_change(
+        conn,
+        server,
+        channel,
+        id,
+        status,
+        action,
+        &audit::Actor::room_event(&Automatic(())),
+    )
+    .await
+}
+
+async fn record_change(
+    conn: &mut AnyConnection,
+    server: &str,
+    channel: i64,
+    id: i64,
+    status: &str,
+    action: Action,
+    actor: &audit::Actor,
+) -> sqlx::Result<()> {
+    let at = audit::channel_ref(&mut *conn, channel)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
+    audit::record(
+        conn,
+        audit::channel_entry(server, actor, action, &at).details(
+            Details::new()
+                .channel(&at)
+                .set("event_id", id)
+                .set("status", status),
+        ),
+    )
+    .await
+}
+
+async fn loaded(conn: &mut AnyConnection, id: i64, username: &str) -> Result<RoomEvent, ApiError> {
+    let fields = fields();
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {FIELDS}, i.username FROM room_events e LEFT JOIN room_event_interest i ON i.event_id = e.id AND i.username = $2 WHERE e.id = $1"
-    ))).bind(id).bind(username).fetch_one(conn).await?;
+        "SELECT {fields}, i.username AS subscriber FROM room_events e JOIN channels c ON c.id = e.channel_id AND {CHANNEL_MATCH} LEFT JOIN room_event_interest i ON i.event_id = e.id AND i.username = $2 WHERE e.id = $1"
+    ))).bind(id).bind(username).fetch_optional(conn).await?.ok_or_else(not_found)?;
     let mut out = event(&row)?;
-    out.mine = row.try_get::<Option<String>, _>(12)?.is_some();
+    out.mine = row.try_get::<Option<String>, _>("subscriber")?.is_some();
     out.can_manage = true;
     Ok(out)
 }
 
-/// Schedule a stage as a room moderator.
+/// Schedule a server event or a series of independent occurrences.
 ///
-/// A room moderator sets the title, description and planned start. The server allows up to
-/// ROOM_EVENTS_MAX upcoming stages. A moderator must start the stage within two hours of the
-/// planned time or the server cancels it.
+/// Voice channels accept stages and voice events from their moderators. Text channels
+/// accept channel and external events from the owner or a member with Manage channels.
+/// Only non-sensitive text channels are eligible. The entire series must fit the
+/// upcoming event limit. A successful response contains the first occurrence.
+/// Moderators start stages within two hours of their planned start. All other
+/// kinds start and end automatically and can also be started or ended early.
 #[utoipa::path(post, path = "/api/v1/channels/{id}/events", tag = "Servers", request_body = NewRoomEvent,
     params(("id" = i64, Path, description = "Room id")),
     responses((status = 200, description = "Scheduled event", body = RoomEvent), (status = 409, description = "Upcoming event limit reached"), (status = 401, description = "Sign in with a valid bearer token", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
@@ -449,37 +660,98 @@ pub(crate) async fn create_event(
 ) -> Result<Json<RoomEvent>, ApiError> {
     let db = &state.db;
     let channel = room(db, &user, id).await?;
-    moderator(db, &channel, &user.username).await?;
+    organizer(db, &channel, &user.username).await?;
+    let expected = match req.kind {
+        RoomEventKind::Stage | RoomEventKind::Voice => ChannelKind::Voice,
+        RoomEventKind::Channel | RoomEventKind::External => ChannelKind::Text,
+    };
+    if channel.kind() != expected {
+        return Err(ApiError::invalid(
+            "Choose an event kind for this channel",
+            "kind",
+        ));
+    }
+    let server = channel.server().name();
+    let mut tx = begin_write(db).await?;
+    lock_server(&mut tx, server).await?;
     let now = state.clock.unix();
     req.validate(now, None)?;
-    let server = channel.server().name();
-    let mut tx = db.begin().await?;
-    lock_server(&mut tx, server).await?;
-    let eid: i64 = sqlx::query_scalar(
-        "INSERT INTO room_events(server, channel_id, title, description, starts_at, ends_at, created_by, created_at)
-         SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE (SELECT COUNT(*) FROM room_events WHERE server = $1 AND status = 'scheduled' AND starts_at > $9) < $10 RETURNING id"
-    ).bind(server).bind(id).bind(req.title).bind(req.description).bind(req.starts_at).bind(req.ends_at)
-        .bind(&user.username).bind(now).bind(now - GRACE).bind(state.limits.room_events_max)
-        .fetch_optional(&mut *tx).await?.ok_or_else(|| conflict("This server has too many upcoming events"))?;
-    record(&mut tx, &channel, Action::EventCreate, eid).await?;
-    let out = loaded(&mut tx, eid, &user.username).await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM room_events WHERE server=$1
+         AND ((kind='stage' AND status='scheduled' AND starts_at>$2)
+           OR (kind<>'stage' AND status IN ('scheduled','live') AND ends_at>$3))",
+    )
+    .bind(server)
+    .bind(now - GRACE)
+    .bind(now)
+    .fetch_one(&mut *tx)
+    .await?;
+    let total = 1 + req.repeat_starts.len();
+    if state.limits.room_events_max.saturating_sub(count) < total as i64 {
+        return Err(conflict("This server has too many upcoming events"));
+    }
+    let mut events = Vec::with_capacity(total);
+    for start in std::iter::once(req.starts_at).chain(req.repeat_starts.iter().copied()) {
+        let eid: i64 = sqlx::query_scalar(
+            "INSERT INTO room_events(server, channel_id, title, description, starts_at, ends_at, created_by, created_at, kind, location)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id"
+        ).bind(server).bind(id).bind(&req.title).bind(&req.description)
+            .bind(start).bind(req.end_at(start)?).bind(&user.username).bind(now)
+            .bind(req.kind.as_str()).bind(req.location.as_deref())
+            .fetch_one(&mut *tx).await?;
+        record(&mut tx, &channel, Action::EventCreate, eid, "scheduled").await?;
+        events.push(loaded(&mut tx, eid, &user.username).await?);
+    }
     tx.commit().await?;
-    announce(&state, &out);
-    Ok(Json(out))
+    for item in &events {
+        announce(&state, item);
+    }
+    Ok(Json(events.swap_remove(0)))
 }
 
 // A write first locks the event. On both databases this serializes edits,
 // delivery cursor changes and the count check with changes to membership.
 async fn scheduled(conn: &mut AnyConnection, id: i64, now: i64) -> Result<(), ApiError> {
-    let n = sqlx::query("UPDATE room_events SET revision = revision + 1 WHERE id = $1 AND status = 'scheduled' AND starts_at > $2")
-        .bind(id).bind(now - GRACE).execute(conn).await?.rows_affected();
+    let n = sqlx::query("UPDATE room_events SET revision = revision + 1 WHERE id = $1 AND status = 'scheduled' AND ((kind='stage' AND starts_at>$2) OR (kind<>'stage' AND starts_at>$3))")
+        .bind(id).bind(now - GRACE).bind(now).execute(conn).await?.rows_affected();
     if n == 0 {
         return Err(conflict("This event is no longer scheduled"));
     }
     Ok(())
 }
 
-/// Change the schedule or details of an upcoming stage.
+// The conditional write also serializes this change with the timed jobs.
+async fn transition(
+    conn: &mut AnyConnection,
+    id: i64,
+    now: i64,
+    status: &str,
+) -> Result<(), ApiError> {
+    let result = match status {
+        "live" => sqlx::query(
+            "UPDATE room_events SET status='live',started_at=$2,reminded=1,revision=revision+1
+             WHERE id=$1 AND status='scheduled' AND kind IN ('voice','channel','external') AND ends_at>$2"
+        ).bind(id).bind(now).execute(&mut *conn).await?,
+        // A timed event is live from starts_at even before the next jobs
+        // tick. Ending it during that gap must suppress its pending alert.
+        "ended" => sqlx::query(
+            "UPDATE room_events SET status='ended',started_at=COALESCE(started_at,starts_at),
+                notice=NULL,notice_at=$2,notice_after='',reminded=1,revision=revision+1
+             WHERE id=$1 AND kind IN ('voice','channel','external') AND ends_at>$2
+               AND (status='live' OR (status='scheduled' AND starts_at<=$2))"
+        ).bind(id).bind(now).execute(&mut *conn).await?,
+        _ => return Err(ApiError::invalid("Choose live or ended", "status")),
+    };
+    if result.rows_affected() != 1 {
+        return Err(conflict("This event cannot make that change"));
+    }
+    if status == "live" {
+        delivery::queue(conn, id, "live", now).await?;
+    }
+    Ok(())
+}
+
+/// Edit the details of a scheduled event or change a non-stage event's status.
 ///
 /// A room moderator can edit an event until it starts or is cancelled. Moving its start by more
 /// than 15 minutes updates the inbox of each member who asked for reminders.
@@ -493,20 +765,42 @@ pub(crate) async fn edit_event(
     Json(req): Json<EditRoomEvent>,
 ) -> Result<Json<RoomEvent>, ApiError> {
     let channel = event_room(&state.db, &user, id).await?;
-    moderator(&state.db, &channel, &user.username).await?;
+    organizer(&state.db, &channel, &user.username).await?;
+    let mut tx = begin_write(&state.db).await?;
     let now = state.clock.unix();
-    let mut tx = state.db.begin().await?;
+    if let Some(status) = req.status {
+        if req.title.is_some()
+            || req.description.is_some()
+            || req.starts_at.is_some()
+            || req.ends_at.is_some()
+            || req.location.is_some()
+        {
+            return Err(ApiError::invalid(
+                "Send a status change separately from event details",
+                "status",
+            ));
+        }
+        transition(&mut tx, id, now, &status).await?;
+        record(&mut tx, &channel, Action::EventUpdate, id, &status).await?;
+        let out = loaded(&mut tx, id, &user.username).await?;
+        tx.commit().await?;
+        announce(&state, &out);
+        return Ok(Json(out));
+    }
     scheduled(&mut tx, id, now).await?;
     let old = loaded(&mut tx, id, &user.username).await?;
     let mut event = NewRoomEvent {
+        kind: old.kind,
+        location: req.location.or(old.location),
+        repeat_starts: Vec::new(),
         title: req.title.unwrap_or(old.title),
         description: req.description.unwrap_or(old.description),
         starts_at: req.starts_at.unwrap_or(old.starts_at),
         ends_at: req.ends_at.unwrap_or(old.ends_at),
     };
     event.validate(now, Some(old.starts_at))?;
-    sqlx::query("UPDATE room_events SET title = $2, description = $3, reminded = CASE WHEN starts_at = $4 THEN reminded ELSE 0 END, starts_at = $4, ends_at = $5 WHERE id = $1")
-        .bind(id).bind(event.title).bind(event.description).bind(event.starts_at).bind(event.ends_at).execute(&mut *tx).await?;
+    sqlx::query("UPDATE room_events SET title = $2, description = $3, reminded = CASE WHEN starts_at = $4 THEN reminded ELSE 0 END, starts_at = $4, ends_at = $5, location=$6 WHERE id = $1")
+        .bind(id).bind(event.title).bind(event.description).bind(event.starts_at).bind(event.ends_at).bind(event.location).execute(&mut *tx).await?;
     if event.starts_at.abs_diff(old.starts_at) > 15 * 60 {
         delivery::queue(&mut tx, id, "moved", now).await?;
     } else if old.starts_at != event.starts_at {
@@ -515,17 +809,17 @@ pub(crate) async fn edit_event(
             .execute(&mut *tx)
             .await?;
     }
-    record(&mut tx, &channel, Action::EventUpdate, id).await?;
+    record(&mut tx, &channel, Action::EventUpdate, id, "scheduled").await?;
     let out = loaded(&mut tx, id, &user.username).await?;
     tx.commit().await?;
     announce(&state, &out);
     Ok(Json(out))
 }
 
-/// Cancel an upcoming stage and notify the people who asked.
+/// Cancel one upcoming event and notify the people who asked.
 ///
 /// A room moderator removes a scheduled event from upcoming lists. The server updates the inbox
-/// of members who requested reminders. Use the stage endpoint to end a live event.
+/// of members who requested reminders. Use the stage controls to end a live stage.
 #[utoipa::path(delete, path = "/api/v1/events/{id}", tag = "Servers",
     params(("id" = i64, Path, description = "Event id")),
     responses((status = 200, description = "Cancelled", body = OkResp), (status = 401, description = "Sign in with a valid bearer token", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
@@ -535,8 +829,8 @@ pub(crate) async fn cancel_event(
     Path(id): Path<i64>,
 ) -> Result<Json<OkResp>, ApiError> {
     let channel = event_room(&state.db, &user, id).await?;
-    moderator(&state.db, &channel, &user.username).await?;
-    let mut tx = state.db.begin().await?;
+    organizer(&state.db, &channel, &user.username).await?;
+    let mut tx = begin_write(&state.db).await?;
     let now = state.clock.unix();
     scheduled(&mut tx, id, now).await?;
     sqlx::query("UPDATE room_events SET status = 'cancelled' WHERE id = $1")
@@ -544,7 +838,7 @@ pub(crate) async fn cancel_event(
         .execute(&mut *tx)
         .await?;
     delivery::queue(&mut tx, id, "cancelled", now).await?;
-    record(&mut tx, &channel, Action::EventCancel, id).await?;
+    record(&mut tx, &channel, Action::EventCancel, id, "cancelled").await?;
     let out = loaded(&mut tx, id, &user.username).await?;
     tx.commit().await?;
     announce(&state, &out);
@@ -557,15 +851,20 @@ async fn interest(
     id: i64,
     mine: bool,
 ) -> Result<Json<RoomEventInterest>, ApiError> {
-    event_room(&state.db, user, id).await?;
+    let channel = event_room(&state.db, user, id).await?;
+    if mine {
+        channel.server().joined().check()?;
+        channel.timeout_gate(&state.db).await?;
+    }
+    let mut tx = begin_write(&state.db).await?;
     let now = state.clock.unix();
-    let mut tx = state.db.begin().await?;
     let count: i64 = sqlx::query_scalar(
-        "UPDATE room_events SET interested = interested WHERE id = $1 AND ((status = 'scheduled' AND starts_at > $2) OR $3 = 0) RETURNING interested"
+        "UPDATE room_events SET interested = interested WHERE id = $1 AND ((status='scheduled' AND ((kind='stage' AND starts_at>$2) OR (kind<>'stage' AND starts_at>$4))) OR $3=0) RETURNING interested"
     )
     .bind(id)
     .bind(now - GRACE)
     .bind(i64::from(mine))
+    .bind(now)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| conflict("This event is no longer scheduled"))?;
@@ -600,7 +899,7 @@ async fn interest(
     }))
 }
 
-/// Ask for a reminder at the scheduled time and an alert when the moderator starts.
+/// Ask for a start alert and, for a moderated stage, a scheduled-time reminder.
 ///
 /// A member who can view the room can opt in while the event is scheduled. Repeating the request
 /// keeps one subscription. New subscriptions stop at ROOM_EVENT_INTEREST_MAX members per event.
@@ -645,15 +944,25 @@ pub(crate) async fn interested(
 ) -> Result<Json<RoomEventPeople>, ApiError> {
     let db = &state.db;
     let channel = event_room(db, &user, id).await?;
-    moderator(db, &channel, &user.username).await?;
+    organizer(db, &channel, &user.username).await?;
     let mut cursor = match q.cursor {
         Some(raw) => decode_cursor(&raw, 1)?[0].clone(),
         None => String::new(),
     };
     let mut names = Vec::new();
+    let waiting = Joined::waiting_sql(&Settings::cached(db).await);
     while names.len() <= PAGE {
-        let rows: Vec<String> = sqlx::query_scalar("SELECT username FROM room_event_interest WHERE event_id = $1 AND username > $2 ORDER BY username LIMIT 51")
-            .bind(id).bind(&cursor).fetch_all(db).await?;
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT i.username FROM room_event_interest i
+             JOIN members m ON m.username=i.username AND m.server=$3
+             WHERE i.event_id=$1 AND i.username>$2 AND m.gate NOT IN {waiting}
+             ORDER BY i.username LIMIT 51"
+        )))
+        .bind(id)
+        .bind(&cursor)
+        .bind(channel.server().name())
+        .fetch_all(db)
+        .await?;
         names.extend(channel.viewers_among(db, &rows, None).await?);
         if rows.len() <= PAGE {
             break;
@@ -714,13 +1023,13 @@ pub(crate) async fn start_event(
             ));
         }
     };
-    let now = state.clock.unix();
-    let mut tx = state.db.begin().await?;
+    let mut tx = begin_write(&state.db).await?;
     lock_server(&mut tx, channel.server().name()).await?;
+    let now = state.clock.unix();
     let updated = sqlx::query(
         "UPDATE room_events SET status = 'live', started_at = $3, reminded = 1, notice = NULL, revision = revision + 1
-         WHERE id = $1 AND channel_id = $2 AND status = 'scheduled' AND starts_at > $4
-         AND NOT EXISTS(SELECT 1 FROM room_events WHERE channel_id = $2 AND status = 'live')"
+         WHERE id = $1 AND channel_id = $2 AND kind = 'stage' AND status = 'scheduled' AND starts_at > $4
+         AND NOT EXISTS(SELECT 1 FROM room_events WHERE channel_id = $2 AND kind = 'stage' AND status = 'live')"
     ).bind(req.event_id).bind(id).bind(now).bind(now - GRACE).execute(&mut *tx).await?.rows_affected();
     if updated == 0 || state.hub.stage_live(id) {
         return Err(conflict("There is no available stage for that event"));
@@ -741,6 +1050,7 @@ pub(crate) async fn start_event(
     } else {
         None
     };
+    record(&mut tx, &channel, Action::EventUpdate, out.id, "live").await?;
     tx.commit().await?;
     state.hub.voice_stage(
         &user.username,
@@ -774,7 +1084,7 @@ pub(crate) async fn end_event(
         return Err(conflict("No stage is live here"));
     }
     if let Some(current) = state.hub.live_event(id)
-        && !finish(&state, id, current).await?
+        && !finish_by(&state, id, current, &user.username).await?
     {
         return Err(conflict("No event is live here"));
     }
@@ -784,20 +1094,64 @@ pub(crate) async fn end_event(
     Ok(ok())
 }
 
-/// Also called for a regular websocket stage end and after the last seat leaves.
+/// Finalize a stage after its last seat has gone. A live moderator or
+/// another replica may have restored the same stage since the job scan.
 pub(crate) async fn finish(state: &AppState, channel: i64, expected: i64) -> sqlx::Result<bool> {
-    // Starting atomically replaced any time reminder. Keep the start notice
-    // and its cursor even if the stage ended before all batches ran.
-    let row = sqlx::query("UPDATE room_events SET status = 'ended', revision = revision + 1 WHERE channel_id = $1 AND status = 'live' AND id = $2 RETURNING id, server")
-        .bind(channel).bind(expected).fetch_optional(&state.db).await?;
-    if let Some(row) = row {
-        state.hub.broadcast(WsEvent::RoomEvent {
-            server: row.try_get(1)?,
-            channel_id: channel,
-            id: row.try_get(0)?,
-            event: None,
-        });
-        return Ok(true);
+    finish_stage(state, channel, expected, None).await
+}
+
+/// A moderator's explicit stage end through HTTP, WebSocket or a relay.
+pub(crate) async fn finish_by(
+    state: &AppState,
+    channel: i64,
+    expected: i64,
+    username: &str,
+) -> sqlx::Result<bool> {
+    finish_stage(state, channel, expected, Some(username)).await
+}
+
+async fn finish_stage(
+    state: &AppState,
+    channel: i64,
+    expected: i64,
+    username: Option<&str>,
+) -> sqlx::Result<bool> {
+    let mut tx = begin_write(&state.db).await?;
+    // Retain the stage start notice and cursor even after a short stage.
+    let server: Option<String> = sqlx::query_scalar(
+        "UPDATE room_events SET status='ended',revision=revision+1
+         WHERE channel_id=$1 AND kind='stage' AND status='live' AND id=$2 RETURNING server",
+    )
+    .bind(channel)
+    .bind(expected)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(server) = server else {
+        return Ok(false);
+    };
+    if let Some(user) = username {
+        record_change(
+            &mut tx,
+            &server,
+            channel,
+            expected,
+            "ended",
+            Action::EventUpdate,
+            &audit::Actor::recorded(user, false),
+        )
+        .await?;
+    } else {
+        if state.hub.live_event(channel) == Some(expected) {
+            return Ok(false);
+        }
+        automatic_change(&mut tx, &server, channel, expected, "ended").await?;
     }
-    Ok(false)
+    tx.commit().await?;
+    state.hub.broadcast(WsEvent::RoomEvent {
+        server,
+        channel_id: channel,
+        id: expected,
+        event: None,
+    });
+    Ok(true)
 }

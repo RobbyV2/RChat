@@ -11,7 +11,7 @@ const WORDS: Record<InboxKind, string> = {
   friend_accept: 'accepted your friend request',
   following: 'in a thread you follow',
   event_due: 'scheduled an event for now',
-  event_started: 'scheduled a stage that started',
+  event_started: 'scheduled an event that has started',
   event_moved: 'has a rescheduled event',
   event_cancelled: 'has a cancelled event',
 }

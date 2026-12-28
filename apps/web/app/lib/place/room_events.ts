@@ -3,18 +3,21 @@ import type { RoomEvent } from '../api/gen'
 import { peerEventRoom } from '../p2p/room_events'
 import { errorText } from '../slices/ctx'
 import {
-  eventStatus,
+  eventKind,
   readSchedule,
+  statusAt,
   type EventDetails,
+  type EventKind,
   type EventList,
   type ScheduledStage,
 } from '../room_events'
-import { openHostedEventRoom } from '../room_event_navigation'
+import { eventMember, hostedEventChannel, openHostedEventRoom } from '../room_event_navigation'
+import { eventId } from '../room_event_fragment'
 import { built, cell, type Live } from './live'
 import type { HostedServer, P2pRoom } from './place'
 
 export type EventPlace = HostedServer | P2pRoom
-type Page = EventList & { busy: boolean; error?: string }
+type Page = EventList & { busy: boolean; ready?: boolean; error?: string }
 const empty: Page = { busy: false, events: [], manageable: [] }
 
 // Tie every asynchronous result to the account which opened this place, including
@@ -28,6 +31,8 @@ export function hostedStage(e: RoomEvent): ScheduledStage {
   return {
     id: String(e.id),
     channel: String(e.channel_id),
+    kind: e.kind ?? 'stage',
+    location: e.kind === 'external' ? e.location : null,
     title: e.title,
     description: e.description,
     starts_at: e.starts_at,
@@ -42,33 +47,57 @@ export function hostedStage(e: RoomEvent): ScheduledStage {
   }
 }
 
-export function visibleRoom(place: EventPlace, ch: string): boolean {
+export function eventRoomKind(place: EventPlace, ch: string): 'text' | 'voice' | undefined {
   const { account } = place
   if (place.kind === 'p2pRoom') {
     const s = place.app.useP2p.getState()
-    return (
+    if (
       place.app.isCurrent() &&
       s.account === account.store.getState().me?.username &&
       peerEventRoom(s, place.room, ch) &&
       place.app.peerVisible(s, place.room, ch)
     )
+      return 'voice'
+    return undefined
   }
-  const s = account.store.getState()
-  const target = account.viewing.instanceTarget(s, place.server, Number(ch))
-  return (
-    !!s.settings.room_events &&
-    !!s.me?.servers.some(v => v.name === place.server) &&
-    !!s.servers[place.server]?.channels.some(c => c.id === Number(ch) && c.kind === 'voice') &&
-    !!target &&
-    !!account.viewing.canView(target)
-  )
+  if (!eventId(ch)) return undefined
+  const kind = hostedEventChannel(account, place.server, Number(ch))?.kind
+  return kind === 'voice' || kind === 'text' ? kind : undefined
+}
+
+export function visibleRoom(place: EventPlace, ch: string, kind?: EventKind): boolean {
+  const room = eventRoomKind(place, ch)
+  if (!room || kind === undefined) return !!room
+  if (place.kind === 'p2pRoom') return kind === 'stage'
+  return room === 'voice'
+    ? kind === 'voice' || kind === 'stage'
+    : kind === 'channel' || kind === 'external'
 }
 
 export function roomName(place: EventPlace, ch: string) {
   return place.kind === 'p2pRoom'
     ? place.app.useP2p.getState().servers[place.room]?.channels.find(c => c.id === ch)?.name
-    : place.account.store.getState().servers[place.server]?.channels.find(c => c.id === Number(ch))
-        ?.name
+    : eventId(ch)
+      ? hostedEventChannel(place.account, place.server, Number(ch))?.name
+      : undefined
+}
+
+function hostedList(
+  place: HostedServer,
+  { events, manageable, timed }: Awaited<ReturnType<typeof readSchedule>>
+): EventList {
+  const rooms = new Set(manageable)
+  return {
+    timed: timed === true,
+    events: events.map(e => ({
+      ...hostedStage(e),
+      canManage:
+        e.can_manage && rooms.has(e.channel_id) && (timed === true || eventKind(e) === 'stage'),
+    })),
+    manageable: manageable
+      .map(String)
+      .filter(ch => timed === true || eventRoomKind(place, ch) === 'voice'),
+  }
 }
 
 async function fetchEvents(place: EventPlace, current: () => boolean): Promise<EventList> {
@@ -76,21 +105,14 @@ async function fetchEvents(place: EventPlace, current: () => boolean): Promise<E
   const { account, server } = place
   const signal = account.lifetime.sessionMark()
   await account.lifetime.live(account.store.getState().discoverChannels(server))
-  const { events, manageable } = await readSchedule(server, cursor => {
+  const schedule = await readSchedule(server, cursor => {
     if (!current()) return null
     return eventRequest(
       place,
       ask.call(ops.server_events, { path: { name: server }, query: { cursor }, signal })
     )
   })
-  const rooms = new Set(manageable)
-  return {
-    events: events.map(e => ({
-      ...hostedStage(e),
-      canManage: e.can_manage && rooms.has(e.channel_id),
-    })),
-    manageable: manageable.map(String),
-  }
+  return hostedList(place, schedule)
 }
 
 // A sidebar may have dozens of rooms. All its rows, the stage and the dialog
@@ -124,10 +146,10 @@ function source(place: EventPlace): {
     if (
       !subscribers ||
       (place.kind === 'hostedServer'
-        ? !s.settings.room_events || !s.me?.servers.some(v => v.name === place.server)
+        ? !eventMember(s, place.server)
         : !place.app.isCurrent() || !peerEventRoom(place.app.useP2p.getState(), place.room))
     ) {
-      page.set(empty)
+      page.set(subscribers ? { ...empty, ready: true } : empty)
       return
     }
     page.set({ ...(clear ? empty : page.get()), busy: true, error: undefined })
@@ -135,8 +157,10 @@ function source(place: EventPlace): {
       const result = await fetchEvents(place, current)
       if (!current()) return
       page.set({
-        events: result.events.filter(e => visibleRoom(place, e.channel)),
+        events: result.events.filter(e => visibleRoom(place, e.channel, eventKind(e))),
         manageable: result.manageable.filter(ch => visibleRoom(place, ch)),
+        timed: result.timed,
+        ready: true,
         busy: false,
       })
     } catch (error) {
@@ -170,7 +194,20 @@ function source(place: EventPlace): {
             account.store.subscribe((s, p) => {
               if (
                 s.me?.username !== p.me?.username ||
+                s.token !== p.token ||
                 s.me?.servers !== p.me?.servers ||
+                s.me?.is_site_admin !== p.me?.is_site_admin ||
+                s.me?.password_temporary !== p.me?.password_temporary ||
+                s.me?.protections !== p.me?.protections ||
+                s.guest !== p.guest ||
+                s.signedOut !== p.signedOut ||
+                s.authExpired !== p.authExpired ||
+                s.policyPending !== p.policyPending ||
+                s.streamer !== p.streamer ||
+                s.staffOpen !== p.staffOpen ||
+                s.staffAsk !== p.staffAsk ||
+                s.staffShut !== p.staffShut ||
+                s.servers[name]?.gate !== p.servers[name]?.gate ||
                 s.settings.room_events !== p.settings.room_events ||
                 s.channelLabelEpoch !== p.channelLabelEpoch ||
                 s.channelLabelEpochs[name] !== p.channelLabelEpochs[name] ||
@@ -249,11 +286,12 @@ export function peerSchedules(
 }
 
 export function upcoming(list: EventList, now: number, channel?: string) {
-  return list.events.filter(
-    e =>
-      (!channel || e.channel === channel) &&
-      ['live', 'scheduled'].includes(eventStatus(e.status, e.starts_at, now))
-  )
+  return list.events.flatMap(event => {
+    if (channel && event.channel !== channel) return []
+    const status = statusAt(event, now)
+    if (status !== 'live' && status !== 'scheduled') return []
+    return [event.status === status ? event : { ...event, status }]
+  })
 }
 
 export function openEvents(place: EventPlace, channel?: string) {
@@ -281,7 +319,7 @@ export function joinedRoom(place: EventPlace, ch: string) {
 // Opening a schedule or following an alert never claims the microphone.
 // Only the explicit Join room action goes through the existing call guard.
 export async function joinEventRoom(place: EventPlace, ch: string) {
-  if (!visibleRoom(place, ch)) throw new Error('This room is unavailable.')
+  if (eventRoomKind(place, ch) !== 'voice') throw new Error('This room is unavailable.')
   const { account } = place
   if (place.kind === 'hostedServer')
     await account.lifetime.live(account.store.getState().joinVoice(place.server, Number(ch)))
@@ -292,20 +330,103 @@ export async function joinEventRoom(place: EventPlace, ch: string) {
   return joinedRoom(place, ch)
 }
 
+// The server checks every write. If a subscribed schedule has already lost
+// access or changed since the dialog rendered, do not send the stale action.
+async function sendManaged<T>(
+  place: HostedServer,
+  ch: string,
+  kind: EventKind,
+  id: string | undefined,
+  request: Ask<T>,
+  repeating = false
+) {
+  const needsTimed = kind !== 'stage' || repeating
+  const cached = sources.get(place)?.state.get()
+  let page: EventList
+  if (cached && cached !== empty) {
+    if (!cached.ready || (needsTimed && cached.busy))
+      throw new Error('Wait for the schedule to finish loading.')
+    page = cached
+  } else {
+    if (!needsTimed) return eventRequest(place, request)
+    // Older servers can accept the same POST and ignore unknown fields.
+    // A direct caller with no open schedule must first check this channel.
+    const signal = place.account.lifetime.sessionMark()
+    const channel = Number(ch)
+    const schedule = await readSchedule(
+      place.server,
+      cursor => {
+        if (signal.aborted || !visibleRoom(place, ch, kind)) return null
+        return eventRequest(
+          place,
+          ask.call(ops.channel_events, { path: { id: channel }, query: { cursor }, signal })
+        )
+      },
+      channel
+    )
+    if (
+      signal.aborted ||
+      !visibleRoom(place, ch, kind) ||
+      sources.get(place)?.state.get() !== cached
+    )
+      throw new Error('This room is unavailable.')
+    page = hostedList(place, schedule)
+  }
+  if (needsTimed && page.timed !== true)
+    throw new Error('This server only supports individual stage events.')
+  if (
+    !page.manageable.includes(ch) ||
+    (id !== undefined &&
+      !page.events.some(
+        row => row.id === id && row.channel === ch && eventKind(row) === kind && row.canManage
+      ))
+  )
+    throw new Error('This event has changed. Open the schedule again.')
+  return eventRequest(place, request)
+}
+
 export async function saveEvent(place: EventPlace, ch: string, details: EventDetails, id?: string) {
-  if (!visibleRoom(place, ch)) throw new Error('This room is unavailable.')
+  const kind = eventKind(details)
+  if (!visibleRoom(place, ch, kind)) throw new Error('This room is unavailable.')
   if (place.kind === 'p2pRoom') {
+    if (details.repeat_starts?.length) throw new Error('Peer stages do not repeat.')
     await place.app.scheduledStages.write(
       place.room,
       id ? { action: 'edit', ch, id, details } : { action: 'create', ch, details }
     )
-  } else if (id) {
-    await eventRequest(place, ask.call(ops.edit_event, { path: { id: Number(id) }, body: details }))
   } else {
-    await eventRequest(
-      place,
-      ask.call(ops.create_event, { path: { id: Number(ch) }, body: details })
-    )
+    const { title, description, starts_at, ends_at } = details
+    const fields = {
+      title,
+      description,
+      starts_at,
+      ends_at,
+      ...(kind === 'external' ? { location: details.location } : {}),
+    }
+    if (id !== undefined) {
+      if (!eventId(id)) throw new Error('This event is unavailable.')
+      await sendManaged(
+        place,
+        ch,
+        kind,
+        id,
+        ask.call(ops.edit_event, { path: { id: Number(id) }, body: fields })
+      )
+    } else {
+      const body = {
+        ...fields,
+        ...(kind !== 'stage' ? { kind } : {}),
+        ...(details.repeat_starts?.length ? { repeat_starts: details.repeat_starts } : {}),
+      }
+      await sendManaged(
+        place,
+        ch,
+        kind,
+        undefined,
+        ask.call(ops.create_event, { path: { id: Number(ch) }, body }),
+        !!body.repeat_starts
+      )
+    }
   }
   await roomEvents(place).refresh()
 }
@@ -317,23 +438,30 @@ export async function changeEvent(
   notify: 'interested' | 'none' | 'everyone' = 'interested'
 ) {
   const ch = e.channel
-  if (!visibleRoom(place, ch)) throw new Error('This room is unavailable.')
+  const kind = eventKind(e)
+  if (!visibleRoom(place, ch, kind)) throw new Error('This room is unavailable.')
   if (place.kind === 'p2pRoom') {
     const book = place.app.scheduledStages
     if (action === 'interest') book.interest(place.room, ch, e.id, !e.mine)
     else await book.write(place.room, { action, ch, id: e.id })
   } else {
+    if (!eventId(e.id)) throw new Error('This event is unavailable.')
+    if (action !== 'interest' && !e.canManage)
+      throw new Error('Only moderators can change this event.')
+    const manage = <T>(request: Ask<T>) => sendManaged(place, ch, kind, e.id, request)
     const id = Number(e.id)
     const path = { id: Number(ch) }
-    if (action === 'start')
-      await eventRequest(place, ask.call(ops.start_event, { path, body: { event_id: id, notify } }))
+    if (kind !== 'stage' && (action === 'start' || action === 'end')) {
+      const body = { status: action === 'start' ? 'live' : 'ended' }
+      await manage(ask.call(ops.edit_event, { path: { id }, body }))
+    } else if (action === 'start')
+      await manage(ask.call(ops.start_event, { path, body: { event_id: id, notify } }))
     else if (action === 'end') {
       const stage = place.account.store.getState().voiceStage[path.id]
       if (stage?.live && stage.event_id !== id)
         throw new Error('A different stage is live here. Open it again.')
-      await eventRequest(place, ask.call(ops.end_event, { path }))
-    } else if (action === 'cancel')
-      await eventRequest(place, ask.call(ops.cancel_event, { path: { id } }))
+      await manage(ask.call(ops.end_event, { path }))
+    } else if (action === 'cancel') await manage(ask.call(ops.cancel_event, { path: { id } }))
     else {
       await eventRequest(
         place,

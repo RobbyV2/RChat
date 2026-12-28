@@ -99,6 +99,7 @@ pub use rchat_wire::{
     Role,
     RoomAuthor,
     RoomEvent,
+    RoomEventKind,
     RoomMessage,
     RoomQuote,
     RoomVoiceUser,
@@ -2988,7 +2989,11 @@ pub struct EditRoomEvent {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub ends_at: Option<Option<i64>>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
+    pub location: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub starts_at: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
+    pub status: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub title: Option<Option<String>>,
 }
@@ -5852,6 +5857,12 @@ pub struct NewRoomEvent {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub ends_at: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<RoomEventKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
+    pub location: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat_starts: Option<Vec<i64>>,
     pub starts_at: i64,
     pub title: String,
 }
@@ -8399,6 +8410,8 @@ pub struct RoomEventPage {
     pub manageable: Vec<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub next: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed: Option<bool>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

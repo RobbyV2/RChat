@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
+use crate::api::access::joining::Joined;
 use crate::api::access::{member_channel_rights, not_found};
 use crate::api::pings::{GROUP_PINGS_MAX, GroupKind, announce_counts, excerpt};
 use crate::api::{
@@ -330,6 +331,8 @@ pub(super) struct Gate {
     pub(super) hidden: Vec<i64>,
     pub(super) no_history: Vec<i64>,
     events: bool,
+    event_hidden: Option<Vec<i64>>,
+    waiting: &'static str,
 }
 
 impl Gate {
@@ -346,10 +349,25 @@ impl Gate {
         }
         hidden.sort_unstable();
         no_history.sort_unstable();
+        let settings = Settings::cached(db).await;
+        // A temporary staff view must not grant personal event notifications.
+        let event_hidden = if settings.room_events && user.staff().is_some() {
+            Some(
+                member_channel_rights(db, &user.plain())
+                    .await?
+                    .into_iter()
+                    .filter_map(|(id, rights)| (!rights.view()).then_some(id))
+                    .collect(),
+            )
+        } else {
+            None
+        };
         Ok(Gate {
             hidden,
             no_history,
-            events: Settings::cached(db).await.room_events,
+            events: settings.room_events,
+            event_hidden,
+            waiting: Joined::waiting_sql(&settings),
         })
     }
 
@@ -871,7 +889,11 @@ async fn group_items(
 }
 
 fn event_sql(gate: &Gate, filter: &Filter, binds: &mut Vec<Bind>) -> String {
-    let mut extra = Gate::not_in("e.channel_id", &gate.hidden);
+    let mut extra = Gate::not_in(
+        "e.channel_id",
+        gate.event_hidden.as_deref().unwrap_or(&gate.hidden),
+    );
+    let waiting = gate.waiting;
     if !gate.events {
         extra.push_str(" AND 1 = 0");
     }
@@ -883,12 +905,13 @@ fn event_sql(gate: &Gate, filter: &Filter, binds: &mut Vec<Bind>) -> String {
         extra.push_str(&format!(" AND e.server = ${}", binds.len()));
     }
     let blocked = not_blocked("e.created_by");
+    let channel = super::rooms::events::CHANNEL_MATCH;
     format!(
         "SELECT COALESCE(p.stamp, p.id) AS id, p.what, p.created_at, p.seen, e.created_by, e.channel_id, e.server, s.display_name, c.name, e.title
          FROM room_event_pings p JOIN room_events e ON e.id = p.event_id
          JOIN channels c ON c.id = e.channel_id JOIN servers s ON s.name = e.server
          JOIN members m ON m.server = e.server AND m.username = p.username
-         WHERE p.username = $1 AND c.kind = 'voice'{blocked}{extra}"
+         WHERE p.username = $1 AND m.gate NOT IN {waiting} AND ({channel}){blocked}{extra}"
     )
 }
 
@@ -934,7 +957,7 @@ async fn event_items(
             "due" => InboxKind::EventDue,
             "moved" => InboxKind::EventMoved,
             "cancelled" => InboxKind::EventCancelled,
-            "started" => InboxKind::EventStarted,
+            "started" | "live" => InboxKind::EventStarted,
             _ => continue,
         };
         let actor = r.try_get::<Option<String>, _>(4)?;

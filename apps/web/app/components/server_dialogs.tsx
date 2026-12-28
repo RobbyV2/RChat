@@ -644,10 +644,10 @@ export function ServerDialogs() {
     )
   if (dialog?.kind === 'remote_servers') return <RemoteServers request={dialog} />
   if (dialog?.kind === 'room_events') {
-    const { place, channel } = dialog
+    const { place, channel, eventId } = dialog
     const identity = place.kind === 'p2pRoom' ? place.app.localId : ''
-    const key = JSON.stringify([place.account.renderKey, identity, place.id, channel])
-    return <RoomEventsDialog key={key} place={place} channel={channel} />
+    const key = JSON.stringify([place.account.renderKey, identity, place.id, channel, eventId])
+    return <RoomEventsDialog key={key} place={place} channel={channel} eventId={eventId} />
   }
   if (dialog?.kind === 'join_steps')
     return <JoinWithoutChannel key={dialog.server} server={dialog.server} />

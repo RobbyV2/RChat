@@ -33,7 +33,14 @@ fn sample(all: &Value, schema: &Value, depth: usize) -> Value {
     }
     if let Some(r) = schema["$ref"].as_str() {
         let name = r.rsplit('/').next().expect("ref");
-        return sample(all, &all[name], depth + 1);
+        let mut value = sample(all, &all[name], depth + 1);
+        // These fields are strings in OpenAPI but the wire decoder uses
+        // the placement crate's closed enums. Sample valid wire values.
+        if name == "MediaPlacement" {
+            value["class"] = json!(rchat_placement::Class::Attachment);
+            value["store"] = json!(rchat_placement::Store::Instance);
+        }
+        return value;
     }
     if let Some(parts) = schema["allOf"].as_array() {
         let mut out = Map::new();

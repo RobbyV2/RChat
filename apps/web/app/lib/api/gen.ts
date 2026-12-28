@@ -2264,10 +2264,12 @@ export interface EditReq {
   media_alt?: string | null
 }
 
-export interface EditRoomEvent {
+export type EditRoomEvent = {
   description?: string | null
   ends_at?: number | null
+  location?: string | null
   starts_at?: number | null
+  status?: string | null
   title?: string | null
 }
 
@@ -4481,6 +4483,9 @@ export interface NewReminderReq {
 export interface NewRoomEvent {
   description?: string
   ends_at?: number | null
+  kind?: RoomEventKind
+  location?: string | null
+  repeat_starts?: number[]
   starts_at: number
   title: string
 }
@@ -6441,6 +6446,8 @@ export interface RoomEvent {
   ends_at: number | null
   id: number
   interested: number
+  kind?: RoomEventKind
+  location?: string
   mine: boolean
   server: string
   started_at: number | null
@@ -6454,10 +6461,13 @@ export interface RoomEventInterest {
   mine: boolean
 }
 
+export type RoomEventKind = 'stage' | 'voice' | 'channel' | 'external'
+
 export interface RoomEventPage {
   events: RoomEvent[]
   manageable: number[]
   next: string | null
+  timed?: boolean
 }
 
 export interface RoomEventPeople {
@@ -9888,6 +9898,7 @@ export interface Decoded {
   RoomChannel: RoomChannel
   RoomEvent: RoomEvent
   RoomEventInterest: RoomEventInterest
+  RoomEventKind: RoomEventKind
   RoomEventPage: RoomEventPage
   RoomEventPeople: RoomEventPeople
   RoomGuestText: RoomGuestText
@@ -10438,7 +10449,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   EditAppReply: ref((): Schema<EditAppReply> => obj({ body: str(), version: int() }) as Schema<EditAppReply>),
   EditProfilePost: ref((): Schema<EditProfilePost> => obj({ activitypub: opt(nullable(bool)), audience: opt(nullable(ref(() => decode.ProfilePostAudience))), body: opt(nullable(str())), content_warning: opt(nullable(str())), image_upload: opt(nullable(str())), media_alt: opt(nullable(str())), media_captions: opt(nullable(str())), media_upload: opt(nullable(str())), poster_upload: opt(nullable(str())), recommend: opt(nullable(bool)), remote: opt(nullable(bool)), remove_image: opt(bool), sensitive: opt(nullable(bool)) }) as Schema<EditProfilePost>),
   EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), e2ee: opt(nullable(ref(() => decode.SealedEdit))), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
-  EditRoomEvent: ref((): Schema<EditRoomEvent> => obj({ description: opt(nullable(str())), ends_at: opt(nullable(int())), starts_at: opt(nullable(int())), title: opt(nullable(str())) }) as Schema<EditRoomEvent>),
+  EditRoomEvent: ref((): Schema<EditRoomEvent> => obj({ description: opt(nullable(str())), ends_at: opt(nullable(int())), location: opt(nullable(str())), starts_at: opt(nullable(int())), status: opt(nullable(str())), title: opt(nullable(str())) }) as Schema<EditRoomEvent>),
   EditStub: ref((): Schema<EditStub> => obj({ edited_at: orNull(int()), id: int(), stub: bool, thread_root_id: orNull(int()) }) as Schema<EditStub>),
   Embed: ref((): Schema<Embed> => obj({ banner_removed: bool, color: orNull(str()), description: orNull(str()), image_url: orNull(str()), media_kind: orNull(ref(() => decode.PreviewKind)), ord: int(), placeholder: orNull(ref(() => decode.FilePlaceholder)), site_name: orNull(str()), title: orNull(str()), url: str(), video: orNull(ref(() => decode.PreviewVideo)) }) as Schema<Embed>),
   EmbedAuthor: ref((): Schema<EmbedAuthor> => obj({ name: str(), url: opt(nullable(str())) }) as Schema<EmbedAuthor>),
@@ -10761,7 +10772,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewPassword: ref((): Schema<NewPassword> => obj({ channel_id: opt(nullable(int())), expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), guests_only: opt(bool), kind: opt(nullable(ref(() => decode.PasswordKind))), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())), reuse_id: opt(nullable(int())) }) as Schema<NewPassword>),
   NewProfilePost: ref((): Schema<NewProfilePost> => obj({ activitypub: opt(nullable(bool)), audience: opt(ref(() => decode.ProfilePostAudience)), body: str(), content_warning: opt(nullable(str())), image_upload: opt(nullable(str())), media_alt: opt(nullable(str())), media_captions: opt(nullable(str())), media_upload: opt(nullable(str())), poll: opt(nullable(ref(() => decode.ProfilePollInput))), poster_upload: opt(nullable(str())), recommend: opt(nullable(bool)), remote: opt(nullable(bool)), reply_to: opt(nullable(int())), sensitive: opt(nullable(bool)) }) as Schema<NewProfilePost>),
   NewReminderReq: ref((): Schema<NewReminderReq> => obj({ due_at: int(), message_id: opt(nullable(int())), note: opt(str()) }) as Schema<NewReminderReq>),
-  NewRoomEvent: ref((): Schema<NewRoomEvent> => obj({ description: opt(str()), ends_at: opt(nullable(int())), starts_at: int(), title: str() }) as Schema<NewRoomEvent>),
+  NewRoomEvent: ref((): Schema<NewRoomEvent> => obj({ description: opt(str()), ends_at: opt(nullable(int())), kind: opt(ref(() => decode.RoomEventKind)), location: opt(nullable(str())), repeat_starts: opt(arr(int())), starts_at: int(), title: str() }) as Schema<NewRoomEvent>),
   NewSealJob: ref((): Schema<NewSealJob> => obj({ direction: ref(() => decode.Direction), place: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<NewSealJob>),
   NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(ref(() => decode.SeparatorStyle)) }) as Schema<NewSeparatorReq>),
   NewTag: ref((): Schema<NewTag> => obj({ color: opt(nullable(str())), emoji: opt(nullable(str())), moderated: opt(bool), name: str() }) as Schema<NewTag>),
@@ -11046,9 +11057,10 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoomActionResult: ref((): Schema<RoomActionResult> => obj({ changed: bool, target: orNull(str()) }) as Schema<RoomActionResult>),
   RoomAuthor: ref((): Schema<RoomAuthor> => obj({ guest: opt(bool), hook: opt(bool), id: str(), name: str() }) as Schema<RoomAuthor>),
   RoomChannel: ref((): Schema<RoomChannel> => obj({ disappear_seconds: opt(int()), id: str(), kind: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
-  RoomEvent: ref((): Schema<RoomEvent> => obj({ can_manage: bool, channel_id: int(), created_at: int(), created_by: orNull(str()), description: str(), ends_at: orNull(int()), id: int(), interested: int(), mine: bool, server: str(), started_at: orNull(int()), starts_at: int(), status: str(), title: str() }) as Schema<RoomEvent>),
+  RoomEvent: ref((): Schema<RoomEvent> => obj({ can_manage: bool, channel_id: int(), created_at: int(), created_by: orNull(str()), description: str(), ends_at: orNull(int()), id: int(), interested: int(), kind: opt(ref(() => decode.RoomEventKind)), location: opt(str()), mine: bool, server: str(), started_at: orNull(int()), starts_at: int(), status: str(), title: str() }) as Schema<RoomEvent>),
   RoomEventInterest: ref((): Schema<RoomEventInterest> => obj({ interested: int(), mine: bool }) as Schema<RoomEventInterest>),
-  RoomEventPage: ref((): Schema<RoomEventPage> => obj({ events: arr(ref(() => decode.RoomEvent)), manageable: arr(int()), next: orNull(str()) }) as Schema<RoomEventPage>),
+  RoomEventKind: ref((): Schema<RoomEventKind> => choice('stage', 'voice', 'channel', 'external') as Schema<RoomEventKind>),
+  RoomEventPage: ref((): Schema<RoomEventPage> => obj({ events: arr(ref(() => decode.RoomEvent)), manageable: arr(int()), next: orNull(str()), timed: opt(bool) }) as Schema<RoomEventPage>),
   RoomEventPeople: ref((): Schema<RoomEventPeople> => obj({ next: orNull(str()), users: arr(ref(() => decode.UserRef)) }) as Schema<RoomEventPeople>),
   RoomGuestText: ref((): Schema<RoomGuestText> => obj({ content: str(), reply_to: opt(nullable(str())) }) as Schema<RoomGuestText>),
   RoomHide: ref((): Schema<RoomHide> => obj({ at: int(), kind: str(), reason: orNull(str()), target: str() }) as Schema<RoomHide>),

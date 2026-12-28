@@ -3,8 +3,8 @@
 import type { VoiceStageState } from '../../lib/api/gen'
 import { liveStage } from '../../lib/hosted_stage'
 import type { HostedServer } from '../../lib/place/place'
-import { joinedRoom, roomEvents } from '../../lib/place/room_events'
-import type { ScheduledStage } from '../../lib/room_events'
+import { joinedRoom, roomEvents, visibleRoom } from '../../lib/place/room_events'
+import { eventKind, type ScheduledStage } from '../../lib/room_events'
 import { Button } from '../controls'
 import { Covered } from '../covered'
 import { Row, Stack } from '../layout'
@@ -26,8 +26,8 @@ export function changeSpeaker(
   const stage = liveStage(place, id)
   if (
     !s.me ||
-    !s.settings.room_events ||
-    !s.me.servers.some(v => v.name === place.server) ||
+    !visibleRoom(place, event.channel, 'stage') ||
+    eventKind(event) !== 'stage' ||
     event.status !== 'live' ||
     !joinedRoom(place, event.channel) ||
     stage?.event_id !== Number(event.id) ||

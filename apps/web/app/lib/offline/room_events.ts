@@ -8,12 +8,17 @@ import { choice, int, obj, str, type Infer } from '../schema'
 const seconds = int({ min: 1, max: 253402300799 })
 const savedEvent = obj({
   id: int({ min: 1 }),
+  kind: choice('stage', 'voice', 'channel', 'external').optional(),
+  location: str({ min: 1, max: 200 }).nullable().optional(),
   title: str({ min: 1, max: 240 }),
   description: str({ max: 2000 }),
   starts_at: seconds,
   ends_at: seconds.nullable(),
   status: choice('live', 'scheduled'),
-}).refine(e => !eventProblem(e, 0, e.starts_at), 'a scheduled stage')
+}).refine(
+  e => (e.kind === 'external' || e.location == null) && !eventProblem(e, 0, e.starts_at),
+  'a scheduled room event'
+)
 
 export const roomSchedule = obj({
   server: str({ min: 1, max: 512 }),

@@ -10,6 +10,42 @@ fn schemas() -> Value {
     doc["components"]["schemas"].take()
 }
 
+#[cfg(feature = "events")]
+#[test]
+fn room_events_default_to_stage_and_keep_their_kind_and_location_on_the_bus() {
+    use rchat_wire::{RoomEvent, RoomEventKind, WsEvent, to_bus_json};
+
+    let legacy = json!({
+        "id": 1, "server": "garden", "channel_id": 2, "title": "Meeting",
+        "description": "", "starts_at": 20, "ends_at": 30, "status": "scheduled",
+        "interested": 0, "created_by": "alice", "created_at": 10, "started_at": null,
+        "mine": false, "can_manage": false
+    });
+    let mut event: RoomEvent = serde_json::from_value(legacy).unwrap();
+    assert_eq!(event.kind, RoomEventKind::Stage);
+    assert_eq!(event.location, None);
+    assert!(RoomEventKind::from_text("unknown").is_none());
+    for &kind in RoomEventKind::ALL {
+        assert_eq!(RoomEventKind::from_text(kind.as_str()), Some(kind));
+        event.kind = kind;
+        event.location = (kind == RoomEventKind::External).then(|| "Town hall".into());
+        let frame = WsEvent::RoomEvent {
+            server: event.server.clone(),
+            channel_id: event.channel_id,
+            id: event.id,
+            event: Some(Box::new(event.clone())),
+        };
+        let bus = to_bus_json(&frame).unwrap();
+        let parsed: WsEvent = serde_json::from_str(&bus).unwrap();
+        let client = serde_json::to_value(parsed).unwrap();
+        assert_eq!(client["event"]["kind"], kind.as_str());
+        match &event.location {
+            Some(location) => assert_eq!(client["event"]["location"], location.as_str()),
+            None => assert!(client["event"].get("location").is_none()),
+        }
+    }
+}
+
 #[cfg(feature = "schema")]
 #[test]
 fn the_wire_schemas_match_the_api() {

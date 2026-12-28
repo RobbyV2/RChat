@@ -3,6 +3,7 @@
 import {
   Bell,
   Bookmark,
+  CalendarDays,
   CircleUserRound,
   Clapperboard,
   Globe,
@@ -82,6 +83,7 @@ export const publicationActions: Action[] = [
     'timeline',
   ]),
   timeline('channels', 'Channel updates', Hash, ['announcements', 'mirrors', 'followed channels']),
+  timeline('events', 'Upcoming events', CalendarDays, ['schedule', 'meetings', 'calendar']),
   timeline('local', 'Local posts', Newspaper, ['public', 'timeline', 'community']),
   timeline('media', 'Media feed', Clapperboard, [
     'watch',

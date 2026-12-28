@@ -40,11 +40,13 @@ import { IdentityPicker, ReaderName, Scope, openAs } from './identities'
 import { PostList } from './list'
 import { PostEditor } from './post'
 import { TimelineView } from './timeline'
+import { EventFeed } from '../room/event_feed'
 import { ChannelFeed } from './channels'
 
 const timelines = [
   ['following', 'Following'],
   ['channels', 'Channels'],
+  ['events', 'Events'],
   ['for_you', 'For you'],
   ['local', 'Local'],
   ['media', 'Media'],
@@ -98,6 +100,8 @@ function Single({
   const open = openAs(reader, close)
   if (!available(reader, section)) return null
   switch (section) {
+    case 'events':
+      return <EventFeed />
     case 'channels':
       return <ChannelFeed reader={reader} close={close} />
     case 'for_you':
@@ -186,7 +190,8 @@ export function NewsFeed({
     // Do not choose a writer for a combined timeline. Even if some identities
     // have since signed out, a switch to one account must remain explicit.
     const single = combined ? (following.length === 1 ? following[0] : undefined) : actor
-    const active = next === 'channels' ? readers.find(r => available(r, next))?.key : single
+    const active =
+      next === 'channels' || next === 'events' ? readers.find(r => available(r, next))?.key : single
     choose({ section: next, following, actor: active })
   }
   const change = (next: string[]) =>

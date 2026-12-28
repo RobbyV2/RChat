@@ -13,6 +13,7 @@ import { fxConfig } from '../fx/config_target'
 import { forgetViewed } from '../offline/viewed'
 import { restoreSlowPosts } from '../hosted_slowmode'
 import { parseRoomPath, roomMessageFragment, roomPath } from '../visit/room_visits'
+import { restoreEventFragment } from '../room_event_navigation'
 import { membershipRevision } from '../remote/servers'
 import { remoteEvent } from '../remote/stream'
 import { readyIdentities, runDeletion } from '../account_deletion'
@@ -1576,7 +1577,20 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       return now ? syncUrl(now, 'replace') : fallback()
     }
     const cur = get().view
-    if (target && target.kind !== 'server' && cur && viewPath(target) === viewPath(cur)) return
+    const eventHash = window.location.hash
+    const selected = client.actorSelectionMark()
+    const eventLink = () => {
+      if (eventHash && target?.kind === 'channel' && !ended())
+        restoreEventFragment(
+          acct,
+          target.server,
+          target.channelId,
+          eventHash,
+          () => !ended() && client.actorSelectionMark() === selected
+        )
+    }
+    if (target && target.kind !== 'server' && cur && viewPath(target) === viewPath(cur))
+      return eventLink()
     if (!target && atHome())
       return cur || get().feedOpen || get().lettersOpen ? clearView(nav) : set({ home: true })
     if (!target) return fallback()
@@ -1622,7 +1636,14 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       return syncUrl(cur, 'replace')
     await readsHub.ready()
     if (ended()) return
-    return get().openChannel(target.server, channel.id, channel.id === wanted ? nav : 'replace')
+    await get().openChannel(
+      target.server,
+      channel.id,
+      channel.id === wanted ? nav : 'replace',
+      undefined,
+      intent
+    )
+    if (channel.id === wanted) eventLink()
   }
 
   // Opens what the URL asks for at load. Rate limited requests (many tabs or a busy network) can

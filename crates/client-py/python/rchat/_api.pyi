@@ -2395,7 +2395,9 @@ EditReq = TypedDict("EditReq", {
 EditRoomEvent = TypedDict("EditRoomEvent", {
     "description": NotRequired[str | None],
     "ends_at": NotRequired[int | None],
+    "location": NotRequired[str | None],
     "starts_at": NotRequired[int | None],
+    "status": NotRequired[str | None],
     "title": NotRequired[str | None],
 })
 
@@ -4671,6 +4673,9 @@ NewReminderReq = TypedDict("NewReminderReq", {
 NewRoomEvent = TypedDict("NewRoomEvent", {
     "description": NotRequired[str],
     "ends_at": NotRequired[int | None],
+    "kind": NotRequired[RoomEventKind],
+    "location": NotRequired[str | None],
+    "repeat_starts": NotRequired[list[int]],
     "starts_at": int,
     "title": str,
 })
@@ -6823,6 +6828,8 @@ RoomEvent = TypedDict("RoomEvent", {
     "ends_at": NotRequired[int | None],
     "id": int,
     "interested": int,
+    "kind": NotRequired[RoomEventKind],
+    "location": NotRequired[str],
     "mine": bool,
     "server": str,
     "started_at": NotRequired[int | None],
@@ -6836,10 +6843,13 @@ RoomEventInterest = TypedDict("RoomEventInterest", {
     "mine": bool,
 })
 
+RoomEventKind = Literal["stage", "voice", "channel", "external"]
+
 RoomEventPage = TypedDict("RoomEventPage", {
     "events": list[RoomEvent],
     "manageable": list[int],
     "next": NotRequired[str | None],
+    "timed": NotRequired[bool],
 })
 
 RoomEventPeople = TypedDict("RoomEventPeople", {

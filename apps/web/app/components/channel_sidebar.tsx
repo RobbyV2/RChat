@@ -43,6 +43,7 @@ import { NavigationList, Row, Surface, Stack } from './layout'
 import { Sentinel, smallFieldCls } from './ui'
 import { PingBadge } from './ping_badge'
 import { scopePings } from '../lib/pings'
+import { ServerEventsButton } from './room/event_feed'
 import { useHostedServer, useLive } from '../lib/place/react'
 
 import { addsContacts } from '../lib/p2p/conversations'
@@ -732,6 +733,7 @@ export function ChannelSidebar() {
   return (
     <aside aria-label="Server channels" className={base}>
       <PlaceHeader channels={listed} />
+      {place && <ServerEventsButton place={place} />}
       <ChannelList channels={listed} state={listState} categoryProps={categoryProps} />
       <TrustChip />
       <VoiceDock />

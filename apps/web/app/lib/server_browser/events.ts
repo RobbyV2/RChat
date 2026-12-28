@@ -45,7 +45,7 @@ function publicRoom(place: EventPlace, id?: string) {
   if (place.kind === 'hostedServer')
     return !!currentServer(s, place.server)?.channels.some(
       ch =>
-        ch.kind === 'voice' &&
+        (ch.kind === 'voice' || ch.kind === 'text') &&
         !ch.restrict_view &&
         !ch.sensitive &&
         (id === undefined || String(ch.id) === id) &&

@@ -499,6 +499,13 @@ mod tests {
             .bind(data.clone()).execute(&db).await.unwrap();
         sqlx::query("INSERT INTO messages(id,author,content,created_at,thread_root_id) VALUES(10,'alex','root',17,NULL),(11,'alex','reply',21,10),(8,'alex','early',23,10)")
             .execute(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO room_events(server, channel_id, kind, title, location, starts_at, ends_at, created_at)
+             SELECT server, id, 'external', 'Picnic', 'Park café', 100, 200, 10 FROM channels WHERE server='rchat'",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
         sqlx::query("INSERT INTO settings(key,value) VALUES('move_failure',$1)")
             .bind("invalid\0text")
             .execute(&db)
@@ -554,6 +561,16 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(reply, (10, None));
+        let event: (String, Option<String>, i64, i64) = sqlx::query_as(
+            "SELECT kind, location, starts_at, ends_at FROM room_events WHERE title='Picnic'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            event,
+            ("external".into(), Some("Park café".into()), 100, 200)
+        );
         assert_eq!(crate::db::media::inline(&db, "test").await.unwrap(), data);
         crate::db::close(&db).await;
     }

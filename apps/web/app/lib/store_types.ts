@@ -212,7 +212,12 @@ export type ActiveDialog =
   | ({ kind: 'timeout' } & ModerationTarget)
   | { kind: 'server_profile'; server: string }
   // `channel`: the channel the invite lands in.
-  | { kind: 'room_events'; place: import('./place/room_events').EventPlace; channel?: string }
+  | {
+      kind: 'room_events'
+      place: import('./place/room_events').EventPlace
+      channel?: string
+      eventId?: string
+    }
   | { kind: 'server_invite'; server: string; channel?: number }
   | { kind: 'profile_reset'; server: string; user: UserRef }
   | ({ kind: 'ban' } & ModerationTarget)

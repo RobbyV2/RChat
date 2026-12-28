@@ -1,7 +1,8 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
-import type { ScheduledStage } from '../../lib/room_events'
+import { liveStage } from '../../lib/hosted_stage'
+import { eventKind, type ScheduledStage } from '../../lib/room_events'
 import { joinedRoom, openEvents, roomEvents, visibleRoom } from '../../lib/place/room_events'
 import type { HostedServer } from '../../lib/place/place'
 import { Button } from '../controls'
@@ -15,11 +16,14 @@ type Props = { place: HostedServer; event: ScheduledStage; details?: boolean }
 // A schedule may already show a new event when the socket still has the
 // previous stage. Only offer controls for the event on the current seat.
 function activeStage(place: HostedServer, event: ScheduledStage) {
-  const s = place.account.store.getState()
-  const stage = s.voiceStage[Number(event.channel)]
-  return stage?.live && stage.event_id === Number(event.id) && joinedRoom(place, event.channel)
-    ? stage
-    : null
+  if (
+    eventKind(event) !== 'stage' ||
+    event.status !== 'live' ||
+    !visibleRoom(place, event.channel, 'stage')
+  )
+    return null
+  const stage = liveStage(place, Number(event.channel))
+  return stage?.event_id === Number(event.id) && joinedRoom(place, event.channel) ? stage : null
 }
 
 export function EventStage({ place, event, details }: Props) {
@@ -59,7 +63,6 @@ export function EventStage({ place, event, details }: Props) {
     const now = read()
     if (
       !now ||
-      !visibleRoom(place, event.channel) ||
       !roomEvents(place).state.get().manageable.includes(event.channel) ||
       (username !== me && !now.hands.includes(username))
     )

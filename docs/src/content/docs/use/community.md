@@ -1,6 +1,6 @@
 ---
 title: Server cards, events and posts
-description: Find a joined server, edit its preview, schedule a stage, browse a forum and follow profile posts.
+description: Find a joined server, edit its preview, schedule an event, browse a forum and follow profile posts.
 sidebar:
   order: 2.5
 ---
@@ -9,17 +9,30 @@ sidebar:
 
 Open the command palette and choose **Browse servers**. Search for a server, topic or channel across your accounts. Filter by instance, account, folder or type to narrow the list. Open a card to visit the server. You can also mark it read, mute it or organize folders. Pinned servers stay at the top when you reorder cards.
 
-If you manage a server, open **Server settings → Preview**. Add a note, topics, a featured channel or an upcoming event. The event appears only if the member can see the voice channel. Use **Preview as** to check the card before choosing **Save preview**.
+If you manage a server, open **Server settings → Preview**. Add a note, topics, a featured channel or an upcoming event. The event appears only if the member can see its hosting channel. Use **Preview as** to check the card before choosing **Save preview**.
 
 Check **Also show on invites** only for descriptions, notes and topics you want to share with people who have yet to join. Featured channels, member updates and events stay on the member card.
 
-## Schedule a stage
+## Schedule an event
 
-Open **Events** or **Schedule event** in the room. Choose the room, title and start time. The app shows times in your local time zone. When the clocks go back, choose which occurrence of the time you mean.
+Open **Events** in the server sidebar, or choose **Channel events** from a channel menu. If you manage that channel, choose **Schedule event**. You can also find upcoming events on Home and under **Feed → Events**. Use the feed filter to see live events, events you’re interested in or a particular event type. Open a server calendar for its full schedule.
 
-Choose **Notify me** on a scheduled event for a reminder. P2P reminders stay on this device and appear while P2P is running.
+| Event type   | Where it happens                                       | How it starts and ends                                                                                 |
+| ------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Stage        | Voice channel with a moderated floor                   | A moderator joins and starts the stage, then ends it from the room.                                    |
+| Voice        | Regular voice channel                                  | The schedule goes live at the start time and closes at the end time. Members join the call themselves. |
+| Text channel | A conversation in a text channel                       | The schedule opens and closes automatically. Members can open the channel to take part.                |
+| Elsewhere    | A meeting place you enter, announced in a text channel | The scheduled times control the event listing. Members decide whether to visit the location.           |
 
-A moderator joins the room and chooses **Start this event**. The scheduled time alone leaves the stage closed. Unstarted events expire after two hours. Use **Edit event** to change the time or **Cancel event** if plans change.
+Voice moderators can schedule stages and voice events. A server owner or member with **Manage channels** can schedule text and external events in a visible, non-sensitive text channel. Access follows the hosting channel. A copied link cannot admit another member or grant channel access.
+
+Choose a start from five minutes to a year ahead. Times are local to you. When the clocks go back, choose which occurrence of the time you mean. A stage can have a planned end. Other types require an end time. Choose a daily, weekly, every-two-weeks or monthly repeat for up to 12 dates. Each date has its own reminders, edits and cancellation. A monthly date that falls past the last day of a shorter month moves to that month's last day.
+
+Choose **Notify me** on an event for a reminder. **Stop notifying** withdraws that choice. **Add to calendar** saves a calendar file. If the organizer changes the time, update your calendar copy. **Copy event link** shares a link to the event on a public HTTPS instance, where the reader must have access.
+
+Use **Manage event** to edit or cancel an upcoming date. For a timed event, **Start now** and **End event** change the listing early. They do not connect a microphone or disconnect anyone. For a stage, a moderator joins the room and chooses **Start this event**. An unstarted stage expires two hours after its planned start.
+
+Peer servers and older hosts support individual stage events. Peer reminders stay on the device and appear while P2P is running.
 
 In the live room, raise your hand to ask to speak. A moderator can invite you to the stage. Choose **Accept** or **Decline**, then **Step down** when you have finished speaking. Moderators can mute a member for a set time or choose how soon someone they disconnect can rejoin.
 

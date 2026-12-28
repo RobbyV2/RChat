@@ -384,7 +384,7 @@ pub(super) async fn dispatch(
                     }
                     VoiceStageAction::End => {
                         if let Some(event) = event
-                            && !api::rooms::events::finish(state, id, event).await?
+                            && !api::rooms::events::finish_by(state, id, event, user).await?
                         {
                             return Err(not_found());
                         }

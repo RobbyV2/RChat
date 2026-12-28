@@ -3,12 +3,13 @@ use std::collections::HashSet;
 use tokio::time::Instant;
 
 use super::access::{Access, InThread, Rooted, channel_gate, deleted_gate};
+use super::audience::Audience;
 use super::conn::{forget_server, join, leave};
 use super::event::{EditStub, Updated, WsEvent};
 
 use crate::api::access::{
-    typing_scope, ws_is_member, ws_sees_automations, ws_sees_reports, ws_sees_timeouts,
-    ws_sees_waiting,
+    typing_scope, ws_is_member, ws_sees_automations, ws_sees_reports, ws_sees_room_event,
+    ws_sees_timeouts, ws_sees_waiting,
 };
 use crate::db::MediaKind;
 use crate::state::AppState;
@@ -233,8 +234,21 @@ pub(super) async fn on_event(
     if access.retry.pending() {
         deliver &= access.wants(ev);
     }
-    if deliver && let Some((server, cid)) = super::audience::of(ev).channel() {
-        deliver = channel_gate(state, access, server, cid).await?;
+    let audience = super::audience::of(ev);
+    if deliver && let Some((server, cid)) = audience.channel() {
+        deliver = if matches!(audience, Audience::Schedule { .. }) {
+            // A cached channel grant can include waiting-room or temporary staff access.
+            let Some(username) = access.user.as_deref() else {
+                return Some(false);
+            };
+            let started = Instant::now();
+            match ws_sees_room_event(&crate::ws::LAYER, &state.db, username, ev).await {
+                Ok(sees) => sees,
+                Err(e) => return access.hold(e, started).then_some(false),
+            }
+        } else {
+            channel_gate(state, access, server, cid).await?
+        };
         // Use the original line's time for every change. An old bus event without a time
         // can reach only readers whose channel history has no lower bound.
         let origin = match ev {
@@ -262,7 +276,7 @@ pub(super) async fn on_event(
     // Someone without read history of a channel reads a thread only when its root is from
     // their join on, as through the access gate.
     if deliver
-        && let Some((server, cid)) = super::audience::of(ev).channel()
+        && let Some((server, cid)) = audience.channel()
         && let Some(thread) = event_thread(ev)
     {
         deliver = match access.floor(state, server, cid).await {

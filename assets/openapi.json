@@ -24723,8 +24723,8 @@
         "tags": [
           "Servers"
         ],
-        "summary": "List upcoming and live stages in one room.",
-        "description": "Returns up to 50 events for a voice room the signed-in member can view. The manageable list\nincludes the room when the caller can schedule a stage there, even if its schedule is empty.",
+        "summary": "List upcoming and live events in one channel.",
+        "description": "Returns up to 50 events for a channel the signed-in member can view. The manageable list\nincludes the channel when the caller can schedule an event there, even if its schedule is empty.",
         "operationId": "channel_events",
         "parameters": [
           {
@@ -24799,8 +24799,8 @@
         "tags": [
           "Servers"
         ],
-        "summary": "Schedule a stage as a room moderator.",
-        "description": "A room moderator sets the title, description and planned start. The server allows up to\nROOM_EVENTS_MAX upcoming stages. A moderator must start the stage within two hours of the\nplanned time or the server cancels it.",
+        "summary": "Schedule a server event or a series of independent occurrences.",
+        "description": "Voice channels accept stages and voice events from their moderators. Text channels\naccept channel and external events from the owner or a member with Manage channels.\nOnly non-sensitive text channels are eligible. The entire series must fit the\nupcoming event limit. A successful response contains the first occurrence.\nModerators start stages within two hours of their planned start. All other\nkinds start and end automatically and can also be started or ended early.",
         "operationId": "create_event",
         "parameters": [
           {
@@ -35204,8 +35204,8 @@
         "tags": [
           "Servers"
         ],
-        "summary": "Cancel an upcoming stage and notify the people who asked.",
-        "description": "A room moderator removes a scheduled event from upcoming lists. The server updates the inbox\nof members who requested reminders. Use the stage endpoint to end a live event.",
+        "summary": "Cancel one upcoming event and notify the people who asked.",
+        "description": "A room moderator removes a scheduled event from upcoming lists. The server updates the inbox\nof members who requested reminders. Use the stage controls to end a live stage.",
         "operationId": "cancel_event",
         "parameters": [
           {
@@ -35290,7 +35290,7 @@
         "tags": [
           "Servers"
         ],
-        "summary": "Change the schedule or details of an upcoming stage.",
+        "summary": "Edit the details of a scheduled event or change a non-stage event's status.",
         "description": "A room moderator can edit an event until it starts or is cancelled. Moving its start by more\nthan 15 minutes updates the inbox of each member who asked for reminders.",
         "operationId": "edit_event",
         "parameters": [
@@ -35388,7 +35388,7 @@
         "tags": [
           "Servers"
         ],
-        "summary": "Ask for a reminder at the scheduled time and an alert when the moderator starts.",
+        "summary": "Ask for a start alert and, for a moderated stage, a scheduled-time reminder.",
         "description": "A member who can view the room can opt in while the event is scheduled. Repeating the request\nkeeps one subscription. New subscriptions stop at ROOM_EVENT_INTEREST_MAX members per event.",
         "operationId": "notify_me",
         "parameters": [
@@ -42281,7 +42281,7 @@
         "tags": [
           "Servers"
         ],
-        "summary": "The next few stages across this account's servers for Home.",
+        "summary": "The next few events across this account's servers for Home.",
         "description": "Returns up to eight upcoming or live events, soonest first, across servers the signed-in\nmember has joined. Rooms the member cannot view are excluded. Use the server or room list to\ncheck management rights.",
         "operationId": "upcoming_events",
         "responses": {
@@ -74829,7 +74829,7 @@
         "tags": [
           "Servers"
         ],
-        "summary": "List upcoming and live stages in rooms the member can see, soonest first.",
+        "summary": "List upcoming and live events in channels the member can see, soonest first.",
         "description": "Lists up to 50 upcoming and live events in this server per page. Only members can read the\nschedule. Each event includes the caller's reminder choice and management rights.",
         "operationId": "server_events",
         "parameters": [
@@ -106194,7 +106194,14 @@
               "null"
             ],
             "format": "int64",
-            "description": "Planned end in Unix seconds, later than the start. Send null to remove it."
+            "description": "Planned end in Unix seconds. A stage can clear this field with null."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement location for an upcoming external event, 1 to 100 characters."
           },
           "starts_at": {
             "type": [
@@ -106204,6 +106211,13 @@
             "format": "int64",
             "description": "New start in Unix seconds. A changed time must be five minutes to one year ahead."
           },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set to `live` to start a scheduled non-stage event or `ended` to end a live one.\nSend this field alone. Use the stage controls for moderated stages."
+          },
           "title": {
             "type": [
               "string",
@@ -106211,7 +106225,8 @@
             ],
             "description": "The new title, 1 to 120 characters after trimming."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EditStub": {
         "type": "object",
@@ -117060,7 +117075,7 @@
       },
       "NewRoomEvent": {
         "type": "object",
-        "description": "Details a room moderator supplies when scheduling a stage.",
+        "description": "A scheduled server event. Omit kind to schedule a moderated stage.",
         "required": [
           "title",
           "starts_at"
@@ -117076,7 +117091,27 @@
               "null"
             ],
             "format": "int64",
-            "description": "Optional planned end in Unix seconds, later than the start. A moderator ends the stage."
+            "description": "Planned end in Unix seconds, later than the start. Required except for stages."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RoomEventKind",
+            "description": "Stage and voice use a voice channel. Channel and external use a text channel."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required for external events only. Plain text, 1 to 100 characters."
+          },
+          "repeat_starts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Up to eleven additional start times in strictly increasing order. Each\noccurrence has the same planned duration and can be edited independently.",
+            "maxItems": 11
           },
           "starts_at": {
             "type": "integer",
@@ -126889,7 +126924,7 @@
       },
       "RoomEvent": {
         "type": "object",
-        "description": "An upcoming or live stage. Times are Unix seconds. The viewer fields are\npersonalized on HTTP reads and always false on a shared room broadcast.",
+        "description": "An upcoming or live server event. Times are Unix seconds. The viewer fields are\npersonalized on HTTP reads and always false on a shared room broadcast.",
         "required": [
           "id",
           "server",
@@ -126911,7 +126946,7 @@
           "channel_id": {
             "type": "integer",
             "format": "int64",
-            "description": "Id of the voice room where the stage takes place."
+            "description": "Id of the channel hosting the event or its announcement."
           },
           "created_at": {
             "type": "integer",
@@ -126947,6 +126982,14 @@
             "format": "int64",
             "description": "Number of members who requested reminders for this event."
           },
+          "kind": {
+            "$ref": "#/components/schemas/RoomEventKind",
+            "description": "Older events without a kind are stages."
+          },
+          "location": {
+            "type": "string",
+            "description": "Where to meet for an external event."
+          },
           "mine": {
             "type": "boolean",
             "description": "Whether the requesting member chose Notify me. Always false on shared broadcasts."
@@ -126961,7 +127004,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "When the stage actually started, in Unix seconds, or null before it starts."
+            "description": "When the event actually started, in Unix seconds, or null before it starts."
           },
           "starts_at": {
             "type": "integer",
@@ -126997,9 +127040,19 @@
           }
         }
       },
+      "RoomEventKind": {
+        "type": "string",
+        "description": "Where a scheduled server event takes place.",
+        "enum": [
+          "stage",
+          "voice",
+          "channel",
+          "external"
+        ]
+      },
       "RoomEventPage": {
         "type": "object",
-        "description": "One page of upcoming and live stages visible to the signed-in member.",
+        "description": "One page of upcoming and live events visible to the signed-in member.",
         "required": [
           "events",
           "manageable"
@@ -127018,7 +127071,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "Visible rooms where this member can schedule a stage, including empty rooms."
+            "description": "Visible channels in which this member can schedule events, including empty channels."
           },
           "next": {
             "type": [
@@ -127026,6 +127079,10 @@
               "null"
             ],
             "description": "Cursor for the next page of events, or null on the last page."
+          },
+          "timed": {
+            "type": "boolean",
+            "description": "Supports timed voice, channel and external events and repeated dates.\nServers without this flag accept individual stages only."
           }
         }
       },
@@ -138466,7 +138523,7 @@
           },
           {
             "type": "object",
-            "description": "A scheduled stage changed. A null event removes it from upcoming lists.",
+            "description": "A scheduled event changed. A null event removes it from upcoming lists.",
             "required": [
               "server",
               "channel_id",

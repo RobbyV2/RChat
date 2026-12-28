@@ -9,6 +9,9 @@ use std::sync::Arc;
 
 fn new_event(starts_at: i64) -> NewRoomEvent {
     NewRoomEvent {
+        kind: RoomEventKind::Stage,
+        location: None,
+        repeat_starts: vec![],
         title: "  Town hall  ".into(),
         description: "Open discussion".into(),
         starts_at,

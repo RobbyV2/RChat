@@ -3,7 +3,8 @@
 // muting it are the open place's commands (place.ts).
 
 import { callBlock } from '../policy'
-import { Newspaper, Volume2 } from 'lucide-react'
+import { openEvents, visibleRoom } from '../place/room_events'
+import { CalendarDays, Newspaper, Volume2 } from 'lucide-react'
 import { channelChoices, setChannelChoice } from '../channel_feed/choices'
 import { eligibleChannel } from '../channel_feed/sources'
 import { client } from '../client/client'
@@ -486,6 +487,22 @@ function channelFeedAction(add: boolean): Action {
 const channelRows: Action[] = [
   channelFeedAction(true),
   channelFeedAction(false),
+  {
+    ...onChannel,
+    id: 'channel_events',
+    title: 'Channel events',
+    icon: CalendarDays,
+    keywords: ['schedule', 'calendar', 'stage', 'meeting'],
+    order: 491,
+    available: ctx => {
+      const row = channelOf(ctx)
+      return !!row && !ctx.s.streamer && visibleRoom(row.place, row.key)
+    },
+    run: ctx => {
+      const row = channelOf(ctx)
+      if (row && !ctx.s.streamer && visibleRoom(row.place, row.key)) openEvents(row.place, row.key)
+    },
+  },
   {
     id: 'channel_join_voice',
     unavailable: ({ s, target }) => (target.kind === 'channel' ? callBlock(s) : null),

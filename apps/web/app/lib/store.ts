@@ -14,7 +14,7 @@ import { NO_PINGS } from './pings'
 import { NO_GROUP_PINGS } from './group_pings'
 import { EMPTY_NOTIFY, allowsAlert, pingToast, resolve as resolveNotify } from './notify'
 import { stageNotice } from './room_events'
-import { openHostedEventRoom } from './room_event_navigation'
+import { hostedEventChannel, openHostedEventRoom } from './room_event_navigation'
 import { maskOf } from './profanity'
 import { EMPTY_PREFS } from './emoji'
 import { DEFAULT_ROUTE } from './call_choice'
@@ -675,19 +675,18 @@ export function createChatStore(acct: AccountSession) {
             const now = acct.time.now()
             const rule = resolveNotify(s.notifyPrefs, { kind: 'channel', server, id }, now)
             if (!pingToast(rule) || !allowsAlert(s.notifyPrefs, null, now)) return
-            const target = instanceTarget(s, server, id)
-            const show = target && canView(target)
+            const channel = hostedEventChannel(acct, server, id)
             s.alertFrom({
               key: 'room-event:' + id,
               name:
-                ev.what === 'started' && !s.voiceStage[id]?.live
+                ev.what === 'started' && channel?.kind === 'voice' && !s.voiceStage[id]?.live
                   ? 'Stage started'
                   : stageNotice(ev.what),
               action: '',
               actor: null,
-              body: show ? ev.title : '',
+              body: channel ? ev.title : '',
               server,
-              channel: show ? target.name : null,
+              channel: channel?.name ?? null,
               dm: false,
               message: false,
               generic: 'Room event',

@@ -1,5 +1,11 @@
 import { isRecord } from '../bytes'
-import { eventProblem, eventStatus, type EventStatus, type EventDetails } from '../room_events'
+import {
+  eventKind,
+  eventProblem,
+  eventStatus,
+  type EventStatus,
+  type EventDetails,
+} from '../room_events'
 import type { P2pState } from './app/store'
 
 // Deleted channels can remain in the cached server view while history is retained.
@@ -41,6 +47,12 @@ const shortId = (x: unknown): x is string =>
 
 export function readEvent(value: unknown): PeerEvent | null {
   if (!isRecord(value)) return null
+  if (
+    (value.kind !== undefined && value.kind !== 'stage') ||
+    value.location != null ||
+    value.repeat_starts != null
+  )
+    return null
   const { id, ch, v, title, desc, starts, ends, status } = value
   if (
     !shortId(id) ||
@@ -106,6 +118,10 @@ export function nextEvent(
           starts_at: old!.starts,
           ends_at: old!.ends ?? null,
         }
+  // Peers understand this signed operation as a stage. Never silently
+  // downgrade a different venue or discard the dates of a series.
+  if (eventKind(details) !== 'stage' || details.location || details.repeat_starts?.length)
+    throw new Error('Peer servers support individual stage events only.')
   const problem = eventProblem(details, now, old?.starts)
   if (problem) throw new Error(problem)
   const out: PeerEvent = {

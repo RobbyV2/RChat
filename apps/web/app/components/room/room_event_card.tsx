@@ -1,19 +1,25 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Bell, BellOff, CalendarDays } from 'lucide-react'
+import { useEffect, useReducer, useState } from 'react'
+import { Bell, BellOff, CalendarDays, Info } from 'lucide-react'
+import { useShallow } from 'zustand/react/shallow'
 import { useAccount, useStore } from '../../lib/client/react'
 import { useP2p, useP2pApp } from '../../lib/client/p2p_react'
 import { client } from '../../lib/client/client'
 import { ask, ops, sendTo } from '../../lib/asks'
 import { useLive, useWatch } from '../../lib/place/react'
 import { HostedServer, P2pRoom } from '../../lib/place/place'
-import { useNow } from '../../lib/passwords'
+import { notAName } from '../../lib/names'
+import { time } from '../../lib/platform/time'
 import { errorText } from '../../lib/slices/ctx'
+import { canReadEvents } from '../../lib/room_event_navigation'
 import {
-  eventStatus,
+  EVENT_GRACE,
+  eventKind,
+  eventKindLabel,
   featuredEvent,
   relativeStart,
+  statusAt,
   type ScheduledStage,
 } from '../../lib/room_events'
 import {
@@ -27,43 +33,68 @@ import {
   visibleRoom,
   type EventPlace,
 } from '../../lib/place/room_events'
-import { Button } from '../controls'
+import { Button, IconButton } from '../controls'
 import { Masked } from '../ui'
 import { Row, Stack, Surface } from '../layout'
 import { Covered } from '../covered'
+import { EventMetadata } from './event_metadata'
 import { EventStage } from './room_event_stage'
 import { LiveStageLine } from './live_stage'
 
 type CardProps = { place: EventPlace; event: ScheduledStage }
 
+// Refresh relative text periodically, but never round an event boundary up
+// to the next poll. Empty rooms and live stages only need socket updates.
+export function nextEventUpdate(events: readonly ScheduledStage[], now: number, channel?: string) {
+  let next = Infinity
+  for (const event of events) {
+    if (channel !== undefined && event.channel !== channel) continue
+    const status = statusAt(event, now)
+    if (status === 'scheduled') {
+      const start = event.starts_at
+      next = Math.min(next, now + 30, start > now ? start : start + EVENT_GRACE)
+    } else if (status === 'live' && eventKind(event) !== 'stage' && event.ends_at !== null) {
+      next = Math.min(next, now + 30, event.ends_at)
+    }
+  }
+  return next
+}
+
+export function useEventNow(events: readonly ScheduledStage[], channel?: string) {
+  const [tick, refresh] = useReducer((n: number) => n + 1, 0)
+  const clock = time()
+  const now = Math.floor(clock.now() / 1000)
+  const next = nextEventUpdate(events, now, channel)
+  useEffect(() => {
+    if (!Number.isFinite(next)) return
+    return clock.after(Math.max(1, next * 1000 - clock.now()), refresh)
+  }, [clock, next, tick])
+  return now
+}
+
+function eventWhen(event: ScheduledStage, now: number) {
+  switch (statusAt(event, now)) {
+    case 'live':
+      return <span className="font-semibold text-primary">Live now</span>
+    case 'ended':
+      return 'Ended'
+    case 'cancelled':
+      return 'Cancelled'
+    case 'scheduled':
+      return relativeStart(event.starts_at, now)
+  }
+}
+
 export function EventTime({ event, now }: { event: ScheduledStage; now: number }) {
-  const start = new Date(event.starts_at * 1000)
   return (
-    <span className="text-xs text-on-surface-variant">
-      <time dateTime={start.toISOString()}>
-        {start.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-      </time>
-      {event.ends_at !== null && (
-        <>
-          {' '}
-          to{' '}
-          {new Date(event.ends_at * 1000).toLocaleString(undefined, {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          })}
-        </>
-      )}
-      {' · '}
-      {event.status === 'live' ? 'Live now' : relativeStart(event.starts_at, now)}
-      {event.interested !== null && <> · {event.interested} interested</>}
-    </span>
+    <EventMetadata event={event} status={eventWhen(event, now)} interested={event.interested} />
   )
 }
 
-export function NotifyMe({ place, event }: CardProps) {
+export function NotifyMe({ place, event, now }: CardProps & { now?: number }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  if (event.status !== 'scheduled') return null
+  if ((now === undefined ? event.status : statusAt(event, now)) !== 'scheduled') return null
   const toggle = async () => {
     setBusy(true)
     setError('')
@@ -76,7 +107,7 @@ export function NotifyMe({ place, event }: CardProps) {
     }
   }
   return (
-    <Stack gap="xs" align="start">
+    <Stack gap="xs" align="start" place="max-w-full">
       <Button
         variant={event.mine ? 'text' : 'tonal'}
         icon={event.mine ? BellOff : Bell}
@@ -96,7 +127,7 @@ export function NotifyMe({ place, event }: CardProps) {
 
 export function EventTitle({ event }: Pick<CardProps, 'event'>) {
   return (
-    <Covered what="channel" look="font-medium break-words">
+    <Covered what="title" dir="auto" look="font-medium wrap-anywhere">
       <Masked text={event.title} />
     </Covered>
   )
@@ -104,23 +135,34 @@ export function EventTitle({ event }: Pick<CardProps, 'event'>) {
 
 type RoomProps = { place: EventPlace; channel: string }
 
+const isLiveStage = (event: ScheduledStage | undefined, now: number) =>
+  event && eventKind(event) === 'stage' && statusAt(event, now) === 'live'
+
 export function RoomEventLine({ place, channel }: RoomProps) {
   const page = useLive(roomEvents(place).state)
-  const now = useNow(30000)
+  const now = useEventNow(page.events, channel)
   const first = featuredEvent(page, now, channel)
   if (!first)
     return place.kind === 'hostedServer' ? <LiveStageLine place={place} channel={channel} /> : null
   return (
     <>
-      {first.status !== 'live' && place.kind === 'hostedServer' && (
+      {!isLiveStage(first, now) && place.kind === 'hostedServer' && (
         <LiveStageLine place={place} channel={channel} />
       )}
-      <Button place="self-start" onClick={() => openEvents(place, channel)} icon={CalendarDays}>
-        {first.status === 'live'
-          ? 'Live now'
-          : first.starts_at <= now
-            ? 'Event starting soon'
-            : 'Event ' + relativeStart(first.starts_at, now)}
+      <Button
+        place="max-w-full self-start"
+        title={notAName(
+          new Date(first.starts_at * 1000).toLocaleString(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          })
+        )}
+        onClick={() => openEvents(place, channel)}
+        icon={CalendarDays}
+      >
+        <span className="min-w-0 wrap-anywhere">
+          {eventKindLabel(first)} · {eventWhen(first, now)}
+        </span>
       </Button>
     </>
   )
@@ -128,43 +170,42 @@ export function RoomEventLine({ place, channel }: RoomProps) {
 
 export function RoomEventHeader({ place, channel }: RoomProps) {
   const page = useLive(roomEvents(place).state)
-  const now = useNow(15000)
+  const now = useEventNow(page.events, channel)
   const first = featuredEvent(page, now, channel)
   if (!first && !page.manageable.includes(channel))
     return place.kind === 'hostedServer' ? <LiveStageLine place={place} channel={channel} /> : null
   return (
     <Surface tone="low" pad="sm" radius="lg" place="shrink-0">
-      {first?.status !== 'live' && place.kind === 'hostedServer' && (
+      {!isLiveStage(first, now) && place.kind === 'hostedServer' && (
         <LiveStageLine place={place} channel={channel} />
       )}
       <Row gap="sm" wrap>
         {first && (
           <>
-            <CalendarDays size={18} aria-hidden />
-            <Stack gap="2xs" place="min-w-0 flex-1" aria-live="polite">
+            <Stack gap="2xs" place="min-w-0 max-w-full grow basis-48" aria-live="polite">
               <EventTitle event={first} />
               <EventTime event={first} now={now} />
             </Stack>
-            <NotifyMe key={first.id} place={place} event={first} />
+            <NotifyMe key={first.id} place={place} event={first} now={now} />
           </>
         )}
-        <Button onClick={() => openEvents(place, channel)}>
+        <Button icon={CalendarDays} onClick={() => openEvents(place, channel)}>
           {first ? 'Events' : 'Schedule event'}
         </Button>
       </Row>
-      {first?.status === 'live' && place.kind === 'hostedServer' && (
+      {first && isLiveStage(first, now) && place.kind === 'hostedServer' && (
         <EventStage place={place} event={first} />
       )}
     </Surface>
   )
 }
 
-type HomeStage = { place: EventPlace; event: ScheduledStage }
+type Scope = 'hosted' | 'peer'
 
-export function UpcomingEvents({ only }: { only?: 'hosted' | 'peer' }) {
+export function useUpcomingEvents(only?: Scope) {
   const account = useAccount()
   const app = useP2pApp()
-  const enabled = useStore(s => only !== 'peer' && !!s.me && !!s.settings.room_events)
+  const enabled = useStore(s => only !== 'peer' && canReadEvents(s))
   const revision = useStore(s => s.roomEventsRev)
   const connected = useStore(s => s.wsStatus === 'green')
   const servers = useStore(s => s.me?.servers)
@@ -184,13 +225,29 @@ export function UpcomingEvents({ only }: { only?: 'hosted' | 'peer' }) {
     [app, peerRooms]
   )
   const session = account.lifetime.sessionMark()
-  const [loaded, setLoaded] = useState<{ session: AbortSignal; rows: HomeStage[] } | null>(null)
-  const now = useNow(30000)
+  const [loaded, setLoaded] = useState<{ session: AbortSignal; rows: CardProps[] } | null>(null)
+  const hosted = enabled && loaded?.session === session && !session.aborted ? loaded.rows : []
+  // Permission changes must remove cards immediately, even before a new
+  // schedule arrives. Only watch the channels of servers shown on Home.
+  useStore(
+    useShallow(s => [
+      s.me?.is_site_admin,
+      s.staffAsk,
+      s.staffOpen,
+      s.staffShut,
+      s.channelLabelEpochs,
+      ...hosted.map(({ place }) =>
+        place.kind === 'hostedServer' ? s.servers[place.server] : undefined
+      ),
+    ])
+  )
+  const rows = [...hosted, ...peerRows]
+  const now = useEventNow(rows.map(row => row.event))
   const viewing = account.viewing.useViewing(s => s.revision)
   useEffect(() => {
     let cancelled = false
     const load = async () => {
-      const rows: HomeStage[] = []
+      const rows: CardProps[] = []
       if (enabled) {
         const events = await sendTo(
           account,
@@ -213,51 +270,95 @@ export function UpcomingEvents({ only }: { only?: 'hosted' | 'peer' }) {
       cancelled = true
     }
   }, [account, enabled, username, revision, viewing, session, connected, servers, labels])
-  const items = [...(loaded?.session === session ? loaded.rows : []), ...peerRows]
-    .filter(
-      ({ place, event }) =>
-        place.account === account &&
-        (place.kind === 'hostedServer' ? enabled : only !== 'hosted' && app === place.app) &&
-        visibleRoom(place, event.channel) &&
-        ['scheduled', 'live'].includes(eventStatus(event.status, event.starts_at, now))
+  const items: CardProps[] = []
+  for (const { place, event } of rows) {
+    if (
+      place.account !== account ||
+      (place.kind === 'p2pRoom' && (only === 'hosted' || app !== place.app))
     )
-    .sort((a, b) => a.event.starts_at - b.event.starts_at)
-    .slice(0, 5)
+      continue
+    const status = statusAt(event, now)
+    if (
+      (status === 'live' || status === 'scheduled') &&
+      visibleRoom(place, event.channel, eventKind(event))
+    )
+      items.push({ place, event: status === event.status ? event : { ...event, status } })
+  }
+  items.sort(
+    (a, b) =>
+      Number(b.event.status === 'live') - Number(a.event.status === 'live') ||
+      a.event.starts_at - b.event.starts_at
+  )
+  return { items: items.slice(0, 5), now }
+}
+
+export function UpcomingEventCard({ place, event, now }: CardProps & { now: number }) {
+  const kind = eventKind(event)
+  const status = statusAt(event, now)
+  if ((status !== 'scheduled' && status !== 'live') || !visibleRoom(place, event.channel, kind))
+    return null
+  const text = kind === 'channel' || kind === 'external'
+  const visit = () => {
+    if (!visibleRoom(place, event.channel, kind)) return
+    if (client.shown() !== place.account && !client.show(place.account)) return
+    void openRoom(place, event.channel)
+  }
+  return (
+    <Row gap="sm" wrap>
+      <Stack gap="2xs" place="min-w-0 max-w-full grow basis-48">
+        <EventTitle event={event} />
+        <Covered what="channel" look="text-xs wrap-anywhere text-on-surface-variant">
+          <Masked
+            text={
+              place.kind === 'hostedServer'
+                ? place.server
+                : (place.app.useP2p.getState().servers[place.room]?.name ?? 'Peer server')
+            }
+          />
+          {' · '}
+          <Masked text={roomName(place, event.channel) ?? (text ? 'Channel' : 'Room')} />
+        </Covered>
+        <EventTime event={event} now={now} />
+      </Stack>
+      <Row gap="xs" wrap place="max-w-full">
+        <NotifyMe place={place} event={event} now={now} />
+        <Button onClick={visit}>{text ? 'Open channel' : 'Open room'}</Button>
+        <IconButton
+          icon={Info}
+          label="Event details"
+          onClick={() => {
+            if (!visibleRoom(place, event.channel, kind)) return
+            if (client.shown() !== place.account && !client.show(place.account)) return
+            if (!visibleRoom(place, event.channel, kind)) return
+            place.account.store
+              .getState()
+              .openDialog({ kind: 'room_events', place, channel: event.channel, eventId: event.id })
+          }}
+        />
+      </Row>
+    </Row>
+  )
+}
+
+export function UpcomingEvents({ only, compact = false }: { only?: Scope; compact?: boolean }) {
+  const { items, now } = useUpcomingEvents(only)
   if (!items.length) return null
+  const cards = items.map(({ place, event }) => (
+    <UpcomingEventCard
+      key={place.id + '/' + event.channel + '/' + event.id}
+      place={place}
+      event={event}
+      now={now}
+    />
+  ))
+  if (compact) return <Stack gap="sm">{cards}</Stack>
   return (
     <Surface radius="lg" tone="low" pad="lg" gap="md">
       <Row gap="sm">
         <CalendarDays size={18} />
         <h2 className="font-medium">Upcoming</h2>
       </Row>
-      {items.map(({ place, event }) => (
-        <Row key={place.id + '/' + event.channel + '/' + event.id} gap="sm" wrap>
-          <Stack gap="2xs" place="min-w-0 flex-1">
-            <EventTitle event={event} />
-            <Covered what="channel" look="text-xs text-on-surface-variant">
-              <Masked
-                text={
-                  place.kind === 'hostedServer'
-                    ? place.server
-                    : (place.app.useP2p.getState().servers[place.room]?.name ?? 'Peer server')
-                }
-              />
-              {' · '}
-              <Masked text={roomName(place, event.channel) ?? 'Room'} />
-            </Covered>
-            <EventTime event={event} now={now} />
-          </Stack>
-          <NotifyMe place={place} event={event} />
-          <Button
-            onClick={() => {
-              if (client.shown() !== account && !client.show(account)) return
-              void openRoom(place, event.channel)
-            }}
-          >
-            Open room
-          </Button>
-        </Row>
-      ))}
+      {cards}
     </Surface>
   )
 }

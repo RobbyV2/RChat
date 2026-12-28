@@ -163,6 +163,203 @@ async fn replayed_messages_respect_the_read_history_floor() {
     crate::api::test_util::done(state, path).await;
 }
 
+async fn schedule_pair(db: &Db, staff: bool) -> (i64, [WsEvent; 2]) {
+    use rchat_wire::{RoomEvent, RoomEventKind};
+
+    crate::db::NewUser::plain("reader")
+        .admin(staff)
+        .add(db)
+        .await;
+    add_user(db, "other").await;
+    for user in ["reader", "other"] {
+        crate::api::test_util::add_member(db, "rchat", user, 0, 0, 1).await;
+    }
+    let channel = insert_id(db,
+        "INSERT INTO channels(server, name, kind, created_at) VALUES('rchat', 'event-lobby', 'text', 1) RETURNING id",
+    ).await;
+    let start = now() + 900;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO room_events(server, channel_id, kind, title, starts_at, ends_at, created_by, created_at)
+         VALUES('rchat', $1, 'channel', 'Members only', $2, $3, 'other', 1) RETURNING id"
+    ).bind(channel).bind(start).bind(start + 900).fetch_one(db).await.unwrap();
+    sqlx::query(
+        "INSERT INTO room_event_interest(username, event_id, created_at) VALUES('reader', $1, 1)",
+    )
+    .bind(id)
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO room_event_pings(username, event_id, what, created_at, stamp) VALUES('reader', $1, 'moved', 2, 77)")
+        .bind(id).execute(db).await.unwrap();
+    let update = WsEvent::RoomEvent {
+        server: s("rchat"),
+        channel_id: channel,
+        id,
+        event: Some(Box::new(RoomEvent {
+            id,
+            server: s("rchat"),
+            channel_id: channel,
+            kind: RoomEventKind::Channel,
+            location: None,
+            title: s("Members only"),
+            description: String::new(),
+            starts_at: start,
+            ends_at: Some(start + 900),
+            status: s("scheduled"),
+            interested: 1,
+            created_by: Some(s("other")),
+            created_at: 1,
+            started_at: None,
+            mine: false,
+            can_manage: false,
+        })),
+    };
+    let inbox = WsEvent::Inbox {
+        username: s("reader"),
+        server: s("rchat"),
+        channel_id: channel,
+        id: 77,
+        title: s("Members only"),
+        what: s("moved"),
+    };
+    (channel, [update, inbox])
+}
+
+async fn check_schedule(
+    state: &AppState,
+    access: &mut Access,
+    events: &[WsEvent; 2],
+    expected: [bool; 2],
+) {
+    let conn = state.hub.next_conn();
+    for (slot, (event, allowed)) in events.iter().zip(expected).enumerate() {
+        assert_eq!(
+            on_event(state, conn, access, event).await,
+            Some(allowed),
+            "schedule delivery slot {slot}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn scheduled_events_require_joined_members_even_with_a_waiting_room_or_cached_access() {
+    for (state, temp) in crate::api::test_util::each_db("ws_event_gate").await {
+        let db = &state.db;
+        let (channel, events) = schedule_pair(db, false).await;
+        let mut guest = Access::new(None, false, HashSet::new());
+        guest.subs = set(&["rchat"]);
+        check_schedule(&state, &mut guest, &events, [false, false]).await;
+        let mut other = Access::new(Some(s("other")), false, set(&["rchat"]));
+        check_schedule(&state, &mut other, &events, [true, false]).await;
+        let mut reader = Access::new(Some(s("reader")), false, set(&["rchat"]));
+        check_schedule(&state, &mut reader, &events, [true, true]).await;
+        let config = serde_json::json!({"enabled":true,"pending_view":"waiting_room","waiting_room":[channel]});
+        sqlx::query("INSERT INTO server_onboarding(server, enabled, pending_view, config, updated_at) VALUES('rchat', 1, 'waiting_room', $1, 1)")
+            .bind(config.to_string()).execute(db).await.unwrap();
+        for (gate, allowed) in [(1_i64, false), (2, false), (3, true), (0, true)] {
+            sqlx::query("UPDATE members SET gate=$1 WHERE server='rchat' AND username='reader'")
+                .bind(gate)
+                .execute(db)
+                .await
+                .unwrap();
+            reader.viewable.insert(channel, (s("rchat"), true, None));
+            check_schedule(&state, &mut reader, &events, [allowed, allowed]).await;
+        }
+        exec(
+            db,
+            "UPDATE channels SET sensitive=1 WHERE name='event-lobby'",
+        )
+        .await;
+        check_schedule(&state, &mut reader, &events, [false, false]).await;
+        exec(
+            db,
+            "UPDATE channels SET sensitive=0, subkind='forum' WHERE name='event-lobby'",
+        )
+        .await;
+        check_schedule(&state, &mut reader, &events, [false, false]).await;
+        exec(
+            db,
+            "UPDATE channels SET subkind='' WHERE name='event-lobby'",
+        )
+        .await;
+        exec(
+            db,
+            "DELETE FROM members WHERE server='rchat' AND username='reader'",
+        )
+        .await;
+        check_schedule(&state, &mut reader, &events, [false, false]).await;
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn scheduled_events_ignore_staff_grants_and_honor_current_member_rules() {
+    for (state, temp) in crate::api::test_util::each_db("ws_event_staff").await {
+        let db = &state.db;
+        let (channel, events) = schedule_pair(db, true).await;
+        exec(
+            db,
+            "UPDATE channels SET restrict_view=1 WHERE name='event-lobby'",
+        )
+        .await;
+        crate::api::staff_audit::tests::confirmed(db, "reader", "rchat", channel).await;
+        let mut reader = Access::new(Some(s("reader")), true, set(&["rchat"]));
+        assert_eq!(
+            channel_gate(&state, &mut reader, "rchat", channel).await,
+            Some(true)
+        );
+        check_schedule(&state, &mut reader, &events, [false, false]).await;
+        sqlx::query(
+            "INSERT INTO channel_perms(channel_id, subject, can_view) VALUES($1, 'u:reader', 1)",
+        )
+        .bind(channel)
+        .execute(db)
+        .await
+        .unwrap();
+        check_schedule(&state, &mut reader, &events, [true, true]).await;
+        exec(db, "DELETE FROM channel_perms WHERE subject='u:reader'").await;
+        check_schedule(&state, &mut reader, &events, [false, false]).await;
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn scheduled_events_require_matching_payload_and_current_inbox_receipt() {
+    for (state, temp) in crate::api::test_util::each_db("ws_event_receipt").await {
+        let db = &state.db;
+        let (_, mut events) = schedule_pair(db, false).await;
+        let mut reader = Access::new(Some(s("reader")), false, set(&["rchat"]));
+        let mut wrong = events.clone();
+        if let WsEvent::RoomEvent { event: Some(e), .. } = &mut wrong[0] {
+            e.channel_id += 1;
+        }
+        if let WsEvent::Inbox { id, .. } = &mut wrong[1] {
+            *id += 1;
+        }
+        check_schedule(&state, &mut reader, &wrong, [false, false]).await;
+        exec(
+            db,
+            "INSERT INTO blocks(blocker, blocked, created_at) VALUES('reader', 'other', 1)",
+        )
+        .await;
+        check_schedule(&state, &mut reader, &events, [true, false]).await;
+        exec(db, "DELETE FROM blocks WHERE blocker='reader'").await;
+        exec(
+            db,
+            "UPDATE room_event_pings SET seen=1 WHERE username='reader'",
+        )
+        .await;
+        check_schedule(&state, &mut reader, &events, [true, false]).await;
+        exec(db, "UPDATE room_events SET status='cancelled'").await;
+        check_schedule(&state, &mut reader, &events, [false, false]).await;
+        if let WsEvent::RoomEvent { event, .. } = &mut events[0] {
+            *event = None;
+        }
+        check_schedule(&state, &mut reader, &events, [true, false]).await;
+        temp.done(state).await;
+    }
+}
+
 #[tokio::test]
 async fn channel_events_need_the_owning_server() {
     let (state, path) = crate::api::test_util::temp_state("ws_owner").await;

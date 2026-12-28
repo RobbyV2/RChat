@@ -246,6 +246,11 @@ pub fn automation_key(id: i64) -> String {
 }
 
 impl Actor {
+    /// The event scheduler records only transitions won in its transaction.
+    pub(crate) fn room_event(_: &super::rooms::events::Automatic) -> Actor {
+        Actor(Who::System)
+    }
+
     /// A subscription whose automatic end was recorded in the current transaction.
     pub(super) fn ended_follow(_: &super::follows::EndedFollow) -> Actor {
         Actor(Who::System)

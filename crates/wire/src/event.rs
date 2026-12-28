@@ -112,7 +112,25 @@ pub struct SeatAudio {
     pub screen: bool,
 }
 
-/// An upcoming or live stage. Times are Unix seconds. The viewer fields are
+crate::text_enum! {
+    /// Where a scheduled server event takes place.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+    #[serde(rename_all = "lowercase")]
+    pub enum RoomEventKind {
+        /// A moderated stage, started by its host.
+        #[default]
+        Stage = "stage",
+        /// A gathering in a voice channel.
+        Voice = "voice",
+        /// A gathering in a text channel.
+        Channel = "channel",
+        /// A gathering at a location supplied by the organizer.
+        External = "external",
+    }
+}
+
+/// An upcoming or live server event. Times are Unix seconds. The viewer fields are
 /// personalized on HTTP reads and always false on a shared room broadcast.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -121,8 +139,15 @@ pub struct RoomEvent {
     pub id: i64,
     /// Name of the server hosting the event.
     pub server: String,
-    /// Id of the voice room where the stage takes place.
+    /// Id of the channel hosting the event or its announcement.
     pub channel_id: i64,
+    /// Older events without a kind are stages.
+    #[serde(default)]
+    pub kind: RoomEventKind,
+    /// Where to meet for an external event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schema(value_type = String, required = false))]
+    pub location: Option<String>,
     /// Event title, also used as the default topic when the stage starts.
     pub title: String,
     /// Details from the organizer. Empty if the organizer provided none.
@@ -139,7 +164,7 @@ pub struct RoomEvent {
     pub created_by: Option<String>,
     /// When the moderator scheduled the event, in Unix seconds.
     pub created_at: i64,
-    /// When the stage actually started, in Unix seconds, or null before it starts.
+    /// When the event actually started, in Unix seconds, or null before it starts.
     pub started_at: Option<i64>,
     /// Whether the requesting member chose Notify me. Always false on shared broadcasts.
     pub mine: bool,
@@ -580,7 +605,7 @@ pub enum WsEvent {
         #[serde(default)]
         screen: bool,
     },
-    /// A scheduled stage changed. A null event removes it from upcoming lists.
+    /// A scheduled event changed. A null event removes it from upcoming lists.
     RoomEvent {
         server: String,
         channel_id: i64,

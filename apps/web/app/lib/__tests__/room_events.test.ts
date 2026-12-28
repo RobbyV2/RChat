@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { EVENT_GRACE, eventProblem, eventStatus, relativeStart } from '../room_events'
+import {
+  EVENT_GRACE,
+  eventProblem,
+  eventStatus,
+  relativeStart,
+  repeatStarts,
+  statusAt,
+} from '../room_events'
 import {
   eventKey,
   eventWinners,
@@ -39,6 +46,42 @@ const write = (over: Partial<EventWrite> = {}): EventWrite => ({
 })
 
 describe('hosted room event display rules', () => {
+  test('timed venues follow the half-open interval without activating an expired event', () => {
+    for (const kind of ['channel', 'voice', 'external'] as const) {
+      const event = { kind, status: 'scheduled' as const, starts_at: 500, ends_at: 9_000 }
+      expect(statusAt(event, 499)).toBe('scheduled')
+      expect(statusAt(event, 500)).toBe('live')
+      expect(statusAt(event, 8_999)).toBe('live')
+      expect(statusAt(event, 9_000)).toBe('ended')
+      expect(statusAt({ ...event, status: 'cancelled' }, 1_000)).toBe('cancelled')
+      expect(statusAt({ ...event, status: 'ended' }, 1_000)).toBe('ended')
+    }
+    expect(statusAt({ status: 'scheduled', starts_at: 500, ends_at: 650 }, 700)).toBe('scheduled')
+  })
+
+  test('monthly dates keep the original day after February and preserve the local time', () => {
+    const start = new Date(2028, 0, 31, 18, 45).getTime() / 1000
+    const dates = repeatStarts(start, 'monthly', 4).map(s => new Date(s * 1000))
+    expect(dates.map(d => [d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()])).toEqual([
+      [1, 29, 18, 45],
+      [2, 31, 18, 45],
+      [3, 30, 18, 45],
+    ])
+    for (const [repeat, days] of [
+      ['daily', 1],
+      ['weekly', 7],
+      ['biweekly', 14],
+    ] as const) {
+      const [second] = repeatStarts(start, repeat, 2)
+      expect(second).toBe(new Date(2028, 0, 31 + days, 18, 45).getTime() / 1000)
+    }
+    expect(() => repeatStarts(start, 'daily', 13)).toThrow()
+    expect(() => repeatStarts(start, 'weekly', 1)).toThrow()
+    expect(
+      eventProblem({ ...details({ ends_at: 10400 }), repeat_starts: [10301] }, 10_000)
+    ).toContain('overlap')
+  })
+
   test('validates bounds and derives expiry', () => {
     expect(eventProblem(details({ starts_at: 10_299 }), 10_000)).toContain('5 minutes')
     expect(eventProblem(details({ title: 'x'.repeat(121) }), 10_000)).toContain('title')
@@ -49,6 +92,31 @@ describe('hosted room event display rules', () => {
 })
 
 describe('P2P room event operations', () => {
+  test('the peer stage format cannot silently change a timed event into a stage', () => {
+    const stage = write()
+    expect(readEvent({ ...stage, kind: 'voice' })).toBeNull()
+    expect(readEvent({ ...stage, location: 'Central Park' })).toBeNull()
+    expect(() =>
+      nextEvent(
+        {
+          action: 'create',
+          ch: stage.ch,
+          details: { ...details({ ends_at: 11000 }), kind: 'voice' },
+        },
+        [],
+        10000,
+        () => stage.id
+      )
+    ).toThrow('individual stage')
+    expect(() =>
+      nextEvent(
+        { action: 'create', ch: stage.ch, details: { ...details(), repeat_starts: [13000] } },
+        [],
+        10000,
+        () => stage.id
+      )
+    ).toThrow('individual stage')
+  })
   test('accepts canonical events and picks the highest version once per channel', () => {
     const a = write()
     const b = write({ v: 2, title: 'Updated', op: 'op12346' })

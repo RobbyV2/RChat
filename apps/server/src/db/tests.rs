@@ -1375,6 +1375,87 @@ async fn sealed_secrets_upgrade_preserves_v59_rows() {
 }
 
 #[tokio::test]
+async fn room_events_upgrade_keeps_stages_and_allows_simultaneous_timed_events() {
+    on_each_database("room_events_upgrade", |url| async move {
+        let db = open(Some(&url)).await.unwrap();
+        for sql in [
+            "DROP INDEX idx_room_events_live",
+            "DROP INDEX idx_room_events_timed_start",
+            "DROP INDEX idx_room_events_timed_end",
+            "ALTER TABLE room_events DROP COLUMN kind",
+            "ALTER TABLE room_events DROP COLUMN location",
+            "CREATE UNIQUE INDEX idx_room_events_live ON room_events(channel_id) WHERE status = 'live'",
+            "UPDATE settings SET value='161' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.unwrap();
+        }
+        let channel: i64 = sqlx::query_scalar(
+            "INSERT INTO channels(server,name,kind,created_at) VALUES('rchat','hall','voice',1) RETURNING id",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let event: i64 = sqlx::query_scalar(
+            "INSERT INTO room_events(server,channel_id,title,starts_at,status,interested,created_at,started_at,revision)
+             VALUES('rchat',$1,'Opening',20,'live',1,10,21,4) RETURNING id",
+        )
+        .bind(channel)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO room_event_interest(event_id,username,created_at) VALUES($1,'reader',11)")
+            .bind(event).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO room_event_pings(event_id,username,what,created_at) VALUES($1,'reader','live',21)")
+            .bind(event).execute(&db).await.unwrap();
+        close(&db).await;
+
+        let config = crate::config::AppConfig::from_map(&[("DATABASE_URL", url.as_str())]).unwrap();
+        let plan = || super::cli::execute(&config, super::cli::DbCommand::Migrate { check: true });
+        let (report, code) = plan().await.unwrap();
+        assert_eq!(code, 3);
+        assert!(report.contains("Add column room_events.kind"));
+        assert!(report.contains("Add column room_events.location"));
+        assert!(report.contains("Rebuild index idx_room_events_live"));
+        for round in 0..2 {
+            let db = open(Some(&url)).await.unwrap();
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM room_events e
+                JOIN room_event_interest i ON i.event_id=e.id JOIN room_event_pings p ON p.event_id=e.id
+                WHERE e.title='Opening' AND e.kind='stage' AND e.location IS NULL AND e.status='live'
+                AND e.interested=1 AND e.started_at=21 AND e.revision=4").await, 1);
+            let duplicate = sqlx::query(
+                "INSERT INTO room_events(server,channel_id,title,starts_at,status,created_at)
+                 VALUES('rchat',$1,'Other stage',22,'live',11)",
+            )
+            .bind(channel)
+            .execute(&db)
+            .await
+            .unwrap_err();
+            assert!(duplicate.as_database_error().is_some_and(|err| err.is_unique_violation()));
+            if round == 0 {
+                sqlx::query(
+                    "INSERT INTO room_events(server,channel_id,kind,title,starts_at,ends_at,status,created_at) VALUES
+                     ('rchat',$1,'voice','Coffee',21,41,'live',11), ('rchat',$1,'voice','Chat',22,42,'live',12)",
+                )
+                .bind(channel)
+                .execute(&db)
+                .await
+                .unwrap();
+            }
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM room_events WHERE status='live'").await, 3);
+            if round == 1 {
+                sqlx::query("DELETE FROM channels WHERE id=$1").bind(channel).execute(&db).await.unwrap();
+                for table in ["room_events", "room_event_interest", "room_event_pings"] {
+                    assert_eq!(count(&db, &format!("SELECT COUNT(*) FROM {table}")).await, 0);
+                }
+            }
+            close(&db).await;
+            assert_eq!(plan().await.unwrap().1, 0);
+        }
+    }).await;
+}
+
+#[tokio::test]
 async fn scheduled_messages_upgrade_preserves_v60_rows() {
     on_each_database("scheduled_upgrade", |url| async move {
         let sqlite = !url.starts_with("postgres");

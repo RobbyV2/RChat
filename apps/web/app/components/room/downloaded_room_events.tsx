@@ -2,8 +2,11 @@
 
 import type { Edition } from '../../lib/offline/download'
 import { plural } from '../../lib/bytes'
+import { statusAt } from '../../lib/room_events'
+import { Covered } from '../covered'
 import { Stack, Surface } from '../layout'
 import { Masked } from '../ui'
+import { EventMetadata } from './event_metadata'
 
 export function savedCount(copy: Edition) {
   return copy.schedule
@@ -17,23 +20,27 @@ export function DownloadedRoomEvents({ copy }: { copy: Edition }) {
     <Stack gap="md">
       <p className="text-sm text-on-surface-variant">
         Schedule saved {new Date(copy.synced * 1000).toLocaleString()}. Times are local. Reconnect
-        to check for changes or join a stage.
+        to check for changes.
       </p>
       {!copy.schedule.events.length && <p>No events were scheduled when you saved this room.</p>}
       {copy.schedule.events.map(event => (
         <Surface key={event.id} tone="low" radius="lg" pad="md" gap="xs">
-          <h3 dir="auto" className="font-medium break-words">
+          <Covered as="h3" what="title" dir="auto" look="font-medium wrap-anywhere">
             <Masked text={event.title} />
-          </h3>
-          <p className="text-sm text-on-surface-variant">
-            {event.status === 'live' && 'Live when saved · '}
-            {new Date(event.starts_at * 1000).toLocaleString()}
-            {event.ends_at !== null && ' to ' + new Date(event.ends_at * 1000).toLocaleString()}
-          </p>
+          </Covered>
+          <EventMetadata
+            event={event}
+            status={statusAt(event, copy.synced) === 'live' && 'Live when saved'}
+          />
           {event.description && (
-            <p dir="auto" className="whitespace-pre-wrap break-words text-sm">
+            <Covered
+              as="p"
+              what="preview"
+              dir="auto"
+              look="whitespace-pre-wrap wrap-anywhere text-sm"
+            >
               <Masked text={event.description} />
-            </p>
+            </Covered>
           )}
         </Surface>
       ))}

@@ -90,6 +90,7 @@ pub(in crate::db) struct Plan {
     pub(super) tables: Vec<&'static str>,
     pub(super) columns: Vec<(&'static str, &'static str)>,
     pub(super) indexes: Vec<&'static str>,
+    pub(super) replace_live_stage_index: bool,
     pub(super) clock: bool,
     pub(super) triggers: bool,
     pub(super) seeds: Vec<&'static str>,
@@ -129,7 +130,11 @@ impl Plan {
         )
     }
 
-    fn from_catalog(cat: Catalog, sqlite: bool) -> Self {
+    fn from_catalog(mut cat: Catalog, sqlite: bool) -> Self {
+        // Before event kinds, the index blocked every pair of live events.
+        // Schedule its new definition even when the old name is already present.
+        let replace_live_stage_index = cat.version.unwrap_or(0) < super::ROOM_EVENT_KINDS_VERSION
+            && cat.indexes.remove("idx_room_events_live").is_some();
         let mut tables = Vec::new();
         let mut indexes = Vec::new();
         for stmt in schema(sqlite)
@@ -184,6 +189,7 @@ impl Plan {
             tables,
             columns,
             indexes,
+            replace_live_stage_index,
             online,
             clock: !cat.clock,
             triggers,
@@ -232,10 +238,13 @@ impl Plan {
             lines.push("Create view message_clock".into());
         }
         for stmt in &self.indexes {
-            lines.push(format!(
-                "Create index {}",
-                created_name(stmt).unwrap_or(stmt)
-            ));
+            let name = created_name(stmt).unwrap_or(stmt);
+            let action = if self.replace_live_stage_index && name == "idx_room_events_live" {
+                "Rebuild"
+            } else {
+                "Create"
+            };
+            lines.push(format!("{action} index {name}"));
         }
         for (name, state) in &self.online {
             lines.push(format!("Online index {name} is {state}"));

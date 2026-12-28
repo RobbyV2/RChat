@@ -140,6 +140,7 @@ pub const SCHEMAS: &[&str] = &[
     "Role",
     "RoomAuthor",
     "RoomEvent",
+    "RoomEventKind",
     "RoomMessage",
     "RoomQuote",
     "RoomVoiceUser",

@@ -327,6 +327,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("installed_apps", "engine TEXT NOT NULL DEFAULT 'sql'"),
     ("installed_apps", "store TEXT"),
     ("settings", "source TEXT"),
+    (
+        "room_events",
+        "kind TEXT NOT NULL DEFAULT 'stage' CHECK(kind IN ('stage','voice','channel','external'))",
+    ),
+    ("room_events", "location TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -582,8 +587,10 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 159: stable server password ids, including permanent and previously removed passwords.
 /// 160: site administration history and durable federation state.
 /// 161: application management permissions and project services.
-pub const SCHEMA_VERSION: i64 = 161;
+/// 162: event kinds, external locations and multiple simultaneous timed events.
+pub const SCHEMA_VERSION: i64 = 162;
 
+const ROOM_EVENT_KINDS_VERSION: i64 = 162;
 const SERVER_CODE_IDS_VERSION: i64 = 159;
 pub(super) const MANAGE_APPS_VERSION: i64 = 161;
 
@@ -700,8 +707,12 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after the columns.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 40] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 43] {
     [
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_room_events_live ON room_events(channel_id) WHERE status = 'live' AND kind = 'stage'",
+        // Lead with status so SQLite uses the time bounds even before ANALYZE.
+        "CREATE INDEX IF NOT EXISTS idx_room_events_timed_start ON room_events(status, starts_at, id) WHERE status = 'scheduled' AND kind IN ('channel','voice','external')",
+        "CREATE INDEX IF NOT EXISTS idx_room_events_timed_end ON room_events(status, ends_at, id) WHERE status IN ('scheduled','live') AND kind IN ('channel','voice','external')",
         "CREATE INDEX IF NOT EXISTS idx_e2ee_devices_app ON e2ee_devices(app_grant) WHERE app_grant IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_e2ee_devices_live_app ON e2ee_devices(app_grant) WHERE app_grant IS NOT NULL AND state <> 'revoked'",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_server_passwords_permanent ON server_passwords(server) WHERE kind = 'permanent' AND revoked_at IS NULL",
@@ -1035,6 +1046,11 @@ pub(super) async fn init_schema(
             }
         };
         sqlx::query(view).execute(&mut *conn).await?;
+    }
+    if plan.replace_live_stage_index {
+        sqlx::query("DROP INDEX idx_room_events_live")
+            .execute(&mut *conn)
+            .await?;
     }
     // Even CREATE INDEX IF NOT EXISTS can block writes behind a concurrent build.
     for stmt in plan.indexes {

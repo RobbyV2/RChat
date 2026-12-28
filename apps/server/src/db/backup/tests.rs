@@ -102,6 +102,13 @@ async fn a_backup_opens_with_its_identity_and_restores_the_database() {
     for name in ["alice", "bob"] {
         crate::db::NewUser::plain(name).add(&db).await;
     }
+    sqlx::query(
+        "INSERT INTO room_events(server, channel_id, title, kind, location, starts_at, ends_at, created_at)
+         SELECT server, id, 'Meeting', 'external', 'Main hall', 100, 200, 10 FROM channels WHERE server='rchat'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
     let dir = scratch("round");
     let out = dir.join("site.backup");
     let (secret, recipient) = pair();
@@ -143,6 +150,14 @@ async fn a_backup_opens_with_its_identity_and_restores_the_database() {
     #[cfg(unix)]
     assert_eq!(mode(&to.join(DATABASE)), 0o600);
     assert_eq!(users(&to.join(DATABASE)).await, 2);
+    let mut copy = super::read_only(&to.join(DATABASE)).await.unwrap();
+    let event: (String, Option<String>) =
+        sqlx::query_as("SELECT kind, location FROM room_events WHERE title='Meeting'")
+            .fetch_one(&mut copy)
+            .await
+            .unwrap();
+    assert_eq!(event, ("external".into(), Some("Main hall".into())));
+    copy.close().await.unwrap();
     assert!(
         restore(&out, &ids, &to, &config).await.is_err(),
         "a restore never writes over a file"

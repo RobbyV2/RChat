@@ -1,18 +1,22 @@
 use super::WsEvent;
 
 /// Who an event is for. `Channel` events reach only those the channel's gate lets read it,
-/// after the server rule of `wants`; every other event is `Routed` by `wants` and its own
-/// checks alone. Every variant is listed, so a new event says which it is.
+/// after the server rule of `wants`. A `Schedule` requires ordinary joined access,
+/// even in a waiting room or a channel opened as staff. Every other event is
+/// `Routed` by `wants` and its own checks alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Audience<'a> {
     Channel { server: &'a str, channel: i64 },
+    Schedule { server: &'a str, channel: i64 },
     Routed,
 }
 
 impl<'a> Audience<'a> {
     pub(crate) fn channel(self) -> Option<(&'a str, i64)> {
         match self {
-            Audience::Channel { server, channel } => Some((server, channel)),
+            Audience::Channel { server, channel } | Audience::Schedule { server, channel } => {
+                Some((server, channel))
+            }
             Audience::Routed => None,
         }
     }
@@ -106,8 +110,11 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         }
         | WsEvent::Inbox {
             server, channel_id, ..
-        }
-        | WsEvent::VoiceStage {
+        } => Audience::Schedule {
+            server,
+            channel: *channel_id,
+        },
+        WsEvent::VoiceStage {
             server,
             channel_id,
             stage: _,

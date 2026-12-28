@@ -426,7 +426,7 @@ pub(super) async fn voice_msg(
             }
             if matches!(action, VoiceStageAction::End)
                 && let Some(id) = event
-                && !crate::api::rooms::events::finish(state, channel_id, id).await?
+                && !crate::api::rooms::events::finish_by(state, channel_id, id, user).await?
             {
                 return Err(Refused::state("This stage has already ended"));
             }

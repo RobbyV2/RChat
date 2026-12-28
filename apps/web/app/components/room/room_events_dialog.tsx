@@ -1,15 +1,18 @@
 'use client'
 
-import { useState, useSyncExternalStore } from 'react'
-import { CalendarPlus, Users } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import { CalendarPlus, Ellipsis, Users } from 'lucide-react'
 import { useLive } from '../../lib/place/react'
 import { ask, ops } from '../../lib/asks'
-import { useNow } from '../../lib/passwords'
 import { errorText } from '../../lib/slices/ctx'
-import { time } from '../../lib/platform/time'
 import { channelCan } from '../../lib/selectors'
-import { eventProblem, type ScheduledStage } from '../../lib/room_events'
-import { localInput, localTimes, whenTitle } from '../../lib/scheduled'
+import {
+  eventKind,
+  eventKindLabel,
+  statusAt,
+  type EventKind,
+  type ScheduledStage,
+} from '../../lib/room_events'
 import {
   changeEvent,
   eventRequest,
@@ -18,165 +21,25 @@ import {
   openRoom,
   roomEvents,
   roomName,
-  saveEvent,
   upcoming,
   type EventPlace,
 } from '../../lib/place/room_events'
 import { looksAt } from '../../lib/place/looks'
 import type { UserRef } from '../../lib/types'
-import { Button, CheckRow, Select, TextArea, TextField } from '../controls'
+import { Button, CheckRow, IconButton, Select } from '../controls'
 import { Name } from '../name'
 import { Covered } from '../covered'
 import { Row, Stack, Surface } from '../layout'
-import { Dialog, DialogActions, Masked } from '../ui'
-import { EventTime, EventTitle, NotifyMe } from './room_event_card'
+import { Dialog, FieldError, Masked, Note } from '../ui'
+import { EventActions } from './event_actions'
+import { EventForm } from './room_event_form'
+import { EventTime, EventTitle, NotifyMe, useEventNow } from './room_event_card'
 import { EventStage } from './room_event_stage'
 
-type Props = { place: EventPlace; channel?: string }
+type Props = { place: EventPlace; channel?: string; eventId?: string }
 
-type LocalTime = { text: string; choice?: number }
-function inputTime(seconds: number | null): LocalTime {
-  return seconds === null
-    ? { text: '' }
-    : { text: localInput(seconds * 1000, seconds % 60 !== 0), choice: seconds * 1000 }
-}
-function seconds(value: LocalTime) {
-  const options = localTimes(value.text)
-  if (options.length === 1) return options[0] / 1000
-  return value.choice && options.includes(value.choice) ? value.choice / 1000 : NaN
-}
-function DateField({
-  start,
-  value,
-  set,
-}: {
-  start?: boolean
-  value: LocalTime
-  set: (v: LocalTime) => void
-}) {
-  const options = localTimes(value.text)
-  return (
-    <Stack gap="xs">
-      <TextField
-        label={start ? 'Starts' : 'Ends (optional)'}
-        type="datetime-local"
-        step={1}
-        required={start}
-        value={value.text}
-        onChange={e => set({ text: e.target.value })}
-      />
-      {options.length > 1 && (
-        <Select
-          label="This time occurs twice. Choose one."
-          value={value.choice ?? ''}
-          onChange={e => set({ ...value, choice: Number(e.target.value) })}
-        >
-          <option value="">Choose a time</option>
-          {options.map(at => (
-            <option key={at} value={at}>
-              {whenTitle(at)}
-            </option>
-          ))}
-        </Select>
-      )}
-    </Stack>
-  )
-}
-
-function EventForm({
-  place,
-  channel,
-  event,
-  done,
-}: Props & { event?: ScheduledStage; done: () => void }) {
-  const { manageable } = useLive(roomEvents(place).state)
-  const [ch, setCh] = useState<string>(
-    event?.channel ?? (channel && manageable.includes(channel) ? channel : (manageable[0] ?? ''))
-  )
-  const [title, setTitle] = useState(event?.title ?? '')
-  const [description, setDescription] = useState(event?.description ?? '')
-  const [starts, setStarts] = useState(() =>
-    inputTime(event?.starts_at ?? (Math.ceil(time().now() / 900000) + 4) * 900)
-  )
-  const [ends, setEnds] = useState(() => inputTime(event?.ends_at ?? null))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const submit = async () => {
-    if (busy) return
-    const details = {
-      title: title.trim(),
-      description,
-      starts_at: seconds(starts),
-      ends_at: ends.text ? seconds(ends) : null,
-    }
-    const problem = eventProblem(details, Math.floor(time().now() / 1000), event?.starts_at)
-    if (problem) {
-      setError(problem)
-      return
-    }
-    setBusy(true)
-    try {
-      await saveEvent(place, ch, details, event?.id)
-      done()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Stack
-      as="form"
-      gap="md"
-      onSubmit={e => {
-        e.preventDefault()
-        void submit()
-      }}
-    >
-      <Select
-        label="Room"
-        value={ch}
-        disabled={!!event || !!channel || busy}
-        onChange={e => setCh(e.target.value)}
-      >
-        {manageable.map(id => (
-          <option key={id} value={id}>
-            {roomName(place, id)}
-          </option>
-        ))}
-      </Select>
-      <TextField
-        label="Event title"
-        required
-        autoFocus
-        value={title}
-        onChange={e => setTitle(e.target.value)}
-      />
-      <TextArea
-        label="Description (optional)"
-        rows={3}
-        value={description}
-        onChange={e => setDescription(e.target.value)}
-      />
-      <DateField start value={starts} set={setStarts} />
-      <DateField value={ends} set={setEnds} />
-      <p className="text-xs text-on-surface-variant">
-        Times are local to you. A moderator starts the stage. Unstarted events expire after two
-        hours.
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-error">
-          {error}
-        </p>
-      )}
-      <DialogActions onCancel={done} busy={busy}>
-        <Button variant="filled" type="submit" disabled={!manageable.includes(ch)} busy={busy}>
-          {event ? 'Save changes' : 'Schedule event'}
-        </Button>
-      </DialogActions>
-    </Stack>
-  )
-}
+// A peer event id is scoped to its channel.
+const rowKey = (event: ScheduledStage) => event.channel + '/' + event.id
 
 function Guests({ place, id }: { place: EventPlace; id: string }) {
   const [users, setUsers] = useState<UserRef[]>([])
@@ -184,6 +47,7 @@ function Guests({ place, id }: { place: EventPlace; id: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const more = async () => {
+    if (busy) return
     setBusy(true)
     try {
       const page = await eventRequest(
@@ -226,25 +90,41 @@ function EventRow({
   event,
   now,
   edit,
+  linked,
+  opener,
 }: {
   place: EventPlace
   event: ScheduledStage
   now: number
   edit: () => void
+  linked?: Ref<HTMLElement>
+  opener?: Ref<HTMLButtonElement>
 }) {
   const { account } = place
+  const title = useId()
+  const controls = useId()
+  const [manage, setManage] = useState(false)
+  const kind = eventKind(event)
+  const stage = kind === 'stage'
+  const room = stage || kind === 'voice'
+  const live = statusAt(event, now) === 'live'
+  const attendees = event.canManage && place.kind === 'hostedServer' && !!event.interested
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [notify, setNotify] = useState<'interested' | 'none' | 'everyone'>('interested')
   const [error, setError] = useState('')
   const joined = useSyncExternalStore(
     place.kind === 'p2pRoom' ? place.app.useP2p.subscribe : account.store.subscribe,
-    () => joinedRoom(place, event.channel),
-    () => joinedRoom(place, event.channel)
+    () => room && joinedRoom(place, event.channel),
+    () => room && joinedRoom(place, event.channel)
   )
+  const canStart = event.canManage && !live && !confirm && (!stage || joined)
+  const canEnd = event.canManage && live && (!stage || joined)
+  const canManage = event.canManage && (!live || attendees)
   const mayAnnounce = () => {
     const s = account.store.getState()
     return (
+      stage &&
       place.kind === 'hostedServer' &&
       event.canManage &&
       joined &&
@@ -254,6 +134,7 @@ function EventRow({
   }
   const everyone = useSyncExternalStore(account.store.subscribe, mayAnnounce, mayAnnounce)
   const act = async (action: 'start' | 'end' | 'cancel' | 'join') => {
+    if (busy) return
     const dialog = account.store.getState().activeDialog
     setBusy(true)
     setError('')
@@ -269,7 +150,7 @@ function EventRow({
         )
       }
       if (
-        (action === 'start' || (action === 'join' && event.status === 'live')) &&
+        ((action === 'start' && stage) || (action === 'join' && live)) &&
         account.store.getState().activeDialog === dialog
       ) {
         account.store.getState().closeDialog()
@@ -282,29 +163,39 @@ function EventRow({
     }
   }
   return (
-    <Surface tone="high" radius="lg" pad="md" gap="sm">
+    <Surface
+      as="article"
+      aria-labelledby={title}
+      ref={linked}
+      tabIndex={linked ? -1 : undefined}
+      tone="base"
+      radius="lg"
+      pad="md"
+      gap="sm"
+      look={linked ? 'ring-2 ring-primary' : undefined}
+    >
       <Row gap="sm" wrap>
-        <Stack gap="2xs" place="flex-1 min-w-0">
-          <EventTitle event={event} />
-          <Covered what="channel" look="text-sm">
-            <Masked text={roomName(place, event.channel) ?? 'Room'} />
+        <Stack gap="2xs" place="grow basis-48">
+          <h4 id={title} className="text-base font-semibold wrap-anywhere">
+            <EventTitle event={event} />
+          </h4>
+          <Covered what="channel" look="text-sm wrap-anywhere">
+            <Masked text={roomName(place, event.channel) ?? (room ? 'Room' : 'Channel')} />
           </Covered>
           <EventTime event={event} now={now} />
         </Stack>
-        <NotifyMe place={place} event={event} />
+        <NotifyMe place={place} event={event} now={now} />
       </Row>
       {event.description && (
-        <Covered as="p" what="preview" look="whitespace-pre-wrap break-words text-sm">
+        <Covered as="p" what="preview" dir="auto" look="whitespace-pre-wrap wrap-anywhere text-sm">
           <Masked text={event.description} />
         </Covered>
       )}
-      {event.status === 'live' && place.kind === 'hostedServer' && (
+      {stage && live && place.kind === 'hostedServer' && (
         <EventStage place={place} event={event} details />
       )}
-      {event.canManage &&
-        event.status === 'scheduled' &&
-        !confirm &&
-        joined &&
+      {stage &&
+        canStart &&
         place.kind === 'hostedServer' &&
         (everyone ? (
           <Select
@@ -325,144 +216,238 @@ function EventRow({
             onChange={checked => setNotify(checked ? 'interested' : 'none')}
           />
         ))}
-      <Row gap="xs" wrap>
+      <Row gap="2xs" wrap>
         <Button
           onClick={() => {
             account.store.getState().closeDialog()
             void openRoom(place, event.channel)
           }}
         >
-          Open room
+          {room ? 'Open room' : 'Open channel'}
         </Button>
-        {!joined && (event.canManage || event.status === 'live') && !confirm && (
-          <Button variant="tonal" busy={busy} onClick={() => void act('join')}>
+        {!joined && room && (live || (stage && event.canManage)) && !confirm && (
+          <Button variant="tonal" disabled={busy} onClick={() => void act('join')}>
             Join room
           </Button>
         )}
-        {event.canManage &&
-          (confirm && event.status === 'scheduled' ? (
-            <>
-              <Button onClick={() => setConfirm(false)}>Keep event</Button>
-              <Button variant="filled-danger" busy={busy} onClick={() => void act('cancel')}>
-                Confirm cancellation
-              </Button>
-            </>
-          ) : (
-            <>
-              {joined &&
-                (event.status === 'live' ? (
-                  <Button variant="danger" busy={busy} onClick={() => void act('end')}>
-                    End event
-                  </Button>
-                ) : (
-                  <Button variant="filled" busy={busy} onClick={() => void act('start')}>
-                    Start this event
-                  </Button>
-                ))}
-              {event.status === 'scheduled' && (
-                <>
-                  <Button disabled={busy} onClick={edit}>
-                    Edit event
-                  </Button>
-                  <Button variant="danger" disabled={busy} onClick={() => setConfirm(true)}>
-                    Cancel event
-                  </Button>
-                </>
-              )}
-            </>
-          ))}
+        {canStart && (
+          <Button variant="filled" disabled={busy} onClick={() => void act('start')}>
+            {stage ? 'Start this event' : 'Start now'}
+          </Button>
+        )}
+        {canEnd && (
+          <Button variant="danger" disabled={busy} onClick={() => void act('end')}>
+            End event
+          </Button>
+        )}
+        <EventActions place={place} event={event} />
+        {canManage && (
+          <IconButton
+            ref={opener}
+            label="Manage event"
+            icon={Ellipsis}
+            aria-expanded={manage}
+            aria-controls={controls}
+            disabled={busy}
+            onClick={() => {
+              setManage(!manage)
+              setConfirm(false)
+            }}
+          />
+        )}
       </Row>
-      {event.canManage && place.kind === 'hostedServer' && !!event.interested && (
-        <Guests place={place} id={event.id} />
+      {canManage && (
+        <div hidden={!manage} id={controls}>
+          <Stack gap="sm">
+            {!live && (
+              <Row gap="xs" wrap>
+                {confirm ? (
+                  <>
+                    <Button disabled={busy} onClick={() => setConfirm(false)}>
+                      Keep event
+                    </Button>
+                    <Button variant="filled-danger" busy={busy} onClick={() => void act('cancel')}>
+                      Confirm cancellation
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button disabled={busy} onClick={edit}>
+                      Edit event
+                    </Button>
+                    <Button variant="danger" disabled={busy} onClick={() => setConfirm(true)}>
+                      Cancel event
+                    </Button>
+                  </>
+                )}
+              </Row>
+            )}
+            {attendees && <Guests key={event.interested} place={place} id={event.id} />}
+          </Stack>
+        </div>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-error">
-          {error}
-        </p>
-      )}
+      <FieldError message={error} />
     </Surface>
   )
 }
 
-export function RoomEventsDialog({ place, channel }: Props) {
+export function RoomEventsDialog({ place, channel, eventId }: Props) {
   const page = useLive(roomEvents(place).state)
-  const [editing, setEditing] = useState<ScheduledStage | 'new' | null>(null)
-  const now = useNow(15000)
+  const [editor, setEditor] = useState<{ key: string; open: boolean }>()
+  const opener = useRef<HTMLButtonElement>(null)
+  const [filter, setFilter] = useState<EventKind | 'all'>('all')
+  const link = useRef<HTMLElement>(null)
+  const focused = useRef<string | null>(null)
+  const now = useEventNow(page.events, channel)
   const events = upcoming(page, now, channel)
   const close = () => place.account.store.getState().closeDialog()
-  const done = () => setEditing(null)
+  const edit = (key: string) => setEditor({ key, open: true })
+  const done = (created?: EventKind) => {
+    if (created && filter !== 'all' && filter !== created)
+      setFilter(current => (current === filter ? 'all' : current))
+    // A save can finish after Escape and a second click on Schedule event.
+    setEditor(current => (current && current === editor ? { ...current, open: false } : current))
+  }
   const mayCreate = channel ? page.manageable.includes(channel) : page.manageable.length > 0
+  const editing = editor?.open && editor.key
   const form =
     editing === 'new'
       ? mayCreate && editing
       : editing &&
-        page.manageable.includes(editing.channel) &&
         events.find(
           e =>
-            e.id === editing.id &&
-            e.channel === editing.channel &&
+            rowKey(e) === editing &&
+            page.manageable.includes(e.channel) &&
             e.status === 'scheduled' &&
             e.canManage
         )
+  if (editing && !form) setEditor(undefined)
+  const kinds = [...new Set(events.map(eventKind))]
+  const filterable = events.length > 5 && kinds.length > 1
+  const selected = filterable && filter !== 'all' && kinds.includes(filter) ? filter : 'all'
+  const shown = events.filter(e => selected === 'all' || eventKind(e) === selected)
+  const requested = eventId && events.find(e => e.id === eventId)
+  // Editing replaces the list inside the same dialog. Return to the event that opened it.
+  useLayoutEffect(() => {
+    if (!form) opener.current?.focus()
+  }, [form])
+  // A link can arrive before its page. Focus it once, never on a background refresh.
+  useLayoutEffect(() => {
+    if (!eventId) {
+      focused.current = null
+      return
+    }
+    if (!requested || form || focused.current === eventId) return
+    const node = link.current
+    if (!node) {
+      setFilter('all')
+      return
+    }
+    focused.current = eventId
+    node.focus({ preventScroll: true })
+    node.scrollIntoView({ block: 'nearest' })
+  }, [requested, eventId, form, selected])
+
   return (
     <Dialog
       title={form === 'new' ? 'Schedule event' : form ? 'Edit event' : 'Events'}
+      full
+      size="lg"
       onClose={close}
+      onEscape={form ? done : close}
     >
       {form ? (
         <EventForm
+          key={page.timed ? 'timed' : 'stage'}
           place={place}
           channel={channel}
+          manageable={page.manageable}
+          timed={page.timed}
           event={form === 'new' ? undefined : form}
           done={done}
         />
       ) : (
         <Stack gap="md">
-          {place.kind === 'p2pRoom' && (
-            <p className="text-sm text-on-surface-variant">
-              Reminders stay on this device and appear while P2P is running.
-            </p>
+          {(mayCreate || channel || filterable) && (
+            <Row gap="sm" wrap>
+              {mayCreate && (
+                <Button
+                  ref={editor?.key === 'new' ? opener : undefined}
+                  variant="filled"
+                  icon={CalendarPlus}
+                  onClick={() => edit('new')}
+                >
+                  Schedule event
+                </Button>
+              )}
+              {channel && (
+                <Button
+                  onClick={() =>
+                    place.account.store.getState().openDialog({ kind: 'room_events', place })
+                  }
+                >
+                  All server events
+                </Button>
+              )}
+              {filterable && (
+                <Select
+                  label="Filter events"
+                  labelShown={false}
+                  value={selected}
+                  place="ml-auto"
+                  maxWidth={48}
+                  onChange={e => setFilter(kinds.find(k => k === e.target.value) ?? 'all')}
+                >
+                  <option value="all">All event types</option>
+                  {kinds.map(kind => (
+                    <option key={kind} value={kind}>
+                      {eventKindLabel({ kind })}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Row>
           )}
-          {mayCreate && (
-            <Button
-              variant="filled"
-              place="self-start"
-              icon={CalendarPlus}
-              onClick={() => setEditing('new')}
-            >
-              Schedule event
-            </Button>
+          {place.kind === 'p2pRoom' && (
+            <Note>Reminders stay on this device and appear while P2P is running.</Note>
           )}
           {page.error ? (
-            <Row gap="sm">
+            <Row gap="sm" wrap>
               <p role="alert" className="text-error">
                 {page.error}
               </p>
               <Button onClick={() => void roomEvents(place).refresh()}>Retry</Button>
             </Row>
+          ) : eventId && page.ready && !requested ? (
+            <p role="status">This event is no longer available.</p>
           ) : (
             !events.length && (
-              <p role="status">{page.busy ? 'Loading events…' : 'No upcoming events.'}</p>
+              <p role="status">
+                {page.busy || !page.ready ? 'Loading events…' : 'No upcoming events.'}
+              </p>
             )
           )}
-          {events.map(event => (
-            <EventRow
-              key={event.channel + '/' + event.id + '/' + event.status}
-              place={place}
-              event={event}
-              now={now}
-              edit={() => setEditing(event)}
-            />
-          ))}
-          {channel && (
-            <Button
-              onClick={() =>
-                place.account.store.getState().openDialog({ kind: 'room_events', place })
-              }
-            >
-              All server events
-            </Button>
-          )}
+          {(['live', 'scheduled'] as const).map(status => {
+            const rows = shown.filter(e => e.status === status)
+            if (!rows.length) return null
+            const label = status === 'live' ? 'Live now' : 'Upcoming'
+            return (
+              <Stack as="section" key={status} gap="sm" aria-label={label}>
+                <h3 className="text-sm font-semibold">{label}</h3>
+                {rows.map(event => (
+                  <EventRow
+                    key={rowKey(event)}
+                    place={place}
+                    event={event}
+                    linked={event === requested ? link : undefined}
+                    opener={editor?.key === rowKey(event) ? opener : undefined}
+                    now={now}
+                    edit={() => edit(rowKey(event))}
+                  />
+                ))}
+              </Stack>
+            )
+          })}
         </Stack>
       )}
     </Dialog>
