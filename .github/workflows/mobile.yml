@@ -138,14 +138,6 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ inputs.retention-days || 14 }}
 
-  sign-android:
-    if: inputs.release
-    needs: mobile-android
-    uses: ./.github/workflows/android-signing.yml
-    with:
-      version: ${{ inputs.version }}
-      retention-days: ${{ inputs.retention-days }}
-
   # Launch the same debug APK that the build job publishes. This catches
   # package, manifest and WebView startup failures without requiring a device.
   mobile-android-smoke:
