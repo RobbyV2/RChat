@@ -8,6 +8,7 @@ import tailwind from '@tailwindcss/postcss'
 import { chromium, devices, webkit, type Locator, type Page } from 'playwright-core'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
 import { measure } from './layout_audit_measure'
+import { pullSheetDown } from './browser_sheet'
 
 const local = (path: string) => fileURLToPath(new URL('../' + path, import.meta.url))
 const bundle = await Bun.build({
@@ -25,7 +26,7 @@ const { css } = await postcss([tailwind({ base: local('apps/web') })]).process(
 )
 const browser =
   process.env.BROWSER === 'webkit'
-    ? await webkit.launch()
+    ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH })
     : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 const snapshots = process.env.RCHAT_DISCOVERY_SHOTS
 const settle = async (page: Page) =>
@@ -69,6 +70,100 @@ async function panel(page: Page, box: Locator, name: string) {
     bounds.width >= Math.min(260, width - 40) && bounds.height >= 110 && bounds.scroll <= 1,
     detail
   )
+}
+
+async function profileMedia(page: Page, surface: 'compact' | 'full' | 'guest', touch: boolean) {
+  const identity =
+    surface === 'guest'
+      ? page.getByRole('tabpanel', { name: 'Profile' })
+      : page.locator(`[data-profile-identity="${surface}"]`)
+  for (const [what, w, h] of [
+    ['picture', 1024, 1024],
+    ['banner', 1600, 384],
+  ] as const) {
+    const trigger = identity.getByRole('button', { name: 'View profile ' + what })
+    await trigger.waitFor()
+    if (touch && what === 'banner') {
+      // Keep clear of both the grip and the overlapping profile picture.
+      const x = await trigger.evaluate(el => el.clientWidth - 24)
+      await trigger.tap({ position: { x, y: 24 } })
+    } else if (touch) await trigger.tap()
+    else if (surface === 'full') await trigger.press('Enter')
+    else await trigger.click()
+    const viewer = page.getByRole('dialog', { name: 'Image viewer' })
+    const image = viewer.locator('[data-lightbox-image] img')
+    const size = await image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode()
+      return [img.naturalWidth, img.naturalHeight]
+    })
+    assert.deepEqual(size, [w, h], `${surface} ${what} opens at full resolution`)
+    await page.keyboard.press('Tab')
+    assert(await viewer.evaluate(el => el.contains(document.activeElement)), 'Viewer keeps focus')
+    const save = viewer.getByRole('button', { name: 'Save', exact: true })
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      touch ? save.tap() : save.click(),
+    ])
+    assert.equal(download.suggestedFilename(), `profile-${what}.png`)
+    const file = Buffer.from(await Bun.file(await download.path()).arrayBuffer())
+    assert.equal(file.toString('ascii', 1, 4), 'PNG')
+    assert.deepEqual([file.readUInt32BE(16), file.readUInt32BE(20)], [w, h])
+    await download.delete()
+    if (touch) await viewer.getByRole('button', { name: 'Close', exact: true }).tap()
+    else await page.keyboard.press('Escape')
+    await viewer.waitFor({ state: 'detached' })
+    await settle(page)
+    assert(await trigger.evaluate(el => document.activeElement === el), 'Profile regains focus')
+  }
+}
+
+async function profileRoles(page: Page, frame: string, touch: boolean) {
+  const activate = (button: Locator) => (touch ? button.tap() : button.press('Enter'))
+  const dialog = page.getByRole('dialog')
+  const actions = dialog.getByRole('group', { name: 'Profile actions' })
+  const tabs = dialog.getByRole('tab')
+  await page.goto('https://garden.test/?owner', { timeout: 20000 })
+  await activate(page.getByRole('button', { name: 'Mira Torres' }))
+  const compose = actions.getByRole('button', { name: 'New post' })
+  await compose.waitFor()
+  await panel(page, dialog, 'owner-' + frame)
+  assert.deepEqual(await actions.getByRole('button').allTextContents(), [
+    'View full profile',
+    'Posts',
+    'New post',
+    'Edit profile',
+  ])
+  assert.equal(await dialog.getByRole('group', { name: 'Contact' }).count(), 0)
+  await activate(compose)
+  await dialog.getByRole('textbox', { name: 'New post' }).waitFor()
+  assert.deepEqual(await tabs.allTextContents(), ['Profile', 'Posts', 'Following'])
+  await dialog.getByRole('tab', { name: 'Posts', selected: true }).waitFor()
+  await activate(dialog.getByRole('tab', { name: 'Profile' }))
+  const edit = actions.getByRole('button', { name: 'Edit profile' })
+  await edit.waitFor()
+  assert.deepEqual(await actions.getByRole('button').allTextContents(), ['Edit profile'])
+  await activate(edit)
+  await dialog.locator('#row-user_profile').waitFor()
+
+  await page.goto('https://garden.test/?guest', { timeout: 20000 })
+  await dialog.getByRole('heading', { name: 'Mira Torres' }).waitFor()
+  await panel(page, dialog, 'guest-' + frame)
+  assert.deepEqual(await tabs.allTextContents(), ['Profile', 'Posts'])
+  assert.equal(await actions.count(), 0)
+  await profileMedia(page, 'guest', touch)
+  await activate(dialog.getByRole('tab', { name: 'Posts' }))
+  await dialog.getByText('Public posts only').waitFor()
+  await dialog.getByText('No public posts to show.').waitFor()
+  assert.equal(await dialog.getByRole('button', { name: /^(New post|Follow)$/ }).count(), 0)
+
+  // A cold public link has no guest session or enclosing dialog to host the viewer.
+  if (frame === '390') {
+    await page.goto('https://garden.test/?public', { timeout: 20000 })
+    const login = page.getByRole('link', { name: 'Sign in to RChat' })
+    assert.match((await login.getAttribute('href')) ?? '', /%2Fusers%2Fmira%2F/)
+    await page.getByRole('heading', { name: 'Mira Torres' }).waitFor()
+    await profileMedia(page, 'guest', touch)
+  }
 }
 
 async function navigation(page: Page) {
@@ -144,6 +239,13 @@ try {
       await page.route('**/*', async route => {
         const url = new URL(route.request().url())
         if (url.origin !== 'https://garden.test') return route.abort()
+        // WebKit also routes local object URLs for the preview and saved PNG.
+        if (url.protocol === 'blob:') return route.continue()
+        if (url.pathname === '/rchat_logo.png')
+          return route.fulfill({
+            path: local('apps/web/public/rchat_logo.png'),
+            contentType: 'image/png',
+          })
         if (url.pathname === '/bundle.js')
           return route.fulfill({ body: js, contentType: 'application/javascript' })
         if (/^\/wasm\/rchat_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
@@ -164,7 +266,7 @@ try {
             css +
             '\nhtml{font-size:' +
             scale * 100 +
-            '%}main{padding:12vh 5vw}</style><body><script type="module" src="/bundle.js"></script></body></html>',
+            '%}body>main{padding:12vh 5vw}</style><body><script type="module" src="/bundle.js"></script></body></html>',
         })
       })
       await page.goto('https://garden.test/', { timeout: 20000 })
@@ -175,10 +277,26 @@ try {
       await page.getByRole('button', { name: 'View full profile' }).waitFor()
       await page.getByText('Add friend', { exact: true }).waitFor()
       await panel(page, dialog, 'popover-' + frame)
+      if (width === 390) {
+        const banner = dialog.getByRole('button', { name: 'View profile banner' })
+        await pullSheetDown(banner)
+        assert(await dialog.isVisible(), 'The banner keeps its own gestures')
+        const grip = dialog.locator('[data-sheet-grip]')
+        const heading = dialog.locator('[data-profile-identity] h2')
+        for (const start of [grip, heading]) {
+          await pullSheetDown(start, start === grip)
+          await dialog.waitFor({ state: 'detached' })
+          await settle(page)
+          assert(await opener.evaluate(el => document.activeElement === el), 'Profile focus return')
+          await opener.press('Enter')
+        }
+      }
+      if (width === 1280 || width === 390) await profileMedia(page, 'compact', width === 390)
       await page.getByRole('button', { name: 'View full profile' }).click()
       await page.getByRole('heading', { name: 'Profile', exact: true }).waitFor()
       await page.getByText('Add friend', { exact: true }).waitFor()
       await panel(page, dialog, 'profile-' + frame)
+      if (width === 1280 || width === 390) await profileMedia(page, 'full', width === 390)
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
       await settle(page)
@@ -238,6 +356,8 @@ try {
       }
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
+      if (width === 1280 || width === 390 || (width === 320 && scale === 2))
+        await profileRoles(page, frame, width < 500)
       if (width === 320 && scale === 2) await navigation(page)
       assert.deepEqual(errors, [])
     } finally {

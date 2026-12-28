@@ -6,6 +6,7 @@ import { chromium, type Locator } from 'playwright-core'
 import { apiTail } from '../apps/web/app/lib/api_version'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
 import { browserFixture } from './browser_fixture'
+import { checkSheetEntry, pullSheetDown } from './browser_sheet'
 import { measure, settlePanels } from './layout_audit_measure'
 
 const js = await browserFixture('gif_picker')
@@ -94,6 +95,14 @@ try {
     const field = page.locator('[data-composer=hosted]')
     const calendar = page.locator('[data-send-later]')
     const picker = page.locator('[data-expression-picker]')
+    const add = page.locator('[data-more-actions]')
+    const choices = page.getByRole('dialog', { name: 'Add to message' })
+    const tool = async (name: string) => {
+      if (!hasTouch) return click(name)
+      await add.tap()
+      await choices.getByRole('button', { name, exact: true }).tap()
+      await choices.waitFor({ state: 'hidden' })
+    }
     const send = page.locator('[data-send-button]')
     const menu = page.getByRole('menu')
     const emoji = page.getByLabel('Search emoji', { exact: true })
@@ -131,12 +140,79 @@ try {
     )
     assert.equal(await picker.count(), 1)
     assert.equal(await picker.getAttribute('data-expression-picker'), 'gifs')
-    await calendar.click()
+    if (hasTouch) {
+      await add.waitFor()
+      const line = () =>
+        field.evaluate(el => {
+          const row = el.closest<HTMLElement>('[data-composer-input-row]')!
+          const buttons = [...row.querySelectorAll('button')].filter(b => b.offsetWidth)
+          const box = el.getBoundingClientRect()
+          return {
+            width: box.width,
+            height: row.clientHeight,
+            overflow: row.scrollWidth - row.clientWidth,
+            buttons: buttons.map(b => b.getAttribute('aria-label')),
+            offset: Math.max(
+              ...buttons.map(b => {
+                const target = b.getBoundingClientRect()
+                return Math.abs((target.top + target.bottom - box.top - box.bottom) / 2)
+              })
+            ),
+          }
+        })
+      const before = await line()
+      assert(
+        before.width >= 150 && before.height <= 44 && before.overflow <= 1 && before.offset <= 1,
+        JSON.stringify(before)
+      )
+      assert(before.buttons.includes('Record voice message'))
+      assert(!before.buttons.includes('Send later') && !before.buttons.includes('Create poll'))
+      await field.fill('A short message')
+      assert.deepEqual(await line(), before)
+      await field.fill('Two lines\nfor the same draft')
+      await page.locator('[data-composer-input-row][data-multiline]').waitFor()
+      assert((await line()).height > before.height)
+      await field.fill('')
+      await page.locator('[data-composer-input-row][data-multiline]').waitFor({ state: 'detached' })
+      assert.deepEqual(await line(), before)
+      // All menu actions must launch outside the closing Add sheet. Widening a
+      // phone to a tablet restores the direct buttons without replacing the input.
+      const sameField = await field.elementHandle()
+      for (const name of ['Create poll', 'Create embed', 'Snippets']) {
+        await tool(name)
+        const panel = page.getByRole('dialog', { name, exact: true })
+        await panel.waitFor()
+        await exit(panel)
+      }
+      await field.fill('Hi')
+      await page.setViewportSize({ width: 320, height: 568 })
+      await page.evaluate(() => document.documentElement.style.setProperty('--app-zoom', '2'))
+      await settlePanels(page)
+      const zoom = await line()
+      assert(zoom.width >= 96 && zoom.overflow <= 1 && zoom.offset <= 1, JSON.stringify(zoom))
+      await add.tap()
+      await choices.getByRole('button', { name: 'Record voice message' }).waitFor()
+      await exit(choices)
+      await page.evaluate(() => document.documentElement.style.removeProperty('--app-zoom'))
+      await page.setViewportSize({ width: 1024, height: 768 })
+      await calendar.waitFor()
+      await picker.waitFor()
+      assert.equal(await field.inputValue(), 'Hi')
+      assert(await sameField.evaluate(el => el.isConnected))
+      await page.setViewportSize({ width: 390, height: 844 })
+      await add.waitFor()
+      await field.fill('')
+      await settlePanels(page)
+      assert.deepEqual(await line(), before)
+      console.log('Phone composer', before, '320px at double zoom', zoom)
+      await checkSheetEntry(choices, () => add.tap())
+      await checkSheetEntry(menu, () => choices.getByRole('button', { name: 'Send later' }).tap())
+    } else await calendar.click()
     await menu.getByText('Type a message first').first().waitFor()
     assert.equal(await calendar.getAttribute('aria-expanded'), 'true')
     assert.equal(await menu.getByRole('menuitem', { disabled: true }).count(), 4)
     await exit(menu)
-    await click('GIFs')
+    await tool('GIFs')
     const afterSave = hasTouch ? page.getByRole('button', { name: 'Import GIFs' }) : search
     await search.waitFor()
     if (hasTouch) assert.equal(await search.evaluate(el => el === document.activeElement), false)
@@ -162,14 +238,15 @@ try {
     assert.equal(await field.inputValue(), '')
     assert.equal(await picker.getAttribute('data-expression-picker'), 'emoji')
     assert.equal(await queries(), null)
-    await secondary(picker, search)
+    if (hasTouch) await tool('GIFs')
+    else await secondary(picker, search)
     await page.getByText('Remove a file from the draft to attach a GIF.').waitFor()
     assert.equal(await page.getByRole('button', { name: 'Attach Hello' }).isDisabled(), true)
     await exit(search)
     await field.fill('See you soon')
     await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 7))
     await page.locator('[data-format-toolbar]').waitFor()
-    await click('Emoji')
+    await tool('Emoji')
     await emoji.waitFor()
     if (hasTouch) {
       await page.setViewportSize({ width: 320, height: 568 })
@@ -199,8 +276,14 @@ try {
       await page.evaluate(() => document.documentElement.style.removeProperty('--app-zoom'))
       await page.setViewportSize({ width: 390, height: 844 })
     }
-    await secondary(send, menu)
-    await exit(menu)
+    if (hasTouch) {
+      await checkSheetEntry(menu, () => secondary(send, menu))
+      await pullSheetDown(menu.getByText('Send later', { exact: true }))
+      await menu.waitFor({ state: 'detached' })
+    } else {
+      await secondary(send, menu)
+      await exit(menu)
+    }
     assert.equal(await page.locator('body').getAttribute('data-sent'), null)
     assert.equal(await page.locator('body').getAttribute('data-uploaded'), null)
     await field.press('Control+Shift+Enter')
@@ -211,7 +294,7 @@ try {
     await page.getByText('The draft or conversation changed. Open Send later again.').waitFor()
     await click('Cancel')
     assert.equal(await page.locator('body').getAttribute('data-scheduled'), null)
-    await calendar.press('ArrowDown')
+    await (hasTouch ? send : calendar).press('ArrowDown')
     await menu.getByText('In 1 hour', { exact: true }).click()
     await page.locator('[data-scheduled-chip]').waitFor()
     const result = await page.evaluate(() => ({ ...document.body.dataset }))
@@ -225,14 +308,14 @@ try {
     assert.equal(await file.count(), 0)
     assert.equal(await field.inputValue(), '')
     await page.evaluate(() => window.composerFixture.scheduling(false))
-    await calendar.waitFor({ state: 'hidden' })
+    await calendar.waitFor({ state: 'detached' })
     await page.locator('[data-scheduled-chip]').waitFor()
     await page.evaluate(() => window.composerFixture.scheduling(true))
-    await calendar.waitFor()
+    await calendar.waitFor({ state: 'attached' })
     await page.evaluate(() => window.composerFixture.encrypt())
-    await calendar.waitFor({ state: 'hidden' })
+    await calendar.waitFor({ state: 'detached' })
     await page.evaluate(() => window.composerFixture.noFiles())
-    await page.locator('[data-expression-picker=emoji]').waitFor()
+    await page.locator('[data-expression-picker=emoji]').waitFor({ state: 'attached' })
     await click('Manage My GIFs')
     await page.getByRole('button', { name: 'Manage Hello' }).waitFor()
     assert.equal(await page.getByRole('button', { name: 'Attach Hello' }).count(), 0)
@@ -242,7 +325,7 @@ try {
     await exit(search)
     assert.equal(await queries(), null)
     await page.goto('https://picker.test/?online')
-    await click('GIFs')
+    await tool('GIFs')
     await page.getByRole('radio', { name: 'Recent' }).click()
     await page.getByRole('button', { name: 'Attach Hello' }).waitFor()
     await search.fill('private phrase')
@@ -266,19 +349,21 @@ try {
     )
     assert.equal(await file.count(), 0)
     await field.fill('Look')
-    await secondary(picker, search)
+    if (hasTouch) await tool('GIFs')
+    else await secondary(picker, search)
     await click('Online')
     await page.getByRole('searchbox').fill('cats')
     await online.click()
     assert.equal((await field.inputValue()).trim(), 'Look https://media.example.org/cat.gif')
-    await secondary(picker, search)
+    if (hasTouch) await tool('GIFs')
+    else await secondary(picker, search)
     await click('Online')
     await click('My GIFs')
     await page.evaluate(() => window.composerFixture.replace('A replacement draft'))
     await search.waitFor({ state: 'hidden' })
     assert.equal(await field.inputValue(), 'A replacement draft')
     await field.fill('')
-    await click('GIFs')
+    await tool('GIFs')
     await click('Clear My GIFs')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Attach Hello' }).waitFor()

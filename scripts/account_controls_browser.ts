@@ -1,11 +1,91 @@
-// Run with bun scripts/account_controls_browser.ts and Playwright Chromium installed.
+// Run with bun scripts/account_controls_browser.ts. BROWSER=webkit selects Playwright WebKit.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright-core'
+import postcss from 'postcss'
+import tailwind from '@tailwindcss/postcss'
+import { chromium, webkit, type Page } from 'playwright-core'
 import { browserFixture } from './browser_fixture'
 
+async function homeAccounts(page: Page) {
+  const base = fileURLToPath(new URL('../apps/web', import.meta.url))
+  const from = base + '/app/globals.css'
+  const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })
+  await page.goto('https://shown.test/?accounts')
+  await page.addStyleTag({ content: css })
+  const home = page.locator('[data-home]')
+  const strip = home.getByRole('group', { name: 'Accounts', exact: true })
+  const add = strip.getByRole('button', { name: 'Add an instance', exact: true })
+  await add.waitFor()
+  await strip.getByRole('button', { pressed: true }).filter({ hasText: 'shown.test' }).waitFor()
+  await strip.getByRole('button', { pressed: false }).filter({ hasText: 'owner.test' }).waitFor()
+  for (const [width, zoom] of [
+    [1280, 1],
+    [768, 1.5],
+    [390, 1],
+    [390, 2],
+    [360, 1.5],
+    [320, 1],
+    [320, 1.25],
+    [320, 2],
+  ]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.evaluate(async zoom => {
+      document.documentElement.style.fontSize = zoom * 100 + '%'
+      await document.fonts.ready
+    }, zoom)
+    await add.scrollIntoViewIfNeeded()
+    const metrics = await strip.evaluate(el => {
+      const bounds = el.getBoundingClientRect()
+      const items = [...el.querySelectorAll('button')].map(button => {
+        const { left, right, top, height } = button.getBoundingClientRect()
+        // A card has separate account and status lines. Neither label should
+        // get squeezed into a column of letters.
+        const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
+        const range = document.createRange()
+        let lines = 0
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.textContent?.trim()) continue
+          range.selectNodeContents(n)
+          const rows = new Set([...range.getClientRects()].map(rect => rect.top))
+          lines = Math.max(lines, rows.size)
+        }
+        return {
+          left,
+          right,
+          center: top + height / 2,
+          lines,
+          overflow: button.scrollWidth - button.clientWidth,
+        }
+      })
+      return {
+        items,
+        left: bounds.left,
+        right: bounds.right,
+        scroll: el.scrollWidth - el.clientWidth,
+      }
+    })
+    const detail = JSON.stringify({ width, zoom, metrics })
+    assert.equal(metrics.items.length, 3, detail)
+    assert(metrics.left >= 0 && metrics.right <= width + 1, detail)
+    if (width <= 390) assert(metrics.scroll > 0, detail)
+    for (const [i, item] of metrics.items.entries()) {
+      assert.equal(item.lines, 1, detail)
+      assert(item.overflow <= 1 && Math.abs(item.center - metrics.items[0].center) <= 1, detail)
+      if (i) assert(item.left >= metrics.items[i - 1].right, detail)
+    }
+    const last = metrics.items[2]
+    assert(last.left >= metrics.left - 1 && last.right <= metrics.right + 1, detail)
+    assert(await home.evaluate(el => el.scrollWidth <= el.clientWidth + 1), detail)
+  }
+  await add.click()
+  assert.equal(await page.evaluate(() => window.accountControls.dialog()), 'add_instance')
+}
+
 const js = await browserFixture('account_controls')
-const browser = await chromium.launch()
+const browser =
+  process.env.BROWSER === 'webkit'
+    ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH })
+    : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 try {
   const context = await browser.newContext()
   const page = await context.newPage()
@@ -27,7 +107,7 @@ try {
     if (path !== '/') return route.fulfill({ json: [] })
     return route.fulfill({
       contentType: 'text/html',
-      body: '<body><script type="module" src="/bundle.js"></script></body>',
+      body: '<!doctype html><html lang="en" data-theme="dark"><meta name="viewport" content="width=device-width"><body><script type="module" src="/bundle.js"></script></body></html>',
     })
   })
   await page.goto('https://shown.test/')
@@ -258,9 +338,10 @@ try {
   await page.evaluate(() => window.accountControls.disposeOwner())
   await question.waitFor({ state: 'detached' })
   assert.equal(await page.evaluate(() => window.accountControls.actor()), 'shown.test')
+  await homeAccounts(page)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed two-account palette, poll lifetime, shortcut guards, selection controls and reaction headers'
+    'Passed two-account palette and Home strip, poll lifetime, shortcut guards, selection controls and reaction headers'
   )
 } finally {
   await browser.close()

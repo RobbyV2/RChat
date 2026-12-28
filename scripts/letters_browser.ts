@@ -75,7 +75,7 @@ const thread: LetterThread = {
 
 const browser =
   process.env.BROWSER === 'webkit'
-    ? await webkit.launch()
+    ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH })
     : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 try {
   for (const [name, device, scale, expanded] of [

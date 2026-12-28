@@ -1,10 +1,10 @@
-// Run with bun scripts/account_inbox_browser.ts and Playwright Chromium and Firefox installed.
+// Run with bun scripts/account_inbox_browser.ts for Chromium and Firefox, or set BROWSER to one engine.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { apiTail } from '../apps/web/app/lib/api_version'
-import { chromium, firefox, type Locator } from 'playwright-core'
+import { chromium, firefox, webkit, type Locator } from 'playwright-core'
 import type { InboxItem } from '../apps/web/app/lib/types'
 import { browserFixture } from './browser_fixture'
 import { measure } from './layout_audit_measure'
@@ -43,8 +43,59 @@ async function checkEmpty(message: Locator) {
   return inset
 }
 
-for (const engine of [chromium, firefox]) {
-  const browser = await engine.launch()
+// The first active choices used to touch. Check the real hit boxes, including
+// the transparent part of each touch target, and both rows at enlarged sizes.
+async function checkChoices(tabs: Locator) {
+  const boxes = await tabs.evaluate(strip => {
+    const kinds = strip.closest('header')!.querySelector('[aria-label="Notification kinds"]')!
+    const tab = strip.querySelector('[aria-selected="true"]')!.getBoundingClientRect()
+    const kind = kinds.querySelector('[aria-pressed="true"]')!.getBoundingClientRect()
+    const controls = [strip, kinds].flatMap(row => [...row.querySelectorAll('button')])
+    return {
+      rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+      gap: kind.top - tab.bottom,
+      indent: kind.left - tab.left,
+      overflow: Math.max(
+        ...[strip, kinds, ...controls].map(el => el.scrollHeight - el.clientHeight)
+      ),
+      shortest: Math.min(...controls.map(el => el.getBoundingClientRect().height)),
+      tallest: Math.max(...controls.map(el => el.getBoundingClientRect().height)),
+      touch: matchMedia('(pointer: coarse)').matches,
+    }
+  })
+  const context = JSON.stringify(boxes)
+  assert(boxes.gap > 1 && boxes.gap <= boxes.rem / 2 + 1, context)
+  assert(Math.abs(boxes.indent) <= 1 && boxes.overflow <= 1, context)
+  if (boxes.touch) assert(boxes.shortest >= 44, context)
+  assert(boxes.tallest <= Math.max(44, 2 * boxes.rem + 8) + 1, context)
+}
+
+async function checkFocus(choice: Locator) {
+  const focus = await choice.evaluate(el => {
+    const style = getComputedStyle(el)
+    const row = el.parentElement!.getBoundingClientRect()
+    const item = el.getBoundingClientRect()
+    return {
+      label: el.textContent,
+      active: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName,
+      visible: el.matches(':focus-visible'),
+      width: parseFloat(style.outlineWidth),
+      offset: parseFloat(style.outlineOffset),
+      clipped: Math.max(row.left - item.left, item.right - row.right),
+    }
+  })
+  assert(focus.visible && focus.width > 0 && focus.width + focus.offset <= 0, JSON.stringify(focus))
+  assert(focus.clipped <= 1, JSON.stringify(focus))
+}
+
+const engines = process.env.BROWSER
+  ? [chromium, firefox, webkit].filter(engine => engine.name() === process.env.BROWSER)
+  : [chromium, firefox]
+assert(engines.length, 'BROWSER must be chromium, firefox or webkit')
+for (const engine of engines) {
+  const browser = await engine.launch({
+    executablePath: process.env[engine.name().toUpperCase() + '_PATH'],
+  })
   try {
     for (const hasTouch of [false, true])
       for (const scheme of ['light', 'dark'] as const) {
@@ -116,6 +167,33 @@ for (const engine of [chromium, firefox]) {
         const row = page.locator('[data-inbox-item="instance:friend:2"]')
         await row.filter({ hasText: 'owner' }).waitFor()
         const button = (name: string) => page.getByRole('button', { name, exact: true })
+        const inboxTabs = page.getByRole('tablist', { name: 'Inbox' })
+        const checkTabs = async () => {
+          const tab = (name: string) => inboxTabs.getByRole('tab', { name, exact: true })
+          await tab('Unread').press('End')
+          await checkFocus(tab('Letters'))
+          await page.keyboard.press('ArrowLeft')
+          await checkFocus(tab('Reminders'))
+          await page.keyboard.press('ArrowLeft')
+          await checkFocus(tab('All'))
+          await page.keyboard.press('Home')
+          await checkFocus(tab('Unread'))
+        }
+        const checkFilters = async () => {
+          await checkChoices(inboxTabs)
+          await button('All kinds').focus()
+          const sequence = ['Mentions', 'Replies', 'Reactions', 'Friends']
+          for (const kind of sequence) {
+            await page.keyboard.press('Tab')
+            await checkFocus(button(kind))
+          }
+          await page.keyboard.press('Space')
+          assert.equal(await button('Friends').getAttribute('aria-pressed'), 'true')
+          await screenshot('friends-' + page.viewportSize()!.width)
+          for (let i = 0; i < sequence.length; i++) await page.keyboard.press('Shift+Tab')
+          await checkFocus(button('All kinds'))
+          await page.keyboard.press('Space')
+        }
         const noOverflow = async () =>
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         const screenshot = async (name: string) => {
@@ -127,6 +205,7 @@ for (const engine of [chromium, firefox]) {
         }
         await noOverflow()
         await screenshot('list')
+        await checkFilters()
         const gutter = await row.evaluate(el => {
           const panel = el.closest('[role="tabpanel"]')!.getBoundingClientRect()
           const list = el.closest('ul')!.getBoundingClientRect()
@@ -184,6 +263,7 @@ for (const engine of [chromium, firefox]) {
           const { layout, frame } = await measure(page)
           assert.deepEqual(layoutIssues(layout, frame).map(describeIssue), [], 'Populated inbox')
           await screenshot('enlarged-list')
+          await checkFilters()
         }
         await row.locator('..').getByRole('button', { name: 'Notification actions' }).click()
         if (hasTouch) {
@@ -243,6 +323,7 @@ for (const engine of [chromium, firefox]) {
               document.documentElement.style.setProperty('--app-zoom', '1.4')
             )
           }
+          await checkTabs()
           for (const [tab, line] of tabs) {
             await page.getByRole('tab', { name: tab, exact: true }).click()
             const message = page.getByRole('tabpanel').getByText(line, { exact: true })
@@ -271,6 +352,7 @@ for (const engine of [chromium, firefox]) {
           await page.locator('[data-inbox-button]').click()
           const notice = page.getByText('Welcome to the garden', { exact: true })
           await notice.waitFor()
+          await checkTabs()
           for (const tab of ['Unread', 'Reminders']) {
             await page.getByRole('tab', { name: tab, exact: true }).click()
             if (tab === 'Unread') {

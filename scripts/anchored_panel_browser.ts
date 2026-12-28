@@ -3,7 +3,15 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
-import { chromium } from 'playwright-core'
+import { chromium, type Locator } from 'playwright-core'
+import { checkSheetEntry } from './browser_sheet'
+
+async function pull(target: Locator, distance: number) {
+  await target.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientY: 20 }] })
+  await target.dispatchEvent('touchmove', {
+    touches: [{ identifier: 1, clientY: 20 + distance }],
+  })
+}
 
 const entry = fileURLToPath(
   new URL('../apps/web/app/lib/__tests__/browser/anchored_panel.tsx', import.meta.url)
@@ -99,6 +107,59 @@ try {
   const from = base + '/app/globals.css'
   const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })
   await page.addStyleTag({ content: css })
+  await page.setViewportSize(NARROW)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await checkSheetEntry(panel, () => opener.click(), 'instant')
+  await page.locator('[data-sheet]:focus').waitFor({ state: 'attached' })
+  const input = panel.locator('input')
+  await pull(input, 120)
+  await input.dispatchEvent('touchend')
+  assert.equal(await panel.count(), 1)
+  const grip = panel.locator('[data-sheet-grip]')
+  await pull(grip, 120)
+  await grip.dispatchEvent('touchend')
+  await panel.waitFor({ state: 'detached' })
+  assert(await opener.evaluate(el => el === document.activeElement))
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const pause = await page.addStyleTag({ content: '[data-sheet] { animation-play-state: paused }' })
+  await opener.click()
+  const start = await panel.evaluate(el => {
+    const input = el.querySelector('input')!
+    input.focus()
+    input.scrollIntoView({ block: 'nearest' })
+    const slide = el.getAnimations()[0]
+    slide.currentTime = Number(slide.effect!.getComputedTiming().duration) / 2
+    return { y: el.getBoundingClientRect().top, scroll: el.parentElement!.scrollTop }
+  })
+  assert.equal(start.scroll, 0)
+  // A drag begun during entry should move the panel with the finger immediately.
+  await pull(grip, 40)
+  await page.waitForFunction(y => {
+    const panel = document.querySelector('[data-sheet]')
+    return panel && Math.abs(panel.getBoundingClientRect().top - y) < 1
+  }, start.y + 40)
+  await grip.dispatchEvent('touchcancel')
+  await page.waitForFunction(
+    () => !document.querySelector<HTMLElement>('[data-sheet]')?.style.translate
+  )
+  await pause.evaluate(el => el.remove())
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+
+  // A pointer starting on the grip keeps control after leaving its hit area.
+  await checkSheetEntry(panel, () => opener.press('Enter'))
+  const handle = await grip.boundingBox()
+  assert(handle)
+  const x = handle.x + handle.width / 2
+  const y = handle.y + handle.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y + 100, { steps: 5 })
+  await page.mouse.up()
+  await panel.waitFor({ state: 'detached' })
+  assert(await opener.evaluate(el => el === document.activeElement))
+
   for (const width of [840, 390]) {
     await page.setViewportSize({ width, height: 300 })
     await page.locator('[data-topic]').click()
@@ -127,7 +188,17 @@ try {
       }),
       'The last participant should be reachable in a short window'
     )
-    await page.keyboard.press('Escape')
+    if (width === 390) {
+      // A swipe that begins in a scrolled list belongs to the list. At the top, a
+      // second swipe on the same content dismisses the whole sheet.
+      const content = stats.locator('[data-call-people]')
+      await pull(content, 120)
+      await content.dispatchEvent('touchend')
+      assert.equal(await stats.count(), 1)
+      await stats.evaluate(el => (el.scrollTop = 0))
+      await pull(content, 120)
+      await content.dispatchEvent('touchend')
+    } else await page.keyboard.press('Escape')
     await stats.waitFor({ state: 'detached' })
   }
   assert.deepEqual(errors, [])

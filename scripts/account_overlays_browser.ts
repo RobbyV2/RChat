@@ -7,6 +7,7 @@ import { chromium, type Locator } from 'playwright-core'
 import type { ConfigShare } from '../apps/web/app/lib/api/gen'
 import { browserFixture } from './browser_fixture'
 import { serveBrowserCrypto } from './browser_crypto'
+import { checkSheetEntry, pullSheetDown } from './browser_sheet'
 
 const local = (path: string) => fileURLToPath(new URL('../' + path, import.meta.url))
 const js = await browserFixture('account_overlays')
@@ -126,8 +127,34 @@ try {
       await press(dialog.getByRole('button', { name: 'I trust this app' }))
       await dialog.getByLabel('Identity name').fill('Home entry')
       await press(dialog.getByRole('button', { name: 'Cancel' }))
-      await press(page.locator('[data-switcher-tile]'))
+      const tileButton = page.locator('[data-switcher-tile]')
       const switcher = page.getByRole('dialog', { name: 'Switch account' })
+      const focusedRow = switcher.locator('[data-account-row]:focus')
+      const openSwitcher = async () => {
+        await press(tileButton)
+        await focusedRow.waitFor({ state: 'attached' })
+      }
+      if (viewport.width < 500) {
+        await checkSheetEntry(switcher, async () => {
+          await openSwitcher()
+          const first = await focusedRow.getAttribute('data-account-row')
+          await page.keyboard.press('ArrowDown')
+          assert.notEqual(await focusedRow.getAttribute('data-account-row'), first)
+        })
+        await pullSheetDown(switcher.locator('h2'))
+        await switcher.waitFor({ state: 'detached' })
+        assert(await tileButton.evaluate(el => el === document.activeElement))
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await checkSheetEntry(switcher, openSwitcher, 'instant')
+        await pullSheetDown(switcher.locator('[data-sheet-grip]'))
+        await switcher.waitFor({ state: 'detached' })
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+        await openSwitcher()
+      } else {
+        await openSwitcher()
+        const box = await switcher.boundingBox()
+        assert(box && box.x > 0 && box.y < 20, 'The desktop switcher stays beside the rail')
+      }
       await press(switcher.getByRole('button', { name: 'Manage accounts', exact: true }))
       const manage = page.getByRole('dialog', { name: 'Manage accounts' })
       await press(manage.getByRole('button', { name: 'Account actions', exact: true }).first())

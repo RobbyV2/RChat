@@ -5,6 +5,7 @@ import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, type Page } from 'playwright-core'
 import { browserFixture } from './browser_fixture'
+import { checkSheetEntry, pullSheetDown } from './browser_sheet'
 
 const js = await browserFixture('account_palette')
 const web = fileURLToPath(new URL('../apps/web', import.meta.url))
@@ -30,10 +31,14 @@ async function checkClose(
   const opener = page
     .getByRole('region', { name: 'Shown' })
     .getByRole('button', { name: 'Command palette' })
-  if (width === 390) await opener.click()
-  else await opener.press('Control+k')
-
   const palette = page.getByRole('dialog', { name: 'Command palette' })
+  if (width === 390) {
+    await checkSheetEntry(palette, () => opener.tap(), motion === 'off' ? 'instant' : 'slide')
+    assert(
+      await palette.locator('[data-palette-input]').evaluate(el => el === document.activeElement)
+    )
+  } else await opener.press('Control+k')
+
   // The results list now contains a native select. Motion never copies native
   // selects, so also exercise a real choice dialog with a copyable combobox.
   if (view === 'list') await palette.locator('select').waitFor({ state: 'attached' })
@@ -122,12 +127,55 @@ async function checkClose(
   assert(focused)
 }
 
-const browser = await chromium.launch()
-try {
-  const context = await browser.newContext()
-  const page = await context.newPage()
+async function checkPhoneKeyboard(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('https://shown.test/?results&grouped&motion=device')
+  await page.locator(':root[data-motion-policy="off"]').waitFor({ state: 'attached' })
+  const opener = page
+    .getByRole('region', { name: 'Shown' })
+    .getByRole('button', { name: 'Command palette' })
+  const palette = page.getByRole('dialog', { name: 'Command palette' })
+  const input = palette.locator('[data-palette-input]')
+  await checkSheetEntry(palette, () => opener.tap(), 'instant')
+  const editorTop = () => input.evaluate(el => el.getBoundingClientRect().top)
+  const top = await editorTop()
+  // The on-screen keyboard changes the usable app height, leaving the viewport intact.
+  for (const height of [620, 480, 360]) {
+    await page.evaluate(
+      h => document.documentElement.style.setProperty('--app-height', h + 'px'),
+      height
+    )
+    assert.equal(await editorTop(), top)
+    assert.equal(await palette.evaluate(el => el.getBoundingClientRect().bottom), height)
+  }
+  await page.keyboard.insertText('>')
+  const first = await input.getAttribute('aria-activedescendant')
+  await page.keyboard.press('PageDown')
+  const selected = palette.getByRole('listbox').getByRole('option', { selected: true })
+  assert.notEqual(await selected.getAttribute('id'), first)
+  assert.equal(await input.getAttribute('aria-activedescendant'), await selected.getAttribute('id'))
+  assert(
+    await selected.evaluate(el => {
+      const { top, bottom } = el.getBoundingClientRect()
+      const panel = el.closest('[data-sheet]')!.getBoundingClientRect()
+      return top >= panel.top - 1 && bottom <= panel.bottom + 1
+    })
+  )
+  assert(await input.evaluate(el => el === document.activeElement))
+  await page.keyboard.insertText('Profile pictures')
+  await palette
+    .getByRole('option', { name: /Profile pictures/ })
+    .first()
+    .waitFor()
+  assert.equal(await editorTop(), top)
+  await page.evaluate(() => document.documentElement.style.removeProperty('--app-height'))
+  await pullSheetDown(palette.getByText('Using', { exact: true }))
+  await palette.waitFor({ state: 'detached' })
+  assert(await opener.evaluate(el => el === document.activeElement))
+}
+
+async function configure(page: Page, errors: Error[]) {
   page.setDefaultTimeout(5000)
-  const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
   await page.route('**/*', async route => {
     const { pathname: path, searchParams } = new URL(route.request().url())
@@ -146,6 +194,14 @@ try {
       body: `<!doctype html><html data-theme="${theme}"><meta name="viewport" content="width=device-width">${style}<body><script type="module" src="/bundle.js"></script></body></html>`,
     })
   })
+}
+
+const browser = await chromium.launch()
+try {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const errors: Error[] = []
+  await configure(page, errors)
   const shown = page.getByRole('region', { name: 'Shown', exact: true })
   const owner = page.getByRole('region', { name: 'Owner', exact: true })
   await page.goto('https://shown.test/?new')
@@ -317,11 +373,15 @@ try {
   assert.equal(await search.locator('[data-masked-word]').count(), 0)
   assert.equal(await page.locator('body').getAttribute('data-selection'), null)
   assert.deepEqual(foreignRequests, [])
+  const phone = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  await configure(phone, errors)
   for (const width of [1280, 390])
     for (const theme of ['dark', 'light'])
-      for (const motion of ['subtle', 'lively', 'off']) await checkClose(page, width, theme, motion)
+      for (const motion of ['subtle', 'lively', 'off'])
+        await checkClose(width === 390 ? phone : page, width, theme, motion)
   await checkClose(page, 1280, 'dark', 'subtle', 'spoiler')
-  await checkClose(page, 390, 'dark', 'subtle', 'list')
+  await checkClose(phone, 390, 'dark', 'subtle', 'list')
+  await checkPhoneKeyboard(phone)
   assert.deepEqual(errors, [])
   console.log(
     'Passed account palette settings, blocked threads, foreground selection, same-brand Switch rows and single/foreign filtered-word reveal'

@@ -12,6 +12,7 @@ import { client } from '../../client/client'
 import { AccountProvider, useLiveSessions } from '../../client/react'
 import { AccountSession } from '../../client/session'
 import { endpointsFrom, InstanceConnection } from '../../instances'
+import { Secret } from '../../secret'
 import { channelTarget } from '../../viewing'
 import { openPollFromPalette } from '../../palette_store'
 import { Perm, type BulkJob, type Me, type Message } from '../../types'
@@ -173,6 +174,7 @@ const controls = {
   disposeOwner: () => owner.store.dispose(),
   replacePoll: () => openPollFromPalette({ kind: 'channel', id: 1 }, shown),
   actor: () => client.palette.store.getState().actor?.conn.host ?? null,
+  dialog: () => shown.store.getState().activeDialog?.kind,
   selected: () =>
     [shown, owner].map(account => {
       const sel = account.store.getState().selection
@@ -263,6 +265,31 @@ declare global {
 }
 window.accountControls = controls
 
+const accounts = location.search === '?accounts'
+if (accounts) {
+  const sessions = [shown, owner]
+  client.book.setState({
+    instances: sessions.map(({ conn }) => ({
+      origin: conn.origin,
+      name: conn.host,
+      id: conn.host,
+      guest: false,
+      accounts: [
+        {
+          username: me.username,
+          display: me.display_name,
+          avatar: null,
+          connect: true,
+          added: 1,
+          identities: [],
+        },
+      ],
+    })),
+  })
+  for (const account of sessions)
+    account.store.setState({ token: Secret.of('fixture-' + account.conn.host), view: null })
+}
+
 function Fixture() {
   useAppKeys()
   const live = useLiveSessions()
@@ -286,6 +313,12 @@ function Fixture() {
 }
 createRoot(document.body.appendChild(document.createElement('main'))).render(
   <AppRouterContext.Provider value={router}>
-    <Fixture />
+    {accounts ? (
+      <AccountProvider session={shown}>
+        <HomePage onMenu={() => {}} />
+      </AccountProvider>
+    ) : (
+      <Fixture />
+    )}
   </AppRouterContext.Provider>
 )

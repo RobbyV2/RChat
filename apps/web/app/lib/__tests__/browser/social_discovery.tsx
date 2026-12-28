@@ -1,5 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import { ProfileButton, ProfileCard } from '../../../components/profile_card'
+import { ProfileLinkPage } from '../../../components/profile_posts/linked_profile'
+import { ContextMenu } from '../../../components/context_menu'
+import { MediaLightbox } from '../../../components/media_lightbox'
 import { PaletteHost } from '../../../components/palette'
 import { MotionHost } from '../../../components/motion_host'
 import { PhoneNavigation } from '../../../components/phone_navigation'
@@ -23,7 +26,10 @@ import type { Me, Profile, UserRef } from '../../types'
 await loadPermissionRules()
 
 const account = client.shown()
-const token = Secret.of('local-browser-test')
+const guest = location.search === '?guest'
+const linked = guest || location.search === '?public'
+const owner = location.search === '?owner'
+const token = linked ? null : Secret.of('local-browser-test')
 const viewer: Me = {
   username: 'sam',
   display_name: 'Sam Bell',
@@ -83,8 +89,8 @@ const profile: Profile = {
 account.api.setToken(token)
 account.store.setState(s => ({
   token,
-  me: viewer,
-  guest: false,
+  me: linked ? null : owner ? { ...viewer, ...reader, bio: profile.bio } : viewer,
+  guest,
   signedOut: false,
   authExpired: false,
   settingsLoaded: true,
@@ -95,7 +101,7 @@ account.store.setState(s => ({
 }))
 const mark = account.lifetime.sessionMark()
 rememberProfile(profileKey(reader.username, null), profile, mark, mark)
-Object.assign(socialAccess(account), constant(policy))
+if (!linked) Object.assign(socialAccess(account), constant(policy))
 const compose = letterComposeIntent(account)
 const request = feedRequest(account)
 const record = () => {
@@ -120,10 +126,19 @@ account.api.call = (async (op: unknown) => {
 
 const navigation = location.search === '?navigation'
 if (navigation) await client.calls.request(callSource(account, 'dm'), () => {})
-createRoot(document.body.appendChild(document.createElement(navigation ? 'div' : 'main'))).render(
+createRoot(
+  document.body.appendChild(document.createElement(navigation || linked ? 'div' : 'main'))
+).render(
   <AccountProvider session={account}>
     {navigation ? (
       <PhoneNavigation id="phone" page="letters" show={() => {}} />
+    ) : linked ? (
+      <>
+        <MotionHost />
+        <ProfileLinkPage author={reader.username} />
+        <MediaLightbox />
+        <ContextMenu />
+      </>
     ) : (
       <>
         <MotionHost />
@@ -141,6 +156,8 @@ createRoot(document.body.appendChild(document.createElement(navigation ? 'div' :
           </Button>
         </Row>
         <ProfileCard />
+        <MediaLightbox />
+        <ContextMenu />
         <PaletteHost />
         <SettingsMenu />
       </>

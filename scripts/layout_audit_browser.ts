@@ -781,17 +781,44 @@ const SCENES: Record<string, Scene> = {
     const dm = await api('POST', '/dms', { username: 'audit-owner' }, friend)
     const body = `@audit-owner phone inbox ${f.theme}`
     const msg = await api('POST', `/dms/${dm.id}/messages`, { content: body }, friend)
+    // Let Back restore Inbox before the DM fetch completes. A late jump used
+    // to push Home over the restored page and discard the Forward entry.
+    const around = (url: URL) =>
+      url.pathname.endsWith(`/dms/${dm.id}/messages`) &&
+      url.searchParams.get('around') === String(msg.id)
+    const release = Promise.withResolvers<void>()
     try {
       const inbox = nav.getByRole('tab', { name: /Inbox/ })
+      const selected = nav.getByRole('tab', { name: /Inbox/, selected: true })
       await inbox.locator('[data-ping-badge]').waitFor()
       await inbox.click()
-      await page.locator('[data-inbox-item]').filter({ hasText: body }).first().click()
-      await page.waitForURL(url => url.pathname.endsWith(`/dm/${dm.id}/`))
+      await page.route(around, async route => {
+        await release.promise
+        await route.continue()
+      })
+      const [request] = await Promise.all([
+        page.waitForRequest(request => around(new URL(request.url()))),
+        page.locator('[data-inbox-item]').filter({ hasText: body }).first().click(),
+      ])
+      const destination = (url: URL) => url.pathname.endsWith(`/dm/${dm.id}/`)
+      await page.waitForURL(destination)
       await nav.getByRole('tab', { name: 'Home', selected: true }).waitFor()
       await page.goBack()
-      await nav.getByRole('tab', { name: /Inbox/, selected: true }).waitFor()
+      await selected.waitFor()
+      release.resolve()
+      const response = await request.response()
+      if (!response?.ok() || (await response.finished())) throw new Error('The DM failed to load')
+      await settle(page)
+      if (!(await selected.isVisible())) throw new Error('The late DM jump closed Inbox')
+      await page.goForward()
+      await page.waitForURL(destination)
+      await page.locator(`[data-message-list] [data-mid="${msg.id}"]:visible`).first().waitFor()
+      await page.goBack()
+      await selected.waitFor()
       await nav.getByRole('tab', { name: 'Home', exact: true }).click()
     } finally {
+      release.resolve()
+      await page.unroute(around)
       await api('DELETE', `/messages/${msg.id}`, undefined, friend)
     }
   },
@@ -1164,9 +1191,17 @@ const SCENES: Record<string, Scene> = {
   emoji: async (page, s, f) => {
     await channel(page, s, f)
     const picker = page.locator('[data-expression-picker]:visible').first()
-    await picker.click()
-    if ((await picker.getAttribute('data-expression-picker')) === 'gifs')
-      await page.getByRole('tab', { name: 'Emoji', exact: true }).click()
+    if (await picker.isVisible()) {
+      const gifs = (await picker.getAttribute('data-expression-picker')) === 'gifs'
+      await picker.click()
+      if (gifs) await page.getByRole('tab', { name: 'Emoji', exact: true }).click()
+    } else {
+      await page.locator('[data-more-actions]:visible').first().click()
+      await page
+        .getByRole('dialog', { name: 'Add to message' })
+        .getByRole('button', { name: 'Emoji', exact: true })
+        .click()
+    }
     await settle(page, 1000)
   },
   topic: async (page, s, f) => {
@@ -1179,7 +1214,9 @@ const SCENES: Record<string, Scene> = {
   },
   poll: async (page, s, f) => {
     await channel(page, s, f)
-    await page.locator('[aria-label="Create poll"]:visible').first().click()
+    const poll = page.getByRole('button', { name: 'Create poll', exact: true }).first()
+    if (!(await poll.isVisible())) await page.locator('[data-more-actions]:visible').first().click()
+    await poll.click()
     await page.getByRole('dialog').last().waitFor({ timeout: 15000 })
     await settle(page)
   },
