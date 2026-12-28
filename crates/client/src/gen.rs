@@ -13462,8 +13462,8 @@ impl<'a> Api<'a> {
     pub fn app_signals(&self, app: i64, query: &AppSignalsParams) -> Call<'a, Vec<AppSignal>, false> {
         Call::new(self.0, &OPS[214], vec!["apps".to_owned(), app.to_string(), "signals".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), crate::call::json)
     }
-    pub fn send_app_signal(&self, app: i64, body: &NewAppSignal) -> Call<'a, Vec<u8>, false> {
-        Call::new(self.0, &OPS[215], vec!["apps".to_owned(), app.to_string(), "signals".to_owned()], Ok(Vec::new()), Payload::json(body), Ok)
+    pub fn send_app_signal(&self, app: i64, body: &NewAppSignal) -> Call<'a, OkResp, false> {
+        Call::new(self.0, &OPS[215], vec!["apps".to_owned(), app.to_string(), "signals".to_owned()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn app_usage(&self, app: i64) -> Call<'a, AppUsage, false> {
         Call::new(self.0, &OPS[216], vec!["apps".to_owned(), app.to_string(), "usage".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
@@ -14578,8 +14578,8 @@ impl<'a> Api<'a> {
     pub fn reset_hook_token(&self, id: i64) -> Call<'a, P2pHookSecret, false> {
         Call::new(self.0, &OPS[586], vec!["p2p".to_owned(), "hooks".to_owned(), id.to_string(), "token".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
-    pub fn execute_hook(&self, id: &str, token: &str, body: &P2pExecuteReq) -> Call<'a, Vec<u8>, false> {
-        Call::new(self.0, &OPS[587], vec!["p2p".to_owned(), "hooks".to_owned(), id.to_string(), token.to_string()], Ok(Vec::new()), Payload::json(body), Ok)
+    pub fn execute_hook(&self, id: &str, token: &str, body: &P2pExecuteReq) -> Call<'a, P2pPostQueued, false> {
+        Call::new(self.0, &OPS[587], vec!["p2p".to_owned(), "hooks".to_owned(), id.to_string(), token.to_string()], Ok(Vec::new()), Payload::json(body), crate::call::json)
     }
     pub fn ice(&self) -> Call<'a, IceServers, false> {
         Call::new(self.0, &OPS[588], vec!["p2p".to_owned(), "ice".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)

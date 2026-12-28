@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { ACCEPT, decode, encode, MEDIA_TYPE } from '../api/protobuf'
 import { toBase64Url } from '../bytes'
 import { sha256 } from '../crypto/hash'
 import { signer } from '../crypto/sig'
@@ -82,7 +83,7 @@ function tab(): StorageLike {
 
 // Emulate two independent origins in a tab. Only the fragment crosses from
 // one to the other. Exercise the actual account book and request decoders.
-async function exchangeFlow(competingLogin: boolean) {
+async function exchangeFlow(competingLogin: boolean, binarySite?: string) {
   testClock(now)
   own(rulesBase(), setRulesBase)
   setRulesBase('/wasm')
@@ -141,12 +142,23 @@ async function exchangeFlow(competingLogin: boolean) {
     expect(options.redirect).toBe('error')
     expect(options.credentials).toBe('omit')
     expect(options.cache).toBe('no-store')
-    const auth = new Headers(options.headers).get('Authorization')
+    const headers = new Headers(options.headers)
+    const auth = headers.get('Authorization')
+    const binary = url.origin === binarySite
+    const answer = (value: unknown) =>
+      binary
+        ? new Response(encode(value), { headers: { 'Content-Type': MEDIA_TYPE } })
+        : Response.json(value)
+    expect(headers.get('Accept')).toBe(
+      url.pathname === '/.well-known/jwks.json' ? 'application/json' : ACCEPT
+    )
+    if (options.body)
+      expect(headers.get('Content-Type')).toBe(binary ? MEDIA_TYPE : 'application/json')
     if (url.pathname.startsWith('/api/v1/me/sessions')) {
       expect(url.origin).toBe(target)
       expect(auth).toBe('Bearer ' + issued)
       if (options.method === 'GET')
-        return Response.json({
+        return answer({
           sessions: [
             { id: '5'.repeat(32), current: false, method: 'password' },
             { id: sessionId, current: true, method: 'handoff' },
@@ -154,23 +166,23 @@ async function exchangeFlow(competingLogin: boolean) {
         })
       expect(options.method).toBe('DELETE')
       discarded.push(url.pathname)
-      return Response.json({ ok: true })
+      return answer({ ok: true })
     }
     const signed = ['/api/v1/me', '/api/v1/auth/handoff'].includes(url.pathname)
     expect(auth).toBe(signed ? 'Bearer ' + from : null)
     const site = url.origin === source ? sourceSite : targetSite
-    if (url.pathname === '/api/v1/instance') return Response.json(site.info)
+    if (url.pathname === '/api/v1/instance') return answer(site.info)
     if (url.pathname === '/.well-known/jwks.json') return Response.json(site.keys)
     if (url.pathname === '/api/v1/auth/handoff/pair') {
       expect(url.searchParams.get('to')).toBe(target)
-      return Response.json({ mode: 'ask', host: new URL(target).host, name: 'Students' })
+      return answer({ mode: 'ask', host: new URL(target).host, name: 'Students' })
     }
-    if (url.pathname === '/api/v1/me') return Response.json(user)
-    const body = JSON.parse(String(options.body))
+    if (url.pathname === '/api/v1/me') return answer(user)
+    const body = binary ? decode(options.body as Uint8Array) : JSON.parse(String(options.body))
     if (url.pathname === '/api/v1/auth/handoff') {
       expect(url.origin).toBe(source)
       expect(body).toEqual({ to: target, challenge: initial.challenge, prompt: 'consent' })
-      return Response.json({ code })
+      return answer({ code })
     }
     expect(url.pathname).toBe('/api/v1/auth/handoff/exchange')
     expect(url.origin).toBe(target)
@@ -178,7 +190,7 @@ async function exchangeFlow(competingLogin: boolean) {
     expect(await challengeOf(body.verifier)).toBe(initial.challenge)
     exchanges++
     if (competingLogin) targetStore.setItem('rchat_token:alice', other)
-    return Response.json({ user, token: issued })
+    return answer({ user, token: issued })
   }) as typeof fetch
   const { signal } = new AbortController()
   page(start, sourceStore)
@@ -207,6 +219,11 @@ async function exchangeFlow(competingLogin: boolean) {
 
 test('approved sign-in keeps credentials on their own origin and redeems only once', () =>
   exchangeFlow(false))
+
+test('handoff negotiates independently on each site and keeps JWKS in JSON', async () => {
+  await exchangeFlow(false, source)
+  await exchangeFlow(true, target)
+})
 
 test('a competing login wins and only the unclaimed handoff session is discarded', () =>
   exchangeFlow(true))

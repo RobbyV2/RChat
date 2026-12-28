@@ -48,8 +48,95 @@ fn negotiation_is_per_feature_and_the_floor_stays_at_one() {
         assert_eq!(Payload::negotiated(feature, &old, &new), Json);
         assert_eq!(Payload::negotiated(feature, &new, &new), Protobuf);
     }
+    let mut realtime = new.clone();
+    realtime
+        .features
+        .iter_mut()
+        .find(|f| f.name == "servers")
+        .unwrap()
+        .level = 2;
+    for (a, b) in [(&new, &realtime), (&realtime, &new)] {
+        assert_eq!(Payload::negotiated("servers", a, b), Protobuf);
+        assert_eq!(Payload::server_api(a, b), Json);
+    }
+    assert_eq!(Payload::server_api(&new, &old), Json);
+    assert_eq!(Payload::server_api(&new, &new), Protobuf);
     assert_eq!(Payload::negotiated("letters", &new, &new), Json);
     assert_eq!(Payload::detect(b" \n\t{}"), Json);
+}
+
+#[test]
+fn server_documents_have_explicit_formats_and_reject_mislabeled_bytes() {
+    use rchat_fed::limits::relay::BODY;
+
+    // Field 1's key is a newline and a length of 123 looks like '{'.
+    let raw = serde_json::to_vec(&json!({("x".repeat(123)): [null, false, u64::MAX]})).unwrap();
+    let mut request = pb::CallRequest {
+        username: "alex".into(),
+        operation: "edit_message".into(),
+        body: raw.clone(),
+        ..Default::default()
+    };
+    assert_eq!(request.json_body().unwrap().as_ref(), raw);
+    request.prefer_document();
+    assert!(request.document);
+    assert!(request.body.starts_with(b"\n{"));
+    assert_eq!(request.json_body().unwrap().as_ref(), raw);
+    request.body = raw.clone();
+    assert!(request.json_body().is_none());
+
+    let mut answer = pb::CallResponse {
+        status: 429,
+        headers: [
+            (
+                "content-type".into(),
+                "application/json; charset=utf-8".into(),
+            ),
+            ("retry-after".into(), "30".into()),
+        ]
+        .into(),
+        body: raw.clone(),
+    };
+    answer.prefer_document();
+    let bytes = answer.encode_to_vec();
+    let mut received = pb::decode_ranged::<pb::CallResponse>(&bytes, BODY).unwrap();
+    assert_eq!(received.headers["content-type"], pb::api::MEDIA_TYPE);
+    assert_eq!(received.headers["retry-after"], "30");
+    assert_eq!(received.clone().into_json_body(true).unwrap(), raw);
+    assert!(received.clone().into_json_body(false).is_none());
+    received.body = raw.clone();
+    assert!(received.into_json_body(true).is_none());
+
+    let mut join = pb::JoinResponse {
+        server: raw.clone(),
+        ..Default::default()
+    };
+    join.prefer_document();
+    assert!(join.document);
+    assert_eq!(join.clone().into_json_server(true).unwrap(), raw);
+    assert!(join.clone().into_json_server(false).is_none());
+    join.server = raw;
+    assert!(join.into_json_server(true).is_none());
+}
+
+#[test]
+fn server_documents_keep_bounded_json_when_the_view_exceeds_the_node_limit() {
+    let raw = serde_json::to_vec(&vec![0; 65536]).unwrap();
+    let mut reply = pb::CallResponse {
+        status: 200,
+        headers: [("content-type".into(), "application/json".into())].into(),
+        body: raw.clone(),
+    };
+    reply.prefer_document();
+    assert_eq!(reply.headers["content-type"], "application/json");
+    assert_eq!(reply.into_json_body(true).unwrap(), raw);
+    let mut join = pb::JoinResponse {
+        server: raw.clone(),
+        ..Default::default()
+    };
+    join.prefer_document();
+    assert!(!join.document);
+    assert_eq!(join.into_json_server(true).unwrap(), raw);
 }
 
 #[test]

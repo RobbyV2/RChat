@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:tes
 import { readFileSync } from 'node:fs'
 import Peer from 'peerjs'
 import { home } from './home_instance'
+import { decode, encode } from '../api/protobuf'
 import {
   ACK_WINDOW,
   ASKS_PER_MIN,
@@ -232,6 +233,12 @@ const SVG = new TextEncoder().encode(
   '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 )
 
+function header(frame: unknown) {
+  const bytes: unknown = Array.isArray(frame) ? frame[0] : frame
+  if (!(bytes instanceof Uint8Array)) throw new Error('Expected a Protobuf control')
+  return decode(bytes) as { type: string; id: string; mime?: string }
+}
+
 describe('p2p transfer', () => {
   const g = globalThis as { localStorage?: unknown }
   const kept = new Map<string, Blob>()
@@ -411,7 +418,7 @@ describe('p2p transfer', () => {
       sent
     )
     const out = await got
-    expect(sent.map(s => (s as { type: string }).type)).toEqual([
+    expect(sent.map(s => header(s).type)).toEqual([
       'meta',
       'chunk',
       'chunk',
@@ -419,7 +426,10 @@ describe('p2p transfer', () => {
       'chunk',
       'end',
     ])
-    expect((sent[0] as { mime: string }).mime).toBe('image/png')
+    expect(header(sent[0])).toEqual({ type: 'meta', id: 'big', size, mime: 'image/png' })
+    for (const chunk of sent.slice(1, -1)) {
+      expect(chunk).toEqual([encode({ type: 'chunk', id: 'big' }), expect.any(ArrayBuffer)])
+    }
     expect([out.type, out.blob.type, out.verified]).toEqual(['image/png', 'image/png', true])
     expect(new Uint8Array(await out.blob.arrayBuffer())).toEqual(data)
     expect(progress.at(-1)).toBe(size)
@@ -446,7 +456,7 @@ describe('p2p transfer', () => {
     )
     const sent: unknown[] = []
     const out = await fetchFrom(x, 'svg', { size: SVG.length, sha256: hex(SVG) }, sent).got
-    expect((sent[0] as { mime: string }).mime).toBe(NEUTRAL_TYPE)
+    expect(header(sent[0]).mime).toBe(NEUTRAL_TYPE)
     expect(out.type).toBe(NEUTRAL_TYPE)
     expect(out.blob.type).toBe(NEUTRAL_TYPE)
 
@@ -516,6 +526,38 @@ describe('p2p transfer', () => {
     expect(LEGACY_MAX).toBe(25 * 1024 * 1024)
   })
 
+  test('a downloader acknowledges stored bytes in the format the host chose', async () => {
+    for (const protobuf of [true, false]) {
+      const { client, host } = pipe()
+      const requests: unknown[] = []
+      host.on('data', frame => requests.push(frame))
+      const { m, x } = manager('viewer')
+      x.ensurePeer = () => ({ connect: () => client })
+      const got = m.download('host', 'f', { size: 3, sha256: null, hoster: 'host' })
+      await flush()
+      client.emit('open')
+      await flush()
+      expect(requests.shift()).toEqual({
+        type: 'get',
+        id: 'f',
+        chunked: true,
+        acks: true,
+        protobuf: 1,
+      })
+      const meta = { type: 'meta', id: 'f', size: 3, mime: NEUTRAL_TYPE }
+      const chunk = { type: 'chunk', id: 'f' }
+      const data = bytes(3).buffer
+      const end = { type: 'end', id: 'f' }
+      client.emit('data', protobuf ? encode(meta).buffer : meta)
+      client.emit('data', protobuf ? [encode(chunk).buffer, data] : { ...chunk, data })
+      await flush()
+      const ack = { type: 'ack', id: 'f', got: 3 }
+      expect(requests).toEqual([protobuf ? encode(ack) : ack])
+      client.emit('data', protobuf ? encode(end).buffer : end)
+      expect((await got).blob.size).toBe(3)
+    }
+  })
+
   const hostile = async (size: number | null, ...msgs: unknown[]) => {
     const { client } = pipe()
     const { m, x } = manager('viewer')
@@ -527,6 +569,46 @@ describe('p2p transfer', () => {
     const e = await got.catch((err: unknown) => err)
     return e instanceof Error ? e.message : 'ok'
   }
+
+  test('Protobuf replies keep the transfer format and require a separate binary chunk', async () => {
+    const meta = encode({ type: 'meta', id: 'f', size: 3, mime: NEUTRAL_TYPE })
+    const chunk = encode({ type: 'chunk', id: 'f' })
+    const end = encode({ type: 'end', id: 'f' })
+    const missing = 'File not available'
+    expect(await hostile(3, new Uint8Array([0xff]))).toBe(missing)
+    expect(await hostile(3, encode({ type: 'busy', id: 'f', extra: 'x'.repeat(4096) }))).toBe(
+      missing
+    )
+    expect(await hostile(3, encode({ type: 'busy', id: 'f' }))).toBe(
+      'The sender is busy, try again in a moment'
+    )
+    expect(await hostile(3, meta, { type: 'chunk', id: 'f', data: bytes(3) }, end)).toBe(missing)
+    expect(await hostile(3, meta, [chunk, bytes(3)], { type: 'end', id: 'f' })).toBe(missing)
+    expect(await hostile(3, meta, [chunk, 'abc'], end)).toBe(missing)
+    expect(await hostile(3, meta, [chunk, bytes(3), bytes(3)], end)).toBe(missing)
+    expect(await hostile(3, meta, [chunk, bytes(4)], end)).toBe(
+      'P2P download failed: too much data'
+    )
+    expect(await hostile(3, meta, [chunk, bytes(3)], end)).toBe('ok')
+  })
+
+  test('only a supported chunked request gets a binary refusal', async () => {
+    const { x } = manager()
+    for (const [protobuf, chunked] of [
+      [1, true],
+      [2, true],
+      [1, false],
+    ] as const) {
+      const { client, host } = pipe()
+      const first = Promise.withResolvers<unknown>()
+      client.on('data', frame => first.resolve(frame))
+      x.serve(host)
+      host.emit('data', { type: 'get', id: 'f', chunked, protobuf })
+      const missing = { type: 'missing', id: 'f' }
+      expect(await first.promise).toEqual(protobuf === 1 && chunked ? encode(missing) : missing)
+      host.close()
+    }
+  })
 
   test('a hostile hoster cannot make a download buffer more than the file size', async () => {
     const meta = (size: unknown) => ({ type: 'meta', id: 'f', mime: 'a/b', size })
@@ -1044,7 +1126,7 @@ describe('p2p transfer', () => {
     const sent: unknown[] = []
     const { got } = fetchFrom(x, 'f', {}, sent)
     const out = got.catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
-    const chunks = () => sent.filter(s => (s as { type: string }).type === 'chunk').length
+    const chunks = () => sent.filter(s => header(s).type === 'chunk').length
     for (let i = 0; i < 100 && chunks() <= window; i += 1) await tick(20)
     expect(serving(m)).toBe(1)
     for (let i = 0; i < 100 && serving(m) > 0; i += 1) await tick(20)

@@ -843,6 +843,7 @@ impl Hub {
                 build: env!("CARGO_PKG_VERSION").to_owned(),
                 seal,
                 bus,
+                protobuf: true,
                 keks,
                 identity: crate::api::two_factor::IDENTITY_LEVEL,
                 placement: self.placement().level(),
@@ -854,6 +855,20 @@ impl Hub {
     pub fn other_copies(&self) -> Vec<Option<CopyNote>> {
         let store = self.inner.store.lock().unwrap();
         store.replica.copies(self.inner.instance)
+    }
+
+    /// Check the current peers on each publish batch. A new origin, a stale
+    /// announcement or a replay in progress all require legacy writes.
+    pub(crate) fn bus_protobuf(&self) -> bool {
+        self.ready()
+            && self
+                .inner
+                .store
+                .lock()
+                .unwrap()
+                .replica
+                .copy_notes(self.instance())
+                .all(|note| note.is_some_and(|note| note.protobuf))
     }
 
     pub(crate) fn placement(&self) -> &crate::infrastructure::placement::Runtime {

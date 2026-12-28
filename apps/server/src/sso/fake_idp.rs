@@ -390,7 +390,8 @@ pub(crate) fn serve_on(state: AppState, listener: TcpListener) -> (SocketAddr, J
         None,
     )
     .with_state(state);
-    let app = Router::new().nest("/api", app.clone()).merge(app);
+    let app = Router::new().nest("/api/v1", app);
+    let app = crate::server::route_builder::resolve_versions(app);
     let addr = listener.local_addr().unwrap();
     (
         addr,

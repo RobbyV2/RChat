@@ -201,11 +201,11 @@ async fn send_body(
     state: &AppState,
     server: &str,
     user: &User,
-    req: &CallRequest,
+    raw: &[u8],
     channel: i64,
 ) -> Result<Json<messages::SendReq>, ApiError> {
-    let body: messages::SendReq = serde_json::from_slice(&req.body)
-        .map_err(|_| ApiError::invalid("Invalid message", "body"))?;
+    let body: messages::SendReq =
+        serde_json::from_slice(raw).map_err(|_| ApiError::invalid("Invalid message", "body"))?;
     if body.p2p.is_some() || body.forward_of.is_some() || body.e2ee.is_some() {
         return Err(not_found());
     }
@@ -226,6 +226,9 @@ async fn run(state: AppState, target: Target, req: &CallRequest) -> Result<Respo
     } = target;
     let state = State(state);
     let headers = HeaderMap::new();
+    let raw = req
+        .json_body()
+        .ok_or_else(|| ApiError::invalid("Invalid Protobuf document", "body"))?;
     Ok(match op {
         Operation::Server => {
             hosted::get_server(state, MaybeAuthed(Some(user)), headers, Path(server))
@@ -292,7 +295,7 @@ async fn run(state: AppState, target: Target, req: &CallRequest) -> Result<Respo
         .into_response(),
         Operation::Send | Operation::Reply => {
             let body =
-                send_body(&state, &server, &user, req, channel.ok_or_else(not_found)?).await?;
+                send_body(&state, &server, &user, &raw, channel.ok_or_else(not_found)?).await?;
             if op == Operation::Send {
                 Box::pin(messages::send_channel_message(
                     state,
@@ -324,7 +327,7 @@ async fn run(state: AppState, target: Target, req: &CallRequest) -> Result<Respo
                 .into_response()
         }
         Operation::Edit => {
-            let body = serde_json::from_slice(&req.body)
+            let body = serde_json::from_slice(&raw)
                 .map_err(|_| ApiError::invalid("Invalid message", "body"))?;
             Box::pin(messages::edit_message(
                 state,
@@ -351,7 +354,7 @@ async fn run(state: AppState, target: Target, req: &CallRequest) -> Result<Respo
             .await?
             .into_response(),
         Operation::Vote => {
-            let body = serde_json::from_slice(&req.body)
+            let body = serde_json::from_slice(&raw)
                 .map_err(|_| ApiError::invalid("Invalid vote", "body"))?;
             Box::pin(polls::vote(state, Path(id), Authed(user), Json(body)))
                 .await?
@@ -367,7 +370,7 @@ async fn run(state: AppState, target: Target, req: &CallRequest) -> Result<Respo
             .await?
             .into_response(),
         Operation::AddOption => {
-            let body = serde_json::from_slice(&req.body)
+            let body = serde_json::from_slice(&raw)
                 .map_err(|_| ApiError::invalid("Invalid option", "body"))?;
             Box::pin(polls::add_option(state, Path(id), Authed(user), Json(body)))
                 .await?
@@ -387,7 +390,10 @@ async fn run(state: AppState, target: Target, req: &CallRequest) -> Result<Respo
     })
 }
 
-async fn answer(result: Result<Response, ApiError>) -> Result<CallResponse, ApiError> {
+async fn answer(
+    result: Result<Response, ApiError>,
+    document: bool,
+) -> Result<CallResponse, ApiError> {
     let response = match result {
         Ok(response) => response,
         Err(e) if e.status() == StatusCode::NOT_FOUND || e.status() == StatusCode::UNAUTHORIZED => {
@@ -410,6 +416,9 @@ async fn answer(result: Result<Response, ApiError>) -> Result<CallResponse, ApiE
         .await
         .map_err(ApiError::internal)?
         .to_vec();
+    if document {
+        out.prefer_document();
+    }
     if !out.in_range() || out.encoded_len() > BODY {
         return Err(refusal("busy", Some(1)));
     }
@@ -514,7 +523,7 @@ async fn dispatch(
     let target = match target(state, peer, req).await {
         Ok(target) => target,
         Err(e) if e.failed() || e.status() == StatusCode::TOO_MANY_REQUESTS => return Err(e),
-        Err(_) => return answer(Err(not_found())).await,
+        Err(_) => return answer(Err(not_found()), req.document).await,
     };
     let once = target.op.write().then(|| Once {
         host: peer.0.authority(),
@@ -526,7 +535,11 @@ async fn dispatch(
     {
         return Ok(result);
     }
-    let response = answer(Box::pin(run(state.clone(), target, req)).await).await?;
+    let response = answer(
+        Box::pin(run(state.clone(), target, req)).await,
+        req.document,
+    )
+    .await?;
     if let Some(key) = once {
         key.finish(state, &response).await?;
     }
@@ -545,9 +558,61 @@ pub(super) async fn call(
     match Box::pin(dispatch(&state, &peer, &req, &body)).await {
         Ok(response) => proto(response),
         Err(e) if e.failed() => e.into_response(),
-        Err(e) => match answer(Err(e)).await {
+        Err(e) => match answer(Err(e), req.document).await {
             Ok(response) => proto(response),
             Err(e) => e.into_response(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_relay_operation_keeps_its_arguments_in_both_formats() {
+        use Operation::*;
+        for op in [
+            Server, Members, History, Search, Send, Thread, Reply, React, Unreact, Pins, Pin,
+            Unpin, Poll, Vote, Retract, AddOption, Close, Reopen, Voters, Edit, Delete,
+        ] {
+            let mut req = CallRequest {
+                username: "alex".into(),
+                operation: op.id().into(),
+                path: match op {
+                    Server | Members => [("name".into(), "club@home".into())].into(),
+                    React | Unreact => {
+                        [("id".into(), "7".into()), ("emoji".into(), "🍒".into())].into()
+                    }
+                    _ => [("id".into(), "7".into())].into(),
+                },
+                query: match op {
+                    Search => "q=one+two",
+                    History | Thread | Voters => "limit=5",
+                    _ => "",
+                }
+                .into(),
+                body: match op {
+                    Send | Reply => br#"{"content":"hi"}"#.to_vec(),
+                    Edit => br#"{"content":"hi","media_alt":null}"#.to_vec(),
+                    Vote => br#"{"options":[9223372036854775807]}"#.to_vec(),
+                    AddOption => br#"{"text":"Soup"}"#.to_vec(),
+                    _ => vec![],
+                },
+                once: if op.write() { vec![1; 16] } else { vec![] },
+                document: false,
+            };
+            assert_eq!(Operation::parse(&req).unwrap(), op);
+            let legacy = req.clone();
+            req.prefer_document();
+            let got: CallRequest = pb::decode_ranged(&req.encode_to_vec(), BODY).unwrap();
+            assert!(got.document, "{}", op.id());
+            assert_eq!(Operation::parse(&got).unwrap(), op);
+            assert_eq!(got.path, legacy.path);
+            assert_eq!(got.query, legacy.query);
+            assert_eq!(got.once, legacy.once);
+            assert_eq!(got.body.is_empty(), legacy.body.is_empty());
+            assert_eq!(got.json_body().unwrap().as_ref(), legacy.body);
+        }
     }
 }

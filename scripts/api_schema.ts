@@ -24,7 +24,7 @@ export function* endpoints(doc: Json) {
 
 export function success(operation: Node) {
   const responses = node(operation.responses)
-  const ok = [responses['200'], responses['201']].find(isNode)
+  const ok = [responses['200'], responses['201'], responses['202']].find(isNode)
   const content = node(ok?.content)
   const json = node(content['application/json'])
   const paged = Object.keys(node(ok?.headers)).some(h => h.toLowerCase() === 'x-next-cursor')

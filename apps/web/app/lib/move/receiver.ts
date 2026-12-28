@@ -129,7 +129,7 @@ export class Receiver {
   }
 
   private say(f: Frame) {
-    return this.port.send(encodeFrame(f))
+    return this.port.send(encodeFrame(f, this.port.protobuf))
   }
 
   private set(id: string, patch: Partial<Item>) {

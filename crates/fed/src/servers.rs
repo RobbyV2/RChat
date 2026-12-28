@@ -1,6 +1,7 @@
 //! Remote accounts are qualified by the authenticated caller. No account type
 //! here carries a local session, a guest grant or site privileges.
 
+mod documents;
 pub mod relay;
 pub mod stream;
 
@@ -127,6 +128,7 @@ impl Join {
             username,
             person,
             how,
+            document: _,
         } = pb::decode_ranged(body, max::BODY).map_err(Refusal::Malformed)?;
         let how = match how {
             Some(How::Open(true)) => JoinMethod::Open,

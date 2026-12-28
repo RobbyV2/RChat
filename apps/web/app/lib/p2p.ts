@@ -1,5 +1,12 @@
 import Peer, { type DataConnection, type MediaConnection } from 'peerjs'
 import { openPeer } from './api/peer'
+import {
+  binaryControl,
+  readPeerControl,
+  sendPeerControl,
+  type CallControl,
+  type FileRequest,
+} from './peer_control'
 import { onDeadline } from './deadline_list'
 import { backoffDelay } from './backoff'
 import { fromBase64, randomHex, toBase64 } from './bytes'
@@ -116,27 +123,6 @@ export interface DownloadOpts {
   onProgress?: (got: number, total: number) => void
   signal?: AbortSignal
 }
-
-type WireMsg =
-  | { type: 'get'; id: string; chunked?: boolean; acks?: boolean; token?: string }
-  | { type: 'file'; id: string; name: string; mime: string; data: string }
-  | { type: 'meta'; id: string; mime: string; size: number }
-  | { type: 'chunk'; id: string; data: ArrayBuffer | Uint8Array }
-  | { type: 'end'; id: string }
-  | { type: 'missing'; id: string }
-  | { type: 'busy'; id: string }
-  | { type: 'ack'; id: string; got: number }
-  | {
-      type: 'cam'
-      on: boolean
-      share: boolean
-      screen?: boolean
-      muted?: boolean
-      sources?: MediaSources
-    }
-  // Asks for a still picture of the share with this id.
-  | { type: 'preview'; share: string }
-  | { type: 'watch'; watch: MediaSources }
 
 // Unscoped keys and blob keys from before files were kept per account.
 const LEGACY_ID = 'rchat_peer_id'
@@ -267,6 +253,7 @@ interface ServeKey {
 
 interface Serving {
   acks: boolean
+  protobuf: boolean
   upload: HostedUploadCore | null
 }
 
@@ -446,6 +433,7 @@ export class P2pManager {
   private attempt = 0
   private media: MediaConnection | null = null
   private control: DataConnection | null = null
+  private callProtobuf = false
   private purgeTimer: Cancel | null = null
   // Whose files these are: the account's username, scoped to the instance; null signed out.
   private account: string | null = null
@@ -1171,7 +1159,7 @@ export class P2pManager {
     let answered = false
     let heldId: string | null = null
     let held: string | null = null
-    const flow: Serving = { acks: false, upload: null }
+    const flow: Serving = { acks: false, protobuf: false, upload: null }
     const release = () => {
       if (held === null) return
       this.serveGate?.release(held)
@@ -1192,7 +1180,7 @@ export class P2pManager {
     this.pendingTransfers.add(cancel)
     conn.on('close', closed)
     conn.on('data', d => {
-      const msg = d as WireMsg
+      const msg = readPeerControl(d, flow.protobuf)
       if (answered && msg?.type === 'ack') {
         if (msg.id === heldId && typeof msg.got === 'number') flow.upload?.ack(msg.got)
         return
@@ -1201,12 +1189,15 @@ export class P2pManager {
       answered = true
       heldId = msg.id
       flow.acks = msg.acks === true
+      flow.protobuf = msg.chunked === true && msg.protobuf === 1
+      // Refusals echo the requested id. Apply the offer's bound before encoding it.
+      if (flow.protobuf && (msg.id.length > 64 || !msg.id.isWellFormed())) return conn.close()
       timer?.()
       const id = msg.id
       void this.tokenUser(msg.token, id, from).then(user => {
         if (epoch !== this.epoch) return
         const refuse = (type: 'busy' | 'missing') => {
-          void Promise.resolve(conn.send({ type, id })).catch(() => {})
+          void Promise.resolve(sendPeerControl(conn, { type, id }, flow.protobuf)).catch(() => {})
           timer = time().after(1000, () => conn.close())
         }
         // A file served through a chosen relay only goes to a connection answered on that plan.
@@ -1231,7 +1222,7 @@ export class P2pManager {
     const blob = f ? await this.blob(id) : null
     if (epoch !== this.epoch) return
     if (!f || !blob || (!chunked && blob.size > LEGACY_MAX)) {
-      await conn.send({ type: 'missing', id })
+      await sendPeerControl(conn, { type: 'missing', id }, flow.protobuf)
       return
     }
     const live = () => epoch === this.epoch && unexpired(f.expires_at, nowS())
@@ -1251,7 +1242,7 @@ export class P2pManager {
     const cancel = () => cutoff()
     this.pendingTransfers.add(cancel)
     try {
-      await conn.send({ type: 'meta', id, mime, size: blob.size })
+      await sendPeerControl(conn, { type: 'meta', id, mime, size: blob.size }, flow.protobuf)
       let at = 0
       while (conn.open && flow.upload) {
         const count = flow.upload.poll(time().now(), buffered(conn))
@@ -1263,10 +1254,11 @@ export class P2pManager {
         if (count === 0) break
         const data = await blob.slice(at, at + count).arrayBuffer()
         if (!live() || !conn.open || !flow.upload) return conn.close()
-        await conn.send({ type: 'chunk', id, data })
+        await sendPeerControl(conn, { type: 'chunk', id, data }, flow.protobuf)
         at += count
       }
-      if (live() && conn.open && flow.upload) await conn.send({ type: 'end', id })
+      if (live() && conn.open && flow.upload)
+        await sendPeerControl(conn, { type: 'end', id }, flow.protobuf)
     } finally {
       this.pendingTransfers.delete(cancel)
       cancel()
@@ -1412,6 +1404,7 @@ export class P2pManager {
       const head = new Uint8Array(SNIFF_BYTES)
       let headLen = 0
       let total: number | null = null
+      let protobuf = false
       let got = 0
       let state: 'open' | 'ending' | 'done' = 'open'
       let chain: Promise<void> = Promise.resolve()
@@ -1468,7 +1461,9 @@ export class P2pManager {
           if (!consumed) {
             const stored = receive.stored(bytes.byteLength)
             if (state === 'open')
-              void Promise.resolve(conn.send({ type: 'ack', id, got: stored })).catch(() => {})
+              void Promise.resolve(
+                sendPeerControl(conn, { type: 'ack', id, got: stored }, protobuf)
+              ).catch(() => {})
           }
         })
         chain.catch(() => finish(new Error(NO_ROOM)))
@@ -1516,17 +1511,19 @@ export class P2pManager {
       })
       conn.on('open', () => {
         opened = true
-        const get: WireMsg = { type: 'get', id, chunked: true, acks: true }
+        const get: FileRequest = { type: 'get', id, chunked: true, acks: true, protobuf: 1 }
         if (opts.token !== undefined) get.token = opts.token
         void conn.send(get)
       })
       conn.on('data', d => {
         if (state !== 'open') return
         if (!live()) return canceled()
-        const msg = d as Extract<WireMsg, { id: string }>
+        // The first reply selects the format for this transfer, including its acks.
+        if (total === null) protobuf = binaryControl(d)
+        const msg = readPeerControl(d, protobuf)
         idle()
         try {
-          if (msg?.id !== id) throw new Error('File not available')
+          if (!msg || !('id' in msg) || msg.id !== id) throw new Error('File not available')
           if (msg.type === 'file' && total === null) {
             const cap = receive.legacyCap()
             if (typeof msg.data !== 'string' || msg.data.length > Math.ceil(cap / 3) * 4)
@@ -1666,12 +1663,16 @@ export class P2pManager {
     return { camera: this.cameraId, screen: this.shareId }
   }
 
+  private sendControl(msg: CallControl) {
+    if (this.control?.open) void sendPeerControl(this.control, msg, this.callProtobuf)
+  }
+
   watchControl(source: WatchSource) {
     const conn = this.control
     return this.mediaWatch.control(source, watch => {
       if (!conn?.open || this.control !== conn) return
       this.hear()
-      void conn.send({ type: 'watch', watch })
+      this.sendControl({ type: 'watch', watch })
       this.follow()
       this.onChange()
     })
@@ -1687,9 +1688,7 @@ export class P2pManager {
     const share =
       this.remoteScreenOn && !this.mediaWatch.viewing('screen') ? this.remoteShareId : null
     this.picture.follow(share, {
-      ask: id => {
-        if (this.control?.open) void this.control.send({ type: 'preview', share: id })
-      },
+      ask: id => this.sendControl({ type: 'preview', share: id }),
       receiver: () =>
         this.media?.peerConnection?.connectionState === 'connected'
           ? (this.transceivers().screen?.receiver ?? null)
@@ -1893,22 +1892,20 @@ export class P2pManager {
 
   // Captures are announced independently of whether this listener is watching.
   private sendCam() {
-    const { control } = this
-    if (control?.open)
-      void control.send({
-        type: 'cam',
-        on: this.camOn,
-        share: this.shareOn,
-        screen: this.shareOn,
-        muted: this.muted,
-        sources: this.sources,
-      })
+    this.sendControl({
+      type: 'cam',
+      on: this.camOn,
+      share: this.shareOn,
+      screen: this.shareOn,
+      muted: this.muted,
+      sources: this.sources,
+    })
   }
 
   private updateRemoteOffers(ids?: MediaSources) {
     const watch = this.mediaWatch.offer(this.remoteCamOn, this.remoteScreenOn, ids)
     this.remoteShareId = this.mediaWatch.available.screen
-    if (watch && this.control?.open) void this.control.send({ type: 'watch', watch })
+    if (watch) this.sendControl({ type: 'watch', watch })
     this.follow()
   }
 
@@ -1991,15 +1988,23 @@ export class P2pManager {
   private attachControl(conn: DataConnection) {
     this.control?.close()
     this.control = conn
+    this.callProtobuf = false
     this.mediaWatch = new MediaWatch()
     this.place('cam', 'screen', 'screenAudio')
     this.setLegacy(undefined)
     conn.on('open', () => this.sendCam())
     if (conn.open) this.sendCam()
+    // Announcements can cross in flight. Accept earlier objects until this
+    // direction has received its first Protobuf control.
+    let receivedProtobuf = false
     conn.on('data', d => {
-      const msg = d as WireMsg
       if (this.control !== conn) return
-      if (msg?.type === 'watch') {
+      const protobuf = receivedProtobuf || binaryControl(d)
+      const msg = readPeerControl(d, protobuf)
+      if (msg?.type !== 'cam' && msg?.type !== 'watch' && msg?.type !== 'preview') return
+      receivedProtobuf = protobuf
+      this.callProtobuf ||= protobuf || (msg.type === 'cam' && msg.protobuf === 1)
+      if (msg.type === 'watch') {
         const watch = readSources(msg.watch)
         if (watch && this.mediaWatch.accept(watch, this.sources)) {
           this.turn.reset()
@@ -2007,12 +2012,11 @@ export class P2pManager {
         }
         return
       }
-      if (msg?.type === 'preview') {
+      if (msg.type === 'preview') {
         const asked = previewAsked(msg.share)
         if (asked !== null) this.sendPreview(asked)
         return
       }
-      if (msg?.type !== 'cam') return
       this.setLegacy(!('screen' in msg))
       const screen = msg.screen === true && this.choices.screen.allowed
       this.remoteCamOn =

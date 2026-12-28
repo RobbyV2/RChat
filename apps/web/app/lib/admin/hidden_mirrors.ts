@@ -1,7 +1,10 @@
 import type { HiddenMirror } from '../api/gen'
+import type { Op } from '../api/ops'
 import { readStart } from '../api/read_start'
+import { isDocument, parseDocument } from '../api/representation'
 import { ask, asked, ops } from '../asks'
-import { jsonOr, type Schema } from '../schema'
+
+const LIMIT = 4096
 
 // These are display checks only. The server validates the full host, including
 // the v3 checksum, and chooses the configured transport. No browser navigation.
@@ -13,12 +16,9 @@ export function mirrorAddress(mirror: HiddenMirror) {
 
 const invalid = () => new Error('The server did not return the expected mirror status.')
 
-function send<T>(
-  operation: { method: string; path: string; ok: Schema<T> | null },
-  body?: unknown
-) {
+function send<T>(operation: Op<unknown, unknown, unknown, T, boolean>, body?: unknown) {
   return asked(
-    ask.send(operation.method, operation.path, body, {
+    ask.sendOperation(operation, operation.path, body, {
       retry: false,
       redirect: 'error',
       cookies: 'omit',
@@ -32,7 +32,7 @@ function send<T>(
         response.status !== 200 ||
         !response.body ||
         !operation.ok ||
-        response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json'
+        !isDocument(response)
       ) {
         void response.body?.cancel().catch(() => {})
         if (response.status === 502)
@@ -46,9 +46,9 @@ function send<T>(
           throw new Error('Check the server configuration and address card capacity.')
         throw invalid()
       }
-      const { bytes, cut } = await readStart(response.body, 4096)
+      const { bytes, cut } = await readStart(response.body, LIMIT)
       if (cut) throw invalid()
-      const result = jsonOr(new TextDecoder().decode(bytes), operation.ok, null)
+      const result = parseDocument(response, bytes, LIMIT, operation.ok)
       if (!result) throw invalid()
       return result
     }

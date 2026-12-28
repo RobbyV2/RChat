@@ -55,7 +55,6 @@ fn json_answer(method: &Method, parts: &[&str]) -> bool {
         Method::POST => !matches!(
             parts,
             ["admin", "pow", "rotate"]
-                | ["apps", _, "signals"]
                 | ["auth", "oidc", _, "backchannel_logout"]
                 | ["media", _, "device-pins"]
                 | ["media", _, "device-pins" | "ipfs", _, "open"]
@@ -185,8 +184,8 @@ mod tests {
                     | "execute_hook"
             );
             let json = schema["requestBody"]["content"]["application/json"].is_object();
-            // The generated JSON decoders cover 200 and 201.
-            let answer = ["200", "201"]
+            // Match the structured success responses in scripts/api_schema.ts.
+            let answer = ["200", "201", "202"]
                 .into_iter()
                 .any(|code| schema["responses"][code]["content"]["application/json"].is_object());
             let parts: Vec<_> = op.path.trim_start_matches('/').split('/').collect();
@@ -217,6 +216,6 @@ mod tests {
             counts.1 += usize::from(asked);
             counts.2 += usize::from(sent || asked);
         }
-        assert!(counts.0 >= 342 && counts.1 >= 831 && counts.2 >= 835);
+        assert!(counts.0 >= 342 && counts.1 >= 832 && counts.2 >= 835);
     }
 }

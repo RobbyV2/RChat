@@ -38,6 +38,10 @@ Both commands inspect the database without applying changes. A missing SQLite fi
 
 With **SQLite**, stop the server before running `server db migrate` or starting its replacement. A running copy can still have statements prepared for the previous column layout.
 
+With **Redis or Valkey**, upgrade every role, including the `embeds` workers. Copies can exchange realtime events, queued link previews and workspace app signals as Protobuf. Each copy reads older JSON entries and waits until it has caught up and every live copy reports support before writing Protobuf. Hub snapshots and payloads outside the Protobuf limits keep their JSON format.
+
+Before rolling back, let the newer `embeds` workers finish queued previews and stop all copies. An older worker can discard a Protobuf job it cannot read.
+
 With **PostgreSQL**, the simplest upgrade is to drain and stop all copies, run `server db migrate` with the new binary, then start the new copies. For a rolling upgrade between compatible releases, prepare the running copies before the migration.
 
 1. Add `statement-cache-capacity=0` to the old copies' `DATABASE_URL` and any read replica URLs. Use `?statement-cache-capacity=0` for the first query parameter or `&statement-cache-capacity=0` after existing parameters. Restart the old copies one at a time so every pool uses the setting. Otherwise, a query that returns new columns can fail with `cached plan must not change result type`.

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { ACCEPT, encode, MEDIA_TYPE } from '../api/protobuf'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PostCard } from '../../components/profile_posts/post'
 import { PostLink, ShareSheet } from '../../components/profile_posts/share'
@@ -149,10 +150,22 @@ test('a member and a guest check the exact post anonymously, then share only its
       cache: 'no-store',
       referrerPolicy: 'no-referrer',
     })
-    expect(init.headers).toEqual({ Accept: 'application/json' })
+    expect(init.headers).toEqual({ Accept: ACCEPT })
     expect(init.body).toBeUndefined()
   }
   expect(copied).toEqual([])
+})
+
+test('a binary visitor check enforces the guest post schema and byte budget', async () => {
+  const { review } = reader()
+  const responses = [wire, { ...wire, id: 8 }, { ...wire, text: 'x'.repeat(128 * 1024) }]
+  const sent = serve(
+    () => new Response(encode(responses.shift()), { headers: { 'Content-Type': MEDIA_TYPE } })
+  )
+  expect((await review())?.link).toBe(link)
+  expect(await review()).toBeNull()
+  expect(await review()).toBeNull()
+  expect(sent).toHaveLength(3)
 })
 
 test('the dialog keeps Copy available and offers external actions only after confirmation', async () => {

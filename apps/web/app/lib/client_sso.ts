@@ -1,5 +1,7 @@
 import { apiBaseOf } from './asks'
 import { clientConsent } from './api/public'
+import { readDocument } from './api/representation'
+import { ops } from './api/gen'
 import { apiRoot } from './api_version'
 import { challengeOf, errorText, INTENT_TTL_MS, newVerifier, parseReturn } from './sso'
 import { allowsAccountOrigin } from './client/hosted_policy'
@@ -107,5 +109,13 @@ export async function decideClientConsent(
 ): Promise<ConsentResult> {
   const result = await clientConsent({ receipt, action }).send()
   if (!result.ok) throw Error(errorText('expired'))
-  return result.json()
+  const read = ops.client_consent.ok?.parse(await readDocument(result))
+  if (!read?.ok) throw Error(errorText('expired'))
+  const { origin, challenge, code, loopback_state } = read.value
+  return {
+    origin,
+    challenge,
+    ...(code === null ? {} : { code }),
+    ...(loopback_state === null ? {} : { loopback_state }),
+  }
 }

@@ -524,10 +524,20 @@ fn the_relay_does_not_forward_headers_or_ambiguous_file_lengths() {
     };
     reply.headers.insert("retry-after".into(), "60".into());
     assert!(reply.in_range());
+    reply
+        .headers
+        .insert("content-type".into(), pb::api::MEDIA_TYPE.into());
+    assert!(reply.in_range());
+    reply.headers.remove("content-type");
     for (name, value) in [
         ("retry-after", "4\r\nx: y"),
         ("set-cookie", "account=abc"),
         ("content-type", "text/html"),
+        ("content-type", "application/proto"),
+        (
+            "content-type",
+            "application/vnd.rchat.v1+protobuf; charset=utf-8",
+        ),
         ("location", "https://a.example"),
     ] {
         let mut bad = reply.clone();

@@ -5,6 +5,8 @@ import { getBasePath } from '../basePath'
 import { engineUrl } from '../engines/address'
 import { time } from '../platform/time'
 import { accountUsername } from '../qualified'
+import { ACCEPT } from './protobuf'
+import { ApiFormat, requestBody } from './representation'
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
 
@@ -36,14 +38,30 @@ interface Plan {
   url: string
   method: 'GET' | 'POST' | 'HEAD'
   redirect: RequestRedirect
+  apiRoot?: string
   json?: boolean
-  body?: string
+  body?: string | Record<string, unknown>
   form?: boolean
   sameOrigin?: boolean
   noStore?: boolean
   timeoutMs?: number
   signal?: AbortSignal
   hideReferrer?: boolean
+}
+
+// Anonymous requests have no account connection. Remember just the format
+// for each exact API root, so a one-way wake can use an earlier public read
+// without first probing the recipient's site or sending a second request.
+const formats = new Map<string, ApiFormat>()
+function publicFormat(root: string) {
+  if (root.startsWith('/') && typeof window !== 'undefined') root = window.location.origin + root
+  let format = formats.get(root)
+  if (!format) {
+    format = new ApiFormat()
+    if (formats.size >= 20) formats.delete(formats.keys().next().value!)
+    formats.set(root, format)
+  }
+  return format
 }
 
 // A request that belongs to no account: it goes to another instance, to this site before anyone
@@ -61,11 +79,12 @@ export class PublicRequest {
     return this.#plan.url
   }
 
-  send(fetcher: Fetcher = (input, init) => fetch(input, init)): Promise<Response> {
+  async send(fetcher: Fetcher = (input, init) => fetch(input, init)): Promise<Response> {
     const {
       url,
       method,
       redirect,
+      apiRoot,
       json,
       body,
       form,
@@ -76,17 +95,23 @@ export class PublicRequest {
       hideReferrer,
     } = this.#plan
     const headers: Record<string, string> = {}
-    if (json) headers.Accept = 'application/json'
-    if (body !== undefined)
-      headers['Content-Type'] = form ? 'application/x-www-form-urlencoded' : 'application/json'
+    const format = apiRoot ? publicFormat(apiRoot) : null
+    if (json) headers.Accept = format ? ACCEPT : 'application/json'
     const init: RequestInit = { method, headers, credentials: 'omit', redirect }
-    if (body !== undefined) init.body = body
+    if (typeof body === 'string') {
+      headers['Content-Type'] = form ? 'application/x-www-form-urlencoded' : 'application/json'
+      init.body = body
+    } else if (body !== undefined) {
+      init.body = requestBody(headers, body, !!format?.protobuf)
+    }
     if (sameOrigin) init.mode = 'same-origin'
     if (noStore) init.cache = 'no-store'
     if (hideReferrer) init.referrerPolicy = 'no-referrer'
     if (timeoutMs) init.signal = time().deadline(timeoutMs)
     if (signal) init.signal = init.signal ? AbortSignal.any([signal, init.signal]) : signal
-    return fetcher(url, init)
+    const response = await fetcher(url, init)
+    format?.observe(response, !!json)
+    return response
   }
 }
 
@@ -109,6 +134,7 @@ export const instanceDocument = (origin: string, path: InstanceDocumentPath, tim
     url: `${origin}${INSTANCE_PATHS[path]}`,
     method: 'GET',
     redirect: 'manual',
+    apiRoot: path === 'document' ? origin + '/api' : undefined,
     json: true,
     timeoutMs,
   })
@@ -130,6 +156,8 @@ export const publicSettings = (apiRoot: string, timeoutMs: number) =>
     url: `${apiRoot.replace(/\/+$/, '')}/v1/settings`,
     method: 'GET',
     redirect: 'follow',
+    apiRoot: apiRoot.replace(/\/+$/, ''),
+    json: true,
     noStore: true,
     timeoutMs,
   })
@@ -186,7 +214,9 @@ export const clientConsent = ({ receipt, action }: ConsentDecision) =>
     url: '/api/auth/oidc/client-consent',
     method: 'POST',
     redirect: 'error',
-    body: JSON.stringify({ receipt, action }),
+    apiRoot: '/api',
+    json: true,
+    body: { receipt, action },
     sameOrigin: true,
     noStore: true,
   })
@@ -292,15 +322,16 @@ export const publicPeerWake = (
     url,
     method: 'POST',
     redirect: 'error',
+    apiRoot: origin + (apiPath ?? '/api'),
     // Explicit fields keep any caller-local room, message or account data out of the request.
-    body: JSON.stringify({
+    body: {
       target: request.target,
       site: request.site,
       sender: request.sender,
       ts: request.ts,
       nonce: request.nonce,
       proof: request.proof,
-    }),
+    },
     noStore: true,
     hideReferrer: true,
     timeoutMs: 8000,

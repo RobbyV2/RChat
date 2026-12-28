@@ -1,5 +1,7 @@
 import { createApi, isJson, resolveApiBase, type Api } from './api'
 import { instanceDocument } from './api/public'
+import { isProtobuf } from './api/protobuf'
+import { readDocument } from './api/representation'
 import { apiRoot, prefixOf, versionedUrl } from './api_version'
 import { getBasePath } from './basePath'
 import { hostOf, normalizeHost, privateHost } from './qualified'
@@ -316,8 +318,8 @@ export async function fetchInstance(
     } catch {
       throw new InstanceError(`Can't reach ${host}`)
     }
-    if (!res.ok || !isJson(res)) continue
-    const body: unknown = await res.json().catch(() => null)
+    if (!res.ok || !(isJson(res) || (path === 'document' && isProtobuf(res)))) continue
+    const body = await readDocument(res).catch(() => null)
     if (!validInfo(body)) continue
     if (!fromOrigin(origin, body)) throw new InstanceError(`${host} claims to be another site`)
     if (!sameSite(origin, body))

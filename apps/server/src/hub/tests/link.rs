@@ -518,10 +518,15 @@ async fn unconfirmed_cleanup_finishes_in_the_background() {
 async fn copies_announce_their_build_and_keys_and_go_stale() {
     let (hub, mut out) = Hub::replicated();
     assert!(hub.other_copies().is_empty());
+    assert!(!hub.bus_protobuf());
+    hub.set_following(true);
+    hub.set_publishing(true);
+    hub.set_caught_up(true);
+    assert!(hub.bus_protobuf());
     hub.announce_copy(true, true, vec!["k1".to_string()]);
     let mine = out.try_recv().unwrap();
     assert!(
-        matches!(&mine.op, Op::Copy { build, seal: true, bus: true, keks, identity: 1, placement: 0 } if !build.is_empty() && keks == &["k1"])
+        matches!(&mine.op, Op::Copy { build, seal: true, bus: true, protobuf: true, keks, identity: 1, placement: 0 } if !build.is_empty() && keks == &["k1"])
     );
     hub.ingest(&format!("{T0}-0"), mine.clone(), true);
     assert!(
@@ -536,6 +541,7 @@ async fn copies_announce_their_build_and_keys_and_go_stale() {
     };
     hub.ingest(&format!("{T0}-1"), from(1, Op::Heartbeat), true);
     assert_eq!(hub.other_copies(), [None], "a copy that announced nothing");
+    assert!(!hub.bus_protobuf());
     let raw = r#"{"origin":1,"seq":2,"op":{"op":"copy","build":"9.9.9","seal":true,"keks":["k1","k2"],"later":1}}"#;
     let Envelope { origin: _, seq, op } = serde_json::from_str(raw).unwrap();
     hub.ingest(&format!("{T0}-2"), from(seq, op), true);
@@ -548,12 +554,20 @@ async fn copies_announce_their_build_and_keys_and_go_stale() {
         ("9.9.9", true, false)
     );
     assert_eq!(note.keks, ["k1", "k2"]);
-    let mut seq = 2;
+    assert!(!note.protobuf);
+    assert!(!hub.bus_protobuf());
+    hub.ingest(&format!("{T0}-3"), from(3, mine.op), true);
+    assert!(hub.bus_protobuf());
+    hub.set_diverged(true);
+    assert!(!hub.bus_protobuf());
+    hub.set_diverged(false);
+    let mut seq = 3;
     for t in (20_000..=100_000).step_by(20_000) {
         seq += 1;
         hub.ingest(&format!("{}-0", T0 + t), from(seq, Op::Heartbeat), true);
     }
     assert_eq!(hub.other_copies(), [None], "unheard for 90 seconds");
+    assert!(!hub.bus_protobuf());
     let bare: Envelope =
         serde_json::from_str(r#"{"origin":1,"seq":9,"op":{"op":"copy","build":"1"}}"#).unwrap();
     assert!(

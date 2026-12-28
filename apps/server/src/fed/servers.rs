@@ -474,11 +474,15 @@ async fn admit(state: &AppState, peer: &Peer, req: JoinRequest) -> Result<JoinRe
     if let Some(tag) = membership_tag {
         detail["membership_tag"] = tag.into();
     }
-    Ok(JoinResponse {
+    let mut reply = JoinResponse {
         outcome: JoinOutcome::Joined as i32,
         server: serde_json::to_vec(&detail).map_err(ApiError::internal)?,
         ..Default::default()
-    })
+    };
+    if req.document {
+        reply.prefer_document();
+    }
+    Ok(reply)
 }
 
 async fn leave(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {

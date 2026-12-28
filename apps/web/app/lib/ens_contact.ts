@@ -2,15 +2,16 @@ import { readAnchor } from './address_card'
 import { ensPrimary, httpsAnchor, type AnchorRequest } from './api/ens_anchor'
 import type { EnsRecord } from './api/gen'
 import { readStart } from './api/read_start'
+import { isDocument, parseDocument } from './api/representation'
 import { ask, asked, ops } from './asks'
 import type { Book } from './client/book'
 import { allowsAccountOrigin } from './client/hosted_policy'
 import { isClientHost, normalizeOrigin } from './instances'
 import { networkRules } from './network_rules'
-import { jsonOr } from './schema'
 import type { InstanceInfo } from './types'
 
 export const ENS_CARD = 'io.github.robbyv2.rchat.card'
+const RECORD_LIMIT = 2048
 
 // Also catch URL spellings that ordinary instance discovery would turn into
 // a DNS request. Only the narrower spelling below can label a manual check.
@@ -63,7 +64,7 @@ export function operatorLookup(name: string) {
   const operation = ops.admin_resolve_ens
   const path = operation.path.replace('{name}', encodeURIComponent(name))
   return asked(
-    ask.send(operation.method, path, undefined, {
+    ask.sendOperation(operation, path, undefined, {
       cookies: 'omit',
       redirect: 'error',
       cache: 'no-store',
@@ -75,7 +76,7 @@ export function operatorLookup(name: string) {
       if (
         response.status !== 200 ||
         response.redirected ||
-        response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json' ||
+        !isDocument(response) ||
         !response.body ||
         !operation.ok
       ) {
@@ -85,9 +86,9 @@ export function operatorLookup(name: string) {
           throw new Error('Check ENS_HELIOS_RPC and the local node’s sync status.')
         throw new Error('The ENS lookup failed.')
       }
-      const { bytes, cut } = await readStart(response.body, 2048)
+      const { bytes, cut } = await readStart(response.body, RECORD_LIMIT)
       if (cut) return null
-      const reply = jsonOr(new TextDecoder().decode(bytes), operation.ok, null)
+      const reply = parseDocument(response, bytes, RECORD_LIMIT, operation.ok)
       return reply && operatorRecord(name, reply)
     }
   )

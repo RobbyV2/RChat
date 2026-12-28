@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { ACCEPT, decode, encode, MEDIA_TYPE } from '../api/protobuf'
 import {
   appAsset,
   clientConsent,
   instanceDocument,
   PublicRequest,
+  publicPeerWake,
   publicSettings,
 } from '../api/public'
 
@@ -45,13 +47,46 @@ describe('public requests', () => {
     ])
   })
 
-  test('an instance document is asked for as JSON, without following a redirect', async () => {
+  test('public API reads negotiate without changing well-known discovery', async () => {
     const { init } = await capture(instanceDocument('https://other.example', 'document', 1000))
     expect(init.method).toBe('GET')
     expect(init.redirect).toBe('manual')
-    expect(init.headers).toEqual({ Accept: 'application/json' })
+    expect(init.headers).toEqual({ Accept: ACCEPT })
     expect(init.signal instanceof AbortSignal).toBe(true)
     expect(init.body).toBeUndefined()
+    const wellKnown = await capture(instanceDocument('https://other.example', 'wellKnown', 1000))
+    expect(wellKnown.init.headers).toEqual({ Accept: 'application/json' })
+    const settings = await capture(publicSettings('https://other.example/api', 1000))
+    expect(settings.init.headers).toEqual({ Accept: ACCEPT })
+  })
+
+  test('peer wakes use only direct public reads of their exact root, never retrying a write', async () => {
+    const origin = 'https://peer.example'
+    const request = { target: 't', site: 's', sender: 'a', ts: 1, nonce: 'n', proof: 'p' }
+    const wake = (path?: string) =>
+      publicPeerWake(
+        origin,
+        { ...request, extra: 'private' } as typeof request,
+        new AbortController().signal,
+        path
+      )
+    const answer = () => new Response(encode({}), { headers: { 'Content-Type': MEDIA_TYPE } })
+    const redirected = answer()
+    Object.defineProperty(redirected, 'redirected', { value: true })
+    await publicSettings(origin + '/api', 1000).send(async () => redirected)
+    expect((await capture(wake())).init.body).toBe(JSON.stringify(request))
+    await instanceDocument(origin, 'document', 1000).send(async () => answer())
+    expect((await capture(wake('/other'))).init.body).toBe(JSON.stringify(request))
+    let calls = 0
+    await wake().send(async (url, init) => {
+      calls++
+      expect(url).toBe(origin + '/api/v1/push/peer_wake')
+      expect(init?.headers).toEqual({ 'Content-Type': MEDIA_TYPE })
+      expect(decode(init?.body as Uint8Array)).toEqual(request)
+      return new Response(null, { status: 415 })
+    })
+    expect(calls).toBe(1)
+    expect((await capture(wake())).init.body).toBe(JSON.stringify(request))
   })
 
   test('a consent decision is posted to this site only', async () => {

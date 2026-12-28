@@ -31,6 +31,7 @@ import {
 import type { Redeem } from './protocol'
 
 export interface Port {
+  readonly protobuf?: boolean
   send(message: Uint8Array): Promise<void>
   // Stops acknowledging what arrives, so the other device waits, until released.
   hold?(on: boolean): void
@@ -156,7 +157,7 @@ export class Sender {
   }
 
   private say(f: Frame) {
-    return this.port.send(encodeFrame(f))
+    return this.port.send(encodeFrame(f, this.port.protobuf))
   }
 
   // A message from the new device.

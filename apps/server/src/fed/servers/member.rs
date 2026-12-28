@@ -10,6 +10,7 @@ use rchat_access_policy::Switch;
 use rchat_fed::{
     health::{self, Gate, Why},
     levels::Service,
+    negotiate::Payload,
     pb::{CallRequest, CallResponse, Ranged},
 };
 use serde::{Deserialize, Serialize};
@@ -205,12 +206,22 @@ pub(super) async fn send(
     method: &str,
     payload: Vec<u8>,
 ) -> Result<Vec<u8>, ApiError> {
-    if payload.len() > BODY {
+    send_with(state, peer, method, payload.len(), |_| payload).await
+}
+
+async fn send_with(
+    state: &AppState,
+    peer: &Origin,
+    method: &str,
+    size: usize,
+    prepare: impl FnOnce(&peers::Record) -> Vec<u8>,
+) -> Result<Vec<u8>, ApiError> {
+    if size > BODY {
         return Err(ApiError::invalid("Request too large", "body"));
     }
     let result = tokio::time::timeout(
         Duration::from_secs(5),
-        outgoing::call(state, peer, method, payload, BODY),
+        outgoing::call_with(state, peer, method, prepare, BODY, None),
     )
     .await;
     match result {
@@ -225,6 +236,15 @@ pub(super) async fn send(
             Err(refusal(status.map_or("unreachable", |(_, why)| why), wait))
         }
     }
+}
+
+fn documents(peer: &peers::Record) -> bool {
+    peer.negotiated
+        && peer
+            .health
+            .caps
+            .as_ref()
+            .is_some_and(|caps| Payload::server_api(peers::local_caps(), caps) == Payload::Protobuf)
 }
 
 /// Pagination for a local account's remote memberships.
@@ -566,10 +586,14 @@ async fn attempt(
     state: &AppState,
     user: &User,
     peer: &Origin,
-    req: &JoinRequest,
+    req: &mut JoinRequest,
     reservation: Attempt,
 ) -> Result<Response, ApiError> {
-    let bytes = send(state, peer, JOIN, req.encode_to_vec()).await?;
+    let bytes = send_with(state, peer, JOIN, req.encoded_len(), |row| {
+        req.document = documents(row);
+        req.encode_to_vec()
+    })
+    .await?;
     let reply: JoinResponse =
         pb::decode_ranged(&bytes, BODY).map_err(|_| refusal("unreachable", None))?;
     match reply.outcome() {
@@ -578,8 +602,11 @@ async fn attempt(
             account(state, user).await?;
             // Only an admission can set the tag. Never expose it to clients or
             // let a GET refresh rebind a membership.
+            let view = reply
+                .into_json_server(req.document)
+                .ok_or_else(|| refusal("unreachable", None))?;
             let mut detail: serde_json::Value =
-                serde_json::from_slice(&reply.server).map_err(|_| refusal("unreachable", None))?;
+                serde_json::from_slice(&view).map_err(|_| refusal("unreachable", None))?;
             let tag = detail
                 .as_object_mut()
                 .ok_or_else(not_found)?
@@ -629,17 +656,18 @@ pub(crate) async fn remote_join(
         (None, None) => How::Open(true),
         _ => return Err(ApiError::invalid("Choose a code or a password", "code")),
     };
-    let req = JoinRequest {
+    let mut req = JoinRequest {
         username: user.username.clone(),
         server: name.to_lowercase(),
         how: Some(how),
         person: Some(people::profile(&state, &user).await?),
+        document: false,
     };
     if !req.in_range() {
         return Err(ApiError::invalid("Invalid server or credential", "name"));
     }
     let reservation = reserve(&state, &user, &host, &req.server).await?;
-    let result = attempt(&state, &user, &peer, &req, reservation).await;
+    let result = attempt(&state, &user, &peer, &mut req, reservation).await;
     if reservation.joining
         && let Err(error) = &result
     {
@@ -872,7 +900,13 @@ pub(super) async fn relay(
     if !req.in_range() {
         return Err(ApiError::invalid("Invalid request", "body"));
     }
-    let bytes = send(&state, &peer, CALL, req.encode_to_vec()).await?;
+    let bytes = send_with(&state, &peer, CALL, req.encoded_len(), |row| {
+        if documents(row) {
+            req.prefer_document();
+        }
+        req.encode_to_vec()
+    })
+    .await?;
     // Never return a delayed response to a membership that has ended.
     permitted(&state.db, &peer, CALL, Dir::Out).await?;
     account(&state, &user).await?;
@@ -889,9 +923,17 @@ pub(super) async fn relay(
     ) {
         return Err(not_found());
     }
-    if status.is_redirection()
-        || serde_json::from_slice::<serde::de::IgnoredAny>(&reply.body).is_err()
-    {
+    if status.is_redirection() {
+        return Err(refusal("unreachable", None));
+    }
+    let wait = reply
+        .headers
+        .get("retry-after")
+        .and_then(|v| v.parse().ok());
+    let body = reply
+        .into_json_body(req.document)
+        .ok_or_else(|| refusal("unreachable", None))?;
+    if serde_json::from_slice::<serde::de::IgnoredAny>(&body).is_err() {
         return Err(refusal("unreachable", None));
     }
     if status.is_success() {
@@ -901,7 +943,7 @@ pub(super) async fn relay(
                 &user,
                 &host,
                 &server,
-                &reply.body,
+                &body,
                 Attempt {
                     generation,
                     joining: false,
@@ -910,7 +952,7 @@ pub(super) async fn relay(
             .await?;
         } else if let Some(channel) = channel {
             if op == Operation::Search {
-                super::search::validate_reply(&server, channel, &reply.body)?;
+                super::search::validate_reply(&server, channel, &body)?;
             }
             seen(
                 &state,
@@ -919,7 +961,7 @@ pub(super) async fn relay(
                 channel,
                 generation,
                 op,
-                &reply.body,
+                &body,
             )
             .await?;
         }
@@ -930,14 +972,10 @@ pub(super) async fn relay(
             (header::CONTENT_TYPE, "application/json"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
-        reply.body,
+        body,
     )
         .into_response();
-    if let Some(wait) = reply
-        .headers
-        .get("retry-after")
-        .and_then(|v| v.parse().ok())
-    {
+    if let Some(wait) = wait {
         response.headers_mut().insert(header::RETRY_AFTER, wait);
     }
     Ok(response)

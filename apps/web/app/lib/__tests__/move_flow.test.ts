@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'bun:test'
+import { decode, encode } from '../api/protobuf'
 import { ManualTime } from '../clock'
 import {
   accountPart,
   configPart,
   decodeMessage,
   dumpPart,
+  encodeData,
   encodeFrame,
+  MANIFEST_MAX,
+  type Frame,
   type Manifest,
   type Plan,
 } from '../move/frames'
@@ -61,6 +65,7 @@ interface World {
 
 const world = (
   opts: {
+    protobuf?: boolean
     decide?: (m: Manifest) => Plan['accounts'] | null
     refuseGrant?: string
     signIn?: ReceiverDeps['signIn']
@@ -80,6 +85,7 @@ const world = (
   const saved = { value: opts.saved ?? null }
   const toNew: Uint8Array[] = []
   const toOld: Uint8Array[] = []
+  const protobuf = opts.protobuf ?? true
   let grants = 0
   const senderDeps: SenderDeps = {
     binding: (origin, username) => ({ key: `k:${origin}:${username}`, pairing: 'p' }),
@@ -150,13 +156,13 @@ const world = (
     },
   }
   const sender = new Sender(
-    { send: async m => void toNew.push(m) },
+    { protobuf, send: async m => void toNew.push(m) },
     manifest(opts.files),
     senderDeps,
     time
   )
   const receiver = new Receiver(
-    { send: async m => void toOld.push(m) },
+    { protobuf, send: async m => void toOld.push(m) },
     receiverDeps,
     { load: () => saved.value, save: s => (saved.value = s) },
     async m => (opts.decide ?? takeAll)(m),
@@ -181,6 +187,18 @@ const states = (w: World, side: 'sender' | 'receiver') =>
   Object.fromEntries(w[side].items.map(i => [i.id.replace(/\n/g, ' '), i.state]))
 
 describe('a move between two devices', () => {
+  test('both devices send controls in the negotiated format', async () => {
+    for (const protobuf of [true, false]) {
+      const w = world({ protobuf })
+      const running = w.sender.start()
+      expect(w.toNew[0][0]).toBe(protobuf ? 0x80 : 0)
+      await w.receiver.cancel()
+      expect(w.toOld[0][0]).toBe(protobuf ? 0x80 : 0)
+      await w.pump()
+      expect(await running).toBe('cancelled')
+    }
+  })
+
   test('signs in to every account, then brings settings and identities, in order', async () => {
     const w = world()
     const running = w.sender.start()
@@ -514,6 +532,98 @@ describe('encryption on the new device', () => {
 })
 
 describe('frames', () => {
+  const binary = (x: unknown) => {
+    const doc = encode(x)
+    const bytes = new Uint8Array(5 + doc.length)
+    bytes[0] = 0x80
+    new DataView(bytes.buffer).setUint32(1, doc.length)
+    bytes.set(doc, 5)
+    return bytes
+  }
+
+  test('every control carries a Protobuf Document or its original JSON, and DATA stays raw', () => {
+    const offer = manifest(true)
+    offer.instances[0].name = 'Été 🌳'
+    const part = accountPart(A, 'ana')
+    const controls = {
+      manifest: offer,
+      plan: { kind: 'plan', id: offer.id, accounts: takeAll(offer), done: [part] },
+      account: { kind: 'account', part, id: 'g1', grant: 'grant' },
+      part: { kind: 'part', part, what: 'files', size: 700_000, head: { id: 'x', salt: 'y' } },
+      end: { kind: 'end', part },
+      result: { kind: 'result', part, state: 'done', ask: 'approval' },
+      approved: { kind: 'approved', part, state: 'approved' },
+      pause: { kind: 'pause' },
+      resume: { kind: 'resume' },
+      abort: { kind: 'abort', reason: 'Cancelled' },
+      done: { kind: 'done' },
+    } satisfies { [K in Frame['kind']]: Extract<Frame, { kind: K }> }
+    for (const f of Object.values(controls)) {
+      const bytes = encodeFrame(f, true)
+      expect(bytes[0]).toBe(0x80)
+      const end = 5 + new DataView(bytes.buffer).getUint32(1)
+      expect(decode(bytes.subarray(5, end))).toEqual(f)
+      expect(decodeMessage(bytes)).toEqual({ is: 'frame', frame: f })
+      const legacy = encodeFrame(f)
+      expect(legacy[0]).toBe(0)
+      expect(new TextDecoder().decode(legacy.subarray(1)).trimEnd()).toBe(JSON.stringify(f))
+      expect(decodeMessage(legacy)).toEqual({ is: 'frame', frame: f })
+    }
+    const bytes = new Uint8Array([0x80, 0, 255])
+    expect(encodeData(bytes)).toEqual(new Uint8Array([1, ...bytes]))
+    expect(decodeMessage(encodeData(bytes))).toEqual({ is: 'data', bytes })
+  })
+
+  test('binary manifest padding and document boundaries are checked before use', () => {
+    const offer = manifest()
+    offer.pad = 'é'.repeat(3000)
+    const bytes = encodeFrame(offer, true)
+    expect(bytes.length).toBe(1 + 2 * 4096)
+    expect(decodeMessage(bytes)).toEqual({ is: 'frame', frame: offer })
+    expect(decodeMessage(bytes.subarray(0, -1)).is).toBe('malformed')
+    bytes[bytes.length - 1] = 1
+    expect(decodeMessage(bytes).is).toBe('malformed')
+    for (const bad of [
+      new Uint8Array([0x80, 0, 0]),
+      new Uint8Array([0x80, 255, 255, 255, 255]),
+      new Uint8Array([0x80, 0, 0, 0, 1, 0xff]),
+      new Uint8Array([...encodeFrame({ kind: 'done' }, true), 0]),
+    ])
+      expect(decodeMessage(bad).is).toBe('malformed')
+  })
+
+  test('both formats keep the control size limit and a large plan that fits JSON works', () => {
+    const plan: Plan = {
+      kind: 'plan',
+      id: 'm1',
+      accounts: [],
+      done: Array(1024).fill('x'.repeat(1020)),
+    }
+    expect(encode(plan).length).toBeGreaterThan(MANIFEST_MAX)
+    const bytes = encodeFrame(plan, true)
+    expect(bytes[0]).toBe(0)
+    expect(decodeMessage(bytes).is).toBe('frame')
+    const over = new Uint8Array(MANIFEST_MAX + 2).fill(0x20)
+    over.set(encodeFrame({ kind: 'done' }))
+    expect(decodeMessage(over.subarray(0, -1)).is).toBe('frame')
+    expect(decodeMessage(over).is).toBe('malformed')
+    const oversized = binary({ kind: 'done', extra: 'x'.repeat(MANIFEST_MAX) })
+    expect(decodeMessage(oversized).is).toBe('malformed')
+  })
+
+  test('binary controls ignore unknown kinds and fields and reject malformed known frames', () => {
+    const read = (x: unknown) => decodeMessage(binary(x))
+    expect(read({ kind: 'later' }).is).toBe('unknown')
+    expect(read({ kind: 'end', part: 'p', extra: 1 })).toEqual({
+      is: 'frame',
+      frame: { kind: 'end', part: 'p' },
+    })
+    expect(read({ kind: 'end', part: 7 }).is).toBe('malformed')
+    const duplicate = manifest()
+    duplicate.accounts.push(duplicate.accounts[0])
+    expect(decodeMessage(encodeFrame(duplicate, true)).is).toBe('malformed')
+  })
+
   test('a manifest is padded to whole blocks and reads back without the padding mattering', () => {
     const offer = manifest()
     offer.instances[0].name = 'Été 🌳'

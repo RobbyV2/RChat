@@ -88,6 +88,7 @@ fn request() -> JoinRequest {
             ..Default::default()
         }),
         how: Some(How::Code("secret".into())),
+        document: false,
     }
 }
 

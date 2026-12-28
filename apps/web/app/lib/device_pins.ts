@@ -1,6 +1,7 @@
 // Only an explicit user action sends a request. The device keeps an opaque
 // block and its deadline. The instance checks the block and current read
 // permission each time, without a plaintext cache or a fallback download.
+import type { Op } from './api/ops'
 import { ask, ops, sendTo } from './asks'
 import type { AccountSession } from './client/session'
 import type { Time } from './clock'
@@ -102,13 +103,13 @@ export function devicePin(account: AccountSession, file: PinFile) {
     )
   }
   const send = (
-    op: { method: string; path: string },
+    op: Op<unknown, unknown, unknown, unknown, boolean>,
     pin: string,
     data?: Blob | { message: number; consent: true }
   ) =>
     sendTo(
       account,
-      ask.send(op.method, op.path.replace('{id}', file.id).replace('{pin}', pin), data, {
+      ask.sendOperation(op, op.path.replace('{id}', file.id).replace('{pin}', pin), data, {
         signal,
         redirect: 'error',
         cookies: 'omit',

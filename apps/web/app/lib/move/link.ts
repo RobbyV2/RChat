@@ -1,7 +1,9 @@
 // One device's end of a move's connection: its seat on the relay, the pairing over it, and once
 // both people confirmed the digits, the channel the move runs on. The new device makes the
 // code and offers; the old device claims the code and joins.
+import { decode, encode } from '../api/protobuf'
 import type { Time } from '../clock'
+import { PROTOBUF } from './frames'
 import {
   Checked,
   Confirmed,
@@ -39,6 +41,8 @@ export interface DirectTransport {
 export const DIRECT_MS = 10_000
 // A message of the link itself, not of the move: older builds ignore the kind.
 const LINK_NOTE = 2
+const BINARY_NOTE = LINK_NOTE | PROTOBUF
+const BINARY_NOTE_MAX = 1024
 const directNote = obj({
   direct: str({ max: 36 }).refine(id => /^rcm-[0-9a-f]{32}$/.test(id), 'a move peer'),
 })
@@ -188,10 +192,23 @@ export class MoveLink implements Port {
     return this.pipe !== null
   }
 
+  get protobuf() {
+    return this.channel?.protobuf ?? false
+  }
+
   // A message off the channel: the link's own notes stay here, the rest is the move's.
   private note(bytes: Uint8Array) {
-    if (bytes[0] !== LINK_NOTE) return this.on.message(bytes)
-    const read = parseJson(new TextDecoder().decode(bytes.subarray(1)), directNote)
+    if (bytes[0] !== LINK_NOTE && bytes[0] !== BINARY_NOTE) return this.on.message(bytes)
+    const body = bytes.subarray(1)
+    let read
+    try {
+      read =
+        bytes[0] === BINARY_NOTE
+          ? directNote.parse(decode(body, false, BINARY_NOTE_MAX))
+          : parseJson(new TextDecoder().decode(body), directNote)
+    } catch {
+      return
+    }
     if (read.ok) this.dialDirect(read.value.direct)
   }
 
@@ -210,9 +227,10 @@ export class MoveLink implements Port {
         listener => {
           if (this.phase === 'ended') return listener.close()
           this.listener = listener
-          const body = new TextEncoder().encode(JSON.stringify({ direct: id }))
+          const note = { direct: id }
+          const body = this.protobuf ? encode(note) : new TextEncoder().encode(JSON.stringify(note))
           const out = new Uint8Array(1 + body.length)
-          out[0] = LINK_NOTE
+          out[0] = this.protobuf ? BINARY_NOTE : LINK_NOTE
           out.set(body, 1)
           void this.channel?.send(out)
           this.giveUp = this.time.after(DIRECT_MS, () => this.stopListening())

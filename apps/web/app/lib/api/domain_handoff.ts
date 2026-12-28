@@ -8,10 +8,24 @@ import { arr, bool, lit, obj, str, type Schema } from '../schema'
 import { Secret, TO_REQUEST } from '../secret'
 import { TrustHolder } from '../trust/holder'
 import { decode, ops } from './gen'
-import { readJson, writeJson } from './masks'
+import { ACCEPT, isProtobuf } from './protobuf'
+import { ApiFormat, readDocument, requestBody } from './representation'
 
 const root = '/api/v1'
 const unavailable = () => new Error('Sign-in unavailable')
+
+// Scope discovery and the following trust/consent requests to this page.
+// A source and a target do not share a negotiated representation.
+const formats = new WeakMap<Location, ApiFormat>()
+function pageFormat() {
+  const page = window.location
+  let format = formats.get(page)
+  if (!format) {
+    format = new ApiFormat()
+    formats.set(page, format)
+  }
+  return format
+}
 
 async function request(
   path: string,
@@ -23,7 +37,9 @@ async function request(
   const origin = window.location.origin
   const url = new URL(path, origin)
   if (url.protocol !== 'https:' || url.origin !== origin) throw unavailable()
-  return fetch(url.href, {
+  const format = url.pathname.startsWith(root + '/') ? pageFormat() : null
+  const fields = { Accept: format ? ACCEPT : 'application/json', ...headers }
+  const response = await fetch(url.href, {
     method,
     credentials: 'omit',
     mode: 'same-origin',
@@ -33,18 +49,21 @@ async function request(
     referrer: '',
     referrerPolicy: 'same-origin',
     signal: AbortSignal.any([signal, time().deadline(15000)]),
-    headers: {
-      Accept: 'application/json',
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      ...headers,
-    },
-    body: body === undefined ? undefined : writeJson(body),
+    headers: fields,
+    body: body === undefined ? undefined : requestBody(fields, body, !!format?.protobuf),
   })
+  format?.observe(response)
+  return response
 }
 
-async function answer(response: Response) {
-  if (response.status !== 200 || response.redirected || !isJson(response)) throw unavailable()
-  return readJson(await response.text())
+async function answer(response: Response, api = true) {
+  if (
+    response.status !== 200 ||
+    response.redirected ||
+    !(isJson(response) || (api && isProtobuf(response)))
+  )
+    throw unavailable()
+  return readDocument(response)
 }
 
 async function checked<T>(response: Response, schema: Schema<T>) {
@@ -57,7 +76,7 @@ export const localDiscovery = async (signal: AbortSignal) =>
   answer(await request(root + ops.instance.path, signal))
 
 export const localKeys = async (signal: AbortSignal) =>
-  answer(await request('/.well-known/jwks.json', signal))
+  answer(await request('/.well-known/jwks.json', signal), false)
 
 const pairSchema = obj({
   mode: lit('ask'),

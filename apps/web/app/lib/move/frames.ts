@@ -1,7 +1,8 @@
 // What the two devices of a move say to each other over their sealed channel. A message is
-// either a control frame (JSON, read once against the schema below) or a run of bytes of the
-// part being sent. Kinds and fields this build does not know are ignored; a known frame that
-// is malformed ends the move.
+// either a control frame (Protobuf or legacy JSON) or a run of bytes of the part being sent.
+// Both control formats use the same schema. Unknown kinds and fields are ignored, while a
+// malformed known frame ends the move.
+import { decode, encodeBody } from '../api/protobuf'
 import { originOf, validIdentityId } from '../client/book'
 import { accountUsername } from '../qualified'
 import { arr, bool, choice, int, obj, opt, parseJson, str, tagged, type Infer } from '../schema'
@@ -119,6 +120,9 @@ export const MANIFEST_MAX = 1024 * 1024
 const PAD_TO = 4096
 const CONTROL = 0
 const DATA = 1
+// The high bit marks a Protobuf control or link note. DATA always stays raw.
+export const PROTOBUF = 0x80
+const LENGTH_BYTES = 4
 
 export type Message =
   | { is: 'frame'; frame: Frame }
@@ -130,10 +134,24 @@ export type Message =
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
-export const encodeFrame = (f: Frame): Uint8Array => {
+const sizeOf = (length: number, kind: Frame['kind']) =>
+  kind === 'manifest' ? Math.ceil(length / PAD_TO) * PAD_TO : length
+
+// Saved offers and plans keep their existing encoding. Only a live peer that advertised
+// support in its sealed hello gets Protobuf.
+export const encodeFrame = (f: Frame, protobuf = false): Uint8Array => {
+  const binary = protobuf ? encodeBody(f) : null
+  if (binary && LENGTH_BYTES + binary.length <= MANIFEST_MAX) {
+    // Count the Document bytes separately from the manifest's zero padding.
+    const out = new Uint8Array(1 + sizeOf(LENGTH_BYTES + binary.length, f.kind))
+    out[0] = CONTROL | PROTOBUF
+    new DataView(out.buffer).setUint32(1, binary.length)
+    out.set(binary, 1 + LENGTH_BYTES)
+    return out
+  }
   const body = enc.encode(JSON.stringify(f))
   // JSON whitespace pads the encoded bytes, including multibyte names.
-  const size = f.kind === 'manifest' ? Math.ceil(body.length / PAD_TO) * PAD_TO : body.length
+  const size = sizeOf(body.length, f.kind)
   const out = new Uint8Array(1 + size)
   if (size > body.length) out.fill(0x20, 1 + body.length)
   out[0] = CONTROL
@@ -148,12 +166,27 @@ export const encodeData = (bytes: Uint8Array): Uint8Array => {
   return out
 }
 
+const readBinary = (body: Uint8Array) => {
+  if (body.length < LENGTH_BYTES) return null
+  const end = LENGTH_BYTES + new DataView(body.buffer, body.byteOffset, LENGTH_BYTES).getUint32(0)
+  if (end > body.length || body.subarray(end).some(b => b !== 0)) return null
+  try {
+    const read = frame.parse(decode(body.subarray(LENGTH_BYTES, end), false, MANIFEST_MAX))
+    if (read.ok && body.length !== sizeOf(end, read.value.kind)) return null
+    return read
+  } catch {
+    return null
+  }
+}
+
 export const decodeMessage = (message: Uint8Array): Message => {
   if (message.length === 0) return { is: 'malformed' }
   if (message[0] === DATA) return { is: 'data', bytes: message.subarray(1) }
-  if (message[0] !== CONTROL) return { is: 'unknown' }
+  if (message[0] !== CONTROL && message[0] !== (CONTROL | PROTOBUF)) return { is: 'unknown' }
   if (message.length > MANIFEST_MAX + 1) return { is: 'malformed' }
-  const read = parseJson(dec.decode(message.subarray(1)), frame)
+  const body = message.subarray(1)
+  const read = message[0] === CONTROL ? parseJson(dec.decode(body), frame) : readBinary(body)
+  if (!read) return { is: 'malformed' }
   if (read.ok) return { is: 'frame', frame: read.value }
   return read.unknown ? { is: 'unknown' } : { is: 'malformed' }
 }

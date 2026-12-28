@@ -135,7 +135,7 @@ impl Ranged for CallResponse {
                 .all(|(name, value)| match name.as_str() {
                     "content-type" => matches!(
                         value.as_str(),
-                        "application/json" | "application/json; charset=utf-8"
+                        "application/json" | "application/json; charset=utf-8" | api::MEDIA_TYPE
                     ),
                     "retry-after" => {
                         value.len() <= 10

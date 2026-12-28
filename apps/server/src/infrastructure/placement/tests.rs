@@ -166,9 +166,11 @@ async fn allow_listed_group_events_bypass_replica_dedupe_and_confirm_independent
     assert!(matches!(&main.op, Op::Broadcast { .. }));
     hub.ingest("460000-0", main, true);
     assert!(!confirmed.is_finished());
-    let raw = streams::encode(&placed).unwrap();
+    let raw = streams::encode(&placed, true).unwrap();
+    assert!(rchat_fed::pb::api::check_wire(&raw));
     runtime.streams.deliver(&hub, "hall", &raw).unwrap();
-    runtime.streams.deliver(&hub, "hall", &raw).unwrap();
+    let legacy = streams::encode(&placed, false).unwrap();
+    runtime.streams.deliver(&hub, "hall", &legacy).unwrap();
     assert!(confirmed.await.unwrap());
     assert!(inbox.try_recv().is_ok());
     assert!(inbox.try_recv().is_ok());
@@ -179,7 +181,7 @@ async fn allow_listed_group_events_bypass_replica_dedupe_and_confirm_independent
             .deliver(
                 &hub,
                 "hall",
-                r#"{"origin":1,"gseq":2,"event":{"type":"resync"}}"#
+                br#"{"origin":1,"gseq":2,"event":{"type":"resync"}}"#
             )
             .is_err()
     );

@@ -406,6 +406,7 @@ fn copy(origin: u32, seq: u64, identity: i64) -> Envelope {
             build: "0".to_string(),
             seal: true,
             bus: true,
+            protobuf: false,
             keks: Vec::new(),
             identity,
             placement: 0,

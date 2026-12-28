@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use rchat_fed::pb::api::MAX_BYTES;
 use redis::RedisResult;
 use redis::aio::ConnectionManager;
 use redis::streams::{StreamId, StreamRangeReply, StreamReadReply};
@@ -12,9 +13,10 @@ use tokio::sync::oneshot;
 
 use super::{Runtime, View};
 use crate::api::ApiError;
+use crate::bus::{decode_payload, encode_payload};
 use crate::hub::{Envelope, Hub, Op, Outcome};
 use crate::state::AppState;
-use crate::ws::{WsEvent, to_bus_json};
+use crate::ws::WsEvent;
 
 const COUNT: usize = 512;
 const RETIRE_SECONDS: i64 = 60;
@@ -26,15 +28,19 @@ struct GroupEnvelope<T> {
     event: T,
 }
 
-pub(crate) fn encode(env: &Envelope) -> serde_json::Result<String> {
+pub(crate) fn encode(env: &Envelope, protobuf: bool) -> serde_json::Result<Vec<u8>> {
     if let Op::GroupBroadcast { event, .. } = &env.op {
-        to_bus_json(&GroupEnvelope {
-            origin: env.origin,
-            gseq: env.seq,
-            event,
-        })
+        encode_payload(
+            &GroupEnvelope {
+                origin: env.origin,
+                gseq: env.seq,
+                event,
+            },
+            protobuf,
+            MAX_BYTES,
+        )
     } else {
-        to_bus_json(env)
+        encode_payload(env, protobuf, MAX_BYTES)
     }
 }
 
@@ -320,8 +326,8 @@ impl Streams {
     }
 
     #[cfg(test)]
-    pub(crate) fn deliver(&self, hub: &Hub, key: &str, json: &str) -> Result<(), String> {
-        self.deliver_at(hub, key, "1-0", json)
+    pub(crate) fn deliver(&self, hub: &Hub, key: &str, bytes: &[u8]) -> Result<(), String> {
+        self.deliver_at(hub, key, "1-0", bytes)
     }
 
     pub(crate) fn deliver_at(
@@ -329,9 +335,9 @@ impl Streams {
         hub: &Hub,
         key: &str,
         id: &str,
-        json: &str,
+        bytes: &[u8],
     ) -> Result<(), String> {
-        let env: GroupEnvelope<WsEvent> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let env: GroupEnvelope<WsEvent> = decode_payload(bytes, MAX_BYTES)?;
         if server(&env.event).is_none() {
             return Err("event outside the group stream allow-list".into());
         }
@@ -513,6 +519,38 @@ fn partition(
 mod tests {
     use super::*;
     use redis::streams::StreamKey;
+
+    #[test]
+    fn group_documents_keep_deletion_filters_and_their_own_sequence() {
+        let event = WsEvent::MessagesDeleted {
+            at: crate::ws::At {
+                server: Some("club".into()),
+                channel_id: Some(2),
+                ..Default::default()
+            },
+            thread_root_id: None,
+            ids: vec![3, 4],
+            created: vec![100, 101],
+            notices: Some(vec![4]),
+        };
+        let env = Envelope {
+            origin: 7,
+            seq: u64::MAX,
+            op: Op::GroupBroadcast {
+                group: "hall".into(),
+                maxlen: 4242,
+                event,
+            },
+        };
+        let bytes = encode(&env, true).unwrap();
+        let json = rchat_fed::pb::api::decode(&bytes, MAX_BYTES).unwrap();
+        assert_eq!(json, encode(&env, false).unwrap());
+        let group: GroupEnvelope<WsEvent> = decode_payload(&bytes, MAX_BYTES).unwrap();
+        assert_eq!((group.origin, group.gseq), (7, u64::MAX));
+        assert!(matches!(group.event, WsEvent::MessagesDeleted {
+            created, notices: Some(notices), ..
+        } if created == [100, 101] && notices == [4]));
+    }
 
     #[test]
     fn restarting_a_group_stream_does_not_reuse_this_origins_sequence() {

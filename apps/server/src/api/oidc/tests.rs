@@ -94,10 +94,12 @@ impl Fixture {
                 None,
             )
             .with_state(state.clone());
+            // Resolve /api before routing just as the deployed server does.
+            // Negotiation uses the matched /api/v1 template, including on exchange.
             let router = axum::Router::new()
-                .nest("/api/v1", api.clone())
-                .nest("/api", api)
-                .fallback_service(tower_http::services::ServeDir::new(web))
+                .nest("/api/v1", api)
+                .fallback_service(tower_http::services::ServeDir::new(web));
+            let router = crate::server::route_builder::resolve_versions(router)
                 .layer(crate::server::cors_layer());
             tokio::spawn(async move {
                 axum::serve(
@@ -183,6 +185,30 @@ fn param(url: &Url, key: &str) -> String {
         .unwrap()
         .1
         .into_owned()
+}
+
+#[tokio::test]
+async fn unversioned_exchange_negotiates_protobuf() {
+    use rchat_fed::pb::api::{ACCEPT, MAX_BYTES, MEDIA_TYPE, decode, encode};
+
+    let f = Fixture::new(|_, _| {}).await;
+    let code = param(&f.returned("web").await, "code");
+    let input = serde_json::to_vec(&json!({"code":code,"verifier":f.verifier})).unwrap();
+    let response = f
+        .client
+        .post(format!("{}/api/auth/oidc/exchange", f.origin))
+        .header(header::CONTENT_TYPE, MEDIA_TYPE)
+        .header(header::ACCEPT, ACCEPT)
+        .body(encode(&input, MAX_BYTES).unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], MEDIA_TYPE);
+    let bytes = response.bytes().await.unwrap();
+    let session: Value = serde_json::from_slice(&decode(&bytes, MAX_BYTES).unwrap()).unwrap();
+    assert_eq!(session["kind"], "session");
+    assert_eq!(session["user"]["username"], f.name);
 }
 
 #[tokio::test]

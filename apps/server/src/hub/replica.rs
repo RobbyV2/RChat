@@ -261,6 +261,9 @@ pub struct CopyNote {
     /// Whether it opens sealed bus frames.
     #[serde(default)]
     pub bus: bool,
+    /// Whether it reads Protobuf documents on the Redis bus.
+    #[serde(default)]
+    pub protobuf: bool,
     /// The ids of the root keys it holds.
     pub keks: Vec<String>,
     /// The identity feature level it enforces (`IDENTITY_LEVEL`); 0 for a build before it.
@@ -796,6 +799,8 @@ pub enum Op {
         #[serde(default)]
         bus: bool,
         #[serde(default)]
+        protobuf: bool,
+        #[serde(default)]
         keks: Vec<String>,
         #[serde(default)]
         identity: i64,
@@ -945,6 +950,7 @@ impl Op {
                 build: _,
                 seal: _,
                 bus: _,
+                protobuf: _,
                 keks: _,
                 identity: _,
                 placement: _,
@@ -2462,15 +2468,18 @@ impl Replica {
     /// What every live copy other than `me` last announced: `None` for one that announced
     /// nothing within `COPY_STALE_MS`.
     pub fn copies(&self, me: u32) -> Vec<Option<CopyNote>> {
+        self.copy_notes(me).map(|note| note.cloned()).collect()
+    }
+
+    pub(super) fn copy_notes(&self, me: u32) -> impl Iterator<Item = Option<&CopyNote>> {
         self.peers
             .iter()
-            .filter(|(id, _)| **id != me)
+            .filter(move |(id, _)| **id != me)
             .map(|(_, peer)| {
                 peer.copy
-                    .clone()
+                    .as_ref()
                     .filter(|note| self.clock - note.at <= COPY_STALE_MS)
             })
-            .collect()
     }
 
     pub fn apply(&mut self, origin: u32, op: Op, t_ms: i64) -> Applied {
@@ -3028,6 +3037,7 @@ impl Replica {
                 build,
                 seal,
                 bus,
+                protobuf,
                 keks,
                 identity,
                 placement,
@@ -3036,6 +3046,7 @@ impl Replica {
                     build,
                     seal,
                     bus,
+                    protobuf,
                     keks,
                     identity,
                     placement,

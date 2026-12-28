@@ -390,6 +390,19 @@ pub(super) async fn pinned_call(
     maximum: usize,
     instance: Option<&str>,
 ) -> Result<Vec<u8>, Failure> {
+    call_with(state, peer, method, |_| payload, maximum, instance).await
+}
+
+/// Choose the wire representation from the authenticated Hello used by this
+/// call, including the first call to a new host. Sign and send it only once.
+pub(super) async fn call_with(
+    state: &AppState,
+    peer: &Origin,
+    method: &str,
+    prepare: impl FnOnce(&Record) -> Vec<u8>,
+    maximum: usize,
+    instance: Option<&str>,
+) -> Result<Vec<u8>, Failure> {
     let svc = Service::of_method(method)
         .filter(|s| *s != Service::Core && s.listed_by(local_caps()))
         .ok_or_else(|| Failure::temporary("Unsupported service"))?;
@@ -492,6 +505,7 @@ pub(super) async fn pinned_call(
         None,
     ))?;
     Failure::gate(peers::sibling_gate(&state.db, &row, svc, Dir::Out, state.clock.unix()).await?)?;
+    let payload = prepare(&row);
     if (method == super::GET_KEY_METHOD
         || (method == super::METHOD
             && pb::decode::<pb::DeliverRequest>(&payload, super::MAX_BODY)

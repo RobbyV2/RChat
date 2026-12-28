@@ -208,9 +208,9 @@ test('uploads, forms, incoming hooks and public raw requests keep their contract
     }),
     new Response('done'),
     new Response('done'),
-    new Response(null, { status: 204 }),
+    Response.json({ id: 1 }, { status: 202 }),
     Response.json(mark),
-    new Response(null, { status: 204 })
+    binary({ ok: true }, 202)
   )
   await api.call(ops.health, {})
   const form = new FormData()
@@ -232,7 +232,7 @@ test('uploads, forms, incoming hooks and public raw requests keep their contract
   expect(requests[5].headers.get('Accept')).toBeNull()
   await api.call(ops.send_app_signal, { path: { app: 1 }, body: { name: 'a', values: {} } })
   expect(requests[6].headers.get('Content-Type')).toBe(MEDIA_TYPE)
-  expect(requests[6].headers.get('Accept')).toBeNull()
+  expect(requests[6].headers.get('Accept')).toBe(ACCEPT)
 })
 
 // Measure the actual transport choices at fetch for the entire generated
@@ -283,6 +283,6 @@ test('every generated JSON operation negotiates, except the public webhook endpo
   }
   expect(requests.length).toBe(Object.keys(ops).length + 1)
   expect(writes).toBeGreaterThanOrEqual(342)
-  expect(answers).toBeGreaterThanOrEqual(831)
+  expect(answers).toBeGreaterThanOrEqual(832)
   expect(either).toBeGreaterThanOrEqual(835)
 })

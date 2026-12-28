@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HiddenMirrors, MirrorConsent } from '../../components/admin/hidden_mirrors'
-import { mirrorAddress } from '../admin/hidden_mirrors'
+import { mirrorAddress, mirrorInventory, verifyMirror } from '../admin/hidden_mirrors'
+import { createApi } from '../api'
+import { ACCEPT, decode, encode, MEDIA_TYPE } from '../api/protobuf'
+import { sendTo } from '../asks'
+import { own } from './helpers/fixture'
 import { testClock } from './helpers/test_clock'
 
 const tor = {
@@ -14,6 +18,37 @@ const i2p = {
   origin: 'http://' + 'a'.repeat(52) + '.b32.i2p',
   verified_until: null,
 }
+
+test('operator checks negotiate without replay and bound both response representations', async () => {
+  const session = { api: createApi('https://chat.example/api') }
+  const checked = { ...tor, verified_until: 123 }
+  const large = { mirrors: [tor], padding: '\0'.repeat(800) }
+  expect(encode(large).length).toBeLessThan(4096)
+  expect(JSON.stringify(large).length).toBeGreaterThan(4096)
+  const answers = [{ mirrors: [tor] }, checked, large]
+  const calls: RequestInit[] = []
+  own(globalThis.fetch, before => {
+    globalThis.fetch = before
+  })
+  globalThis.fetch = (async (_input, init) => {
+    calls.push(init!)
+    return new Response(encode(answers.shift()), { headers: { 'Content-Type': MEDIA_TYPE } })
+  }) as typeof fetch
+  expect(await sendTo(session, mirrorInventory())).toEqual([tor])
+  expect(await sendTo(session, verifyMirror(tor))).toEqual(checked)
+  await expect(sendTo(session, mirrorInventory())).rejects.toThrow()
+  expect(calls).toHaveLength(3)
+  for (const call of calls) {
+    expect(new Headers(call.headers).get('Accept')).toBe(ACCEPT)
+    expect(call.credentials).toBe('omit')
+    expect(call.redirect).toBe('error')
+  }
+  expect(new Headers(calls[1].headers).get('Content-Type')).toBe(MEDIA_TYPE)
+  expect(decode(calls[1].body as Uint8Array)).toEqual({
+    origin: tor.origin,
+    publish: true,
+  })
+})
 
 test('the operator reviews an exact address, public association and latency before each check', () => {
   const now = 1_800_000_000

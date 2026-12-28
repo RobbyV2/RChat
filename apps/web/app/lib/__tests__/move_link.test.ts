@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
+import { encode } from '../api/protobuf'
 import { ManualTime } from '../clock'
 import { ready } from '../crypto/load'
 import {
@@ -187,6 +188,7 @@ describe('pairing two devices over the relay', () => {
       const n = side(relay, time, 'new', null, offer)
       const o = side(relay, time, 'old', scanned ? offer.fingerprint() : null)
       await settle(time)
+      expect([n.link.protobuf, o.link.protobuf]).toEqual([false, false])
       expect([n.link.phase, o.link.phase]).toEqual(['checking', 'checking'])
       expect(n.link.digits).toBe(o.link.digits as string)
       expect(n.link.digits?.length).toBe(scanned ? 6 : 8)
@@ -198,6 +200,7 @@ describe('pairing two devices over the relay', () => {
       o.link.matches()
       await settle(time)
       expect([n.link.phase, o.link.phase]).toEqual(['linked', 'linked'])
+      expect([n.link.protobuf, o.link.protobuf]).toEqual([true, true])
       expect(n.messages).toEqual([new Uint8Array([1, 2, 3])])
     }
   })
@@ -246,11 +249,11 @@ describe('pairing two devices over the relay', () => {
 })
 
 describe('the direct path', () => {
-  const pairedOver = async (direct: FakeDirect) => {
+  const pairedOver = async (direct: FakeDirect, offerDirect = true) => {
     const relay = new FakeRelay()
     const time = new ManualTime()
     const offer = made()
-    const n = side(relay, time, 'new', null, offer, direct.transport())
+    const n = side(relay, time, 'new', null, offer, offerDirect ? direct.transport() : null)
     const o = side(relay, time, 'old', offer.fingerprint(), undefined, direct.transport())
     await settle(time)
     n.link.matches()
@@ -263,6 +266,8 @@ describe('the direct path', () => {
     const direct = new FakeDirect()
     const { time, n, o } = await pairedOver(direct)
     expect([n.link.isDirect, o.link.isDirect]).toEqual([true, true])
+    const id = [...direct.listeners.keys()][0]
+    expect(n.link.sent).toBe(1 + encode({ direct: id }).length)
     expect([n.link.phase, o.link.phase]).toEqual(['linked', 'linked'])
     const before = direct.pipes[0][0].sent
     void o.link.send(new Uint8Array(100_000).fill(4))
@@ -300,16 +305,23 @@ describe('the direct path', () => {
 
   test('a device without signaling never offers or dials', async () => {
     const direct = new FakeDirect()
-    const relay = new FakeRelay()
-    const time = new ManualTime()
-    const offer = made()
-    const n = side(relay, time, 'new', null, offer, null)
-    const o = side(relay, time, 'old', offer.fingerprint(), undefined, direct.transport())
-    await settle(time)
-    n.link.matches()
-    o.link.matches()
-    await settle(time)
+    const { o } = await pairedOver(direct, false)
     expect(direct.dials).toBe(0)
     expect(o.link.isDirect).toBe(false)
+  })
+
+  test('malformed binary notes are ignored and a legacy direct offer dials', async () => {
+    const direct = new FakeDirect()
+    const { n, o, time } = await pairedOver(direct, false)
+    const note = { direct: 'rcm-' + 'a'.repeat(32) }
+    await n.link.send(new Uint8Array([0x82, 0xff]))
+    await n.link.send(new Uint8Array([0x82, ...encode({ direct: 'invalid' })]))
+    await n.link.send(new Uint8Array([0x82, ...encode({ ...note, extra: 'x'.repeat(1024) })]))
+    await settle(time)
+    expect(direct.dials).toBe(0)
+    await n.link.send(new Uint8Array([2, ...new TextEncoder().encode(JSON.stringify(note))]))
+    await settle(time)
+    expect(direct.dials).toBe(1)
+    expect(o.messages).toEqual([])
   })
 })

@@ -45,6 +45,7 @@ pub(super) fn request(username: &str) -> JoinRequest {
             ..Default::default()
         }),
         how: Some(How::Open(true)),
+        document: false,
     }
 }
 
@@ -117,7 +118,9 @@ async fn signed_join_qualifies_the_actor_and_relay_rechecks_every_request() {
     let h = h.with_instance(Instance::ephemeral_at("https://holder.example"));
     let id = server(&h).await;
     let signer = crate::fed::tests::introduce(&a, &h).await;
-    let wire = request("alice").encode_to_vec();
+    let mut join = request("alice");
+    join.document = true;
+    let wire = join.encode_to_vec();
     let reply = invoke(&signer, &h, JOIN, &wire).await;
     let refused: JoinResponse = pb::decode_ranged(&reply, BODY).unwrap();
     assert_eq!(refused.reason, "server_closed");
@@ -125,6 +128,7 @@ async fn signed_join_qualifies_the_actor_and_relay_rechecks_every_request() {
     let reply = invoke(&signer, &h, JOIN, &wire).await;
     let joined: JoinResponse = pb::decode_ranged(&reply, BODY).unwrap();
     assert_eq!(joined.outcome(), JoinOutcome::Joined);
+    assert!(joined.document);
     let name = "alice@member.example:8443";
     assert!(known_member(&h.db, "club@home", name).await.unwrap());
     assert!(db::get_user(&h.db, name).await.unwrap().is_none());
@@ -132,8 +136,9 @@ async fn signed_join_qualifies_the_actor_and_relay_rechecks_every_request() {
         api::user_ref(&h.db, name).await.display_name,
         "Remote member"
     );
-    let detail: Value = serde_json::from_slice(&joined.server).unwrap();
+    let detail: Value = serde_json::from_slice(&joined.into_json_server(true).unwrap()).unwrap();
     assert_eq!(detail["name"], "club@home");
+    assert!(detail["membership_tag"].is_string());
     let mut req = CallRequest {
         operation: "send_channel_message".into(),
         username: "alice".into(),
@@ -142,20 +147,29 @@ async fn signed_join_qualifies_the_actor_and_relay_rechecks_every_request() {
         once: vec![7; 16],
         ..Default::default()
     };
+    let legacy = req.clone();
+    req.prefer_document();
+    assert!(req.document);
     let first = call(&signer, &h, &req).await;
-    assert_eq!(
-        first.status,
-        200,
-        "{}",
-        String::from_utf8_lossy(&first.body)
-    );
+    assert_eq!(first.status, 200);
+    assert_eq!(first.headers["content-type"], pb::api::MEDIA_TYPE);
+    let posted: Value =
+        serde_json::from_slice(&first.clone().into_json_body(true).unwrap()).unwrap();
+    assert_eq!(posted["content"], "hello");
     let again = call(&signer, &h, &req).await;
     assert_eq!(again.body, first.body);
+    // The same logical write encoded differently cannot reuse the signed key.
+    assert_eq!(call(&signer, &h, &legacy).await.status, 404);
     let mut changed = req.clone();
-    changed.body = br#"{"content":"other"}"#.to_vec();
+    changed.body = pb::api::encode(br#"{"content":"other"}"#, BODY).unwrap();
     assert_eq!(call(&signer, &h, &changed).await.status, 404);
     changed.once.clear();
     assert_eq!(call(&signer, &h, &changed).await.status, 404);
+    changed.once = vec![8; 16];
+    changed.body = legacy.body;
+    let malformed = call(&signer, &h, &changed).await;
+    assert_eq!(malformed.status, 400);
+    assert_eq!(malformed.headers["content-type"], pb::api::MEDIA_TYPE);
     // The preceding join may also have authored a system notice.
     let posted: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM messages WHERE author=$1 AND channel_id=$2 AND kind='user'",
@@ -169,7 +183,17 @@ async fn signed_join_qualifies_the_actor_and_relay_rechecks_every_request() {
     req.operation = "channel_messages".into();
     req.body.clear();
     req.once.clear();
-    assert_eq!(call(&signer, &h, &req).await.status, 200);
+    let history = call(&signer, &h, &req).await;
+    assert_eq!(history.status, 200);
+    assert_eq!(history.headers["content-type"], pb::api::MEDIA_TYPE);
+    let mut old = req.clone();
+    old.document = false;
+    let json = call(&signer, &h, &old).await;
+    assert_eq!(json.headers["content-type"], "application/json");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&history.into_json_body(true).unwrap()).unwrap(),
+        serde_json::from_slice::<Value>(&json.body).unwrap()
+    );
     let mut forbidden = req.clone();
     forbidden.operation = "me".into();
     let denied = call(&signer, &h, &forbidden).await;

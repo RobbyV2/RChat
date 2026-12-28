@@ -112,12 +112,12 @@ export function fromValue(input: unknown): Document {
   return doc
 }
 
-export function toValue(doc: Document, masks = false): unknown {
+export function toValue(doc: Document, masks = false, limit = MAX_BYTES): unknown {
   if (doc.nodes.length > MAX_NODES || doc.names.length > MAX_NAMES) throw new OverLimit()
   if (doc.names.reduce((n, key) => n + key.length, 0) > MAX_BYTES) throw new OverLimit()
   const names = doc.names.map(key => text.decode(key))
   if (new Set(names).size !== names.length) invalid()
-  let left = MAX_BYTES
+  let left = Math.min(limit, MAX_BYTES)
   let at = 0
 
   function read(depth: number, key?: string): unknown {
@@ -196,8 +196,8 @@ export function encodeBody(value: unknown) {
   }
 }
 
-export function decode(bytes: Uint8Array, masks = false): unknown {
-  if (bytes.length > MAX_BYTES) throw new OverLimit()
+export function decode(bytes: Uint8Array, masks = false, limit = MAX_BYTES): unknown {
+  if (bytes.length > Math.min(limit, MAX_BYTES)) throw new OverLimit()
   // Count fields before allocating repeated nodes, even for empty submessages.
   const reader = new BinaryReader(bytes)
   let names = 0
@@ -228,7 +228,7 @@ export function decode(bytes: Uint8Array, masks = false): unknown {
   // unknown fields. Both generated encoders use ascending field order.
   const canonical = toBinary(DocumentSchema, doc)
   if (canonical.length !== bytes.length || !canonical.every((v, i) => v === bytes[i])) invalid()
-  return toValue(doc, masks)
+  return toValue(doc, masks, limit)
 }
 
 export const isProtobuf = (response: Response) =>

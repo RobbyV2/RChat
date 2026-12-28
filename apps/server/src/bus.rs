@@ -3,12 +3,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
 
+use rchat_fed::pb::api;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::streams::{
     StreamClaimReply, StreamId, StreamInfoConsumer, StreamInfoConsumersReply,
     StreamPendingCountReply, StreamPendingId, StreamRangeReply, StreamReadReply,
 };
 use redis::{Client, RedisResult};
+use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tracing::{error, info, warn};
@@ -19,9 +21,7 @@ use crate::crypt::frames::{Frames, Stream};
 use crate::hub::{Envelope, Hub, READ_FLUSH, stream_pos};
 use crate::infrastructure::placement::{self, streams};
 use crate::state::AppState;
-use crate::ws::LogGate;
-#[cfg(test)]
-use crate::ws::to_bus_json;
+use crate::ws::{LogGate, to_bus_json};
 
 const SKIP_LOG_EVERY: Duration = Duration::from_secs(10);
 
@@ -97,7 +97,7 @@ pub struct Bus {
     client: Client,
     prefix: Arc<str>,
     roles: Roles,
-    instance: u32,
+    hub: Hub,
     tasks: Arc<Mutex<Vec<AbortHandle>>>,
     frames: Arc<Frames>,
 }
@@ -189,10 +189,42 @@ fn idle_consumers(consumers: &[StreamInfoConsumer], me: &str) -> Vec<String> {
         .collect()
 }
 
-fn xadd_batch(log: &Log, batch: &[Envelope]) -> redis::Pipeline {
+/// Serialize the private bus view, including routing fields omitted from
+/// client events. Keep the original object when a Document cannot represent
+/// it losslessly within its limits, or a live copy still needs JSON.
+pub(crate) fn encode_payload<T: Serialize>(
+    value: &T,
+    protobuf: bool,
+    document_limit: usize,
+) -> serde_json::Result<Vec<u8>> {
+    let json = to_bus_json(value)?;
+    if protobuf && let Some(bytes) = api::encode(json.as_bytes(), document_limit) {
+        return Ok(bytes);
+    }
+    Ok(json.into_bytes())
+}
+
+pub(crate) fn decode_payload<T: DeserializeOwned>(
+    bytes: &[u8],
+    document_limit: usize,
+) -> Result<T, String> {
+    // All legacy writers emit compact objects. A Document starts with a
+    // field tag (0x0a or 0x12). Never retry a malformed Document as JSON.
+    let json;
+    let bytes = if bytes.starts_with(b"{") {
+        bytes
+    } else {
+        json = api::decode(bytes, document_limit)
+            .ok_or_else(|| "invalid Protobuf bus document".to_string())?;
+        &json
+    };
+    serde_json::from_slice(bytes).map_err(|e| e.to_string())
+}
+
+fn xadd_batch(log: &Log, batch: &[Envelope], protobuf: bool) -> redis::Pipeline {
     let mut pipe = redis::pipe();
     for env in batch {
-        match streams::encode(env) {
+        match streams::encode(env, protobuf) {
             Ok(payload) => {
                 let (stream, maxlen) = match &env.op {
                     crate::hub::Op::GroupBroadcast { group, maxlen, .. } => (
@@ -208,7 +240,7 @@ fn xadd_batch(log: &Log, batch: &[Envelope]) -> redis::Pipeline {
                     .arg("~")
                     .arg(maxlen)
                     .arg("*");
-                match log.frames.seal(Stream::Hub, "", payload.as_bytes()) {
+                match log.frames.seal(Stream::Hub, "", &payload) {
                     Some(sealed) => add.arg(SEALED).arg(sealed),
                     None => add.arg("op").arg(payload),
                 }
@@ -220,24 +252,23 @@ fn xadd_batch(log: &Log, batch: &[Envelope]) -> redis::Pipeline {
     pipe
 }
 
-/// The text of a stream entry: its plain `field`, or its sealed frame opened.
-async fn entry_text(
+/// Recover the wire bytes before selecting the decoder.
+async fn entry_bytes(
     frames: &Frames,
     stream: Stream,
     entry: &StreamId,
     field: &str,
-) -> Result<String, String> {
-    if let Some(raw) = entry.get::<String>(field) {
+) -> Result<Vec<u8>, String> {
+    if let Some(raw) = entry.get::<Vec<u8>>(field) {
         return Ok(raw);
     }
     let Some(sealed) = entry.get::<Vec<u8>>(SEALED) else {
         return Err(format!("without {field}"));
     };
-    let plain = frames
+    frames
         .open(stream, "", &sealed)
         .await
-        .map_err(|e| e.to_string())?;
-    String::from_utf8(plain).map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())
 }
 
 pub async fn connect(
@@ -356,7 +387,7 @@ async fn connect_with(
         client,
         prefix: Arc::from(prefix),
         roles,
-        instance: hub.instance(),
+        hub: hub.clone(),
         tasks,
         frames,
     };
@@ -378,7 +409,7 @@ async fn publish(
         {
             batch.push(env);
         }
-        let pipe = xadd_batch(&log, &batch);
+        let pipe = xadd_batch(&log, &batch, hub.bus_protobuf());
         let mut delay = Duration::from_millis(100);
         while let Err(e) = pipe.query_async::<()>(&mut conn).await {
             hub.set_publishing(false);
@@ -541,9 +572,9 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
         let count = reply.main.len();
         for entry in reply.main {
             let live = is_live(&entry.id, boundary.as_deref());
-            match entry_text(&log.frames, Stream::Hub, &entry, "op")
+            match entry_bytes(&log.frames, Stream::Hub, &entry, "op")
                 .await
-                .and_then(|raw| serde_json::from_str::<Envelope>(&raw).map_err(|e| e.to_string()))
+                .and_then(|raw| decode_payload(&raw, api::MAX_BYTES))
             {
                 Ok(env) => hub.ingest(&entry.id, env, live),
                 Err(e) => skip(&format!("skipping realtime entry {}: {e}", entry.id)),
@@ -557,7 +588,7 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
         for (key, entries) in reply.groups {
             for entry in entries {
                 let streams = &hub.placement().streams;
-                if let Err(e) = entry_text(&log.frames, Stream::Hub, &entry, "op")
+                if let Err(e) = entry_bytes(&log.frames, Stream::Hub, &entry, "op")
                     .await
                     .and_then(|raw| streams.deliver_at(&hub, &key, &entry.id, &raw))
                 {
@@ -765,12 +796,16 @@ impl Bus {
         &self.frames
     }
 
+    pub(crate) fn protobuf(&self) -> bool {
+        self.hub.bus_protobuf()
+    }
+
     pub async fn enqueue_unfurl(&self, job: &UnfurlJob) -> anyhow::Result<()> {
         self.enqueue_placed("embeds", job).await
     }
 
     pub(crate) async fn enqueue_placed(&self, queue: &str, job: &UnfurlJob) -> anyhow::Result<()> {
-        let payload = serde_json::to_string(job)?;
+        let payload = encode_payload(job, self.protobuf(), api::MAX_BYTES)?;
         let mut conn = self.conn.clone();
         let mut add = redis::cmd("XADD");
         add.arg(self.key(queue))
@@ -778,7 +813,7 @@ impl Bus {
             .arg("~")
             .arg(JOBS_MAXLEN)
             .arg("*");
-        match self.frames.seal(Stream::Jobs, "", payload.as_bytes()) {
+        match self.frames.seal(Stream::Jobs, "", &payload) {
             Some(sealed) => add.arg(SEALED).arg(sealed),
             None => add.arg("job").arg(payload),
         };
@@ -791,7 +826,7 @@ impl Bus {
         lock(
             &mut conn,
             &self.key(&format!("lock:{name}")),
-            self.instance,
+            self.hub.instance(),
             ttl,
         )
         .await
@@ -824,7 +859,7 @@ impl Bus {
                     self.frames.clone(),
                     conn,
                     self.prefix.clone(),
-                    format!("{:08x}", self.instance),
+                    format!("{:08x}", self.hub.instance()),
                 ));
                 self.hold(worker.abort_handle());
             }
@@ -1020,8 +1055,8 @@ async fn embeds_worker(
             for (stream, entry) in batch.by_ref().take(8) {
                 let (state, frames) = (state.clone(), frames.clone());
                 jobs.spawn(async move {
-                    match entry_text(&frames, Stream::Jobs, &entry, "job").await {
-                        Ok(raw) => match serde_json::from_str::<UnfurlJob>(&raw) {
+                    match entry_bytes(&frames, Stream::Jobs, &entry, "job").await {
+                        Ok(raw) => match decode_payload(&raw, api::MAX_BYTES) {
                             Ok(job) => unfurl(&state, job).await,
                             Err(e) => warn!("dropping malformed embed job {}: {e}", entry.id),
                         },
@@ -1142,11 +1177,50 @@ mod tests {
             frames: Arc::new(Frames::plain()),
         };
         let batch = [env(1, 1, Op::Heartbeat), env(1, 2, Op::Heartbeat)];
-        let packed =
-            String::from_utf8_lossy(&xadd_batch(&log, &batch).get_packed_pipeline()).into_owned();
+        let packed = xadd_batch(&log, &batch, true).get_packed_pipeline();
+        let binary = streams::encode(&batch[1], true).unwrap();
+        assert!(api::check_wire(&binary));
+        assert!(packed.windows(binary.len()).any(|w| w == binary));
+        let packed = String::from_utf8_lossy(&packed);
         assert_eq!(packed.matches("XADD").count(), 2);
         assert_eq!(packed.matches("\r\n4242\r\n").count(), 2);
-        assert!(packed.contains("\"seq\":2"));
+        let legacy = xadd_batch(&log, &batch, false).get_packed_pipeline();
+        assert!(String::from_utf8_lossy(&legacy).contains("\"seq\":2"));
+    }
+
+    #[test]
+    fn protobuf_keeps_routing_private_and_preserves_full_width_ids() {
+        let event = WsEvent::Remote {
+            host: "other.example".into(),
+            channel_id: i64::MAX,
+            ev: serde_json::json!({"values": [null, true, u64::MAX]}),
+            target: "private-recipient".into(),
+        };
+        let env = env(u32::MAX, u64::MAX, Op::Broadcast { event });
+        let mut bytes = streams::encode(&env, true).unwrap();
+        assert!(api::check_wire(&bytes));
+        let back: Envelope = decode_payload(&bytes, api::MAX_BYTES).unwrap();
+        assert_eq!(back.seq, u64::MAX);
+        assert_eq!(to_bus_json(&back).unwrap(), to_bus_json(&env).unwrap());
+        assert!(to_bus_json(&back).unwrap().contains("private-recipient"));
+        assert!(
+            !serde_json::to_string(&back)
+                .unwrap()
+                .contains("private-recipient")
+        );
+        bytes.pop();
+        assert!(decode_payload::<Envelope>(&bytes, api::MAX_BYTES).is_err());
+    }
+
+    #[test]
+    fn queued_jobs_read_old_json_and_round_trip_as_documents() {
+        let raw = br#"{"server":null,"channel_id":null,"dm_id":3,"dm_users":["a","b"],"message_id":9223372036854775807,"urls":["https://example.org/preview"]}"#;
+        let old: UnfurlJob = decode_payload(raw, api::MAX_BYTES).unwrap();
+        let bytes = encode_payload(&old, true, api::MAX_BYTES).unwrap();
+        assert!(api::check_wire(&bytes));
+        let job: UnfurlJob = decode_payload(&bytes, api::MAX_BYTES).unwrap();
+        assert_eq!(to_bus_json(&old).unwrap(), to_bus_json(&job).unwrap());
+        assert_eq!(serde_json::to_value(&job).unwrap()["no_gifs"], false);
     }
 
     #[tokio::test]
@@ -1163,7 +1237,8 @@ mod tests {
         };
         let batch = [env(1, 1, viewing("alice", 1, "rchat"))];
         let packed = |log: &Log| {
-            String::from_utf8_lossy(&xadd_batch(log, &batch).get_packed_pipeline()).into_owned()
+            String::from_utf8_lossy(&xadd_batch(log, &batch, true).get_packed_pipeline())
+                .into_owned()
         };
         let plain = packed(&log);
         assert!(plain.contains("\r\nop\r\n") && plain.contains("alice"));
@@ -1177,19 +1252,21 @@ mod tests {
             map: HashMap::from([(field.to_string(), redis::Value::BulkString(value))]),
             ..StreamId::default()
         };
-        let record = frames
-            .seal(Stream::Hub, "", json.as_bytes())
-            .expect("sealed");
-        for read in [
-            entry("op", json.clone().into_bytes()),
-            entry(SEALED, record.clone()),
-        ] {
-            let text = entry_text(&frames, Stream::Hub, &read, "op").await;
-            assert_eq!(text.as_deref(), Ok(json.as_str()));
+        for protobuf in [false, true] {
+            let raw = streams::encode(&batch[0], protobuf).unwrap();
+            assert_eq!(api::check_wire(&raw), protobuf);
+            let record = frames.seal(Stream::Hub, "", &raw).expect("sealed");
+            for read in [entry("op", raw), entry(SEALED, record.clone())] {
+                let bytes = entry_bytes(&frames, Stream::Hub, &read, "op")
+                    .await
+                    .unwrap();
+                let back: Envelope = decode_payload(&bytes, api::MAX_BYTES).unwrap();
+                assert_eq!(to_bus_json(&back).unwrap(), json);
+            }
+            let jobs = entry_bytes(&frames, Stream::Jobs, &entry(SEALED, record), "job").await;
+            assert!(jobs.is_err(), "a hub frame is not a job");
         }
-        let jobs = entry_text(&frames, Stream::Jobs, &entry(SEALED, record), "job").await;
-        assert!(jobs.is_err(), "a hub frame is not a job");
-        let other = entry_text(&frames, Stream::Hub, &entry("x", b"{}".to_vec()), "op").await;
+        let other = entry_bytes(&frames, Stream::Hub, &entry("x", b"{}".to_vec()), "op").await;
         assert_eq!(other, Err("without op".to_string()));
         crate::db::close(&db).await;
         let _ = std::fs::remove_file(path);
@@ -1207,6 +1284,7 @@ mod tests {
                 build: "0".to_string(),
                 seal: true,
                 bus,
+                protobuf: false,
                 keks: vec!["k1".to_string()],
                 identity: 1,
                 placement: 0,
@@ -1918,7 +1996,8 @@ mod tests {
         let hub_entries = range(format!("{prefix}:hub")).await;
         assert!(hub_entries.iter().any(|e| e.contains_key(SEALED)));
         for entry in &hub_entries {
-            if let Some(op) = entry.get::<String>("op") {
+            if let Some(op) = entry.get::<Vec<u8>>("op") {
+                let op = String::from_utf8_lossy(&op);
                 assert!(!op.contains("alice"), "a plain entry after sealing: {op}");
             }
         }
@@ -1926,9 +2005,11 @@ mod tests {
         let [queued] = &jobs[..] else {
             panic!("one job: {jobs:?}");
         };
-        assert!(queued.get::<String>("job").is_none());
-        let opened = entry_text(&fb, Stream::Jobs, queued, "job").await.unwrap();
-        assert!(opened.contains("hidden-path"));
+        assert!(!queued.contains_key("job"));
+        let opened = entry_bytes(&fb, Stream::Jobs, queued, "job").await.unwrap();
+        assert!(api::check_wire(&opened));
+        let back: UnfurlJob = decode_payload(&opened, api::MAX_BYTES).unwrap();
+        assert_eq!(to_bus_json(&back).unwrap(), to_bus_json(&job).unwrap());
         let snapshot_key = format!("{prefix}:hub:snapshot");
         let snapshot_id = loop {
             let (id, state): (Option<String>, Option<Vec<u8>>) = redis::pipe()

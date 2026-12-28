@@ -109,6 +109,29 @@ const linkedPair = () => {
 beforeAll(() => ready(cryptoWasm))
 
 describe('a channel over a pair', () => {
+  test('each sealed hello negotiates control support, including a restart on an older build', () => {
+    const { n, o, po, pipe, ln } = linkedPair()
+    expect([n.protobuf, o.protobuf]).toEqual([true, true])
+    o.close()
+    n.pause()
+    n.start()
+    const peer = ok(po.link())
+    const link = ok(peer.finish(pipe.queue.shift()![1]))
+    n.frame(peer.frame)
+    const hello = ok(link.open(pipe.queue.shift()![1]))
+    expect(hello[0]).toBe(2)
+    expect(hello[26] & 1).toBe(1)
+    // A previous build only sends the sequence, epoch and whether it knew our epoch.
+    const legacy = new Uint8Array(26)
+    legacy[0] = 2
+    legacy.set(new TextEncoder().encode('0123456789abcdef'), 9)
+    n.frame(ok(link.seal(legacy)))
+    expect(ln.restarted).toBe(1)
+    expect(n.linked).toBe(true)
+    expect(n.protobuf).toBe(false)
+    link.free()
+  })
+
   test('carries messages whole and in order, in frames no larger than the relay takes', async () => {
     const { time, pipe, n, o, ln, lo } = linkedPair()
     expect([ln.linked, lo.linked]).toEqual([1, 1])

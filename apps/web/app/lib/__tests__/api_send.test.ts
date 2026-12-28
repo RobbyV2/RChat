@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { ApiClient, ApiError, RETRY_AFTER_MS, UNREADABLE, type Pace } from '../api'
 import { Secret } from '../secret'
 import { ops } from '../api/gen'
+import { ACCEPT, decode, encode, MEDIA_TYPE } from '../api/protobuf'
 import { me } from './fixtures'
 
 interface Sent {
@@ -381,6 +382,34 @@ describe('credentials', () => {
 })
 
 describe('sockets and probes', () => {
+  test('widget discovery negotiates anonymously and a pin keeps its binary reply', async () => {
+    const api = new ApiClient('https://chat.example/api', 'omit')
+    api.setToken(Secret.of('fixture'))
+    const info = { trust: { enabled: true } }
+    const raw = new Uint8Array([1, 2, 3])
+    const requests = serve(
+      new Response(encode(info), { headers: { 'Content-Type': MEDIA_TYPE } }),
+      new Response(raw, { headers: { 'Content-Type': 'application/octet-stream' } })
+    )
+    expect(await api.instanceDocument()).toEqual(info)
+    expect(requests[0].init.headers).toEqual({ Accept: ACCEPT })
+    expect(requests[0].init.credentials).toBe('omit')
+    const body = { message: 9, consent: true }
+    const response = await api.sendOperation(
+      ops.pin_device_media,
+      '/media/file/device-pins',
+      body,
+      {
+        redirect: 'error',
+        cookies: 'omit',
+      }
+    )
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(raw)
+    expect(header(requests[1], 'Content-Type')).toBe(MEDIA_TYPE)
+    expect(header(requests[1], 'Accept')).toBeUndefined()
+    expect(decode(requests[1].init.body as Uint8Array)).toEqual(body)
+  })
+
   test('a socket opens at the address given, with nothing added', () => {
     const real = globalThis.WebSocket
     const opened: string[] = []
@@ -405,7 +434,7 @@ describe('sockets and probes', () => {
     const sent = serve(ok())
     expect(await c.reachable('https://chat.example/api/v1/health')).toBe(true)
     expect(sent[0].init.credentials).toBe('omit')
-    expect(sent[0].init.headers).toBeUndefined()
+    expect(sent[0].init.headers).toEqual({ Accept: ACCEPT })
     serve(new Response('', { status: 502 }))
     expect(await c.reachable('https://chat.example/api/v1/health')).toBe(false)
   })

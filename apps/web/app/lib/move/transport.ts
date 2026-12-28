@@ -192,7 +192,9 @@ export interface Wire {
 const SEG = 0
 const ACK = 1
 const HELLO = 2
+// Older peers read this fixed prefix and ignore any following capability bits.
 const HELLO_LEN = 1 + 8 + 16 + 1
+const PROTOBUF_CONTROLS = 1
 
 const u64 = (n: number) => {
   const out = new Uint8Array(8)
@@ -229,6 +231,7 @@ export class Channel {
   private link: Link | null = null
   private linking: Linking | null = null
   private ready = false
+  private peerFeatures = 0
   private readonly epoch = randomEpoch()
   private theirEpoch: string | null = null
   private nextSeq = 0
@@ -254,6 +257,10 @@ export class Channel {
 
   get linked() {
     return this.ready
+  }
+
+  get protobuf() {
+    return (this.peerFeatures & PROTOBUF_CONTROLS) !== 0
   }
 
   // Moves the stream onto another wire. The link ends; `start` makes a new one there, and what
@@ -308,11 +315,12 @@ export class Channel {
     const link = linking.finish(bytes)
     if (isRefused(link)) return this.fail('the link did not form')
     this.link = link
-    const hello = new Uint8Array(HELLO_LEN)
+    const hello = new Uint8Array(HELLO_LEN + 1)
     hello[0] = HELLO
     hello.set(u64(this.received), 1)
     hello.set(new TextEncoder().encode(this.epoch), 9)
     hello[25] = this.theirEpoch === null ? 0 : 1
+    hello[HELLO_LEN] = PROTOBUF_CONTROLS
     this.seal(hello)
   }
 
@@ -320,6 +328,7 @@ export class Channel {
     switch (p[0]) {
       case HELLO: {
         if (p.length < HELLO_LEN) return this.fail('a short hello')
+        this.peerFeatures = p[HELLO_LEN] ?? 0
         const theirNext = readU64(p, 1)
         const epoch = new TextDecoder().decode(p.subarray(9, 25))
         const theyKnew = p[25] === 1

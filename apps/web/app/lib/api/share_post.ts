@@ -1,8 +1,10 @@
 import type { AccountSession } from '../client/session'
 import { accountUsername } from '../qualified'
-import { parseJson } from '../schema'
 import { ops } from './gen'
 import { readStart } from './read_start'
+import { isDocument, parseDocument } from './representation'
+
+const POST_LIMIT = 128 * 1024
 
 export function validPostKey(author: string, id: string) {
   return (
@@ -37,14 +39,13 @@ export async function guestPost(
     return null
 
   const path = op.path.replace('{username}', encodeURIComponent(author)).replace('{id}', id)
-  const response = await api.send('GET', path, undefined, {
+  const response = await api.sendOperation(op, path, undefined, {
     as: 'nobody',
     trust: 'none',
     cookies: 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
     cache: 'no-store',
-    headers: { Accept: 'application/json' },
     retry: false,
     timeoutMs: 10_000,
     signal,
@@ -54,20 +55,16 @@ export async function guestPost(
     response.status !== 200 ||
     response.redirected ||
     (response.url && response.url !== base.href + path) ||
-    response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !==
-      'application/json' ||
+    !isDocument(response) ||
     !response.body
   ) {
     void response.body?.cancel().catch(() => {})
     return null
   }
-  const { bytes, cut } = await readStart(response.body, 128 * 1024)
+  const { bytes, cut } = await readStart(response.body, POST_LIMIT)
   if (cut || signal.aborted) return null
-  const read = parseJson(new TextDecoder().decode(bytes), op.ok)
-  return read.ok &&
-    read.value.audience === 'public' &&
-    read.value.author.username === author &&
-    String(read.value.id) === id
-    ? read.value
+  const post = parseDocument(response, bytes, POST_LIMIT, op.ok)
+  return post?.audience === 'public' && post.author.username === author && String(post.id) === id
+    ? post
     : null
 }

@@ -64,8 +64,8 @@ import { retrySeconds } from './rate_limit'
 import { TO_REQUEST, type Secret as Sealed } from './secret'
 import type { Secret } from './password'
 import { time } from './platform/time'
-import { readJson, writeJson } from './api/masks'
-import { ACCEPT, encodeBody, isProtobuf, MEDIA_TYPE, readProtobuf } from './api/protobuf'
+import { ACCEPT, isProtobuf } from './api/protobuf'
+import { ApiFormat, readDocument, requestBody } from './api/representation'
 import type { HasKind } from './search_query'
 
 // The API root (`.../api`); clients call it through `versionedBase` (see `api_version.ts`).
@@ -170,10 +170,10 @@ export const isJson = (res: Response) =>
   /^application\/(?:[\w.+-]*\+)?json\b/i.test(res.headers.get('content-type') ?? '')
 
 const bodyOf = async <T>(response: Response) => {
-  if (!isProtobuf(response)) return readJson(await response.text()) as T
   try {
-    return (await readProtobuf(response)) as T
-  } catch {
+    return (await readDocument(response)) as T
+  } catch (error) {
+    if (!isProtobuf(response)) throw error
     throw new Refused(unavailable('answer', UNREADABLE))
   }
 }
@@ -261,7 +261,7 @@ export class ApiClient {
   private token: Sealed | null = null
   private grants: Record<string, Sealed> = {}
   private root = ''
-  private transport = { protobuf: false }
+  private transport = new ApiFormat()
   // Set from the instance's discovery document (see `api_version.ts`).
   prefix: ApiPrefix = 'unversioned'
 
@@ -279,7 +279,7 @@ export class ApiClient {
 
   setBase(base: string) {
     this.root = apiRoot(base)
-    this.transport = { protobuf: false }
+    this.transport = new ApiFormat()
   }
 
   // Negotiate on the real operation. A legacy instance simply returns JSON.
@@ -299,10 +299,7 @@ export class ApiClient {
       headers: answer ? { ...opts.headers, Accept: ACCEPT } : opts.headers,
       protobuf: transport.protobuf,
     })
-    if (!response.redirected) {
-      if (response.status === 415) transport.protobuf = false
-      else if (answer && isProtobuf(response)) transport.protobuf = true
-    }
+    transport.observe(response, answer)
     return response
   }
 
@@ -379,16 +376,15 @@ export class ApiClient {
   // The instance's discovery document as it came, for a page that reads only part of it (the
   // widget reads its `trust`); null when the instance gives none.
   async instanceDocument(timeoutMs = 3000): Promise<unknown> {
-    const res = await this.send('GET', '/instance', undefined, {
+    const res = await this.operation('GET', '/instance', undefined, {
       under: 'root',
       as: 'nobody',
-      headers: { Accept: 'application/json' },
       redirect: 'manual',
       timeoutMs,
       retry: false,
       trust: 'none',
     })
-    return res.ok && isJson(res) ? bodyOf<unknown>(res) : null
+    return res.ok && (isJson(res) || isProtobuf(res)) ? bodyOf<unknown>(res) : null
   }
 
   // The one place a socket to this instance is opened. Credentials go in its first message,
@@ -399,7 +395,7 @@ export class ApiClient {
 
   // Whether the instance answers at its health address. Carries no credentials.
   async reachable(url: string): Promise<boolean> {
-    return (await fetch(url, { credentials: 'omit' })).ok
+    return (await fetch(url, { credentials: 'omit', headers: { Accept: ACCEPT } })).ok
   }
 
   setToken(token: Sealed | null) {
@@ -502,14 +498,7 @@ export class ApiClient {
       headers['Content-Type'] = body.type || 'application/octet-stream'
       init.body = body
     } else if (body !== undefined) {
-      const wire = opts.protobuf ? encodeBody(body) : null
-      if (wire && (!keepalive || wire.length <= 65536)) {
-        headers['Content-Type'] = MEDIA_TYPE
-        init.body = wire
-      } else {
-        headers['Content-Type'] = 'application/json'
-        init.body = writeJson(body)
-      }
+      init.body = requestBody(headers, body, !!opts.protobuf, keepalive)
     }
     // A request that refuses redirects fails like the network does when it meets one.
     const again =
@@ -611,6 +600,19 @@ export class ApiClient {
     return bodyOf<unknown>(response)
   }
 
+  // Some operations need a raw response for a narrower size limit or their
+  // own status checks. Use the same generated metadata and connection as call.
+  sendOperation(
+    o: Op<unknown, unknown, unknown, unknown, boolean>,
+    url: string,
+    body: unknown,
+    options: SendOptions
+  ): Promise<Response> {
+    return webhookPaths.has(o.path)
+      ? this.send(o.method, url, body, options)
+      : this.operation(o.method, url, body, options, o.ok !== null)
+  }
+
   // The one typed request: an operation of the generated table with its arguments. The answer
   // is read against the operation's decoder; one that does not read is refused as unavailable.
   async call<O extends Op<unknown, unknown, unknown, unknown, boolean>>(
@@ -635,9 +637,7 @@ export class ApiClient {
       timeoutMs: a.timeoutMs,
       sent: a.sent,
     }
-    const response = webhookPaths.has(o.path)
-      ? await this.send(o.method, url, a.body, options)
-      : await this.operation(o.method, url, a.body, options, o.ok !== null)
+    const response = await this.sendOperation(o, url, a.body, options)
     if (!response.ok) return failed(response)
     if (!o.ok) return response as ResultOf<O>
     const read = o.ok.parse(await bodyOf<unknown>(response))

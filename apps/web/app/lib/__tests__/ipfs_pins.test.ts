@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { encode, MEDIA_TYPE } from '../api/protobuf'
 import { ManualTime, flush } from '../clock'
 import type { PinFile } from '../device_pins'
 import { ipfsActions } from '../ipfs_pins'
@@ -73,6 +74,17 @@ test('IPFS publication requires both choices and a fresh allow decision for this
   await expect(copy.publish(true, true)).rejects.toThrow()
   expect(log).toEqual(['offer', 'offer', 'offer'])
   expect(stored.size).toBe(0)
+})
+
+test('a binary receipt stays usable from the existing JSON cache and downloads stay opaque', async () => {
+  const { copy, gate, stored, record, rpc } = fixture()
+  gate.allowed = true
+  rpc.create = async () => new Response(encode(record), { headers: { 'Content-Type': MEDIA_TYPE } })
+  expect((await copy.publish(true, true)).cid).toBe(record.cid)
+  expect(JSON.parse(await [...stored.values()][0].text())).toEqual(record)
+  expect(await (await copy.download()).text()).toBe('test')
+  rpc.read = rpc.create
+  await expect(copy.download()).rejects.toThrow()
 })
 
 test('only the sealed receipt is retained and disabling publication never prevents unpinning', async () => {

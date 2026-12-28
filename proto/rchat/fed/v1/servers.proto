@@ -39,6 +39,8 @@ message JoinRequest {
     bytes password = 5;
     bool open = 6;
   }
+  // Servers level 3. Accept a rchat.api.v1.Document in JoinResponse.server.
+  bool document = 7;
 }
 
 enum JoinOutcome {
@@ -51,8 +53,11 @@ enum JoinOutcome {
 message JoinResponse {
   JoinOutcome outcome = 1;
   string reason = 2;
+  // The admitted server view, including the private membership tag.
   bytes server = 3;
   bytes bind_ik = 4;
+  // True for a rchat.api.v1.Document. False for legacy JSON or no view.
+  bool document = 5;
 }
 
 message LeaveRequest {
@@ -72,12 +77,18 @@ message CallRequest {
   bytes body = 5;
   // 16 random bytes for a write, stable across retries.
   bytes once = 6;
+  // Servers level 3. A nonempty body is a rchat.api.v1.Document. Also
+  // accept a Document response, including when the request has no body.
+  // False retains the JSON request and response format of levels 1 and 2.
+  bool document = 7;
 }
 
 message CallResponse {
   uint32 status = 1;
   bytes body = 2;
-  // Only Content-Type and Retry-After.
+  // Only Content-Type and Retry-After. application/vnd.rchat.v1+protobuf
+  // identifies a rchat.api.v1.Document. A reply outside the Document
+  // limits can still carry application/json at level 3.
   map<string, string> headers = 3;
 }
 
@@ -118,7 +129,7 @@ message Frame {
   string username = 1;
   // Eight random bytes per socket and holder.
   bytes conn = 2;
-  // RelayCommand at servers level 2, a JSON object at level 1.
+  // RelayCommand at servers level 2 or newer, a JSON object at level 1.
   bytes msg = 3;
 }
 
@@ -166,7 +177,7 @@ message BindResponse {}
 
 message Item {
   uint64 seq = 1;
-  // RelayEvent at servers level 2. Match the subscription's encoding
+  // RelayEvent at servers level 2 or newer. Match the subscription's encoding
   // per connection. A batch can also contain level-1 JSON objects.
   bytes event = 2;
   repeated bytes to = 3;

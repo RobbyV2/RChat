@@ -1,4 +1,5 @@
 import { VoiceDevices } from '../voice_devices'
+import { decode, encode } from '../api/protobuf'
 import { RAW_MIC } from '../mic'
 import { flush } from './helpers/test_clock'
 import type { MediaSources } from '../media_watch'
@@ -169,6 +170,44 @@ function call() {
 const settle = () => flush()
 
 describe('p2p mute state', () => {
+  test('direct controls switch to Protobuf for the lifetime of the negotiated connection', async () => {
+    const { m, x, conn, sending } = call()
+    const last = () => {
+      const bytes: unknown = conn.sent.at(-1)
+      if (!(bytes instanceof Uint8Array)) throw new Error('Expected a Protobuf control')
+      return decode(bytes) as { type: string; sources?: MediaSources }
+    }
+    expect(conn.sent[0]).toMatchObject({ type: 'cam', protobuf: 1 })
+    const sources = { camera: 'a'.repeat(16), screen: 'b'.repeat(16) }
+    const cam = { type: 'cam', on: true, share: false, screen: false, muted: false, sources }
+    conn.emit('data', { ...cam, protobuf: 1 })
+    m.setMuted(true)
+    expect(last()).toMatchObject({ type: 'cam', muted: true })
+    m.watchControl('camera')?.set(true)
+    expect(last()).toEqual({ type: 'watch', watch: { camera: sources.camera, screen: null } })
+
+    const media = x.media as { peerConnection: { connectionState: string } }
+    media.peerConnection.connectionState = 'connected'
+    conn.emit('data', encode({ ...cam, screen: true, share: true, muted: true }).buffer)
+    await settle()
+    expect(m.remoteMuted).toBe(true)
+    expect(last()).toEqual({ type: 'preview', share: sources.screen })
+
+    await m.toggleCamera()
+    const watch = last().sources
+    conn.emit('data', encode({ type: 'watch', watch }))
+    await settle()
+    expect(sending().cam).toBe(x.cameraTrack)
+    conn.emit('data', cam)
+    conn.emit('data', new Uint8Array([0xff]))
+    conn.emit('data', encode({ type: 'cam', muted: false }))
+    expect(m.remoteMuted).toBe(true)
+    const next = control()
+    x.attachControl(next)
+    expect(next.sent[0]).toMatchObject({ type: 'cam', protobuf: 1 })
+    m.endMedia()
+  })
+
   test("muting is announced to the peer, and the peer's mute is shown until the call ends", () => {
     const { m, conn } = call()
     m.setMuted(true)

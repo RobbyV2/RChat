@@ -1,12 +1,14 @@
 // Explicit IPFS operations for an existing hosted attachment. Only the site
 // ever talks to Kubo. A receipt is never put in a URL, link, log or clipboard.
+import type { Op } from './api/ops'
+import { isDocument, parseDocument } from './api/representation'
 import { ask, ops, sendTo } from './asks'
 import type { AccountSession } from './client/session'
 import type { Time } from './clock'
 import type { PinFile } from './device_pins'
 import { ownerOf, pinSpace } from './offline/owner'
 import { blobs, type BlobStore } from './platform'
-import { bool, exactObject, int, jsonOr, obj, str, type Infer } from './schema'
+import { bool, exactObject, int, jsonOr, obj, str, type Infer, type Schema } from './schema'
 import { digestHex } from './sha256'
 import { NEUTRAL_TYPE } from './sniff'
 
@@ -82,7 +84,7 @@ export function ipfsPins(account: AccountSession, file: PinFile, channel: number
     )
   }
   const send = (
-    operation: { method: string; path: string },
+    operation: Op<unknown, unknown, unknown, unknown, boolean>,
     pin = '',
     body?: unknown,
     query = ''
@@ -91,7 +93,7 @@ export function ipfsPins(account: AccountSession, file: PinFile, channel: number
     const path = operation.path.replace('{id}', file.id).replace('{pin}', pin)
     return sendTo(
       account,
-      ask.send(operation.method, path + query, body, {
+      ask.sendOperation(operation, path + query, body, {
         signal,
         cookies: 'omit',
         redirect: 'error',
@@ -103,16 +105,15 @@ export function ipfsPins(account: AccountSession, file: PinFile, channel: number
     )
   }
   const offer = async () => {
-    const details = await receive(await send(ops.media_where), 2048, 'application/json', valid)
-    const media = jsonOr(new TextDecoder().decode(details), obj({ class: str() }), null)
+    const media = await metadata(await send(ops.media_where), 2048, obj({ class: str() }), valid)
     if (!media || !['attachment', 'voice_message'].includes(media.class)) return null
     const query = '?' + new URLSearchParams({ class: media.class, channel: String(channel) })
     const response = await send(ops.storage_offer, '', undefined, query)
-    const data = await receive(response, 8192, 'application/json', valid)
-    return jsonOr(
-      new TextDecoder().decode(data),
+    return metadata(
+      response,
+      8192,
       obj({ ipfs_pins: bool.optional(), filecoin_staging: bool.optional() }),
-      null
+      valid
     )
   }
   return ipfsActions(store, account.time, prefix, file, valid, {
@@ -138,13 +139,28 @@ export function ipfsPins(account: AccountSession, file: PinFile, channel: number
   })
 }
 
-async function receive(response: Response, max: number, mime: string, live: () => boolean) {
+async function metadata<T>(
+  response: Response,
+  max: number,
+  schema: Schema<T>,
+  live: () => boolean
+) {
+  const bytes = await receive(response, max, isDocument(response), live)
+  return parseDocument(response, bytes, max, schema)
+}
+
+async function receive(
+  response: Response,
+  max: number,
+  expectedType: boolean,
+  live: () => boolean
+) {
   if (
     !live() ||
     response.redirected ||
     response.status !== 200 ||
     !response.body ||
-    response.headers.get('content-type')?.split(';')[0].trim() !== mime ||
+    !expectedType ||
     Number(response.headers.get('content-length')) > max
   ) {
     await response.body?.cancel().catch(() => {})
@@ -208,8 +224,7 @@ export function ipfsActions(
   function check() {
     if (!live()) throw lost()
   }
-  function parse(text: string) {
-    const row = jsonOr(text, receipt, null)
+  function checked(row: Record | null) {
     if (
       !row ||
       row.expires_at <= now() ||
@@ -229,7 +244,7 @@ export function ipfsActions(
     const blob = await store.get(key)
     check()
     if (!blob) return null
-    const row = blob.size <= MAX_RECEIPT ? parse(await blob.text()) : null
+    const row = blob.size <= MAX_RECEIPT ? checked(jsonOr(await blob.text(), receipt, null)) : null
     check()
     if (!row) {
       await drop()
@@ -256,8 +271,7 @@ export function ipfsActions(
       check()
       if (record.expires_at <= now()) throw lost()
       const response = await rpc.stage(record.pin, record.receipt)
-      const bytes = await receive(response, 1024, 'application/json', live)
-      const result = jsonOr(new TextDecoder().decode(bytes), staged, null)
+      const result = await metadata(response, 1024, staged, live)
       const section = record.padded_size + 36
       const carBytes = 59 + section + (section < 128 ? 1 : section < 16384 ? 2 : 3)
       if (!result || result.car_bytes !== carBytes || result.verified_at >= record.expires_at)
@@ -285,8 +299,7 @@ export function ipfsActions(
       check()
       if (!(await rpc.allowed())) throw lost()
       check()
-      const data = await receive(await rpc.create(), MAX_RECEIPT, 'application/json', live)
-      const record = parse(new TextDecoder().decode(data))
+      const record = checked(await metadata(await rpc.create(), MAX_RECEIPT, receipt, live))
       if (!record) throw unverified()
       try {
         check()
@@ -305,7 +318,8 @@ export function ipfsActions(
       check()
       const response = await rpc.read(record.pin, record.receipt)
       if (response.status === 404 || response.status === 401) await drop()
-      const bytes = await receive(response, file.size, NEUTRAL_TYPE, live)
+      const binary = response.headers.get('content-type')?.split(';')[0].trim() === NEUTRAL_TYPE
+      const bytes = await receive(response, file.size, binary, live)
       check()
       if (bytes.length !== file.size || record.expires_at <= now()) throw unverified()
       return new Blob([bytes], { type: NEUTRAL_TYPE })
