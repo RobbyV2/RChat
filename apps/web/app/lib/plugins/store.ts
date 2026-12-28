@@ -9,6 +9,7 @@ export interface InstalledPlugin {
   readonly id: string
   readonly version: string
   readonly hash: string
+  readonly archiveId?: string
   readonly source: string | null
   readonly enabled: boolean
   readonly pinned: boolean
@@ -32,6 +33,8 @@ const validRecord = (value: unknown): value is InstalledPlugin => {
     validId(item.id) &&
     validText(item.version, 128) &&
     /^[a-f0-9]{64}$/.test(String(item.hash)) &&
+    (item.archiveId === undefined ||
+      (typeof item.archiveId === 'string' && /^[a-f0-9]{32}$/.test(item.archiveId))) &&
     (item.source === null || validText(item.source, 512)) &&
     typeof item.enabled === 'boolean' &&
     typeof item.pinned === 'boolean' &&
@@ -60,13 +63,17 @@ export interface PluginStore {
   list(): readonly InstalledPlugin[]
   get(id: string): InstalledPlugin | null
   install(plugin: Omit<InstalledPlugin, 'installedAt'>, now: () => number): InstalledPlugin
-  remove(id: string): boolean
+  remove(id: string, expected?: InstalledPlugin): boolean
   setEnabled(id: string, enabled: boolean): boolean
   setGrants(id: string, grants: readonly string[]): boolean
   subscribe(listener: () => void): () => void
 }
 
-export function createPluginStore(device: DeviceStore, key: string): PluginStore {
+export function createPluginStore(
+  device: DeviceStore,
+  key: string,
+  removed?: (record: InstalledPlugin) => void
+): PluginStore {
   // A settings panel can stay open while a second tab, a different row or an
   // app changes the registry. Never write back an old copy of other grants.
   const read = () => parse(device.read(key)).plugins
@@ -101,10 +108,14 @@ export function createPluginStore(device: DeviceStore, key: string): PluginStore
       if (!save(plugins)) throw new Error('Could not save this plugin on the device.')
       return next
     },
-    remove(id) {
+    remove(id, expected) {
       const current = read()
-      const plugins = current.filter(plugin => plugin.id !== id)
-      return plugins.length !== current.length && save(plugins)
+      const previous = current.find(plugin => plugin.id === id)
+      if (!previous || (expected && JSON.stringify(previous) !== JSON.stringify(expected)))
+        return false
+      if (!save(current.filter(plugin => plugin.id !== id))) return false
+      removed?.(previous)
+      return true
     },
     setEnabled(id, enabled) {
       return replace(id, plugin => ({ ...plugin, enabled }))

@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { device } from '../../lib/platform'
-import { PLUGIN_STORE_KEY } from '../../lib/plugins/registry'
-import { createPluginStore, type InstalledPlugin } from '../../lib/plugins/store'
+import { blobs, device } from '../../lib/platform'
+import { pluginStore } from '../../lib/plugins/registry'
+import type { InstalledPlugin } from '../../lib/plugins/store'
 import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { SettingSwitch } from '../settings_fields'
@@ -17,7 +17,11 @@ export function PluginList({
   only?: string
   onChange?: () => void
 }) {
-  const store = useMemo(() => createPluginStore(device(), PLUGIN_STORE_KEY), [])
+  const [retained, warn] = useState(false)
+  const store = useMemo(
+    () => pluginStore({ device: device(), archives: blobs(), onArchiveError: () => warn(true) }),
+    []
+  )
   const [, redraw] = useState(0)
   const [error, fail] = useState(false)
   useEffect(() => store.subscribe(() => redraw(value => value + 1)), [store])
@@ -27,14 +31,20 @@ export function PluginList({
     const current = store.get(plugin.id)
     const saved =
       current?.hash === plugin.hash &&
+      current.archiveId === plugin.archiveId &&
       current.installedAt === plugin.installedAt &&
-      (enabled === undefined ? store.remove(plugin.id) : store.setEnabled(plugin.id, enabled))
+      (enabled === undefined
+        ? store.remove(plugin.id, plugin)
+        : store.setEnabled(plugin.id, enabled))
     fail(!saved)
     onChange?.()
   }
 
   return (
     <Stack gap="sm">
+      {retained && (
+        <p role="alert">The plugin was removed, but its package file could not be deleted.</p>
+      )}
       {error && (
         <p role="alert">
           Could not change this installation. Check the current version and device storage.

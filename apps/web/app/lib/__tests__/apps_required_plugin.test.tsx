@@ -16,6 +16,7 @@ import {
   installPluginPackage,
   installedPlugin,
   PLUGIN_STORE_KEY,
+  pluginStore,
   setPluginEnabled,
 } from '../plugins/registry'
 import { createPluginStore } from '../plugins/store'
@@ -102,6 +103,9 @@ function fixture() {
     archives: {
       async get(key) {
         return files.get(key) ?? null
+      },
+      async remove(key) {
+        files.delete(key)
       },
       async put(key, file, live) {
         if (!live || live()) files.set(key, file)
@@ -242,6 +246,76 @@ test('an installed JavaScript worker answers the real host over its private port
   } finally {
     connected.stop()
   }
+})
+
+test('withdrawing a panel grant during a real worker read closes the surface and requires reapproval', async () => {
+  const { host, clock, log, files } = fixture()
+  delete host.workerFactory
+  const replies = [display, { request: { op: 'get', record: 'card' } }, display].map(
+    (value, index) => [
+      ...encodeEnvelope({ op: 'reply', id: index + 1, body: { ok: true, value }, parts: [] }),
+    ]
+  )
+  const worker = new TextEncoder().encode(`
+    addEventListener('message', ({ data: { port } }) => {
+      const replies = ${JSON.stringify(replies)}
+      port.onmessage = () => port.postMessage(new Uint8Array(replies.shift()))
+      port.start()
+    })
+  `)
+  const entries = pluginFiles(
+    {
+      permissions: { required: ['ui:slots'], optional: [] },
+      exports: { services: ['app'] },
+      files: { 'worker.js': digestHex(worker) },
+    },
+    crypto.getRandomValues(new Uint8Array(32))
+  )
+  entries[1][1] = worker
+  const open = await connectRequiredPlugin(host, new Blob([new Uint8Array(archive(entries))]))
+  const store = pluginStore(host)
+  const requested = Promise.withResolvers<AbortSignal>()
+  const reply = Promise.withResolvers<unknown>()
+  host.records.get = async (_app, _id, signal) => {
+    requested.resolve(signal)
+    return reply.promise
+  }
+  try {
+    expect(open.view).toEqual(display.view)
+    const action = open.action('read').then(
+      () => 'rendered',
+      () => 'closed'
+    )
+    const signal = await requested.promise
+    expect(signal.aborted).toBe(false)
+    expect(store.setGrants(requirement.id, [])).toBe(true)
+    clock.advance(1000)
+    expect(signal.aborted).toBe(true)
+    reply.resolve({ title: 'Late result' })
+    expect(await action).toBe('closed')
+    expect(open.controls.snapshot().status).toBe('closed')
+    expect(requiredPluginState(requirement, host)).toBe('ungranted')
+    await expect(connectRequiredPlugin(host)).rejects.toThrow()
+    expect(store.setGrants(requirement.id, ['ui:slots'])).toBe(true)
+    const reopened = await connectRequiredPlugin(host)
+    try {
+      expect(reopened.view).toEqual(display.view)
+      expect(log).toEqual(['permissions', 'consent', 'permissions', 'consent'])
+      expect(files.size).toBe(1)
+      expect(store.remove(requirement.id)).toBe(true)
+      expect(files.size).toBe(0)
+      clock.advance(1000)
+      expect(reopened.controls.snapshot().status).toBe('closed')
+      expect(requiredPluginState(requirement, host)).toBe('missing')
+      await expect(connectRequiredPlugin(host)).rejects.toThrow()
+    } finally {
+      reopened.stop()
+    }
+  } finally {
+    reply.resolve(null)
+    open.stop()
+  }
+  expect(clock.pending).toBe(0)
 })
 
 test('restoring a missing package by exact digest preserves the original installation', async () => {

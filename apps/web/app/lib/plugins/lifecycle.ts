@@ -1,21 +1,16 @@
-import type { DeviceStore } from '../platform/device_store'
 import { activatePlugin, type ActivePlugin, type PluginWorkerFactory } from './host'
-import { inspectServices, type Inspection } from './package'
+import { inspectServices } from './package'
 import { covers } from './permissions'
 import {
   installPluginPackage,
   installedPlugin,
-  PLUGIN_STORE_KEY,
+  pluginStore,
+  type PluginRegistryOptions,
   setPluginEnabled,
   type InstalledPackage,
 } from './registry'
-import { createPluginStore } from './store'
 
-export interface PluginLifecycleOptions {
-  readonly device: DeviceStore
-  readonly inspection: Inspection
-  readonly key?: string
-  readonly now?: () => number
+export interface PluginLifecycleOptions extends PluginRegistryOptions {
   readonly workerFactory?: PluginWorkerFactory
 }
 
@@ -41,9 +36,9 @@ export function createPluginLifecycle(options: PluginLifecycleOptions): PluginLi
   }
   return {
     async install(input) {
-      const inspected = await inspectServices(input, options.inspection)
-      stop(inspected.id)
-      return installPluginPackage(input, options)
+      const installed = await installPluginPackage(input, options)
+      stop(installed.plugin.id)
+      return installed
     },
     async start(input) {
       const plugin = await inspectServices(input, options.inspection)
@@ -82,7 +77,7 @@ export function createPluginLifecycle(options: PluginLifecycleOptions): PluginLi
     },
     revoke(id) {
       stop(id)
-      return createPluginStore(options.device, options.key ?? PLUGIN_STORE_KEY).remove(id)
+      return pluginStore(options).remove(id)
     },
     active: id => active.get(id) ?? null,
   }
