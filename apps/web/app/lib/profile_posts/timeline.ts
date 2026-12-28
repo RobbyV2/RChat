@@ -8,7 +8,8 @@ import { mutedAuthors } from './mutes'
 
 export type Timeline = 'local' | 'for_you' | 'media' | 'bookmarks' | 'favourites'
 export type PublicTimeline = 'local' | 'for_you' | 'media'
-export type Section = Timeline | 'following' | 'federated' | 'alerts' | 'people' | 'mine' | 'write'
+export type Section =
+  Timeline | 'following' | 'channels' | 'federated' | 'alerts' | 'people' | 'mine' | 'write'
 
 // Guests and signed-in readers have different sources of permission. Only the
 // two public timelines can use site settings alone. Peer identities have no
@@ -46,6 +47,10 @@ export function available(reader: FeedReader, section: Section | 'search') {
       (section === 'local' || (section === 'media' && p.post_media))
     )
   switch (section) {
+    case 'channels':
+      // A channel selection belongs to the foreground login. A combined
+      // following view never reads other accounts' private channel history.
+      return reader.account.mode === 'shown' && reader.source.kind === 'hosted'
     case 'following':
       return p.post_follows
     case 'for_you':

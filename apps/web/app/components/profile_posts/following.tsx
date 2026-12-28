@@ -11,6 +11,7 @@ import { Inset, Row, Stack } from '../layout'
 import { Loaded, useRefreshOn, useSource } from '../loaded'
 import { ReaderName, Scope, openAs } from './identities'
 import { PostCard } from './post'
+import { ChannelFeed } from './channels'
 
 const canRead = (reader: FeedReader) => available(reader, 'following')
 
@@ -18,11 +19,13 @@ export function Following({
   readers,
   close,
   people,
+  channels,
   renderOptions,
 }: {
   readers: FeedReader[]
   close: () => void
   people: () => void
+  channels?: () => void
   renderOptions?: (actions: ReactNode) => ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -84,6 +87,9 @@ export function Following({
         <p className="text-xs text-on-surface-variant">
           P2P posts are available while contacts are connected.
         </p>
+      )}
+      {!before && channels && readers.length === 1 && (
+        <ChannelFeed reader={readers[0]} close={close} expand={channels} />
       )}
       <Loaded load={load} what="posts from people you follow">
         {page => (

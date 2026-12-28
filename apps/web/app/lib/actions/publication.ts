@@ -6,6 +6,7 @@ import {
   CircleUserRound,
   Clapperboard,
   Globe,
+  Hash,
   Heart,
   ListOrdered,
   Newspaper,
@@ -80,6 +81,7 @@ export const publicationActions: Action[] = [
     'chronological',
     'timeline',
   ]),
+  timeline('channels', 'Channel updates', Hash, ['announcements', 'mirrors', 'followed channels']),
   timeline('local', 'Local posts', Newspaper, ['public', 'timeline', 'community']),
   timeline('media', 'Media feed', Clapperboard, [
     'watch',

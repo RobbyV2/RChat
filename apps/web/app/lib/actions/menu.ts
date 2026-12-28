@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { keyHintOf } from '../key_hints'
 import { guestPostingStatus } from '../guest_chat'
+import { channelChoices } from '../channel_feed/choices'
+import { channelAccess } from '../channel_feed/updates'
 import { openPaletteAt } from '../palette_store'
 import { useStore } from 'zustand'
 import { useAccount } from '../client/react'
@@ -175,6 +177,24 @@ export const useHasMenu = (target: Target | null) => {
 // Whether `menu` is the open action menu, which follows the registry by itself.
 export const isActionMenu = (menu: ContextMenuState | null) => menu !== null && live?.menu === menu
 
+// Keep the channel's Feed action current without loading history or requesting access.
+function watchChannelFeed({ acct, target }: ActionCtx) {
+  if (target.kind !== 'channel' || target.channel.kind !== 'text') return
+  const access = channelAccess(acct, [{ server: target.server, channel: target.channel.id }])
+  let previous = access.get()
+  const offAccess = access.subscribe(() => {
+    const next = access.get()
+    if (next === previous) return
+    previous = next
+    refreshOpenMenu()
+  })
+  const offChoices = channelChoices(acct).subscribe(refreshOpenMenu)
+  return () => {
+    offAccess()
+    offChoices()
+  }
+}
+
 export const openActionMenu = (
   x: number,
   y: number,
@@ -200,7 +220,11 @@ export const openActionMenu = (
       clearLive()
       return
     }
-    if (state.settings !== previous.settings || state.accountRules !== previous.accountRules) {
+    if (
+      state.settings !== previous.settings ||
+      state.accountRules !== previous.accountRules ||
+      state.settingsLoaded !== previous.settingsLoaded
+    ) {
       refreshOpenMenu()
       return
     }
@@ -216,6 +240,7 @@ export const openActionMenu = (
     if (live?.ctx.acct === acct && !client.live().includes(acct)) clearLive()
   })
   const room = target.kind === 'p2p_channel' && target.ch.kind === 'voice' ? target.v.id : null
+  const offFeed = watchChannelFeed(ctx)
   const offVoice =
     room === null
       ? undefined
@@ -226,6 +251,7 @@ export const openActionMenu = (
   unwatch = () => {
     off()
     offClient()
+    offFeed?.()
     offVoice?.()
   }
 }

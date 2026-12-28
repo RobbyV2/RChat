@@ -35,6 +35,14 @@ A downloaded forum is read-only. Searching it covers the posts saved on this dev
 
 From Home, choose **My profile and posts → Posts → New post**. Check the account or P2P identity shown above the editor, then choose who can read the post. A link never expands the audience. Visitors who can see a public post can also see its photo. P2P contacts can see shared posts while your identities are connected.
 
-Open **News feed → People** to find people to follow. Switch to **Following** for their posts or **My posts** for your own. Use **Current only** to narrow the feed to one identity. Streamer mode hides the feed.
+Open **Feed** and choose **Discover** to find people to follow. Switch to **Following** for their posts or choose **My posts** under **More feed actions** for your own. Use **Current only** to narrow the feed to one identity. Streamer mode hides the feed.
+
+### Follow channel updates
+
+Open a text channel's menu and choose **Show in Feed**, or open **Feed → Channels → Choose channels**. Select a server and check each channel you want to read. You can choose up to 12 channels for the current account on this device. Choosing a channel leaves its notification settings and unread position unchanged.
+
+Use **Show updates** to switch between all updates, announcements, mirrored posts and regular messages. Announcements include messages from announcement channels and copies published into channels you follow. **Mirrored posts** shows just those copies. If you pick both the original channel and the destination, each has its own entry. Use **Filter channels** to narrow the list to one channel. **Open message** takes you to the local conversation.
+
+The latest updates also appear in **Following** when viewing just the active hosted account. Only channels you have joined and can read are available. The feed skips muted sources, blocked people, sensitive channels, direct messages and thread replies. Your selection does not publish or forward messages. To stop showing a channel, uncheck it in **Choose channels** or select **Remove from Feed** in its menu. This leaves the server's own announcement subscriptions intact.
 
 Where available, choose **Copy public RSS link** on a profile or **Copy public channel RSS link** in a channel. Paste the link into your feed reader. Profile feeds include text only. Readers may keep a copy after you edit or delete a post.

@@ -3,7 +3,12 @@
 // muting it are the open place's commands (place.ts).
 
 import { callBlock } from '../policy'
-import { Volume2 } from 'lucide-react'
+import { Newspaper, Volume2 } from 'lucide-react'
+import { channelChoices, setChannelChoice } from '../channel_feed/choices'
+import { eligibleChannel } from '../channel_feed/sources'
+import { client } from '../client/client'
+import { feedAvailable } from '../feed_navigation'
+import { openFeed } from '../profile_posts/open_feed'
 import { viewingActions } from './viewing'
 import { channelTarget, type ViewingTarget } from '../viewing'
 import {
@@ -433,7 +438,54 @@ const onCategory = { scope: 'channel', targets: ['category', 'p2p_category'] } a
 const onSeparator = { scope: 'channel', targets: ['separator', 'p2p_separator'] } as const
 const onServer = { scope: 'server', targets: ['server', 'p2p_server'] } as const
 
+// Separate actions keep a stale “Show” command from removing a choice made elsewhere.
+function channelFeedAction(add: boolean): Action {
+  const sourceFor = ({ acct, s, target, server, channel, via }: ActionCtx) => {
+    const here = target.kind === 'none' && !s.home && (via === 'palette' || via === 'key')
+    if (
+      (target.kind !== 'channel' && !here) ||
+      !server ||
+      !channel ||
+      s.guest ||
+      !feedAvailable(s) ||
+      acct !== client.shown() ||
+      acct.identities.coversView()
+    )
+      return null
+    const source = { server, channel: channel.id }
+    if (!eligibleChannel(acct, source)) return null
+    const chosen = channelChoices(acct)
+      .get()
+      .some(c => c.server === server && c.channel === channel.id)
+    return chosen === add ? null : source
+  }
+  return {
+    id: add ? 'channel_show_in_feed' : 'channel_remove_from_feed',
+    title: add ? 'Show in Feed' : 'Remove from Feed',
+    icon: Newspaper,
+    scope: 'channel',
+    targets: ['channel'],
+    keywords: ['channel messages', 'announcements'],
+    order: 490,
+    available: ctx => sourceFor(ctx) !== null,
+    run: ctx => {
+      const source = sourceFor(ctx)
+      if (!source) return
+      const { acct } = ctx
+      const error = setChannelChoice(acct, source, add)
+      if (error !== null) return { kind: 'error', text: error }
+      return {
+        kind: 'ok',
+        text: add ? 'Channel added to your Feed.' : 'Channel removed from your Feed.',
+        open: add ? { label: 'Open Feed', run: () => openFeed(acct, 'channels') } : undefined,
+      }
+    },
+  }
+}
+
 const channelRows: Action[] = [
+  channelFeedAction(true),
+  channelFeedAction(false),
   {
     id: 'channel_join_voice',
     unavailable: ({ s, target }) => (target.kind === 'channel' ? callBlock(s) : null),

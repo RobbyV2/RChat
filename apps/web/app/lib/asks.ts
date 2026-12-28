@@ -91,6 +91,8 @@ export const mediaIdOf = (session: Held, url: string): string | null => session.
 
 // Whether the session is signed in, and whether a guest's media in `server` loads by address.
 export const signedInTo = (session: Held): boolean => session.api.signedIn()
+export const signedInAs = (session: Held, token: Parameters<ApiClient['hasToken']>[0]) =>
+  token !== null && session.api.hasToken(token)
 export const guestMediaOf = (session: Held, server?: string) => session.api.guestMedia(server)
 
 // The bytes behind a media address or an upload, fetched with the session's own credentials.

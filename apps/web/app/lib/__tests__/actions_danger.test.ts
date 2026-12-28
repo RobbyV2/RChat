@@ -51,6 +51,8 @@ const PLAIN: Record<string, string> = {
   member_roles: 'opens the role list; taking a role away is marked there',
   p2p_limits_reset: 'puts your own storage limits back to the defaults',
   server_remove_from_folder: 'moves a server out of a folder on your own rail',
+  channel_remove_from_feed:
+    'hides a channel from your own Feed until you choose Show in Feed again',
   card_forget: 'takes a card off your own Home; it comes back when you visit the place',
   visited_room_remove:
     'takes a published P2P server off your own rail; it comes back when you open its link',
