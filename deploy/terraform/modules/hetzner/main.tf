@@ -25,7 +25,7 @@ variable "server_type" {
 
 variable "image" {
   type    = string
-  default = "ghcr.io/robbyv2/rchat:0.9.0"
+  default = "ghcr.io/robbyv2/rchat:0.9.1"
 }
 
 variable "volume_gb" {

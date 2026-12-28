@@ -7877,7 +7877,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-access-policy"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "memorable-wordlist",
  "rchat-crypto",
@@ -7891,7 +7891,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-app-docs"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
@@ -7912,7 +7912,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-app-sheet"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "ironcalc",
  "quick-xml 0.42.0",
@@ -7922,7 +7922,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-automation"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aho-corasick",
  "jiff",
@@ -7940,7 +7940,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-automation-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "console_error_panic_hook",
  "rchat-automation",
@@ -7952,7 +7952,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-avatar"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "image",
  "serde_json",
@@ -7961,7 +7961,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-cli-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "apple-native-keyring-store",
  "axum",
@@ -8026,7 +8026,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-cli-windows"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "tokio",
  "windows-sys 0.61.2",
@@ -8034,7 +8034,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-client"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -8065,7 +8065,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-client-py"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "pyo3",
  "pyo3-async-runtimes",
@@ -8078,7 +8078,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-content"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "emojis",
  "form_urlencoded",
@@ -8094,7 +8094,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-crypto"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aes-gcm 0.11.1",
  "argon2",
@@ -8121,7 +8121,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-crypto-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "console_error_panic_hook",
  "rchat-crypto",
@@ -8130,7 +8130,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-desktop"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64 0.23.1",
  "gtk",
@@ -8172,7 +8172,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-desktop-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "ashpd",
  "async-channel",
@@ -8204,7 +8204,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-e2ee"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2",
@@ -8230,7 +8230,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-e2ee-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",
@@ -8244,7 +8244,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-fed"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -8297,7 +8297,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-identity"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -8316,7 +8316,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-media-strip"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "hex",
  "image",
@@ -8327,7 +8327,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-media-strip-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "rchat-media-strip",
  "wasm-bindgen",
@@ -8370,7 +8370,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-network-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "rchat-mesh",
  "rchat-netcard",
@@ -8380,7 +8380,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-notify"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -8389,7 +8389,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-p2p"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "rchat-content",
  "rchat-crypto",
@@ -8406,7 +8406,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-p2p-acl"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "indexmap 2.14.2",
  "rchat-content",
@@ -8422,7 +8422,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-p2p-native"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "futures-util",
  "rchat-automation",
@@ -8450,7 +8450,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-p2p-proto"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "rchat-crypto",
  "serde",
@@ -8462,7 +8462,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-p2p-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "console_error_panic_hook",
  "rchat-p2p",
@@ -8472,7 +8472,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-perms"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -8480,7 +8480,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-picture-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "console_error_panic_hook",
  "rchat-avatar",
@@ -8489,7 +8489,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-place"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -8507,11 +8507,11 @@ dependencies = [
 
 [[package]]
 name = "rchat-plugin"
-version = "0.9.0"
+version = "0.9.1"
 
 [[package]]
 name = "rchat-plugin-manifest"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -8519,11 +8519,11 @@ dependencies = [
 
 [[package]]
 name = "rchat-plugin-meter"
-version = "0.9.0"
+version = "0.9.1"
 
 [[package]]
 name = "rchat-pow"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -8544,7 +8544,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-pow-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "rchat-pow",
  "serde_json",
@@ -8553,7 +8553,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-profanity"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "percent-encoding",
  "rustrict",
@@ -8562,7 +8562,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-reports"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -8581,7 +8581,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-server"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aes 0.8.4",
  "age",
@@ -8726,7 +8726,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-settings"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde_json",
 ]
@@ -8742,7 +8742,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-turn-stream"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64 0.22.1",
  "hmac 0.13.0",
@@ -8751,7 +8751,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "console_error_panic_hook",
  "rchat-content",
@@ -8775,7 +8775,7 @@ dependencies = [
 
 [[package]]
 name = "rchat-wire"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "clap",
  "rchat-automation",

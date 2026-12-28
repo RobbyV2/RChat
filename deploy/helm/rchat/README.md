@@ -1,6 +1,6 @@
 # RChat on Kubernetes
 
-Use Helm 3 and Kubernetes 1.27 or later. Select an image built from the matching server source. Set `image.digest` to pin it. An empty tag uses the chart's app version, 0.9.0. During upgrades set the controller namespace explicitly if you previously used ingress-nginx. The default selector now uses the Traefik namespace. The [Terraform modules](../../terraform) install this same chart.
+Use Helm 3 and Kubernetes 1.27 or later. Select an image built from the matching server source. Set `image.digest` to pin it. An empty tag uses the chart's app version, 0.9.1. During upgrades set the controller namespace explicitly if you previously used ingress-nginx. The default selector now uses the Traefik namespace. The [Terraform modules](../../terraform) install this same chart.
 
 ## One copy
 

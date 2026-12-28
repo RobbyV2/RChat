@@ -2,6 +2,6 @@ apiVersion: v2
 name: rchat
 description: A single RChat instance or shared roles with Postgres and Redis
 type: application
-version: 0.2.0
-appVersion: "0.9.0"
+version: 0.2.1
+appVersion: "0.9.1"
 kubeVersion: ">=1.27.0-0"
