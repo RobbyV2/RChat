@@ -17,7 +17,7 @@ import { openMemberNotes } from '../lib/place/member_notes'
 import { askKick, openBan, openTimeout } from '../lib/place/moderation'
 import { HostedServer } from '../lib/place/place'
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type MouseEvent } from 'react'
 import { Pencil, UserCheck, UserX } from 'lucide-react'
 import { missing } from '../lib/api_errors'
 import { Refreshed, useAccountRequest } from './loaded'
@@ -91,6 +91,22 @@ const openFrom = (
   s.openProfile(user, server, x, y)
 }
 
+// Keep pointer, keyboard anchoring and second-press dismissal identical for
+// avatar triggers and labelled actions in a toolbar.
+export function useProfileOpener() {
+  const store = useStoreApi()
+  return (e: MouseEvent<HTMLButtonElement>, user: UserRef, server: string | null) => {
+    e.stopPropagation()
+    const el = e.currentTarget
+    if (e.detail === 0) {
+      const r = el.getBoundingClientRect()
+      openFrom(store, el, user, server, r.right, r.top)
+    } else {
+      openFrom(store, el, user, server, e.clientX, e.clientY)
+    }
+  }
+}
+
 // Opens the profile card of `user` (in `server`) beside it: at the press, or at its end when
 // pressed with the keyboard; pressed again, it closes the card. `focusable={false}` leaves it out
 // of the Tab order (an avatar beside a name that opens the same card).
@@ -105,24 +121,14 @@ export function ProfileButton<const S extends string = never>({
   server: string | null
   focusable?: boolean
 }) {
-  const store = useStoreApi()
+  const open = useProfileOpener()
   return (
     <Pressable
       {...rest}
       tabIndex={focusable ? undefined : -1}
       onClick={e => {
         onClick?.(e)
-        e.stopPropagation()
-        const r = e.currentTarget.getBoundingClientRect()
-        const keyboard = e.detail === 0
-        openFrom(
-          store,
-          e.currentTarget,
-          user,
-          server,
-          keyboard ? r.right : e.clientX,
-          keyboard ? r.top : e.clientY
-        )
+        open(e, user, server)
       }}
     />
   )

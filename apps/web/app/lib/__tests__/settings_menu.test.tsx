@@ -9,6 +9,7 @@ import { registerAppActions } from '../actions/index'
 import { paletteCommands } from '../actions/palette'
 import { runAction } from '../actions/registry'
 import { canOpenLetters } from '../letters/navigation'
+import { rowInsetLook } from '../layout'
 import { home } from './home_instance'
 import { p2pKey } from '../p2p/app'
 import { useStore } from '../store'
@@ -306,6 +307,20 @@ describe('Profile', () => {
     expect(html).toContain('Streamer mode')
     expect(html).not.toContain('Your profile')
     expect(html).not.toContain('Instance ID')
+  })
+
+  test('Appearance insets each theme row once and names the color and hex inputs', () => {
+    const html = signedIn({ kind: 'settings', section: 'general' })
+    const row = (id: string) => html.split(`id="row-user_${id}"`)[1].split('id="row-')[0]
+    for (const id of ['theme', 'theme_library', 'theme_colors']) {
+      expect(row(id).split(rowInsetLook)).toHaveLength(2)
+    }
+    const colors = row('theme_colors')
+    for (const label of ['Accent color', 'Black theme outline']) {
+      expect(colors).toContain(`aria-label="${label}: custom color"`)
+      expect(colors).toContain(`aria-label="${label} hex code"`)
+    }
+    expect(colors.match(/<input[^>]+type="color"[^>]+app-target/g)).toHaveLength(2)
   })
 })
 

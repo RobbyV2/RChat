@@ -30,6 +30,7 @@ import {
   choiceBoxLook,
   choiceInputLook,
   choiceRowLook,
+  colorInputLook,
   fieldCodeLook,
   FIELD_SHAPE_KEYS,
   fieldClassOf,
@@ -1230,6 +1231,32 @@ type FieldName<L extends string> =
   | { label?: undefined; labelShown?: undefined; named: 'outside' }
 
 type FieldProps<L extends string, S extends string> = FieldName<L> & FieldShape & Placed<S>
+
+// The browser opens its platform picker. Compact rows like the role editor use a square well.
+export function ColorInput<const L extends string = never>({
+  value,
+  onChange,
+  square = false,
+  label,
+  named,
+  ...rest
+}: Pick<NativeField, 'disabled' | 'onBlur' | 'title'> &
+  ({ label: Said<L>; named?: undefined } | { label?: undefined; named: 'outside' }) & {
+    value: string
+    onChange: (color: string) => void
+    square?: boolean
+  }) {
+  return (
+    <input
+      {...rest}
+      type="color"
+      aria-label={named === undefined ? label : undefined}
+      value={value}
+      onChange={e => onChange(e.currentTarget.value)}
+      className={colorInputLook(square)}
+    />
+  )
+}
 
 // A field's own props apart from the native ones: its class and what is left for the element.
 function fieldParts<P extends FieldShape & { place?: string }>(props: P, fillByDefault: boolean) {

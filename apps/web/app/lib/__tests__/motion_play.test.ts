@@ -60,7 +60,7 @@ describe('the engine is there only while animations are on', () => {
   test('Motion at Reduced starts it reduced', async () => {
     const l = loader()
     await applyMotion({ ...ON, motion: 'still' }, false, l.load)
-    expect(l.started).toEqual([{ style: 'subtle', custom: {}, reduced: true }])
+    expect(l.started).toEqual([{ style: 'lively', custom: {}, reduced: true }])
   })
 
   test('switching to reduced motion stops movement before the import completes', async () => {

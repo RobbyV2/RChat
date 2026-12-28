@@ -675,8 +675,8 @@ function WaitingSection({ at, config }: { at: OnboardingAt; config: OnboardingCo
   }
   return (
     <Stack gap="sm" data-waiting-list>
-      <Row gap="sm">
-        <p className={`${sectionCls} flex-1`}>Waiting to be let in</p>
+      <Row gap="sm" wrap>
+        <p className={`${sectionCls} min-w-0 grow basis-32 wrap-anywhere`}>Waiting to be let in</p>
         <Button onClick={load} disabled={busy !== null}>
           Refresh
         </Button>

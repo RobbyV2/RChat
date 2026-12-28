@@ -1,10 +1,12 @@
-// Run with bun scripts/letters_browser.ts and Playwright Chromium installed.
+// Run with bun scripts/letters_browser.ts and Playwright Chromium installed, or BROWSER=webkit.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright-core'
+import { chromium, devices, webkit } from 'playwright-core'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { apiTail } from '../apps/web/app/lib/api_version'
+import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
+import { measure } from './layout_audit_measure'
 import type {
   DraftView,
   LetterRule,
@@ -30,6 +32,7 @@ const { css } = await postcss([tailwind({ base: fileURLToPath(base) })]).process
 
 const letter = (folder: string): LetterSummary => ({
   cid: folder,
+  author: 'alex',
   subject: folder === 'archive' ? 'Trip itinerary' : 'Meeting minutes',
   snippet: 'Where should we meet?',
   last_at: 1797200000,
@@ -70,14 +73,26 @@ const thread: LetterThread = {
   ],
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+const browser =
+  process.env.BROWSER === 'webkit'
+    ? await webkit.launch()
+    : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 try {
-  for (const hasTouch of [false, true]) {
-    const page = await browser.newPage({
-      hasTouch,
-      viewport: hasTouch ? { width: 360, height: 640 } : { width: 1280, height: 800 },
-      deviceScaleFactor: hasTouch ? 2 : 1,
-    })
+  for (const [name, device, scale, expanded] of [
+    ['desktop', { viewport: { width: 1280, height: 800 }, hasTouch: false }, 1, false],
+    [
+      'phone',
+      { viewport: { width: 360, height: 640 }, hasTouch: true, deviceScaleFactor: 2 },
+      1,
+      false,
+    ],
+    ['small', devices['iPhone SE'], 2, false],
+    ['iphone', devices['iPhone SE'], 1, true],
+    ['pixel', devices['Pixel 8'], 1, true],
+    ['mailbox', { viewport: { width: 1280, height: 800 }, hasTouch: false }, 1, true],
+  ] as const) {
+    const hasTouch = device.hasTouch
+    const page = await browser.newPage(device)
     page.setDefaultTimeout(5000)
     const errors: Error[] = []
     page.on('pageerror', error => errors.push(error))
@@ -97,7 +112,7 @@ try {
       if (url.origin === 'https://shown.test' && url.pathname === '/')
         return route.fulfill({
           contentType: 'text/html',
-          body: `<!doctype html><html data-theme="${hasTouch ? 'light' : 'dark'}"><meta name="viewport" content="width=device-width"><style>${css}main{height:100dvh;display:flex;flex-direction:column;max-width:26rem}</style><body><script type="module" src="/bundle.js"></script></body></html>`,
+          body: `<!doctype html><html data-theme="${hasTouch ? 'light' : 'dark'}"><meta name="viewport" content="width=device-width"><style>${css}html{--app-zoom:${scale}}main{height:100dvh;display:flex;flex-direction:column;${expanded ? '' : 'max-width:26rem'}}</style><body><script type="module" src="/bundle.js"></script></body></html>`,
         })
       if (url.origin === 'https://shown.test' && url.pathname === '/bundle.js')
         return route.fulfill({ contentType: 'application/javascript', body: js })
@@ -181,25 +196,43 @@ try {
       }
       return route.abort()
     })
-    await page.goto('https://shown.test/')
+    const pending = page.waitForRequest(req => req.url().includes('folder=inbox'))
+    await page.goto('https://shown.test/' + (expanded ? '#letters' : ''))
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const field = (name: string) => page.getByRole('textbox', { name, exact: true })
-    const noOverflow = async () =>
+    const recipient = (name: string) => page.getByRole('combobox', { name, exact: true })
+    const chooseFolder = async (name: string) => {
+      const rail = page.getByRole('navigation', { name: 'Letter folders' })
+      if (await rail.isVisible()) {
+        await rail.getByText(name, { exact: true }).click()
+        return
+      }
+      await page.getByRole('button', { name: /choose folder/i }).click()
+      const picker = page.getByRole('dialog', { name: 'Letter folders' })
+      await picker.getByText(name, { exact: true }).click()
+      await picker.waitFor({ state: 'hidden' })
+    }
+    const noOverflow = async () => {
       assert.ok(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth))
-    const screenshot = async (name: string) => {
+      const { layout, frame } = await measure(page)
+      const issues = layoutIssues(layout, frame).map(describeIssue)
+      assert.deepEqual(issues, [], name)
+    }
+    const screenshot = async (scene: string) => {
       const dir = process.env.LETTERS_SHOTS
       if (dir)
         await page.locator('main').screenshot({
-          path: `${dir}/${hasTouch ? 'phone' : 'desktop'}-${name}.png`,
+          path: `${dir}/${name}-${scene}.png`,
           scale: 'css',
         })
     }
     // Finish the inbox request last. It must not displace the selected archive.
-    const pending = page.waitForRequest(req => req.url().includes('folder=inbox'))
-    await page.getByRole('tab', { name: 'Letters' }).click()
+    if (!expanded) await page.getByRole('tab', { name: 'Letters' }).click()
     await pending
-    await page.getByText('Archive', { exact: true }).click()
-    const row = page.getByText(archive.subject, { exact: true })
+    await chooseFolder('Archive')
+    const row = page
+      .getByRole('list', { name: 'Letters' })
+      .getByText(archive.subject, { exact: true })
     await row.waitFor()
     inbox.resolve()
     await page.waitForLoadState('networkidle')
@@ -222,6 +255,21 @@ try {
     await page.getByText('Outside the museum at noon?').waitFor()
     await noOverflow()
     await screenshot('reader')
+    await button('More letter actions').click()
+    await button('Pin').waitFor()
+    await button('Move to trash').waitFor()
+    await page.keyboard.press('Escape')
+    for (const action of ['Forward a copy', 'Forward as text']) {
+      await button('Forward').click()
+      await button(action).click()
+      await page.getByRole('dialog', { name: 'Forward message' }).waitFor({ state: 'hidden' })
+      assert.equal(await recipient('To').inputValue(), '')
+      assert.equal(
+        (await field('Message').inputValue()).includes('Outside the museum'),
+        action === 'Forward as text'
+      )
+      await button('Close composer').click()
+    }
     await button('Reply').click()
     await field('Message').fill('See you there!')
     await button('Send').click()
@@ -235,7 +283,12 @@ try {
     assert.equal(marked, 1)
     await row.click()
     await button('Reply all').first().click()
-    await field('Message').fill('This works for everyone.')
+    await recipient('Cc').waitFor()
+    assert.equal(await recipient('Bcc').count(), 0)
+    // An unbroken reference must wrap in both the timeline and a selected branch.
+    await field('Message').fill(
+      'This works for everyone. Reference ' + 'abcdefgh12345678'.repeat(12)
+    )
     await button('Send').click()
     await field('Message').waitFor({ state: 'detached' })
     const [replyPath, replyAll] = sent[1]
@@ -246,20 +299,30 @@ try {
     assert.deepEqual(replyAll.bcc, [])
 
     await button('New letter').click()
-    await field('To').fill('Bob, bob@owner.test')
+    await recipient('To').fill('Bob, bob@owner.test')
     await field('Subject').fill('Tomorrow')
+    assert.equal(await button('Remove bob').count(), 1)
     await field('Message').fill('The museum opens at noon.')
     await noOverflow()
     await screenshot('compose')
+    await button('Cc / Bcc').click()
+    await recipient('Bcc').fill('dana')
+    await button('Hide Cc').click()
+    assert.equal(await recipient('Cc').count(), 0)
+    await recipient('Bcc').waitFor()
     await button('Close composer').click()
-    await button('Resume draft').click()
+    await chooseFolder('Drafts')
+    await page.getByRole('button', { name: /Resume draft .*Tomorrow/ }).click()
     assert.equal(await field('Message').inputValue(), 'The museum opens at noon.')
+    assert.equal(await recipient('Bcc').inputValue(), 'dana')
+    assert.equal(await recipient('Cc').count(), 0)
     await button('Send').click()
     await field('Message').waitFor({ state: 'detached' })
     assert.equal(sent.length, 3)
     const [createPath, created] = sent[2]
     assert.equal(createPath, '/letters')
     assert.deepEqual(created.to, ['bob'])
+    assert.deepEqual(created.bcc, ['dana'])
     assert.equal(created.parent, undefined)
     assert.equal(created.body, 'The museum opens at noon.')
     await button('New letter').waitFor()
@@ -278,7 +341,7 @@ try {
     assert.deepEqual(attempts, [saved.id, saved.id])
     assert.equal(saved.parent, 'first')
     assert.equal(saved.updated_at, 1)
-    await page.getByText('Scheduled', { exact: true }).click()
+    await chooseFolder('Scheduled')
     await button('Edit and reschedule').click()
     assert.equal(await field('Message').inputValue(), 'A private scheduled reply')
     assert.equal(await button('Send').count(), 0)
@@ -296,7 +359,7 @@ try {
     assert.deepEqual(canceled, [saved.id])
     assert.equal(drafts.size, 0)
     await button('Back to letters').click()
-    await button('Letter rules').click()
+    await chooseFolder('Letter rules')
     await button('Add rule').click()
     await field('Match text').fill('Travel')
     await page.getByRole('combobox', { name: 'Then' }).selectOption('label')
@@ -321,8 +384,10 @@ try {
     const secondReply = page.getByText(replyAll.body, { exact: true })
     await firstReply.waitFor()
     await secondReply.waitFor()
+    await noOverflow()
     await page.getByRole('heading', { name: archive.subject }).press('t')
     await page.getByText('Branch 2 of 2').waitFor()
+    await noOverflow()
     assert.equal(await firstReply.count(), 0)
     await secondReply.waitFor()
     await page.keyboard.press('[')
@@ -351,10 +416,12 @@ try {
       const picker = page.getByRole('dialog', { name: title, exact: true })
       await picker.waitFor()
       await picker.getByRole('button', { name: confirm, exact: true }).click()
+      await button('Back to Archive').waitFor({ state: 'hidden' })
       await row.waitFor()
       assert.ok((timers.at(-1)?.[fieldName] ?? 0) > Date.now() / 1000)
       await row.click()
       await button(cancel).click()
+      await button('Back to Archive').waitFor({ state: 'hidden' })
       await row.waitFor()
       assert.deepEqual(timers.at(-1), { [fieldName]: null })
       await row.click()
@@ -362,7 +429,7 @@ try {
     await noOverflow()
     assert.deepEqual(errors, [])
     console.log(
-      hasTouch ? 'phone' : 'desktop',
+      name,
       'Letters folders, drafts, scheduled replies, rules, reminders and reply branches passed'
     )
     await page.close()

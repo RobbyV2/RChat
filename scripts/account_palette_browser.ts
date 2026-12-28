@@ -4,14 +4,9 @@ import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, type Page } from 'playwright-core'
+import { browserFixture } from './browser_fixture'
 
-const bundle = await Bun.build({
-  entrypoints: ['apps/web/app/lib/__tests__/browser/account_palette.tsx'],
-  target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
-})
-if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build palette fixture')
-const js = await bundle.outputs[0].text()
+const js = await browserFixture('account_palette')
 const web = fileURLToPath(new URL('../apps/web', import.meta.url))
 const stylesheet = web + '/app/globals.css'
 const { css } = await postcss([tailwind({ base: web })]).process(
@@ -26,7 +21,7 @@ async function checkClose(
   width: number,
   theme: string,
   motion: string,
-  spoiler = false
+  view: 'choices' | 'list' | 'spoiler' = 'choices'
 ) {
   await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
   await page.goto(`https://shown.test/?results&grouped&motion=${motion}&theme=${theme}`)
@@ -39,6 +34,17 @@ async function checkClose(
   else await opener.press('Control+k')
 
   const palette = page.getByRole('dialog', { name: 'Command palette' })
+  // The results list now contains a native select. Motion never copies native
+  // selects, so also exercise a real choice dialog with a copyable combobox.
+  if (view === 'list') await palette.locator('select').waitFor({ state: 'attached' })
+  else {
+    await palette.locator('[data-palette-input]').fill('>Profile pictures')
+    await palette
+      .getByRole('option', { name: /Profile pictures/ })
+      .first()
+      .click()
+    await palette.getByPlaceholder('Filter choices').waitFor()
+  }
   const measurement = await palette.evaluateHandle(async (panel, spoiler) => {
     await Promise.all(panel.getAnimations().map(animation => animation.finished))
     const center = (el: Element) => {
@@ -89,8 +95,10 @@ async function checkClose(
       observer.disconnect()
       return { open, exit, interactive }
     }
-  }, spoiler)
-  if (theme === 'dark') await page.keyboard.press('Escape')
+  }, view === 'spoiler')
+  if (view === 'list') await page.keyboard.press('Escape')
+  else if (theme === 'dark')
+    await palette.getByRole('button', { name: 'Close command palette' }).click()
   else await page.locator('[data-backdrop]').click({ position: { x: 5, y: 5 } })
   await page.locator('[data-palette]').waitFor({ state: 'detached' })
   await page.locator('[data-motion-exit]').first().waitFor({ state: 'detached' })
@@ -101,7 +109,7 @@ async function checkClose(
     `${width} ${theme} ${motion}: open center ${open}, exit center ${exit}, opener focused ${focused}`
   )
   assert(Math.abs(open - width / 2) < 0.5)
-  if (motion === 'off' || spoiler) assert.equal(exit, null)
+  if (motion === 'off' || view !== 'choices') assert.equal(exit, null)
   else
     assert(
       exit !== null && Math.abs(exit - open) < 0.5,
@@ -167,7 +175,7 @@ try {
     .locator('+ dd')
   assert.equal(await ownerMessages.textContent(), '1')
   await owner.getByRole('button', { name: 'Clear index' }).click()
-  await owner.getByText('Cleared', { exact: true }).waitFor()
+  await owner.getByText('Index cleared', { exact: true }).waitFor()
   assert.equal(await ownerMessages.textContent(), '0')
   assert.equal(await shownMessages.textContent(), '1')
   await owner.getByRole('radio', { name: 'Off', exact: true }).click()
@@ -299,7 +307,8 @@ try {
   for (const width of [1280, 390])
     for (const theme of ['dark', 'light'])
       for (const motion of ['subtle', 'lively', 'off']) await checkClose(page, width, theme, motion)
-  await checkClose(page, 1280, 'dark', 'subtle', true)
+  await checkClose(page, 1280, 'dark', 'subtle', 'spoiler')
+  await checkClose(page, 390, 'dark', 'subtle', 'list')
   assert.deepEqual(errors, [])
   console.log(
     'Passed account palette settings, blocked threads, foreground selection, same-brand Switch rows and single/foreign filtered-word reveal'

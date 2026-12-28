@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { ChannelSidebar, DmBlock } from '../../components/channel_sidebar'
 import { ServerHeader } from '../../components/server_header'
 import { AccountProvider } from '../client/react'
+import { navigationListLook } from '../layout'
 import { serverCalled } from '../names'
 import { emptyLayout } from '../nav_layout'
 import { PANE_BOUNDS } from '../pane_widths'
@@ -99,8 +100,13 @@ test('a pinned open DM and an unread DM keep distinct states, order and drag han
   const account = testAccount('reader')
   account.store.setState({
     view: { kind: 'dm', dmId: 1 },
-    dms: [dmWith(1, user('alice')), dmWith(2, user('bob'), { last_message_id: 3 })],
-    layout: { ...emptyLayout, dmPinned: [1] },
+    dms: [
+      dmWith(1, user('alice')),
+      dmWith(2, user('bob'), { last_message_id: 3 }),
+      dmWith(3, user('carol')),
+      dmWith(4, user('dave')),
+    ],
+    layout: { ...emptyLayout, dmPinned: [1, 3] },
     reads: { d2: { lastRead: 1, latest: 3 } },
     readsReady: true,
     dmsMore: false,
@@ -113,6 +119,10 @@ test('a pinned open DM and an unread DM keep distinct states, order and drag han
   )
   expect(html).toContain('<aside aria-label="Direct messages"')
   const [pins, recent] = html.split('data-drop-zone="recent"')
+  for (const group of [pins, recent]) {
+    expect(group).toContain(navigationListLook('none'))
+    expect(group.match(/<button[^>]*data-dm="\d+"[^>]*app-target/g)).toHaveLength(2)
+  }
   expect(pins).toContain('aria-label="Pinned conversations"')
   expect(pins).toContain('data-drop-zone="pinned"')
   expect(pins).toMatch(/<h2[^>]*>.*Pinned.*<\/h2>/)

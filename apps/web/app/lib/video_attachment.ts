@@ -41,10 +41,10 @@ const PILL =
 // Shown on hover and keyboard focus (not the focus a click leaves), always on touch and narrow
 // screens.
 const SHOWN =
-  'opacity-0 group-hover/video:opacity-100 group-has-[:focus-visible]/video:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100'
+  'opacity-0 group-hover/video:opacity-100 video-focus:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100'
 // Hidden, it sits a little lower and smaller, so it lifts into place where that moves.
 const TUCKED =
-  'translate-y-1 scale-95 group-hover/video:translate-y-0 group-hover/video:scale-100 group-has-[:focus-visible]/video:translate-y-0 group-has-[:focus-visible]/video:scale-100 max-md:translate-y-0 max-md:scale-100 pointer-coarse:translate-y-0 pointer-coarse:scale-100'
+  'translate-y-1 scale-95 group-hover/video:translate-y-0 group-hover/video:scale-100 video-focus:translate-y-0 video-focus:scale-100 max-md:translate-y-0 max-md:scale-100 pointer-coarse:translate-y-0 pointer-coarse:scale-100'
 
 // The pill over a video's top right corner.
 export const pillClass = `${PILL} ${SHOWN} ${TUCKED}`

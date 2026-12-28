@@ -21,7 +21,10 @@ export const DateDivider = memo(function DateDivider({ at }: { at: number }) {
       look="select-none"
     >
       <div className="h-px flex-1 bg-outline-variant/60" />
-      <time dateTime={day} className="shrink-0 text-xs font-medium text-on-surface-variant">
+      <time
+        dateTime={day}
+        className="min-w-0 text-center text-xs font-medium wrap-anywhere text-on-surface-variant"
+      >
         {label}
       </time>
       <div className="h-px flex-1 bg-outline-variant/60" />

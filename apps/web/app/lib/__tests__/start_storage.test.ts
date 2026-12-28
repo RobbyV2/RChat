@@ -273,17 +273,17 @@ describe('start-up with working storage', () => {
 
   test('the Animations setting is read at sign-in and for a guest, and reset at sign-out', async () => {
     install({ value: memoryStorage })
-    memoryStorage.setItem('rchat_anim:bob', '{"v":1,"on":true,"motion":"always"}')
+    memoryStorage.setItem('rchat_anim:bob', '{"v":1,"on":true,"motion":"always","style":"subtle"}')
     memoryStorage.setItem('rchat_anim:guest', '{"v":1,"on":true,"motion":"still"}')
     try {
       await st().login({ username: 'bob', password: 'x' } as never)
       expect(st().anim).toEqual({ on: true, motion: 'always', style: 'subtle', custom: {} })
       st().logout()
-      expect(st().anim).toEqual({ on: true, motion: 'device', style: 'subtle', custom: {} })
+      expect(st().anim).toEqual({ on: true, motion: 'device', style: 'lively', custom: {} })
       await st().enterGuest()
-      expect(st().anim).toEqual({ on: true, motion: 'still', style: 'subtle', custom: {} })
+      expect(st().anim).toEqual({ on: true, motion: 'still', style: 'lively', custom: {} })
       st().logout()
-      expect(st().anim).toEqual({ on: true, motion: 'device', style: 'subtle', custom: {} })
+      expect(st().anim).toEqual({ on: true, motion: 'device', style: 'lively', custom: {} })
     } finally {
       memoryStorage.removeItem('rchat_anim:bob')
       memoryStorage.removeItem('rchat_anim:guest')
@@ -307,6 +307,25 @@ describe('start-up with working storage', () => {
     restoreStreamer()
     expect([st().theme, st().streamer]).toEqual(['dark', false])
     memoryStorage.clear()
+  })
+
+  test('fresh devices animate visible pictures and respect saved hover and never choices', () => {
+    install({ value: memoryStorage })
+    const original = client.device.animateMode
+    try {
+      memoryStorage.removeItem('rchat_avatar_motion')
+      restoreStreamer()
+      expect(st().animateMode).toBe('always')
+      for (const mode of ['hover', 'never'] as const) {
+        memoryStorage.setItem('rchat_avatar_motion', mode)
+        restoreStreamer()
+        expect(st().animateMode).toBe(mode)
+        expect(client.device.animateMode).toBe(mode)
+      }
+    } finally {
+      st().setAnimateMode(original)
+      memoryStorage.clear()
+    }
   })
 
   test('what this device draws for people is kept for every account, and a bad value is the default', () => {

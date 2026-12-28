@@ -59,20 +59,20 @@ export function ServerStatusRow({ place, name }: { place: Place; name: NameValue
   if (!feature || !state?.ready) return null
   return (
     <li className="flex min-h-10 items-center" data-status-row>
-      <Row gap="md" place="flex-1">
-        <Name of={name} look="min-w-0 flex-1 truncate text-sm text-on-surface" />
+      <Row gap="md" lineGap="2xs" wrap place="flex-1">
+        <Name of={name} look="min-w-0 max-w-full grow basis-32 truncate text-sm text-on-surface" />
         {state.forced ? (
           <span
             id={id}
             title={FORCED_ONLINE_NOTE}
-            className="shrink-0 text-xs text-on-surface-variant"
+            className="max-w-full text-xs wrap-anywhere text-on-surface-variant"
             data-status-forced
           >
             {FORCED_ONLINE}
           </span>
         ) : (
           <Select
-            place="shrink-0"
+            place="max-w-full shrink-0"
             id={id}
             label={notAName(`Your status in ${called}`)}
             labelShown={false}

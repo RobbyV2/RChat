@@ -39,7 +39,7 @@ import { dragScope, useDrag } from './drag'
 import { VoiceDock } from './voice_grid'
 import { TrustChip } from './trust/status_chip'
 import { Button, IconButton, LinkButton, SideRow } from './controls'
-import { Row, Surface, Stack } from './layout'
+import { NavigationList, Row, Surface, Stack } from './layout'
 import { Sentinel, smallFieldCls } from './ui'
 import { PingBadge } from './ping_badge'
 import { scopePings } from '../lib/pings'
@@ -403,12 +403,11 @@ export function DmBlock({
             {!collapsed && (
               <>
                 {pinned.length > 0 && (
-                  <Stack
+                  <NavigationList
                     as="section"
                     aria-label="Pinned conversations"
                     data-drop-zone="pinned"
                     data-drop-label="Pin"
-                    gap="none"
                     look={`motion-safe:transition-colors ${pinning ? 'bg-primary-container/40' : ''}`}
                     place="shrink-0"
                   >
@@ -428,7 +427,7 @@ export function DmBlock({
                       </Row>
                     </Surface>
                     {pinned.map(row)}
-                  </Stack>
+                  </NavigationList>
                 )}
                 <div
                   data-drop-zone={pinZone ? 'pinned' : undefined}
@@ -535,13 +534,13 @@ export function DmBlock({
                     )}
                   </Surface>
                 )}
-                <div
+                <NavigationList
                   role="group"
                   aria-label="Direct messages"
                   data-drop-zone="recent"
                   data-drop-label="Unpin"
                   data-drop-sorted={sorted ? '' : undefined}
-                  className="flex shrink-0 flex-col"
+                  place="shrink-0"
                 >
                   {rest.map(row)}
                   {rest.length === 0 &&
@@ -573,7 +572,7 @@ export function DmBlock({
                       </Surface>
                     )}
                   {paging && <Sentinel key={dms.length} onVisible={loadMoreDms} />}
-                </div>
+                </NavigationList>
               </>
             )}
           </div>

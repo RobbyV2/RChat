@@ -1,25 +1,48 @@
-// Run with bun scripts/account_inbox_browser.ts and Playwright Chromium installed.
+// Run with bun scripts/account_inbox_browser.ts and Playwright Chromium and Firefox installed.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { apiTail } from '../apps/web/app/lib/api_version'
-import { chromium, firefox } from 'playwright-core'
+import { chromium, firefox, type Locator } from 'playwright-core'
 import type { InboxItem } from '../apps/web/app/lib/types'
+import { browserFixture } from './browser_fixture'
+import { measure } from './layout_audit_measure'
+import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
 
-const entry = fileURLToPath(
-  new URL('../apps/web/app/lib/__tests__/browser/account_inbox.tsx', import.meta.url)
-)
-const bundle = await Bun.build({
-  entrypoints: [entry],
-  target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
-})
-if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build inbox fixture')
-const js = await bundle.outputs[0].text()
+const js = await browserFixture('account_inbox')
 const base = fileURLToPath(new URL('../apps/web', import.meta.url))
 const from = base + '/app/globals.css'
 const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })
+
+// Measure the content box against the actual tab panel, not just its immediate
+// parent. This catches both a bare status line and two nested padded boxes.
+async function checkEmpty(message: Locator) {
+  await message.waitFor()
+  const inset = await message.evaluate(el => {
+    const panel = el.closest('[role="tabpanel"]')!
+    const state = el.closest('[data-empty-state]')!
+    const outer = panel.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    const bounds = state.getBoundingClientRect()
+    const top = state.firstElementChild!.getBoundingClientRect().top
+    const bottom = state.lastElementChild!.getBoundingClientRect().bottom
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    return {
+      left: box.left - outer.left,
+      right: outer.right - box.right,
+      top: top - bounds.top,
+      bottom: bounds.bottom - bottom,
+      overflow: panel.scrollWidth - panel.clientWidth,
+      rem,
+    }
+  })
+  for (const gap of [inset.left, inset.right, inset.top, inset.bottom])
+    assert(Math.abs(gap - inset.rem) < 1, JSON.stringify(inset))
+  assert(inset.overflow <= 1, JSON.stringify(inset))
+  return inset
+}
+
 for (const engine of [chromium, firefox]) {
   const browser = await engine.launch()
   try {
@@ -40,6 +63,7 @@ for (const engine of [chromium, firefox]) {
         const calls: [string, string, unknown][] = []
         const pending = Promise.withResolvers<void>()
         const until = { friends: 3, groups: 0, pings: 0 }
+        let empty = false
         await page.route('**/*', async route => {
           const req = route.request()
           const url = new URL(req.url())
@@ -53,6 +77,11 @@ for (const engine of [chromium, firefox]) {
           if (url.pathname === '/bundle.js')
             return route.fulfill({ contentType: 'application/javascript', body: js })
           const path = apiTail(url.pathname)
+          if (empty && path === '/me/reminders')
+            return route.fulfill({ json: { reminders: [], next: null } })
+          if (empty && path === '/letters') return route.fulfill({ json: [] })
+          if (empty && path === '/inbox')
+            return route.fulfill({ json: { items: [], next: null, until } })
           if (!path?.startsWith('/inbox')) return route.abort()
           calls.push([url.host, path, req.postDataJSON()])
           if (path === '/inbox/read_all') await pending.promise
@@ -98,9 +127,19 @@ for (const engine of [chromium, firefox]) {
         }
         await noOverflow()
         await screenshot('list')
+        const gutter = await row.evaluate(el => {
+          const panel = el.closest('[role="tabpanel"]')!.getBoundingClientRect()
+          const list = el.closest('ul')!.getBoundingClientRect()
+          return [list.left - panel.left, panel.right - list.right]
+        })
+        assert(
+          gutter.every(gap => Math.abs(gap - 6) < 1),
+          JSON.stringify(gutter)
+        )
         const search = page.getByLabel('Search loaded notifications')
         await search.fill('absent')
         await row.waitFor({ state: 'detached' })
+        await checkEmpty(page.getByText('No matches in the loaded notifications.'))
         await button('Clear filters').first().click()
         await row.waitFor()
         const actionInView = async (name: string) => {
@@ -163,6 +202,66 @@ for (const engine of [chromium, firefox]) {
           scheme,
           'account reads and filters passed'
         )
+        empty = true
+        await page.goto('https://shown.test/?empty')
+        await page.locator('[data-inbox-button]').click()
+        await page.locator('[data-view-actor]').first().waitFor()
+        const tabs = [
+          ['Unread', "You're all caught up."],
+          ['All', 'No notifications yet.'],
+          ['Reminders', 'No reminders. Use Remind me on a message.'],
+          ['Letters', 'No letters yet. Choose New letter to start a conversation.'],
+        ] as const
+        for (const enlarged of hasTouch ? [false, true] : [false]) {
+          if (enlarged) {
+            await page.setViewportSize({ width: 320, height: 700 })
+            await page.evaluate(() =>
+              document.documentElement.style.setProperty('--app-zoom', '1.4')
+            )
+          }
+          for (const [tab, line] of tabs) {
+            await page.getByRole('tab', { name: tab, exact: true }).click()
+            const message = page.getByRole('tabpanel').getByText(line, { exact: true })
+            const inset = await checkEmpty(message)
+            const close = await button('Close inbox').boundingBox()
+            assert(
+              close && close.x + close.width <= page.viewportSize()!.width + 1,
+              JSON.stringify(close)
+            )
+            if (hasTouch) assert(close.width >= 44 && close.height >= 44)
+            assert(!enlarged || inset.rem > 20)
+            console.log(
+              engine.name(),
+              page.viewportSize()!.width,
+              scheme,
+              tab,
+              JSON.stringify(inset)
+            )
+            await screenshot((enlarged ? 'enlarged-' : 'empty-') + tab)
+          }
+        }
+        if (hasTouch && scheme === 'dark') {
+          await page.setViewportSize({ width: 320, height: 568 })
+          await page.goto('https://shown.test/?notices')
+          await page.evaluate(() => document.documentElement.style.setProperty('--app-zoom', '2'))
+          await page.locator('[data-inbox-button]').click()
+          const notice = page.getByText('Welcome to the garden', { exact: true })
+          await notice.waitFor()
+          for (const tab of ['Unread', 'Reminders']) {
+            await page.getByRole('tab', { name: tab, exact: true }).click()
+            if (tab === 'Unread') {
+              await button('Dismiss').click({ trial: true })
+              await button('Open').click({ trial: true })
+            } else {
+              await notice.waitFor({ state: 'detached' })
+              await page.getByText('No reminders. Use Remind me on a message.').waitFor()
+            }
+            const { layout, frame } = await measure(page)
+            assert.deepEqual(layoutIssues(layout, frame).map(describeIssue), [], tab)
+            await screenshot('notices-' + tab)
+          }
+        }
+        assert.deepEqual(errors, [])
         await page.close()
       }
   } finally {

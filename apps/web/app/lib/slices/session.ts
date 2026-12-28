@@ -6,13 +6,8 @@ import { hasAuthenticator, setupRequired } from '../identity/protections'
 import { recoveryLeftLine } from '../identity/totp_display'
 import { rememberedDevice, signInFailure, type CodeStep } from '../identity/sign_in'
 import { START as signInStart } from '../identity/second_factor'
-import {
-  afterRegister,
-  onboardingKey,
-  onboardingValue,
-  parseOnboarding,
-  reopen,
-} from '../onboarding'
+import { afterRegister, onboardingKey, onboardingValue, restoredTour, reopen } from '../onboarding'
+import { newToChat } from '../client/introduction'
 import { VIEWED_HISTORY_ENABLED } from '../offline/availability'
 import { fxConfig } from '../fx/config_target'
 import { forgetViewed } from '../offline/viewed'
@@ -844,9 +839,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       ...(same
         ? {}
         : {
-            tour: parseOnboarding(
-              readLocal(accountStorage(home).key(onboardingKey(fresh.username)))
-            ),
+            tour: restoredTour(readLocal(accountStorage(home).key(onboardingKey(fresh.username)))),
             slowPosts: restoreSlowPosts(acct, fresh.username),
             layout: readLayout(fresh.username),
             emoji: readEmoji(fresh.username),
@@ -1800,7 +1793,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (
       path === '/auth/register' &&
       get().token?.same(Secret.of(response.token)) &&
-      get().settings.onboarding
+      get().settings.onboarding &&
+      newToChat(get()) &&
+      !client.device.introduction.seen()
     )
       get().setTour(afterRegister())
   }
@@ -2499,6 +2494,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     setTour: tour => {
       const { me, guest } = get()
       if (!me || guest) return
+      client.device.introduction.dismiss()
       writeLocal(accountStorage(home).key(onboardingKey(me.username)), onboardingValue(tour))
       set({ tour })
     },

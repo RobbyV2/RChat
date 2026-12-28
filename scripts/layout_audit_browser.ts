@@ -6,7 +6,8 @@
 // share one center line, group headings as close to the block above them as to their own rows,
 // and radios or checks off the middle of their row's first line (lib/layout_audit.ts).
 // SCENES=a,b runs only those scenes, FRAMES=a,b only those frames (the `-vintage` frames open
-// in the vintage style).
+// in the vintage style). FRAMES=small-zoom tests a 320px phone with 200% app text.
+// LAYOUT_SHOTS=<dir> saves the measured screens on a disposable test instance.
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
@@ -147,6 +148,7 @@ interface Frame {
   height: number
   theme: 'dark' | 'light'
   phone: boolean
+  zoom?: number
   touch?: boolean
   // The app style the frame opens in; Standard when absent.
   style?: 'vintage'
@@ -159,6 +161,7 @@ const FRAMES: Frame[] = [
   { name: 'desktop-light', width: 1280, height: 800, theme: 'light', phone: false },
   { name: 'phone-dark', width: 390, height: 844, theme: 'dark', phone: true },
   { name: 'phone-light', width: 390, height: 844, theme: 'light', phone: true },
+  { name: 'small-zoom', width: 320, height: 568, theme: 'dark', phone: true, zoom: 2 },
   { name: 'zfold-cover-dark', width: 344, height: 882, theme: 'dark', phone: true },
   { name: 'duo-folded-dark', width: 390, height: 700, theme: 'dark', phone: true },
   { name: 'zfold-unfolded-dark', width: 717, height: 829, theme: 'dark', phone: true },
@@ -322,6 +325,12 @@ const SCENES: Record<string, Scene> = {
   },
   channel: async (page, s, f) => {
     await channel(page, s, f)
+    const topic = page.locator('header [data-topic]:visible').first()
+    if (f.zoom && (await topic.count())) {
+      const label = await topic.locator('span').first().boundingBox()
+      if (!label || label.width < 1 || label.height < 16)
+        throw new Error(`The channel topic text is clipped (${JSON.stringify(label)})`)
+    }
     await page
       .locator('[data-thread-chip]:visible')
       .first()
@@ -1248,6 +1257,11 @@ async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, f: 
     },
     [f.theme, f.style ?? 'standard'] as const
   )
+  if (f.zoom)
+    await ctx.addInitScript(
+      zoom => localStorage.setItem('rchat_display', JSON.stringify({ v: 1, zoom })),
+      f.zoom
+    )
   return ctx
 }
 
@@ -1286,10 +1300,19 @@ try {
           await settle(page, 250)
         }
         if ((await run(page, s, f)) === 'skip') continue
+        if (f.zoom) {
+          const size = await page.evaluate(() =>
+            parseFloat(getComputedStyle(document.documentElement).fontSize)
+          )
+          if (Math.abs(size - f.zoom * 16) > 0.5)
+            throw new Error(`Unexpected root font size ${size}`)
+        }
+        if (process.env.LAYOUT_SHOTS)
+          await page.screenshot({ path: `${process.env.LAYOUT_SHOTS}/${f.name}-${name}.png` })
         const m = await measure(page)
         const found = [
           ...layoutIssues(m.layout, m.frame).map(describeIssue),
-          ...auditIssues(m.audit).map(describeAudit),
+          ...auditIssues(m.audit, 0.5, f.zoom).map(describeAudit),
         ]
         faults += found.length
         console.log(

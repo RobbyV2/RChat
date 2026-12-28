@@ -1,7 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { useRef, useState } from 'react'
-import { BannerStack } from '../../../components/banner'
-import { PushBanner } from '../../../components/push_device'
+import { PushOffer } from '../../../components/push_device'
 import SettingsMenu from '../../../components/settings_menu'
 import ServerSettings from '../../../components/server_settings'
 import { HostedChannelFeatures } from '../../../components/features_section'
@@ -9,6 +8,9 @@ import WebhooksDialog from '../../../components/webhooks_dialog'
 import AuditLogDialog from '../../../components/audit_log'
 import { OnboardingTour } from '../../../components/onboarding/tour'
 import { TourCard } from '../../../components/onboarding/tour_card'
+import { GuideEditor } from '../../../components/onboarding_join/editor'
+import { JoinRules } from '../../../components/onboarding_join/steps'
+import { PolicySummary } from '../../../components/settings/account_limits'
 import { afterRegister, onboardingKey, parseOnboarding } from '../../onboarding'
 import { readLocal } from '../../instances'
 import { accountStorage } from '../../client/keys'
@@ -94,7 +96,8 @@ const me: Me = {
 document.documentElement.style.setProperty('--safe-top', '32px')
 shown.api.setToken(Secret.of('reader-token'))
 shown.store.setState(s => ({
-  me,
+  // The introduction is offered only before joining a server or starting a real DM.
+  me: scene === 'tour' ? { ...me, servers: [] } : me,
   guest: false,
   settings: {
     ...s.settings,
@@ -103,6 +106,7 @@ shown.store.setState(s => ({
     backup_phrase: scene === 'tour' ? part === 'phrase' : s.settings.backup_phrase,
   },
   settingsLoaded: true,
+  readsReady: true,
   tour:
     scene === 'tour'
       ? (parseOnboarding(readLocal(accountStorage(shown.conn).key(onboardingKey(me.username)))) ??
@@ -169,6 +173,7 @@ shown.store.setState(s => ({
         ? { kind: 'server_settings', server: 'garden' }
         : null,
 }))
+if (scene === 'tour') shown.home.loadHome(me.username)
 shown.identities.setAccount(me.username)
 const identity = shown.identities.get()!
 
@@ -283,6 +288,38 @@ function Fields() {
         <NameInput aria-label="Member" placeholder="Private placeholder" />
         <NameArea aria-label="Notes" defaultValue="Private notes" rows={3} />
         <Button place="w-full">Continue</Button>
+      </Stack>
+    </Dialog>
+  )
+}
+
+function Groups() {
+  return (
+    <Dialog title="Group headings" onClose={() => {}}>
+      <Stack gap="lg">
+        <JoinRules
+          config={{
+            rules: { intro: 'Read these first', items: [{ id: 'kind', text: 'Be kind' }] },
+          }}
+        />
+        <GuideEditor
+          at={{ textChannels: () => [{ id: '1', name: 'general' }], wireId: Number }}
+          config={{}}
+          change={() => {}}
+          disabled={false}
+        />
+        <PolicySummary
+          policy={{
+            label: null,
+            message: null,
+            restricted: [],
+            values: { message_chars: 4000 },
+            unenforceable: [],
+            listed: { count: 0, items: [], more: false },
+            auto_join: { count: 1, items: [{ key: 'garden', name: 'Garden' }], more: false },
+            rev: 1,
+          }}
+        />
       </Stack>
     </Dialog>
   )
@@ -408,13 +445,7 @@ root.render(
         ))}
       </div>
     </div>
-    {scene === 'push' && (
-      <div className="banner-stack">
-        <BannerStack>
-          <PushBanner covered={false} />
-        </BannerStack>
-      </div>
-    )}
+    {scene === 'push' && <PushOffer />}
     {scene === 'tour' && <OnboardingTour />}
     <SettingsMenu />
     <ServerSettings />
@@ -425,5 +456,6 @@ root.render(
     {scene === 'nested' && <Nested />}
     {scene === 'prompts' && <Prompts />}
     {scene === 'fields' && <Fields />}
+    {scene === 'groups' && <Groups />}
   </AccountProvider>
 )

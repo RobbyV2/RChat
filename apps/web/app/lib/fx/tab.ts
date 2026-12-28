@@ -93,7 +93,12 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     screen: () => ({
       compact: compact.matches,
       dpr: window.devicePixelRatio || 1,
-      ink: getComputedStyle(document.documentElement).getPropertyValue('--color-on-surface').trim(),
+      // Only a new sprite atlas needs a resolved style, never a pre-roll or rejected request.
+      get ink() {
+        return getComputedStyle(document.documentElement)
+          .getPropertyValue('--color-on-surface')
+          .trim()
+      },
     }),
     input(kind) {
       const current = active()

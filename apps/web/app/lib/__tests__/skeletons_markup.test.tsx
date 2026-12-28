@@ -142,10 +142,17 @@ describe('where skeletons show', () => {
     const empty = renderToStaticMarkup(<MessagePane onMenu={() => {}} onMembers={() => {}} />)
     expect(empty).not.toContain('data-skeleton')
     expect(empty).toContain('No messages here yet')
-    put({ messages: { c1: [msg(5, { channel_id: 1 })] }, stale: { c1: true } })
+    const rows = [msg(5, { channel_id: 1, content: 'Already cached' })]
+    put({ messages: { c1: rows }, stale: { c1: true } })
     const cached = renderToStaticMarkup(<MessagePane onMenu={() => {}} onMembers={() => {}} />)
     expect(cached).toContain('data-skeleton="messages"')
     expect(cached).toContain('invisible overflow-y-auto')
+    expect(cached).toContain('data-message-list')
+    expect(cached).not.toContain('Already cached')
+    put({ stale: {} })
+    const ready = renderToStaticMarkup(<MessagePane onMenu={() => {}} onMembers={() => {}} />)
+    expect(ready).toContain('Already cached')
+    expect(ready).not.toContain('data-skeleton="messages"')
   })
 
   test('a thread with replies loads them under placeholders, one without replies does not', () => {

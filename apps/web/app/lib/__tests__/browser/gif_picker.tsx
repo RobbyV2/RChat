@@ -36,6 +36,7 @@ const preview =
   '/api/v1/gifs/file?' +
   new URLSearchParams({
     u: 'https://media.example.org/preview.gif',
+    e: '9999999999',
     s: 'a'.repeat(64),
   })
 const page = async (q: string) => {

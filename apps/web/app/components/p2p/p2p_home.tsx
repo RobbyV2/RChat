@@ -96,7 +96,7 @@ import { ConversationRow } from '../conversation_row'
 import { P2pDm } from '../../lib/place/place'
 import { noticeOf } from '../../lib/place/conversation'
 import { DmListSkeleton } from '../skeletons'
-import { Row, Stack, Surface, Inset } from '../layout'
+import { NavigationList, Row, Stack, Surface, Inset } from '../layout'
 import { ClosedComposer } from '../composer_frame'
 import { time } from '../../lib/platform/time'
 import { Button, IconButton, LinkButton, Tile, CardButton } from '../controls'
@@ -714,11 +714,11 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
                       Contacts ({list.length})
                     </p>
                   </Surface>
-                  <Stack as="ul" gap="none">
+                  <NavigationList as="ul">
                     {list.map(c => (
                       <ContactRow key={c.ik} c={c} presence={presence[c.ik] ?? 'offline'} />
                     ))}
-                  </Stack>
+                  </NavigationList>
                 </Stack>
               )
             )}
@@ -728,11 +728,11 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
                   {showBlocked ? 'Hide blocked' : `Blocked (${blockedList.length})`}
                 </Button>
                 {showBlocked && (
-                  <Stack as="ul" gap="none" place="w-full">
+                  <NavigationList as="ul" place="w-full">
                     {blockedList.map(c => (
                       <ContactRow key={c.ik} c={c} presence="offline" />
                     ))}
-                  </Stack>
+                  </NavigationList>
                 )}
               </Stack>
             )}

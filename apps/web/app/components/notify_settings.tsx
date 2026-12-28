@@ -5,7 +5,9 @@ import { Covered } from './covered'
 import { useP2p } from '../lib/client/p2p_react'
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { useStore } from '../lib/store'
+import { errorText, useStore } from '../lib/store'
+import { useAccount } from '../lib/client/react'
+import { allowNotifications, notificationBlock } from '../lib/platform/notifications'
 import { notifications, type NoticeHandle, type Permission } from '../lib/platform'
 import { desktopInfo, inShell, watchTray } from '../lib/platform/desktop'
 import { ruleSummary, type NotifyScope, type Rule } from '../lib/notify'
@@ -45,20 +47,22 @@ const serverPermission = (): Permission => 'default'
 
 // The OS can suppress a notification even when the shell reports permission.
 // A click provides an end-to-end check without exposing any account details.
-function DesktopTest() {
+function TestNotification({ desktop }: { desktop: boolean }) {
   const [muted, setMuted] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const test = useRef<NoticeHandle | null>(null)
   useEffect(() => {
-    const stop = watchTray(
-      tray => setMuted(tray.muted),
-      () => {}
-    )
+    const stop =
+      desktop &&
+      watchTray(
+        tray => setMuted(tray.muted),
+        () => {}
+      )
     return () => {
-      stop()
+      if (stop) stop()
       test.current?.close()
     }
-  }, [])
+  }, [desktop])
   if (muted)
     return (
       <p role="status" className="text-xs text-on-surface-variant">
@@ -66,6 +70,7 @@ function DesktopTest() {
       </p>
     )
   const send = () => {
+    test.current?.close()
     test.current = notifications().show({
       title: 'RChat',
       body: 'Select this test notification to return to RChat.',
@@ -93,67 +98,55 @@ function DesktopTest() {
 }
 
 export function DesktopSwitch() {
+  const account = useAccount()
   const on = useStore(s => s.notifyPrefs.desktop)
   const setDesktop = useStore(s => s.setDesktopNotify)
-  const [help, setHelp] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
   const permission = useSyncExternalStore(subscribePermission, readPermission, serverPermission)
   const phone = !!notifications().reminder
   const desktop = inShell() && desktopInfo() !== null
-  const blocked =
-    phone || desktop
-      ? 'Allow notifications in your device settings, then try again.'
-      : "Notifications are blocked for this site. Allow them in your browser's site settings, then try again."
-
-  const toggle = (next: boolean) => {
-    setHelp(null)
-    if (!next) {
-      setDesktop(false)
-      return
+  const blocked = notificationBlock(permission, phone || desktop)
+  const toggle = async (next: boolean) => {
+    setError(null)
+    if (!next) return setDesktop(false)
+    const session = account.lifetime.sessionMark()
+    setAsking(true)
+    try {
+      await allowNotifications(notifications(), phone || desktop)
+      if (!session.aborted) setDesktop(true)
+    } catch (cause) {
+      if (!session.aborted) setError(errorText(cause))
+    } finally {
+      setAsking(false)
     }
-    const now = notifications().permission()
-    if (now === 'unsupported') {
-      setHelp("This browser can't show desktop notifications.")
-      return
-    }
-    if (now === 'granted') {
-      setDesktop(true)
-      return
-    }
-    if (now === 'denied') {
-      setHelp(blocked)
-      return
-    }
-    void notifications()
-      .requestPermission()
-      .then(p => {
-        if (p === 'granted') setDesktop(true)
-        else setHelp(p === 'denied' ? blocked : 'Permission was not granted.')
-      })
   }
-
+  const test = on && permission === 'granted' && !phone
+  const problem = !blocked && permission !== 'granted' && error
   return (
     <>
       <SettingSwitch
         label={phone ? 'Device notifications' : 'Desktop notifications'}
-        value={on && permission === 'granted'}
+        value={on}
+        disabled={asking || (!!blocked && !on)}
+        hint={
+          blocked ??
+          (phone
+            ? 'Alerts while the app runs and reminders even when closed. Message text stays private.'
+            : 'While RChat is in the background. Streamer mode hides names and messages.')
+        }
         onChange={toggle}
       />
-      <SettingNotes>
-        {help && permission !== 'granted' ? (
-          <p role="alert" className="text-xs text-error">
-            {help}
-          </p>
-        ) : (
-          <p className="text-xs text-on-surface-variant">
-            {phone
-              ? 'Shows alerts in the background. Reminders can arrive when the app is closed. Their notes stay in the app.'
-              : desktop
-                ? 'Shows alerts for this account while RChat is running in the background. Streamer mode hides names and message text.'
-                : 'Shows a system notification for anything that would pop up here, while this tab is in the background. Streamer mode leaves out names and message text.'}
-          </p>
-        )}
-        {desktop && permission === 'granted' && <DesktopTest />}
-      </SettingNotes>
+      {(problem || test) && (
+        <SettingNotes>
+          {problem && (
+            <p role="alert" className="text-xs text-error">
+              {problem}
+            </p>
+          )}
+          {test && <TestNotification desktop={desktop} />}
+        </SettingNotes>
+      )}
     </>
   )
 }
@@ -296,32 +289,32 @@ export function NotificationsSection() {
   return (
     <Stack gap="2xl">
       <section>
-        <p className={sectionCls}>{notifications().reminder ? 'This device' : 'Desktop'}</p>
+        <p className={sectionCls}>This device</p>
         <DesktopSwitch />
+        {push && pushSupported() && <DevicePushSettings />}
       </section>
-      {push && pushSupported() && <DevicePushSettings />}
       {push && <PushAccountSettings />}
-      <section>
-        <Row gap="sm" justify="between">
-          <p className={sectionCls}>Custom settings</p>
-          {any && <Button onClick={resetAll}>Reset all</Button>}
-        </Row>
-        <SettingNotes gap="lg">
-          <p className="text-xs text-on-surface-variant">
-            Servers notify you for @mentions, replies and reactions. DMs notify you for every
-            message. Right-click or long-press a server, channel or DM to mute it or change this.
-          </p>
-          {!any && <p className="text-sm text-on-surface-variant">No custom settings yet.</p>}
-        </SettingNotes>
-        {any && (
+      {any && (
+        <section>
+          <Row gap="sm" justify="between">
+            <p className={sectionCls}>Custom settings</p>
+            <Button onClick={resetAll}>Reset all</Button>
+          </Row>
           <Stack gap="2xs">
             <Group title="Servers" list={serverList} now={now} />
             <Group title="Channels" list={channelList} now={now} />
             <Group title="DMs" list={dmList} now={now} />
             <Group title="P2P" list={p2pList} now={now} />
           </Stack>
-        )}
-      </section>
+        </section>
+      )}
+      {!any && (
+        <SettingNotes>
+          <p className="text-xs text-on-surface-variant">
+            Right-click or long-press a server, channel or DM to mute it or change its alerts.
+          </p>
+        </SettingNotes>
+      )}
     </Stack>
   )
 }

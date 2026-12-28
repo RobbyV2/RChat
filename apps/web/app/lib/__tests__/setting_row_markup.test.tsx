@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { SettingNotes, SettingRow } from '../../components/settings_fields'
 import { RadioRow } from '../../components/controls'
+import { FieldError } from '../../components/ui'
 
 const insets = (html: string) => html.match(/px-\(--space-md\) py-\(--space-sm\)/g)?.length ?? 0
 
@@ -46,6 +47,17 @@ test('a setting in the notes of another adds no inset of its own', () => {
     </SettingNotes>
   )
   expect(insets(nested)).toBe(1)
+})
+
+test('an empty error slot collapses on its own and inside a setting', () => {
+  const slot = (
+    <SettingNotes>
+      <FieldError message={null} />
+    </SettingNotes>
+  )
+  for (const content of [slot, <SettingRow key="style" title="Style" notes={slot} />]) {
+    expect(renderToStaticMarkup(content)).toMatch(/<div class="[^"]*empty:hidden[^"]*"><\/div>/)
+  }
 })
 
 test('the title is the wrapping label itself when an action sits beside a field', () => {

@@ -5,15 +5,11 @@ import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, type Locator } from 'playwright-core'
 import type { ConfigShare } from '../apps/web/app/lib/api/gen'
+import { browserFixture } from './browser_fixture'
+import { serveBrowserCrypto } from './browser_crypto'
 
 const local = (path: string) => fileURLToPath(new URL('../' + path, import.meta.url))
-const bundle = await Bun.build({
-  entrypoints: [local('apps/web/app/lib/__tests__/browser/account_overlays.tsx')],
-  target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
-})
-if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build overlay fixture')
-const js = await bundle.outputs[0].text()
+const js = await browserFixture('account_overlays')
 const stylePath = local('apps/web/app/globals.css')
 const { css } = await postcss([tailwind({ base: local('apps/web') })]).process(
   await Bun.file(stylePath).text(),
@@ -60,13 +56,6 @@ try {
       await page.route('**/*', async route => {
         const req = route.request()
         const url = new URL(req.url())
-        if (/^\/wasm\/rchat_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
-          return route.fulfill({
-            path: local('apps/web/public' + url.pathname),
-            contentType: url.pathname.endsWith('.wasm')
-              ? 'application/wasm'
-              : 'application/javascript',
-          })
         if (url.pathname.includes('/config_shares')) {
           calls.push([url.host, req.headers().authorization, req.method(), url.pathname])
           let result
@@ -88,6 +77,7 @@ try {
           body: `<html data-theme="${colorScheme}"><meta name="viewport" content="width=device-width"><style>${css}</style><body><script type="module" src="/bundle.js"></script></body></html>`,
         })
       })
+      await serveBrowserCrypto(page)
       await page.goto('https://shown.test/?enrollment')
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('P2P settings').click()

@@ -66,6 +66,16 @@ export function ComposeRecipients({
     commit(null)
     change([...parts, text].join(', '))
   }
+  const finish = () => {
+    // The delivery list already treats a local username and its qualified
+    // address as one recipient. Show one removable chip for that same person.
+    const parsed = hostedAddresses(value, host)
+    if (!parsed.error && parsed.values.length < addressTokens(value).length) {
+      const unique = parsed.values.join(', ')
+      change(unique)
+      commit(unique)
+    } else commit(value)
+  }
   const ac = useAutocomplete<Person>({
     scope: focus && tail.startsWith('@') && !tail.slice(1).includes('@') && !say.hiding ? id : null,
     query: tail.slice(1),
@@ -197,7 +207,7 @@ export function ComposeRecipients({
           onFocus={() => setFocus(true)}
           onBlur={() => {
             setFocus(false)
-            commit(value)
+            finish()
           }}
           onChange={event => replace(chips, event.target.value)}
           onKeyDown={event => {
@@ -208,7 +218,7 @@ export function ComposeRecipients({
               replace(chips.slice(0, -1), chips[chips.length - 1])
             } else if (event.key === 'Enter') {
               event.preventDefault()
-              commit(value)
+              finish()
               if (!error) next()
             }
           }}

@@ -37,6 +37,7 @@ import type { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.
 import type {} from '../store'
 import { resetMasking, setMasking } from '../profanity'
 import { DEFAULT_VIEW, type InboxView } from '../inbox'
+import { navigationListLook } from '../layout'
 import { EMPTY_NOTIFY, setLevel } from '../notify'
 import { parseHome, pushP2pRecent, recentKey, recentShown } from '../home'
 import { messageItems, type ResultCtx } from '../palette_results'
@@ -1720,6 +1721,25 @@ describe('P2P conversations in the DM list', () => {
     expect(order(section(html))).toEqual([CAROL, ALICE])
     expect(controlHasTip(section(html), 'Add contact')).toBe(true)
     expect(section(html)).toContain('Message requests (1)')
+  })
+
+  test('peer pins and recent conversations use the same separated navigation rows', () => {
+    inDms()
+    const eve = ik()
+    running({
+      contacts: [
+        contact(ALICE, 'Alice'),
+        contact(CAROL, 'Carol'),
+        contact(DAVE, 'Dave'),
+        contact(eve, 'Eve'),
+      ],
+      layout: { ...p2pSaved.layout, peerPinned: [dmRoomId(BOB, ALICE), dmRoomId(BOB, DAVE)] },
+    })
+    const [pins, recent] = section(render(<ChannelSidebar />)).split('data-drop-zone="recent"')
+    expect(pins).toContain(navigationListLook('none'))
+    expect(recent).toContain(navigationListLook('sm'))
+    expect(order(pins)).toEqual([ALICE, DAVE])
+    expect(order(recent)).toEqual([CAROL, eve])
   })
 
   test('no requests row without requests, and no P2P part until P2P runs', () => {

@@ -28,6 +28,7 @@ import {
   shownSection,
 } from '../lib/settings_page'
 import { settingsResults, type SearchHit, type SearchRow } from '../lib/settings_search'
+import { ROW_INSET } from '../lib/layout'
 import { layerAbove } from '../lib/layer_focus'
 import { visibleControl as shows } from '../lib/focusable'
 import type { EscapeLayer } from '../lib/escape_layers'
@@ -136,7 +137,7 @@ export interface PageGroupOf {
 
 export function PageHeading({ children }: { children: ReactNode }) {
   return (
-    <Inset pad="md" inset="sides">
+    <Inset pad={ROW_INSET.pad} inset="sides">
       <h2 className="text-sm font-medium text-on-surface">{children}</h2>
     </Inset>
   )
@@ -499,8 +500,11 @@ export function SettingsPage({
       if (focus && (!waiting || document.activeElement === body)) {
         target.focus({ preventScroll: true })
       }
-      target.scrollIntoView({
-        block: target === body || target.clientHeight > pane.clientHeight ? 'start' : 'center',
+      // scrollIntoView also moves the outer dialog, clipping the phone's navigation bar.
+      const box = target.getBoundingClientRect()
+      const offset = target === body ? 0 : Math.max(0, (pane.clientHeight - box.height) / 2)
+      pane.scrollTo({
+        top: pane.scrollTop + box.top - pane.getBoundingClientRect().top - offset,
         behavior: root.current?.hasAttribute('data-route-motion') ? 'smooth' : 'instant',
       })
       if (!focus || target === body) return
@@ -706,7 +710,7 @@ export function SettingsPage({
                                         current={part.id === row}
                                         wrap
                                         label={part.label}
-                                        onClick={() => jump(id, part.id)}
+                                        onClick={event => go(id, part.id, event.detail === 0)}
                                       />
                                     ))}
                                   </Surface>

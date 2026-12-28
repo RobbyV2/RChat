@@ -1,6 +1,8 @@
 // Run with bun scripts/account_book_admission_browser.ts and Playwright Chromium installed.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
+import type { AuthResp } from '../apps/web/app/lib/api/gen'
+import { reader } from '../apps/web/app/lib/__tests__/browser/reader'
 
 const bundle = await Bun.build({
   entrypoints: [new URL('../apps/web/app/lib/store.ts', import.meta.url).pathname],
@@ -49,20 +51,17 @@ try {
         return route.fulfill({
           json: {
             token: 'fixture-' + username,
-            user: {
-              username,
-              display_name: null,
-              avatar_kind: 'identicon',
-              avatar_color: null,
-              servers: [],
-              dms: [],
-            },
-          },
+            user: { ...reader, username, display_name: username, has_password: true },
+            confirmation: null,
+            device: null,
+            end_session: null,
+            trust: null,
+          } satisfies AuthResp,
         })
       }
       if (url.pathname.endsWith('/auth/logout')) {
         revoked.resolve(route.request().headers().authorization)
-        return route.fulfill({ json: { ok: true } })
+        return route.fulfill({ json: { ok: true, end_session_url: null } })
       }
       return route.fulfill({ json: [] })
     })

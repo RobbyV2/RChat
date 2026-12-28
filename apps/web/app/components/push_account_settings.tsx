@@ -116,31 +116,32 @@ export function PushAccountSettings() {
   const setKind = useStore(s => s.setNotifyKind)
   const setQuiet = useStore(s => s.setQuietHours)
   const supported = useStore(s => !!s.me && s.instance?.features?.web_push === true)
-  const peerWakes = useStore(s => {
-    const features = s.instance?.features
-    return features && 'peer_wakes' in features ? features.peer_wakes === true : null
-  })
+  const peerWakes = useStore(s => s.instance?.features?.peer_wakes === true)
   if (!supported) return null
   const quiet = prefs.quietHours ?? null
+  const choices = kinds.filter(([key]) => key !== 'p2p_wakes' || peerWakes)
+  const count = choices.filter(([key]) => prefs.kinds?.[key] !== false).length
   return (
     <section>
       <p className={sectionCls}>Account notifications</p>
-      {kinds
-        .filter(([key]) => key !== 'p2p_wakes' || peerWakes !== null)
-        .map(([key, label]) => (
-          <SettingSwitch
-            key={key}
-            label={label}
-            value={prefs.kinds?.[key] !== false && (key !== 'p2p_wakes' || peerWakes === true)}
-            disabled={key === 'p2p_wakes' && peerWakes === false}
-            hint={
-              key === 'p2p_wakes' && peerWakes === false
-                ? 'Your site has turned off peer wake notifications.'
-                : undefined
-            }
-            onChange={on => setKind(key, on)}
-          />
-        ))}
+      <SettingNotes>
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">
+            Alert types{' '}
+            <span className="text-xs font-normal text-on-surface-variant">
+              {count} of {choices.length} on
+            </span>
+          </summary>
+          {choices.map(([key, label]) => (
+            <SettingSwitch
+              key={key}
+              label={label}
+              value={prefs.kinds?.[key] !== false}
+              onChange={on => setKind(key, on)}
+            />
+          ))}
+        </details>
+      </SettingNotes>
       <QuietForm key={JSON.stringify(quiet)} quiet={quiet} save={setQuiet} />
     </section>
   )

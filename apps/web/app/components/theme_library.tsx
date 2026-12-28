@@ -14,6 +14,7 @@ import {
 import { parseVsCodeTheme, type ImportedTheme } from '../lib/theme/vscode'
 import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
+import { SettingNotes } from './settings_fields'
 import { notAName } from '../lib/label'
 
 const EMPTY: ImportedTheme[] = []
@@ -60,8 +61,8 @@ export function ThemeLibrary({
   }
 
   return (
-    <Stack gap="md">
-      <Surface pad="md" tone="low" radius="lg" look="edge-outline-variant">
+    <SettingNotes gap="lg">
+      <Surface pad="md" tone="low" radius="lg" border>
         <Stack gap="sm">
           <Row gap="sm" align="start" justify="between" wrap>
             <Row gap="sm" align="start">
@@ -103,7 +104,7 @@ export function ThemeLibrary({
             const compatible = theme.appearance === (mode === 'light' ? 'light' : 'dark')
             const selected = active === theme.id && compatible
             return (
-              <Surface key={theme.id} pad="md" tone="low" radius="lg" look="edge-outline-variant">
+              <Surface key={theme.id} pad="md" tone="low" radius="lg" border>
                 <Row gap="md" align="center" justify="between" wrap>
                   <Row gap="sm" align="center" place="min-w-0">
                     <span
@@ -166,6 +167,6 @@ export function ThemeLibrary({
           )}
         </Stack>
       )}
-    </Stack>
+    </SettingNotes>
   )
 }

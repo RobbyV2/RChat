@@ -2,14 +2,9 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { browserFixture } from './browser_fixture'
 
-const bundle = await Bun.build({
-  entrypoints: ['apps/web/app/lib/__tests__/browser/account_controls.tsx'],
-  target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
-})
-if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build account controls fixture')
-const js = await bundle.outputs[0].text()
+const js = await browserFixture('account_controls')
 const browser = await chromium.launch()
 try {
   const context = await browser.newContext()
@@ -177,10 +172,10 @@ try {
   assert.equal(await page.evaluate(() => window.accountControls.actor()), 'owner.test')
   await page.keyboard.press('Control+k')
   const openPoll = async () => {
-    await home
-      .getByRole('button', { name: /Command palette/ })
-      .filter({ hasText: 'Command palette' })
-      .click()
+    const quick = home.getByRole('region', { name: 'Quick actions' })
+    const more = quick.getByRole('button', { name: 'More actions' })
+    if ((await more.getAttribute('aria-expanded')) === 'false') await more.click()
+    await quick.getByRole('button', { name: /Command palette/ }).click()
     assert.equal(await page.evaluate(() => window.accountControls.actor()), 'owner.test')
     await palette.fill('Create poll')
     await page.locator('[data-palette-item="poll"]').click()

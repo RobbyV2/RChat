@@ -74,12 +74,14 @@ export const listEnds = <K,>(rows: readonly { id: K }[]): { first: K; last: K } 
 // What a conversation with no messages says, hosted or P2P: a title and a line under it.
 export function ChatEmpty({ title, line }: { title: ReactNode; line: ReactNode }) {
   return (
-    <Surface tone="plain" radius="none" pad="xl" place="h-full">
+    <Surface tone="plain" radius="none" pad="xl" place="grow shrink-0" look="wrap-anywhere">
       <Stack gap="2xs" align="center" justify="center" place="flex-1">
-        <span className="text-center text-2xl font-semibold text-on-surface-variant opacity-70">
+        <span className="max-w-full text-center text-2xl font-semibold text-on-surface-variant opacity-70">
           {title}
         </span>
-        <span className="text-center text-sm text-on-surface-variant opacity-70">{line}</span>
+        <span className="max-w-full text-center text-sm text-on-surface-variant opacity-70">
+          {line}
+        </span>
         <SeasonGlyph />
       </Stack>
     </Surface>
@@ -224,8 +226,8 @@ export function MessageList({
           place="flex-1"
           data-message-scroll=""
         >
-          {intro}
-          {empty && (
+          {!loading && intro}
+          {!loading && empty && (
             <FxLayer
               area={!place ? 'no_view' : isHosted(place) ? 'channel_empty' : 'p2p_empty'}
               place={place}
@@ -236,32 +238,43 @@ export function MessageList({
           )}
           <LightboxList rows={lightbox.rows} forward={lightbox.forward}>
             <div ref={contentRef} data-message-list="">
-              {pagesOnSight
-                ? positioned &&
-                  ends &&
-                  older.more && (
-                    <EdgeSentinel key={ends.first} root={listRef} edge="top" onVisible={onTop} />
-                  )
-                : older.more && (
-                    <Surface pad="sm" tone="plain" radius="none" align="center">
-                      <Button onClick={list.loadOlder}>Show older messages</Button>
+              {/* Keep the scroll and observer anchors stable. A hidden cached
+                  page can contain hundreds of rows that the refresh replaces. */}
+              {!loading && (
+                <>
+                  {pagesOnSight
+                    ? positioned &&
+                      ends &&
+                      older.more && (
+                        <EdgeSentinel
+                          key={ends.first}
+                          root={listRef}
+                          edge="top"
+                          onVisible={onTop}
+                        />
+                      )
+                    : older.more && (
+                        <Surface pad="sm" tone="plain" radius="none" align="center">
+                          <Button onClick={list.loadOlder}>Show older messages</Button>
+                        </Surface>
+                      )}
+                  {head}
+                  {children}
+                  {!pagesOnSight && newer.more && (
+                    <Surface data-list-newer pad="lg" tone="plain" radius="none">
+                      <Row gap="sm" wrap justify="center">
+                        <History size={14} className="text-on-surface-variant" />
+                        <span className="text-xs text-on-surface-variant">
+                          Newer messages aren&apos;t shown.
+                        </span>
+                        <Button onClick={list.loadNewer} disabled={newer.loading}>
+                          Show newer
+                        </Button>
+                        <Button onClick={list.toPresent}>Jump to present</Button>
+                      </Row>
                     </Surface>
                   )}
-              {head}
-              {children}
-              {!pagesOnSight && newer.more && (
-                <Surface data-list-newer pad="lg" tone="plain" radius="none">
-                  <Row gap="sm" wrap justify="center">
-                    <History size={14} className="text-on-surface-variant" />
-                    <span className="text-xs text-on-surface-variant">
-                      Newer messages aren&apos;t shown.
-                    </span>
-                    <Button onClick={list.loadNewer} disabled={newer.loading}>
-                      Show newer
-                    </Button>
-                    <Button onClick={list.toPresent}>Jump to present</Button>
-                  </Row>
-                </Surface>
+                </>
               )}
             </div>
           </LightboxList>

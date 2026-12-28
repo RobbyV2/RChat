@@ -39,9 +39,11 @@ export function OnlyYouRow({
           {from && <span aria-hidden>·</span>}
           {from}
         </Row>
-        <Row gap="md" justify="between">
-          <span className="min-w-0 whitespace-pre-wrap break-words text-sm">{text}</span>
-          <Row gap="xs">
+        <Row gap="md" justify="between" wrap>
+          <span className="min-w-0 grow basis-36 text-sm wrap-anywhere whitespace-pre-wrap">
+            {text}
+          </span>
+          <Row gap="xs" wrap place="ml-auto max-w-full">
             {onOpen && <Button onClick={onOpen}>{OPEN}</Button>}
             <Button onClick={onDismiss}>{DISMISS}</Button>
           </Row>

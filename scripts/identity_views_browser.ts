@@ -3,20 +3,11 @@ import { encodeConfig } from '../apps/web/app/lib/config_transfer'
 import assert from 'node:assert/strict'
 import { inflateRawSync } from 'node:zlib'
 import type { Page } from 'playwright-core'
-import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { serveBrowserCrypto } from './browser_crypto'
+import { browserFixture } from './browser_fixture'
 
-const entry = fileURLToPath(
-  new URL('../apps/web/app/lib/__tests__/browser/identity_views.tsx', import.meta.url)
-)
-const bundle = await Bun.build({
-  entrypoints: [entry],
-  target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
-})
-if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build identity fixture')
-const js = await bundle.outputs[0].text()
+const js = await browserFixture('identity_views')
 const rail = 'A'.repeat(43)
 const config = await encodeConfig({
   v: 1,
@@ -209,19 +200,26 @@ try {
       assert.equal(await main.locator('output').innerText(), 'closed')
       await page.getByLabel('Config string to import').fill(config)
       await page.getByRole('button', { name: 'Preview', exact: true }).click()
-      await page.getByRole('button', { name: 'Apply', exact: true }).waitFor()
+      const apply = page.getByRole('button', { name: 'Apply', exact: true })
+      await apply.waitFor()
+      // Switching identity drops the pending import. Preview it again with the intended owner.
       await page.getByRole('button', { name: 'Show main' }).click()
-      await page.getByRole('button', { name: 'Apply', exact: true }).click()
-      await page.getByText('Config applied', { exact: true }).waitFor()
-      assert.equal(await page.getByLabel('Work rail').innerText(), JSON.stringify([rail]))
+      await apply.waitFor({ state: 'detached' })
+      assert.equal(await page.getByLabel('Config string to import').inputValue(), '')
       assert.equal(await page.getByLabel('Main rail').innerText(), '[]')
       await page.getByRole('button', { name: 'Show work' }).click()
       await page.getByLabel('Config string to import').fill(config)
       await page.getByRole('button', { name: 'Preview', exact: true }).click()
+      await apply.click()
+      await page.getByText('Config applied', { exact: true }).waitFor()
+      assert.equal(await page.getByLabel('Work rail').innerText(), JSON.stringify([rail]))
+      assert.equal(await page.getByLabel('Main rail').innerText(), '[]')
+      await page.getByLabel('Config string to import').fill(config)
+      await page.getByRole('button', { name: 'Preview', exact: true }).click()
       await page.getByLabel('What will change').getByRole('checkbox').check()
       await page.getByRole('button', { name: 'Remove work' }).click()
-      await page.getByRole('button', { name: 'Apply', exact: true }).click()
-      await page.getByText('The selected P2P identity is no longer available').waitFor()
+      await apply.waitFor({ state: 'detached' })
+      assert.equal(await page.getByLabel('Config string to import').inputValue(), '')
       assert.equal(await page.getByLabel('Main rail').innerText(), '[]')
       await contact.waitFor({ state: 'detached' })
       assert.equal(await selected.locator('output').innerText(), 'closed')
@@ -240,6 +238,7 @@ try {
           const voice = kind === 'voice'
           const go = page
             .locator(voice ? '[data-tooltip="Go to voice channel"]' : '[data-tooltip="Go to call"]')
+            .filter({ hasText: voice ? 'Work channel' : 'Work contact' })
             .first()
           await go.click()
           if (bg) {

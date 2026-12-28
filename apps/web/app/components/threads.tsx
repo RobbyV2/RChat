@@ -32,6 +32,7 @@ import { MessageTime } from './timestamp'
 import { KeyAvatar } from './p2p/p2p_badge'
 import { IconButton } from './controls'
 import { Row, Stack, Surface } from './layout'
+import { EmptyState } from './layout/panel_list'
 import { useOwn } from './ui'
 import { Loaded, More, usePages } from './loaded'
 
@@ -249,18 +250,9 @@ export function ThreadsPanel({
           load={pages}
           what="threads"
           empty={
-            <Surface
-              data-threads-empty
-              pad="2xl"
-              gap="sm"
-              align="center"
-              tone="plain"
-              radius="none"
-            >
-              <MessagesSquare size={36} className="text-on-surface-variant opacity-70" />
-              <p className="text-center text-base font-semibold text-on-surface">{empty.title}</p>
-              <p className="text-center text-sm text-on-surface-variant">{empty.body}</p>
-            </Surface>
+            <EmptyState contained data-threads-empty icon={MessagesSquare} title={empty.title}>
+              {empty.body}
+            </EmptyState>
           }
         >
           {found => (

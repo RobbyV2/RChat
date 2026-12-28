@@ -366,7 +366,6 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   const stale = useStore(s => (s.view ? s.stale[viewKey(s.view)] === true : false))
   const focus = useStore(s => (s.view ? s.focus[viewKey(s.view)] : undefined))
   const menuPings = useStore(allPings)
-  useLoadedPeople(messages, me ? [me.username] : NO_NAMES)
   const openSearch = useStore(s => s.openSearch)
   const searchOn = useStore(s => hostedViewSwitches(s).part('message_search') !== null)
   const dmSearch = useStore(s => s.view?.kind === 'dm' && sealedDm(s, s.view.dmId))
@@ -411,6 +410,10 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   const positioned = scroll.positioned
   // The newest page is loading over a cached list or none: placeholders until it is placed.
   const loading = stale && !positioned
+  // Reattempt a pending jump when the skeleton clears, even when a failed
+  // refresh restores the exact same array of cached messages.
+  const visibleMessages = loading ? EMPTY : messages
+  useLoadedPeople(visibleMessages, me ? [me.username] : NO_NAMES)
   const fresh = newSince(messages, scroll.leftAt, me?.username)
   const newest = useMemo((): NewestRow | null => {
     const m = messages.findLast(m => !isNotice(m))
@@ -424,7 +427,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
     }
   }, [messages, me?.username])
 
-  const flash = useFocusMessage(listRef, scope, focus, messages, scroll.settle)
+  const flash = useFocusMessage(listRef, scope, focus, visibleMessages, scroll.settle)
   const threadScope = useStore(s => (s.panel?.kind === 'thread' ? `t${s.panel.root.id}` : null))
   useSelectionKeys(scope, [scope, threadScope], threadScope)
   const selecting = useStore(s => scope !== null && s.selection?.scope === scope)

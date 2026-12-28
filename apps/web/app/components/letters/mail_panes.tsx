@@ -30,7 +30,7 @@ export function MailPanes({
 }: Panes) {
   const inList = !reader && !section
   return (
-    <Stack gap="none" look="@container/letters" place="min-h-0 min-w-0 max-w-full flex-1">
+    <Stack gap="none" look="@container-size/letters" place="min-h-0 min-w-0 max-w-full flex-1">
       <Row gap="none" align="stretch" place={editor ? 'hidden' : 'min-h-0 min-w-0 flex-1'}>
         {expanded && (
           <Surface
@@ -68,9 +68,9 @@ export function MailPanes({
             {compact}
           </Stack>
           {toolbar}
-          <Surface pad="xs" gap="xs" tone="plain" radius="none" place="min-w-0 max-w-full shrink-0">
+          <Stack gap="xs" place="min-w-0 max-w-full shrink-0">
             {list}
-          </Surface>
+          </Stack>
         </Stack>
         {section ? (
           <Stack

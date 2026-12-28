@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
+import type { Cancel } from '../../lib/clock'
 import type { FxAccount } from '../../lib/fx/account'
 import { yearsToday } from '../../lib/fx/moments'
 import { bindTrail } from '../../lib/fx/trail'
@@ -24,6 +25,7 @@ const Host = createContext<FxHost | null>(null)
 const idle = () => () => {}
 const zero = () => 0
 const none = () => null
+const no = () => false
 const whoIn = (account: FxOwner['account']) => {
   const { me, guest } = account.store.getState()
   return me ? `user:${me.username}` : guest ? 'guest' : null
@@ -82,12 +84,14 @@ interface Binding {
 // The layer is a sibling of the content. The surrounding viewport alone receives input.
 export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: Binding) {
   const root = layer.parentElement
-  if (!root || root.closest(EXCLUDED) || root.querySelector(EXCLUDED)) return
+  if (!root || root.closest(EXCLUDED)) return
   let ratio = typeof IntersectionObserver === 'function' ? 0 : 1
-  let previous: { width: number; height: number; rain: boolean; visible: boolean } | null = null
+  let previous = { width: 0, height: 0, rain: false, visible: false }
   let released = false
+  const available = () => layer.isConnected && !root.querySelector(EXCLUDED)
+  // Playback needs the current origin, including any scrolling since observation.
   const bounds = () => {
-    if (released || !layer.isConnected || root.querySelector(EXCLUDED)) return null
+    if (released || !ratio || !available()) return null
     const rect = layer.getBoundingClientRect()
     return {
       left: rect.left,
@@ -111,38 +115,48 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
     },
   })
   const stop = () => handle.stop()
-  // An empty area found before the account's settings arrive rains once they allow it.
-  let owed = false
-  const rainNow = () => {
-    owed = false
-    if (released || !previous?.rain || document.activeElement?.closest('[data-composer]')) return
-    if (handle.enabled('seasons')) handle.maybeRain()
-    else owed = true
+  const input = ['wheel', 'touchmove', 'pointerdown', 'keydown', 'scroll']
+  const listen = (on: boolean) => {
+    for (const name of input) {
+      if (on) root.addEventListener(name, stop, { capture: true, passive: true })
+      else root.removeEventListener(name, stop, true)
+    }
   }
-  const offTab = tab.subscribe(() => {
-    if (owed) rainNow()
-  })
-  const measure = () => {
+  // An empty area found before the account's settings arrive rains once they allow it.
+  let waiting: Cancel | undefined
+  const rainNow = () => {
     if (released) return
-    const box = bounds()
-    const visible = !!box && box.visible > 0
-    const rain = !!box && empty && canRain(area, box, box.visible)
+    const play = previous.rain && !document.activeElement?.closest('[data-composer]')
+    if (play && !handle.enabled('seasons')) {
+      waiting ??= tab.subscribe(rainNow)
+      return
+    }
+    waiting?.()
+    waiting = undefined
+    if (play) handle.maybeRain()
+  }
+  const measure = (size: DOMRectReadOnly, fraction: number) => {
+    if (released) return
+    const { width, height } = size
+    const visible = fraction > 0 && width > 0 && height > 0 && available()
+    const rain = visible && empty && canRain(area, size, fraction)
     if (
-      !box ||
-      !visible ||
-      (previous &&
-        (box.width !== previous.width ||
-          box.height !== previous.height ||
-          (previous.rain && !rain)))
+      previous.visible &&
+      (!visible ||
+        width !== previous.width ||
+        height !== previous.height ||
+        (previous.rain && !rain))
     )
       stop()
-    if (!previous || previous.rain !== rain || previous.visible !== visible)
+    if (visible !== previous.visible) listen(visible)
+    const changed = previous.rain !== rain
+    if (changed || previous.visible !== visible)
       ready(visible ? { handle, rain, root, place } : null)
-    const began = rain && !previous?.rain
-    previous = { width: box?.width ?? 0, height: box?.height ?? 0, rain, visible }
-    if (began) rainNow()
-    else if (!rain) owed = false
+    previous = { width, height, rain, visible }
+    if (changed) rainNow()
   }
+  // The observers already have layout results. In particular, the first resize can
+  // arrive before we know if the layer is on screen at all.
   const intersection =
     typeof IntersectionObserver === 'function'
       ? new IntersectionObserver(
@@ -150,29 +164,65 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
             const last = entries[entries.length - 1]
             if (!last) return
             ratio = last.isIntersecting ? last.intersectionRatio : 0
-            measure()
+            measure(last.boundingClientRect, ratio)
           },
           { threshold: [0, 0.6, 1] }
         )
       : null
-  const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+  // Only browsers missing an observer need direct measurements. A nested list
+  // scrolling inside its viewport can't move the sibling effects layer.
+  let frame: Cancel | undefined
+  let resume: Cancel | undefined
+  const mayMeasure = () => {
+    if (released || !ratio) return false
+    if (!tab.enabled('manual')) {
+      resume ??= tab.subscribe(schedule)
+      return false
+    }
+    resume?.()
+    resume = undefined
+    return true
+  }
+  const schedule = () => {
+    if (frame || !mayMeasure()) return
+    frame = tab.clock.frame(() => {
+      frame = undefined
+      if (!mayMeasure()) return
+      const rect = layer.getBoundingClientRect()
+      measure(rect, Math.min(ratio, clipped(rect)))
+    })
+  }
+  const scroll = (event: Event) => {
+    if (event.target === window || (event.target instanceof Node && event.target.contains(layer)))
+      schedule()
+  }
+  const resize =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver(entries => {
+          const last = entries[entries.length - 1]
+          if (!intersection) schedule()
+          else if (last && ratio) measure(last.contentRect, ratio)
+        })
+      : null
   intersection?.observe(layer)
   resize?.observe(layer)
-  if (!intersection) window.addEventListener('scroll', measure, true)
-  if (!resize) window.addEventListener('resize', measure)
-  const input = ['wheel', 'touchmove', 'pointerdown', 'keydown', 'scroll']
-  for (const name of input) root.addEventListener(name, stop, { capture: true, passive: true })
-  measure()
+  if (!intersection) {
+    window.addEventListener('scroll', scroll, true)
+    schedule()
+  }
+  if (!intersection || !resize) window.addEventListener('resize', schedule)
   return () => {
     released = true
-    offTab()
+    waiting?.()
+    resume?.()
+    frame?.()
     intersection?.disconnect()
     resize?.disconnect()
-    if (!intersection) window.removeEventListener('scroll', measure, true)
-    if (!resize) window.removeEventListener('resize', measure)
-    for (const name of input) root.removeEventListener(name, stop, true)
+    if (!intersection) window.removeEventListener('scroll', scroll, true)
+    if (!intersection || !resize) window.removeEventListener('resize', schedule)
+    if (previous.visible) listen(false)
     handle.release()
-    ready(null)
+    if (previous.visible) ready(null)
   }
 }
 
@@ -185,9 +235,11 @@ type Scope =
 // A list's scrolling child and the decorative layer occupy the same viewport.
 export function FxLayer(props: Scope & { children: ReactNode }) {
   const { area, place, empty, children } = props
-  const fx = useFx()
-  const tab = fx?.tab
-  const profile = fx?.profile
+  // The owner is stable across streak updates, countdown ticks and style changes.
+  // Those updates shouldn't render every viewport and friend request again.
+  const tab = useContext(Tab)
+  const owner = useSyncExternalStore(tab?.subscribe ?? idle, tab?.scope ?? none, none)
+  const profile = owner?.profile
   const layer = useRef<HTMLElement>(null)
   const [host, ready] = useState<ReturnType<typeof useFxHost>>(null)
   const draftKey = props.area === 'list' ? props.draftKey : null
@@ -211,13 +263,19 @@ export function FxLayer(props: Scope & { children: ReactNode }) {
   useLayoutEffect(() => {
     if (tab && host) return tab.show(host)
   }, [tab, host])
-  const trail = !!(
-    fx?.createdAt &&
-    profile?.member() &&
-    area !== 'dialog' &&
-    area !== 'preview' &&
-    host?.handle.enabled('trail', true) &&
-    yearsToday(fx.createdAt, new Date(fx.tab.clock.now()))
+  const createdAt = area !== 'dialog' && area !== 'preview' && owner?.createdAt
+  const trail = useSyncExternalStore(
+    tab && createdAt && host ? tab.subscribe : idle,
+    () =>
+      !!(
+        tab &&
+        createdAt &&
+        host &&
+        yearsToday(createdAt, new Date(tab.clock.now())) &&
+        profile?.member() &&
+        host.handle.enabled('trail', true)
+      ),
+    no
   )
   useLayoutEffect(() => {
     if (trail && tab && host && layer.current) return bindTrail(tab, host, layer.current)

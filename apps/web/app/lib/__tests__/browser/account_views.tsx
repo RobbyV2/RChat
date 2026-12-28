@@ -47,7 +47,7 @@ const club: ServerDetail = {
   separators: [],
   upload_ttl: null,
   seal: { forced: false, on: false },
-  upload_expiry: { mode: 'never' as const },
+  upload_expiry: { mode: 'default' },
 }
 for (const account of [shown, owner]) {
   account.api.setToken(Secret.of(account.conn.host))

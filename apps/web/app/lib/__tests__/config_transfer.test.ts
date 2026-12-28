@@ -529,7 +529,7 @@ describe('preview', () => {
     const out = sanitizeConfig({ v: 1, animations: { on: false, motion: 'still', extra: 1 } })
     expect(out).toEqual({
       ok: true,
-      doc: { v: 1, animations: { on: false, motion: 'still', style: 'subtle', custom: {} } },
+      doc: { v: 1, animations: { on: false, motion: 'still', style: 'lively', custom: {} } },
     })
     const rows = describeChanges(
       { v: 1, animations: { on: false, motion: 'still', style: 'subtle', custom: {} } },
@@ -544,6 +544,23 @@ describe('preview', () => {
         same: false,
       },
     ])
+  })
+
+  test('an explicit GIF autoplay opt-out survives an animation settings transfer', async () => {
+    const doc = buildConfig(
+      source({
+        animations: {
+          on: false,
+          motion: 'device',
+          style: 'subtle',
+          custom: {},
+          autoplayGifs: false,
+        },
+      }),
+      new Set<SectionKey>(['animations'])
+    )
+    expect(doc.animations?.autoplayGifs).toBe(false)
+    expect(await decodeConfig(await encodeConfig(doc))).toEqual({ ok: true, doc })
   })
 
   test('the profanity filter travels as a plain switch', async () => {

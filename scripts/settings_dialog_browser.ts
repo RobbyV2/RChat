@@ -5,6 +5,8 @@ import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { apiTail } from '../apps/web/app/lib/api_version'
+import { ANIM_DEFAULT } from '../apps/web/app/lib/motion/setting'
+import type { ServerPasswords } from '../apps/web/app/lib/api/gen'
 import { measure } from './layout_audit_measure'
 import { layoutIssues, describeIssue } from '../apps/web/app/lib/layout_check'
 import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
@@ -52,6 +54,7 @@ const open = async (
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
   page.setDefaultTimeout(5000)
+  page.setDefaultNavigationTimeout(30000)
   if (device) await page.clock.install()
   if (desktop)
     await page.addInitScript(() => {
@@ -179,7 +182,8 @@ const open = async (
       throw new AggregateError(errors, `Could not open ${hash}`, { cause: failure })
     throw failure
   }
-  if (anim) await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
+  if (anim)
+    await page.locator(`:root[data-motion="${ANIM_DEFAULT.style}"]`).waitFor({ state: 'attached' })
   return { page, errors, configRequests: () => configRequests }
 }
 
@@ -195,6 +199,8 @@ const sticksOut = (page: Page) =>
       .filter(e => (e as HTMLElement).offsetParent !== null)
       .filter(e => {
         const r = e.getBoundingClientRect()
+        // A clipped screen-reader hint has a 1px box and a negative margin.
+        if (r.width <= 1 && r.height <= 1 && e.classList.contains('sr-only')) return false
         return r.right > innerWidth + 0.5 || r.left < -0.5
       })
       .map(e => e.outerHTML.slice(0, 80))
@@ -203,8 +209,64 @@ const sticksOut = (page: Page) =>
 const flashes = (page: Page, row: string) =>
   page.waitForFunction(id => document.getElementById(id)?.hasAttribute('data-flash'), row)
 
+// The card and help span the heading's width. Measure whole color groups for vertical spacing
+// because the text after a picker can wrap below it on a phone.
+async function checkAppearance(page: Page) {
+  const layout = await page.getByRole('heading', { name: 'Appearance' }).evaluate(heading => {
+    const section = heading.closest('section')!
+    const box = (selector: string) => section.querySelector(selector)!.getBoundingClientRect()
+    const title = heading.getBoundingClientRect()
+    const theme = box('#row-user_theme [role="radiogroup"]')
+    const card = box('#row-user_theme_library .edge-outline-variant')
+    const groups = [...section.querySelectorAll('#row-user_theme_colors [role="group"]')]
+    const [accent, outline] = groups.map(group => group.getBoundingClientRect())
+    const help = box('#row-user_theme_colors p')
+    return {
+      inset: title.left - box('#row-user_theme').left,
+      edges: [title, theme, card, accent, outline, help].map(r => [r.left, r.right]),
+      gaps: [
+        card.top - theme.bottom,
+        accent.top - card.bottom,
+        outline.top - accent.bottom,
+        help.top - outline.bottom,
+      ],
+      touch: matchMedia('(pointer: coarse)').matches,
+      fields: groups.map(group => {
+        const [picker, hex] = [...group.querySelectorAll('input')].map(e =>
+          e.getBoundingClientRect()
+        )
+        return { left: picker.left, width: picker.width, height: picker.height, hex: hex.height }
+      }),
+    }
+  })
+  const { inset, edges, gaps, fields, touch } = layout
+  assert(inset > 0)
+  for (const edge of edges.slice(1)) assert.deepEqual(edge, edges[0])
+  assert(
+    gaps.every(gap => gap >= inset && Math.abs(gap - gaps[0]) < 0.5),
+    JSON.stringify(gaps)
+  )
+  assert.equal(fields.length, 2)
+  for (const field of fields) {
+    assert.equal(field.left, edges[0][0])
+    assert.equal(field.height, field.hex)
+    if (touch) assert(Math.min(field.width, field.height) >= 44)
+  }
+}
+
 const browser = await chromium.launch()
 try {
+  for (const viewport of [DESKTOP, { width: 320, height: 568 }]) {
+    const { page, errors } = await open(browser, 'groups', { viewport })
+    await page.getByRole('heading', { name: 'Joined automatically' }).waitFor()
+    const { audit } = await measure(page)
+    const headings = audit.filter(node => node.heading)
+    assert(headings.length >= 5)
+    assert.deepEqual(auditIssues(headings).map(describeAudit), [])
+    assert.deepEqual(await sticksOut(page), [])
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
   for (const viewport of [DESKTOP, PHONE]) {
     for (const scheme of ['dark', 'light'] as const) {
       const { page, errors } = await open(browser, 'settings/network', {
@@ -351,7 +413,11 @@ try {
   for (const viewport of [DESKTOP, PHONE]) {
     const { page, errors, configRequests } = await open(browser, 'push/channels', { viewport })
     const offer = page.locator('[data-push-offer]')
-    await offer.waitFor()
+    await offer.getByRole('button', { name: 'Enable notifications', exact: true }).waitFor()
+    assert(
+      await offer.evaluate(el => ['static', 'relative'].includes(getComputedStyle(el).position)),
+      'The notification offer must be part of the page flow'
+    )
     await openPeerSettings(page)
     const dialog = page.getByRole('dialog', { name: 'Server settings' })
     await dialog.waitFor()
@@ -525,7 +591,7 @@ try {
     assert.equal(await toggle.getAttribute('aria-checked'), 'true')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.clock.runFor(500)
-    await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
+    await page.locator(`:root[data-motion="${ANIM_DEFAULT.style}"]`).waitFor({ state: 'attached' })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await stopped.waitFor({ state: 'attached' })
     const choices = page.getByRole('radiogroup', { name: 'Motion', exact: true })
@@ -540,7 +606,7 @@ try {
     assert(await follow.evaluate(el => el === document.activeElement))
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
-    await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
+    await page.locator(`:root[data-motion="${ANIM_DEFAULT.style}"]`).waitFor({ state: 'attached' })
     await toggle.click()
     await stopped.waitFor({ state: 'attached' })
     await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -569,6 +635,7 @@ try {
         if (hash === 'settings/general') {
           const shortcuts = page.locator('#row-user_shortcuts')
           await shortcuts.getByRole('button', { name: 'Add a key' }).first().waitFor()
+          await checkAppearance(page)
           const relays = page.locator('#row-user_relays')
           const lefts = await relays
             .locator('h2, p, form input')
@@ -763,6 +830,10 @@ try {
     )
     await page.keyboard.press('ArrowUp')
     assert(await page.locator('nav :focus-visible').count())
+    // Activating the outline with the keyboard moves focus to the requested setting.
+    await relayLink.press('Enter')
+    await flashes(page, 'row-user_relays')
+    assert(await relay.evaluate(row => row === document.activeElement))
     // Repeated searches move focus to the selected row each time.
     for (let i = 0; i < 2; i++) {
       await page.getByRole('combobox', { name: 'Search settings' }).fill('light theme')
@@ -885,7 +956,8 @@ try {
         .filter(e => getComputedStyle(e).backdropFilter !== 'none')
         .map(e => e.childElementCount)
     )
-    assert.deepEqual(blurred, [0])
+    // Both the full-size and the compact dialog blur through childless siblings.
+    assert.deepEqual(blurred, [0, 0])
     const inner = page.getByRole('dialog', { name: 'Inner' })
     const outer = page.getByRole('dialog', { name: 'Outer' })
     const position = await outer.evaluate(el => {
@@ -1062,6 +1134,8 @@ try {
           closed: false,
           protected: false,
           permanent: false,
+          permanent_id: null,
+          earlier_next: null,
           next: null,
           passwords: [
             {
@@ -1080,7 +1154,7 @@ try {
               tail: null,
             },
           ],
-        },
+        } satisfies ServerPasswords,
       })
     )
     await section('audit')
@@ -1089,7 +1163,7 @@ try {
     await target.fill('Garden')
     await page.getByText('Nothing matches these filters.').waitFor()
     await section('invites')
-    await page.getByText('Game night', { exact: true }).waitFor()
+    await page.getByText('Game night #1', { exact: true }).waitFor()
     const refreshed = page.waitForResponse(response => {
       const url = new URL(response.url())
       return (

@@ -1,18 +1,10 @@
 // Run with bun scripts/account_components_browser.ts and Playwright Chromium installed.
 import assert from 'node:assert/strict'
-import { fileURLToPath } from 'node:url'
 import { chromium, type Locator } from 'playwright-core'
+import { browserFixture } from './browser_fixture'
+import { accountConfig } from '../apps/web/app/lib/__tests__/browser/account_config'
 
-const entry = fileURLToPath(
-  new URL('../apps/web/app/lib/__tests__/browser/account_components.tsx', import.meta.url)
-)
-const bundle = await Bun.build({
-  entrypoints: [entry],
-  target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
-})
-if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build component fixture')
-const js = await bundle.outputs[0].text()
+const js = await browserFixture('account_components')
 const browser = await chromium.launch()
 try {
   for (const viewport of [
@@ -33,7 +25,13 @@ try {
       const pending = Promise.withResolvers<void>()
       const sent = Promise.withResolvers<void>()
       const sending = Promise.withResolvers<void>()
-      const bob = { username: 'bob', display_name: 'Bob', avatar_kind: 'color', avatar_color: null }
+      const bob = {
+        username: 'bob',
+        display_name: 'Bob',
+        avatar_kind: 'color',
+        avatar_color: null,
+        avatar_image: null,
+      }
       await page.route('**/*', async route => {
         const url = new URL(route.request().url())
         if (url.pathname === '/')
@@ -44,7 +42,17 @@ try {
         if (url.pathname === '/bundle.js')
           return route.fulfill({ contentType: 'application/javascript', body: js })
         if (url.pathname.endsWith('/users/bob/profile'))
-          return route.fulfill({ json: { user: bob, bio: null, banner_color: null } })
+          return route.fulfill({
+            json: {
+              user: bob,
+              bio: null,
+              banner_color: null,
+              created_at: 1,
+              server_bio: null,
+              server_banner: null,
+              member: null,
+            },
+          })
         if (url.pathname.endsWith('/users/bob/friendship'))
           return route.fulfill({ json: { status: 'none' } })
         if (url.pathname.endsWith('/friends/requests')) {
@@ -61,20 +69,7 @@ try {
           return route.fulfill({ json: { items: [], next: null } })
         if (!url.pathname.endsWith('/admin/config')) return route.abort()
         if (url.host === 'owner.test') await pending.promise
-        return route.fulfill({
-          json: {
-            controls: [
-              {
-                key: 'default_servers',
-                env: url.host,
-                value: 'lobby',
-                config: null,
-                pinned: false,
-              },
-            ],
-            limits: [],
-          },
-        })
+        return route.fulfill({ json: accountConfig(url.host, 'lobby') })
       })
       await page.goto('https://shown.test')
       const shown = page.getByRole('region', { name: 'Shown' })
@@ -86,10 +81,14 @@ try {
         '_blank'
       )
       await activate(owner.getByRole('link', { name: 'Open message' }))
+      assert.equal(await page.locator('body').getAttribute('data-opened'), null)
+      await activate(owner.getByRole('button', { name: 'Show this account' }))
+      await activate(owner.getByRole('link', { name: 'Open message' }))
       assert.equal(
         await page.locator('body').getAttribute('data-opened'),
         JSON.stringify(['owner.test', 7])
       )
+      await activate(shown.getByRole('button', { name: 'Show this account' }))
       const reveal = (pane: Locator) => pane.getByRole('button', { name: 'Reveal preview' })
       const dialog = page.getByRole('dialog', { name: 'Open sensitive channel?' })
       const content = (pane: Locator) => pane.getByText('Private source preview', { exact: true })

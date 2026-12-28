@@ -190,6 +190,7 @@ const show = (readers: FeedReader[], page: FeedPage, older = false) =>
       older={older}
       close={() => {}}
       refresh={() => {}}
+      people={() => {}}
     />
   )
 
@@ -235,8 +236,11 @@ test('a refused source is identified once, and empty pages and revoked policy ar
   expect(partial).toContain('Retry')
   expect(partial).toContain('OK')
   expect(partial).not.toContain('No posts yet')
+  expect(partial).not.toContain('Find people')
   expect(show([a], empty)).toContain('No posts yet')
+  expect(show([a], empty)).toContain('Find people')
   expect(show([a], empty, true)).toContain('No visible posts on this page')
+  expect(show([a], empty, true)).not.toContain('Find people')
   const access = cell<FeedPermissions | null>(policy)
   const readers = feedReaders([a.account], () => access).get()
   const page = { ...empty, items: [{ reader: readers[0], post: post('Hidden on revocation', 1) }] }

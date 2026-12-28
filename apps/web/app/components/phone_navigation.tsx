@@ -153,10 +153,16 @@ export function PhoneNavigation({
       border="top"
       pad="xs"
       safe="bottom"
+      look="@container/phone-nav"
       place="order-last shrink-0 keyboard:hidden"
     >
       <Row gap="xs" justify="center" wrap>
-        <Row role="tablist" aria-label="Phone pages" gap="2xs" wrap place="grow basis-72">
+        <Row
+          role="tablist"
+          aria-label="Phone pages"
+          gap="2xs"
+          place="grow basis-72 overflow-x-auto"
+        >
           {pages.map(([key, label, Icon]) => {
             if ((key === 'letters' && !showLetters) || (key === 'feed' && !showFeed)) return null
             return (
@@ -178,7 +184,7 @@ export function PhoneNavigation({
                       />
                     )}
                   </span>
-                  <span className="max-w-full truncate">{label}</span>
+                  <span className="max-w-full truncate @max-2xs/phone-nav:sr-only">{label}</span>
                   {key === 'letters' && unread > 0 && (
                     <span className="sr-only">, {unread} unread</span>
                   )}

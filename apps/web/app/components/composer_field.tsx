@@ -467,11 +467,11 @@ export function ComposerField({
       >
         <FormatToolbar open={formatting.selected} onFormat={formatting.apply} />
         {bar}
-        <Inset pad="md" inset="bar" place="relative">
-          <Row gap="xs" align="end" wrap lineGap="2xs">
+        <Inset data-composer-controls="" pad="md" inset="bar" place="relative">
+          <Row data-composer-input-row="" gap="xs" align="end" wrap lineGap="2xs">
             {assist.popups}
             {tools && (
-              <Row gap="md" wrap look="empty:hidden">
+              <Row data-composer-tools="" gap="md" wrap look="empty:hidden">
                 {tools}
               </Row>
             )}

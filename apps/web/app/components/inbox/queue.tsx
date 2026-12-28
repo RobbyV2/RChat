@@ -12,6 +12,7 @@ import { useLive } from '../../lib/place/react'
 import { Secret } from '../../lib/secret'
 import { Badge, Button, CheckRow, IconButton } from '../controls'
 import { Row, Stack, Surface } from '../layout'
+import { EmptyState } from '../layout/panel_list'
 import { Name, NameInput } from '../name'
 import { useElapsed } from '../notices'
 import { fieldCls } from '../ui'
@@ -268,7 +269,7 @@ export function ReviewQueue({ close, jump }: { close(): void; jump(): void }) {
           ))}
         </Stack>
       )}
-      {!pending.length && <p className="text-sm">Nothing waiting for review.</p>}
+      {!pending.length && <EmptyState contained>Nothing waiting for review.</EmptyState>}
       {pending.map(job => (
         <ActionReview key={job.id} job={job} jump={jump} />
       ))}

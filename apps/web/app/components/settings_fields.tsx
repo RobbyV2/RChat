@@ -7,9 +7,9 @@ import { CUSTOM, SLOWMODE_PRESETS, customSeconds, isPreset, slowLabel } from '..
 import { restrictionItems, type RestrictKey } from '../lib/channel_access'
 import { hasBit } from '../lib/perms'
 import { ROW_INSET, type Space } from '../lib/layout'
-import { Button, SwitchRow, CheckRow, TextField, Select } from './controls'
+import { Button, SwitchRow, CheckRow, ColorInput, TextField, Select } from './controls'
 import { Inset, Row, RowText, Stack } from './layout'
-import { Chips, colorSwatchCls } from './ui'
+import { Chips } from './ui'
 import { type Said } from '../lib/names'
 
 // Settings controls shared across the app: an on or off row, permission checks, a role's color,
@@ -49,15 +49,18 @@ export function SettingNotes({ gap = 'sm', children }: { gap?: Space; children: 
 const OnKeyline = createContext(false)
 
 // Sets its children in like a switch row's text, once: inside another such box it adds no room,
-// so a setting placed in the notes of another lines up with them.
+// so a setting placed in the notes of another lines up with them. Optional notes (such as an
+// error) that render nothing leave no padding or gap behind.
 function Keyline({ gap, children }: { gap: Space; children: ReactNode }) {
   const on = useContext(OnKeyline)
   return (
     <OnKeyline value>
       {on ? (
-        <Stack gap={gap}>{children}</Stack>
+        <Stack gap={gap} look="empty:hidden">
+          {children}
+        </Stack>
       ) : (
-        <Inset {...ROW_INSET} gap={gap}>
+        <Inset {...ROW_INSET} gap={gap} look="empty:hidden">
           {children}
         </Inset>
       )}
@@ -201,17 +204,16 @@ export function ColorSwatch({
   const [color, setColor] = useState(initial)
   useEffect(() => setColor(initial), [initial])
   return (
-    <input
-      type="color"
+    <ColorInput
+      square
       value={color}
       title={locked ?? 'Role color'}
-      aria-label="Role color"
+      label="Role color"
       disabled={!!locked}
-      onChange={e => setColor(e.target.value)}
+      onChange={setColor}
       onBlur={() => {
         if (color !== initial) onCommit(color)
       }}
-      className={colorSwatchCls}
     />
   )
 }
@@ -280,13 +282,12 @@ export function RoleCreateForm({
         void Promise.resolve(onCreate(trimmed, color)).then(() => setName(''))
       }}
     >
-      <input
-        type="color"
+      <ColorInput
+        square
         value={color}
         title="Role color"
-        aria-label="New role color"
-        onChange={e => setColor(e.target.value)}
-        className={colorSwatchCls}
+        label="New role color"
+        onChange={setColor}
       />
       <TextField
         value={name}

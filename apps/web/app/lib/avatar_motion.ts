@@ -21,7 +21,7 @@ export const REDUCED_MOTION_NOTE = 'Motion is reduced, so pictures show their fi
 
 // A stored value as a mode: anything else is the default.
 export const parseAnimateMode = (raw: unknown): AnimateMode =>
-  (ANIMATE_MODES as readonly unknown[]).includes(raw) ? (raw as AnimateMode) : 'hover'
+  (ANIMATE_MODES as readonly unknown[]).includes(raw) ? (raw as AnimateMode) : 'always'
 
 // Whether an animated picture wants to play: never with reduced motion, else by the mode and
 // whether something points at it.
@@ -49,6 +49,41 @@ export const playSlots = (max = PLAYING_MAX) => {
 }
 
 export const slots = playSlots()
+
+// A long member list shares one viewport observer. Release slots for pictures
+// leaving the viewport before allocating them to pictures scrolling into view.
+const pictures = new Map<Element, (seen: boolean) => void>()
+let visibility: IntersectionObserver | undefined
+
+export function watchPicture(node: Element, change: (seen: boolean) => void) {
+  if (typeof IntersectionObserver === 'undefined') {
+    change(true)
+    return () => {}
+  }
+  visibility ??= new IntersectionObserver(entries => {
+    const entering = new Set<Element>()
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) entering.add(target)
+      else {
+        // A fast scroll can cross both edges in the same callback.
+        entering.delete(target)
+        pictures.get(target)?.(false)
+      }
+    }
+    for (const node of entering) pictures.get(node)?.(true)
+  })
+  pictures.set(node, change)
+  visibility.observe(node)
+  return () => {
+    if (pictures.get(node) !== change) return
+    pictures.delete(node)
+    visibility?.unobserve(node)
+    if (pictures.size === 0) {
+      visibility?.disconnect()
+      visibility = undefined
+    }
+  }
+}
 
 // What a pointer over it makes the pictures inside play: a message, a member row, a voice row,
 // a tile marked for it, or the picture itself.

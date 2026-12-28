@@ -31,7 +31,7 @@ const NO_CHOICES: CustomChoices = Object.freeze({})
 export const ANIM_DEFAULT: AnimPrefs = {
   on: true,
   motion: 'device',
-  style: 'subtle',
+  style: 'lively',
   custom: NO_CHOICES,
 }
 

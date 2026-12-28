@@ -63,7 +63,7 @@ export function LetterRulesEditor({
       close()
     })
   return (
-    <Stack gap="sm" place="min-w-0 min-h-0 flex-1" data-letter-rules>
+    <Stack gap="sm" place="min-w-0 min-h-0 flex-1" data-letter-rules data-letter-scroll="">
       <Surface tone="plain" pad="sm" inset="bar" radius="none">
         <Row gap="xs" justify="between" wrap>
           <Button icon={ArrowLeft} onClick={close} disabled={busy}>

@@ -29,6 +29,7 @@ export function PaneHeader({
   return (
     <Inset
       as="header"
+      data-pane-header=""
       row
       pad="lg"
       inset="sides"
@@ -73,7 +74,13 @@ export function PaneActions({
   after?: ReactNode
 }) {
   return (
-    <Row role="group" aria-label="Conversation actions" gap="2xs" place="ml-auto shrink-0">
+    <Row
+      role="group"
+      aria-label="Conversation actions"
+      data-pane-actions=""
+      gap="2xs"
+      place="ml-auto max-w-full shrink-0"
+    >
       {calls}
       <NewYearTimer />
       <StatusClock timeCls="@max-lg:hidden" />

@@ -1,19 +1,7 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import {
-  CalendarClock,
-  Check,
-  Forward,
-  LockKeyhole,
-  PenLine,
-  Reply,
-  ReplyAll,
-  Save,
-  Send,
-  Trash2,
-  X,
-} from 'lucide-react'
+import { CalendarClock, Check, LockKeyhole, Save, Send, Trash2, X } from 'lucide-react'
 import { Button, CheckRow, IconButton, InputChip, Select, TextArea, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { useAction } from '../loaded'
@@ -146,9 +134,11 @@ function Editor({
   const selected = allAddresses(peers)
   const mixed = selected.length > 0
   const carrier = mixed ? commonCarrier(carriers, selected) : undefined
-  const [copies, setCopies] = useState(
-    !!(form.cc || form.bcc || peers.cc.length || peers.bcc.length)
-  )
+  // Keep every populated recipient field visible, including restored drafts.
+  const hasCc = !!(form.cc || peers.cc.length)
+  const hasBcc = !!(form.bcc || peers.bcc.length)
+  const [copies, setCopies] = useState({ cc: hasCc, bcc: hasBcc })
+  const copyLabel = hasCc ? 'Bcc' : hasBcc ? 'Cc' : 'Cc / Bcc'
   const [edited, setEdited] = useState(false)
   const [prompt, setPrompt] = useState<ComposePrompt | null>(null)
   const [scheduleOpen, setScheduleOpen] = useState(false)
@@ -257,16 +247,6 @@ function Editor({
           : initial?.parent
             ? 'Reply'
             : 'New letter'
-  const Mark =
-    reschedule !== undefined
-      ? CalendarClock
-      : forwarding
-        ? Forward
-        : mode === 'all'
-          ? ReplyAll
-          : initial?.parent
-            ? Reply
-            : PenLine
   const canAttach = reschedule === undefined && !forwardAsText && !snapshot
   const canSeal =
     !!mail && !fixedSeal && !initial?.parent && !mixed && !snapshot && reschedule === undefined
@@ -312,9 +292,12 @@ function Editor({
     changed()
     setForm(current => ({ ...current, [field]: value }))
   }
-  const reveal = (field: 'cc' | 'bcc') => {
-    setCopies(true)
-    clock.frame(() => inputs[field].current?.focus())
+  const reveal = (field: 'cc' | 'bcc', both = false) => {
+    const active = document.activeElement
+    setCopies(current => (both ? { cc: true, bcc: true } : { ...current, [field]: true }))
+    clock.frame(() => {
+      if (document.activeElement === active) inputs[field].current?.focus()
+    })
   }
   const move = (target: Field, source: AddressMove) => {
     if (busy || target === source.field) return
@@ -450,12 +433,19 @@ function Editor({
       action={
         field === 'to' && (
           <Row gap="xs" wrap>
-            {count > 0 && (
+            {count >= 45 && (
               <span className="text-xs tabular-nums text-on-surface-variant">{count} / 50</span>
             )}
-            {!copies && (
-              <Button aria-expanded={false} onClick={() => reveal('cc')}>
-                Cc / Bcc
+            {(!hasCc || !hasBcc) && (
+              <Button
+                aria-expanded={copies.cc && copies.bcc}
+                onClick={() => {
+                  if (copies.cc && copies.bcc) setCopies({ cc: hasCc, bcc: hasBcc })
+                  else reveal(copies.cc ? 'bcc' : 'cc', true)
+                }}
+              >
+                {copies.cc && copies.bcc ? 'Hide ' : ''}
+                {copyLabel}
               </Button>
             )}
           </Row>
@@ -584,6 +574,7 @@ function Editor({
       <Surface
         as="form"
         data-letter-composer=""
+        data-letter-scroll=""
         aria-label={title}
         aria-busy={busy || undefined}
         tone="plain"
@@ -653,33 +644,42 @@ function Editor({
             border="bottom"
             place="shrink-0"
           >
-            <Row gap="sm" place="mx-auto w-full max-w-4xl">
-              <Mark size={22} aria-hidden className="shrink-0 text-primary" />
-              <Stack gap="3xs" place="min-w-0 flex-1">
+            <Row gap="sm" wrap place="mx-auto w-full max-w-4xl">
+              <Stack gap="3xs" place="min-w-0 grow basis-32">
                 <h2 className="text-lg font-semibold wrap-anywhere">{title}</h2>
                 <span className="truncate text-sm text-on-surface-variant">
                   From <Name of={personCalled(`${account}@${host}`, null, true)} />
                 </span>
               </Stack>
-              {canDraft && (edited || saved) && (
-                <IconButton
-                  icon={Save}
-                  label="Save draft"
-                  tooltip="Save draft in this tab (Ctrl or Cmd + S)"
-                  disabled={busy || !autosave.dirty}
-                  onClick={autosave.flush}
-                />
-              )}
-              {onClose && (
-                <IconButton
-                  data-letter-compose-close=""
-                  icon={X}
-                  label="Close composer"
-                  tooltip={canDraft ? 'Close and keep draft text (Esc)' : 'Close composer (Esc)'}
-                  disabled={busy}
-                  onClick={close}
-                />
-              )}
+              <Row gap="xs" place="ml-auto">
+                <span role="status" className="text-xs text-on-surface-variant">
+                  {autosave.saved && (
+                    <Row as="span" gap="2xs">
+                      <Check size={14} aria-hidden className="shrink-0" />
+                      <span className="sr-only @md:not-sr-only">Draft saved in this tab</span>
+                    </Row>
+                  )}
+                </span>
+                {autosave.dirty && (
+                  <IconButton
+                    icon={Save}
+                    label="Save draft"
+                    tooltip="Save draft in this tab (Ctrl or Cmd + S)"
+                    disabled={busy}
+                    onClick={autosave.flush}
+                  />
+                )}
+                {onClose && (
+                  <IconButton
+                    data-letter-compose-close=""
+                    icon={X}
+                    label="Close composer"
+                    tooltip={canDraft ? 'Close and keep draft text (Esc)' : 'Close composer (Esc)'}
+                    disabled={busy}
+                    onClick={close}
+                  />
+                )}
+              </Row>
             </Row>
           </Surface>
           <Surface
@@ -708,19 +708,23 @@ function Editor({
               )}
               <Stack gap="xs">
                 {recipientField('to')}
-                {copies && (
+                {(copies.cc || copies.bcc) && (
                   <Row gap="sm" align="start" wrap>
-                    <Stack gap="none" place="min-w-0 max-w-full grow basis-64">
-                      {recipientField('cc')}
-                    </Stack>
-                    <Stack gap="none" place="min-w-0 max-w-full grow basis-64">
-                      {recipientField('bcc')}
-                    </Stack>
+                    {copies.cc && (
+                      <Stack gap="none" place="min-w-0 max-w-full grow basis-64">
+                        {recipientField('cc')}
+                      </Stack>
+                    )}
+                    {copies.bcc && (
+                      <Stack gap="none" place="min-w-0 max-w-full grow basis-64">
+                        {recipientField('bcc')}
+                      </Stack>
+                    )}
                   </Row>
                 )}
                 <p id={id + '-hint'} className="text-xs text-on-surface-variant">
-                  Type @ for suggestions. Separate recipients with commas.
-                  {copies && ' Bcc names are hidden from other recipients.'}
+                  Type @ for suggestions or separate names with commas.
+                  {copies.bcc && ' Bcc names are hidden from other recipients.'}
                   {destinations.length > 0 && ' Other instances don’t confirm addresses.'}
                 </p>
                 {parent?.via === 'author' &&
@@ -807,9 +811,11 @@ function Editor({
                   <label className="text-sm font-medium" htmlFor={id + '-message'}>
                     Message
                   </label>
-                  <span className="text-xs tabular-nums text-on-surface-variant">
-                    {form.body.length.toLocaleString()} / 20,000
-                  </span>
+                  {form.body.length >= 18000 && (
+                    <span className="text-xs tabular-nums text-on-surface-variant">
+                      {form.body.length.toLocaleString()} / 20,000
+                    </span>
+                  )}
                 </Row>
                 <TextArea
                   ref={messageInput}
@@ -849,7 +855,7 @@ function Editor({
                     )}
                   </Row>
                 )}
-                {canAttach && (
+                {canAttach && (fileBlock || dropping || sealed || files.length > 0) && (
                   <p className="text-xs text-on-surface-variant">
                     {fileBlock ??
                       (dropping
@@ -988,16 +994,6 @@ function Editor({
               </Button>
             )}
             <Row gap="xs" place="ml-auto min-w-0 max-w-full">
-              <span role="status" className="text-xs text-on-surface-variant">
-                {autosave.saved ? (
-                  <Row as="span" gap="2xs">
-                    <Check size={14} aria-hidden className="shrink-0" />
-                    Draft saved in this tab
-                  </Row>
-                ) : autosave.dirty && !autosave.failed ? (
-                  'Unsaved changes'
-                ) : null}
-              </span>
               {onClose && reschedule === undefined && (edited || saved || files.length > 0) && (
                 <IconButton
                   icon={Trash2}

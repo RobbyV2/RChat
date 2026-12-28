@@ -8,13 +8,25 @@ import { createPaletteControls } from './palette_ui'
 import { createActionToasts } from './action_toasts'
 import { CallGuard, claimApp } from './calls'
 import { createInstanceRegistry } from './instance_registry'
-import { ownInstance, writeLocal } from '../instances'
+import { createIntroduction } from './introduction'
+import { ownInstance, readLocal, writeLocal } from '../instances'
 import type { Theme } from '../types'
 import type { AvatarMode } from '../avatar_setting'
-import { AVATARS_KEY, AVATAR_MOTION_KEY, STREAMER_KEY, keepTheme } from '../theme/device'
+import { AVATARS_KEY, AVATAR_MOTION_KEY, STREAMER_KEY, THEME_KEY, showTheme } from '../theme/device'
 import { applyActiveTheme } from '../theme/library'
-import type { AnimateMode } from '../avatar_motion'
+import { parseAnimateMode, type AnimateMode } from '../avatar_motion'
 import type { AccountId, AccountSession } from './session'
+
+interface Appearance {
+  theme: Theme
+  streamer: boolean
+  avatarMode: AvatarMode
+  animateMode: AnimateMode
+}
+
+const keepChoice = (key: string, value: string) => {
+  if (readLocal(key) !== value) writeLocal(key, value)
+}
 
 const closed = {
   contextMenu: null,
@@ -65,6 +77,7 @@ function createClient() {
   // A sign-out can replace the AccountSession while the old registration is finishing.
   const pushLocks = new Map<string, Promise<unknown>>()
   const device = {
+    introduction: createIntroduction(),
     withPushLock<T>(key: string, perform: () => Promise<T>) {
       let locks: LockManager | undefined
       try {
@@ -83,31 +96,42 @@ function createClient() {
     streamer: false,
     streamerRevision: 0,
     avatarMode: 'pictures' as AvatarMode,
-    animateMode: 'hover' as AnimateMode,
+    animateMode: parseAnimateMode(null),
+    // A restore changes this tab without writing back to storage. Batch the startup
+    // snapshot so each account observes at most one change.
+    applyAppearance(next: Partial<Appearance>, explicit = false) {
+      if (next.streamer !== undefined) {
+        // An explicit choice takes precedence over capture detection even when unchanged.
+        if (explicit || next.streamer !== device.streamer) device.streamerRevision++
+        if (typeof document !== 'undefined')
+          document.body.classList.toggle('streamer-mode', next.streamer)
+      }
+      Object.assign(device, next)
+      if (next.theme !== undefined) {
+        showTheme(next.theme)
+        applyActiveTheme(next.theme)
+      }
+      const keys = Object.keys(next) as (keyof Appearance)[]
+      for (const { store } of live) {
+        const state = store.getState()
+        if (keys.some(key => state[key] !== next[key])) store.setState(next)
+      }
+    },
     setTheme(theme: Theme) {
-      device.theme = theme
-      keepTheme(theme)
-      applyActiveTheme(theme)
-      for (const account of live) account.store.setState({ theme })
+      keepChoice(THEME_KEY, theme)
+      device.applyAppearance({ theme })
     },
     setStreamer(streamer: boolean) {
-      device.streamerRevision++
-      device.streamer = streamer
-      writeLocal(STREAMER_KEY, streamer ? '1' : '0')
-      if (typeof document !== 'undefined') document.body.classList.toggle('streamer-mode', streamer)
-      for (const account of live) account.store.setState({ streamer })
+      keepChoice(STREAMER_KEY, streamer ? '1' : '0')
+      device.applyAppearance({ streamer }, true)
     },
-    // What this device draws for people, for every account and P2P identity on it.
     setAvatarMode(avatarMode: AvatarMode) {
-      device.avatarMode = avatarMode
-      writeLocal(AVATARS_KEY, avatarMode)
-      for (const account of live) account.store.setState({ avatarMode })
+      keepChoice(AVATARS_KEY, avatarMode)
+      device.applyAppearance({ avatarMode })
     },
-    // When animated pictures play on this device, for every account and P2P identity on it.
     setAnimateMode(animateMode: AnimateMode) {
-      device.animateMode = animateMode
-      writeLocal(AVATAR_MOTION_KEY, animateMode)
-      for (const account of live) account.store.setState({ animateMode })
+      keepChoice(AVATAR_MOTION_KEY, animateMode)
+      device.applyAppearance({ animateMode })
     },
   }
 

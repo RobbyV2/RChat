@@ -274,6 +274,7 @@ export const buildConfig = (src: ConfigSource, include: ReadonlySet<SectionKey>)
       motion: src.animations.motion,
       style: src.animations.style,
       custom: src.animations.custom,
+      ...(src.animations.autoplayGifs === false ? { autoplayGifs: false } : {}),
     }
   if (on('profanity') && src.profanity !== null) doc.profanity = src.profanity
   if (on('spoilers') && src.spoilers !== null) doc.spoilers = src.spoilers

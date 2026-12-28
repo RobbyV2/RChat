@@ -18,7 +18,7 @@ import {
   type ForumTag,
 } from '../../lib/forum/rules'
 import { errorText } from '../../lib/slices/ctx'
-import { Button, CheckRow, IconButton } from '../controls'
+import { Button, CheckRow, ColorInput, IconButton } from '../controls'
 import { Covered } from '../covered'
 import { Row, Stack, Surface } from '../layout'
 import { Dialog, fieldCls, FieldError, Masked } from '../ui'
@@ -96,17 +96,17 @@ function TagEditor({
                 }}
               />
             </label>
-            <label>
+            <Row as="label" gap="sm">
               Color
-              <input
-                type="color"
+              <ColorInput
+                named="outside"
                 value={'#' + (t.color ?? 0).toString(16).padStart(6, '0')}
-                onChange={e => {
-                  const color = parseInt(e.currentTarget.value.slice(1), 16)
+                onChange={hex => {
+                  const color = parseInt(hex.slice(1), 16)
                   set(value.map(tag => (tag === t ? { ...tag, color } : tag)))
                 }}
               />
-            </label>
+            </Row>
             {t.color !== undefined && (
               <Button
                 onClick={() => {

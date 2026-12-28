@@ -200,10 +200,7 @@ function ChatRow({
         <div aria-hidden="true" data-group-time className="relative col-start-1 row-start-1">
           <ShortTime
             ts={message.created_at}
-            className={
-              gutterTimeCls +
-              ' group-focus-visible:opacity-100 group-has-[:focus-visible]:opacity-100'
-            }
+            className={gutterTimeCls + ' group-focus-visible:opacity-100 widget-focus:opacity-100'}
           />
         </div>
       )}

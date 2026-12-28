@@ -341,6 +341,9 @@ html {
 :root {
   --app-message-text: 0.875rem;
   --app-message-line: calc(var(--app-message-text) * 1.625);
+  /* Avatars keep their pixel size. Reserve at least a thread avatar's width in rem
+     so a zoomed 12-hour time still clears the message. */
+  --app-message-gutter: 1.875rem;
   --app-message-group-gap: var(--space-xs);
   --app-touch-size: max(44px, 2.75rem);
 }
@@ -1250,6 +1253,21 @@ select:focus-visible {
   visibility: hidden;
 }
 
+/* Keep dialog and media backdrops opaque when the device asks for less transparency.
+   Only backdrop filters are decorative. Spoilers and streamer mode use foreground filters. */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  [class*='backdrop-blur-'] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .bg-scrim\/60,
+  [data-media-lightbox],
+  dialog::backdrop {
+    background-color: var(--color-scrim);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion-policy='full']) .motion-indicator {
     animation: none;
@@ -1371,8 +1389,15 @@ body {
 }
 
 /* Rendered message text: the space between its blocks and inside its marks, on the spacing scale. */
-.md-p {
+.md-p,
+.msg-first-line {
   margin-block: var(--space-3xs);
+}
+
+/* Time, name and status beside a message share its first paragraph's inset and one
+   line of text, even when the message wraps or its text size changes. */
+.msg-first-line {
+  min-height: var(--app-message-line);
 }
 
 .md-list {
@@ -1495,6 +1520,47 @@ body {
   grid-template-columns: auto minmax(0, 1fr);
 }
 
+/* Use the available panel width and the user's type scale, not the viewport.
+   An odd last control spans the remaining row on a two-column layout. */
+.action-grid {
+  container: actions / inline-size;
+  min-width: 0;
+  width: 100%;
+}
+
+.action-grid > .grid {
+  grid-auto-rows: 1fr;
+}
+
+.action-grid > .grid > * {
+  min-width: 0;
+  min-height: max(2.5rem, 44px);
+}
+
+@container actions (width >= 17rem) {
+  .action-grid > .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .action-grid > .grid > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@container actions (width >= 26rem) {
+  .action-grid > .grid:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .action-grid > .grid > :nth-child(3):last-child {
+    grid-column: auto;
+  }
+}
+
+@container actions (width >= 35rem) {
+  .action-grid > .grid:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 /* The member list beside a channel. */
 .member-list {
   padding: var(--space-sm);
@@ -1581,11 +1647,6 @@ body {
 
 @utility w-dialog-wide {
   width: min(36rem, calc(100% - 2 * var(--app-float-edge)));
-}
-
-/* One line of message text, for what stands in the gutter beside it. */
-@utility h-row-line {
-  height: var(--app-message-line);
 }
 
 @utility top-emoji-shift {
@@ -1719,15 +1780,19 @@ body {
 .widget-row {
   display: grid;
   min-width: 0;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: max(36px, var(--app-message-gutter)) minmax(0, 1fr) auto;
   align-items: start;
   column-gap: var(--space-md);
+}
+
+.widget-row > [data-author-avatar] {
+  justify-self: center;
 }
 
 .widget-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   column-gap: var(--space-sm);
 }
 
@@ -1933,7 +1998,22 @@ article[aria-labelledby] > footer {
   outline-offset: -2px;
 }
 
-/* Up to four fixed-size icons share the phone header with a filename.
+/* On short mail panes a wrapped toolbar can consume the whole reading or editing
+   area. Let it scroll with the content, including when enlarged text or a keyboard
+   leaves little room inside Inbox. */
+@container letters (height < 20rem) {
+  [data-letter-scroll] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  [data-letter-scroll] > * {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+/* Up to four fixed-size icons share the phone header with a title.
    Keep Close on screen at 200% zoom without shrinking any tap below 44px. */
 @media (width < 48rem) {
   [data-media-lightbox] > .h-14 {
@@ -1941,7 +2021,8 @@ article[aria-labelledby] > footer {
     gap: min(var(--space-sm), 8px);
   }
 
-  [data-media-lightbox] > .h-14 > .app-control {
+  [data-media-lightbox] > .h-14 > .app-control,
+  [data-icon-actions] > .app-control {
     --app-touch-size: clamp(44px, 2.75rem, 15vw);
     inline-size: var(--app-touch-size);
     block-size: var(--app-touch-size);
@@ -2041,6 +2122,13 @@ article[aria-labelledby] > footer {
 
 @custom-variant keyboard (&:where([data-keyboard], [data-keyboard] *));
 
+/* Put the target class directly after :has(). Tailwind's group-has variants
+   end in a universal descendant, making Chromium restyle the whole chat when
+   an unrelated textarea changes. */
+@custom-variant widget-focus (:where(.widget-row):has(:focus-visible) &);
+@custom-variant video-focus (:where(.group\/video):has(:focus-visible) &);
+@custom-variant video-present (:where(.group\/att):has([data-video-attachment]) &);
+
 [data-phone-shell]:is(:has([data-composer]:focus), [data-composer-press]) [data-phone-nav] {
   display: none;
 }
@@ -2048,6 +2136,90 @@ article[aria-labelledby] > footer {
 [data-phone-nav] button {
   min-width: 44px;
   min-height: 44px;
+}
+
+/* Leave a single row for the phone tabs. Their labels remain accessible
+   when the pane is too narrow for five names at the chosen text size. */
+[data-phone-nav] [role='tab'] {
+  padding-inline: min(var(--space-xs), 6px);
+}
+
+@container phone-nav (width < 18rem) {
+  [data-phone-nav] [role='tab'] {
+    flex: 1 0 44px;
+    padding-inline: 0;
+  }
+}
+
+/* An empty conversation can be taller than a short message viewport. */
+[data-message-scroll] > [data-fx-area] {
+  flex: 1 0 auto;
+}
+
+/* Narrow panes can put the conversation actions below the title. Keep
+   icon-only actions tappable without scaling them like paragraphs. */
+[data-pane-header] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+@container (width < 18rem) {
+  [data-pane-actions] {
+    flex-basis: 100%;
+    justify-content: safe end;
+    overflow-x: auto;
+  }
+
+  [data-pane-header] > .app-control,
+  [data-pane-actions] .app-control,
+  [data-composer-controls] :is(.vt-tool, [data-send-button], [data-send-later]) {
+    --app-touch-size: 44px;
+    inline-size: 44px;
+    block-size: 44px;
+    margin-inline: 0;
+  }
+
+  [data-pane-header] > .app-control > span,
+  [data-pane-actions] .app-control > span {
+    max-inline-size: 100%;
+    max-block-size: 100%;
+  }
+
+  [data-composer-controls] {
+    padding: min(8px, var(--space-sm));
+  }
+
+  [data-composer-input-row],
+  [data-composer-tools],
+  [data-composer-input-row] > [role='group'] {
+    column-gap: var(--space-3xs);
+  }
+}
+
+@media (width < 48rem) {
+  [data-pane-header] {
+    column-gap: min(var(--space-md), 12px);
+    padding-inline: min(var(--space-lg), 16px);
+  }
+
+  [data-settings-page] [data-icon-only],
+  .vt-title-bar > .app-control {
+    --app-touch-size: 44px;
+    inline-size: 44px;
+    block-size: 44px;
+  }
+
+  [data-phone-shell] [data-app-dock] {
+    margin-inline: min(var(--space-md), 8px);
+  }
+
+  [data-join-banner] {
+    padding: var(--space-sm);
+  }
+
+  [data-join-banner] button {
+    order: -1;
+  }
 }
 
 [data-phone-shell]:has([data-phone-nav]):not(:has([data-composer]:focus), [data-composer-press])

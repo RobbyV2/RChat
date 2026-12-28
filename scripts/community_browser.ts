@@ -187,15 +187,6 @@ async function messages(
 
 const close = (page: Page) => page.context().close()
 
-// Firefox can offer background notifications over Use here or a contact request.
-const dismissNotificationOffer = (page: Page) =>
-  page.addLocatorHandler(
-    page.getByText('Get notifications for this account when RChat is closed.'),
-    async () => {
-      await page.getByRole('button', { name: 'Dismiss', exact: true }).first().click()
-    }
-  )
-
 async function server(name: string, ...members: User[]) {
   const sv = await api('POST', '/servers', { name: name + RUN }, alice.token)
   for (const m of members) await api('POST', `/servers/${sv.name}/join`, {}, m.token)
@@ -222,7 +213,6 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await createP2pRoom(first, room)
     const next = await first.context().newPage()
     next.setDefaultTimeout(30000)
-    await dismissNotificationOffer(next)
     next.on('pageerror', e => errors.push('reader: ' + e.message))
     await next.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
     const useHere = (page: Page) => page.locator('[data-p2p-use-here]').first()
@@ -251,7 +241,6 @@ const CHECKS: Record<string, () => Promise<void>> = {
   p2p_call: async () => {
     const caller = await signIn(alice, 'desktop', 'dark')
     const peer = await signIn(bob, 'phone', 'light')
-    await dismissNotificationOffer(peer)
     await turnOnP2p(caller, 'Alice')
     await turnOnP2p(peer, 'Bob')
     const drawer = peer
@@ -1286,7 +1275,6 @@ const CHECKS: Record<string, () => Promise<void>> = {
     const answer = 'I will bring them tomorrow.'
     const open = async (user: User, size: Size) => {
       const page = await at(user, size, size === 'phone' ? 'light' : 'dark', n, general)
-      await dismissNotificationOffer(page)
       await composer(page).waitFor()
       await page.locator('[data-inbox-button]:visible').first().click()
       const panel = page.getByRole('dialog', { name: 'Inbox', exact: true })

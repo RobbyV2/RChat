@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { ManualTime } from '../clock'
 import { dayNum } from '../fx/astro'
+import type { MotionChoice } from '../fx/gate'
 import { COMPACT, DESKTOP, PREROLL_FRAMES } from '../fx/particles'
 import { burstAt, program, type Area, type Today } from '../fx/program'
 import { FxRuntime, RAIN_COOLDOWN, type FxEnvironment } from '../fx/runtime'
@@ -23,6 +24,7 @@ function rig(compact = false, data = new Map<string, string>(), interval = 16, s
   time.frame = fn => time.after(interval, () => fn(time.elapsed()))
   const sprites = device(['🎃', '🎉', '👻', '⭐', '✨'])
   const surfaces = device([])
+  const reads = { screen: 0, ink: 0, bounds: 0 }
   const policy = {
     instanceOn: true,
     prefsOn: true,
@@ -31,7 +33,7 @@ function rig(compact = false, data = new Map<string, string>(), interval = 16, s
     sharingScreen: false,
     reducedMotion: false,
     lowPower: false,
-    motion: 'device' as const,
+    motion: 'device' as MotionChoice,
   }
   const env: FxEnvironment = {
     time,
@@ -45,7 +47,17 @@ function rig(compact = false, data = new Map<string, string>(), interval = 16, s
       },
     },
     sprite: sprites.factory,
-    screen: () => ({ compact, dpr: 3, ink: '#000' }),
+    screen() {
+      reads.screen++
+      return {
+        compact,
+        dpr: 3,
+        get ink() {
+          reads.ink++
+          return '#000'
+        },
+      }
+    },
     input: () => policy,
     today: () => today,
     changed: () => {},
@@ -56,7 +68,10 @@ function rig(compact = false, data = new Map<string, string>(), interval = 16, s
     const handle = runtime.mount({
       area,
       placeOn: () => bounds.placeOn,
-      bounds: () => bounds,
+      bounds() {
+        reads.bounds++
+        return bounds
+      },
       attach: () =>
         Object.assign(surfaces.factory(), {
           remove() {
@@ -66,10 +81,70 @@ function rig(compact = false, data = new Map<string, string>(), interval = 16, s
     })
     return { handle, bounds }
   }
-  return { time, runtime, policy, data, surfaces, sprites, mount }
+  return { time, runtime, policy, data, surfaces, sprites, mount, reads, env }
 }
 
 describe('one runtime for a tab', () => {
+  test('denied, duplicate and out-of-season requests avoid screen and layout reads', () => {
+    const { time, mount, reads, env, policy } = rig()
+    const { handle } = mount()
+    policy.pageVisible = false
+    expect(handle.play(burst)).toBe(false)
+    policy.pageVisible = true
+    policy.reducedMotion = true
+    expect(handle.play(burst)).toBe(false)
+    policy.reducedMotion = false
+    env.today = () => ({ ...today, active: [] })
+    expect(handle.maybeRain()).toBe(false)
+    expect(reads).toEqual({ screen: 0, ink: 0, bounds: 0 })
+    expect(time.pending).toBe(0)
+
+    expect(handle.play(burst)).toBe(true)
+    expect(handle.play(burst)).toBe(false)
+    expect(reads).toEqual({ screen: 1, ink: 0, bounds: 1 })
+    time.advance(preroll)
+    expect(handle.play(burst)).toBe(false)
+    expect(reads).toEqual({ screen: 2, ink: 1, bounds: 2 })
+    handle.stop()
+    expect(handle.play(burst)).toBe(true)
+    expect(reads).toEqual({ screen: 3, ink: 1, bounds: 3 })
+    handle.release()
+    expect(time.pending).toBe(0)
+  })
+
+  test('static pictures paint both fades but leave an unchanged canvas alone', () => {
+    const { time, mount, policy, surfaces } = rig()
+    policy.reducedMotion = true
+    policy.motion = 'still'
+    const { handle, bounds } = mount()
+    expect(handle.play(burst)).toBe(true)
+    time.advance(preroll + 400)
+    const { ops } = surfaces.made[0]
+    const paints = () => ops.filter(([name]) => name === 'clearRect').length
+    const fadeIn = paints()
+    expect(fadeIn).toBeGreaterThan(1)
+    time.advance(2200)
+    expect(paints()).toBe(fadeIn)
+    time.advance(450)
+    expect(paints()).toBeGreaterThan(fadeIn)
+    expect(bounds.removed).toBe(1)
+    expect(time.pending).toBe(0)
+  })
+
+  test('a hidden or reduced-motion tab cancels queued rain even if frames are suspended', () => {
+    for (const change of [{ pageVisible: false }, { reducedMotion: true }]) {
+      const { runtime, time, policy, surfaces, mount } = rig()
+      expect(mount().handle.maybeRain()).toBe(true)
+      Object.assign(policy, change)
+      runtime.stopAll(true)
+      expect(time.pending).toBe(0)
+      policy.pageVisible = true
+      policy.reducedMotion = false
+      time.advance(preroll + 100)
+      expect(surfaces.made).toHaveLength(0)
+    }
+  })
+
   test('an initial transform calibrates before moving, sharing the canvas frame and cancellation', () => {
     let starts = 0
     for (const interval of [34, 16]) {

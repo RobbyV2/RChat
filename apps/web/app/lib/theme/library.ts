@@ -113,16 +113,16 @@ export const applyActiveTheme = (mode: Theme): void => {
   if (!theme || theme.appearance !== (mode === 'light' ? 'light' : 'dark')) {
     document.documentElement.removeAttribute('data-rchat-custom-theme')
     if (style) style.textContent = ''
-    activeCss.clear()
-    activeId.clear()
+    if (activeCss.read() !== null) activeCss.clear()
+    if (activeId.read() !== null) activeId.clear()
     notify()
     return
   }
   const css = cssForTheme(theme)
   document.documentElement.dataset.rchatCustomTheme = theme.id
   if (style) style.textContent = css
-  activeCss.write(css)
-  activeId.write(theme.id)
+  if (activeCss.read() !== css) activeCss.write(css)
+  if (activeId.read() !== theme.id) activeId.write(theme.id)
   notify()
 }
 

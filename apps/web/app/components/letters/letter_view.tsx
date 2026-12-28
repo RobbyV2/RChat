@@ -1,7 +1,15 @@
 'use client'
 
-import { useId, useState } from 'react'
-import { Download, Forward, LockKeyhole, Reply, ReplyAll } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import {
+  ChevronDown,
+  Download,
+  Forward,
+  LockKeyhole,
+  Reply,
+  ReplyAll,
+  TextQuote,
+} from 'lucide-react'
 import { useAccount } from '../../lib/client/react'
 import { canReplyAll, forwardText, type ReplyMode } from '../../lib/letters/compose'
 import { canForward, selectForward, type ForwardSelection } from '../../lib/letters/forward'
@@ -12,14 +20,14 @@ import type { ConversationView, LetterNode } from '../../lib/letters/types'
 import { sharing } from '../../lib/platform'
 import { STAMP_MAX } from '../../lib/timestamps'
 import { sizeText } from '../../lib/upload_expiry'
-import { Button, IconButton, LinkButton } from '../controls'
-import { Row, Stack } from '../layout'
+import { Button, LinkButton } from '../controls'
+import { Inset, Row, Stack } from '../layout'
 import { useAction } from '../loaded'
 import { Name } from '../name'
 import { LetterAddress } from '../remote_profile'
 import { LetterReport } from '../reports/remote'
 import { MessageTime } from '../timestamp'
-import { Masked, FieldError } from '../ui'
+import { Anchored, Masked, FieldError, PanelHeader } from '../ui'
 import { ForwardedMessages } from './forward'
 import { LetterTimeline } from './letter_timeline'
 import { CarrierReceipts, useCarrierReceipts } from './mixed_receipts'
@@ -181,6 +189,9 @@ export function messageActions(
 }
 
 function Actions({ actions }: { actions: NonNullable<ReturnType<typeof messageActions>> }) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
   return (
     <Row as="footer" gap="xs" role="group" aria-label="Message actions" wrap>
       <Button
@@ -197,21 +208,72 @@ function Actions({ actions }: { actions: NonNullable<ReturnType<typeof messageAc
           Reply all
         </Button>
       )}
-      {actions.forward && (
+      {actions.forward && actions.text ? (
+        <>
+          <Button
+            ref={trigger}
+            icon={Forward}
+            title="Forward a copy (F) or as text"
+            aria-keyshortcuts="F"
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            onClick={() => setOpen(!open)}
+          >
+            Forward <ChevronDown size={14} aria-hidden />
+          </Button>
+          {open && (
+            <Anchored
+              anchor={{ el: trigger }}
+              label="Forward message"
+              onClose={close}
+              isolated
+              dragToClose
+            >
+              <PanelHeader
+                icon={Forward}
+                title="Forward message"
+                closeTitle="Close"
+                onClose={close}
+              />
+              <Inset gap="2xs" pad="sm">
+                <Button
+                  align="start"
+                  icon={Forward}
+                  onClick={() => {
+                    close()
+                    actions.forward?.()
+                  }}
+                >
+                  Forward a copy
+                </Button>
+                <Button
+                  align="start"
+                  icon={TextQuote}
+                  onClick={() => {
+                    close()
+                    actions.text?.()
+                  }}
+                >
+                  Forward as text
+                </Button>
+              </Inset>
+            </Anchored>
+          )}
+        </>
+      ) : actions.forward ? (
         <Button icon={Forward} title="Forward (F)" aria-keyshortcuts="F" onClick={actions.forward}>
           Forward
         </Button>
-      )}
-      {actions.text && (
+      ) : actions.text ? (
         <Button
-          icon={actions.forward ? undefined : Forward}
+          icon={Forward}
           title="Start a new letter with just this message’s text"
-          aria-keyshortcuts={actions.forward ? undefined : 'F'}
+          aria-keyshortcuts="F"
           onClick={actions.text}
         >
           Forward as text
         </Button>
-      )}
+      ) : null}
     </Row>
   )
 }
@@ -247,22 +309,12 @@ export function LetterView(props: LetterViewProps) {
                   <span className="text-sm font-normal text-on-surface-variant">From </span>
                   <Person address={node.author} node={node} carriers={carriers} author />
                 </h3>
-                <Row gap="xs" wrap>
-                  {Math.abs(node.at) <= STAMP_MAX && (
-                    <MessageTime
-                      ts={node.at}
-                      className="text-sm wrap-anywhere text-on-surface-variant"
-                    />
-                  )}
-                  {actions && (
-                    <IconButton
-                      icon={Reply}
-                      label="Reply to this message"
-                      size="sm"
-                      onClick={actions.reply}
-                    />
-                  )}
-                </Row>
+                {Math.abs(node.at) <= STAMP_MAX && (
+                  <MessageTime
+                    ts={node.at}
+                    className="text-sm wrap-anywhere text-on-surface-variant"
+                  />
+                )}
               </Row>
               {node.opened !== undefined && (
                 <Row as="span" gap="2xs" text="sm" ink="primary" look="font-medium">

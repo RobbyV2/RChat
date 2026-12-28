@@ -1,12 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import {
-  boxVars,
-  dialogBlurs,
-  dialogLayout,
-  largeDialog,
-  type DialogFit,
-  type DialogSize,
-} from '../dialog_size'
+import { boxVars, dialogLayout, largeDialog, type DialogFit, type DialogSize } from '../dialog_size'
 
 const classes = (text: string) => text.split(/\s+/).filter(Boolean)
 const has = (text: string, ...wanted: string[]) => {
@@ -161,20 +154,6 @@ describe('custom boxes', () => {
 })
 
 describe('backdrop blur', () => {
-  test('large boxes blur only while motion plays', () => {
-    expect(dialogBlurs('settings', undefined, true)).toBe(true)
-    expect(dialogBlurs({ width: 900 }, undefined, true)).toBe(true)
-    expect(dialogBlurs('settings', undefined, false)).toBe(false)
-    expect(dialogBlurs('settings', false, true)).toBe(false)
-  })
-
-  test('cards blur only when asked, and never without motion', () => {
-    expect(dialogBlurs(undefined, undefined, true)).toBe(false)
-    expect(dialogBlurs('lg', undefined, true)).toBe(false)
-    expect(dialogBlurs('md', true, true)).toBe(true)
-    expect(dialogBlurs('md', true, false)).toBe(false)
-  })
-
   test('the blur is a layer beside the backdrop, from the breakpoint where the scrim shows', () => {
     const blurred = (fit: DialogFit) =>
       classes(dialogLayout(fit).blur ?? '').filter(c => /blur/.test(c))

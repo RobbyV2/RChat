@@ -1,4 +1,6 @@
 import { loadPermissionRules } from '../../perms_load'
+import { ready as cryptoReady } from '../../crypto/load'
+import { ready as peerReady } from '../../p2p/core_load'
 import { callSource } from '../helpers/call_source'
 import SsoPage from '../../../sso/page'
 import { setupCallControls } from './call_controls'
@@ -32,7 +34,7 @@ import { endpointsFrom, InstanceConnection } from '../../instances'
 import type { Me } from '../../types'
 import { Secret } from '../../secret'
 
-await loadPermissionRules()
+await Promise.all([loadPermissionRules(), cryptoReady(), peerReady()])
 
 const shown = client.shown()
 const owner = new AccountSession(new InstanceConnection(endpointsFrom('https://owner.test', null)))
@@ -77,7 +79,12 @@ owner.store.setState({ me, view: { kind: 'channel', server: 'garden', channelId:
 shown.api.setToken(Secret.of('shown-token'))
 owner.api.setToken(Secret.of('owner-token'))
 for (const account of [shown, owner]) {
-  account.store.setState(s => ({ guest: false, settings: { ...s.settings, p2p: true } }))
+  account.store.setState(s => ({
+    guest: false,
+    settingsLoaded: true,
+    policyPending: false,
+    settings: { ...s.settings, p2p: true },
+  }))
   account.identities.setAccount(me.username)
 }
 

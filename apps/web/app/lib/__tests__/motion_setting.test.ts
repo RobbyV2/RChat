@@ -34,7 +34,8 @@ test('the account keeps its GIF autoplay choice across a restart', () => {
 
 describe('the Animations setting', () => {
   test('on by default, following the device, saved per account', () => {
-    expect(ANIM_DEFAULT).toEqual({ on: true, motion: 'device', style: 'subtle', custom: {} })
+    expect(ANIM_DEFAULT).toEqual({ on: true, motion: 'device', style: 'lively', custom: {} })
+    expect(motionPlays(ANIM_DEFAULT, true)).toBe(false)
     expect(animKey('alice')).toBe('rchat_anim:alice')
     expect(animKey(null)).toBe('rchat_anim:guest')
   })
@@ -61,20 +62,20 @@ describe('the Animations setting', () => {
       expect(parseAnim(JSON.stringify({ ...saved, on }))).toEqual({
         on: true,
         motion: 'always',
-        style: 'subtle',
+        style: 'lively',
         custom: {},
       })
     for (const motion of ['fast', 1, null, 'Reduced'])
       expect(parseAnim(JSON.stringify({ ...saved, motion }))).toEqual({
         on: true,
         motion: 'device',
-        style: 'subtle',
+        style: 'lively',
         custom: {},
       })
     expect(parseAnim(JSON.stringify({ ...saved, extra: 3 }))).toEqual({
       on: true,
       motion: 'always',
-      style: 'subtle',
+      style: 'lively',
       custom: {},
     })
   })
@@ -170,7 +171,7 @@ describe('the style and the Custom choices', () => {
         menu: 3,
       },
     })
-    expect(parseAnim(raw)).toEqual({ ...ON, style: 'subtle', custom: { dialog: 'core.pop' } })
+    expect(parseAnim(raw)).toEqual({ ...ON, style: 'lively', custom: { dialog: 'core.pop' } })
     for (const custom of [null, 3, 'x', []]) expect(cleanChoices(custom)).toEqual({})
   })
 

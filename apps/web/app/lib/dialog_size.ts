@@ -67,11 +67,9 @@ const LARGE = {
   box: 'md:h-(--dialog-h) md:max-h-(--dialog-max-h) md:w-(--dialog-w) md:max-w-(--dialog-max-w)',
 }
 
-const isCard = (size: DialogSize): size is Card =>
-  size === 'sm' || size === 'md' || size === 'lg' || size === 'xl'
-
-// Whether a size is a large box: it fills phones, and its backdrop blurs while motion plays.
-export const largeDialog = (size: DialogSize | undefined) => size !== undefined && !isCard(size)
+// A large box fills the screen on phones.
+export const largeDialog = (size: DialogSize | undefined): size is Exclude<DialogSize, Card> =>
+  size === 'settings' || size === 'full' || typeof size === 'object'
 
 const length = (value: string | number) => (typeof value === 'number' ? `${value}px` : value)
 
@@ -82,14 +80,6 @@ export const boxVars = ({ width, maxWidth, height, maxHeight }: DialogBox) => ({
   '--dialog-h': length(height ?? 'auto'),
   '--dialog-max-h': `min(${length(maxHeight ?? '100%')}, 100%)`,
 })
-
-// Whether the backdrop blurs: large boxes do unless asked not to, others only when asked, and
-// none while motion is still.
-export const dialogBlurs = (
-  size: DialogSize | undefined,
-  asked: boolean | undefined,
-  motionPlays: boolean
-) => motionPlays && (asked ?? largeDialog(size))
 
 const HEADER = 'flex min-w-0 items-center justify-between gap-3 mb-4'
 const STICKY = `${HEADER} sticky -top-6 z-raised -mx-6 -mt-6 bg-surface-container-high px-6 py-4 max-sm:-mx-4 max-sm:px-4`
@@ -115,14 +105,14 @@ export const dialogLayout = ({
   const skin = bare
     ? 'flex w-full flex-col overflow-hidden bg-surface text-on-surface shadow-elevation-3 outline-none'
     : 'w-full min-w-0 overflow-y-auto overscroll-contain bg-surface-container-high p-6 max-sm:px-4 text-on-surface shadow-elevation-3 outline-none'
-  if (isCard(asked) && !full)
+  if (!largeDialog(asked) && !full)
     return {
       backdrop: `${base} safe-x-4 py-4`,
       ...veil('backdrop-blur-[6px]'),
       panel: `${skin} ${CARDS[asked][0]}`,
       header: HEADER,
     }
-  if (isCard(asked))
+  if (!largeDialog(asked))
     return {
       backdrop: `${base} safe-x sm:safe-x-4 sm:py-4`,
       ...veil('sm:backdrop-blur-[6px]'),

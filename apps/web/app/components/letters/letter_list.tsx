@@ -15,7 +15,8 @@ import { formatStamp, fullTime, STAMP_MAX } from '../../lib/timestamps'
 import { IconButton, ListRow, Pill } from '../controls'
 import { Covered } from '../covered'
 import { HostChip } from '../host_chip'
-import { Row, Stack, Surface } from '../layout'
+import { Row, Stack } from '../layout'
+import { EmptyState, PanelRows } from '../layout/panel_list'
 import { Name } from '../name'
 import { Masked } from '../ui'
 
@@ -277,18 +278,12 @@ export function LetterList({
 
   if (!rows.length)
     return (
-      <Surface ref={list} tone="plain" pad="lg" gap="sm" align="center" place="min-w-0">
-        <MailOpen size={28} aria-hidden className="text-on-surface-variant" />
-        <span
-          role="status"
-          className="max-w-full text-center text-sm wrap-anywhere text-on-surface-variant"
-        >
-          {empty}
-        </span>
-      </Surface>
+      <EmptyState ref={list} icon={MailOpen}>
+        {empty}
+      </EmptyState>
     )
   return (
-    <Stack as="ul" gap="none" divided ref={list} aria-label="Letters" look="@container">
+    <PanelRows label="Letters" ref={list} divided>
       {rows.map((row, index) => {
         const stop = chosen === row ? 0 : -1
         const remember = () => {
@@ -322,6 +317,6 @@ export function LetterList({
           </Row>
         )
       })}
-    </Stack>
+    </PanelRows>
   )
 }

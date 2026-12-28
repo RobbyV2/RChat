@@ -38,7 +38,7 @@ export function ClosedComposer({ children, ...props }: FrameProps) {
                 aria-disabled="true"
                 aria-readonly="true"
                 aria-placeholder={children}
-                className="text-base md:text-sm"
+                className="min-w-0 max-w-full text-base wrap-anywhere md:text-sm"
               >
                 {children}
               </span>

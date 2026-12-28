@@ -29,6 +29,7 @@ import { Name } from './name'
 import { useAuthor } from '../lib/place/use_looks'
 import { MessageTime } from './timestamp'
 import { Row, Stack, Surface, Inset } from './layout'
+import { EmptyState } from './layout/panel_list'
 
 function PinsToggle({ pins, narrowHidden }: { pins: Pins; narrowHidden: boolean }) {
   const open = useLive(pins.state).open
@@ -418,12 +419,9 @@ function PinsPanel({ pins, state, canUnpin }: { pins: Pins; state: PinsState; ca
           load={load}
           what="pinned messages"
           empty={
-            <Surface tone="plain" radius="none" pad="2xl" gap="md" align="center">
-              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-surface-container-highest text-on-surface-variant">
-                <Pin size={26} />
-              </span>
-              <p className="text-center text-sm text-on-surface-variant">{`This ${place} doesn't have any pinned messages yet.`}</p>
-            </Surface>
+            <EmptyState contained icon={Pin}>
+              {`This ${place} doesn't have any pinned messages yet.`}
+            </EmptyState>
           }
         >
           {list => (

@@ -112,7 +112,7 @@ export function GuideEditor({
     </Select>
   )
   return (
-    <Stack gap="lg" data-guide-editor>
+    <Stack gap="xl" data-guide-editor>
       <ChannelPicks
         at={at}
         picked={config.default_channels}

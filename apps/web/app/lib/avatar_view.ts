@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react
 import { avatarAnimatedUrlOf, avatarUrlOf } from './asks'
 import { animatedSizeFor, hasAnimation, sizeFor } from './avatar_images'
 import { picturesShown, type AvatarView } from './avatar_setting'
-import { pointedAt, slots, wantsToPlay, watchPointed } from './avatar_motion'
+import { pointedAt, slots, wantsToPlay, watchPicture, watchPointed } from './avatar_motion'
 import type { AccountSession } from './client/session'
 import { useAccount } from './client/react'
 import { useMotionAllowed } from './motion/use_motion'
@@ -47,10 +47,8 @@ export function useAccountPicture(
 
 const watchNothing = () => () => {}
 
-// Whether the animation of the picture in `box` plays now: it has one (`has`), this device
-// plays animations, something points at it (the pointer over it or its row, its person
-// speaking, or `animate`: an open profile, a speaker's tile), it is on screen, and one of the
-// places among the pictures playing at once is free.
+// Only play a visible picture with a free slot. In hover mode, focus, a speaking
+// indicator or an open profile can also point at the picture.
 export function usePlays(box: RefObject<Element | null>, has: boolean, animate = false): boolean {
   const mode = useStore(s => s.animateMode)
   const moves = useMotionAllowed(has && mode !== 'never') === 'full'
@@ -70,14 +68,9 @@ export function usePlays(box: RefObject<Element | null>, has: boolean, animate =
       if (!seen) slots.give(place)
       setPlays(seen && slots.take(place))
     }
-    const watch =
-      typeof IntersectionObserver === 'undefined'
-        ? null
-        : new IntersectionObserver(entries => settle(entries.some(e => e.isIntersecting)))
-    watch?.observe(node)
-    if (!watch) settle(true)
+    const stop = watchPicture(node, settle)
     return () => {
-      watch?.disconnect()
+      stop()
       slots.give(place)
     }
   }, [wants, box])

@@ -74,7 +74,7 @@ function Banner({ at }: { at: OnboardingAt }) {
   return (
     <>
       <GateNote data-join-banner role="status">
-        <span className="min-w-0 flex-1">{line}</span>
+        <span className="min-w-0 grow basis-48 wrap-anywhere">{line}</span>
         {mine.state !== 'held' && (
           <Button variant="tonal" onClick={() => setOpen(true)}>
             {applied

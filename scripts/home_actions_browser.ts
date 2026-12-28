@@ -1,0 +1,120 @@
+// Run against an isolated RChat site with registration, Letters and Feed enabled.
+// bun scripts/home_actions_browser.ts http://127.0.0.1:PORT/
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { chromium, firefox, webkit } from 'playwright-core'
+
+const site = new URL(process.argv[2])
+assert(
+  site.origin === 'http://127.0.0.1:' + site.port && site.href === site.origin + '/',
+  'Use an isolated local RChat instance.'
+)
+const engines = { chromium, webkit, firefox }
+const frames = [
+  { width: 1280, height: 800, zoom: 1 },
+  { width: 375, height: 667, zoom: 1 },
+  { width: 320, height: 568, zoom: 1 },
+  { width: 320, height: 568, zoom: 2 },
+]
+
+for (const [name, engine] of Object.entries(engines)) {
+  if (process.env.ENGINE && process.env.ENGINE !== name) continue
+  const response = await fetch(new URL('/api/v1/auth/register', site), {
+    method: 'POST',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: 'Home' + randomUUID().slice(0, 8),
+      password: randomUUID(),
+      avatar_kind: 'identicon',
+    }),
+  })
+  assert(response.ok, 'Registration failed with HTTP ' + response.status)
+  const { token } = (await response.json()) as { token: string }
+  const browser = await engine.launch({ executablePath: process.env[name.toUpperCase() + '_PATH'] })
+  try {
+    for (const { width, height, zoom } of frames) {
+      const phone = width < 600
+      const page = await browser.newPage({
+        viewport: { width, height },
+        isMobile: phone && engine !== firefox,
+        hasTouch: phone,
+        serviceWorkers: 'block',
+      })
+      page.setDefaultTimeout(30000)
+      const errors: string[] = []
+      page.on('pageerror', error => errors.push(error.name))
+      await page.addInitScript(
+        ({ token, zoom }) => {
+          localStorage.setItem('rchat_token', token)
+          localStorage.setItem('rchat_display', JSON.stringify({ v: 1, zoom }))
+        },
+        { token, zoom }
+      )
+      await page.goto(site.href, { waitUntil: 'domcontentloaded' })
+      const home = page.locator('main[data-home]')
+      const quick = home.getByRole('group', { name: 'Start or open' })
+      const more = quick.getByRole('button', { name: 'More actions' })
+      await more.waitFor()
+      await home.getByRole('group', { name: 'Get started' }).waitFor()
+      await page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      })
+      const check = await home.evaluate(root => {
+        const size = parseFloat(getComputedStyle(document.documentElement).fontSize)
+        const grids = [...root.querySelectorAll<HTMLElement>('.action-grid')].map(grid => {
+          const bounds = grid.getBoundingClientRect()
+          const rows = [...grid.querySelectorAll('button')].map(button => {
+            const { x, right, y, width, height } = button.getBoundingClientRect()
+            return { x, right, y, width, height, overflow: button.scrollWidth - button.clientWidth }
+          })
+          return { rows, width: bounds.width, x: bounds.left, right: bounds.right }
+        })
+        return { size, grids, overflow: root.scrollWidth - root.clientWidth }
+      })
+      const context = JSON.stringify({ name, width, zoom, check })
+      assert(Math.abs(check.size - zoom * 16) <= 0.5, context)
+      assert(check.overflow <= 1, context)
+      assert.deepEqual(
+        check.grids.map(g => g.rows.length),
+        [4, 3],
+        context
+      )
+      for (const grid of check.grids) {
+        assert(grid.width >= Math.min(width / 2, 240), context)
+        for (const r of grid.rows) {
+          assert(r.height >= 43.5 && r.overflow <= 1, context)
+          assert(r.x >= grid.x - 1 && r.right <= grid.right + 1, context)
+          assert(Math.abs(r.height - grid.rows[0].height) <= 1, context)
+        }
+      }
+      const row = check.grids[0].rows
+      assert(
+        row.every(r => Math.abs(r.width - row[0].width) <= 1),
+        context
+      )
+      if (phone && zoom === 1) {
+        assert(row[0].x === row[2].x && row[1].x === row[3].x, context)
+        assert(row[0].y === row[1].y && row[2].y === row[3].y && row[2].y > row[0].y, context)
+      }
+      assert.equal(await more.getAttribute('aria-expanded'), 'false')
+      const browse = home.getByRole('button', { name: 'Browse servers' })
+      assert(!(await browse.isVisible()))
+      await more.click()
+      await browse.waitFor()
+      await more.click()
+      await quick.getByRole('button', { name: 'Message someone' }).click()
+      await home.getByLabel('Username', { exact: true }).press('Escape')
+      const profile = quick.getByRole('button', { name: 'Profile', exact: true })
+      if (phone) await profile.tap()
+      else await profile.press('Enter')
+      await page.getByRole('dialog').last().waitFor()
+      assert.deepEqual(errors, [])
+      console.log(name, width, zoom, 'Home actions passed')
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}

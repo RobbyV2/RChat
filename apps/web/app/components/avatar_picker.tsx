@@ -8,7 +8,7 @@ import type { AvatarKind } from '../lib/types'
 import { ColorField } from './color_field'
 import { Row, Stack } from './layout'
 import { UserAvatar } from './user_avatar'
-import { CardButton } from './controls'
+import { CardButton, ColorInput } from './controls'
 import { notAName } from '../lib/names'
 
 interface Props {
@@ -72,13 +72,7 @@ export function AvatarPicker({
       {kind === 'color' && (
         <Row as="label" gap="md">
           <span className="text-sm text-on-surface-variant">Background color</span>
-          <input
-            type="color"
-            value={color}
-            disabled={disabled}
-            onChange={e => onColor(e.target.value)}
-            className="h-8 w-12 cursor-pointer rounded bg-transparent"
-          />
+          <ColorInput named="outside" value={color} disabled={disabled} onChange={onColor} />
         </Row>
       )}
       {kind === 'identicon' && onBackground && (

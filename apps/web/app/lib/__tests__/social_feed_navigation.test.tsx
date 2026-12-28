@@ -225,7 +225,13 @@ test('phone destinations and the call control can reflow independently at double
       const available = width - 0.75 * rem
       const touch = Math.max(44, 2.75 * rem)
       const row = tabs.length * touch + (tabs.length - 1) * 0.25 * rem
-      if (row > available) expect(html).toMatch(/role="tablist"[^>]*flex-wrap/)
+      if (row > available) {
+        // Compact tabs keep their accessible labels and fit a single row of 44px targets.
+        expect(html).toContain('@container/phone-nav')
+        expect(html.match(/@max-2xs\/phone-nav:sr-only/g)).toHaveLength(tabs.length)
+        expect(tabs.length * 44 + (tabs.length - 1) * 0.25 * rem).toBeLessThanOrEqual(available)
+        expect(html).toMatch(/role="tablist"[^>]*overflow-x-auto/)
+      }
       if (basis * rem + touch > available) expect(html).toMatch(/<nav[^>]*><div[^>]*flex-wrap/)
     }
   }

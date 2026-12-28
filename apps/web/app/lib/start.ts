@@ -2,7 +2,7 @@ import { storedCredential } from './client/credentials'
 import { accountStorage } from './client/keys'
 import { awaitingInstance, readLocal } from './instances'
 import { client } from './client/client'
-import { AVATARS_KEY, AVATAR_MOTION_KEY, STREAMER_KEY, keptTheme } from './theme/device'
+import { AVATARS_KEY, AVATAR_MOTION_KEY, STREAMER_KEY, THEME_KEY, keptTheme } from './theme/device'
 import { parseAnimateMode } from './avatar_motion'
 import { parseAvatarMode } from './avatar_setting'
 
@@ -21,15 +21,45 @@ const keptAvatarMode = () => {
 // Puts the kept theme, streamer mode or avatar choice in place; with nothing kept, this tab's
 // stays (dark, off and pictures at first).
 export const restoreTheme = (account = client.shown()) => {
-  const st = account.store.getState()
-  st.setTheme(keptTheme() ?? st.theme)
+  client.device.applyAppearance({ theme: keptTheme() ?? account.store.getState().theme })
 }
 export const restoreStreamer = (account = client.shown()) => {
   const st = account.store.getState()
-  st.setStreamer(keptStreamer() ?? st.streamer)
-  st.setAvatarMode(keptAvatarMode() ?? st.avatarMode)
   const motion = readLocal(AVATAR_MOTION_KEY)
-  st.setAnimateMode(motion === null ? st.animateMode : parseAnimateMode(motion))
+  client.device.applyAppearance({
+    streamer: keptStreamer() ?? st.streamer,
+    avatarMode: keptAvatarMode() ?? st.avatarMode,
+    animateMode: motion === null ? st.animateMode : parseAnimateMode(motion),
+  })
+}
+
+// Device choices belong to the page. The individual account services watch their own keys.
+export function watchDevicePreferences() {
+  const device = client.device
+  const changed = ({ key, oldValue, newValue }: StorageEvent) => {
+    if (key === STREAMER_KEY) {
+      const streamer = keptStreamer()
+      // Two quick choices in another tab may already have restored the original value.
+      // Respect that override without replaying an older, possibly less private value.
+      const toggled = oldValue != null && newValue != null && oldValue !== newValue
+      if (streamer !== null && (streamer !== device.streamer || toggled))
+        device.applyAppearance({ streamer }, toggled)
+    } else if (key === AVATARS_KEY) {
+      const avatarMode = keptAvatarMode()
+      if (avatarMode !== null && avatarMode !== device.avatarMode)
+        device.applyAppearance({ avatarMode })
+    } else if (key === AVATAR_MOTION_KEY) {
+      const raw = readLocal(AVATAR_MOTION_KEY)
+      if (raw === null) return
+      const animateMode = parseAnimateMode(raw)
+      if (animateMode !== device.animateMode) device.applyAppearance({ animateMode })
+    } else if (key === THEME_KEY) {
+      const theme = keptTheme()
+      if (theme !== null && theme !== device.theme) device.applyAppearance({ theme })
+    }
+  }
+  window.addEventListener('storage', changed)
+  return () => window.removeEventListener('storage', changed)
 }
 
 // A session kept in this browser for this connection: a token or a guest visit.

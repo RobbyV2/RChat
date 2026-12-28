@@ -113,7 +113,7 @@ test('opening a reader preserves a single scrollable list and reveals it alongsi
     )
   const split = draw(true)
   const stacked = draw(false)
-  expect(split).toContain('@container/letters')
+  expect(split).toContain('@container-size/letters')
   expect(split).toContain('@5xl/letters:flex')
   expect(split).toContain('@2xl/letters:flex')
   for (const html of [split, stacked]) {

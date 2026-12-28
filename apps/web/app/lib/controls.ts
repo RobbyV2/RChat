@@ -130,6 +130,7 @@ type Variant =
   | 'focus-within'
   | 'disabled'
   | 'keyboard'
+  | 'video-present'
   | `group-${'hover' | 'focus-within' | 'focus-visible' | `has-${string}`}${'' | `/${string}`}`
   | `peer-${string}`
   | `data-${string}`
@@ -683,6 +684,10 @@ export const hotspotLook = (tint: boolean) =>
 // A color one can pick: a 32 px circle of that color, ringed when it is the chosen one.
 export const swatchLook =
   'app-target size-8 items-center justify-center rounded-full edge-outline-variant outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-high pressed:ring-2 pressed:ring-primary pressed:ring-offset-2 pressed:ring-offset-surface-container-high'
+
+// A native color well has the same edge and touch target as the adjacent text field.
+export const colorInputLook = (square: boolean) =>
+  `app-target ${square ? 'size-9' : 'h-auto min-h-8 w-12 self-stretch'} shrink-0 cursor-pointer rounded-lg edge-outline bg-transparent p-0.5`
 
 // A switch with its label (and a hint under it) as one row to press.
 export const switchRowLook = `w-full min-w-0 items-center justify-between gap-3 rounded-lg ${rowInsetLook} text-left text-sm ${HOVER} ${INSET_FOCUS} ${OFF} app-target`

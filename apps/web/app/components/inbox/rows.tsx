@@ -26,6 +26,7 @@ import { isAutomationAuthor, isKeyedAuthor, isWebhookAuthor } from '../../lib/we
 import { longPress } from '../context_menu'
 import { IconButton, ListRow } from '../controls'
 import { Inset, Row, Stack } from '../layout'
+import { PanelRows } from '../layout/panel_list'
 import { Name } from '../name'
 import { PreviewFilename, PreviewRow, RevealChannelPreview } from '../preview_reveal'
 import { SpoilerLine } from '../replies'
@@ -291,6 +292,7 @@ export function InboxRows({
   onOpen,
   label,
   empty,
+  contained,
   from,
   selection,
 }: {
@@ -302,6 +304,7 @@ export function InboxRows({
   from?(entry: InboxEntry): void
   label: string
   empty: ReactNode
+  contained?: boolean
 }) {
   const { mailbox } = useAccount()
   const { owner, prefs } = useLive(mailbox)
@@ -315,7 +318,7 @@ export function InboxRows({
     <>
       <EntryLooks letters={letters} />
       {shown.length ? (
-        <Stack as="ul" aria-label={label} gap="none" divided>
+        <PanelRows label={label} contained={contained} divided>
           {shown.map(letter => {
             const adapter = inbox.adapterOf(letter.entry.adapter)
             return (
@@ -333,7 +336,7 @@ export function InboxRows({
               )
             )
           })}
-        </Stack>
+        </PanelRows>
       ) : (
         empty
       )}

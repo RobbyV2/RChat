@@ -9,15 +9,17 @@ import {
   parseAnimateMode,
   playSlots,
   wantsToPlay,
+  watchPicture,
 } from '../avatar_motion'
 import { pictured } from '../people'
 import { useStore } from '../store'
 
 describe('when an animated picture plays', () => {
-  test('a stored value that is not a mode reads as the default', () => {
+  test('fresh devices play visible pictures and saved modes take precedence', () => {
+    expect(useStore.getInitialState().animateMode).toBe('always')
     for (const mode of ANIMATE_MODES) expect(parseAnimateMode(mode)).toBe(mode)
     for (const bad of [null, undefined, '', 'on', 1, {}])
-      expect(parseAnimateMode(bad)).toBe('hover')
+      expect(parseAnimateMode(bad)).toBe('always')
   })
 
   test('it plays when pointed at, always or never, and never with reduced motion', () => {
@@ -37,6 +39,63 @@ describe('when an animated picture plays', () => {
     slots.give(all[3])
     expect(slots.take(all[PLAYING_MAX])).toBe(true)
     expect(slots.take(all[3])).toBe(false)
+  })
+
+  test('visible pictures share one observer and release it with the last picture', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'IntersectionObserver')
+    const watched = new Set<Element>()
+    const observers: IntersectionObserverCallback[] = []
+    let disconnected = 0
+    class Observer {
+      constructor(callback: IntersectionObserverCallback) {
+        observers.push(callback)
+      }
+      observe(node: Element) {
+        watched.add(node)
+      }
+      unobserve(node: Element) {
+        watched.delete(node)
+      }
+      disconnect() {
+        disconnected++
+      }
+    }
+    Object.defineProperty(globalThis, 'IntersectionObserver', {
+      configurable: true,
+      value: Observer,
+    })
+    const nodes = Array.from({ length: 100 }, () => ({}) as Element)
+    const changes: [number, boolean][] = []
+    const stop = nodes.map((node, i) => watchPicture(node, seen => changes.push([i, seen])))
+    try {
+      expect(observers.length).toBe(1)
+      expect(watched.size).toBe(100)
+      const emit = () =>
+        observers[0](
+          [
+            { target: nodes[1], isIntersecting: true } as IntersectionObserverEntry,
+            { target: nodes[0], isIntersecting: true } as IntersectionObserverEntry,
+            { target: nodes[0], isIntersecting: false } as IntersectionObserverEntry,
+          ],
+          {} as IntersectionObserver
+        )
+      emit()
+      expect(changes).toEqual([
+        [0, false],
+        [1, true],
+      ])
+      for (const off of stop.slice(1)) off()
+      expect(disconnected).toBe(0)
+      expect(watched.size).toBe(1)
+      stop[0]()
+      expect(disconnected).toBe(1)
+      emit()
+      expect(changes).toHaveLength(2)
+    } finally {
+      for (const off of stop) off()
+      if (original) Object.defineProperty(globalThis, 'IntersectionObserver', original)
+      else Reflect.deleteProperty(globalThis, 'IntersectionObserver')
+    }
   })
 
   test('the id of a picture says whether it has an animation, and a drawing picks its size', () => {

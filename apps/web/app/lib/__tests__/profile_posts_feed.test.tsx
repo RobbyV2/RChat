@@ -25,6 +25,7 @@ import {
   readTimeline,
   timelineCursor,
   type FeedPermissions,
+  type Section,
 } from '../profile_posts/timeline'
 import { hostedPost } from '../profile_posts/hosted'
 import { client } from '../client/client'
@@ -133,6 +134,55 @@ test('the feed exposes identity filters and a separate writer, and leaves guests
   expect(html.match(/aria-pressed="true"/g)).toHaveLength(1)
   expect(html).not.toContain('@guest')
   expect(html).not.toContain('@paused')
+})
+
+test('one feed bar keeps writing and discovery in reach without repeating the only reader', () => {
+  const account = testAccount('alex', 'https://one.test')
+  const readers = feedReaders([account]).get()
+  const render = (requested?: Section) =>
+    renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <NewsFeed
+          readers={readers}
+          initial={readers[0].key}
+          requested={requested}
+          back={() => {}}
+          settings={() => {}}
+          close={() => {}}
+        />
+      </AccountProvider>
+    )
+  const html = render()
+  const bar = html.match(/<nav aria-label="Feed actions".*?<\/nav>/)?.[0] ?? ''
+  for (const label of ['Back to Home', 'Timeline', 'Discover', 'Write', 'More feed actions'])
+    expect(bar).toContain(label)
+  expect(bar.match(/<select\b/g)).toHaveLength(1)
+  for (const title of ['Following', 'For you', 'Local', 'Media'])
+    expect(bar).toContain(`>${title}</option>`)
+  expect(bar).not.toContain('Federated')
+  expect(html).not.toContain('Show updates for')
+  expect(html).not.toContain('@alex@one.test')
+  const controls = bar.match(/aria-controls="([^"]+)"/)?.[1]
+  expect(controls).toBeDefined()
+  expect(bar).toContain('aria-expanded="false"')
+  const panel = html.split(`id="${controls}" hidden=""`)[1] ?? ''
+  for (const label of [
+    'Library',
+    'Bookmarks',
+    'Favourites',
+    'Alerts',
+    'My posts',
+    'Manage following',
+    'Refresh',
+    'Posts and feeds settings',
+  ])
+    expect(panel).toContain(label)
+  const composer = render('write')
+  expect(composer).toContain('Publish as')
+  expect(composer).toContain('@alex@one.test')
+  const discover = render('people')
+  expect(discover).toContain('Find a local account')
+  expect(discover).toContain('Remote follows')
 })
 
 test('the ranked timeline preserves the server order and cursor and requires both opt-ins', async () => {

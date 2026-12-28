@@ -20,6 +20,7 @@ import { whenText } from '../lib/scheduled'
 import { errorText, useStore } from '../lib/store'
 import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
+import { EmptyState, PanelRows } from './layout/panel_list'
 import { Loaded, More, Refreshed, useAccountWork, useAction, usePages } from './loaded'
 
 // A system notification for a reminder while the app is in the background, as the account's
@@ -120,25 +121,27 @@ export function RemindersList() {
           <>
             {notice}
             {held.length > 0 && (
-              <Stack gap="2xs" as="ul" aria-label="Reminders on this device">
+              <PanelRows label="Reminders on this device">
                 {held.map(line => (
                   <ReminderRow key={line.key} line={line} onChanged={changed} />
                 ))}
-              </Stack>
+              </PanelRows>
             )}
             <Loaded load={load} what="reminders" empty={null}>
               {pages => (
                 <Stack gap="sm">
                   {pages.items.length === 0 && !held.length && !notice && (
-                    <p className="text-sm text-on-surface-variant">
+                    <EmptyState icon={AlarmClock}>
                       No reminders. Use Remind me on a message.
-                    </p>
+                    </EmptyState>
                   )}
-                  <Stack gap="2xs" as="ul" aria-label="Reminders">
-                    {pages.items.map(line => (
-                      <ReminderRow key={line.key} line={line} onChanged={changed} />
-                    ))}
-                  </Stack>
+                  {pages.items.length > 0 && (
+                    <PanelRows label="Reminders">
+                      {pages.items.map(line => (
+                        <ReminderRow key={line.key} line={line} onChanged={changed} />
+                      ))}
+                    </PanelRows>
+                  )}
                   <More pages={pages} label="Load more" />
                 </Stack>
               )}

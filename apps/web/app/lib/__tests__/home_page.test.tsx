@@ -356,7 +356,11 @@ describe('home markup', () => {
     expect(html).toContain('Loading unread messages')
     expect(html).toContain('Pinned DMs')
     expect(html).toContain('data-pinned-dm="2"')
-    expect(html).toContain('data-tooltip="Dismiss tip"')
+    expect(html).not.toContain('aria-label="Home tips"')
+    expect(html).toContain('aria-label="More actions"')
+    expect(html).toContain('aria-label="Start or open"')
+    expect(html).toContain('>Profile</button>')
+    expect(html).not.toContain('>My profile and posts<')
   })
 
   test('the palette action shows once the palette registers', () => {

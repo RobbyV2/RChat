@@ -108,7 +108,7 @@ describe('video attachment', () => {
     for (const c of [
       'opacity-0',
       'group-hover/video:opacity-100',
-      'group-has-[:focus-visible]/video:opacity-100',
+      'video-focus:opacity-100',
       'max-md:opacity-100',
       'pointer-coarse:opacity-100',
     ])
@@ -306,7 +306,7 @@ describe('a hosted video', () => {
   test("its own message's video has no corner remove button, but the menu has the row", () => {
     const html = render()
     expect(html).toContain('aria-label="Remove attachment"')
-    expect(html).toContain('group-has-[[data-video-attachment]]/att:hidden')
+    expect(html).toContain('video-present:hidden')
     let removed = 0
     const video = videoOf(() =>
       MediaAttachment({ media: clip, own: true, postedAt: 0, remove: () => removed++ })

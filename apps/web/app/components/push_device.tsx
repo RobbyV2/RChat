@@ -1,11 +1,16 @@
 'use client'
-import { Banner, BannerAction } from './banner'
+import { Row } from './layout'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAccount, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import { known } from '../lib/asks'
 import { anyLayerOpen, watchLayers } from '../lib/layer_focus'
-import { allowsSealedPreviews, changePushDevice, pushConfig } from '../lib/client/push'
+import {
+  allowsSealedPreviews,
+  changePushDevice,
+  enableDevicePush,
+  pushConfig,
+} from '../lib/client/push'
 import {
   closeReadPush,
   devicePush,
@@ -17,12 +22,12 @@ import {
 import { pushSupported } from '../lib/platform/web_notifications'
 import { installedPush, matchingMobile, nativePushShell } from '../lib/platform/mobile_push'
 import { notifications } from '../lib/platform'
+import { notificationBlock } from '../lib/platform/notifications'
 import { errorText } from '../lib/store'
-import { LinkButton } from './controls'
+import { Button, IconButton, LinkButton } from './controls'
 import { Loaded, Refreshed, useAccountSource } from './loaded'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { sectionCls } from './ui'
-import { ViewActorTag } from './view_actor'
+import { X } from 'lucide-react'
 
 const onPermission = (changed: () => void) => notifications().onPermissionChange(changed)
 const permission = () => notifications().permission()
@@ -78,23 +83,15 @@ function useDevice() {
   }
 }
 
-export function PushBanner({ covered }: { covered: boolean }) {
-  const { account, device, allowed, error, busy, run } = useDevice()
-  const { native, app } = useMobileApplication()
-  const shown = useSyncExternalStore(client.subscribe, client.shown, () => null)
-  const streamer = useStore(s => s.streamer)
+// Reconcile existing subscriptions for every signed-in account, even while
+// Home is unmounted or a different account owns the foreground.
+export function PushSync() {
+  const account = useAccount()
   const username = useStore(s => s.me?.username)
-  const offered =
-    !covered &&
-    account === shown &&
-    !device?.dismissed &&
-    !device?.enabled &&
-    allowed !== 'unsupported' &&
-    (allowed !== 'denied' || !!error)
-  const [config] = useAccountSource(
-    signal => (offered ? pushConfig(signal) : known(null)),
-    [offered]
-  )
+  const streamer = useStore(s => s.streamer)
+  const native = nativePushShell()
+  useSyncExternalStore(watchPushLocal, pushRevision, initialRevision)
+  const device = username ? devicePush.read(account.conn.origin, username) : null
   const activeDevice = device?.enabled ? device.id : null
   useEffect(() => {
     if (!activeDevice) return
@@ -147,50 +144,57 @@ export function PushBanner({ covered }: { covered: boolean }) {
       if (!native) navigator.serviceWorker.removeEventListener('message', changed)
     }
   }, [account, username, streamer, native])
-  // Menus and peer or admin panels can open outside this account's dialog state.
-  // Keep the request and the notification listeners alive while they cover the offer.
+  return null
+}
+
+// Optional setup belongs to the Inbox card. Never cover the current task
+// with a permission prompt, and request OS access only from the button.
+export function PushOffer() {
+  const { account, device, allowed, error, busy, run } = useDevice()
+  const { native, app } = useMobileApplication()
+  const shown = useSyncExternalStore(client.subscribe, client.shown, () => null)
+  const covered = useStore(s => !!s.error || !!s.toast || !!s.activeDialog)
+  const offered =
+    !covered &&
+    account === shown &&
+    !device?.dismissed &&
+    !device?.enabled &&
+    allowed !== 'unsupported' &&
+    (allowed !== 'denied' || !!error)
+  const [config] = useAccountSource(
+    signal => (offered ? pushConfig(signal) : known(null)),
+    [offered]
+  )
   const layerOpen = useSyncExternalStore(watchLayers, anyLayerOpen, () => false)
   if (!offered || layerOpen) return null
-  const enable = () =>
-    run(async () => {
-      const granted = allowed === 'granted' ? allowed : await notifications().requestPermission()
-      if (granted !== 'granted')
-        throw new Error(
-          granted === 'denied'
-            ? native
-              ? 'Notifications are blocked in your phone’s app settings.'
-              : 'Notifications are blocked in your browser’s site settings.'
-            : 'Notification permission was not granted.'
-        )
-      await changePushDevice(account, { kind: 'enable' })
-    })
   return (
     <Refreshed load={config} known={null} what="background notification settings">
       {site =>
         site?.enabled &&
         (native ? matchingMobile(app, site.mobile) : site.public_key) && (
-          <Banner
-            tone="neutral"
-            data={{ 'data-push-offer': '' }}
-            actor={<ViewActorTag />}
-            actions={
-              <>
-                {allowed !== 'denied' && (
-                  <BannerAction disabled={busy} onClick={enable}>
-                    Enable notifications
-                  </BannerAction>
-                )}
-                <BannerAction
-                  disabled={busy}
-                  onClick={() => run(() => changePushDevice(account, { kind: 'dismiss' }))}
-                >
-                  Dismiss
-                </BannerAction>
-              </>
-            }
-          >
-            {error ?? 'Get notifications for this account when RChat is closed.'}
-          </Banner>
+          <Row gap="2xs" wrap data-push-offer="">
+            {allowed !== 'denied' && (
+              <Button
+                title="Get notifications for this account when RChat is closed"
+                busy={busy}
+                onClick={() => run(() => enableDevicePush(account))}
+              >
+                Enable notifications
+              </Button>
+            )}
+            <IconButton
+              label="Dismiss notification setup"
+              icon={X}
+              size="xs"
+              disabled={busy}
+              onClick={() => run(() => changePushDevice(account, { kind: 'dismiss' }))}
+            />
+            {error && (
+              <span className="text-sm text-error" role="alert">
+                {error}
+              </span>
+            )}
+          </Row>
         )
       }
     </Refreshed>
@@ -202,113 +206,93 @@ export function DevicePushSettings() {
   const { account, device, allowed, error, busy, run } = useDevice()
   const streamer = useStore(s => s.streamer)
   const [config] = useAccountSource(pushConfig, [])
+  const blocked = notificationBlock(allowed, native)
   return (
-    <section>
-      <p className={sectionCls}>Background notifications</p>
-      <Loaded load={config} what="background notification settings">
-        {site => (
+    <Loaded load={config} what="background notification settings">
+      {site => {
+        const available =
+          site.enabled && (native ? matchingMobile(app, site.mobile) : !!site.public_key)
+        const enabled = !!device?.enabled
+        const previews = !native && allowsSealedPreviews(site)
+        return (
           <>
             <SettingSwitch
-              label="Receive on this device"
-              hint="Receive notifications for this account when RChat is closed."
-              value={!!device?.enabled && allowed === 'granted' && site.enabled}
-              disabled={
-                busy ||
-                (!device?.enabled &&
-                  (!site.enabled ||
-                    allowed === 'denied' ||
-                    (native && !matchingMobile(app, site.mobile))))
+              label="Background notifications"
+              hint={
+                !site.enabled || (!native && !site.public_key)
+                  ? 'Your site has turned off background notifications.'
+                  : !available
+                    ? 'This site does not support the installed mobile app.'
+                    : (blocked ??
+                      (native
+                        ? 'Even when RChat is closed. Message text stays private.'
+                        : 'Receive alerts for this account even when RChat is closed.'))
               }
-              onChange={() =>
-                run(async () => {
-                  if (device?.enabled || device?.removing)
-                    await changePushDevice(account, { kind: 'disable' })
-                  else {
-                    await changePushDevice(account, { kind: 'invite' })
-                    account.store.getState().closeDialog()
-                  }
-                })
+              value={enabled}
+              disabled={busy || device?.removing || (!enabled && (!available || !!blocked))}
+              onChange={on =>
+                run(() =>
+                  on ? enableDevicePush(account) : changePushDevice(account, { kind: 'disable' })
+                )
               }
             />
-            {device?.enabled && (
+            {enabled && available && !blocked && (
               <>
-                <SettingSwitch
-                  label="Message previews"
-                  value={device.previews && allowsSealedPreviews(site) && !streamer && !native}
-                  disabled={
-                    busy || !allowsSealedPreviews(site) || !site.enabled || streamer || native
-                  }
-                  onChange={value =>
-                    run(() => changePushDevice(account, { kind: 'previews', value }))
-                  }
-                />
+                {previews && (
+                  <SettingSwitch
+                    label="Message previews"
+                    hint={streamer ? 'Hidden in streamer mode.' : undefined}
+                    value={device.previews && !streamer}
+                    disabled={busy || streamer}
+                    onChange={value =>
+                      run(() => changePushDevice(account, { kind: 'previews', value }))
+                    }
+                  />
+                )}
                 <SettingSwitch
                   label="Notification sound"
                   value={device.sound}
-                  disabled={busy || !site.enabled}
+                  disabled={busy}
                   onChange={value => run(() => changePushDevice(account, { kind: 'sound', value }))}
                 />
               </>
             )}
-            <SettingNotes>
-              {!site.enabled && (
-                <p className="text-xs text-on-surface-variant">
-                  Your site has turned off background notifications.
-                </p>
-              )}
-              {site.enabled && native && !matchingMobile(app, site.mobile) && (
-                <p className="text-xs text-on-surface-variant">
-                  This site has not enabled notifications for the installed mobile app.
-                </p>
-              )}
-              {allowed === 'denied' && (
-                <p className="text-xs text-on-surface-variant">
-                  {native
-                    ? 'Allow notifications in your phone’s app settings.'
-                    : 'Allow notifications in your browser’s site settings to receive them here.'}
-                </p>
-              )}
-              {device?.enabled && (!allowsSealedPreviews(site) || streamer || native) && (
-                <p className="text-xs text-on-surface-variant">
-                  {native
-                    ? 'The app shows notifications without message text.'
-                    : streamer
-                      ? 'Streamer mode hides previews.'
-                      : site.previews_allowed
-                        ? 'This site does not support sealed message previews.'
-                        : 'Your site has turned off message previews.'}
-                </p>
-              )}
-              {error && (
-                <p role="alert" className="text-xs text-error">
-                  {error}
-                </p>
-              )}
-              {error && device?.enabled && (
-                <LinkButton
-                  disabled={busy}
-                  onClick={() =>
-                    run(async () => {
-                      await changePushDevice(account, { kind: 'resume' })
-                      recordPushSync(device.id, null)
-                    })
-                  }
-                >
-                  Retry connection
-                </LinkButton>
-              )}
-              {device?.removing && (
-                <LinkButton
-                  disabled={busy}
-                  onClick={() => run(() => changePushDevice(account, { kind: 'disable' }))}
-                >
-                  Retry removal
-                </LinkButton>
-              )}
-            </SettingNotes>
+            {(error || device?.removing) && (
+              <SettingNotes>
+                {error && (
+                  <p role="alert" className="text-xs text-error">
+                    {error}
+                  </p>
+                )}
+                {device?.removing ? (
+                  <LinkButton
+                    disabled={busy}
+                    onClick={() => run(() => changePushDevice(account, { kind: 'disable' }))}
+                  >
+                    Retry removal
+                  </LinkButton>
+                ) : (
+                  enabled &&
+                  !blocked &&
+                  available && (
+                    <LinkButton
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          await changePushDevice(account, { kind: 'resume' })
+                          recordPushSync(device.id, null)
+                        })
+                      }
+                    >
+                      Retry connection
+                    </LinkButton>
+                  )
+                )}
+              </SettingNotes>
+            )}
           </>
-        )}
-      </Loaded>
-    </section>
+        )
+      }}
+    </Loaded>
   )
 }

@@ -37,6 +37,11 @@ export const closeAt = (o: Onboarding, step: number): Onboarding => ({
   dismissed: true,
 })
 export const dismissCard = () => closeAt(afterRegister(), 0)
+// Returning to an account never launches a modal. Keep the position for Show the tour again.
+export function restoredTour(raw: string | null) {
+  const saved = parseOnboarding(raw)
+  return showTour(saved) ? closeAt(saved, saved.step) : saved
+}
 export const reopen = (o: Onboarding | null): Onboarding =>
   !o || o.done ? afterRegister() : { ...o, dismissed: false }
 export const move = (o: Onboarding, by: 1 | -1, count: number): Onboarding => {

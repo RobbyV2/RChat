@@ -51,6 +51,22 @@ type Suggestion =
   | { kind: 'user'; user: UserRef }
   | { kind: 'group'; key: string; label: string; color: string | null; hint: string }
 
+// Let layout fit the draft without synchronously measuring the whole chat on each edit.
+const nativeSizing = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
+const fittedHeight = new WeakMap<HTMLTextAreaElement, string>()
+
+function fitTextarea(el: HTMLTextAreaElement, maxHeight: number) {
+  // Leave an explicit height from the host or a manual resize alone.
+  const { height, overflowY } = el.style
+  if (height && height !== 'auto' && height !== fittedHeight.get(el)) return
+  // A temporary scrollbar on the one-row field can otherwise add a wrapped line.
+  el.style.overflowY = 'hidden'
+  el.style.height = 'auto'
+  el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`
+  el.style.overflowY = overflowY
+  fittedHeight.set(el, el.style.height)
+}
+
 // Autocomplete and auto-grow for a message box. `listKey` identifies its message list.
 // `getText` reads the draft when the user accepts an item.
 export function useTextAssist({
@@ -86,10 +102,33 @@ export function useTextAssist({
   const channelId = useId()
 
   useLayoutEffect(() => {
+    if (nativeSizing || typeof ResizeObserver === 'undefined') return
     const el = inputRef.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`
+    // Wrapping can change when a panel opens without any change to the draft.
+    let width: number | undefined
+    let cancel: (() => void) | undefined
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width
+      if (next === width) return
+      width = next
+      cancel?.()
+      // Resize outside the observer's own delivery cycle.
+      cancel = time().frame(() => {
+        if (inputRef.current === el) fitTextarea(el, maxHeight)
+      })
+    })
+    observer.observe(el)
+    return () => {
+      cancel?.()
+      observer.disconnect()
+    }
+  }, [inputRef, listKey, maxHeight])
+
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    if (!nativeSizing) fitTextarea(el, maxHeight)
     const at = placeCaret.current
     placeCaret.current = null
     if (at !== null && document.activeElement === el) {
@@ -392,6 +431,11 @@ export function useTextAssist({
     // Spread on the textarea; `onKeyDown` gives the popups their turn first.
     textarea: {
       value: text,
+      // Keep the field's rem limit at reduced app zoom and the existing pixel cap.
+      style: {
+        fieldSizing: 'content' as const,
+        maxHeight: `min(${maxHeight / 16}rem, ${maxHeight}px)`,
+      },
       onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => {
         const el = e.currentTarget
         onType(el.value, el.selectionStart === el.selectionEnd ? el.selectionStart : null)

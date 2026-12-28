@@ -11,6 +11,7 @@ import {
   firstLineLook,
   gridLook,
   liftLook,
+  navigationListLook,
   rowLook,
   stackLook,
   surfaceLook,
@@ -136,6 +137,15 @@ export function Stack<const S extends string = never, const L extends string = n
   return render('flex', stackLook(gap, align, justify, divided, rowFrom, rowGap), box)
 }
 
+// A column of navigation targets. Keep the gap outside the hit boxes and drag measurements.
+// Windowed lists with measured offsets own their spacing separately.
+export function NavigationList<const S extends string = never, const L extends string = never>({
+  pad = 'none',
+  ...box
+}: Box<S, L> & { pad?: Space }) {
+  return render('flex', navigationListLook(pad), box)
+}
+
 // Children side by side on one line (center, or text baseline), `gap` apart; `wrap` continues a
 // full line under itself, `lineGap` below it (`gap` unless given).
 export function Row<const S extends string = never, const L extends string = never>({
@@ -226,6 +236,18 @@ export function Grid<const S extends string = never, const L extends string = ne
   ...box
 }: Box<S, L> & { cols: GridColumns; gap: Space; align?: RowAlign; lineGap?: Space }) {
   return render('grid', gridLook(cols, gap, align, lineGap), box)
+}
+
+// An action group adapts to its pane, including in a narrow desktop sidebar.
+// Keep the same track height when labels wrap or a capability is unavailable.
+export function ActionGrid({ children, label }: { children: ReactNode; label: string }) {
+  return (
+    <div className="action-grid" role="group" aria-label={label}>
+      <Grid cols={1} gap="sm">
+        {children}
+      </Grid>
+    </div>
+  )
 }
 
 // The box of an icon beside text in a `Row align="start"`: one text line high, so the icon sits

@@ -23,7 +23,7 @@ import { ConnectionBanner, StreamerBanner } from './app_banners'
 import dynamic from 'next/dynamic'
 import { pushSupported } from '../lib/platform/web_notifications'
 
-const PushBanner = dynamic(() => import('./push_device').then(m => m.PushBanner), { ssr: false })
+const PushSync = dynamic(() => import('./push_device').then(m => m.PushSync), { ssr: false })
 
 // Shown while the account signed in with a temporary password it has not replaced, in the
 // place of the error and the toast, which take it while they show. A dialog hides it.
@@ -91,7 +91,7 @@ function AccountBanners() {
       <ConnectionBanner />
       <ProxyBanner />
       <SessionNoticeBanner covered={!!error || !!toast} />
-      {push && pushSupported() && <PushBanner covered={!!error || !!toast || modal} />}
+      {push && pushSupported() && <PushSync />}
       {!error && !toast && <TemporaryPassword />}
       {!error && !toast && !modal && <ProtectionBanner />}
       {!error && !toast && !modal && <RecoveryReminder />}

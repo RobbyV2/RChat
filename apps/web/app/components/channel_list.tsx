@@ -26,7 +26,7 @@ import { channelHint } from './channel_hint'
 import { Covered } from './covered'
 import { useNameLabels } from './name'
 import { dragScope, useDrag, type DragSpec } from './drag'
-import { Row, Stack, Surface } from './layout'
+import { NavigationList, Row, Stack, Surface } from './layout'
 import { Masked, renameFieldCls } from './ui'
 import { enterKey } from '../lib/keys'
 import { useFeature, useLive } from '../lib/place/react'
@@ -332,12 +332,12 @@ export function ChannelList({
         drag={rowDrag('separator', r.separator.key)}
       />
     )
-  const zoneCls = (zone: string | undefined, empty: boolean) =>
-    `flex flex-col rounded-lg transition-colors ${
+  const zoneLook = (zone: string | undefined, empty: boolean) =>
+    `rounded-lg transition-colors ${
       moving && empty
         ? 'min-h-8 w-side-row self-center border-2 border-dashed border-outline-variant'
         : ''
-    } ${moving && zone !== undefined && over === zone ? 'bg-primary-container/40' : ''}`
+    } ${moving && zone !== undefined && over === zone ? 'bg-primary-container/40' : ''}` as const
 
   const categoryBlock = (category: CategoryEntry) => {
     const visible = unfoldedRows(category)
@@ -403,14 +403,14 @@ export function ChannelList({
             )}
           </Row>
         </Surface>
-        <div
+        <NavigationList
           data-drop-zone={zone}
           data-drop-label={zone === undefined ? undefined : category.name}
-          className={zoneCls(zone, visible.length === 0)}
+          look={zoneLook(zone, visible.length === 0)}
         >
           {visible.map(listRow)}
           {createRow(category.key)}
-        </div>
+        </NavigationList>
       </Surface>
     )
   }
@@ -455,14 +455,14 @@ export function ChannelList({
                 Browse channels
               </Button>
             )}
-            <div
+            <NavigationList
               data-drop-zone={loose}
               data-drop-label={loose === undefined ? undefined : 'No category'}
-              className={zoneCls(loose, state.loose.length === 0 && state.categories.length > 0)}
+              look={zoneLook(loose, state.loose.length === 0 && state.categories.length > 0)}
             >
               {state.loose.map(listRow)}
               {createRow(null)}
-            </div>
+            </NavigationList>
             {state.categories.length > 0 && (
               <Stack data-drop-zone={CATEGORIES_ZONE} gap="md">
                 {state.categories.map(categoryBlock)}

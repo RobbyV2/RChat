@@ -26,7 +26,7 @@ import { useAccount } from '../lib/client/react'
 import type { AccountSession } from '../lib/client/session'
 import type { RChatState } from '../lib/store_types'
 import { layerCovered, type EscapeLayer } from '../lib/escape_layers'
-import { dialogBlurs, dialogLayout, type DialogChrome, type DialogSize } from '../lib/dialog_size'
+import { dialogLayout, type DialogChrome, type DialogSize } from '../lib/dialog_size'
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { placeAnchored, SHEET_QUERY, watchFloating, type Placed, type Point } from '../lib/floating'
 import { plays, playsBehind, still } from '../lib/motion/play'
@@ -62,9 +62,6 @@ export const fieldCls = fieldLook
 // A small field or select beside others on a toolbar line (a search filter).
 export const smallFieldCls =
   'app-field rounded-lg edge-outline px-2 py-1 text-base outline-none focus-visible:edge-primary md:text-xs'
-// The square a color is picked from.
-export const colorSwatchCls =
-  'h-9 w-9 shrink-0 cursor-pointer rounded-lg edge-outline bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-60'
 // The field a name is edited in where it stands (a channel in the sidebar).
 export const renameFieldCls =
   'rounded-lg border border-primary bg-transparent px-2 py-1.5 text-base outline-none md:text-sm'
@@ -954,8 +951,8 @@ export function PanelHeader<const L extends string>({
 
 // `size` picks the box (see `DialogSize`); `full` fills the screen on phones and `compact` is the
 // small card of the add server dialog. `bare` chrome leaves the header, padding and scrolling to
-// the children. `top` sits above other dialogs and full pages. The backdrop of a large box blurs
-// while motion plays, unless `blurBackdrop` says otherwise.
+// the children. `top` sits above other dialogs and full pages. Backdrops blur by default while
+// the dialog slot has its full motion budget.
 export function Dialog({
   title,
   onClose,
@@ -964,7 +961,7 @@ export function Dialog({
   compact = false,
   size,
   chrome = 'default',
-  blurBackdrop,
+  blurBackdrop = true,
   top = false,
   actor,
   layer = 'dialog',
@@ -1001,7 +998,7 @@ export function Dialog({
     compact,
     chrome,
     raised: top || layer === 'confirm',
-    blur: dialogBlurs(size, blurBackdrop, blurs),
+    blur: blurBackdrop && blurs,
   })
   const panel =
     chrome === 'bare' ? (

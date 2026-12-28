@@ -1,17 +1,20 @@
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { client } from './client/client'
+import { hasAccountActivity, newToChat } from './client/introduction'
 import type { AccountSession } from './client/session'
-import { accountBoundStore, useAccount } from './client/react'
+import { accountBoundStore, useAccount, useStore } from './client/react'
 
 import { create } from 'zustand'
 import { readLocal } from './instances'
 import {
   EMPTY_HOME,
+  TIPS,
   dismissTip,
   dropRecent,
   legacyIntroKeys,
   pushP2pRecent,
   pushRecent,
+  shownTips,
   unreadChannels,
   unreadRows,
   type HomePrefs,
@@ -52,6 +55,10 @@ export const parseSummary = (value: string): UnreadSummary => jsonOr(value, SUMM
 
 const emptyHome = (): HomePrefs => ({ ...EMPTY_HOME, recents: [], tips: [] })
 
+// The same account file also contains site and P2P notices. Those stay account-specific.
+const usedHome = (prefs: HomePrefs) =>
+  prefs.recents.length > 0 || TIPS.some(tip => prefs.tips.includes(tip.id))
+
 export function createHomeStore(acct: AccountSession) {
   const { conn: home, store } = acct
   const useHome = create<HomeState>(() => ({ owner: null, prefs: emptyHome() }))
@@ -71,18 +78,25 @@ export function createHomeStore(acct: AccountSession) {
   const save = (prefs: HomePrefs) => {
     const { owner, prefs: before } = useHome.getState()
     if (!owner || prefs === before) return
+    if (usedHome(prefs)) client.device.introduction.dismiss()
     useHome.setState({ prefs })
     homeSetting.write(home, prefs, owner)
   }
 
-  const loadHome = (owner: string | null) =>
-    useHome.setState({ owner, prefs: owner ? read(owner) : emptyHome() })
+  const loadHome = (owner: string | null) => {
+    const prefs = owner ? read(owner) : emptyHome()
+    if (usedHome(prefs)) client.device.introduction.dismiss()
+    useHome.setState({ owner, prefs })
+  }
 
   const reloadHome = () => loadHome(useHome.getState().owner)
 
   const forgetRecent = (key: string) => save(dropRecent(useHome.getState().prefs, key))
 
   const hideTip = (id: string) => save(dismissTip(useHome.getState().prefs, id))
+  const hideTips = () => {
+    if (useHome.getState().owner) client.device.introduction.dismiss()
+  }
 
   // Records the open channel or DM as the latest visit. Previewed servers are not recorded.
   const noteVisit = (s: RChatState, now = acct.time.now()) => {
@@ -119,6 +133,13 @@ export function createHomeStore(acct: AccountSession) {
     const sync = (s: RChatState, prev: RChatState | null) => {
       const owner = s.me?.username ?? null
       if (owner !== useHome.getState().owner) loadHome(owner)
+      if (
+        owner &&
+        !s.guest &&
+        (s.me !== prev?.me || s.dms !== prev?.dms || s.tour !== prev?.tour) &&
+        (s.tour || hasAccountActivity(s))
+      )
+        client.device.introduction.dismiss()
       if (s.view && (s.view !== prev?.view || s.me?.username !== prev?.me?.username)) noteVisit(s)
     }
     sync(store.getState(), null)
@@ -169,6 +190,7 @@ export function createHomeStore(acct: AccountSession) {
     reloadHome,
     forgetRecent,
     hideTip,
+    hideTips,
     noteVisit,
     noteP2pVisit,
     unreadSummaryKey,
@@ -181,6 +203,27 @@ export function createHomeStore(acct: AccountSession) {
   }
 }
 export const useHome = accountBoundStore<HomeState>(acct => acct.home.useHome)
+export function useIntroduction() {
+  const { owner, prefs } = useHome()
+  const device = client.device.introduction
+  const seen = useSyncExternalStore(device.subscribe, device.seen, device.seen)
+  const eligible = useStore(
+    s =>
+      !seen &&
+      !!owner &&
+      s.me?.username === owner &&
+      s.settingsLoaded &&
+      s.readsReady &&
+      newToChat(s)
+  )
+  return eligible && !usedHome(prefs) ? prefs : null
+}
+
+export function useHomeTips() {
+  const prefs = useIntroduction()
+  return prefs ? shownTips(prefs) : []
+}
+
 export const loadHome = (owner: string | null) => client.shown().home.loadHome(owner)
 export const reloadHome = () => client.shown().home.reloadHome()
 export const forgetRecent = (key: string) => client.shown().home.forgetRecent(key)

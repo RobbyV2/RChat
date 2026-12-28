@@ -27,7 +27,7 @@ export function StyleSettings() {
   const device = fx.tab.style
   const state = device.read()
   return (
-    <Stack gap="sm">
+    <Stack gap="none">
       <Choice label="App style" options={styles} value={state.style} onChange={device.choose} />
       <SettingNotes>
         <FieldError
@@ -36,20 +36,18 @@ export function StyleSettings() {
           }
         />
       </SettingNotes>
-      <Stack gap="none">
-        {options.map(([key, label, text]) =>
-          key === 'aprilFools' || state.style === 'vintage' || state.occasion ? (
-            <SwitchRow
-              key={key}
-              hintId={`${hint}-${key}`}
-              label={notAName(label)}
-              hint={notAName(text)}
-              checked={state.options[key]}
-              onClick={() => device.change(key, !state.options[key])}
-            />
-          ) : null
-        )}
-      </Stack>
+      {options.map(([key, label, text]) =>
+        key === 'aprilFools' || state.style === 'vintage' || state.occasion ? (
+          <SwitchRow
+            key={key}
+            hintId={`${hint}-${key}`}
+            label={notAName(label)}
+            hint={notAName(text)}
+            checked={state.options[key]}
+            onClick={() => device.change(key, !state.options[key])}
+          />
+        ) : null
+      )}
     </Stack>
   )
 }

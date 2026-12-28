@@ -4,17 +4,9 @@ import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, type Locator } from 'playwright-core'
 import { apiTail } from '../apps/web/app/lib/api_version'
+import { browserFixture } from './browser_fixture'
 
-const entry = fileURLToPath(
-  new URL('../apps/web/app/lib/__tests__/browser/gif_picker.tsx', import.meta.url)
-)
-const bundle = await Bun.build({
-  entrypoints: [entry],
-  target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
-})
-if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build GIF picker fixture')
-const js = await bundle.outputs[0].text()
+const js = await browserFixture('gif_picker')
 const base = fileURLToPath(new URL('../apps/web', import.meta.url))
 const from = base + '/app/globals.css'
 const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })

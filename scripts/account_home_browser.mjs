@@ -152,6 +152,7 @@ export async function check({ actors, origins, dms, signIn, fillCredentials }) {
     await openHome()
     globalThis.console.log('PASS background pinned DM menu opens Beta’s conversation')
     await home.getByRole('combobox', { name: 'As', exact: true }).selectOption(actor('Beta'))
+    await home.getByRole('button', { name: 'More actions', exact: true }).click()
     await home.getByRole('button', { name: 'Join server', exact: true }).click()
     await p.getByRole('dialog', { name: 'Add a server' }).waitFor()
     assert.equal(await p.evaluate(() => globalThis.history.state.acct), 'alice@' + host('Beta'))

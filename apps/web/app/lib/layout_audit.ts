@@ -76,14 +76,14 @@ export type AuditIssue =
   | { kind: 'field-touch'; label: string; width: number; height: number; font: number }
   | { kind: 'control-touch'; label: string; width: number; height: number }
 
-const onScale = (px: number, tolerance: number) =>
-  SCALE_PX.some(step => Math.abs(step - px) <= tolerance)
+const onScale = (px: number, tolerance: number, zoom: number) =>
+  SCALE_PX.some(step => Math.abs(step * zoom - px) <= tolerance)
 
 // The least room above a group heading: a heading needs more room above it than under it, and
 // never less than this.
 export const HEADING_ROOM_PX = 12
 
-export function auditIssues(nodes: AuditNode[], tolerance = 0.5): AuditIssue[] {
+export function auditIssues(nodes: AuditNode[], tolerance = 0.5, zoom = 1): AuditIssue[] {
   const out: AuditIssue[] = []
   for (const n of nodes) {
     if (n.target && (n.target.width < 44 || n.target.height < 44))
@@ -108,12 +108,13 @@ export function auditIssues(nodes: AuditNode[], tolerance = 0.5): AuditIssue[] {
       if (Math.abs(p.left - p.right) > tolerance || Math.abs(p.top - p.bottom) > tolerance)
         out.push({ kind: 'uneven', label: n.label, padding: p })
       for (const value of new Set([p.top, p.right, p.bottom, p.left]))
-        if (!onScale(value, tolerance))
+        if (!onScale(value, tolerance, zoom))
           out.push({ kind: 'off-scale-padding', label: n.label, value })
     }
     if (n.gap)
       for (const value of new Set([n.gap.row, n.gap.column]))
-        if (!onScale(value, tolerance)) out.push({ kind: 'off-scale-gap', label: n.label, value })
+        if (!onScale(value, tolerance, zoom))
+          out.push({ kind: 'off-scale-gap', label: n.label, value })
     // Each line of a wrapping row has its own center line.
     const spread = n.wrapped
       ? Math.max(
@@ -124,7 +125,10 @@ export function auditIssues(nodes: AuditNode[], tolerance = 0.5): AuditIssue[] {
     if (spread > 1 + tolerance) out.push({ kind: 'misaligned', label: n.label, spread })
     if (n.heading) {
       const { above, below } = n.heading
-      if (above + tolerance < HEADING_ROOM_PX || (below !== null && above <= below + tolerance))
+      if (
+        above + tolerance < HEADING_ROOM_PX * zoom ||
+        (below !== null && above <= below + tolerance)
+      )
         out.push({ kind: 'flush-heading', label: n.label, above })
     }
     if (n.mark && Math.abs(n.mark.offset) > 1 + tolerance)

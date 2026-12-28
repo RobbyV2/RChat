@@ -29,6 +29,20 @@ test('the audit scale is the spacing tokens, in pixels', () => {
   expect([0, ...tokens]).toEqual([...SCALE_PX])
 })
 
+test('zoom scales spacing and group heading room, while tap targets keep their physical minimum', () => {
+  const issues = auditIssues(
+    [
+      node({ gap: { row: 64, column: 12 } }),
+      node({ gap: { row: 20, column: 24 } }),
+      node({ heading: { above: 16, below: 8 } }),
+      node({ target: { width: 44, height: 44 } }),
+    ],
+    0.5,
+    2
+  )
+  expect(issues.map(i => i.kind)).toEqual(['off-scale-gap', 'flush-heading'])
+})
+
 test('a surface padded more at one side than the other is uneven; a bar is not', () => {
   const card = node({ surface: true, padding: { top: 12, right: 16, bottom: 12, left: 8 } })
   expect(auditIssues([card]).map(i => i.kind)).toEqual(['uneven'])

@@ -3,11 +3,11 @@ import { dmOpenBlock, p2pBlock } from '../lib/policy'
 import { FxLayer } from './fx/fx_layer'
 import { UpcomingEvents } from './room/room_event_card'
 import { HomeGreeting } from './fx/fun_moments'
-import { ProfileButton } from './profile_card'
-import { NewsButton, NewsPage } from './profile_posts/news'
+import { useProfileOpener } from './profile_card'
+import { NewsPage } from './profile_posts/news'
 import { LettersPage } from './letters/letters_page'
 import { feedAvailable } from '../lib/feed_navigation'
-import { canOpenLetters, openLetters, useLettersUnread } from '../lib/letters/navigation'
+import { canOpenLetters, openLetters } from '../lib/letters/navigation'
 import { Covered } from './covered'
 import { Name, NameSelect, useNameLabel, useNameLabels } from './name'
 import {
@@ -43,10 +43,12 @@ import {
   LayoutGrid,
   Lightbulb,
   LogIn,
-  Mail,
+  CircleUserRound,
+  Ellipsis,
   MailPlus,
   Menu,
   MessageCircle,
+  Newspaper,
   Pin,
   Plus,
   QrCode,
@@ -65,10 +67,9 @@ import {
   isNewAccount,
   recentKey,
   recentShown,
-  shownTips,
   type Recent,
 } from '../lib/home'
-import { useHome } from '../lib/home_store'
+import { useHome, useHomeTips } from '../lib/home_store'
 import { usePalette } from '../lib/palette'
 import { usePaletteKey } from './palette'
 import { openActionMenu } from '../lib/actions/menu'
@@ -101,7 +102,7 @@ import {
 } from './controls'
 import { Masked } from './ui'
 import { RowsSkeleton } from './skeletons'
-import { Row, Stack, Surface, Inset, Grid } from './layout'
+import { Row, Stack, Surface, Inset, Grid, ActionGrid } from './layout'
 import { type P2pState } from '../lib/p2p/app'
 import type { P2pDialog } from '../lib/p2p/app/store'
 import { cardRows, homeCard, onlineText, p2pEntry, type CardState } from '../lib/p2p/home_card'
@@ -234,31 +235,18 @@ function UnreadMark({ unread, pings }: { unread: boolean; pings: number }) {
   )
 }
 
-function MailActions() {
-  const account = useAccount()
-  const enabled = useStore(canOpenLetters)
-  const unread = useLettersUnread()
-  if (!enabled) return null
-  return (
-    <Row gap="xs" wrap>
-      <Button icon={Mail} variant="tonal" onClick={() => openLetters(account)}>
-        {unread ? `Letters · ${unread} unread` : 'Letters'}
-      </Button>
-      <Button icon={MailPlus} variant="filled" onClick={() => openLetters(account, true)}>
-        New letter
-      </Button>
-    </Row>
-  )
-}
-
-function Greeting({ total, accounts = 1 }: { total?: number; accounts?: number } = {}) {
+function Greeting({
+  total,
+  accounts = 1,
+  unread = false,
+}: { total?: number; accounts?: number; unread?: boolean } = {}) {
   const me = useStore(s => s.me)
   const streamer = useStore(s => s.streamer)
   const pings = useInboxCount()
   const [hour] = useState(() => new Date(time().now()).getHours())
   return (
     <FxLayer area="home" place={null} empty={false}>
-      <Surface tone="plain" radius="none" pad="2xs" gap="2xs">
+      <Surface tone="plain" radius="none" pad="none" gap="2xs">
         <h1 className="text-2xl font-semibold text-on-surface sm:text-3xl">
           {streamer || !me ? (
             'Welcome back'
@@ -269,23 +257,14 @@ function Greeting({ total, accounts = 1 }: { total?: number; accounts?: number }
           )}
         </h1>
         <HomeGreeting />
-        {me && (
-          <Row gap="sm" wrap>
-            <MailActions />
-            <NewsButton />
-            <ProfileButton user={me} server={null}>
-              <span className="text-sm font-medium text-primary hover:underline">
-                My profile and posts
-              </span>
-            </ProfileButton>
-          </Row>
-        )}
         <p className="text-sm text-on-surface-variant">
           {accounts > 1
             ? `You have ${pingLabel(total ?? pings)} across ${accounts} accounts.`
             : (total ?? pings) > 0
               ? `You have ${pingLabel(total ?? pings)}.`
-              : "You're all caught up."}
+              : unread
+                ? 'You have unread messages.'
+                : "You're all caught up."}
         </p>
       </Surface>
     </FxLayer>
@@ -294,33 +273,25 @@ function Greeting({ total, accounts = 1 }: { total?: number; accounts?: number }
 
 function Tips() {
   const acct = useAccount()
-  const prefs = useHome(s => s.prefs)
-  const tips = shownTips(prefs)
+  const tips = useHomeTips()
   if (!tips.length) return null
   return (
-    <Stack as="ul" gap="sm" aria-label="Tips">
-      {tips.map(t => (
-        <li
-          key={t.id}
-          data-tip={t.id}
-          className="rounded-2xl bg-tertiary-container text-sm text-on-tertiary-container"
-        >
-          <Surface tone="plain" radius="none" pad="lg" inset="bar">
-            <Row gap="md">
-              <Lightbulb size={16} className="shrink-0" />
-              <span className="min-w-0 flex-1">{t.text}</span>
-              <IconButton
-                icon={X}
-                label="Dismiss tip"
-                tone="inherit"
-                size="sm"
-                onClick={() => acct.home.hideTip(t.id)}
-              />
-            </Row>
-          </Surface>
-        </li>
-      ))}
-    </Stack>
+    <Surface as="aside" aria-label="Home tips" tone="low" radius="lg" pad="md" gap="xs">
+      <Row gap="sm">
+        <Lightbulb size={16} aria-hidden className="shrink-0 text-primary" />
+        <details className="min-w-0 flex-1 text-sm text-on-surface-variant">
+          <summary className="cursor-pointer font-medium text-on-surface">Chat shortcuts</summary>
+          <Inset pad="sm" gap="xs">
+            {tips.map(t => (
+              <p key={t.id} data-tip={t.id}>
+                {t.text}
+              </p>
+            ))}
+          </Inset>
+        </details>
+        <IconButton icon={X} label="Dismiss tips" size="sm" onClick={() => acct.home.hideTips()} />
+      </Row>
+    </Surface>
   )
 }
 
@@ -385,10 +356,17 @@ function QuickActions({
   as,
   accounts,
   actor,
-}: { as?: ReactNode; accounts?: HomeActor[]; actor?: P2pApp | null } = {}) {
+  fresh = false,
+}: { fresh?: boolean; as?: ReactNode; accounts?: HomeActor[]; actor?: P2pApp | null } = {}) {
   const identity = useP2pApp()
 
   const acct = useAccount()
+  const openProfile = useProfileOpener()
+  const me = useStore(s => s.me)
+  const letters = useStore(canOpenLetters)
+  const feed = useStore(feedAvailable)
+  const [more, showMore] = useState(false)
+  const extra = useId()
   const openDialog = useStore(s => s.openDialog)
   const goHome = useStore(s => s.goHome)
   const canAdd = useAddingAllowed()
@@ -444,94 +422,163 @@ function QuickActions({
   return (
     <Stack as="section" gap="sm" aria-label="Quick actions">
       {as}
-      <Grid cols={palette && !p2pOn ? { base: 2, lg: 4 } : { base: 2, lg: 3 }} gap="sm">
-        <CardButton
-          onClick={() => {
-            showOwner(acct)
-            goHome('servers')
-          }}
-          tone="low"
-          pad="lg"
-        >
-          <LayoutGrid size={18} className="shrink-0 text-primary" />
-          <span className="min-w-0 leading-tight">Browse servers</span>
-        </CardButton>
-        <CardButton
-          onClick={() => {
-            showOwner(acct)
-            openDialog({ kind: 'add_server', tab: 'create' })
-          }}
-          tone="low"
-          pad="lg"
-        >
-          <Plus size={18} className="shrink-0 text-primary" />
-          <span className="min-w-0 leading-tight">Create server</span>
-        </CardButton>
-        <CardButton
-          onClick={() => {
-            showOwner(acct)
-            openDialog({ kind: 'add_server', tab: 'join' })
-          }}
-          tone="low"
-          pad="lg"
-        >
-          <Compass size={18} className="shrink-0 text-primary" />
-          <span className="min-w-0 leading-tight">Join server</span>
-        </CardButton>
-        <CardButton aria-expanded={asking} onClick={() => setAsking(a => !a)} tone="low" pad="lg">
-          <MessageCircle size={18} className="shrink-0 text-primary" />
-          <span className="min-w-0 leading-tight">Message someone</span>
-        </CardButton>
-        {palette && (
+      <Stack gap="sm" place="max-w-xl w-full">
+        <ActionGrid label="Start or open">
+          <Button
+            variant="filled"
+            icon={MessageCircle}
+            label="Message someone"
+            aria-expanded={asking}
+            onClick={() => {
+              showMore(false)
+              setAsking(a => !a)
+            }}
+          >
+            Message
+          </Button>
+          {letters && (
+            <Button
+              variant="tonal"
+              icon={MailPlus}
+              onClick={() => {
+                showOwner(acct)
+                openLetters(acct, true)
+              }}
+            >
+              New letter
+            </Button>
+          )}
+          {me && (
+            <Button
+              variant="tonal"
+              icon={CircleUserRound}
+              title="My profile and posts"
+              onClick={e => {
+                showOwner(acct)
+                openProfile(e, me, null)
+              }}
+            >
+              Profile
+            </Button>
+          )}
+          <Button
+            variant="tonal"
+            icon={Ellipsis}
+            label="More actions"
+            aria-controls={extra}
+            aria-expanded={more}
+            onClick={() => {
+              setAsking(false)
+              showMore(value => !value)
+            }}
+          >
+            More
+          </Button>
+        </ActionGrid>
+      </Stack>
+      <div id={extra} hidden={!more}>
+        <Grid cols={{ base: 1, sm: 2, lg: 3 }} gap="sm">
           <CardButton
             onClick={() => {
               showOwner(acct)
-              palette(acct)
+              goHome('servers')
             }}
             tone="low"
             pad="lg"
           >
-            <Command size={18} className="shrink-0 text-primary" />
-            <span className="min-w-0 leading-tight">Command palette</span>
-            {paletteKey && (
-              <Inset
-                as="kbd"
-                pad="xs"
-                inset="sides"
-                look="rounded-md edge-outline-variant font-sans text-xs text-on-surface-variant"
-                place="ml-auto shrink-0 max-sm:hidden"
-              >
-                {paletteKey}
-              </Inset>
-            )}
+            <LayoutGrid size={18} className="shrink-0 text-primary" />
+            <span className="min-w-0 leading-tight">Browse servers</span>
           </CardButton>
-        )}
-        {(p2pOn || p2pBlocked) && (
-          <>
+          {feed && (
             <CardButton
-              data-p2p-action="contact"
-              disabled={!!p2pBlocked}
-              onClick={() => openCode('contact')}
-              tone="p2p"
+              onClick={() => {
+                showOwner(acct)
+                goHome('feed')
+              }}
+              tone="low"
               pad="lg"
             >
-              <UserPlus size={18} className="shrink-0 text-tertiary" />
-              <span className="min-w-0 leading-tight">Add P2P contact</span>
+              <Newspaper size={18} className="shrink-0 text-primary" />
+              <span className="min-w-0 leading-tight">News feed</span>
             </CardButton>
+          )}
+          {!fresh && (
+            <>
+              <CardButton
+                onClick={() => {
+                  showOwner(acct)
+                  openDialog({ kind: 'add_server', tab: 'create' })
+                }}
+                tone="low"
+                pad="lg"
+              >
+                <Plus size={18} className="shrink-0 text-primary" />
+                <span className="min-w-0 leading-tight">Create server</span>
+              </CardButton>
+              <CardButton
+                onClick={() => {
+                  showOwner(acct)
+                  openDialog({ kind: 'add_server', tab: 'join' })
+                }}
+                tone="low"
+                pad="lg"
+              >
+                <Compass size={18} className="shrink-0 text-primary" />
+                <span className="min-w-0 leading-tight">Join server</span>
+              </CardButton>
+            </>
+          )}
+          {palette && (
             <CardButton
-              data-p2p-action="join"
-              disabled={!!p2pBlocked}
-              onClick={() => openCode('invite')}
-              tone="p2p"
+              onClick={() => {
+                showOwner(acct)
+                palette(acct)
+              }}
+              tone="low"
               pad="lg"
             >
-              <Waypoints size={18} className="shrink-0 text-tertiary" />
-              <span className="min-w-0 leading-tight">Join P2P server</span>
+              <Command size={18} className="shrink-0 text-primary" />
+              <span className="min-w-0 leading-tight">Command palette</span>
+              {paletteKey && (
+                <Inset
+                  as="kbd"
+                  pad="xs"
+                  inset="sides"
+                  look="rounded-md edge-outline-variant font-sans text-xs text-on-surface-variant"
+                  place="ml-auto shrink-0 max-sm:hidden"
+                >
+                  {paletteKey}
+                </Inset>
+              )}
             </CardButton>
-          </>
-        )}
-      </Grid>
-      {p2pBlocked && <p className="text-sm text-on-surface-variant">{p2pBlocked}</p>}
+          )}
+          {(p2pOn || p2pBlocked) && (
+            <>
+              <CardButton
+                data-p2p-action="contact"
+                disabled={!!p2pBlocked}
+                onClick={() => openCode('contact')}
+                tone="p2p"
+                pad="lg"
+              >
+                <UserPlus size={18} className="shrink-0 text-tertiary" />
+                <span className="min-w-0 leading-tight">Add P2P contact</span>
+              </CardButton>
+              <CardButton
+                data-p2p-action="join"
+                disabled={!!p2pBlocked}
+                onClick={() => openCode('invite')}
+                tone="p2p"
+                pad="lg"
+              >
+                <Waypoints size={18} className="shrink-0 text-tertiary" />
+                <span className="min-w-0 leading-tight">Join P2P server</span>
+              </CardButton>
+            </>
+          )}
+        </Grid>
+        {p2pBlocked && <p className="text-sm text-on-surface-variant">{p2pBlocked}</p>}
+      </div>
       {asking && problem && (
         <p role="alert">
           {problem.error}{' '}
@@ -1329,7 +1376,7 @@ function GetStarted({ className = '' }: { className?: string }) {
         </p>
       </Line>
       <Controls>
-        <Row gap="sm" align="stretch" wrap>
+        <ActionGrid label="Get started">
           <Button
             variant="filled"
             size="md"
@@ -1337,13 +1384,17 @@ function GetStarted({ className = '' }: { className?: string }) {
           >
             Join a server
           </Button>
-          <Button size="md" onClick={() => openDialog({ kind: 'add_server', tab: 'create' })}>
+          <Button
+            variant="tonal"
+            size="md"
+            onClick={() => openDialog({ kind: 'add_server', tab: 'create' })}
+          >
             Create a server
           </Button>
-          <Button size="md" onClick={() => openFriends('add')}>
+          <Button variant="tonal" size="md" onClick={() => openFriends('add')}>
             Add a friend
           </Button>
-        </Row>
+        </ActionGrid>
       </Controls>
     </Card>
   )
@@ -1663,9 +1714,8 @@ function MemberHome() {
   )
   return (
     <Stack gap="lg">
-      <Greeting />
-      <Tips />
-      <QuickActions />
+      <Greeting unread={unread} />
+      <QuickActions fresh={fresh} />
       <UpcomingEvents />
       {p2pOn ? (
         <>
@@ -1692,6 +1742,7 @@ function MemberHome() {
           {friends}
         </Grid>
       )}
+      <Tips />
     </Stack>
   )
 }

@@ -69,7 +69,9 @@ describe('the download pill', () => {
     for (const c of [
       'opacity-0',
       'group-hover/video:opacity-100',
-      'group-has-[:focus-visible]/video:opacity-100',
+      'video-focus:opacity-100',
+      'video-focus:translate-y-0',
+      'video-focus:scale-100',
       'max-md:opacity-100',
       'pointer-coarse:opacity-100',
       'absolute',

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ShareTarget } from '../../../components/share_target'
 import { ready as cryptoReady } from '../../crypto/load'
+import { ready as peerReady } from '../../p2p/core_load'
 import { addAccount, addInstance } from '../../client/book'
 import { client } from '../../client/client'
 import { accountStorage, peerStorage } from '../../client/keys'
@@ -14,7 +15,7 @@ import { peerChannelView, peerServerView } from '../helpers/server_view'
 import type { Me } from '../../types'
 import { Secret } from '../../secret'
 
-await cryptoReady()
+await Promise.all([cryptoReady(), peerReady()])
 const self = keyId(newKeyPair().pk)
 const contact = keyId(newKeyPair().pk)
 const username = 'reader'
@@ -149,6 +150,8 @@ for (const account of accounts) {
     }
   })
   account.store.setState(s => ({
+    settingsLoaded: true,
+    policyPending: false,
     settings: { ...s.settings, p2p: true, asset_uploads: true },
     loadInstance: async () => true,
     loadSettings: async () => {},

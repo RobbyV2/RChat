@@ -20,6 +20,13 @@ import { DISPLAY_DEFAULT } from '../display'
 const AT = 1_800_000_000
 const ms = AT * 1000
 
+const checkTime = (html: string) => {
+  const tag = html.match(/<time [^>]*>/)?.[0] ?? ''
+  expect(tag).toContain(`dateTime="${new Date(ms).toISOString()}"`)
+  expect(tag).toContain(`data-tooltip="${fullTime(ms)}"`)
+  return tag.match(/class="([^"]*)"/)?.[1].split(' ') ?? []
+}
+
 // The text of the screen-reader-only author name that opens a grouped row, or null without one.
 const srName = (html: string) => {
   const found = /data-grouped="true"[^>]*><span class="([^"]*)"[^>]*>(.*?)<\/span><div/.exec(html)
@@ -55,16 +62,16 @@ describe('a grouped instance row', () => {
   })
 
   test('keeps hours and minutes in the gutter, the full date and time in its tooltip', () => {
-    expect(html).toContain(`data-tooltip="${fullTime(ms)}"`)
     expect(html).toContain(`>${formatStamp(ms, 't', ms)}</time>`)
-    const cls = html.match(/<time [^>]*class="([^"]*)"/)?.[1].split(' ') ?? []
+    const cls = checkTime(html)
+    expect(cls).toContain('msg-first-line')
     expect(cls).toContain('opacity-0')
     expect(cls).toContain('group-hover:opacity-100')
     expect(html).toContain('second message')
   })
 
   test('shows the gutter time on focus only with a fine pointer, so a tap leaves none', () => {
-    const cls = html.match(/<time [^>]*class="([^"]*)"/)?.[1].split(' ') ?? []
+    const cls = checkTime(html)
     expect(cls).toContain('pointer-fine:group-focus-within:opacity-100')
     expect(cls).not.toContain('group-focus-within:opacity-100')
   })
@@ -146,6 +153,7 @@ const p2pRow = (
 describe('a P2P row', () => {
   test('the first of its group shows the name and time', () => {
     const html = p2pRow(true, false)
+    expect(checkTime(html)).not.toContain('opacity-0')
     expect(srName(html) === null).toBe(true)
     expect(html).toContain('Bobby</span>')
     expect(html).toContain('px-(--space-lg) pt-(--app-message-group-gap) pb-(--space-3xs)')
@@ -155,6 +163,7 @@ describe('a P2P row', () => {
     const html = p2pRow(false, true)
     expect(srName(html)).toBe('Bobby')
     expect(html).toContain('data-grouped')
+    expect(checkTime(html)).toContain('msg-first-line')
     expect(html).toContain(`>${formatStamp(ms, 't', ms)}</time>`)
     expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--app-message-group-gap)')
     expect(html).toContain('hello there')
@@ -168,6 +177,7 @@ describe('a P2P row', () => {
         expect(html).toContain('data-compact')
         expect(html).not.toContain('data-grouped')
         expect(html).toContain('Bobby</span>')
+        expect(checkTime(html)).toContain('msg-first-line')
         expect(html).toContain(`>${formatStamp(ms, 't', ms)}</time>`)
         expect(html).not.toContain('width="36"')
       }

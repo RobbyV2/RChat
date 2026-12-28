@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { look } from '../lib/motion/play'
-import { Row, Stack, Surface, Inset } from './layout'
+import { NavigationList, Row, Stack, Surface, Inset } from './layout'
 import {
   channelShapes,
   dmShapes,
@@ -206,7 +206,7 @@ export function ChannelListSkeleton({
       <Stack gap="md" place="min-h-0 overflow-hidden">
         {channelShapes(seed).map((g, i) => (
           <Line key={i} value={i}>
-            <Stack gap="none">
+            <NavigationList>
               {g.header && (
                 <Surface pad="lg" inset="sides" row tone="plain" radius="none" look="h-6">
                   <Blob className={`h-2.5 w-24 rounded-full ${soft}`} />
@@ -220,7 +220,7 @@ export function ChannelListSkeleton({
                   </span>
                 </Inset>
               ))}
-            </Stack>
+            </NavigationList>
           </Line>
         ))}
       </Stack>
@@ -241,29 +241,31 @@ export function DmListSkeleton({
   className?: string
 }) {
   return (
-    <Frame kind="dms" label={label} className={`flex flex-col ${className}`}>
-      {dmShapes(seed, rows).map((d, i) => (
-        <Line key={i} value={i}>
-          <Surface
-            pad="sm"
-            inset="sides"
-            gap="md"
-            row
-            tone="plain"
-            radius="none"
-            look="h-12"
-            place="shrink-0"
-          >
-            <Blob className={`size-8 shrink-0 rounded-full ${strong}`} />
-            <Stack as="span" gap="xs" place="flex-1">
-              <Blob className={`h-3 rounded-full ${strong}`} style={pct(d.name)} />
-              {d.preview !== null && (
-                <Blob className={`h-2.5 rounded-full ${soft}`} style={pct(d.preview)} />
-              )}
-            </Stack>
-          </Surface>
-        </Line>
-      ))}
+    <Frame kind="dms" label={label} className={className}>
+      <NavigationList>
+        {dmShapes(seed, rows).map((d, i) => (
+          <Line key={i} value={i}>
+            <Surface
+              pad="sm"
+              inset="sides"
+              gap="md"
+              row
+              tone="plain"
+              radius="none"
+              look="h-12"
+              place="shrink-0"
+            >
+              <Blob className={`size-8 shrink-0 rounded-full ${strong}`} />
+              <Stack as="span" gap="xs" place="flex-1">
+                <Blob className={`h-3 rounded-full ${strong}`} style={pct(d.name)} />
+                {d.preview !== null && (
+                  <Blob className={`h-2.5 rounded-full ${soft}`} style={pct(d.preview)} />
+                )}
+              </Stack>
+            </Surface>
+          </Line>
+        ))}
+      </NavigationList>
     </Frame>
   )
 }

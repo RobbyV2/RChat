@@ -17,7 +17,7 @@ import { useDisplay, useMessageLook } from '../lib/display_store'
 import { notAName, personCalled } from '../lib/names'
 import { shortcutLabel } from '../lib/shortcuts'
 import { Button, Slider, SwitchRow } from './controls'
-import { COMPACT_TIME, compactTimeCls, groupPadCls } from './grouped_row'
+import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterCls } from './grouped_row'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
 import { PageGroups, PageRow } from './settings_page'
@@ -55,7 +55,7 @@ function Disc({ initial, size }: { initial: string; size: number }) {
 
 function SampleText({ sample }: { sample: Sample }) {
   return (
-    <p className="min-w-0 flex-1 text-message break-words">
+    <p className="md-p min-w-0 flex-1 text-message break-words">
       {sample.text}
       {sample.link && (
         <a
@@ -90,10 +90,12 @@ function SampleRow({
   if (look.compact)
     return (
       <div className={groupPadCls(first, last)}>
-        <Row gap="sm" align="baseline">
+        <Row gap="sm" align="start">
           <span className={compactTimeCls}>{sample.time}</span>
-          {look.avatar !== null && <Disc initial={sample.initial} size={look.avatar} />}
-          {name}
+          <Row gap="sm" look="msg-first-line">
+            {look.avatar !== null && <Disc initial={sample.initial} size={look.avatar} />}
+            {name}
+          </Row>
           <SampleText sample={sample} />
         </Row>
       </div>
@@ -102,14 +104,12 @@ function SampleRow({
   return (
     <div className={groupPadCls(first, last)}>
       <Row gap="md" align="start">
-        {first ? (
-          <Disc initial={sample.initial} size={size} />
-        ) : (
-          <span aria-hidden className="shrink-0" style={{ width: size }} />
-        )}
+        <span aria-hidden className={gutterCls} style={{ width: size }}>
+          {first && <Disc initial={sample.initial} size={size} />}
+        </span>
         <Stack gap="none" place="min-w-0 flex-1">
           {first && (
-            <Row gap="sm" align="baseline">
+            <Row gap="sm">
               {name}
               <span className="text-xs text-on-surface-variant">Today at {sample.time}</span>
             </Row>

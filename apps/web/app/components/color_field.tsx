@@ -1,9 +1,9 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { validColor } from '../lib/profile'
 import { onColor } from '../lib/server_colors'
-import { Button, Swatch, TextField } from './controls'
+import { Button, ColorInput, Swatch, TextField } from './controls'
 import { Row, Stack } from './layout'
 import { notAName } from '../lib/names'
 
@@ -29,7 +29,6 @@ export function ColorField({
   defaultNote: string
   resetLabel: string
 }) {
-  const hexId = useId()
   const [text, setText] = useState(value ?? '')
   const [seen, setSeen] = useState(value)
   if (seen !== value) {
@@ -57,21 +56,18 @@ export function ColorField({
           })}
         </Row>
       )}
-      <Row gap="md" wrap place="relative">
-        <input
-          type="color"
+      <Row gap="md" wrap>
+        <ColorInput
           value={shown}
           title="Pick a custom color"
-          aria-label={`${label}: custom color`}
-          onChange={e => onChange(e.target.value)}
-          className="h-8 w-12 cursor-pointer rounded bg-transparent"
+          label={notAName(`${label}: custom color`)}
+          onChange={onChange}
         />
-        <label htmlFor={hexId} className="sr-only">
-          {label} hex code
-        </label>
         <TextField
           width={24}
-          id={hexId}
+          label={notAName(`${label} hex code`)}
+          labelShown={false}
+          place="self-stretch"
           value={text}
           maxLength={7}
           spellCheck={false}
@@ -86,7 +82,6 @@ export function ColorField({
           onBlur={() => setText(value ?? '')}
           size="sm"
           fill={false}
-          named="outside"
         />
         {value === null ? (
           <span className="text-xs text-on-surface-variant">{defaultNote}</span>

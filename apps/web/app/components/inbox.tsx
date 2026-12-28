@@ -1,5 +1,7 @@
 'use client'
 
+import dynamic from 'next/dynamic'
+import { pushSupported } from '../lib/platform/web_notifications'
 import { FxLayer } from './fx/fx_layer'
 import { SeasonGlyph } from './fx/season_glyph'
 import {
@@ -57,6 +59,7 @@ import { LocalText, SaveError } from './inbox/shared'
 import { useMedia } from './context_menu'
 import { Button, Chip, IconButton, Tab } from './controls'
 import { Row, Stack, Surface } from './layout'
+import { EmptyState } from './layout/panel_list'
 import { Loaded, useLoad } from './loaded'
 import { NameInput } from './name'
 import { FailureNotice } from './notices'
@@ -181,15 +184,29 @@ export function InboxPanel(props: PanelProps) {
   )
 }
 
-function Empty({ line, clear }: { line: string; clear?: () => void }) {
+function Empty({
+  line,
+  clear,
+  contained,
+}: {
+  line: string
+  clear?: () => void
+  contained?: boolean
+}) {
   return (
     <FxLayer area="caught_up" place={null} empty>
-      <Surface tone="plain" radius="none" pad="xl" gap="sm" align="center">
-        <AtSign size={24} className="text-on-surface-variant" aria-hidden />
-        <span className="text-center text-sm text-on-surface-variant">{line}</span>
-        <SeasonGlyph />
-        {clear && <Button onClick={clear}>Clear filters</Button>}
-      </Surface>
+      <EmptyState
+        icon={AtSign}
+        contained={contained}
+        actions={
+          <>
+            <SeasonGlyph />
+            {clear && <Button onClick={clear}>Clear filters</Button>}
+          </>
+        }
+      >
+        {line}
+      </EmptyState>
     </FxLayer>
   )
 }
@@ -287,7 +304,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
   return (
     <Stack
       gap="none"
-      place="h-full min-h-0 w-full"
+      place="h-full min-h-0 w-full overflow-y-auto overscroll-contain"
       onKeyDown={e => {
         if (
           e.key !== 'Escape' ||
@@ -304,10 +321,12 @@ function Panel({ onClose, afterJump }: PanelProps) {
       }}
     >
       <Surface as="header" tone="plain" radius="none" pad="md" inset="bar" place="shrink-0">
-        <Row gap="xs">
-          <span className="font-medium">Inbox</span>
-          <ViewActorTag header />
-          <Row gap="none" place="ml-auto shrink-0">
+        <Row gap="xs" wrap>
+          <Row gap="xs">
+            <span className="font-medium">Inbox</span>
+            <ViewActorTag header />
+          </Row>
+          <Row gap="none" wrap place="ml-auto max-w-full" data-icon-actions="">
             {canEdit && !lettersTab && (
               <>
                 <IconButton
@@ -324,11 +343,18 @@ function Panel({ onClose, afterJump }: PanelProps) {
           </Row>
         </Row>
         <Row gap="xs" justify="between" wrap>
-          <Row gap="none" role="tablist" aria-label="Inbox" onKeyDown={navigate} wrap>
+          <Row
+            gap="none"
+            role="tablist"
+            aria-label="Inbox"
+            onKeyDown={navigate}
+            place="max-w-full overflow-x-auto"
+          >
             {TABS.map(name => (
               <Tab
                 key={name}
                 id={tabId(name)}
+                place="shrink-0"
                 selected={tab === name}
                 aria-controls={panelId}
                 tabIndex={tab === name ? 0 : -1}
@@ -398,15 +424,11 @@ function Panel({ onClose, afterJump }: PanelProps) {
           id={panelId}
           role="tabpanel"
           aria-labelledby={tabId(tab)}
-          place="min-h-0 min-w-0 flex-1"
+          place="min-h-24 min-w-0 flex-1"
         >
           <LetterSources>
             {lettersOff ? (
-              <Surface pad="md" tone="plain">
-                <p role="status" className="text-sm">
-                  Letters are turned off for your account.
-                </p>
-              </Surface>
+              <EmptyState>Letters are turned off for your account.</EmptyState>
             ) : (
               <LettersPanel
                 service={lettersRemote}
@@ -419,7 +441,6 @@ function Panel({ onClose, afterJump }: PanelProps) {
         </Stack>
       ) : (
         <>
-          {!kind && <InboxNotices onOpen={jump} />}
           {markFailed && !reminders && (
             <Surface tone="plain" radius="none" pad="md" inset="bar">
               <span role="alert" className="text-sm text-error">
@@ -489,10 +510,10 @@ function Panel({ onClose, afterJump }: PanelProps) {
                   onClick={() => setTool('filter')}
                 />
               </Surface>
-              <Row gap="2xs" justify="between">
+              <Row gap="2xs" justify="between" wrap>
                 <Button
                   icon={boxIcon(selected)}
-                  place="min-w-0"
+                  place="min-w-0 max-w-full"
                   aria-haspopup="dialog"
                   label="Choose folder"
                   onClick={() => setTool('folders')}
@@ -507,7 +528,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
                 </span>
                 <Button
                   icon={ArrowDownWideNarrow}
-                  place="shrink-0"
+                  place="max-w-full shrink-0"
                   aria-haspopup="dialog"
                   onClick={() => setTool('filter')}
                 >
@@ -524,9 +545,10 @@ function Panel({ onClose, afterJump }: PanelProps) {
             aria-labelledby={tabId(tab)}
             tone="plain"
             radius="none"
-            pad="xs"
-            place="min-h-0 flex-1 overflow-y-auto"
+            pad="none"
+            place="min-h-24 flex-1 overflow-y-auto"
           >
+            {!reminders && !kind && <InboxNotices onOpen={jump} />}
             {reminders ? (
               <RemindersList />
             ) : (
@@ -617,8 +639,11 @@ function Panel({ onClose, afterJump }: PanelProps) {
   )
 }
 
+const PushOffer = dynamic(() => import('./push_device').then(m => m.PushOffer), { ssr: false })
+
 // Home uses the same local inbox as the full panel.
 export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen?: () => void }) {
+  const push = useStore(s => !!s.me && !s.guest && !!s.instance?.features?.web_push)
   const inbox = useInbox(DEFAULT_VIEW)
   const list = useLoad(inbox.list)
   const setOpen = useStore(s => s.setInboxOpen)
@@ -633,7 +658,7 @@ export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen
         load={list}
         what="notifications"
         skeleton={<RowsSkeleton rows={2} label="Loading notifications" />}
-        empty={<Empty line="You're all caught up." />}
+        empty={<Empty contained line="You're all caught up." />}
       >
         {found => (
           <>
@@ -642,11 +667,12 @@ export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen
               letters={letters}
               shown={shown}
               label="Unread notifications"
+              contained
               onOpen={entry => {
                 beforeOpen?.()
                 void inbox.open(entry)
               }}
-              empty={<Empty line="Your recent notifications are filed." />}
+              empty={<Empty contained line="Your recent notifications are filed." />}
             />
             {found.failure !== null && (
               <FailureNotice
@@ -659,15 +685,17 @@ export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen
         )}
       </Loaded>
       {error && <SaveError />}
-      <Button
-        place="self-start"
-        onClick={() => {
-          beforeOpen?.()
-          setOpen(true)
-        }}
-      >
-        Open inbox
-      </Button>
+      <Row gap="xs" wrap>
+        <Button
+          onClick={() => {
+            beforeOpen?.()
+            setOpen(true)
+          }}
+        >
+          Open inbox
+        </Button>
+        {push && pushSupported() && <PushOffer />}
+      </Row>
     </Stack>
   )
 }

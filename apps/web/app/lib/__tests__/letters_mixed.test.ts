@@ -164,13 +164,19 @@ const arrived = async (p: Peer, cid: string) => {
 
 test('account author uses its bound carrier for original copies only, peer reply uses the original signed path', async () => {
   const { peer, submitted } = world()
+  // Short names can appear by chance in the encoded envelope. Dots keep
+  // these actual contact names distinct from any base64url payload.
+  const toName = 'Bob.private.contact'
+  const bccName = 'Dana.private.contact'
   const a = await peer('Alice'),
-    b = await peer('Bob'),
-    d = await peer('Dana')
+    b = await peer(toName),
+    d = await peer(bccName)
   await a.enable()
   await b.enable()
   await link(a, b)
   await link(a, d)
+  expect(a.node.contact(b.node.ik)?.name).toBe(toName)
+  expect(a.node.contact(d.node.ik)?.name).toBe(bccName)
   const draft = {
     subject: 'Plans',
     body: 'Welcome',
@@ -212,7 +218,8 @@ test('account author uses its bound carrier for original copies only, peer reply
   expect(hosted.to).toEqual(['alice'])
   expect(hosted.dropped).toHaveLength(1)
   const request = JSON.stringify(submitted[0]) + new TextDecoder().decode(root.bytes)
-  for (const secret of [b.node.ik, d.node.ik, 'Dana', 'Bob']) expect(request).not.toContain(secret)
+  for (const secret of [b.node.ik, d.node.ik, bccName, toName])
+    expect(request).not.toContain(secret)
   expect(new TextDecoder().decode(root.bytes)).not.toContain('hidden')
   expect(JSON.stringify(bob)).not.toContain('hidden@')
   const reply = b.letters.reply(cid, bob.conversation.nodes[0], 'reply')

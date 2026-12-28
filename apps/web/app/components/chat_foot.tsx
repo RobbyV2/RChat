@@ -2,6 +2,8 @@
 
 import type { ComponentProps, ReactNode } from 'react'
 import { Composer } from './composer'
+import { useCompose } from '../lib/place/use_composer'
+import { useGate } from './composer_gate'
 import { JoinBanner } from './onboarding_join'
 import { SelectionBar } from './selection'
 import { ComposerStatus } from './typing_indicator'
@@ -18,8 +20,17 @@ export function ChatFoot({
   sheet: boolean
   children?: ReactNode
 }) {
+  const { shut } = useGate(useCompose('main'))
+  // A join notice and a disabled editor can be taller than the chat. Only
+  // constrain the blocked state so suggestions can open above a live editor.
   return (
-    <div className="relative shrink-0">
+    <div
+      className={
+        shut
+          ? 'relative max-h-3/5 shrink-0 overflow-y-auto overscroll-contain'
+          : 'relative shrink-0'
+      }
+    >
       <ComposerStatus />
       <JoinBanner />
       {children}

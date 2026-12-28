@@ -12,6 +12,8 @@ import { ConfigSyncSection } from '../../../components/config_sync'
 import AppShell from '../../../[[...slug]]/app_shell'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import { ready as cryptoReady } from '../../crypto/load'
+import { ready as peerReady } from '../../p2p/core_load'
+import { loadPermissionRules } from '../../perms_load'
 import { dmRoomId } from '../../p2p/dm'
 import type { P2pApp } from '../../p2p/app/runtime'
 import { P2pStore } from '../../p2p/db'
@@ -69,7 +71,7 @@ const me: Me = {
   password_temporary: null,
 }
 
-await cryptoReady()
+await Promise.all([cryptoReady(), peerReady(), loadPermissionRules()])
 const account = new AccountSession(
   new InstanceConnection(endpointsFrom('https://owner.test', null))
 )
@@ -210,6 +212,20 @@ async function dockFixture(voice: boolean, background: boolean) {
     () => {}
   )
   const shown = client.shown()
+  // The call owner can be in the background. Both sessions must finish the
+  // account policy check before the dock can show an active peer identity.
+  for (const session of new Set([account, shown]))
+    answerOp(session.api, ops.account_policy, () => ({
+      label: null,
+      message: null,
+      restricted: [],
+      values: { p2p: true },
+      unenforceable: [],
+      listed: { count: 0, items: [], more: false },
+      auto_join: { count: 0, items: [], more: false },
+      rev: 1,
+    }))
+  if (background) account.store.setState({ token: Secret.of('owner-fixture') })
   Object.assign(window, {
     confirmOverCall: () =>
       shown.store.getState().askConfirm({
@@ -393,18 +409,20 @@ function peerCodeFixture() {
     app.put.servers({
       voice: { current: () => null, back() {}, goodbye() {} },
       stop() {},
-      async redeem() {
-        if (delay)
-          await new Promise<void>(resolve => {
-            release = resolve
-          })
-        document.body.dataset.joined = app.localId
-        return room
+      codes: {
+        async redeem() {
+          if (delay)
+            await new Promise<void>(resolve => {
+              release = resolve
+            })
+          document.body.dataset.joined = app.localId
+          return room
+        },
+        invites: () => [],
       },
       serverRooms: () => [],
-      coOwnerAsks: () => [],
-      transferAsks: () => [],
-      invites: () => [],
+      emitter: { coOwnerAsks: () => [] },
+      transfer: { transferAsks: () => [] },
     } as unknown as NonNullable<typeof app.servers>)
     app.p2pServer.peek = () =>
       ({ name: 'Test room' }) as NonNullable<ReturnType<typeof app.p2pServer.peek>>

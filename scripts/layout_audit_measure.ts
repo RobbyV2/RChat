@@ -276,8 +276,18 @@ export const measure = (page: Page) =>
         continue
       const r = el.getBoundingClientRect()
       if (r.height === 0) continue
-      const top = r.top + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth)
-      const bottom = r.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth)
+      // The text in a fixed-height flex heading can sit at either end of the row.
+      // Its children delimit the visible content, even when padding is symmetric.
+      const content =
+        cs.display === 'flex' && !ownText(el)
+          ? [...el.children].filter(inFlow).map(child => child.getBoundingClientRect())
+          : []
+      const top = content.length
+        ? Math.min(...content.map(box => box.top))
+        : r.top + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth)
+      const bottom = content.length
+        ? Math.max(...content.map(box => box.bottom))
+        : r.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth)
       const before = near(el, 'previousElementSibling')
       if (!before || before.bottom > top + 1) continue
       const after = near(el, 'nextElementSibling')

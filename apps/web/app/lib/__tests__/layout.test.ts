@@ -7,6 +7,7 @@ import {
   firstLineLook,
   gridLook,
   liftLook,
+  navigationListLook,
   rowLook,
   smaller,
   stackLook,
@@ -37,6 +38,7 @@ const surface = (o: Partial<Parameters<typeof surfaceLook>[0]> = {}) =>
 const every = () =>
   SPACES.flatMap(s => [
     stackLook(s),
+    navigationListLook(s),
     rowLook(s, 'baseline', 'between', true),
     surface({ pad: s, gap: s }),
     surface({ pad: s, inset: 'bar' }),
@@ -47,6 +49,17 @@ test('the scale is the globals.css tokens, each step larger than the one before'
   const steps = SPACES.filter(s => s !== 'none').map(rem)
   for (const v of steps) expect(Number.isFinite(v)).toBe(true)
   for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1])
+})
+
+test('navigation keeps an inset keyboard ring and a two-pixel gap at normal text size', () => {
+  expect(rem('3xs') * 16).toBe(2)
+  for (const pad of ['none', 'sm'] as const)
+    has(
+      navigationListLook(pad),
+      'flex-col',
+      'gap-(--space-3xs)',
+      '**:focus-visible:-outline-offset-2'
+    )
 })
 
 test('every gap and padding the boxes set is a step of the scale', () => {

@@ -221,6 +221,10 @@ export const stackLook = (
     divided ? ' divide-y divide-outline-variant' : ''
   }${rowFrom ? ` ${ROW_FROM[rowFrom]}` : ''}`
 
+// Keep adjacent row highlights separate, including the focus outline of a card inside a list item.
+export const navigationListLook = (pad: Space) =>
+  `${stackLook('3xs')} ${PAD[pad]} **:focus-visible:-outline-offset-2`
+
 // A line: children side by side, `gap` apart, on one center (or baseline) line; `wrap` lets a
 // line that runs out of room continue under itself, `lineGap` apart (`gap` unless given).
 export const rowLook = (

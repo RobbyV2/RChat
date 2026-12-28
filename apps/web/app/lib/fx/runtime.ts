@@ -79,6 +79,7 @@ interface Pending {
 interface Playing {
   kind: FxSwitch
   still: boolean
+  opaque: boolean
   world: FxWorld
   painter: CanvasPainter
   canvas: ReturnType<FxSurface['attach']>
@@ -169,7 +170,7 @@ export class FxRuntime {
   mount(surface: FxSurface): FxHandle {
     let released = false
     const stop = () => {
-      this.pending.delete(surface)
+      if (!this.pending.delete(surface) && !this.playing.has(surface)) return
       this.remove(surface)
       this.schedule()
     }
@@ -194,12 +195,17 @@ export class FxRuntime {
     }
   }
 
-  // `keepQueued`: a rain an empty area asked for by itself stays queued behind the display
-  // measurement. It has drawn nothing, and it is checked again when its turn comes.
+  // Keep an automatic rain through a settings refresh only if it is still allowed.
+  // Hidden pages may not get another frame to cancel it until they are visible again.
   stopAll(keepQueued = false) {
     this.motion = null
     for (const [surface, item] of this.pending)
-      if (!keepQueued || !item.automatic) this.pending.delete(surface)
+      if (
+        !keepQueued ||
+        !item.automatic ||
+        this.mode(item.request.kind, surface.placeOn()) === 'off'
+      )
+        this.pending.delete(surface)
     for (const surface of this.playing.keys()) this.remove(surface)
     this.schedule()
     this.atlas?.clear()
@@ -227,41 +233,42 @@ export class FxRuntime {
   }
 
   private accept(surface: FxSurface, item: Pending) {
-    const { compact } = this.env.screen()
-    const budget = compact ? COMPACT : DESKTOP
     if (this.closed || this.pending.has(surface) || this.playing.has(surface)) return false
-    if (this.playing.size + this.pending.size >= budget.effects) return false
-    if (this.throttle.calibrated) return this.start(surface, item)
-    if (!this.prepare(surface, item, compact)) return false
+    const ready = this.prepare(surface, item)
+    if (!ready) return false
+    if (this.throttle.calibrated) return this.start(surface, item, ready)
     this.pending.set(surface, item)
     this.schedule()
     return true
   }
 
-  private prepare(surface: FxSurface, { request, automatic }: Pending, compact: boolean) {
+  private prepare(surface: FxSurface, { request, automatic }: Pending) {
     const mode = this.mode(request.kind, surface.placeOn(), wholeUi(request))
     if (mode === 'off') return null
-    const box = surface.bounds()
-    if (!box || !(box.visible > 0 && box.width >= 1 && box.height >= 1)) return null
+    const today = this.env.today()
     if (seasonal(request)) {
-      if (!box.empty || !canRain(surface.area, box, box.visible)) return null
       const elapsed = this.env.time.now() - (this.cooldown.get(surface.area) ?? -Infinity)
       if (automatic && elapsed >= 0 && elapsed < RAIN_COOLDOWN) return null
+      if (!today.active.some(a => a.season.rain)) return null
     }
-    const plan = program(surface.area, box, request, this.env.today())
+    const screen = this.env.screen()
+    const budget = screen.compact ? COMPACT : DESKTOP
+    if (this.playing.size + this.pending.size >= budget.effects) return null
+    const box = surface.bounds()
+    if (!box || !(box.visible > 0 && box.width >= 1 && box.height >= 1)) return null
+    if (seasonal(request) && (!box.empty || !canRain(surface.area, box, box.visible))) return null
+    const plan = program(surface.area, box, request, today)
     if (!plan || (isRain(plan) && !this.throttle.rains)) return null
     const still = mode === 'still'
-    const max = still ? 3 : compact ? 4 : RAIN_S
+    const max = still ? 3 : screen.compact ? 4 : RAIN_S
     const spec = { ...plan, still, duration: Math.min(max, plan.duration ?? max) }
-    return { box, spec }
+    return { box, spec, screen, budget }
   }
 
-  private start(surface: FxSurface, item: Pending) {
-    const { compact, dpr, ink } = this.env.screen()
-    const budget = compact ? COMPACT : DESKTOP
-    const ready = this.prepare(surface, item, compact)
-    if (!ready || this.playing.size >= budget.effects) return false
-    const { box, spec } = ready
+  private start(surface: FxSurface, item: Pending, ready = this.prepare(surface, item)) {
+    if (!ready) return false
+    const { box, spec, screen, budget } = ready
+    const { compact, dpr } = screen
     const half = surface.area === 'caught_up'
     const caps = {
       ...budget,
@@ -281,11 +288,11 @@ export class FxRuntime {
     const { width, height } = box
     let canvas: Playing['canvas'] | undefined
     try {
+      const atlas = (this.atlas ??= new SpriteAtlas(this.env.sprite, compact ? 1.5 : 2, screen.ink))
       canvas = surface.attach()
       const scale = sizeCanvas(canvas, width, height, dpr, compact)
       const ctx = scale && canvas.getContext('2d')
       if (!ctx) return false
-      const atlas = (this.atlas ??= new SpriteAtlas(this.env.sprite, compact ? 1.5 : 2, ink))
       const fitted = fitSpec(spec, atlas)
       atlas.prepare(fitted)
       const world = new FxWorld(
@@ -302,6 +309,7 @@ export class FxRuntime {
       this.playing.set(surface, {
         kind: item.request.kind,
         still: spec.still,
+        opaque: false,
         world,
         painter,
         canvas,
@@ -388,7 +396,13 @@ export class FxRuntime {
       try {
         world.step((first ? this.throttle.displayMs : gap) / 1000)
         if (world.idle) this.remove(surface)
-        else world.paint(painter)
+        else {
+          // A still scatter changes only during its fades. Keep checking for
+          // interruptions, but leave its canvas alone while the picture is fixed.
+          const opaque = playing.still && world.snapshot().every(p => p.alpha === 1)
+          if (!opaque || !playing.opaque) world.paint(painter)
+          playing.opaque = opaque
+        }
       } catch {
         this.remove(surface)
       }

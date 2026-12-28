@@ -79,6 +79,7 @@ import { Dialog, FieldError, PanelHeader, Sentinel, useEscape, smallFieldCls } f
 import { Choice } from './settings_fields'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
+import { EmptyState } from './layout/panel_list'
 import { time } from '../lib/platform/time'
 import { ops } from '../lib/asks'
 
@@ -264,14 +265,6 @@ function RequestRowBody({ request }: { request: FriendRequest }) {
   )
 }
 
-function Empty({ children }: { children: ReactNode }) {
-  return (
-    <Surface tone="plain" radius="none" pad="xl">
-      <p className="text-center text-sm text-on-surface-variant">{children}</p>
-    </Surface>
-  )
-}
-
 function Heading({ children }: { children: ReactNode }) {
   return (
     <Surface tone="plain" radius="none" pad="sm" inset="bar">
@@ -316,12 +309,13 @@ function FriendList({ online, add }: { online: boolean; add?: () => void }) {
         {page.hasMore && <Sentinel key={page.list.length} onVisible={more} />}
         {empty &&
           (q.trim() ? (
-            <Empty>No friends match.</Empty>
+            <EmptyState>No friends match.</EmptyState>
           ) : (
-            <Empty>
-              {online ? 'No friends are online.' : 'No friends yet.'}{' '}
-              <LinkButton onClick={add ?? (() => setTab('add'))}>Add friend</LinkButton>
-            </Empty>
+            <EmptyState
+              actions={<LinkButton onClick={add ?? (() => setTab('add'))}>Add friend</LinkButton>}
+            >
+              {online ? 'No friends are online.' : 'No friends yet.'}
+            </EmptyState>
           ))}
       </Stack>
     </Stack>
@@ -367,7 +361,7 @@ function Pending() {
       <RequestList incoming />
       <RequestList incoming={false} />
       {!loading && counts.incoming === 0 && counts.outgoing === 0 && (
-        <Empty>No pending friend requests.</Empty>
+        <EmptyState>No pending friend requests.</EmptyState>
       )}
     </Stack>
   )

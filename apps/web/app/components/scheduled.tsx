@@ -62,6 +62,7 @@ import { MessageEditor } from './message_editor'
 import type { EditBinding } from '../lib/place/row_acts'
 import { Badge, Button, IconButton, SectionHeading } from './controls'
 import { Row, Stack, Surface } from './layout'
+import { EmptyState } from './layout/panel_list'
 import { Chips, Dialog, DialogActions, FieldError, fieldCls, Masked } from './ui'
 import { ViewActorTag } from './view_actor'
 
@@ -505,13 +506,9 @@ export function ScheduledList({
   }, [picking, selected])
   if (!sorted.length)
     return (
-      <Surface pad="lg" gap="2xs" tone="plain" align="center" data-scheduled-empty>
-        <CalendarClock size={20} className="text-on-surface-variant" />
-        <p className="text-sm font-medium">Nothing scheduled</p>
-        <p className="text-center text-xs text-on-surface-variant">
-          Choose the calendar next to Send, or right-click or long-press Send.
-        </p>
-      </Surface>
+      <EmptyState contained icon={CalendarClock} title="Nothing scheduled" data-scheduled-empty>
+        Choose the calendar next to Send, or right-click or long-press Send.
+      </EmptyState>
     )
   return (
     <>

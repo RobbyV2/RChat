@@ -120,6 +120,7 @@ export function MailReader({
   return (
     <Stack
       gap="none"
+      data-letter-scroll=""
       place="min-h-0 min-w-0 flex-1"
       onKeyDown={e => {
         if (picker || e.key !== 'Escape' || e.nativeEvent.isComposing || e.defaultPrevented) return
@@ -164,23 +165,9 @@ export function MailReader({
                             onClick={() => move('archive')}
                           />
                         )}
-                    {service.trash && (
-                      <IconButton
-                        icon={Trash2}
-                        label="Move to trash"
-                        disabled={busy}
-                        onClick={() => move('trash')}
-                      />
-                    )}
-                    {service.pin && (
-                      <IconButton
-                        icon={thread.pinned ? PinOff : Pin}
-                        label={thread.pinned ? 'Unpin' : 'Pin'}
-                        disabled={busy}
-                        onClick={() => toggle('pin', !thread.pinned)}
-                      />
-                    )}
-                    {(service.mute ||
+                    {(service.pin ||
+                      service.trash ||
+                      service.mute ||
                       (!thread.left &&
                         (service.leave ||
                           (service.timer && thread.snooze_until !== undefined)))) && (
@@ -312,6 +299,16 @@ export function MailReader({
                     onClose={() => setMore(false)}
                   />
                   <Inset pad="sm" gap="2xs">
+                    {service.pin && (
+                      <Button
+                        align="start"
+                        icon={thread.pinned ? PinOff : Pin}
+                        disabled={busy}
+                        onClick={() => toggle('pin', !thread.pinned)}
+                      >
+                        {thread.pinned ? 'Unpin' : 'Pin'}
+                      </Button>
+                    )}
                     {service.mute && (
                       <Button
                         align="start"
@@ -350,6 +347,16 @@ export function MailReader({
                             : 'Change follow-up'}
                         </Button>
                       </>
+                    )}
+                    {service.trash && (
+                      <Button
+                        align="start"
+                        icon={Trash2}
+                        disabled={busy}
+                        onClick={() => move('trash')}
+                      >
+                        Move to trash
+                      </Button>
                     )}
                     {!thread.left && service.leave && (
                       <Button

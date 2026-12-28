@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { openFxAccount } from '../fx/account'
 import { fxPolicy, placeEffects } from '../fx/access'
+import { defaultFxPrefs } from '../fx/prefs'
 import { HostedServer, P2pRoom } from '../place/place'
 import type { DeviceStore } from '../platform/device_store'
 import { serverDetail } from './fixtures'
@@ -87,6 +88,23 @@ test('birthdays, counts and streaks stay with this account on this exact origin'
   first.lifetime.endSession()
   expect(mine.change({ on: false })).toBe(false)
   expect(mine.countSent()).toBeNull()
+})
+
+test('fun effects start enabled without overriding a saved opt-out on another account or site', () => {
+  const storage = device()
+  const open = (name: string, origin: string) =>
+    openFxAccount(testAccount(name, origin), storage, () => {})
+  const original = open('alice', 'https://one.test')
+  expect(original.prefs()).toEqual(defaultFxPrefs)
+  expect(original.change({ on: false, reactions: false })).toBe(true)
+  original.dispose()
+  const restored = open('alice', 'https://one.test')
+  expect(restored.prefs()).toEqual({ ...defaultFxPrefs, on: false, reactions: false })
+  for (const other of [open('bob', 'https://one.test'), open('alice', 'https://two.test')]) {
+    expect(other.prefs()).toEqual(defaultFxPrefs)
+    other.dispose()
+  }
+  restored.dispose()
 })
 
 test('a guest has switches but cannot accrue member activity', () => {

@@ -80,17 +80,28 @@ const blurs = (html: string) =>
 describe('the backdrop blur', () => {
   const blurred = (html: string) => blurs(html).flatMap(b => b.classes)
 
-  test('a large box blurs while animations play', () => {
+  test('cards and large dialogs blur by default wherever their backdrop is visible', () => {
     playing(true)
+    expect(blurred(render())).toEqual(['backdrop-blur-[6px]'])
+    expect(blurred(render({ compact: true }))).toEqual(['backdrop-blur-[6px]'])
+    expect(blurred(render({ size: 'lg' }))).toEqual(['backdrop-blur-[6px]'])
+    expect(blurred(render({ full: true }))).toEqual(['sm:backdrop-blur-[6px]'])
     expect(blurred(render({ size: 'settings' }))).toEqual(['md:backdrop-blur-[6px]'])
+    expect(blurred(render({ size: { width: 900 } }))).toEqual(['md:backdrop-blur-[6px]'])
+  })
+
+  test('an explicit opt-out works at every dialog size', () => {
+    playing(true)
     expect(blurred(render({ size: 'settings', blurBackdrop: false }))).toEqual([])
-    expect(blurred(render())).toEqual([])
-    expect(blurred(render({ blurBackdrop: true }))).toEqual(['backdrop-blur-[6px]'])
+    expect(blurred(render({ blurBackdrop: false }))).toEqual([])
+    expect(blurred(render({ full: true, blurBackdrop: false }))).toEqual([])
   })
 
   test('the scrim stays plain while nothing plays or the tab runs late', () => {
+    expect(blurred(render())).toEqual([])
     expect(blurred(render({ size: 'settings' }))).toEqual([])
     playing(false)
+    expect(blurred(render({ blurBackdrop: true }))).toEqual([])
     expect(blurred(render({ size: 'settings' }))).toEqual([])
     expect(backdropOf(render({ size: 'settings' }))).toContain('bg-scrim/60')
   })

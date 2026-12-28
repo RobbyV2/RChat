@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe('the Animations setting in the store', () => {
   test('starts on and is saved per account', () => {
-    expect(st().anim).toEqual({ on: true, motion: 'device', style: 'subtle', custom: {} })
+    expect(st().anim).toEqual({ on: true, motion: 'device', style: 'lively', custom: {} })
     st().setAnim({ on: true, motion: 'always', style: 'subtle', custom: {} })
     expect(st().anim).toEqual({ on: true, motion: 'always', style: 'subtle', custom: {} })
     expect(storage.get('rchat_anim:alice')).toBe(
@@ -46,7 +46,7 @@ describe('the Animations setting in the store', () => {
   test('another tab changing it reloads it, and junk reads as the default', () => {
     storage.set('rchat_anim:alice', '{"v":1,"on":true,"motion":"still"}')
     st().reloadAnim()
-    expect(st().anim).toEqual({ on: true, motion: 'still', style: 'subtle', custom: {} })
+    expect(st().anim).toEqual({ on: true, motion: 'still', style: 'lively', custom: {} })
     storage.set('rchat_anim:alice', '{not json')
     st().reloadAnim()
     expect(st().anim).toEqual(ANIM_DEFAULT)

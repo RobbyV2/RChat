@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client'
 import { ProfileButton, ProfileCard } from '../../../components/profile_card'
 import { PaletteHost } from '../../../components/palette'
 import { MotionHost } from '../../../components/motion_host'
+import { PhoneNavigation } from '../../../components/phone_navigation'
+import { callSource } from '../helpers/call_source'
 import SettingsMenu from '../../../components/settings_menu'
 import { AccountProvider } from '../../client/react'
 import { client } from '../../client/client'
@@ -116,24 +118,32 @@ account.api.call = (async (op: unknown) => {
   throw new Error('Unavailable in this offline fixture.')
 }) as typeof account.api.call
 
-createRoot(document.body.appendChild(document.createElement('main'))).render(
+const navigation = location.search === '?navigation'
+if (navigation) await client.calls.request(callSource(account, 'dm'), () => {})
+createRoot(document.body.appendChild(document.createElement(navigation ? 'div' : 'main'))).render(
   <AccountProvider session={account}>
-    <MotionHost />
-    <Row gap="md" wrap place="min-w-0" aria-label="Test controls">
-      <ProfileButton user={reader} server={null}>
-        Mira Torres
-      </ProfileButton>
-      <Button onClick={() => openPalette('', account)}>Commands</Button>
-      <Button
-        onClick={() =>
-          account.store.getState().openDialog({ kind: 'settings', section: 'profile' })
-        }
-      >
-        Settings
-      </Button>
-    </Row>
-    <ProfileCard />
-    <PaletteHost />
-    <SettingsMenu />
+    {navigation ? (
+      <PhoneNavigation id="phone" page="letters" show={() => {}} />
+    ) : (
+      <>
+        <MotionHost />
+        <Row gap="md" wrap place="min-w-0" aria-label="Test controls">
+          <ProfileButton user={reader} server={null}>
+            Mira Torres
+          </ProfileButton>
+          <Button onClick={() => openPalette('', account)}>Commands</Button>
+          <Button
+            onClick={() =>
+              account.store.getState().openDialog({ kind: 'settings', section: 'profile' })
+            }
+          >
+            Settings
+          </Button>
+        </Row>
+        <ProfileCard />
+        <PaletteHost />
+        <SettingsMenu />
+      </>
+    )}
   </AccountProvider>
 )

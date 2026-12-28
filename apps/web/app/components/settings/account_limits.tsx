@@ -62,7 +62,7 @@ export function PolicySummary({ policy }: { policy: AccountPolicy }) {
     return [{ key, title, description: `${value.toLocaleString()} ${unit}` }]
   })
   return (
-    <Stack gap="sm">
+    <Stack gap="md">
       {policy.label && (
         <Covered what="value" as="strong">
           {policy.label}

@@ -13,7 +13,7 @@ import { useStore } from '../../lib/store'
 import { PAGE } from '../../lib/slices/ctx'
 import { DmListControl, useHeldOrder } from '../dm_list_control'
 import { Button, LinkButton } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { NavigationList, Row, Surface } from '../layout'
 import { DmListSkeleton, Held } from '../skeletons'
 import { UnreadEdges } from '../unread_edges'
 
@@ -120,22 +120,18 @@ export function PeerConversationList({
             <span className="text-xs font-medium text-on-surface-variant">
               {pinned.length ? 'Pinned' : 'Drop here to pin'}
             </span>
-            <Stack as="ul" gap="none">
-              {pinned.map(row)}
-            </Stack>
+            <NavigationList as="ul">{pinned.map(row)}</NavigationList>
           </Surface>
         )}
-        <Surface
+        <NavigationList
           as="ul"
           data-drop-zone="recent"
           data-drop-label="Unpin"
           data-drop-sorted={prefs.sort === 'custom' ? undefined : ''}
           pad="sm"
-          tone="plain"
-          radius="none"
         >
           {recent.map(row)}
-        </Surface>
+        </NavigationList>
         {!loading && !recent.length && filtersOn(prefs) > 0 && (
           <Surface pad="sm" tone="plain" radius="none">
             <Row gap="sm" wrap>

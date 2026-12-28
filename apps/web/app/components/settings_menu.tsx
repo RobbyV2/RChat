@@ -1410,7 +1410,7 @@ function ThemeColorSettings() {
   const outline = useDisplay(s => s.display.outline)
   const change = useDisplay(s => s.change)
   return (
-    <Stack gap="md">
+    <SettingNotes gap="lg">
       <ColorField
         label="Accent color"
         value={accent === TODAY_SEED ? null : accent}
@@ -1433,7 +1433,7 @@ function ThemeColorSettings() {
         Accent colors derive the app palette. The outline color applies in Black mode and is
         adjusted when needed to preserve contrast.
       </p>
-    </Stack>
+    </SettingNotes>
   )
 }
 
@@ -1537,12 +1537,13 @@ function KeyActionList({ recording, onRecord }: KeyRecording) {
 
 function ShortcutList() {
   return (
-    <Grid as="dl" cols="pair" gap="lg" lineGap="xs">
+    <Grid as="dl" cols="pair" gap="lg" lineGap="xs" look="@max-sm:grid-cols-1 wrap-anywhere">
       {SHORTCUTS.map(sc => (
         <div key={`${sc.keys} ${sc.where}`} className="contents">
           <dt>
             <Surface
               as="kbd"
+              fit
               pad="xs"
               inset="chip"
               tone="base"
@@ -1579,7 +1580,7 @@ function KeyboardShortcutsSection(recorder: KeyRecording) {
                 unless Show spoilers is set to Always.
               </p>
               <KeyActionList {...recorder} />
-              <Stack gap="sm">
+              <Stack gap="sm" look="@container">
                 <h3 className="text-sm font-medium text-on-surface">Other keys</h3>
                 <ShortcutList />
               </Stack>

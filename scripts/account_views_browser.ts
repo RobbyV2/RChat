@@ -1,19 +1,10 @@
 // Run with bun scripts/account_views_browser.ts and Playwright Chromium installed.
 import assert from 'node:assert/strict'
-import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { browserFixture } from './browser_fixture'
+import type { UploadExpiryState } from '../apps/web/app/lib/api/gen'
 
-const fixture = await Bun.build({
-  entrypoints: [
-    fileURLToPath(
-      new URL('../apps/web/app/lib/__tests__/browser/account_views.tsx', import.meta.url)
-    ),
-  ],
-  target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
-})
-if (!fixture.success) throw new AggregateError(fixture.logs)
-const js = await fixture.outputs[0].text()
+const js = await browserFixture('account_views')
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
@@ -39,12 +30,15 @@ try {
       json: {
         upload_expiry: request.postDataJSON() ?? { mode: 'default', seconds: null },
         upload_ttl: null,
-      },
+        extended: null,
+        kept: { bytes: 0, limit: 0, full: false },
+        owner_kept: null,
+      } satisfies UploadExpiryState,
     })
   })
   await page.goto('https://shown.test/')
   await page.getByRole('button', { name: 'Reader' }).press('Enter')
-  await page.waitForFunction(() => document.body.dataset.owner === '["reader",null]')
+  await page.waitForFunction(() => document.body.dataset.owner === '["reader","default"]')
   await page.locator('[style*="color-mix"]').filter({ hasText: 'peer' }).waitFor()
   const tileColor = () =>
     page

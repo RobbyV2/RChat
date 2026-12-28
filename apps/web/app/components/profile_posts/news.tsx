@@ -1,13 +1,21 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import {
   ArrowLeft,
   Bell,
   Bookmark,
   ChevronDown,
+  Ellipsis,
   Heart,
-  Library,
   Newspaper,
   PenLine,
   Search,
@@ -22,7 +30,7 @@ import { feedRequest } from '../../lib/profile_posts/open_feed'
 import { feedReaders, guestReader, type FeedReader } from '../../lib/profile_posts/readers'
 import { refreshSocialAccess } from '../../lib/profile_posts/social_access'
 import { available, defaultSection, type Section } from '../../lib/profile_posts/timeline'
-import { Button, IconButton } from '../controls'
+import { Button, IconButton, Select } from '../controls'
 import { useHomeActors } from '../home_actors'
 import { Inset, Row, Stack, Surface } from '../layout'
 import { Dialog } from '../ui'
@@ -111,12 +119,20 @@ function Single({
   }
 }
 
+function Back({ back }: { back?: () => void }) {
+  return back && <IconButton label="Back to Home" icon={ArrowLeft} onClick={back} />
+}
+
 export function NewsFeed({
   readers,
   initial,
   close,
   requested,
+  back,
+  settings,
 }: {
+  back?: () => void
+  settings?: () => void
   readers: FeedReader[]
   initial: string | undefined
   close: () => void
@@ -127,6 +143,13 @@ export function NewsFeed({
   const [expanded, expand] = useState(false)
   const tools = useId()
   const trigger = useRef<HTMLButtonElement>(null)
+  const timeline = useRef<HTMLSelectElement>(null)
+  const escape = (event: KeyboardEvent) => {
+    if (!expanded || event.key !== 'Escape') return
+    event.stopPropagation()
+    expand(false)
+    trigger.current?.focus()
+  }
   // The account's preference can arrive after the first paint. A deliberate
   // choice of account or timeline takes precedence for the rest of this view.
   const defaults = useMemo<Pick>(
@@ -154,6 +177,8 @@ export function NewsFeed({
   const can = (next: Section) => readers.some(r => available(r, next))
   const show = (next: Section) => {
     if (expanded) expand(false)
+    // The action that opened Discover, the editor or a library view can disappear.
+    timeline.current?.focus()
     // Do not choose a writer for a combined timeline. Even if some identities
     // have since signed out, a switch to one account must remain explicit.
     const single = combined ? (following.length === 1 ? following[0] : undefined) : actor
@@ -172,92 +197,103 @@ export function NewsFeed({
       change={change}
     />
   )
-  const single = !combined && writer
-  const currentTool = library.find(([value]) => section === value)
-  return (
-    <Stack gap="sm">
-      <Row as="nav" aria-label="News feed" gap="2xs" wrap>
-        {timelines.map(([value, title]) =>
-          can(value) ? (
-            <Button
-              key={value}
-              variant={section === value ? 'tonal' : 'text'}
-              aria-current={section === value ? 'page' : undefined}
-              onClick={() => show(value)}
-            >
-              {title}
-            </Button>
-          ) : null
-        )}
-      </Row>
-      <Row as="nav" aria-label="Feed actions" gap="2xs" wrap>
-        {can('people') && (
-          <Button
-            icon={Search}
-            variant={section === 'people' ? 'tonal' : 'text'}
-            aria-current={section === 'people' ? 'page' : undefined}
-            onClick={() => show('people')}
-          >
-            Discover
-          </Button>
-        )}
-        {library.some(([value]) => can(value)) && (
-          <Button
-            icon={currentTool?.[2] ?? Library}
-            ref={trigger}
-            variant={currentTool || expanded ? 'tonal' : 'text'}
-            aria-expanded={expanded}
-            aria-controls={tools}
-            onClick={() => expand(!expanded)}
-          >
-            {currentTool?.[1] ?? 'Library'}
-          </Button>
-        )}
-        {section !== 'write' && can('write') && (
-          <Button place="ml-auto" variant="filled" icon={PenLine} onClick={() => show('write')}>
-            New post
-          </Button>
-        )}
-      </Row>
-      <div
-        id={tools}
-        hidden={!expanded}
-        onKeyDown={event => {
-          if (event.key !== 'Escape') return
-          event.stopPropagation()
-          expand(false)
-          trigger.current?.focus()
-        }}
-      >
-        <Surface pad="xs" tone="low" radius="lg">
-          <Row as="nav" aria-label="Library" gap="xs" wrap>
-            {library.map(([value, title, icon]) =>
-              can(value) ? (
+  const views = timelines.filter(([value]) => can(value))
+  const saved = library.filter(([value]) => can(value))
+  const current = saved.find(([value]) => section === value)?.[1]
+  const other = section === 'write' ? 'New post' : section === 'people' ? 'Discover' : current
+  const hasFollowing = combined && selected.length > 0
+  const more = !!settings || saved.length > 0 || hasFollowing
+  const options = (actions?: ReactNode) =>
+    more && (
+      <div id={tools} hidden={!expanded} onKeyDown={escape}>
+        <Surface pad="xs" tone="low" radius="lg" gap="xs">
+          {saved.length > 0 && (
+            <Row as="nav" aria-label="Library" gap="2xs" wrap>
+              {saved.map(([value, title, icon]) => (
                 <Button
                   key={value}
                   icon={icon}
                   variant={section === value ? 'tonal' : 'text'}
                   aria-current={section === value ? 'page' : undefined}
-                  onClick={() => {
-                    trigger.current?.focus()
-                    show(value)
-                  }}
+                  onClick={() => show(value)}
                 >
                   {title}
                 </Button>
-              ) : null
-            )}
-          </Row>
+              ))}
+            </Row>
+          )}
+          {(actions || settings) && (
+            <Row gap="2xs" wrap>
+              {actions}
+              {settings && (
+                <Button icon={Settings2} onClick={settings}>
+                  Posts and feeds settings
+                </Button>
+              )}
+            </Row>
+          )}
         </Surface>
       </div>
-      {reader && candidates.length === 1 ? (
-        <Row gap="xs" text="sm" ink="muted" wrap>
-          {label}
-          <Scope reader={reader}>
-            <ReaderName reader={reader} />
-          </Scope>
+    )
+
+  return (
+    <Stack gap="md">
+      <Row as="nav" aria-label="Feed actions" gap="2xs" wrap>
+        <Back back={back} />
+        <Select
+          label="Timeline"
+          ref={timeline}
+          labelShown={false}
+          fit
+          place="max-w-full"
+          value={section}
+          onChange={event => {
+            const next = views.find(([value]) => value === event.target.value)
+            if (next) show(next[0])
+          }}
+        >
+          {!views.some(([value]) => section === value) && (
+            <option value={section} disabled>
+              {other ?? 'Choose a feed'}
+            </option>
+          )}
+          {views.map(([value, title]) => (
+            <option key={value} value={value}>
+              {title}
+            </option>
+          ))}
+        </Select>
+        <Row gap="2xs" place="ml-auto" wrap>
+          {can('people') && section !== 'people' && (
+            <IconButton label="Discover" icon={Search} onClick={() => show('people')} />
+          )}
+          {section !== 'write' && can('write') && (
+            <Button
+              variant="filled"
+              icon={PenLine}
+              label="Write"
+              title="New post"
+              onClick={() => show('write')}
+            >
+              <span className="max-sm:hidden">Write</span>
+            </Button>
+          )}
+          {more && (
+            <IconButton
+              icon={Ellipsis}
+              ref={trigger}
+              label="More feed actions"
+              aria-expanded={expanded}
+              aria-controls={tools}
+              onKeyDown={escape}
+              onClick={() => expand(!expanded)}
+            />
+          )}
         </Row>
-      ) : reader || selected.length ? (
+      </Row>
+      {!reader && !hasFollowing ? (
+        picker
+      ) : candidates.length > 1 ? (
         <details>
           <Row as="summary" gap="xs" text="sm" look="cursor-pointer" wrap>
             <ChevronDown size={16} aria-hidden />
@@ -274,26 +310,37 @@ export function NewsFeed({
             {picker}
           </Inset>
         </details>
-      ) : (
-        picker
-      )}
-      {combined && selected.length ? (
+      ) : reader && section === 'write' ? (
+        <Row gap="xs" text="sm" ink="muted" wrap>
+          {label}
+          <Scope reader={reader}>
+            <ReaderName reader={reader} />
+          </Scope>
+        </Row>
+      ) : null}
+      {hasFollowing ? (
         <Following
           key={JSON.stringify(selected.map(r => r.key))}
           readers={selected}
           close={close}
           people={() => show('people')}
+          renderOptions={options}
         />
-      ) : single ? (
-        <Scope key={single.key + '/' + section} reader={single}>
-          <Single reader={single} section={section} close={close} show={show} />
-        </Scope>
       ) : (
-        <p role="status" className="text-sm text-on-surface-variant">
-          {candidates.length
-            ? 'Select a connected identity.'
-            : 'No connected identity can open this view.'}
-        </p>
+        <>
+          {options()}
+          {!combined && writer ? (
+            <Scope key={writer.key + '/' + section} reader={writer}>
+              <Single reader={writer} section={section} close={close} show={show} />
+            </Scope>
+          ) : (
+            <p role="status" className="text-sm text-on-surface-variant">
+              {candidates.length
+                ? 'Select a connected identity.'
+                : 'No connected identity can open this view.'}
+            </p>
+          )}
+        </>
       )}
     </Stack>
   )
@@ -301,10 +348,12 @@ export function NewsFeed({
 
 function HostedNews({
   peer = false,
+  back,
   close,
   requested,
 }: {
   peer?: boolean
+  back?: () => void
   close: () => void
   requested?: Section
 }) {
@@ -318,37 +367,70 @@ function HostedNews({
     r => r.account === account && (peer ? r.app && r.app === app : !r.app)
   )
   const streamer = useStore(s => s.streamer)
-  if (streamer) return <p role="status">News feed is hidden in streamer mode.</p>
-  if (!readers.length)
+  const settings = back
+    ? () => account.store.getState().openDialog({ kind: 'settings', section: 'social' })
+    : undefined
+  if (streamer || !readers.length)
     return (
-      <Stack gap="sm" align="start">
-        <p role="status">No connected identities are available.</p>
-        <Button onClick={() => refreshSocialAccess(account)}>Check again</Button>
+      <Stack gap="sm">
+        <Row gap="xs" wrap>
+          <Back back={back} />
+          {settings && (
+            <IconButton
+              label="Posts and feeds settings"
+              icon={Settings2}
+              place="ml-auto"
+              onClick={settings}
+            />
+          )}
+        </Row>
+        <p role="status">
+          {streamer
+            ? 'News feed is hidden in streamer mode.'
+            : 'No connected identities are available.'}
+        </p>
+        {!streamer && (
+          <Button place="self-start" onClick={() => refreshSocialAccess(account)}>
+            Check again
+          </Button>
+        )}
       </Stack>
     )
-  return <NewsFeed readers={readers} initial={initial?.key} close={close} requested={requested} />
+  return (
+    <NewsFeed
+      readers={readers}
+      initial={initial?.key}
+      close={close}
+      requested={requested}
+      back={back}
+      settings={settings}
+    />
+  )
 }
 
-function GuestNews({ requested }: { requested?: Section }) {
+function GuestNews({ requested, back }: { requested?: Section; back: () => void }) {
   const account = useAccount()
   const settings = useStore(s => s.settings)
   const [media, change] = useState(requested === 'media')
   const reader = useMemo(() => guestReader(account), [account, settings])
-  if (!reader?.current()) return null
+  if (!reader?.current()) return <Back back={back} />
   const mode = media && available(reader, 'media') ? 'media' : 'local'
   return (
     <Stack gap="md">
       <Row as="nav" aria-label="Public feeds" gap="xs" wrap>
-        <Button variant={mode === 'local' ? 'tonal' : 'text'} onClick={() => change(false)}>
-          Local
-        </Button>
-        {available(reader, 'media') && (
-          <Button variant={mode === 'media' ? 'tonal' : 'text'} onClick={() => change(true)}>
-            Media
-          </Button>
-        )}
+        <Back back={back} />
+        <Select
+          label="Timeline"
+          labelShown={false}
+          maxWidth={56}
+          value={mode}
+          onChange={event => change(event.target.value === 'media')}
+        >
+          <option value="local">Local</option>
+          {available(reader, 'media') && <option value="media">Media</option>}
+        </Select>
+        <span className="text-sm text-on-surface-variant">Guest</span>
       </Row>
-      <p className="text-sm text-on-surface-variant">Browsing public posts as a guest.</p>
       <TimelineView key={mode} reader={reader} mode={mode} close={() => {}} />
     </Stack>
   )
@@ -367,24 +449,11 @@ export function NewsPage({ back }: { back: () => void }) {
       place="min-h-0 min-w-0 flex-1 overflow-y-auto"
     >
       <Stack gap="md" place="mx-auto w-full max-w-2xl">
-        <Row gap="xs" wrap>
-          <IconButton label="Back to Home" icon={ArrowLeft} onClick={back} />
-          <h1 className="text-lg font-semibold">News feed</h1>
-          {!guest && (
-            <IconButton
-              label="Posts and feeds settings"
-              icon={Settings2}
-              place="ml-auto"
-              onClick={() =>
-                account.store.getState().openDialog({ kind: 'settings', section: 'social' })
-              }
-            />
-          )}
-        </Row>
+        <h1 className="sr-only">News feed</h1>
         {guest ? (
-          <GuestNews key={request?.id} requested={request?.section} />
+          <GuestNews key={request?.id} back={back} requested={request?.section} />
         ) : (
-          <HostedNews key={request?.id} requested={request?.section} close={() => {}} />
+          <HostedNews key={request?.id} back={back} requested={request?.section} close={() => {}} />
         )}
       </Stack>
     </Inset>

@@ -29,7 +29,7 @@ import type { Message } from '../lib/types'
 import { isAutomationAuthor, isWebhookAuthor } from '../lib/webhooks'
 import { longPress } from './context_menu'
 import { ForwardCard, FollowSourcePill, forwardAction } from './forwards'
-import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterTimeCls } from './grouped_row'
+import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterCls, gutterTimeCls } from './grouped_row'
 import { Inset, Row } from './layout'
 import { MarkdownMessage } from './markdown_message'
 import { EncryptedBody, EncryptionMark } from './e2ee/dm_lock'
@@ -161,11 +161,11 @@ export function AuthorRow({
 }) {
   return (
     <Row gap="md" align="stretch">
-      <div className="shrink-0">
+      <div className={gutterCls}>
         <FacePicture face={face} size={size} />
       </div>
       <div className="min-w-0 flex-1">
-        <Row gap="sm" align="baseline" wrap place="min-w-0">
+        <Row gap="sm" wrap place="min-w-0">
           <FaceLine face={face} meta={meta} />
         </Row>
         {children}
@@ -190,17 +190,18 @@ export function CompactRow({
   children: ReactNode
 }) {
   return (
-    <Row gap="sm" align="baseline" data-compact>
+    <Row gap="sm" align="start" data-compact>
       <ShortTime ts={ts} className={compactTimeCls} />
       {avatar !== null && (
-        <span className="shrink-0 self-start">
+        <span className="msg-first-line flex shrink-0 items-center">
           <FacePicture face={face} size={avatar} />
         </span>
       )}
-      <Row gap="sm" align="baseline" place="min-w-0 max-w-1/2 shrink-0">
+      <Row gap="sm" look="msg-first-line" place="min-w-0 max-w-1/2">
         <FaceLine face={face} meta={meta} />
       </Row>
-      <div className="min-w-0 flex-1">{children}</div>
+      {/* Share a tight line with the name before the time and picture crowd out the text. */}
+      <div className="min-w-0 grow basis-1/3">{children}</div>
     </Row>
   )
 }
@@ -225,7 +226,7 @@ export function GroupedRow({
   return (
     <Row gap="md" align="stretch" data-grouped>
       {name}
-      <div className="relative shrink-0" style={{ width: size }}>
+      <div className={gutterCls} style={{ width: size }}>
         {status ? (
           <span className={gutterStatusCls}>{status}</span>
         ) : (
@@ -238,7 +239,7 @@ export function GroupedRow({
 }
 
 const gutterStatusCls =
-  'absolute top-0 left-1/2 flex h-row-line -translate-x-1/2 items-center text-on-surface-variant'
+  'msg-first-line absolute top-0 left-1/2 flex -translate-x-1/2 items-center text-on-surface-variant'
 
 export const timeMeta = (ts: number) => (
   <MessageTime ts={ts} className="shrink-0 text-xs text-on-surface-variant" />

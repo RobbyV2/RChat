@@ -5,7 +5,7 @@ import { ask, ops, sendTo } from '../../lib/asks'
 import type { ForumConfig, ForumTag, Role } from '../../lib/api/gen'
 import { useAccount, useStore } from '../../lib/client/react'
 import { defaultForum, isPostType, FORUM_LIMIT, type ForumOptions } from '../../lib/forum/rules'
-import { Button, CheckRow } from '../controls'
+import { Button, CheckRow, ColorInput } from '../controls'
 import { Covered } from '../covered'
 import { Row, Stack, Surface } from '../layout'
 import { Dialog, FieldError, fieldCls, Masked } from '../ui'
@@ -83,14 +83,10 @@ function TagForm({ id, tag, run }: { id: number; tag?: ForumTag; run: Action }) 
               onChange={e => setEmoji(e.target.value)}
             />
           </label>
-          <label>
+          <Row as="label" gap="sm">
             Color
-            <input
-              type="color"
-              value={color || '#000000'}
-              onChange={e => setColor(e.target.value)}
-            />
-          </label>
+            <ColorInput named="outside" value={color || '#000000'} onChange={setColor} />
+          </Row>
           {color && <Button onClick={() => setColor('')}>Clear color</Button>}
           {tag && (
             <label>

@@ -1733,7 +1733,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
                   tone="danger"
                   size="xs"
                   onClick={remove}
-                  place="absolute -top-1.5 -right-1.5 opacity-0 group-focus-within/att:opacity-100 group-hover/att:opacity-100 group-has-[[data-video-attachment]]/att:hidden max-md:opacity-100"
+                  place="absolute -top-1.5 -right-1.5 opacity-0 group-focus-within/att:opacity-100 group-hover/att:opacity-100 video-present:hidden max-md:opacity-100"
                 />
               )}
             </div>

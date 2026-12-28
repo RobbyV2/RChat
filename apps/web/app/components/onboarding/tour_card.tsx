@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { ask, ops } from '../../lib/asks'
 import { useStore } from '../../lib/client/react'
-import { dismissCard, showCard } from '../../lib/onboarding'
+import { useIntroduction } from '../../lib/home_store'
+import { dismissCard } from '../../lib/onboarding'
 import { PhraseSettings } from '../backup_phrase/phrase_settings'
 import { Button } from '../controls'
 import { Surface, Row } from '../layout'
@@ -34,19 +35,14 @@ function OfferPhrase() {
 }
 
 export function TourCard() {
-  const offer = useStore(
-    s =>
-      !!s.me &&
-      s.settingsLoaded &&
-      s.settings.onboarding &&
-      !!showCard(s.tour, s.guest, false, s.settings.backup_phrase)
-  )
+  const intro = useIntroduction()
+  const offer = useStore(s => s.settings.onboarding)
   const phrase = useStore(
     s => s.settings.backup_phrase && s.me?.password_temporary?.change !== 'required'
   )
   const start = useStore(s => s.showTour)
   const save = useStore(s => s.setTour)
-  if (!offer) return null
+  if (!offer || !intro) return null
   return (
     <Surface pad="lg" gap="md" as="section" aria-label="Getting started">
       <p className="font-medium">Getting started with RChat</p>

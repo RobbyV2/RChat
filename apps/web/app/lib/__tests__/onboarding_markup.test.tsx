@@ -3,14 +3,20 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { OnboardingTour } from '../../components/onboarding/tour'
 import { TourCard } from '../../components/onboarding/tour_card'
 import { afterRegister, stepsFor } from '../onboarding'
+import { useHome } from '../home_store'
+import { INTRO_SEEN } from '../client/introduction'
 import { useStore } from '../store'
 import type { InstanceInfo } from '../types'
 import { me } from './fixtures'
+import { own } from './helpers/fixture'
 
 const initial = useStore.getInitialState()
 const previous = { ...initial }
+const home = useHome.getInitialState()
+const before = { ...home }
 afterEach(() => {
   Object.assign(initial, previous)
+  Object.assign(home, before)
 })
 
 function render() {
@@ -22,14 +28,24 @@ function render() {
   )
 }
 
-test('an existing account opts in from Home, and guests and disabled sites see neither prompt', () => {
+test('an unused account can opt in once ready, and guests and disabled sites see neither prompt', () => {
+  own(localStorage.getItem(INTRO_SEEN), value => {
+    if (value !== null) localStorage.setItem(INTRO_SEEN, value)
+  })
+  localStorage.removeItem(INTRO_SEEN)
   Object.assign(initial, {
     me: me('reader'),
     guest: false,
     settingsLoaded: true,
+    readsReady: false,
     settings: { ...initial.settings, onboarding: true, backup_phrase: false },
     tour: null,
   })
+  expect(render()).toBe('')
+  home.owner = 'other'
+  initial.readsReady = true
+  expect(render()).toBe('')
+  home.owner = 'reader'
   expect(render()).toContain('Take the tour')
   expect(render()).not.toContain('role="dialog"')
   initial.guest = true

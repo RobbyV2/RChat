@@ -3,6 +3,7 @@ import {
   ACTIVE_THEME_CSS_KEY,
   ACTIVE_THEME_ID_KEY,
   ACTIVE_THEME_KEY,
+  applyActiveTheme,
   getActiveThemeId,
   getThemes,
   installTheme,
@@ -79,5 +80,29 @@ describe('local VS Code theme library', () => {
     expect(globalThis.localStorage.getItem(ACTIVE_THEME_CSS_KEY)).toBeNull()
     expect(globalThis.localStorage.getItem(ACTIVE_THEME_ID_KEY)).toBeNull()
     expect(globalThis.localStorage.getItem(THEME_LIBRARY_KEY)).not.toBeNull()
+  })
+
+  test('restoring an unchanged appearance leaves the prepaint cache untouched', () => {
+    installTheme(theme)
+    setActiveTheme(theme.id, 'dark')
+    const writes: string[] = []
+    const storage = globalThis.localStorage
+    const { setItem, removeItem } = storage
+    storage.setItem = (key, value) => {
+      writes.push(key)
+      setItem(key, value)
+    }
+    storage.removeItem = key => {
+      writes.push(key)
+      removeItem(key)
+    }
+    applyActiveTheme('dark')
+    expect(writes).toEqual([])
+    applyActiveTheme('light')
+    applyActiveTheme('light')
+    expect(writes).toEqual([ACTIVE_THEME_CSS_KEY, ACTIVE_THEME_ID_KEY])
+    applyActiveTheme('dark')
+    applyActiveTheme('dark')
+    expect(writes).toHaveLength(4)
   })
 })
