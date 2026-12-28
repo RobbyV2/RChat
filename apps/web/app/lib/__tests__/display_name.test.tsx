@@ -416,7 +416,9 @@ test('a P2P voice tile shows the P2P name and keeps the key out of its labels', 
   expect(screen).toContain('aria-label="Focus Alice&#x27;s screen"')
   expect(outside(screen, `${KEY}:screen`).includes(KEY)).toBe(false)
   const account = tile(tileOf(user('alice', { display_name: 'Ally' }), null), 's')
-  expect(account).toContain(`<span class="streamer truncate">${FITTED('Ally', 'alice')}</span>`)
+  expect(account).toContain(
+    `<span data-tooltip="Ally (alice)" data-tip-name="" data-tip-overflow="" class="streamer truncate">${FITTED('Ally', 'alice')}</span>`
+  )
   expect(account).toContain('aria-label="Focus Ally (alice)"')
 })
 
