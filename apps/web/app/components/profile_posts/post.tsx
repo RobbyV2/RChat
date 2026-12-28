@@ -1,27 +1,14 @@
 'use client'
 
 import { useEffect, useId, useRef, useState } from 'react'
-import {
-  Copy,
-  Eye,
-  EyeOff,
-  Globe,
-  Lock,
-  Pencil,
-  Sparkles,
-  Trash2,
-  UserRound,
-  Users,
-} from 'lucide-react'
+import { Eye, EyeOff, Globe, Lock, Pencil, Sparkles, Trash2, UserRound, Users } from 'lucide-react'
 import { useAccount, useStore } from '../../lib/client/react'
 import { useP2p } from '../../lib/client/p2p_react'
-import { copyText } from '../../lib/clipboard'
 import { accountLabel, handleName, p2pKey, p2pName, personName } from '../../lib/names'
 import { displayName } from '../../lib/p2p/contacts'
 import { identityPerson, shownUser } from '../../lib/people'
 import { profileEditBlock } from '../../lib/policy'
 import { formatQualified } from '../../lib/qualified'
-import { profilePostPath } from '../../lib/profile_posts/links'
 import { AUDIENCES, type Post, type PostSource } from '../../lib/profile_posts/model'
 import { Button, IconButton, LinkButton } from '../controls'
 import { Covered } from '../covered'
@@ -33,6 +20,7 @@ import { MessageTime } from '../timestamp'
 import { DialogActions, FieldError, Masked } from '../ui'
 import { PostInteractions } from './interactions'
 import { PostPhoto } from './photo'
+import { PostLink } from './share'
 
 export { PostEditor } from './composer'
 
@@ -121,7 +109,7 @@ type CardProps = {
   changed?: () => void
 }
 
-function PostBody({ source, post, changed }: Pick<CardProps, 'post' | 'source' | 'changed'>) {
+function usePostVisibility(source: PostSource, post: Post) {
   const session = useAccount().lifetime.sessionMark()
   const [revealed, reveal] = useState<{
     post: Post
@@ -129,13 +117,25 @@ function PostBody({ source, post, changed }: Pick<CardProps, 'post' | 'source' |
     session: AbortSignal
   } | null>(null)
   const warning = post.content_warning?.trim()
-  const guarded = !!warning || post.sensitive
+  const guarded = !!warning || !!post.sensitive
   const shown =
     !guarded ||
     (revealed?.post === post &&
       revealed.source === source &&
       revealed.session === session &&
       !session.aborted)
+  return { warning, guarded, shown, toggle: () => reveal(shown ? null : { post, source, session }) }
+}
+
+function PostBody({
+  source,
+  post,
+  changed,
+  visibility,
+}: Pick<CardProps, 'post' | 'source' | 'changed'> & {
+  visibility: ReturnType<typeof usePostVisibility>
+}) {
+  const { warning, guarded, shown, toggle } = visibility
   const own = post.author === source.viewer
   const bodyId = useId()
   return (
@@ -158,7 +158,7 @@ function PostBody({ source, post, changed }: Pick<CardProps, 'post' | 'source' |
             icon={shown ? EyeOff : Eye}
             aria-controls={bodyId}
             aria-expanded={shown}
-            onClick={() => reveal(shown ? null : { post, source, session })}
+            onClick={toggle}
           >
             {shown ? 'Hide post' : 'Show post'}
           </Button>
@@ -197,6 +197,7 @@ function PostBody({ source, post, changed }: Pick<CardProps, 'post' | 'source' |
 
 export function PostCard({ source, post, open, edit, changed }: CardProps) {
   const account = useAccount()
+  const visibility = usePostVisibility(source, post)
   const [pending, confirm] = useState<{ source: PostSource; post: Post } | null>(null)
   const deleting = pending?.source === source && pending.post === post
   const action = useAction()
@@ -222,10 +223,6 @@ export function PostCard({ source, post, open, edit, changed }: CardProps) {
     action.fail(null)
     confirm(null)
     removeButton.current?.focus()
-  }
-  const copy = () => {
-    const path = profilePostPath({ kind: source.kind, author: post.author, id: post.id })
-    void copyText(account.shareOrigin + path, 'Post link copied', account)
   }
   return (
     <Surface as="article" aria-labelledby={authorId} gap="sm" tone="low" radius="lg" pad="md">
@@ -266,7 +263,7 @@ export function PostCard({ source, post, open, edit, changed }: CardProps) {
           {post.edited !== null && <span>Edited</span>}
         </Row>
       </Row>
-      <PostBody source={source} post={post} changed={changed} />
+      <PostBody source={source} post={post} changed={changed} visibility={visibility} />
       <Row as="footer" gap="xs" justify="between" wrap>
         <Row as="span" gap="xs" text="xs" ink="muted">
           <AudienceIcon size={14} aria-hidden className="shrink-0" />
@@ -275,7 +272,7 @@ export function PostCard({ source, post, open, edit, changed }: CardProps) {
           </span>
         </Row>
         <Row gap="2xs" wrap>
-          <IconButton icon={Copy} label="Copy post link" onClick={copy} />
+          <PostLink source={source} post={post} shown={visibility.shown} />
           {own && mayChange && (
             <>
               {edit && (
