@@ -156,7 +156,7 @@ type Auth = { token: string }
 type Msg = { id: number; content: string }
 type Seeded = { alice: string; bob: string; channel: number; root: number; dm: number }
 
-async function seed(api: string): Promise<Seeded> {
+export async function seed(api: string): Promise<Seeded> {
   const register = (username: string) =>
     call<Auth>(api, '/auth/register', undefined, {
       username,
@@ -181,7 +181,7 @@ async function seed(api: string): Promise<Seeded> {
   return { alice, bob, channel, root, dm }
 }
 
-async function readBack(api: string, s: Seeded) {
+export async function readBack(api: string, s: Seeded) {
   const ready = await call<{ ok: boolean }>(api, '/ready')
   expect(ready.ok, '/ready is not ok')
   const me = await call<{ username: string; servers: { name: string }[] }>(api, '/me', s.alice)
@@ -227,7 +227,7 @@ async function overlap(source: string, next: string, s: Seeded) {
 
 // Onboarding and a role panel set up on the upgraded server: a member from before keeps talking,
 // one who joins now waits until a moderator lets them in, and a press on the panel gives its role.
-async function community(api: string, s: Seeded) {
+export async function community(api: string, s: Seeded) {
   await call(
     api,
     '/servers/upgrade/onboarding',

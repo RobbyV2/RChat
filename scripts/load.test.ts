@@ -47,6 +47,7 @@ describe('load harness files', () => {
         'fed.ts',
         'join.ts',
         'lib.ts',
+        'local.ts',
         'mem.ts',
         'perms.ts',
         'pow.ts',
@@ -226,6 +227,44 @@ describe('load harness scripts exit early', () => {
   const run = (args: string[], env: Record<string, string | undefined>, cwd?: string) =>
     Bun.spawn([process.execPath, ...args], { env, cwd, stdout: 'pipe', stderr: 'pipe' })
   const { BASE: _base, PHASES: _phases, ...env } = process.env
+
+  test('local.ts refuses a database address before starting a process', async () => {
+    const proc = run(
+      [join(dir, 'local.ts'), '--db', 'postgres://example.invalid/site', '--server', 'missing'],
+      env
+    )
+    expect(await proc.exited).toBe(2)
+    expect(await new Response(proc.stderr).text()).toContain('--db sqlite|postgres')
+  })
+
+  test('local.ts creates isolated state and removes it even when startup fails', async () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'rchat-local-test-'))
+    try {
+      const binary = join(scratch, 'server')
+      writeFileSync(
+        binary,
+        `#!/bin/sh
+if [ "$1" = version ]; then echo local-test; exit 0; fi
+test "$HOST" = "127.0.0.1" && test "$DATABASE_URL" = "$PWD/scratch.db" && echo "isolated"
+exit 1
+`
+      )
+      chmodSync(binary, 0o700)
+      const proc = run([join(dir, 'local.ts'), '--server', binary], {
+        ...env,
+        TMPDIR: scratch,
+        HOST: 'example.invalid',
+        DATABASE_URL: 'postgres://example.invalid/site',
+      })
+      expect(await proc.exited).toBe(1)
+      const stdout = await new Response(proc.stdout).text()
+      expect(stdout).toContain('isolated')
+      expect(stdout).toContain('Removed temporary server state')
+      expect(readdirSync(scratch)).toEqual(['server'])
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
 
   test('trust.ts isolates clients, samples without extra reads and skips a missed start', async () => {
     const challenges: string[] = []

@@ -2,6 +2,33 @@
 
 Run from the repository root.
 
+## Local delivery and restart check
+
+On Linux with Bun, `ss` and a built `target/debug/server`, run the following checks separately.
+The first uses SQLite. The second needs the local Docker socket and an already cached
+`postgres:16-alpine` image. Pass `--server PATH` to test a different server binary.
+
+```sh
+bun scripts/load/local.ts
+bun scripts/load/local.ts --db postgres
+```
+
+Each command starts a fresh API server on an ephemeral IPv4 loopback port. The test supplies
+its own database and ignores `BASE`, `WS_BASE` and `DATABASE_URL`. PostgreSQL uses a private
+Unix socket in a container with networking disabled. The test removes its temporary state on exit.
+
+The server grows from one account to 4, 12, 24 and 48. In each stage every user opens a
+WebSocket and posts eight messages while reading history, checking unreads, marking messages
+read and looking up members or their profile. A successful run checks 712 posts, 24,328
+individual deliveries and 712 private read updates. It checks the complete ordered history
+and each read position again after restarting RChat. A missing, duplicate or misdirected
+message, a failed request or a failed restart makes the command exit unsuccessfully.
+
+The `metrics` lines report p50, p95, p99 and maximum latency in milliseconds. Delivery starts
+at the message POST and ends when each socket receives its copy. The rates cover the mixed
+workload and exclude setup and verification. Proof of work is off and the general rate limit
+is raised for these short bursts. The larger load scripts below use a separate seeded site.
+
 ## Postgres and the server
 
 ```sh
