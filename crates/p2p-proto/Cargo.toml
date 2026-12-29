@@ -11,7 +11,7 @@ description = "The P2P protocol without I/O: bytes, records, frames and the limi
 schema = ["dep:utoipa"]
 
 [dependencies]
-prost = "=0.14.5"
+prost = "=0.14.6"
 rchat-fed = { path = "../fed" }
 rchat-crypto = { path = "../crypto" }
 serde = { version = "1", features = ["derive"] }
