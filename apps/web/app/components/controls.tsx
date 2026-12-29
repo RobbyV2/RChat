@@ -551,6 +551,22 @@ export function Chip<
     title?: Said<T>
     ref?: Ref<HTMLButtonElement>
   }) {
+  const content = (
+    <>
+      {Icon && (
+        <Icon
+          size={variant === 'reaction' ? ICON_SIZE.sm : 14}
+          aria-hidden
+          className="max-h-6 max-w-6 shrink-0"
+        />
+      )}
+      {variant === 'reaction' || plain || children === undefined ? (
+        children
+      ) : (
+        <span className="truncate">{children}</span>
+      )}
+    </>
+  )
   return (
     <button
       type={type}
@@ -566,26 +582,18 @@ export function Chip<
       {...look('press')}
       className={placed('inline-flex', chipLook(on, variant), place)}
     >
-      {Icon && (
-        <Icon
-          size={variant === 'reaction' ? ICON_SIZE.sm : 14}
-          aria-hidden
-          className="max-h-6 max-w-6 shrink-0"
-        />
-      )}
-      {variant === 'reaction' && as !== 'action' ? (
+      {variant === 'reaction' && children !== undefined ? (
         <span
-          data-reaction-choice=""
+          data-reaction-face=""
+          data-reaction-choice={as === 'action' ? undefined : ''}
           className={`inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-lg px-1 @max-[6rem]/reactions:px-0 ${
             on ? 'edge-primary bg-primary/15' : 'edge-outline-variant bg-surface-container-high'
           }`}
         >
-          {children}
+          {content}
         </span>
-      ) : plain || children === undefined ? (
-        children
       ) : (
-        <span className={variant === 'reaction' ? undefined : 'truncate'}>{children}</span>
+        content
       )}
     </button>
   )

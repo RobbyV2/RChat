@@ -96,6 +96,39 @@ try {
     const calendar = page.locator('[data-send-later]')
     const picker = page.locator('[data-expression-picker]')
     const add = page.locator('[data-more-actions]')
+    const checkTools = async () => {
+      const grid = await field.evaluate(el => {
+        const row = el.closest('[data-composer-input-row]')!
+        const input = el.getBoundingClientRect()
+        return [...row.querySelectorAll('.app-icon-control, [data-dm-lock="always"]')]
+          .filter(b => b.getClientRects().length)
+          .map(button => {
+            const b = button.getBoundingClientRect()
+            const mark = button.querySelector('svg')?.getBoundingClientRect()
+            return {
+              label: button.getAttribute('aria-label'),
+              side: b.left < input.left ? 'start' : 'end',
+              left: b.left,
+              right: b.right,
+              size: b.width,
+              height: b.height,
+              offset: (b.top + b.bottom - input.top - input.bottom) / 2,
+              mark: mark?.width,
+              center: mark ? (mark.left + mark.right - b.left - b.right) / 2 : 0,
+            }
+          })
+      })
+      const detail = JSON.stringify(grid)
+      assert(grid.length >= 2, detail)
+      for (const [i, button] of grid.entries()) {
+        assert.equal(button.size, hasTouch ? 44 : 32, detail)
+        assert.equal(button.height, button.size, detail)
+        if (button.mark) assert.equal(button.mark, hasTouch ? 22 : 20, detail)
+        assert(Math.abs(button.offset) <= 0.5 && Math.abs(button.center) <= 0.5, detail)
+        if (i && button.side === grid[i - 1].side)
+          assert(Math.abs(button.left - grid[i - 1].right) <= 0.5, detail)
+      }
+    }
     const choices = page.getByRole('dialog', { name: 'Add to message' })
     const tool = async (name: string) => {
       if (!hasTouch) return click(name)
@@ -140,6 +173,7 @@ try {
     )
     assert.equal(await picker.count(), 1)
     assert.equal(await picker.getAttribute('data-expression-picker'), 'gifs')
+    await checkTools()
     if (hasTouch) {
       await add.waitFor()
       const line = () =>
@@ -197,6 +231,7 @@ try {
       await page.setViewportSize({ width: 1024, height: 768 })
       await calendar.waitFor()
       await picker.waitFor()
+      await checkTools()
       assert.equal(await field.inputValue(), 'Hi')
       assert(await sameField.evaluate(el => el.isConnected))
       await page.setViewportSize({ width: 390, height: 844 })

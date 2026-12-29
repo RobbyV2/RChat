@@ -189,7 +189,7 @@ export function SendButton<const L extends string>({
     openLaterMenu(e.currentTarget, draft, acct, owner)
   }
   return (
-    <Row gap="2xs" place="ml-auto shrink-0" role="group" aria-label="Send options">
+    <Row gap="none" place="ml-auto shrink-0" role="group" aria-label="Send options">
       {showLater && (
         <IconButton
           icon={CalendarClock}

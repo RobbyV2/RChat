@@ -66,14 +66,6 @@ async function seed(): Promise<Seed> {
     club = await api('GET', '/servers/audit-club', undefined, token)
   }
   const general = club.channels.find((c: { kind: string }) => c.kind === 'text').id
-  const hello = await api(
-    'POST',
-    `/channels/${general}/messages`,
-    { content: 'Audit hello' },
-    token
-  )
-  await api('PUT', `/messages/${hello.id}/reactions/${encodeURIComponent('👍')}`, undefined, token)
-  await api('POST', `/messages/${hello.id}/thread`, { content: 'Audit reply' }, token)
   await api('PATCH', `/channels/${general}`, { topic: 'Audit topic line' }, token)
   const { automations } = await api('GET', `/servers/${club.name}/automations`, undefined, token)
   if (!automations.length)
@@ -90,6 +82,14 @@ async function seed(): Promise<Seed> {
       },
       token
     )
+  const hello = await api(
+    'POST',
+    `/channels/${general}/messages`,
+    { content: 'Audit hello' },
+    token
+  )
+  await api('PUT', `/messages/${hello.id}/reactions/${encodeURIComponent('👍')}`, undefined, token)
+  await api('POST', `/messages/${hello.id}/thread`, { content: 'Audit reply' }, token)
   if (!(await api('GET', '/me/reminders', undefined, token)).length)
     await api(
       'POST',
@@ -353,10 +353,13 @@ const SCENES: Record<string, Scene> = {
           const title = el.querySelector('[data-channel-title]')!.getBoundingClientRect()
           const text = el.querySelector('[data-topic-text]')!.getBoundingClientRect()
           const button = el.getBoundingClientRect()
+          const gap = parseFloat(getComputedStyle(document.documentElement).fontSize) / 4
           return Math.max(
             Math.abs(title.left - text.left),
             Math.abs(title.top - button.top - (button.bottom - text.bottom)),
-            text.top - title.bottom
+            Math.abs(text.top - title.bottom - gap),
+            button.top - title.top,
+            text.bottom - button.bottom
           )
         })
         if (delta > 1) throw new Error(`Channel summary alignment differs by ${delta}px`)
@@ -375,6 +378,12 @@ const SCENES: Record<string, Scene> = {
           throw new Error('The reply count and reaction chips differ in height')
         if (touch && (thread.offsetHeight < 44 || thread.offsetWidth < 44))
           throw new Error('The reply count has a small tap target')
+        const faces = [reaction, thread].map(button => button.querySelector('[data-reaction-face]'))
+        if (faces.some(face => !face) || add.querySelector('[data-reaction-face]'))
+          throw new Error('Reactions and replies should be framed, Add should be plain')
+        const [emoji, reply] = faces.map(face => getComputedStyle(face!))
+        if (emoji.borderRadius !== reply.borderRadius || reply.borderWidth !== '1px')
+          throw new Error('The reply border does not match the emoji')
         const boxes = [reaction, add, thread].map(button => button.getBoundingClientRect())
         if (boxes.reduce((sum, b) => sum + b.width, 4) <= row!.clientWidth) {
           const middle = boxes.map(b => b.y + b.height / 2)
@@ -442,6 +451,39 @@ const SCENES: Record<string, Scene> = {
       await notice.getByRole('button', add).click()
     }
     await page.getByRole('dialog', add).locator('[data-cell]').first().waitFor()
+  },
+  'private-reply': async (page, s, f) => {
+    await channel(page, s, f)
+    const reply = page
+      .locator('[data-message-list] [data-only-you]')
+      .filter({ hasText: 'Hello there' })
+      .last()
+    await reply.scrollIntoViewIfNeeded()
+    await reply.evaluate(el => {
+      const box = (sel: string) => el.querySelector(sel)!.getBoundingClientRect()
+      const source = box('[data-private-source]')
+      const text = box('[data-private-text]')
+      const footer = box('[data-private-footer]')
+      const rail = getComputedStyle(el, '::before')
+      if (el.closest('[data-mid]') || el.querySelector('[data-toolbar]'))
+        throw new Error('A private reply exposes public message actions')
+      if (
+        text.top < source.bottom ||
+        footer.top < text.bottom ||
+        Math.abs(text.left - footer.left) > 1
+      )
+        throw new Error('Private reply source, body and footer are misaligned')
+      if (parseFloat(rail.width) < 1 || rail.backgroundColor === 'rgba(0, 0, 0, 0)')
+        throw new Error('Private reply highlight is missing')
+    })
+    await press(page, f, reply.locator('[data-private-text]'))
+    const menu = page.getByRole('menu')
+    await menu.getByRole('menuitem', { name: 'Dismiss', exact: true }).waitFor()
+    await menu.getByRole('menuitem', { name: 'Copy text', exact: true }).waitFor()
+    if ((await menu.getByRole('menuitem').count()) !== 2)
+      throw new Error('Unexpected private reply actions')
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state: 'hidden' })
   },
   'unread-edges': async (page, s, f) => {
     const name = 'audit-edges'

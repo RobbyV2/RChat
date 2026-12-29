@@ -42,7 +42,7 @@ export function DmLock({ place }: { place: Place | null }) {
         title={ALWAYS_ENCRYPTED}
         aria-label={ALWAYS_ENCRYPTED}
         data-dm-lock="always"
-        className="flex size-9 shrink-0 items-center justify-center text-on-surface-variant"
+        className="flex size-8 shrink-0 items-center justify-center text-on-surface-variant"
       >
         <Lock size={18} />
       </span>

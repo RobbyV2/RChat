@@ -156,6 +156,7 @@ function useToolFit(button: RefObject<HTMLButtonElement | null>, mic: boolean) {
     const field = row.querySelector<HTMLTextAreaElement>('textarea[data-composer]')
     const measure = () => {
       const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+      let available = row.clientWidth
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
       const unit =
         plus.offsetWidth || row.querySelector<HTMLElement>('[data-send-button]')?.offsetWidth || 44
@@ -165,6 +166,7 @@ function useToolFit(button: RefObject<HTMLButtonElement | null>, mic: boolean) {
         // Align to the last line only after the field has actually wrapped.
         if (field) {
           const style = getComputedStyle(field)
+          available -= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
           const oneLine =
             parseFloat(style.lineHeight) +
             parseFloat(style.paddingTop) +
@@ -187,7 +189,7 @@ function useToolFit(button: RefObject<HTMLButtonElement | null>, mic: boolean) {
             '[data-create-poll], [data-create-embed], [data-expression-picker], [data-send-later]'
           ).length
         : 0
-      setFit(composerFit(row.clientWidth, gap, fixed, extra, unit, rem, mic))
+      setFit(composerFit(available, gap, fixed, extra, unit, rem, mic))
     }
     const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
     const watch = () => {

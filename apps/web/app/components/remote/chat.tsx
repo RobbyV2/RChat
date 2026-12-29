@@ -843,36 +843,38 @@ function Composer({
       {file && !enabled && <Note>Attachments are unavailable here. Remove the file to send.</Note>}
       {file && file.file.size > max && <Note>Choose a file no larger than {fmtSize(max)}.</Note>}
       <Row data-remote-controls="" gap="2xs" align="end">
-        {enabled && !file && (
-          <FileAndVoiceButton
-            key={JSON.stringify([account.renderKey, host, channel, thread])}
-            remote
-            disabled={busy}
-            canRecord={enabled}
-            maxBytes={max}
-            select={([file]) => setFile({ file })}
-            recorded={recording => {
-              const s = account.store.getState()
-              if (
-                session.aborted ||
-                (current && !current()) ||
-                joinDisabled(s) ||
-                !s.settings.asset_uploads ||
-                recording.size > uploadLimit(s, limitsOf(s.instance).upload_bytes)
-              )
-                throw new Error('The remote draft is no longer available.')
-              setFile({ file: recording })
-            }}
-          />
-        )}
-        {polls && !file && (
-          <IconButton
-            icon={ChartColumn}
-            label="Create poll"
-            disabled={busy}
-            onClick={() => setCreatingPoll(true)}
-          />
-        )}
+        <Row gap="none" place="shrink-0" look="empty:hidden">
+          {enabled && !file && (
+            <FileAndVoiceButton
+              key={JSON.stringify([account.renderKey, host, channel, thread])}
+              remote
+              disabled={busy}
+              canRecord={enabled}
+              maxBytes={max}
+              select={([file]) => setFile({ file })}
+              recorded={recording => {
+                const s = account.store.getState()
+                if (
+                  session.aborted ||
+                  (current && !current()) ||
+                  joinDisabled(s) ||
+                  !s.settings.asset_uploads ||
+                  recording.size > uploadLimit(s, limitsOf(s.instance).upload_bytes)
+                )
+                  throw new Error('The remote draft is no longer available.')
+                setFile({ file: recording })
+              }}
+            />
+          )}
+          {polls && !file && (
+            <IconButton
+              icon={ChartColumn}
+              label="Create poll"
+              disabled={busy}
+              onClick={() => setCreatingPoll(true)}
+            />
+          )}
+        </Row>
         <TextArea
           label={thread === null ? 'Message' : 'Reply'}
           value={text}

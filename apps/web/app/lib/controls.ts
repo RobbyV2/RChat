@@ -465,10 +465,10 @@ export const linkLook = (tone: LinkTone = 'primary', underlined = false, size?: 
   `max-w-full min-w-0 items-center gap-1 rounded-sm text-left wrap-anywhere ${LINK_TONE[tone]}${size ? LINK_SIZE[size] : ''} underline-offset-2 ${underlined ? 'underline' : 'hover-idle:underline'} ${LABELLED}`
 
 // Reactions and thread actions share a line. Keep the hit area even when only the icon is shown.
-// A chosen reaction emphasizes its count. A chosen filter fills its pill.
+// On a thread button the frame supplies the side padding around both the icon and the label.
 export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
   variant === 'reaction'
-    ? `app-target [--app-touch-size:44px] min-h-7 data-[standalone]:min-h-6 min-w-7 max-w-full items-center justify-center gap-1 rounded-md px-1 text-sm wrap-anywhere tabular-nums select-none @max-[6rem]/reactions:px-0 ${INSET_FOCUS} ${OFF} ${HOVER} ${
+    ? `app-target [--app-touch-size:44px] min-h-7 data-[standalone]:min-h-6 min-w-7 max-w-full items-center justify-center gap-1 rounded-md px-1 data-[thread-chip]:px-0 text-sm wrap-anywhere tabular-nums select-none @max-[6rem]/reactions:px-0 ${INSET_FOCUS} ${OFF} ${HOVER} ${
         on
           ? 'font-semibold text-primary'
           : 'font-medium text-on-surface-variant hover-idle:text-on-surface expanded:text-primary'

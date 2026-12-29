@@ -26,7 +26,13 @@ const author = user('helloworld', { display_name: 'Helloworld' })
 // In a 12-hour locale, a single group can span both one- and two-digit hours.
 const sentAt = (i: number) => new Date(2025, 11, 23, 21, 59 + i).getTime() / 1000
 const messages = ['hello', 'corvex.', 'A sentence that wraps over several lines. '.repeat(5)]
-const withActivity = [...messages, 'one', 'two']
+const withActivity = [
+  messages[0],
+  '[Read this](https://chat.example/conversation)',
+  messages[2],
+  'one',
+  'two',
+]
 const reactions = [...'👍😀🙂🌈✨🚀🎂🍎⭐'].map((emoji, i) => ({
   emoji,
   count: [1, 99][i] ?? 123,
@@ -273,6 +279,11 @@ try {
             b => b.getClientRects().length
           )
           const thread = bar.querySelector<HTMLElement>('[data-thread-chip]')
+          const paragraph = bar.closest('[data-mid]')!.querySelector('.md-p')
+          const link = paragraph?.querySelector('a')
+          const first = bar.querySelector('[data-reaction-face]')?.getBoundingClientRect()
+          const range = document.createRange()
+          if (paragraph) range.selectNodeContents(paragraph)
           const section = bar.closest('section')!
           const rect = (sel: string) => section.querySelector(sel)!.getBoundingClientRect()
           const gap = (a: string, b: string) => rect(b).top - rect(a).bottom
@@ -284,6 +295,10 @@ try {
             noticeGap: gap('[data-system="join"] p', '[data-system="leave"] p'),
             // On a very narrow compact row the name and time can precede the body.
             messageGap: gap('[data-mid="4"] .md-p', '[data-mid="5"] .msg-first-line'),
+            targetGap: paragraph && box.top - paragraph.getBoundingClientRect().bottom,
+            faceGap: paragraph && first && first.top - paragraph.getBoundingClientRect().bottom,
+            inkGap: paragraph && first && first.top - range.getBoundingClientRect().bottom,
+            linkGap: link && box.top - link.getBoundingClientRect().bottom,
             width: box.width,
             replies: thread?.innerText.trim(),
             label: thread?.getAttribute('aria-label'),
@@ -291,10 +306,24 @@ try {
             buttons: buttons.map(button => {
               const rect = button.getBoundingClientRect()
               const style = getComputedStyle(button)
-              const choice = button.querySelector<HTMLElement>('[data-reaction-choice]')
-              const face = choice && getComputedStyle(choice)
+              const frame = button.querySelector<HTMLElement>('[data-reaction-face]')
+              const face = frame && getComputedStyle(frame)
               return {
                 reaction: button.hasAttribute('data-reaction'),
+                thread: button === thread,
+                radius: face?.borderRadius,
+                heightOfFace: frame?.getBoundingClientRect().height,
+                background: face?.backgroundColor,
+                edge: face?.borderColor,
+                overlap: buttons.some(other => {
+                  const b = other.getBoundingClientRect()
+                  // Firefox can round a shared line edge a fraction of a pixel differently.
+                  return (
+                    other !== button &&
+                    Math.min(b.right, rect.right) - Math.max(b.left, rect.left) > 0.01 &&
+                    Math.min(b.bottom, rect.bottom) - Math.max(b.top, rect.top) > 0.01
+                  )
+                }),
                 framed:
                   !!face &&
                   face.borderWidth === '1px' &&
@@ -311,7 +340,12 @@ try {
                   bar.hasAttribute('data-system') ? Math.abs(center(rect) - center(box)) : 0,
                   ...[...button.children].map(child =>
                     Math.abs(center(child.getBoundingClientRect()) - center(rect))
-                  )
+                  ),
+                  ...(button === thread && frame
+                    ? [...frame.children].map(child =>
+                        Math.abs(center(child.getBoundingClientRect()) - center(rect))
+                      )
+                    : [])
                 ),
                 plain:
                   style.opacity === '1' &&
@@ -349,6 +383,15 @@ try {
           detail
         )
         if (!notice) {
+          if (result.id === '2') assert(result.linkGap != null && result.linkGap >= -0.01, detail)
+          if (short && zoom === 1) {
+            assert(result.targetGap !== null && Math.abs(result.targetGap) <= 0.01, detail)
+            assert(
+              result.faceGap != null && Math.abs(result.faceGap - (hasTouch ? 8 : 0)) <= 0.01,
+              detail
+            )
+            assert(result.inkGap != null && result.inkGap <= (hasTouch ? 11 : 3), detail)
+          }
           assert.equal(result.label, short ? '1 reply' : '123 replies', detail)
           assert.equal(
             result.replies,
@@ -359,7 +402,20 @@ try {
         if (short && (zoom === 1 || width === 760)) assert.equal(result.lines, 1, detail)
         if (!short && !notice && width === 320) assert(result.lines > 1, detail)
         for (const button of result.buttons) {
-          assert.equal(button.framed, button.reaction, detail)
+          assert.equal(button.framed, button.reaction || button.thread, detail)
+          assert(!button.overlap, detail)
+          if (button.thread) {
+            assert.equal(button.radius, result.buttons[0].radius, detail)
+            assert.equal(button.heightOfFace, result.buttons[0].heightOfFace, detail)
+            if (zoom === 1) {
+              assert.equal(button.radius, '8px', detail)
+              assert.equal(button.heightOfFace, 28, detail)
+            }
+            if (!short) {
+              assert.equal(button.background, result.buttons[1].background, detail)
+              assert.equal(button.edge, result.buttons[1].edge, detail)
+            }
+          }
           assert(button.plain && button.contained && !button.clipped, detail)
           assert(button.offset <= 0.5, detail)
           if (hasTouch) assert(button.width >= 44 && button.height >= 44, detail)

@@ -241,8 +241,10 @@ export function ReactionBar({
           data-thread-chip
           onClick={onThread}
         >
-          {m.reply_count}
-          <span className="@max-[6rem]/reactions:hidden"> {replyNoun}</span>
+          <span>
+            {m.reply_count}
+            <span className="@max-[6rem]/reactions:hidden"> {replyNoun}</span>
+          </span>
         </Chip>
       )}
       {sheet !== null && <ReactorsSheet m={m} start={sheet} onClose={() => setSheet(null)} />}

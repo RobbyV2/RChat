@@ -469,10 +469,10 @@ export function ComposerField({
         <FormatToolbar open={formatting.selected} onFormat={formatting.apply} />
         {bar}
         <Inset data-composer-controls="" pad="sm" inset="line" place="relative">
-          <Row data-composer-input-row="" gap="2xs">
+          <Row data-composer-input-row="" gap="none">
             {assist.popups}
             {tools && (
-              <Row data-composer-tools="" gap="2xs" place="shrink-0" look="empty:hidden">
+              <Row data-composer-tools="" gap="none" place="shrink-0" look="empty:hidden">
                 {tools({
                   embed: cards.can
                     ? { add: () => setBuilder('new'), full: cards.held.length >= EMBEDS_MAX }

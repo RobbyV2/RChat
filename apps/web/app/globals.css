@@ -1333,7 +1333,8 @@ select:focus-visible {
     flex-direction: column;
     align-items: flex-start;
     justify-content: center;
-    gap: 0;
+    min-block-size: var(--app-touch-size);
+    gap: var(--space-2xs);
     line-height: 1.25;
   }
 }
@@ -1443,6 +1444,21 @@ body {
 .md-p,
 .msg-first-line {
   margin-block: var(--space-3xs);
+}
+
+/* A reaction already has space above its face inside the tap target. Drop the
+   paragraph's trailing margin without moving any target over links or media. */
+.text-message:has(+ [data-reactions]) > .md-p:last-child,
+[data-compact] :has(+ [data-reactions]) > .msg-first-line,
+[data-compact] :has(+ [data-reactions]) > :last-child > .text-message:last-child > .md-p:last-child {
+  margin-block-end: 0;
+}
+
+@media (pointer: coarse) {
+  .text-message:has(+ [data-reactions]) > .md-p:last-child {
+    text-box-trim: trim-end;
+    text-box-edge: text;
+  }
 }
 
 /* Time, name and status beside a message share its first paragraph's inset and one
@@ -2341,6 +2357,37 @@ article[aria-labelledby] > footer {
   align-items: flex-end;
 }
 
+/* The hit boxes provide the space between tools. Use the same grid on either
+   side of the field and spend the extra inset on the text alone. */
+:is([data-composer-input-row], [data-remote-controls]) {
+  --composer-tool: clamp(28px, 2rem, 44px);
+  --composer-icon: clamp(16px, 1.25rem, 22px);
+}
+
+@media (pointer: coarse) {
+  :is([data-composer-input-row], [data-remote-controls]) {
+    --composer-tool: 44px;
+    --composer-icon: 22px;
+  }
+}
+
+:is([data-composer-input-row], [data-remote-controls])
+  :is(.app-icon-control, [data-dm-lock='always']) {
+  --app-touch-size: 44px;
+  inline-size: var(--composer-tool);
+  block-size: var(--composer-tool);
+}
+
+:is([data-composer-input-row], [data-remote-controls])
+  :is(.app-icon-control, [data-dm-lock='always']) svg {
+  inline-size: var(--composer-icon);
+  block-size: var(--composer-icon);
+}
+
+[data-composer-input-row] > textarea {
+  padding-inline: min(4px, var(--space-2xs));
+}
+
 /* Narrow panes can put actions below a pressable topic. Separate their
    touch targets even when the pane moves by a fraction of a pixel. */
 [data-pane-header] {
@@ -2373,24 +2420,6 @@ article[aria-labelledby] > footer {
     padding: min(4px, var(--space-2xs)) min(8px, var(--space-sm));
   }
 
-  /* Cap every tool equally, including an active DM timer and encryption lock.
-     Small desktop controls keep their size inside a narrow thread panel. */
-  [data-composer-controls] .app-icon-control {
-    --app-touch-size: 44px;
-    max-inline-size: 44px;
-    max-block-size: 44px;
-  }
-
-  [data-composer-tools] [data-dm-lock='always'] {
-    max-inline-size: 44px;
-    max-block-size: 44px;
-  }
-
-  [data-composer-input-row],
-  [data-composer-tools],
-  [data-composer-input-row] > [role='group'] {
-    column-gap: var(--space-3xs);
-  }
 }
 
 :is([data-composer-box], [data-pending-file]) .app-control:focus-visible {

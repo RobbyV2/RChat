@@ -2,7 +2,7 @@ import { controlHasTip } from './helpers/control_markup'
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { notAName } from '../label'
-import { Download, Pin, Trash2, X } from 'lucide-react'
+import { Download, MessageSquareText, Pin, SmilePlus, Trash2, X } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -312,6 +312,7 @@ describe('Chip', () => {
     expect(tab).toContain('aria-selected="false"')
     expect(tab).toContain('aria-label="2 reactions"')
     expect(tab).toContain('data-reaction-choice=""')
+    expect(tab).toContain('data-reaction-face=""')
     expect(tab).toContain('edge-outline-variant bg-surface-container-high')
     expect(tab).toContain('<span>2</span></span></button>')
     const mine = renderToStaticMarkup(
@@ -320,13 +321,23 @@ describe('Chip', () => {
       </Chip>
     )
     expect(mine).toContain('edge-primary bg-primary/15')
+    expect(attr(tab, 'class')).toBe(`inline-flex ${chipLook(false, 'reaction')}`)
+  })
+
+  test('the reply count and icon share a neutral frame and the picker stays unboxed', () => {
     const reply = renderToStaticMarkup(
-      <Chip as="action" variant="reaction">
+      <Chip as="action" variant="reaction" icon={MessageSquareText}>
         1 reply
       </Chip>
     )
+    expect(reply).toMatch(/data-reaction-face=""[^>]*rounded-lg[^>]*><svg.*<\/svg>1 reply<\/span>/)
+    expect(reply).toContain('edge-outline-variant bg-surface-container-high')
     expect(reply).not.toContain('data-reaction-choice')
-    expect(attr(tab, 'class')).toBe(`inline-flex ${chipLook(false, 'reaction')}`)
+    expect(reply).not.toContain('aria-pressed')
+    const add = renderToStaticMarkup(
+      <Chip as="action" variant="reaction" icon={SmilePlus} label="Add reaction" />
+    )
+    expect(add).not.toContain('data-reaction-face')
   })
 })
 
