@@ -429,6 +429,20 @@ const SCENES: Record<string, Scene> = {
         throw new Error('The resize handle covers the channel scrollbar')
     }
   },
+  'notice-reaction': async (page, s, f) => {
+    const friend = await friendInClub(s)
+    await friend.leaveIfNew()
+    await channel(page, s, f)
+    const notice = page.locator('[data-system="join"]').last()
+    const add = { name: 'Add reaction', exact: true }
+    if (isTouch(f)) {
+      await press(page, f, notice.locator('svg').first())
+      await page.getByRole('menu').getByRole('button', add).tap()
+    } else {
+      await notice.getByRole('button', add).click()
+    }
+    await page.getByRole('dialog', add).locator('[data-cell]').first().waitFor()
+  },
   'unread-edges': async (page, s, f) => {
     const name = 'audit-edges'
     const servers = await api('GET', '/me', undefined, s.token)

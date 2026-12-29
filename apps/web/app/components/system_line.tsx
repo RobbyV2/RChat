@@ -48,9 +48,10 @@ export function LineInset({
     const act = rowKeyAct(e)
     if (act?.kind === 'move') moveRowFocus(row, act.to)
     else if (act?.kind === 'leave') focusComposerOf(row)
-    else if (act?.kind === 'react' && reactions?.canReact)
-      row.querySelector<HTMLButtonElement>('[data-add-reaction]')?.click()
-    else if (act?.kind === 'menu' && menu) {
+    else if (act?.kind === 'react' && reactions?.canReact) {
+      if (standalone) openReactPicker(reactions.m, row)
+      else row.querySelector<HTMLButtonElement>('[data-add-reaction]')?.click()
+    } else if (act?.kind === 'menu' && menu) {
       const { left, top } = row.getBoundingClientRect()
       menu(left + 24, top + 24)
     } else return
@@ -73,23 +74,25 @@ export function LineInset({
       }}
       row
       pad="md"
-      inset="line"
+      inset="sides"
       gap="md"
-      align={standalone ? 'center' : 'start'}
       look="group hover:bg-surface-container-low -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
     >
-      {icon}
-      <Stack gap="2xs" place="min-w-0 flex-1" look="wrap-anywhere">
-        {children}
-        {!!reactions?.m.reactions?.length && (
-          <ReactionBar
-            m={reactions.m}
-            canReact={!!reactions.canReact}
-            canRemove={!!reactions.canUnreact}
-          />
-        )}
-      </Stack>
-      {standalone && <AddReactionChip m={reactions.m} />}
+      {/* The shortcut shares the line's padding. Touch uses the row's long-press menu. */}
+      <Inset row pad="2xs" inset="ends" gap="md" align="start" place="min-w-0 flex-1">
+        {icon}
+        <Stack gap="2xs" place="min-w-0 flex-1" look="wrap-anywhere">
+          {children}
+          {!!reactions?.m.reactions?.length && (
+            <ReactionBar
+              m={reactions.m}
+              canReact={!!reactions.canReact}
+              canRemove={!!reactions.canUnreact}
+            />
+          )}
+        </Stack>
+      </Inset>
+      {standalone && <AddReactionChip m={reactions.m} standalone />}
     </Inset>
   )
 }

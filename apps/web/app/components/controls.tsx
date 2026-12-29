@@ -567,7 +567,11 @@ export function Chip<
       className={placed('inline-flex', chipLook(on, variant), place)}
     >
       {Icon && (
-        <Icon size={variant === 'reaction' ? ICON_SIZE.sm : 14} aria-hidden className="shrink-0" />
+        <Icon
+          size={variant === 'reaction' ? ICON_SIZE.sm : 14}
+          aria-hidden
+          className="max-h-6 max-w-6 shrink-0"
+        />
       )}
       {variant === 'reaction' && as !== 'action' ? (
         <span

@@ -26,6 +26,7 @@ const author = user('helloworld', { display_name: 'Helloworld' })
 // In a 12-hour locale, a single group can span both one- and two-digit hours.
 const sentAt = (i: number) => new Date(2025, 11, 23, 21, 59 + i).getTime() / 1000
 const messages = ['hello', 'corvex.', 'A sentence that wraps over several lines. '.repeat(5)]
+const withActivity = [...messages, 'one', 'two']
 const reactions = [...'👍😀🙂🌈✨🚀🎂🍎⭐'].map((emoji, i) => ({
   emoji,
   count: [1, 99][i] ?? 123,
@@ -38,7 +39,7 @@ const rows = (inThread: boolean, { activity = false, crowded = false } = {}) =>
       {[hosted, peer].map(place => (
         <section key={place.kind} data-place={place.kind}>
           <PlaceProvider place={place}>
-            {messages.map((content, i) => (
+            {(activity ? withActivity : messages).map((content, i, list) => (
               <MessageRow
                 key={i}
                 m={msg(i + 1, {
@@ -59,11 +60,12 @@ const rows = (inThread: boolean, { activity = false, crowded = false } = {}) =>
                   content,
                   channel_id: null,
                   dm_id: 1,
-                  reactions: activity ? (i ? reactions : reactions.slice(0, 1)) : [],
-                  reply_count: activity ? (i ? 123 : 1) : 0,
+                  reactions:
+                    activity && i < messages.length ? (i ? reactions : reactions.slice(0, 1)) : [],
+                  reply_count: activity && i < messages.length ? (i ? 123 : 1) : 0,
                 })}
                 first={i === 0}
-                last={i === messages.length - 1}
+                last={i === list.length - 1}
                 inThread={inThread}
                 local={place === peer}
                 divider={false}
@@ -82,7 +84,12 @@ const rows = (inThread: boolean, { activity = false, crowded = false } = {}) =>
                 on={NO_HANDLERS}
               />
             ))}
-            {activity && <SystemNotice m={msg(4, { kind: 'join' })} divider={null} canReact />}
+            {activity && (
+              <>
+                <SystemNotice m={msg(6, { kind: 'join' })} divider={null} canReact />
+                <SystemNotice m={msg(7, { kind: 'leave' })} divider={null} canReact />
+              </>
+            )}
           </PlaceProvider>
         </section>
       ))}
@@ -231,14 +238,17 @@ try {
       }
     }
   }
-  // Check the short row, a crowded row that wraps, and the standalone picker on a notice.
+  // Compare the line boxes even when a notice wraps. The Add shortcut must not add a
+  // second layer of padding, or reserve an empty tap target on phones.
   for (const hasTouch of [false, true]) {
     const feed = await browser.newPage({ hasTouch })
     await feed.route('**/*', route => route.abort())
-    for (const [width, zoom, compact, compactAvatars = false] of [
+    for (const [width, zoom, compact, compactAvatars = false, text = TEXT.initial] of [
       [760, 1, false],
       [760, 0.5, false],
       [760, 1.5, false],
+      [760, 2, false, false, TEXT.min],
+      [760, 2, false, false, TEXT.max],
       [320, 1, false],
       [320, 1, true, true],
       [320, 2, false],
@@ -247,7 +257,7 @@ try {
       [320, 2, true],
       [320, 2, true, true],
     ] as const) {
-      const display = { ...DISPLAY_DEFAULT, zoom, compact, compactAvatars }
+      const display = { ...DISPLAY_DEFAULT, text, zoom, compact, compactAvatars }
       useDisplay.setState({ display })
       await feed.setContent(
         `<!doctype html><style>${css}</style><body>${rows(false, { activity: true })}`
@@ -259,11 +269,21 @@ try {
         const center = (rect: DOMRect) => rect.top + rect.height / 2
         return [...document.querySelectorAll('[data-reactions], [data-system]')].map(bar => {
           const box = bar.getBoundingClientRect()
-          const buttons = [...bar.querySelectorAll(':scope > button')]
+          const buttons = [...bar.querySelectorAll(':scope > button')].filter(
+            b => b.getClientRects().length
+          )
           const thread = bar.querySelector<HTMLElement>('[data-thread-chip]')
+          const section = bar.closest('section')!
+          const rect = (sel: string) => section.querySelector(sel)!.getBoundingClientRect()
+          const gap = (a: string, b: string) => rect(b).top - rect(a).bottom
           return {
-            place: bar.closest('section')!.dataset.place,
+            place: section.dataset.place,
             id: bar.closest('[data-mid]')!.getAttribute('data-mid'),
+            notice: bar.hasAttribute('data-system'),
+            press: bar.hasAttribute('data-long-press'),
+            noticeGap: gap('[data-system="join"] p', '[data-system="leave"] p'),
+            // On a very narrow compact row the name and time can precede the body.
+            messageGap: gap('[data-mid="4"] .md-p', '[data-mid="5"] .msg-first-line'),
             width: box.width,
             replies: thread?.innerText.trim(),
             label: thread?.getAttribute('aria-label'),
@@ -303,10 +323,11 @@ try {
           }
         })
       }, displayVars(display))
-      assert.equal(results.length, 8)
+      assert.equal(results.length, 10)
       for (const result of results) {
         const detail = JSON.stringify({
           hasTouch,
+          text,
           zoom,
           compact,
           compactAvatars,
@@ -314,8 +335,19 @@ try {
           ...result,
         })
         const short = result.id === '1'
-        const notice = result.id === '4'
-        assert.equal(result.buttons.length, notice ? 1 : short ? 3 : reactions.length + 2, detail)
+        const notice = result.notice
+        if (notice) {
+          assert(result.press, detail)
+          assert(
+            result.messageGap > 0 && Math.abs(result.noticeGap - result.messageGap) <= 0.5,
+            detail
+          )
+        }
+        assert.equal(
+          result.buttons.length,
+          notice ? (hasTouch ? 0 : 1) : short ? 3 : reactions.length + 2,
+          detail
+        )
         if (!notice) {
           assert.equal(result.label, short ? '1 reply' : '123 replies', detail)
           assert.equal(
@@ -331,7 +363,7 @@ try {
           assert(button.plain && button.contained && !button.clipped, detail)
           assert(button.offset <= 0.5, detail)
           if (hasTouch) assert(button.width >= 44 && button.height >= 44, detail)
-          if (zoom === 1) assert.equal(button.height, hasTouch ? 44 : 28, detail)
+          if (zoom === 1) assert.equal(button.height, hasTouch ? 44 : notice ? 24 : 28, detail)
         }
       }
     }

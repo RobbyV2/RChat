@@ -156,7 +156,7 @@ function ReactionChip({
   )
 }
 
-export function AddReactionChip({ m }: { m: Message }) {
+export function AddReactionChip({ m, standalone }: { m: Message; standalone?: boolean }) {
   const { toggleReaction: toggle } = useChat()
   const ref = useRef<HTMLButtonElement>(null)
   const keyboard = useRef(false)
@@ -167,11 +167,13 @@ export function AddReactionChip({ m }: { m: Message }) {
       <Chip
         as="action"
         variant="reaction"
+        place={standalone ? 'shrink-0 pointer-coarse:hidden' : undefined}
         icon={SmilePlus}
         label="Add reaction"
         title={full ? fullTitle() : 'Add reaction'}
         ref={ref}
         data-add-reaction=""
+        data-standalone={standalone || undefined}
         aria-haspopup="dialog"
         aria-disabled={full || undefined}
         aria-expanded={open}

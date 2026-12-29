@@ -468,7 +468,7 @@ export const linkLook = (tone: LinkTone = 'primary', underlined = false, size?: 
 // A chosen reaction emphasizes its count. A chosen filter fills its pill.
 export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
   variant === 'reaction'
-    ? `app-target [--app-touch-size:44px] min-h-7 min-w-7 max-w-full items-center justify-center gap-1 rounded-md px-1 text-sm wrap-anywhere tabular-nums select-none @max-[6rem]/reactions:px-0 ${INSET_FOCUS} ${OFF} ${HOVER} ${
+    ? `app-target [--app-touch-size:44px] min-h-7 data-[standalone]:min-h-6 min-w-7 max-w-full items-center justify-center gap-1 rounded-md px-1 text-sm wrap-anywhere tabular-nums select-none @max-[6rem]/reactions:px-0 ${INSET_FOCUS} ${OFF} ${HOVER} ${
         on
           ? 'font-semibold text-primary'
           : 'font-medium text-on-surface-variant hover-idle:text-on-surface expanded:text-primary'

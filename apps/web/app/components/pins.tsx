@@ -96,7 +96,7 @@ export function PinLine({
           </span>
         }
       >
-        <p className="text-sm text-on-surface-variant">
+        <p className="text-message text-on-surface-variant">
           {name} pinned{' '}
           {target !== null && pins ? (
             <LinkButton onClick={() => pins.show(target)} tone="strong">

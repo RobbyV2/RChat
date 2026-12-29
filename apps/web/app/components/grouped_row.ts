@@ -8,7 +8,7 @@ export const gutterCls =
 
 // Notices take the same column as the fixed-size avatar, including at app zoom.
 export const noticeIconCls =
-  'flex h-lh w-[36px] min-w-(--app-message-gutter) shrink-0 items-center justify-center text-sm'
+  'flex h-lh w-[36px] min-w-(--app-message-gutter) shrink-0 items-center justify-center text-message'
 
 const shortTimeCls =
   'msg-first-line flex items-center text-2xs whitespace-nowrap text-on-surface-variant tabular-nums'

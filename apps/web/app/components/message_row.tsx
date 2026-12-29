@@ -729,7 +729,7 @@ function HiddenLine({
         <span className={`${noticeIconCls} text-on-surface-variant`}>
           <EyeOff size={16} aria-hidden />
         </span>
-        <p className="min-w-0 flex-1 text-sm wrap-anywhere text-on-surface-variant italic">
+        <p className="min-w-0 flex-1 text-message wrap-anywhere text-on-surface-variant italic">
           {children} <MessageTime ts={m.created_at} className="text-xs not-italic opacity-70" />
         </p>
       </Inset>

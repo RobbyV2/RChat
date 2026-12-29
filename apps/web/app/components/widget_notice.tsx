@@ -18,7 +18,7 @@ export function WidgetNotice({ message }: { message: Message }) {
       data-mid={message.id}
       data-system={message.kind}
     >
-      <p className="min-w-0 break-words text-sm text-on-surface-variant">
+      <p className="min-w-0 break-words text-message text-on-surface-variant">
         {before}
         {bySite(message) ? (
           <span className="font-medium text-on-surface">{SITE_NAME}</span>

@@ -188,7 +188,7 @@ function CallLogLine({
         </span>
       }
     >
-      <Row gap="sm" wrap lineGap="2xs" text="sm" ink="muted" place="min-w-0">
+      <Row gap="sm" wrap lineGap="2xs" look="text-message" ink="muted" place="min-w-0">
         <span className="font-medium text-on-surface">{info.label}</span>
         {badge}
         <span aria-hidden>·</span>

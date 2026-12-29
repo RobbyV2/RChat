@@ -67,7 +67,7 @@ export function SystemNotice({
           </span>
         }
       >
-        <p className="text-sm text-on-surface-variant">
+        <p className="text-message text-on-surface-variant">
           {before}
           {bySite(m) ? (
             <span className="font-medium text-on-surface">{SITE_NAME}</span>
@@ -98,7 +98,7 @@ export function AutomationNotice({ m, divider }: { m: Message; divider: ReactNod
           <Bot size={16} aria-hidden />
         </span>
         <Stack gap="2xs" place="min-w-0 flex-1" look="wrap-anywhere">
-          <p className="text-sm text-on-surface-variant">
+          <p className="text-message text-on-surface-variant">
             {before}
             <Name of={face.name} look="font-medium text-on-surface" />
             {after} <MessageTime ts={m.created_at} className="text-xs opacity-70" />
