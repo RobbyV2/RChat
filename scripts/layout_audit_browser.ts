@@ -970,7 +970,9 @@ const SCENES: Record<string, Scene> = {
         await modes.getByRole('radio', { name: mode, exact: true }).click()
         await channel(page, s, f)
         if (f.phone) await openMenu(page)
-        const row = page.getByRole('button', { name: /^general\b/i }).first()
+        const row = page
+          .getByRole('button', { name: /^general\b/i })
+          .filter({ has: page.locator('[data-tip-text]') })
         await row.waitFor()
         await editor.fill(`An unsent ${mode} draft`)
         await page

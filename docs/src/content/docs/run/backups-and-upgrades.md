@@ -42,6 +42,8 @@ With **Redis or Valkey**, upgrade every role, including the `embeds` workers. Co
 
 Before rolling back, let the newer `embeds` workers finish queued previews and stop all copies. An older worker can discard a Protobuf job it cannot read.
 
+If the API and media server run on **separate workers**, drain active calls and upgrade the API and SFU workers together. Their internal signaling uses Protobuf. Client WebSocket negotiation does not change the format between workers. Check that a new call can join and play audio before reopening traffic.
+
 With **PostgreSQL**, the simplest upgrade is to drain and stop all copies, run `server db migrate` with the new binary, then start the new copies. For a rolling upgrade between compatible releases, prepare the running copies before the migration.
 
 1. Add `statement-cache-capacity=0` to the old copies' `DATABASE_URL` and any read replica URLs. Use `?statement-cache-capacity=0` for the first query parameter or `&statement-cache-capacity=0` after existing parameters. Restart the old copies one at a time so every pool uses the setting. Otherwise, a query that returns new columns can fail with `cached plan must not change result type`.
