@@ -25,7 +25,8 @@ import { toolbarParts } from '../lib/double_click'
 import type { ContextMenuItem } from '../lib/store_types'
 
 // It straddles the row's top edge, so a pointer moving up from the row reaches it before leaving.
-const messageToolbarCls = messageToolbarLook
+// Holding Shift can add more actions than a narrow thread can fit.
+const messageToolbarCls = `${messageToolbarLook} max-w-5/6 overflow-x-auto overscroll-x-contain`
 
 // Buttons a narrow row leaves to the More menu (see `toolbarFit`).
 const quickCls = 'group-data-[fit=compact]/bar:hidden group-data-[fit=tight]/bar:hidden'
@@ -53,7 +54,8 @@ function useClampedToolbar(ref: RefObject<HTMLDivElement | null>, shown: boolean
       scroller ??= scrollParent(row)
       const top = scroller ? scroller.getBoundingClientRect().top : 0
       const box = row.getBoundingClientRect()
-      bar.dataset.fit = toolbarFit(box.width)
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      bar.dataset.fit = toolbarFit(box.width, rem)
       const room = box.top - top
       const shift = Math.min(GAP - bar.offsetTop - room, row.offsetHeight)
       bar.style.transform = shift > 0 ? `translateY(${Math.ceil(shift)}px)` : ''

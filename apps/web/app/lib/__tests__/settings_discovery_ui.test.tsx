@@ -5,9 +5,14 @@ import { UserRound } from 'lucide-react'
 import SettingsMenu from '../../components/settings_menu'
 import { SettingsSearch, settingsPanesFit, type PageSection } from '../../components/settings_page'
 import { AccountProvider } from '../client/react'
+import { useDisplay } from '../display_store'
+import { rowInsetLook } from '../layout'
+import { defaultRelays } from '../relays'
 import { Secret } from '../secret'
 import { settingsRows, type SettingsSection } from '../settings_sections'
 import type { RChatState } from '../store_types'
+import { me, serverDetail, summary } from './fixtures'
+import { own } from './helpers/fixture'
 import { testAccount } from './test_account'
 
 test('settings split only when the actual dialog fits navigation and a readable form', () => {
@@ -84,6 +89,71 @@ function menu(section: SettingsSection, patch: Partial<RChatState> = {}) {
 }
 
 const guest = { me: null, token: null, guest: true }
+
+test('General separates server selectors and fits custom animations to the pane', () => {
+  const html = menu('general', {
+    me: me('alice', { servers: [summary('one'), summary('two')] }),
+    servers: { one: serverDetail('one'), two: serverDetail('two') },
+    anim: { on: true, motion: 'always', style: 'custom', custom: {} },
+  })
+  const servers = html.split('data-server-status')[1].split('</ul>')[0]
+  expect(servers).toMatch(/<ul[^>]*gap-\(--space-xs\)/)
+  expect(servers.match(/data-status-row/g)).toHaveLength(2)
+  expect(servers).not.toContain('truncate')
+  const choices = html.split('aria-label="Customize"')[1].split('</section>')[0]
+  expect(choices).toContain('repeat(auto-fill,minmax(min(100%')
+  expect(choices).not.toContain('truncate')
+})
+
+test('saved relay addresses and their controls can wrap above the paired login fields', () => {
+  const url = 'turn:long-relay-name.example.test:3478'
+  const html = menu('general', {
+    relayPrefs: { ...defaultRelays(), relays: [{ url, username: 'alice' }] },
+  })
+  const relays = html.split('id="row-user_relays"')[1].split('id="row-')[0]
+  expect(relays).toContain(url)
+  expect(relays).toContain('Login saved')
+  expect(relays).not.toContain('truncate')
+  expect(relays).toContain('@md:grid-cols-2')
+  expect(relays).toMatch(/flex-wrap[^>]*><label[^>]*>Default for P2P/)
+})
+
+test('the preview wraps the name and text in both message layouts, including compact pictures', () => {
+  const display = own(useDisplay.getState().display, display => useDisplay.setState({ display }))
+  for (const compact of [false, true]) {
+    useDisplay.setState({ display: { ...display, compact, compactAvatars: true } })
+    const html = menu('display')
+    const preview = html.slice(
+      html.indexOf('aria-label="Preview"'),
+      html.indexOf('id="row-user_display_zoom"')
+    )
+    expect(preview).toContain('flex-wrap')
+    expect(preview).toContain('text-message wrap-anywhere')
+    expect(preview).toContain('example.com')
+    if (compact) {
+      expect(preview).toContain('width:20px')
+      expect(preview).toContain('grow basis-24')
+    } else expect(preview).toContain('Today at 9:41')
+  }
+})
+
+test('profile and privacy forms line up with the row headings and allow values to wrap', () => {
+  const profile = menu('profile')
+  const privacy = menu('privacy')
+  for (const [html, id] of [
+    [profile, 'limits'],
+    [profile, 'profile'],
+    [profile, 'sign_in'],
+    [privacy, 'blocked'],
+  ]) {
+    const row = html.split(`id="row-user_${id}"`)[1].split('id="row-')[0]
+    expect(row).toMatch(/px-\(--space-md\)[^>]*><h2/)
+    expect(row).toContain(rowInsetLook)
+  }
+  const instance = profile.slice(profile.indexOf('>Instance ID<'))
+  expect(instance).toMatch(/<dd class="[^"]*wrap-anywhere/)
+  expect(privacy).toMatch(/flex-wrap[^>]*><input[^>]*aria-label="Username to block"/)
+})
 
 test('the Letters shortcut, outline and actions follow the same live account restrictions', () => {
   const markers = [

@@ -8,7 +8,6 @@ import { micGate } from './mic_gate'
 import { bindLabel } from './voice_input'
 import { channelTarget } from './viewing'
 import {
-  AtSign,
   Bot,
   CircleHelp,
   Command,
@@ -16,7 +15,9 @@ import {
   Hash,
   History,
   Keyboard,
+  Megaphone,
   MessageSquare,
+  MessageSquareText,
   MessagesSquare,
   Search,
   Server,
@@ -79,8 +80,15 @@ const serverLabel = (s: RChatState, name: string) =>
   s.guestNames[name] ??
   name
 
-const channelName = (s: RChatState, server: string, id: number) =>
-  s.servers[server]?.channels.find(c => c.id === id)?.name ?? null
+const channelOf = (s: RChatState, server: string, id: number) =>
+  s.servers[server]?.channels.find(c => c.id === id)
+
+// Match the channel list even when a destination came from recents or a peer identity.
+export function paletteChannelIcon(channel?: { kind: string; announcement?: boolean }) {
+  if (channel?.kind === 'voice') return Volume2
+  if (channel?.kind === 'forum') return MessagesSquare
+  return channel?.announcement ? Megaphone : Hash
+}
 
 export const serverItems = (s: RChatState, acct = client.shown()): PaletteItem[] => {
   const names = [...(s.me?.servers.map(x => x.name) ?? []), ...s.guestServers]
@@ -111,7 +119,7 @@ export const channelItems = (s: RChatState, acct = client.shown()): PaletteItem[
         subtitleName: true,
         keywords: cat ? [cat] : [],
         group: 'navigation',
-        icon: c.kind === 'voice' ? Volume2 : Hash,
+        icon: paletteChannelIcon(c),
         run: () => void acct.store.getState().openChannel(server, c.id),
       })
     }
@@ -176,7 +184,7 @@ export const threadItems = (
     }
   roots.sort((a, b) => b.m.created_at - a.m.created_at)
   return roots.slice(0, THREADS_MAX).map(({ m, server }) => {
-    const ch = m.channel_id !== null ? channelName(s, server, m.channel_id) : null
+    const ch = m.channel_id !== null ? channelOf(s, server, m.channel_id)?.name : null
     return {
       id: `thread_${m.id}`,
       title: snippet(m.content, mask) || 'Thread',
@@ -225,7 +233,8 @@ export const recentItems = (
           ]
         : []
     }
-    const name = channelName(s, r.server, r.channelId) ?? r.channel
+    const channel = channelOf(s, r.server, r.channelId)
+    const name = channel?.name ?? r.channel
     if (!name || !s.me?.servers.some(x => x.name === r.server)) return []
     return [
       {
@@ -234,7 +243,7 @@ export const recentItems = (
         subtitle: s.servers[r.server] ? serverLabel(s, r.server) : (r.serverName ?? r.server),
         subtitleName: true,
         group: 'recent',
-        icon: Hash,
+        icon: paletteChannelIcon(channel),
         run: () => void acct.store.getState().openChannel(r.server, r.channelId),
       },
     ]
@@ -305,10 +314,10 @@ export const messageItems = (
       const item: PaletteItem = {
         id: `message_${doc.id}`,
         // Streamer mode shows where, never what.
-        title: s.streamer ? `Message from ${doc.name}` : snippet(doc.text, ctx.mask),
+        title: s.streamer ? `Message from ${doc.name}` : snippet(doc.text, ctx.mask) || 'Message',
         subtitle: [s.streamer ? null : doc.name, place, when(doc.at)].filter(Boolean).join(' · '),
         group: 'messages',
-        icon: AtSign,
+        icon: doc.thread !== null ? MessagesSquare : MessageSquareText,
         name: s.streamer,
         subtitleName: true,
         run: () => source?.open(doc),

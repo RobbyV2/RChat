@@ -175,7 +175,7 @@ export function RoomEventHeader({ place, channel }: RoomProps) {
   if (!first && !page.manageable.includes(channel))
     return place.kind === 'hostedServer' ? <LiveStageLine place={place} channel={channel} /> : null
   return (
-    <Surface tone="low" pad="sm" radius="lg" place="shrink-0">
+    <Surface tone="plain" pad="xs" inset="bar" gap="xs" place={first ? 'w-full' : 'max-w-full'}>
       {!isLiveStage(first, now) && place.kind === 'hostedServer' && (
         <LiveStageLine place={place} channel={channel} />
       )}
@@ -325,6 +325,7 @@ export function UpcomingEventCard({ place, event, now }: CardProps & { now: numb
         <Button onClick={visit}>{text ? 'Open channel' : 'Open room'}</Button>
         <IconButton
           icon={Info}
+          size="sm"
           label="Event details"
           onClick={() => {
             if (!visibleRoom(place, event.channel, kind)) return

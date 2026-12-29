@@ -42,6 +42,7 @@ import { ApiClient, createApi } from '../api'
 import type { InstanceInfo } from '../types'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
+import { ACCEPT, encode, MEDIA_TYPE } from '../api/protobuf'
 
 let clock: ManualTime
 beforeEach(() => {
@@ -384,6 +385,19 @@ describe('runtime instance resolution', () => {
       'https://chat.example.com/api/instance',
       'https://chat.example.com/.well-known/rchat',
     ])
+  })
+
+  test('binary discovery verifies the same origin without probing well-known first', async () => {
+    const site = 'https://chat.example.com'
+    const calls: string[] = []
+    const result = await fetchInstance(site, async (url, init) => {
+      calls.push(url)
+      expect(init?.headers).toEqual({ Accept: ACCEPT })
+      expect(init?.credentials).toBe('omit')
+      return new Response(encode(info()), { headers: { 'Content-Type': MEDIA_TYPE } })
+    })
+    expect(result.id).toBe('abc123')
+    expect(calls).toEqual([site + '/api/instance'])
   })
 
   test('resolve normalizes, validates and explains failures', async () => {

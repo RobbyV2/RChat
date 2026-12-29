@@ -78,12 +78,13 @@ test('tag and mention buttons are named, defer profile resolution and obey curre
   expect(render(post)).toBe('')
   const search = renderToStaticMarkup(
     <AccountProvider session={account}>
-      <PostSearch source={source} close={() => {}} />
+      <PostSearch source={source} />
     </AccountProvider>
   )
   expect(search).toContain('Search public posts or #hashtags')
   expect(search).toContain('Your tags')
   expect(search).toContain('Followed posts')
+  expect(search).not.toContain('>Back</button>')
   policy.post_search = false
   expect(render(item)).not.toContain('café')
   policy.post_tags = false
@@ -91,7 +92,7 @@ test('tag and mention buttons are named, defer profile resolution and obey curre
   policy.post_search = true
   const textOnly = renderToStaticMarkup(
     <AccountProvider session={account}>
-      <PostSearch source={source} close={() => {}} />
+      <PostSearch source={source} />
     </AccountProvider>
   )
   expect(textOnly).toContain('Search public posts')

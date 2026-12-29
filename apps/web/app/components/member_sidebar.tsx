@@ -391,7 +391,16 @@ function MemberListView({ of }: { of: Members }) {
   if (list.state === 'none') return null
   return (
     <aside aria-label="Members" aria-busy={list.state === 'loading'} className={asideCls}>
-      <Inset as="header" pad="sm" gap="xs" border="bottom" place="shrink-0">
+      <Inset
+        as="header"
+        pad="lg"
+        inset="bar"
+        gap="xs"
+        justify="center"
+        border="bottom"
+        look="min-h-12"
+        place="shrink-0"
+      >
         <Row gap="xs" wrap justify="between">
           <Row as="h2" gap="sm" text="sm" look="font-semibold">
             <UsersRound size={16} className="shrink-0 text-on-surface-variant" aria-hidden />

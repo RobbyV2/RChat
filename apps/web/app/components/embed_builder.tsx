@@ -123,30 +123,32 @@ function FieldRows({
             placeholder="Value"
             onChange={e => set(i, { value: e.target.value })}
           />
-          <Row gap="2xs">
-            <span className="mr-auto">
+          <Row gap="2xs" wrap>
+            <span className="min-w-0">
               <Check label="Inline" on={f.inline} onChange={inline => set(i, { inline })} />
             </span>
-            <IconButton
-              icon={ArrowUp}
-              label={labelWith`Move field ${i + 1} up`}
-              tooltip="Move up"
-              disabled={i === 0}
-              onClick={() => onChange(movedField(fields, i, -1))}
-            />
-            <IconButton
-              icon={ArrowDown}
-              label={labelWith`Move field ${i + 1} down`}
-              tooltip="Move down"
-              disabled={i === fields.length - 1}
-              onClick={() => onChange(movedField(fields, i, 1))}
-            />
-            <IconButton
-              icon={Trash2}
-              label={labelWith`Remove field ${i + 1}`}
-              tooltip="Remove field"
-              onClick={() => onChange(fields.filter((_, j) => j !== i))}
-            />
+            <Row gap="2xs" place="ml-auto" justify="end" wrap>
+              <IconButton
+                icon={ArrowUp}
+                label={labelWith`Move field ${i + 1} up`}
+                tooltip="Move up"
+                disabled={i === 0}
+                onClick={() => onChange(movedField(fields, i, -1))}
+              />
+              <IconButton
+                icon={ArrowDown}
+                label={labelWith`Move field ${i + 1} down`}
+                tooltip="Move down"
+                disabled={i === fields.length - 1}
+                onClick={() => onChange(movedField(fields, i, 1))}
+              />
+              <IconButton
+                icon={Trash2}
+                label={labelWith`Remove field ${i + 1}`}
+                tooltip="Remove field"
+                onClick={() => onChange(fields.filter((_, j) => j !== i))}
+              />
+            </Row>
           </Row>
         </Surface>
       ))}
@@ -193,8 +195,8 @@ export function EmbedBuilderDialog({
   return (
     <Dialog title={initial ? 'Edit embed' : 'Create embed'} onClose={onClose} size="lg">
       <Stack gap="md" data-embed-builder>
-        <Stack gap="lg" rowFrom="md" align="start">
-          <Stack gap="md" place="min-w-0 flex-1">
+        <Row gap="lg" wrap align="start">
+          <Stack gap="md" place="grow basis-72">
             <ColorField
               label="Color"
               value={d.color}
@@ -258,7 +260,7 @@ export function EmbedBuilderDialog({
               onChange={stamped => patch({ stamped, at: stamped ? d.at : null })}
             />
           </Stack>
-          <Stack gap="xs" place="min-w-0 md:w-72 md:shrink-0">
+          <Stack gap="xs" place="grow basis-72">
             <span className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
               Preview
             </span>
@@ -272,9 +274,9 @@ export function EmbedBuilderDialog({
               )}
             </div>
           </Stack>
-        </Stack>
+        </Row>
         <FieldError message={error} />
-        <Row gap="xs" justify="end">
+        <Row gap="xs" justify="end" wrap>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="filled" data-embed-save onClick={save}>
             {initial ? 'Save' : 'Add embed'}

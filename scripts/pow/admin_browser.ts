@@ -72,7 +72,7 @@ async function check(site: Site, page: Page, mobile: boolean, another: () => Pro
   await api('/admin/pow', 'GET', member, undefined, 404)
   await second
     .locator(
-      'textarea[data-composer]:visible, [aria-label="Menu"]:visible, [aria-label="User settings"]:visible'
+      'textarea[data-composer]:visible, [aria-label="Menu"]:visible, [data-switcher-tile]:visible'
     )
     .first()
     .waitFor()

@@ -23,6 +23,8 @@ import { newSince } from '../lib/lists'
 import { SELF_DM_TEXT, SELF_DM_TITLE } from '../lib/dm_list'
 import { dayStarts } from '../lib/date_dividers'
 import { useLive } from '../lib/place/react'
+import { useCompose } from '../lib/place/use_composer'
+import { useGate } from './composer_gate'
 import { openActionMenu } from '../lib/actions/menu'
 import { ChannelTitle, PaneActions, PaneHeader } from './pane_header'
 import { hostedViewSwitches } from '../lib/place/features'
@@ -297,6 +299,17 @@ export function OutboxRows({
         </Fragment>
       ))}
     </>
+  )
+}
+
+function EmptyConversation() {
+  const { gate, shut } = useGate(useCompose('main'))
+  const writable = !shut || gate?.kind === 'guestWrite'
+  return (
+    <ChatEmpty
+      title="No messages here yet"
+      line={writable ? 'Be the first to say something.' : null}
+    />
   )
 }
 
@@ -604,7 +617,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
               ) : messages.length > 0 ? null : dm?.is_self ? (
                 <SelfDmEmpty />
               ) : (
-                <ChatEmpty title="No messages here yet" line="Be the first to say something." />
+                <EmptyConversation />
               )
             }
             lightbox={lightbox}

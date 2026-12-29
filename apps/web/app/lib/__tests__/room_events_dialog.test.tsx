@@ -93,6 +93,7 @@ function render(
 test('hosted form offers only compatible channels and repeats only at creation', () => {
   const { place, timed } = club()
   const all = render(place, [], { form: 'new' })
+  expect(all).toMatch(/<div[^>]*auto-fit[^>]*items-end[^>]*><label[^>]*><span[^>]*>Event type/)
   for (const label of [
     'Stage',
     'Voice',
@@ -162,6 +163,7 @@ test('live events come first and timed text events never offer voice or stage co
   const live = { ...timed, id: '22', title: 'Discussion', starts_at: now - 120 }
   const ended = { ...live, id: '23', ends_at: now, title: 'Already over' }
   const html = render(place, [timed, ended, live])
+  expect(html).toMatch(/<button[^>]*aria-label="Manage event"[^>]*size-7\b/)
   expect(html.indexOf('Discussion')).toBeLessThan(html.indexOf('Book club'))
   for (const label of [
     'Live now',

@@ -91,6 +91,12 @@ describe('Device proxy editor', () => {
       expect(page).toContain('aria-label="' + label + '"')
     expect(page).toContain('type="password"')
     expect(page).toContain('autoComplete="new-password"')
+    const proxy = page.slice(
+      page.indexOf('aria-label="First proxy"'),
+      page.indexOf('aria-label="Second proxy"')
+    )
+    expect(proxy).toContain('@container')
+    expect(proxy).toMatch(/class="grid [^"]*grid-cols-1 [^"]*items-start [^"]*@md:grid-cols-2/)
     expect(page).toContain('Name lookups leave this device directly')
     expect(page).toContain('Resume')
     expect(page).not.toContain('Add a second proxy')

@@ -68,20 +68,22 @@ export function DeviceLetters({ peer }: { peer?: string }) {
           <strong className="text-sm wrap-anywhere">
             <Masked text={row.subject || 'No subject'} />
           </strong>
-          <span className="text-xs">
+          <span className="text-xs text-on-surface-variant">
             {whenText(row.at, account.time.now())} · {localStatus[row.status]}
           </span>
-          {row.kind !== 'sealed' && (row.status === 'waiting' || row.status === 'offline') && (
-            <Button place="self-start" icon={Pencil} onClick={() => setEditing(row.id)}>
-              Reschedule
-            </Button>
-          )}
           {row.status !== 'sending' && (
-            <Button place="self-start" onClick={() => queue.remove(row.id)}>
-              {row.status === 'waiting' || row.status === 'offline'
-                ? 'Cancel scheduled send'
-                : 'Dismiss'}
-            </Button>
+            <Row gap="xs" wrap>
+              {row.kind !== 'sealed' && (row.status === 'waiting' || row.status === 'offline') && (
+                <Button icon={Pencil} onClick={() => setEditing(row.id)}>
+                  Reschedule
+                </Button>
+              )}
+              <Button onClick={() => queue.remove(row.id)}>
+                {row.status === 'waiting' || row.status === 'offline'
+                  ? 'Cancel scheduled send'
+                  : 'Dismiss'}
+              </Button>
+            </Row>
           )}
         </Surface>
       ))}
@@ -134,6 +136,7 @@ export function ScheduledLetters({
           </Button>
           <IconButton
             icon={RefreshCw}
+            size="sm"
             label="Refresh scheduled letters"
             onClick={() => source.refresh()}
           />
@@ -219,7 +222,7 @@ export function ScheduledLetter({
             : 'Sends ' + whenText(row.send_at * 1000, now)}
       </span>
       <FieldError message={error} />
-      <Row gap="xs" wrap>
+      <Row gap="xs" wrap look="empty:hidden">
         {confirm && remove ? (
           <>
             <Button disabled={busy} onClick={() => setConfirm(false)}>

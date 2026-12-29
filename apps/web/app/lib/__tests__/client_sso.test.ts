@@ -1,7 +1,35 @@
 import { test, expect } from 'bun:test'
-import { clientLogin, CLIENT_SSO, loopbackReturn } from '../client_sso'
+import { ACCEPT, decode, encode, MEDIA_TYPE } from '../api/protobuf'
+import { clientLogin, CLIENT_SSO, decideClientConsent, loopbackReturn } from '../client_sso'
+import { own } from './helpers/fixture'
 import { testAccount } from './test_account'
 import { challengeOf } from '../sso'
+
+test('the consent page upgrades after describe and keeps absent loopback details absent', async () => {
+  const calls: RequestInit[] = []
+  const details = { origin: 'https://client.example', challenge: 'challenge' }
+  own(globalThis.fetch, before => {
+    globalThis.fetch = before
+  })
+  globalThis.fetch = (async (url, init) => {
+    expect(url).toBe('/api/auth/oidc/client-consent')
+    calls.push(init!)
+    if (calls.length > 1) return new Response(null, { status: 415 })
+    return new Response(encode(details), { headers: { 'Content-Type': MEDIA_TYPE } })
+  }) as typeof fetch
+  expect(await decideClientConsent('one', 'describe')).toEqual(details)
+  await expect(decideClientConsent('one', 'allow')).rejects.toThrow()
+  expect(calls).toHaveLength(2)
+  for (const call of calls) {
+    expect(call.mode).toBe('same-origin')
+    expect(call.credentials).toBe('omit')
+    expect(call.redirect).toBe('error')
+    expect(new Headers(call.headers).get('Accept')).toBe(ACCEPT)
+  }
+  expect(new Headers(calls[1].headers).get('Content-Type')).toBe(MEDIA_TYPE)
+  expect(decode(calls[1].body as Uint8Array)).toEqual({ receipt: 'one', action: 'allow' })
+})
+
 test('only the originating popup and instance complete this account’s challenge', async () => {
   const origin = 'https://beta.example',
     app = 'https://client.example'

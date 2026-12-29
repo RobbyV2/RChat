@@ -236,6 +236,27 @@ try {
   assert.equal((await state()).reads, 0)
   assert(await seek.isDisabled())
   assert(await player.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  const aligned = await player.evaluate(el => {
+    const bounds = (query: string) => el.querySelector(query)!.getBoundingClientRect()
+    const center = (box: DOMRect) => box.y + box.height / 2
+    const track = bounds('input[type=range]')
+    const controls = Array.from(el.querySelectorAll('button, a'), node =>
+      node.getBoundingClientRect()
+    )
+    const label = bounds('span[dir=ltr]')
+    return {
+      offsets: controls.map(box => center(box) - center(track)),
+      labelOffset: label.x - track.x,
+      labelBelow: label.top >= track.bottom,
+      target: track.height,
+    }
+  })
+  assert(
+    aligned.offsets.every(offset => Math.abs(offset) <= 1),
+    JSON.stringify(aligned)
+  )
+  assert(Math.abs(aligned.labelOffset) <= 1 && aligned.labelBelow, JSON.stringify(aligned))
+  assert(aligned.target >= 44)
   await play.tap()
   await button('Cancel loading audio').tap()
   assert.equal((await state()).cancelled, true)
@@ -274,6 +295,16 @@ try {
   })
   await button('Playback speed, 1×').tap()
   assert.equal(await audio.evaluate((el: HTMLAudioElement) => el.playbackRate), 1.25)
+  const speed = await button('Playback speed, 1.25×').evaluate(el => {
+    const style = document.documentElement.style
+    const zoom = style.getPropertyValue('--app-zoom')
+    style.setProperty('--app-zoom', '2')
+    const box = el.getBoundingClientRect()
+    const label = el.firstElementChild!.getBoundingClientRect()
+    style.setProperty('--app-zoom', zoom)
+    return { label: label.width, target: box.width }
+  })
+  assert(speed.label <= speed.target + 1, JSON.stringify(speed))
   await play.tap()
   await page.waitForFunction(() => document.querySelector('audio')?.ended)
   await play.waitFor()

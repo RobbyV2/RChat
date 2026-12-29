@@ -69,7 +69,7 @@ function Steps({
   return (
     <Stack gap="none" place="h-app overflow-y-auto overscroll-contain">
       <Surface tone="plain" pad="xl" gap="lg" place="w-full max-w-xl self-center" radius="none">
-        <p className="text-sm text-on-surface-variant">
+        <p className="text-sm wrap-anywhere text-on-surface-variant">
           {instance} · {me && <Name of={handleName(me.username, true)} />}
         </p>
         <Loaded load={status} what="required account setup">
@@ -81,7 +81,7 @@ function Steps({
                 <Stack as="ol" gap="sm">
                   {model.steps.map(step => (
                     <Row key={step.key} as="li" gap="md" justify="between">
-                      <span>{step.label}</span>
+                      <span className="min-w-0 wrap-anywhere">{step.label}</span>
                       <strong
                         className={
                           step.state === 'Now' ? 'text-primary' : 'text-on-surface-variant'

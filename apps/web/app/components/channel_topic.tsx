@@ -66,43 +66,54 @@ export function ChannelHeading({
   children?: ReactNode
 }) {
   const hiding = useStore(s => s.streamer)
-  const described = !hiding && !!channel?.topic?.trim()
+  const topic = hiding ? '' : (channel?.topic ?? '')
+  const line = topicLine(topic)
   const Icon = channel?.kind === 'voice' ? Volume2 : Hash
-  return (
-    <Stack gap="none" rowFrom="lg" rowGap="sm" place="grow basis-16">
-      <Row
-        as="span"
-        gap="2xs"
-        look={described ? 'font-medium lg:max-w-1/2' : 'font-medium'}
-        place="max-w-full min-w-0 shrink-0"
-      >
-        {channel?.announcement ? (
-          <AnnouncementIcon size={18} className="inline-flex shrink-0 text-on-surface-variant" />
-        ) : (
-          <Icon size={18} className="shrink-0 text-on-surface-variant" />
-        )}
-        {channel ? (
-          <Covered what="channel" look="vt-title truncate">
-            <Masked text={channel.name} own={own} />
-          </Covered>
-        ) : (
-          <span className="vt-title truncate">{fallback}</span>
-        )}
-        {channel?.announcement && (
-          <FollowChannelButton channel={String(channel.id)} name={channel.name} />
-        )}
-        {channel?.kind === 'text' && typeof channel.id === 'number' && (
-          <ChannelRss id={channel.id} />
-        )}
-        {children}
-      </Row>
-      {described && channel && (
-        <Row as="span" gap="sm" align="stretch" place="min-w-0 lg:flex-1">
-          <span aria-hidden className="hidden w-px shrink-0 bg-outline-variant lg:block" />
-          <ChannelTopic channel={channel} own={own} />
-        </Row>
+  const name = (
+    <Row
+      as="span"
+      data-channel-title=""
+      gap="2xs"
+      look="font-medium text-on-surface"
+      place="min-w-0 max-w-full"
+    >
+      {channel?.announcement ? (
+        <AnnouncementIcon size={18} className="inline-flex shrink-0 text-on-surface-variant" />
+      ) : (
+        <Icon size={18} className="shrink-0 text-on-surface-variant" />
       )}
-    </Stack>
+      {channel ? (
+        <Covered what="channel" look="vt-title truncate">
+          <Masked text={channel.name} own={own} />
+        </Covered>
+      ) : (
+        <span className="vt-title truncate">{fallback}</span>
+      )}
+    </Row>
+  )
+  // The title and topic form one centered touch target. Keep independent
+  // actions beside it so their hit areas never cover either line.
+  return (
+    <Row gap="2xs" place="min-w-0 grow basis-16">
+      {channel && line ? (
+        <TopicPreview
+          key={channel.id}
+          channel={channel}
+          own={own}
+          variant="header"
+          topic={topic}
+          line={line}
+          heading={name}
+        />
+      ) : (
+        name
+      )}
+      {channel?.announcement && (
+        <FollowChannelButton channel={String(channel.id)} name={channel.name} />
+      )}
+      {channel?.kind === 'text' && typeof channel.id === 'number' && <ChannelRss id={channel.id} />}
+      {children}
+    </Row>
   )
 }
 
@@ -138,12 +149,14 @@ function TopicPreview({
   variant,
   topic,
   line,
+  heading,
 }: {
   channel: TopicChannel
   own?: boolean
   variant: 'header' | 'voice'
   topic: string
   line: string
+  heading?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -152,15 +165,25 @@ function TopicPreview({
       <LinkButton
         ref={trigger}
         data-topic
+        data-channel-summary={heading ? true : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         tone="muted"
-        place={variant === 'header' ? 'w-full lg:w-fit' : undefined}
+        place={
+          heading ? 'min-w-0 max-w-full' : variant === 'header' ? 'w-full lg:w-fit' : undefined
+        }
       >
+        {heading}
+        {heading && (
+          <span aria-hidden className="hidden h-4 w-px shrink-0 bg-outline-variant lg:block" />
+        )}
         <span
+          data-topic-text=""
           className={
-            variant === 'header' ? 'min-w-0 truncate text-xs lg:text-sm' : 'line-clamp-2 text-sm'
+            variant === 'header'
+              ? 'max-w-full min-w-0 truncate text-xs lg:text-sm'
+              : 'line-clamp-2 text-sm'
           }
         >
           <Masked text={line} />

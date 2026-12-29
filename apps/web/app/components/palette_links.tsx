@@ -1,15 +1,7 @@
 'use client'
 
-import {
-  ArrowLeft,
-  Hash,
-  MessageCircle,
-  MessagesSquare,
-  Search,
-  Server,
-  Volume2,
-} from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { ArrowLeft, Hash, MessageSquare, MessagesSquare, Server, Volume2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useP2pApp } from '../lib/client/p2p_react'
 import { useAccount } from '../lib/client/react'
 import type { AccountSession } from '../lib/client/session'
@@ -28,18 +20,18 @@ import {
 } from '../lib/place/link_choices'
 import { built, type Live } from '../lib/place/live'
 import { useLive } from '../lib/place/react'
-import { Button, Chip, IconButton, ListRow } from './controls'
-import { Inset, Row, Stack, Surface } from './layout'
+import { Button, Chip, IconButton } from './controls'
+import { Inset, Row, Stack } from './layout'
 import { Name } from './name'
-import { usePaletteEditor } from './palette_focus'
-import { Masked } from './ui'
+import { PaletteInput, PaletteOption, usePaletteInput } from './palette_input'
+import { MaskControl, Masked } from './ui'
 
 type Source = 'site' | 'peer'
 const symbol = {
   Server,
   Channel: Hash,
   'Voice channel': Volume2,
-  'Direct message': MessageCircle,
+  'Direct message': MessageSquare,
   Thread: MessagesSquare,
 }
 
@@ -131,7 +123,6 @@ function Choices({
     failed?: true
   } | null>(null)
   const pending = useRef<AbortController | null>(null)
-  const id = useId()
   useEffect(() => {
     const controller = new AbortController()
     const stop = account.time.after(SUGGEST_DEBOUNCE, async () => {
@@ -156,8 +147,6 @@ function Choices({
     rows.findIndex(r => r.id === selected)
   )
   const activeRow = rows[active]
-  const optionId = activeRow ? id + active : undefined
-  const { input, results } = usePaletteEditor(query, optionId)
   const pick = async (item: LinkChoice) => {
     if (pending.current) return
     if (!draft.available()) return setPaletteView({ kind: 'list' })
@@ -179,86 +168,89 @@ function Choices({
       if (pending.current === check) pending.current = null
     }
   }
-  const key = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing || !activeRow) return
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      select(rows[(active + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length].id)
-    } else if (e.key === 'Enter') {
-      e.preventDefault()
-      void pick(activeRow)
+  const { field, listId, results } = usePaletteInput(
+    query,
+    rows.length,
+    active,
+    i => select(rows[i].id),
+    () => {
+      if (activeRow) void pick(activeRow)
     }
-  }
+  )
+  const label = home ? 'Search threads' : 'Search places'
   return (
     <>
-      <Inset pad="md" inset="sides" border="bottom">
-        <Row gap="md">
-          <Search size={18} aria-hidden />
-          <input
-            ref={input}
-            role="combobox"
-            aria-label={home ? 'Search threads' : 'Search places'}
-            aria-expanded="true"
-            aria-controls={id}
-            aria-activedescendant={optionId}
-            className="min-w-0 flex-1 bg-transparent text-on-surface outline-none"
-            value={query}
-            maxLength={100}
-            placeholder={home ? 'Search threads' : 'Search places'}
-            onChange={e => {
-              setQuery(e.target.value)
-              setCursor(null)
-              setNotice('')
-              select(null)
-            }}
-            onKeyDown={key}
-          />
-        </Row>
+      <Inset pad="md" inset="bar" border="bottom" place="shrink-0">
+        <PaletteInput
+          {...field}
+          aria-label={label}
+          maxLength={100}
+          placeholder={label}
+          onChange={e => {
+            setQuery(e.target.value)
+            setCursor(null)
+            setNotice('')
+            select(null)
+          }}
+        />
       </Inset>
-      <Surface
-        ref={results}
-        pad="sm"
-        tone="plain"
-        radius="none"
-        place="min-h-0 flex-auto overflow-y-auto"
-      >
-        <Stack gap="xs" role="listbox" id={id} aria-label={home ? 'Threads' : 'Places'}>
+      <Inset ref={results} pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
+        <Stack
+          gap="none"
+          role="listbox"
+          id={listId}
+          aria-label={home ? 'Threads' : 'Places'}
+          aria-busy={!answer}
+        >
           {rows.map((item, i) => {
             const Icon = symbol[item.kind]
+            const id = `${listId}-${i}`
             return (
               <Row key={item.id} gap="xs">
-                <ListRow
-                  id={id + i}
-                  role="option"
-                  aria-selected={i === active}
-                  current={i === active}
-                  onClick={() => void pick(item)}
-                  onPointerMove={() => select(item.id)}
-                  place="min-w-0 flex-1"
-                  icon={Icon}
-                  label={<ChoiceName item={item} />}
-                  description={
-                    <>
-                      {item.kind}
-                      {item.subtitle && (
-                        <>
-                          {' '}
-                          ·{' '}
-                          <Name
-                            of={
-                              item.kind === 'Direct message'
-                                ? personCalled(item.subtitle, null, item.own)
-                                : serverCalled(item.subtitle, item.own)
-                            }
-                          />
-                        </>
-                      )}
-                    </>
-                  }
-                />
+                <PaletteOption
+                  id={id}
+                  active={i === active}
+                  onPick={() => void pick(item)}
+                  onHover={() => i !== active && select(item.id)}
+                >
+                  <Icon
+                    size={18}
+                    aria-hidden
+                    className={i === active ? 'shrink-0' : 'shrink-0 text-on-surface-variant'}
+                  />
+                  <MaskControl>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="wrap-anywhere @max-xs:line-clamp-3 @xs:truncate">
+                        <ChoiceName item={item} />
+                      </span>
+                      <span
+                        className={
+                          i === active
+                            ? 'truncate text-xs'
+                            : 'truncate text-xs text-on-surface-variant'
+                        }
+                      >
+                        {item.kind}
+                        {item.subtitle && (
+                          <>
+                            {' · '}
+                            <Name
+                              of={
+                                item.kind === 'Direct message'
+                                  ? personCalled(item.subtitle, null, item.own)
+                                  : serverCalled(item.subtitle, item.own)
+                              }
+                            />
+                          </>
+                        )}
+                      </span>
+                    </span>
+                  </MaskControl>
+                </PaletteOption>
                 {item.threads && (
                   <IconButton
                     label="Browse threads"
+                    aria-describedby={id}
                     icon={MessagesSquare}
                     onClick={() => browse(item)}
                   />
@@ -268,21 +260,44 @@ function Choices({
           })}
         </Stack>
         {answer?.next && (
-          <Button variant="text" onClick={() => setCursor(answer.next)}>
+          <Button
+            variant="text"
+            onClick={() => {
+              setCursor(answer.next)
+              field.ref.current?.focus({ preventScroll: true })
+            }}
+          >
             More threads
           </Button>
         )}
-        {notice && <p role="status">{notice}</p>}
+        {notice && (
+          <p role="status" className="text-center text-sm wrap-anywhere">
+            {notice}
+          </p>
+        )}
         {!answer ? (
-          <p role="status">Loading places…</p>
+          <p role="status" className="text-center text-sm text-on-surface-variant">
+            {home ? 'Loading threads…' : 'Loading places…'}
+          </p>
         ) : answer.failed ? (
-          <Button variant="text" onClick={() => setRetry(n => n + 1)}>
-            Could not load places. Retry
+          <Button
+            variant="text"
+            onClick={() => {
+              setRetry(n => n + 1)
+              field.ref.current?.focus({ preventScroll: true })
+            }}
+          >
+            {home ? 'Could not load threads. Retry' : 'Could not load places. Retry'}
           </Button>
         ) : (
-          !rows.length && !answer.next && <p role="status">No matching places.</p>
+          !rows.length &&
+          !answer.next && (
+            <p role="status" className="text-center text-sm text-on-surface-variant">
+              {home ? 'No matching threads.' : 'No matching places.'}
+            </p>
+          )
         )}
-      </Surface>
+      </Inset>
     </>
   )
 }
@@ -298,28 +313,28 @@ export function PaletteLinks({ draft }: { draft: DraftLinkTarget }) {
     setHome(null)
   }
   return (
-    <Stack gap="none" place="min-h-0 flex-auto">
-      <Inset pad="md" inset="sides" border="bottom">
-        <Row gap="sm">
-          <IconButton icon={ArrowLeft} label="Back" onClick={back} />
-          {home ? (
-            <span className="truncate">
-              <ChoiceName item={home} />
-            </span>
-          ) : (
-            <>
+    <Stack gap="none" place="min-h-0 flex-auto" look="@container">
+      <Inset pad="md" inset="sides" border="bottom" place="shrink-0">
+        <Row gap="sm" wrap lineGap="2xs">
+          <Row gap="sm" place="max-w-full">
+            <IconButton icon={ArrowLeft} label="Back" size="lg" onClick={back} />
+            {home ? (
+              <span className="truncate">
+                <ChoiceName item={home} />
+              </span>
+            ) : (
               <strong>Insert link</strong>
-              {app && (
-                <>
-                  <Chip on={source === 'site'} onClick={() => mode('site')}>
-                    This site
-                  </Chip>
-                  <Chip on={source === 'peer'} onClick={() => mode('peer')}>
-                    Peer-to-peer
-                  </Chip>
-                </>
-              )}
-            </>
+            )}
+          </Row>
+          {!home && app && (
+            <Row gap="xs" wrap>
+              <Chip on={source === 'site'} onClick={() => mode('site')}>
+                This site
+              </Chip>
+              <Chip on={source === 'peer'} onClick={() => mode('peer')}>
+                Peer-to-peer
+              </Chip>
+            </Row>
           )}
         </Row>
       </Inset>

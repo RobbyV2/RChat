@@ -17,7 +17,7 @@ import { Inset, Row, Stack, Surface } from './layout'
 import { FieldError, sectionCls } from './ui'
 import { notAName } from '../lib/label'
 import { useAction } from './loaded'
-import { ChannelPicks, freshId, GuideEditor } from './onboarding_join/editor'
+import { ChannelPicks, EditorRow, freshId, GuideEditor } from './onboarding_join/editor'
 import { ApplicationEditor, ReviewAnswers } from './onboarding_join/application'
 
 type Question = NonNullable<OnboardingConfig['questions']>[number]
@@ -221,7 +221,7 @@ function Editor({
       <Stack gap="sm">
         <p className={sectionCls}>Before they are let in</p>
         <Select
-          maxWidth={80}
+          fill
           label="What new members see before they are let in"
           labelShown={false}
           value={draft.pending_view ?? 'read_only'}
@@ -257,12 +257,11 @@ function Editor({
             />
           </SettingNotes>
         )}
-        <Row gap="md" wrap>
+        <Row gap="md" align="end" wrap>
           {!p2p && (
-            <Stack as="label" gap="2xs" text="sm">
+            <Stack as="label" gap="2xs" text="sm" place="grow basis-40">
               Account age (minutes)
               <TextField
-                maxWidth={40}
                 type="number"
                 min={0}
                 named="outside"
@@ -276,10 +275,9 @@ function Editor({
               />
             </Stack>
           )}
-          <Stack as="label" gap="2xs" text="sm">
+          <Stack as="label" gap="2xs" text="sm" place="grow basis-40">
             Time in the server (minutes)
             <TextField
-              maxWidth={40}
               type="number"
               min={0}
               named="outside"
@@ -330,7 +328,7 @@ function Editor({
           </p>
           <Row gap="sm" wrap>
             <Select
-              maxWidth={60}
+              basis={48}
               label="Member role"
               labelShown={false}
               value={typeof draft.member_role === 'string' ? draft.member_role : ''}
@@ -438,29 +436,31 @@ function Editor({
                 onClick={() => set({ questions: questions.filter((_, j) => j !== i) })}
               />
             </Row>
-            <Row gap="md" wrap>
-              <Select
-                maxWidth={48}
-                label="Answers"
-                labelShown={false}
-                value={q.kind ?? 'single'}
-                disabled={locked}
-                onChange={e => setQuestion(i, { kind: e.target.value as Question['kind'] })}
-              >
-                <option value="single">One answer</option>
-                <option value="multiple">Several answers</option>
-              </Select>
-              <Select
-                maxWidth={48}
-                label="Asked"
-                labelShown={false}
-                value={q.when ?? 'before'}
-                disabled={locked}
-                onChange={e => setQuestion(i, { when: e.target.value as Question['when'] })}
-              >
-                <option value="before">Before joining</option>
-                <option value="after">After joining</option>
-              </Select>
+            <Row gap="sm" wrap>
+              <Row gap="sm" wrap place="grow basis-96">
+                <Select
+                  basis={48}
+                  label="Answers"
+                  labelShown={false}
+                  value={q.kind ?? 'single'}
+                  disabled={locked}
+                  onChange={e => setQuestion(i, { kind: e.target.value as Question['kind'] })}
+                >
+                  <option value="single">One answer</option>
+                  <option value="multiple">Several answers</option>
+                </Select>
+                <Select
+                  basis={48}
+                  label="Asked"
+                  labelShown={false}
+                  value={q.when ?? 'before'}
+                  disabled={locked}
+                  onChange={e => setQuestion(i, { when: e.target.value as Question['when'] })}
+                >
+                  <option value="before">Before joining</option>
+                  <option value="after">After joining</option>
+                </Select>
+              </Row>
               <CheckRow
                 checked={q.required === true}
                 disabled={locked}
@@ -471,9 +471,15 @@ function Editor({
             </Row>
             {(q.options ?? []).map((o, k) => (
               <Stack key={o.id} gap="xs">
-                <Row gap="sm" wrap>
+                <EditorRow
+                  label="Remove answer"
+                  disabled={locked}
+                  remove={() =>
+                    setQuestion(i, { options: (q.options ?? []).filter((_, j) => j !== k) })
+                  }
+                >
                   <TextField
-                    basis={28}
+                    basis={48}
                     label={notAName(`Answer ${k + 1}`)}
                     labelShown={false}
                     value={o.label ?? ''}
@@ -481,7 +487,7 @@ function Editor({
                     onChange={e => setChoice(i, k, { label: e.target.value })}
                   />
                   <Select
-                    maxWidth={48}
+                    basis={48}
                     label="Role it gives"
                     labelShown={false}
                     value={o.roles?.[0] === undefined ? '' : String(o.roles[0])}
@@ -497,16 +503,7 @@ function Editor({
                       </option>
                     ))}
                   </Select>
-                  <IconButton
-                    icon={Trash2}
-                    label="Remove answer"
-                    place="ml-auto"
-                    disabled={locked}
-                    onClick={() =>
-                      setQuestion(i, { options: (q.options ?? []).filter((_, j) => j !== k) })
-                    }
-                  />
-                </Row>
+                </EditorRow>
                 <ChannelPicks
                   at={at}
                   disabled={locked}
@@ -700,7 +697,8 @@ function WaitingSection({ at, config }: { at: OnboardingAt; config: OnboardingCo
             <Row gap="sm" wrap>
               <Name
                 of={at.side === 'p2p' ? p2pName(w.name) : personCalled(w.name, w.id)}
-                look="min-w-0 flex-1 truncate text-sm font-medium"
+                place="grow basis-40"
+                look="min-w-0 truncate text-sm font-medium"
               />
               {w.quarantined ? (
                 <Button

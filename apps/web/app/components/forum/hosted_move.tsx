@@ -130,7 +130,7 @@ export function HostedMove({ post, moderator, busy }: Props) {
       </Row>
       {action && offered.length > 0 && (
         <Stack gap="xs">
-          <label className="text-sm">
+          <Stack as="label" text="sm" gap="2xs">
             Destination forum
             <NameSelect
               value={target?.channel.id ?? 0}
@@ -145,7 +145,7 @@ export function HostedMove({ post, moderator, busy }: Props) {
                 </option>
               ))}
             </NameSelect>
-          </label>
+          </Stack>
           {target && (
             <Confirm
               key={JSON.stringify([

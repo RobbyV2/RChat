@@ -226,7 +226,7 @@ export function TalkButton({ showStatus = true }: { showStatus?: boolean }) {
   if (input.mode !== 'ptt' || !coarse) return null
   const stop = () => micGate.release('talk', 'touch')
   return (
-    <Row gap="xs" place="w-full">
+    <Row gap="xs" wrap justify="center" place="w-full">
       <CallButton
         icon={Mic}
         tone={talking ? 'on' : 'idle'}
@@ -257,7 +257,7 @@ export function PttStatus() {
   return (
     <span
       role="status"
-      className={`shrink-0 text-xs font-medium ${talking ? 'text-status-green' : 'text-on-surface-variant'}`}
+      className={`min-w-0 text-xs font-medium wrap-anywhere ${talking ? 'text-status-green' : 'text-on-surface-variant'}`}
     >
       {needsKey(input) && !coarse ? 'Set a push to talk key' : talking ? 'Talking' : 'Push to talk'}
     </span>
@@ -676,7 +676,7 @@ export function VoiceInputSetting({
   const save = (next: VoiceInput) => saveVoiceInput(next)
   const ptt = input.mode === 'ptt'
   return (
-    <Stack gap="md">
+    <Stack gap="none">
       <DeviceLists devices={devices} />
       <Choice
         label="Input mode"
@@ -688,13 +688,15 @@ export function VoiceInputSetting({
         }}
       />
       {ptt && (
-        <SettingNotes>
+        <>
           {needsKey(input) && !recordingTalk && (
-            <p className="text-xs text-on-surface-variant">
-              {coarse
-                ? 'Hold the talk button in the call to speak.'
-                : 'Set a push to talk key in Keyboard shortcuts. Until then, nothing you say is sent.'}
-            </p>
+            <SettingNotes>
+              <p className="text-xs text-on-surface-variant">
+                {coarse
+                  ? 'Hold the talk button in the call to speak.'
+                  : 'Set a push to talk key in Keyboard shortcuts. Until then, nothing you say is sent.'}
+              </p>
+            </SettingNotes>
           )}
           <Choice
             label="Release delay"
@@ -707,7 +709,7 @@ export function VoiceInputSetting({
             value={input.sounds}
             onChange={sounds => save({ ...input, sounds })}
           />
-        </SettingNotes>
+        </>
       )}
       <NoiseSettings input={input} save={save} />
       {!ptt && <SensitivitySettings input={input} save={save} />}
@@ -718,12 +720,12 @@ export function VoiceInputSetting({
       )}
       <SettingNotes>
         <p className={sectionCls}>Camera view</p>
-        <CameraViewSettings />
       </SettingNotes>
+      <CameraViewSettings />
       <SettingNotes>
         <p className={sectionCls}>Streams</p>
-        <StreamWatchSetting />
       </SettingNotes>
+      <StreamWatchSetting />
     </Stack>
   )
 }

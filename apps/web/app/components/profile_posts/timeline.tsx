@@ -107,7 +107,11 @@ export function TimelineView({
                   </Button>
                 )}
                 {page.next && (
-                  <Button icon={ArrowDown} onClick={() => turn([...history, page.next!])}>
+                  <Button
+                    icon={ArrowDown}
+                    place="ml-auto"
+                    onClick={() => turn([...history, page.next!])}
+                  >
                     Older posts
                   </Button>
                 )}

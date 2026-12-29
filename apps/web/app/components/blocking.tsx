@@ -200,8 +200,9 @@ function BlockByName() {
         void submit()
       }}
     >
-      <Row gap="sm" align="stretch">
+      <Row gap="sm" align="stretch" wrap justify="end">
         <TextField
+          basis={28}
           value={name}
           onChange={e => {
             setName(e.target.value)
@@ -252,13 +253,17 @@ export function BlockedUsersSection() {
       <Stack gap="2xs">
         {page.list.map(({ user }) => (
           <Surface key={user.username} tone="base" radius="lg" pad="sm">
-            <Row gap="sm">
-              <UserAvatar person={asAccount(user, 'block')} size={28} />
-              <span className="min-w-0 flex-1 truncate text-sm">
-                <Name of={personCalled(user.display_name, user.username)} />{' '}
-                <Name of={handleName(user.username)} before="@" look="text-on-surface-variant" />
-              </span>
-              <Button onClick={() => void unblockUser(user.username)}>Unblock</Button>
+            <Row gap="sm" wrap>
+              <Row gap="sm" place="grow basis-40 max-w-full">
+                <UserAvatar person={asAccount(user, 'block')} size={28} />
+                <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+                  <Name of={personCalled(user.display_name, user.username)} />{' '}
+                  <Name of={handleName(user.username)} before="@" look="text-on-surface-variant" />
+                </span>
+              </Row>
+              <Button place="ml-auto" onClick={() => void unblockUser(user.username)}>
+                Unblock
+              </Button>
             </Row>
           </Surface>
         ))}

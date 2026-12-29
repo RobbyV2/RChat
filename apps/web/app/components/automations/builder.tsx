@@ -31,16 +31,17 @@ import {
 } from '../../lib/automation_builder'
 import type { AutomationRow, AutomationRunLine, TryResult } from '../../lib/automation_source'
 import { refusalOf } from '../../lib/api_errors'
+import { ROW_INSET } from '../../lib/layout'
 import type { AutomationsAt, Named } from '../../lib/place/automations'
 import { useLive } from '../../lib/place/react'
 import { time } from '../../lib/platform/time'
 import { whenText } from '../../lib/scheduled'
 import { errorText } from '../../lib/store'
-import { Button, IconButton, Select, TextField, TextArea } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Button, IconButton, SectionHeading, Select, TextField, TextArea } from '../controls'
+import { Inset, Row, Stack, Surface } from '../layout'
 import { Name } from '../name'
 import { SettingSwitch } from '../settings_fields'
-import { FieldError, sectionCls } from '../ui'
+import { FieldError } from '../ui'
 import { ItemFields, type Picks } from './fields'
 import { OrderControls } from './order_controls'
 import { notAName } from '../../lib/label'
@@ -83,7 +84,7 @@ function AddPick({
 }) {
   return (
     <Select
-      maxWidth={72}
+      maxWidth={96}
       label={notAName(label)}
       labelShown={false}
       value=""
@@ -106,9 +107,9 @@ function AddPick({
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Surface pad="sm" gap="sm" tone="low" as="section" aria-label={title}>
-      <p className={sectionCls}>{title}</p>
-      {children}
+    <Surface pad={ROW_INSET.pad} tone="low" as="section" aria-label={title}>
+      <SectionHeading>{title}</SectionHeading>
+      <Stack gap="sm">{children}</Stack>
     </Surface>
   )
 }
@@ -164,15 +165,16 @@ function TryPanel({
   }
   return (
     <Surface pad="md" gap="sm" tone="lowest" border data-automation-try>
-      <p className={sectionCls}>Try it</p>
-      <p className="text-xs text-on-surface-variant">
-        Nothing is done or kept. Conditions on rates and repeats see only this one event.
-      </p>
-      <Row gap="md" wrap>
-        <Stack as="label" gap="2xs" text="sm">
+      <Stack gap="none">
+        <SectionHeading>Try it</SectionHeading>
+        <p className="text-xs text-on-surface-variant">
+          Nothing is done or kept. Conditions on rates and repeats see only this one event.
+        </p>
+      </Stack>
+      <Row gap="md" align="end" wrap>
+        <Stack as="label" gap="2xs" text="sm" place="grow basis-40 max-w-56">
           Who
           <TextField
-            maxWidth={48}
             label="Who"
             labelShown={false}
             placeholder="You"
@@ -180,10 +182,9 @@ function TryPanel({
             onChange={e => set({ member: e.target.value })}
           />
         </Stack>
-        <Stack as="label" gap="2xs" text="sm">
+        <Stack as="label" gap="2xs" text="sm" place="grow basis-40 max-w-56">
           Where
           <Select
-            maxWidth={56}
             label="Where"
             labelShown={false}
             value={channel ?? ''}
@@ -197,10 +198,9 @@ function TryPanel({
           </Select>
         </Stack>
         {(kind === 'role_added' || kind === 'role_removed') && (
-          <Stack as="label" gap="2xs" text="sm">
+          <Stack as="label" gap="2xs" text="sm" place="grow basis-40 max-w-56">
             Role
             <Select
-              maxWidth={56}
               label="Role"
               labelShown={false}
               value={sample.role ?? ''}
@@ -291,9 +291,9 @@ function Runs({
   }
   const now = time().now()
   return (
-    <Stack gap="sm" data-automation-runs>
-      <Row gap="sm" wrap lineGap="none">
-        <p className={sectionCls}>Runs</p>
+    <Inset pad={ROW_INSET.pad} inset="sides" gap="sm" data-automation-runs>
+      <Row gap="sm" wrap justify="between">
+        <h3 className="text-sm font-medium">Runs</h3>
         <Button onClick={load}>{runs ? 'Refresh' : 'Show runs'}</Button>
       </Row>
       {at.side === 'p2p' && (
@@ -329,7 +329,7 @@ function Runs({
           ))}
         </Stack>
       )}
-    </Stack>
+    </Inset>
   )
 }
 
@@ -479,73 +479,77 @@ export function AutomationBuilder({
   return (
     <Stack gap="lg" look="wrap-anywhere" data-automation-builder>
       <Row gap="sm" wrap justify="end">
-        <Row gap="3xs" place="grow basis-48">
+        <Row gap="xs" place="grow basis-48">
           <IconButton icon={ArrowLeft} label="Back to automations" onClick={onBack} />
-          <p className="min-w-0 text-lg font-medium">
+          <h2 className="min-w-0 text-lg font-medium">
             {row ? row.name || 'Automation' : 'New automation'}
             {step && <span className="text-sm text-on-surface-variant"> ({step})</span>}
-          </p>
+          </h2>
         </Row>
-        <Button icon={FlaskConical} aria-pressed={trying} onClick={() => setTrying(t => !t)}>
-          Try it
-        </Button>
-        {row && row.enabled && manages && canPost && (
-          <Button busy={busy} disabled={unsavedPanel} onClick={postPanel}>
-            {giveaway ? 'Post giveaway' : 'Post panel'}
+        <Row gap="sm" wrap justify="end">
+          <Button icon={FlaskConical} aria-pressed={trying} onClick={() => setTrying(t => !t)}>
+            Try it
           </Button>
-        )}
-        <Button variant="filled" busy={busy} disabled={!editable || !loaded} onClick={save}>
-          Save
-        </Button>
+          {row && row.enabled && manages && canPost && (
+            <Button busy={busy} disabled={unsavedPanel} onClick={postPanel}>
+              {giveaway ? 'Post giveaway' : 'Post panel'}
+            </Button>
+          )}
+          <Button variant="filled" busy={busy} disabled={!editable || !loaded} onClick={save}>
+            Save
+          </Button>
+        </Row>
       </Row>
-      {unsavedPanel && (
-        <p className="text-sm text-on-surface-variant">
-          Save changes before posting this {giveaway ? 'giveaway' : 'panel'}.
-        </p>
-      )}
-      {posted && !unsavedPanel && (
-        <p className="text-sm text-on-surface-variant">
-          {giveaway ? 'Giveaway posted.' : 'Panel posted.'}
-        </p>
-      )}
-      {!manages && (
-        <p className="text-sm text-on-surface-variant">
-          Only members who manage automations change these.
-        </p>
-      )}
-      {manages && locked && !locks && (
-        <p className="text-sm text-on-surface-variant">Only the server creator can change this.</p>
-      )}
-      <Row gap="md" wrap>
-        <Stack as="label" gap="2xs" text="sm">
-          Name
-          <TextField
-            maxWidth={72}
-            label="Name"
-            labelShown={false}
-            value={typeof draft.name === 'string' ? draft.name : ''}
-            disabled={!editable}
-            onChange={e => set({ name: e.target.value })}
-          />
-        </Stack>
-        {timed && (
-          <Stack as="label" gap="2xs" text="sm">
-            Time zone
+      <Inset pad={ROW_INSET.pad} inset="sides" gap="sm">
+        {unsavedPanel && (
+          <p className="text-sm text-on-surface-variant">
+            Save changes before posting this {giveaway ? 'giveaway' : 'panel'}.
+          </p>
+        )}
+        {posted && !unsavedPanel && (
+          <p className="text-sm text-on-surface-variant">
+            {giveaway ? 'Giveaway posted.' : 'Panel posted.'}
+          </p>
+        )}
+        {!manages && (
+          <p className="text-sm text-on-surface-variant">
+            Only members who manage automations change these.
+          </p>
+        )}
+        {manages && locked && !locks && (
+          <p className="text-sm text-on-surface-variant">
+            Only the server creator can change this.
+          </p>
+        )}
+        <Row gap="md" align="end" wrap>
+          <Stack as="label" gap="2xs" text="sm" place="w-full max-w-96">
+            Name
             <TextField
-              maxWidth={56}
-              label="Time zone"
+              label="Name"
               labelShown={false}
-              value={typeof draft.tz === 'string' ? draft.tz : 'UTC'}
+              value={typeof draft.name === 'string' ? draft.name : ''}
               disabled={!editable}
-              onChange={e => set({ tz: e.target.value })}
+              onChange={e => set({ name: e.target.value })}
             />
           </Stack>
-        )}
-      </Row>
-      <Problems list={partProblems('')} />
+          {timed && (
+            <Stack as="label" gap="2xs" text="sm" place="w-full max-w-56">
+              Time zone
+              <TextField
+                label="Time zone"
+                labelShown={false}
+                value={typeof draft.tz === 'string' ? draft.tz : 'UTC'}
+                disabled={!editable}
+                onChange={e => set({ tz: e.target.value })}
+              />
+            </Stack>
+          )}
+        </Row>
+        <Problems list={partProblems('')} />
+      </Inset>
       <Card title="When">
         <Select
-          maxWidth={72}
+          maxWidth={96}
           label="Trigger"
           labelShown={false}
           value={String(trigger.type ?? '')}
@@ -575,7 +579,15 @@ export function AutomationBuilder({
       <Card title="Only if">
         {conditions.length === 0 && <p className="text-sm text-on-surface-variant">Every time.</p>}
         {conditions.map((c, i) => (
-          <Surface key={i} pad="xs" gap="xs" tone="lowest" border data-automation-condition>
+          <Surface
+            key={i}
+            pad="sm"
+            gap="sm"
+            radius="lg"
+            tone="lowest"
+            border
+            data-automation-condition
+          >
             <Row gap="xs" wrap>
               <p className="grow text-sm font-medium">{specOf(CONDITIONS, c).label}</p>
               <IconButton
@@ -608,8 +620,9 @@ export function AutomationBuilder({
           return (
             <Surface
               key={String(a.aid ?? i)}
-              pad="xs"
-              gap="xs"
+              pad="sm"
+              gap="sm"
+              radius="lg"
               tone="lowest"
               border
               data-automation-action
@@ -703,17 +716,19 @@ export function AutomationBuilder({
           />
         )}
       </Stack>
-      <p className="text-sm">
-        Runs as <Name of={runsAs} />. It can do only what they can do.
-      </p>
-      {at.side === 'p2p' && (
-        <p className="text-xs text-on-surface-variant">
-          Members of this server can read its automations.
-          {safety &&
-            ' Quarantine needs the Member role in Onboarding. The runner must outrank the moderator and be able to remove their roles and any admin permissions.'}
+      <Inset pad={ROW_INSET.pad} inset="sides" gap="xs">
+        <p className="text-sm">
+          Runs as <Name of={runsAs} />. It can do only what they can do.
         </p>
-      )}
-      <FieldError message={error} />
+        {at.side === 'p2p' && (
+          <p className="text-xs text-on-surface-variant">
+            Members of this server can read its automations.
+            {safety &&
+              ' Quarantine needs the Member role in Onboarding. The runner must outrank the moderator and be able to remove their roles and any admin permissions.'}
+          </p>
+        )}
+        <FieldError message={error} />
+      </Inset>
       {trying && <TryPanel at={at} draft={draft} picks={picks} labelOf={labelOf} />}
       {row && <Runs at={at} id={row.id} labelOf={labelOf} />}
       {row && editable && (

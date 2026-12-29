@@ -72,6 +72,36 @@ async function panel(page: Page, box: Locator, name: string) {
   )
 }
 
+async function profileAlignment(dialog: Locator, frame: string) {
+  const positions = await dialog.evaluate(el => {
+    const rect = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+    const name = rect('[data-profile-identity] :is(h2, h3)')
+    const contact = rect('[aria-label="Contact"]')
+    const membership = rect('[aria-label="Membership"]')
+    const copy = rect('[aria-label="Copy User ID"]')
+    const close = rect('[aria-label="Close"]')
+    const full = !!el.querySelector('[data-profile-identity="full"]')
+    return {
+      contact: contact.left - name.left,
+      membership: membership.left - name.left,
+      pictureOverlap: rect('[aria-label="View profile picture"]').bottom - copy.top,
+      ...(full
+        ? {
+            tabs: rect('[role="tablist"]').left - name.left,
+            copy: copy.left + copy.width / 2 - (close.left + close.width / 2),
+          }
+        : {
+            actions: rect('[aria-label="Profile actions"]').left - name.left,
+            copy: copy.top + copy.height / 2 - (close.top + close.height / 2),
+          }),
+    }
+  })
+  const { pictureOverlap, ...offsets } = positions
+  assert(pictureOverlap > 0, frame + ' profile controls fit beside the picture')
+  for (const [part, offset] of Object.entries(offsets))
+    assert(Math.abs(offset) <= 1, `${frame} ${part} off by ${offset}px`)
+}
+
 async function profileMedia(page: Page, surface: 'compact' | 'full' | 'guest', touch: boolean) {
   const identity =
     surface === 'guest'
@@ -122,6 +152,24 @@ async function profileRoles(page: Page, frame: string, touch: boolean) {
   const dialog = page.getByRole('dialog')
   const actions = dialog.getByRole('group', { name: 'Profile actions' })
   const tabs = dialog.getByRole('tab')
+  await page.goto('https://garden.test/?member', { timeout: 20000 })
+  await activate(page.getByRole('button', { name: 'Mira Torres' }))
+  await dialog.getByText(/Joined pacific-coast/).waitFor()
+  await panel(page, dialog, 'member-' + frame)
+  const dates = await dialog
+    .locator('dl dd')
+    .evaluateAll(items =>
+      items.map(
+        item =>
+          item.parentElement!.getBoundingClientRect().right - item.getBoundingClientRect().right
+      )
+    )
+  assert.equal(dates.length, 2)
+  assert(
+    dates.every(offset => Math.abs(offset) <= 1),
+    frame + ' membership dates align'
+  )
+
   await page.goto('https://garden.test/?owner', { timeout: 20000 })
   await activate(page.getByRole('button', { name: 'Mira Torres' }))
   const compose = actions.getByRole('button', { name: 'New post' })
@@ -171,10 +219,22 @@ async function navigation(page: Page) {
   const nav = page.getByRole('navigation', { name: 'Phone navigation' })
   const tabs = nav.getByRole('tab')
   await nav.getByRole('button', { name: 'Call', exact: true }).waitFor()
-  for (const name of ['Home', 'Letters', 'Feed', 'Inbox', 'You'])
+  for (const name of ['Home', 'Letters', 'Feed', '3 notifications Inbox', 'You'])
     await nav.getByRole('tab', { name, exact: true }).waitFor()
   assert.equal(await tabs.count(), 5)
-  for (const width of [320, 360, 768, 1280]) {
+  const bell = page.getByRole('button', { name: 'Inbox, 3 notifications' })
+  const badge = bell.locator('[data-ping-badge]')
+  await bell.waitFor()
+  await nav.locator('[data-ping-badge="3"]').waitFor()
+  assert(!(await badge.isVisible()))
+  const editor = page.getByRole('textbox', { name: 'Message' })
+  await editor.focus()
+  await badge.waitFor()
+  assert(!(await nav.isVisible()))
+  await editor.blur()
+  await nav.waitFor()
+  assert(!(await badge.isVisible()))
+  for (const width of [320, 344, 360, 390, 768, 1280]) {
     await page.setViewportSize({ width, height: 568 })
     for (const rem of [16, 32]) {
       await page.evaluate(rem => {
@@ -197,9 +257,9 @@ async function navigation(page: Page) {
       assert.equal(geometry.items.length, 6, detail)
       assert(geometry.overflow <= 1, detail)
       const [first, ...others] = geometry.items
-      const call = others.pop()!
+      const center = first.y + first.height / 2
       assert(
-        others.every(button => button.y === first.y),
+        others.every(button => Math.abs(button.y + button.height / 2 - center) < 1),
         detail
       )
       for (const item of geometry.items)
@@ -207,7 +267,6 @@ async function navigation(page: Page) {
           item.width >= 44 && item.height >= 44 && item.x >= 0 && item.x + item.width <= width + 1,
           detail
         )
-      if (width < 18 * rem + 44) assert(call.y >= first.y + first.height, detail)
       const { layout, frame } = await measure(page)
       assert.deepEqual(layoutIssues(layout, frame).map(describeIssue), [], detail)
     }
@@ -277,6 +336,7 @@ try {
       await page.getByRole('button', { name: 'View full profile' }).waitFor()
       await page.getByText('Add friend', { exact: true }).waitFor()
       await panel(page, dialog, 'popover-' + frame)
+      await profileAlignment(dialog, 'popover-' + frame)
       if (width === 390) {
         const banner = dialog.getByRole('button', { name: 'View profile banner' })
         await pullSheetDown(banner)
@@ -296,6 +356,7 @@ try {
       await page.getByRole('heading', { name: 'Profile', exact: true }).waitFor()
       await page.getByText('Add friend', { exact: true }).waitFor()
       await panel(page, dialog, 'profile-' + frame)
+      await profileAlignment(dialog, 'profile-' + frame)
       if (width === 1280 || width === 390) await profileMedia(page, 'full', width === 390)
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })

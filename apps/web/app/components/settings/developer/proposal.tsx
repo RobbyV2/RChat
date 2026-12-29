@@ -19,7 +19,7 @@ function ProposalDetail({ detail, members }: { detail: unknown; members: Applica
       {fields
         .filter(([k]) => !['change', 'action', 'png', 'overlap'].includes(k))
         .map(([k, v]) => (
-          <p key={k} className="text-sm break-all">
+          <p key={k} className="text-sm">
             {k.replaceAll('_', ' ')} · <Masked text={String(v ?? 'Removed')} />
           </p>
         ))}
@@ -55,7 +55,7 @@ export function ProposalCard({
   vote?: (yes: boolean) => void
 }) {
   return (
-    <Surface tone="low" radius="lg" pad="md" gap="sm">
+    <Surface tone="low" radius="lg" pad="md" gap="sm" look="wrap-anywhere">
       <strong>
         {p.change.replaceAll('_', ' ')} · {p.status}
       </strong>

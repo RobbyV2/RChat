@@ -54,21 +54,23 @@ export function Chip({ phone }: { phone: boolean }) {
           aria-live="polite"
           data-trust-chip=""
           pad="sm"
-          gap="sm"
-          row
           tone="high"
           radius="lg"
           {...longPress(menu)}
         >
-          <CheckRing progress={running.progress} />
-          <span className="min-w-0 flex-1 text-sm text-on-surface">
-            {CHECK_LEAD}
-            {line.account && <Name of={accountLabel(line.account)} before=" for " />}
-            {line.rest}
-          </span>
-          <Button title="Cancel the device check" onClick={running.cancel}>
-            Cancel
-          </Button>
+          <Row gap="sm" wrap justify="end">
+            <Row gap="sm" place="grow basis-32">
+              <CheckRing progress={running.progress} />
+              <span className="min-w-0 flex-1 text-sm wrap-anywhere text-on-surface">
+                {CHECK_LEAD}
+                {line.account && <Name of={accountLabel(line.account)} before=" for " />}
+                {line.rest}
+              </span>
+            </Row>
+            <Button title="Cancel the device check" onClick={running.cancel}>
+              Cancel
+            </Button>
+          </Row>
         </Surface>
       </Placed>
     )

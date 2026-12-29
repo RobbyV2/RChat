@@ -5,6 +5,7 @@ import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
+import { openAccountSettings } from '../browser_account'
 import { responseBody } from '../browser_api'
 import type { RegisteredApplication } from '../../apps/web/app/lib/api/gen'
 import { encryptedPair } from './encrypted_client'
@@ -213,8 +214,8 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
       if (mobile) {
         await a.goto(base + '/')
         await a.getByRole('tab', { name: 'You' }).click()
-      }
-      await a.getByRole('button', { name: 'Settings', exact: true }).first().click()
+        await a.getByRole('button', { name: 'Settings', exact: true }).click()
+      } else await openAccountSettings(a)
       await a.locator('[data-settings-section="applications"]:visible').first().click()
       const edit = a.getByRole('button', { name: 'Change encrypted access' })
       await edit.click()

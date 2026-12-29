@@ -47,7 +47,7 @@ export function ProfileShortcuts({
 }) {
   if (!open && !edit && !editServer) return null
   return (
-    <Row role="group" aria-label="Profile actions" gap="xs" wrap>
+    <Row role="group" aria-label="Profile actions" gap="xs" align="stretch" wrap>
       {open && (
         <Button
           variant="filled"
@@ -124,7 +124,6 @@ export function ProfileMessage({
         />
         <IconButton
           icon={draft ? Send : MessageCircle}
-          size="lg"
           tone={draft ? 'filled' : 'primary'}
           label={draft ? 'Send message' : 'Open direct message'}
           onClick={send}

@@ -10,7 +10,7 @@ import { linkTemplate } from '../../../lib/identity/link_template'
 import { serviceHost } from '../../../lib/identity/metadata'
 import { Button, CheckRow, Select, TextArea, TextField } from '../../controls'
 import { Covered } from '../../covered'
-import { Row, Stack, Surface } from '../../layout'
+import { Grid, Row, Stack, Surface } from '../../layout'
 import { Loaded, useAccountSource, useRefreshWhen } from '../../loaded'
 import { CopyValue } from './credentials'
 import type { Editor } from './editor'
@@ -81,34 +81,36 @@ function Permissions({ editor }: { editor: Editor }) {
                 {scope} · {isOptional ? 'Optional' : 'Required'}
               </span>
             </Stack>
-            {editable && canChange && (
-              <Button
-                onClick={() => editor.edit({ change: 'add_scope', scope, optional: !isOptional })}
-              >
-                {isOptional ? 'Make required' : 'Make optional'}
-              </Button>
-            )}
-            {editable && canRemove && (
-              <Button
-                variant="danger"
-                onClick={() =>
-                  editor.confirm(
-                    'Remove permission',
-                    'All current connections lose this permission immediately.',
-                    () =>
-                      sendTo(
-                        account,
-                        ask.call(ops.edit_application, {
-                          path: { id: application.id },
-                          body: { change: 'remove_scope', scope },
-                        })
-                      )
-                  )
-                }
-              >
-                Remove
-              </Button>
-            )}
+            <Row gap="xs" wrap look="empty:hidden">
+              {editable && canChange && (
+                <Button
+                  onClick={() => editor.edit({ change: 'add_scope', scope, optional: !isOptional })}
+                >
+                  {isOptional ? 'Make required' : 'Make optional'}
+                </Button>
+              )}
+              {editable && canRemove && (
+                <Button
+                  variant="danger"
+                  onClick={() =>
+                    editor.confirm(
+                      'Remove permission',
+                      'All current connections lose this permission immediately.',
+                      () =>
+                        sendTo(
+                          account,
+                          ask.call(ops.edit_application, {
+                            path: { id: application.id },
+                            body: { change: 'remove_scope', scope },
+                          })
+                        )
+                    )
+                  }
+                >
+                  Remove
+                </Button>
+              )}
+            </Row>
           </Row>
         )
       })}
@@ -162,8 +164,11 @@ export function SignIn({ editor }: { editor: Editor }) {
   const [group, setGroup] = useState(subject_group)
   const external = !!serviceHost(application.id)
   return (
-    <Stack gap="lg">
+    <Stack gap="md" look="@container wrap-anywhere">
       {external && <p>This service publishes its own sign-in details.</p>}
+      {!owner && !external && (
+        <p className="text-sm text-on-surface-variant">Only owners can change sign-in settings.</p>
+      )}
       <Stack gap="sm">
         <h3 className="font-medium">Sign-in redirect addresses</h3>
         {settings.redirect_uris?.map(uri => (
@@ -211,7 +216,7 @@ export function SignIn({ editor }: { editor: Editor }) {
           </>
         )}
       </Stack>
-      <Stack as="fieldset" disabled={!owner || external} gap="lg">
+      <Stack as="fieldset" disabled={!owner || external} gap="md">
         <Stack gap="sm">
           <Select
             label="Client type"
@@ -221,19 +226,21 @@ export function SignIn({ editor }: { editor: Editor }) {
             <option value="confidential">Confidential</option>
             <option value="public">Public</option>
           </Select>
-          {['authorization_code', 'refresh_token', 'device_code'].map(key => (
+          <Grid cols={1} gap="xs" lineGap="none" look="@md:grid-cols-2">
+            {['authorization_code', 'refresh_token', 'device_code'].map(key => (
+              <CheckRow
+                key={key}
+                label={key.replaceAll('_', ' ')}
+                checked={grants.includes(key)}
+                onChange={on => setGrants(on ? [...grants, key] : grants.filter(x => x !== key))}
+              />
+            ))}
             <CheckRow
-              key={key}
-              label={key.replaceAll('_', ' ')}
-              checked={grants.includes(key)}
-              onChange={on => setGrants(on ? [...grants, key] : grants.filter(x => x !== key))}
+              label="Require pushed authorization requests (PAR)"
+              checked={par}
+              onChange={setPar}
             />
-          ))}
-          <CheckRow
-            label="Require pushed authorization requests (PAR)"
-            checked={par}
-            onChange={setPar}
-          />
+          </Grid>
           <Select
             label="ID token signing algorithm"
             value={alg}
@@ -360,13 +367,13 @@ export function SignInLink({ editor }: { editor: Editor }) {
     initiateLoginUri: settings.initiate_login_uri ?? null,
   })
   return (
-    <Stack gap="lg">
+    <Stack gap="md" look="@container wrap-anywhere">
       <Select label="Return to" value={selected} onChange={e => select(e.target.value)}>
         {redirects.map(uri => (
           <option key={uri}>{uri}</option>
         ))}
       </Select>
-      <Stack gap="xs">
+      <Grid cols={1} gap="sm" lineGap="none" look="@lg:grid-cols-2">
         {(settings.scopes ?? []).map(scope => (
           <CheckRow
             key={scope}
@@ -376,19 +383,21 @@ export function SignInLink({ editor }: { editor: Editor }) {
             onChange={on => choose(on ? [...choices, scope] : choices.filter(s => s !== scope))}
           />
         ))}
-      </Stack>
+      </Grid>
       {scopes.includes('servers.join') && (
         <Stack gap="xs">
           <h3 className="font-medium">Suggest up to five servers</h3>
-          {servers.map(s => (
-            <CheckRow
-              key={s.name}
-              checked={joins.includes(s.name)}
-              disabled={!joins.includes(s.name) && joins.length >= 5}
-              label={<Covered what="place">{s.display_name}</Covered>}
-              onChange={on => join(on ? [...joins, s.name] : joins.filter(x => x !== s.name))}
-            />
-          ))}
+          <Grid cols={1} gap="sm" lineGap="none" look="@lg:grid-cols-2">
+            {servers.map(s => (
+              <CheckRow
+                key={s.name}
+                checked={joins.includes(s.name)}
+                disabled={!joins.includes(s.name) && joins.length >= 5}
+                label={<Covered what="place">{s.display_name}</Covered>}
+                onChange={on => join(on ? [...joins, s.name] : joins.filter(x => x !== s.name))}
+              />
+            ))}
+          </Grid>
         </Stack>
       )}
       <p className="text-sm">

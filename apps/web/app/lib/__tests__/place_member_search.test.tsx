@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemberSearchSection } from '../../components/member_search_section'
+import { MemberTable, MemberTableRow } from '../../components/member_table'
 import { P2pProvider } from '../client/p2p_react'
 import { AccountProvider } from '../client/react'
 import { NO_FILTERS } from '../member_filters'
@@ -135,7 +136,30 @@ placeContract(memberSearch, (kind, world) => {
       </AccountProvider>
     )
     expect(html).toContain('data-member-search')
+    expect(html).toMatch(/<input[^>]+aria-label="Search members"[^>]+basis-48/)
+    expect(html).not.toContain('min-w-40')
   })
+})
+
+test('member dates and their headings switch together at the width of the table', () => {
+  const html = renderToStaticMarkup(
+    <MemberTable label="Members" created>
+      <MemberTableRow
+        rowKey="ann"
+        name="Ann"
+        avatar={null}
+        joinedAt={1_700_000_000}
+        createdAt={1_600_000_000}
+        created
+        menu={() => {}}
+      />
+    </MemberTable>
+  )
+  expect(html).toMatch(/data-member-table[^>]+@container/)
+  expect(html.match(/@lg:cols-member-2/g)).toHaveLength(2)
+  expect(html).toMatch(/@lg:grid[^>]*><span role="columnheader">Member/)
+  expect(html.match(/role="cell"[^>]+@lg:block/g)).toHaveLength(2)
+  expect(html).toMatch(/@lg:hidden[^>]*>Joined [^<]+ · Account made [^<]+</)
 })
 
 test('a hosted member removed while the list shows leaves it', async () => {

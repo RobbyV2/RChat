@@ -22,11 +22,12 @@ import { blobs, device, inShell } from '../../lib/platform'
 import { PLUGIN_STORE_KEY } from '../../lib/plugins/registry'
 import { policyOf } from '../../lib/policy'
 import { appAccessScreen, AppSurfaceAccess } from '../app_surface_access'
-import { Button } from '../controls'
+import { Button, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { pluginPermissionScreen } from '../plugin_permissions'
 import { PluginList } from '../settings/plugin_list'
 import { Masked } from '../ui'
+import { appSummary } from './view_layout'
 
 interface Props {
   app: InstalledApp
@@ -40,12 +41,33 @@ function prompts() {
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(`
     :host { color-scheme: light dark; font: 1rem/1.5 system-ui; }
-    dialog { max-width: min(32rem, 88vw); max-height: 85dvh; overflow: auto;
+    * { box-sizing: border-box; min-inline-size: 0; }
+    dialog { width: min(32rem, 92vw); max-height: 85dvh; padding: .75rem; overflow: auto;
+      overscroll-behavior: contain; overflow-wrap: anywhere;
       border: 1px solid GrayText; border-radius: 1rem; color: CanvasText; background: Canvas; }
     dialog::backdrop { background: rgb(0 0 0 / 55%); }
-    p, code { overflow-wrap: anywhere; }
-    button { font: inherit; padding: .5rem 1rem; cursor: pointer; margin: .25rem; }
-    button:focus-visible { outline: 2px solid Highlight; }
+    dialog[open], .flex { display: flex; gap: .5rem; }
+    dialog[open], .flex-col { flex-direction: column; }
+    .flex-wrap { flex-wrap: wrap; justify-content: end; }
+    .shrink-0 { flex-shrink: 0; }
+    .min-h-0 { min-height: 0; }
+    .overflow-y-auto { overflow: auto; overscroll-behavior: contain; scroll-padding: .5rem; }
+    dialog > .overflow-y-auto { padding: .25rem; }
+    .overflow-y-auto .overflow-y-auto { min-height: min(5rem, 25dvh); }
+    .whitespace-pre-wrap { white-space: pre-wrap; }
+    h2, h3, p, fieldset { margin: 0; }
+    h2 { font-size: 1.25rem; }
+    h3 { font-size: 1rem; }
+    legend { max-width: 100%; }
+    button, label, summary { min-height: 44px; cursor: pointer; }
+    button { font: inherit; padding: .5rem 1rem; max-width: 100%; }
+    button:disabled { cursor: not-allowed; }
+    label { align-items: center; }
+    input[type=checkbox] { width: 1.25rem; height: 1.25rem; margin: .25rem; }
+    /* This root uses native checkboxes. The light DOM's decorative check has no state here. */
+    [data-choice-mark] { display: none; }
+    :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+    summary:focus-visible { outline-offset: -2px; }
   `)
   const permission = pluginPermissionScreen([sheet])
   const access = appAccessScreen([sheet])
@@ -63,7 +85,7 @@ function PluginContent({
 }) {
   if (view.type === 'text')
     return (
-      <p className="whitespace-pre-wrap break-words">
+      <p className="min-w-0 whitespace-pre-wrap wrap-anywhere">
         <Masked text={view.text} />
       </p>
     )
@@ -72,6 +94,7 @@ function PluginContent({
       <Button
         size="md"
         variant="tonal"
+        place="max-w-full"
         disabled={busy || view.disabled}
         onClick={event => {
           if (event.nativeEvent.isTrusted) run(view.on)
@@ -276,7 +299,7 @@ function Gate({
   const ready = status === 'installed' || status === 'missing'
   const connected = enabled && browser && connection
   return (
-    <Stack gap="md">
+    <Stack gap="sm" look="wrap-anywhere">
       {bridge && (
         <>
           <bridge.permission.Dialog fullAccess={false} />
@@ -287,15 +310,15 @@ function Gate({
         <Connected session={connected} />
       ) : (
         <Surface as="section" pad="md" gap="sm" tone="low" border>
-          <h4 className="break-words font-medium">
+          <h4 className="font-medium">
             {optional ? 'Optional plugin' : 'Required plugin'} · <bdi>{requirement.id}</bdi> (
             {requirement.version})
           </h4>
-          <p className="break-words">
+          <p>
             <Masked text={requirement.reason} />
           </p>
           {requirement.repo && (
-            <p className="break-all text-sm">
+            <p className="text-sm">
               Suggested source · <Masked text={requirement.repo} />
             </p>
           )}
@@ -318,7 +341,8 @@ function Gate({
               {pick && (
                 <Stack as="label" gap="xs">
                   Choose a trusted local .rchat-plugin package
-                  <input
+                  <TextField
+                    named="outside"
                     type="file"
                     accept=".rchat-plugin"
                     disabled={busy}
@@ -329,7 +353,7 @@ function Gate({
                     }}
                   />
                   {file && (
-                    <span className="break-all">
+                    <span className="text-sm">
                       <Masked text={file.name} />
                     </span>
                   )}
@@ -347,6 +371,7 @@ function Gate({
                     <Button
                       key={service}
                       variant="tonal"
+                      place="max-w-full"
                       disabled={!bridge || (pick && !file)}
                       onClick={event => {
                         if (event.nativeEvent.isTrusted) void connect(service)
@@ -368,21 +393,23 @@ function Gate({
       )}
       {browser && !busy && status && status !== 'missing' && (
         <details>
-          <summary className="min-h-11 cursor-pointer text-primary">
-            Manage installed plugin
-          </summary>
-          <p>These changes apply to every app using this plugin on this device.</p>
-          <PluginList
-            only={requirement.id}
-            blocked={!enabled}
-            onChange={() => {
-              work.current?.abort()
-              setFile(undefined)
-              setNeedsFile(false)
-              setError('')
-              setStatus(requiredPluginState(requirement, { device: device() }))
-            }}
-          />
+          <summary className={appSummary}>Manage installed plugin</summary>
+          <Stack gap="sm">
+            <p className="text-sm">
+              These changes apply to every app using this plugin on this device.
+            </p>
+            <PluginList
+              only={requirement.id}
+              blocked={!enabled}
+              onChange={() => {
+                work.current?.abort()
+                setFile(undefined)
+                setNeedsFile(false)
+                setError('')
+                setStatus(requiredPluginState(requirement, { device: device() }))
+              }}
+            />
+          </Stack>
         </details>
       )}
       {(optional || connected) && children}

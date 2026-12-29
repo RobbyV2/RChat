@@ -35,7 +35,33 @@ test('opening device preferences does not prompt or show an empty overrides sect
   expect(phone).toContain('Custom settings')
   expect(phone).toContain('Reset all')
   expect(phone).toContain('DM 12')
+  const override = phone.slice(phone.indexOf('<li '), phone.indexOf('</li>'))
+  expect(override).toContain('flex-wrap')
+  expect(override).toContain('wrap-anywhere')
+  expect(override).not.toContain('truncate')
   expect(system.shown).toEqual([])
+})
+
+test('quiet hours keeps both labelled times in a responsive pair above the time zone', () => {
+  const account = testAccount('alice')
+  Object.assign(account.store.getInitialState(), {
+    instance: { features: { web_push: true } },
+    notifyPrefs: { ...EMPTY_NOTIFY, quietHours: { start: 1320, end: 420, zone: 'Europe/Berlin' } },
+  })
+  const html = renderToStaticMarkup(
+    <AccountProvider session={account}>
+      <PushAccountSettings />
+    </AccountProvider>
+  )
+  const form = html.slice(html.indexOf('<form'), html.indexOf('</form>'))
+  expect(form).toMatch(/<form[^>]*@container/)
+  const pair = form.slice(form.indexOf('<div'), form.indexOf('</div>'))
+  expect(pair).toContain('grid-cols-1')
+  expect(pair).toContain('@xs:grid-cols-2')
+  expect(pair).toMatch(/>From<\/span><input[^>]*type="time"[^>]*value="22:00"/)
+  expect(pair).toMatch(/>Until<\/span><input[^>]*type="time"[^>]*value="07:00"/)
+  expect(form.indexOf('Time zone')).toBeGreaterThan(form.indexOf('</div>'))
+  expect(form).toContain('value="Europe/Berlin"')
 })
 
 test('account alerts show a compact count, supported options and a separate quiet-hours switch', () => {

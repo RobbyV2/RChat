@@ -8,6 +8,7 @@ import { savedConnection } from '../lib/instances'
 import { useAvatarView } from '../lib/avatar_view'
 import { picturesShown } from '../lib/avatar_setting'
 import { accountLabel, instanceName } from '../lib/names'
+import { badgeLabelLook } from '../lib/controls'
 import { Name, useNameLabel } from './name'
 import { identityPerson, pictured } from '../lib/people'
 import type { ActorTagRow } from '../lib/client/view_actor'
@@ -26,9 +27,11 @@ export function InstanceTag({ origin, name }: { origin: string; name: string }) 
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-md text-xs font-bold text-on-tag ${tagClass(origin)}`}
+      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-md text-xs leading-none font-bold text-on-tag ${tagClass(origin)}`}
     >
-      <Name of={instanceName([...name][0]?.toUpperCase() ?? '')} />
+      <span className={badgeLabelLook}>
+        <Name of={instanceName([...name][0]?.toUpperCase() ?? '')} />
+      </span>
     </span>
   )
 }

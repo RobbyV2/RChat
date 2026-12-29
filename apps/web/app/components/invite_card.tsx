@@ -332,11 +332,13 @@ function PasswordDialog({
   )
 }
 
+const pageTile = 'size-14 rounded-2xl sm:size-16'
+
 function Tile({ big, children, tone }: { big: boolean; children: ReactNode; tone: string }) {
   return (
     <span
       className={`flex shrink-0 items-center justify-center overflow-hidden font-semibold ${tone} ${
-        big ? 'size-20 rounded-3xl text-3xl' : 'size-12 rounded-2xl text-lg'
+        big ? `${pageTile} text-3xl` : 'size-12 rounded-2xl text-lg'
       }`}
     >
       {children}
@@ -622,7 +624,7 @@ function PreviewMessages({
     <Loaded load={load} skeleton={null} what="the channel preview">
       {preview =>
         preview.length === 0 && !big ? null : (
-          <Surface tone="high" radius="lg" pad={big ? 'md' : 'sm'} gap={big ? 'sm' : 'xs'}>
+          <Surface tone="high" radius="lg" pad="sm" gap={big ? 'sm' : 'xs'}>
             <p className="min-w-0 text-xs font-medium text-on-surface-variant">
               <Row as="span" gap="2xs">
                 <Hash size={12} className="shrink-0" />
@@ -682,7 +684,7 @@ function Frame({
   if (big)
     return (
       <div ref={ref} className="w-full max-w-md rounded-hero text-center shadow-elevation-3">
-        <Surface tone="low" radius="hero" pad="xl">
+        <Surface tone="low" radius="hero" pad="lg">
           {children}
         </Surface>
       </div>
@@ -708,9 +710,9 @@ function Layout({
 }: Body & { big: boolean; invalid: boolean; stack?: boolean }) {
   if (big)
     return (
-      <Stack gap="xl">
+      <Stack gap="lg">
         <Stack gap="md">
-          <Stack gap="lg">
+          <Stack gap="md">
             <Row gap="none" justify="center">
               {icon}
             </Row>
@@ -775,7 +777,7 @@ function Skeleton({ big }: { big: boolean }) {
     <div aria-busy aria-label="Loading invite" className={FUNCTIONAL.pulse}>
       {big ? (
         <Stack gap="md" align="center">
-          <span className="size-20 shrink-0 rounded-3xl bg-surface-container-highest" />
+          <span className={`${pageTile} shrink-0 bg-surface-container-highest`} />
           <Stack gap="sm" align="center" place="w-full">
             {lines}
           </Stack>

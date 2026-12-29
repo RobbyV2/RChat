@@ -18,9 +18,10 @@ import { sharing } from '../../lib/platform'
 import { time } from '../../lib/platform/time'
 import { errorText, useStore } from '../../lib/store'
 import { missing } from '../../lib/api_errors'
-import { Button, SectionHeading, TextField } from '../controls'
-import { Grid, Row, Stack, Surface } from '../layout'
-import { PageRow } from '../settings_page'
+import { ROW_INSET } from '../../lib/layout'
+import { Button, TextField } from '../controls'
+import { Grid, Inset, Row, Stack } from '../layout'
+import { PageHeading, PageRow } from '../settings_page'
 import { FieldError } from '../ui'
 import { useAction } from '../loaded'
 
@@ -49,15 +50,15 @@ export function ComplianceExport() {
   }
   return (
     <PageRow id="compliance">
-      <Surface tone="plain" pad="sm">
-        <Stack gap="sm">
-          <SectionHeading as="p">{COMPLIANCE_TITLE}</SectionHeading>
+      <Stack gap="2xs" as="section">
+        <PageHeading>{COMPLIANCE_TITLE}</PageHeading>
+        <Inset pad={ROW_INSET.pad} inset="sides" gap="sm" look="wrap-anywhere">
           <p className="text-sm text-on-surface-variant">
             {registered ? COMPLIANCE_LINE : COMPLIANCE_OFF}
           </p>
           {registered && (
             <>
-              <Grid cols={{ base: 1, sm: 2 }} gap="sm">
+              <Grid cols="cards" gap="sm">
                 <label className="min-w-0 text-xs text-on-surface-variant">
                   <Stack as="span" gap="2xs">
                     From (UTC)
@@ -92,8 +93,8 @@ export function ComplianceExport() {
               <FieldError message={error ?? problem} />
             </>
           )}
-        </Stack>
-      </Surface>
+        </Inset>
+      </Stack>
     </PageRow>
   )
 }

@@ -2,7 +2,6 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { useDisplay } from '../lib/display_store'
 import { labelWith } from '../lib/names'
 import { fitGrid, TILE_GAP, type GridFit, type gridPages } from '../lib/voice_layout'
 import { IconButton } from './controls'
@@ -12,7 +11,7 @@ export function useStageBox(
   ref: RefObject<HTMLDivElement | null>,
   initial = { width: 0, height: 0 }
 ) {
-  const [box, setBox] = useState(initial)
+  const [box, setBox] = useState({ ...initial, zoom: 1 })
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -20,7 +19,11 @@ export function useStageBox(
       const cs = getComputedStyle(el)
       const width = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
       const height = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
-      setBox(b => (b.width === width && b.height === height ? b : { width, height }))
+      // The small gap between tiles is in rem. Match its rendered size at any text zoom.
+      const zoom = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16
+      setBox(b =>
+        b.width === width && b.height === height && b.zoom === zoom ? b : { width, height, zoom }
+      )
     }
     measure()
     const ro = new ResizeObserver(measure)
@@ -66,7 +69,7 @@ export function VoicePages<T>({
 
   const status = labelWith`Page ${current + 1} of ${count}`
   const indexes = Array.from({ length: count }, (_, i) => i)
-  const zoom = useDisplay(s => s.display.zoom)
+  const { zoom } = box
   const tileGap = TILE_GAP * zoom
   // Allow 48 px for the caption, a 44 px target per page and the 6 px gaps at this scale.
   const numbersFit = (48 + count * 50) * zoom <= box.width

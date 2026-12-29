@@ -82,8 +82,8 @@ export function VerifyPanels({
             data-safety-number
             look="font-mono text-base tracking-wider"
           >
-            <Surface pad="lg" tone="base" radius="lg">
-              <Grid cols={4} gap="2xs">
+            <Surface pad="sm" tone="base" radius="lg" look="@container">
+              <Grid cols={2} gap="2xs" look="@3xs:grid-cols-4 text-center">
                 {groups.map((g, i) => (
                   <span key={i}>{g}</span>
                 ))}
@@ -205,8 +205,8 @@ export function EmojiPanel({
           <p className="text-sm text-on-surface-variant">
             Do these match what {name} sees, in the same order?
           </p>
-          <Surface pad="md" tone="base" radius="lg">
-            <Grid cols={4} gap="sm">
+          <Surface pad="sm" tone="base" radius="lg" look="@container">
+            <Grid cols={2} gap="sm" look="@2xs:grid-cols-4 text-center wrap-anywhere">
               {(mine.emoji ?? []).map((i, at) => (
                 <Stack key={at} gap="2xs" align="center">
                   <span className="text-2xl" aria-hidden>
@@ -278,10 +278,12 @@ export function VerifyFrame({
 }) {
   return (
     <Dialog title={title} onClose={onClose} full layer={layer}>
-      <Stack gap="lg" {...data}>
-        <Row gap="sm">
-          {mark}
-          {name}
+      <Stack gap="md" {...data}>
+        <Row gap="sm" lineGap="2xs" wrap>
+          <Row as="span" gap="sm">
+            {mark}
+            {name}
+          </Row>
           <span className="text-sm text-on-surface-variant">{standing}</span>
         </Row>
         {children}

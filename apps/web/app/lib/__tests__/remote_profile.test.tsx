@@ -170,8 +170,10 @@ test('the compact dialog can put the name below the avatar at 200% text', () => 
   expect(basis).toBeGreaterThan(0)
   for (const viewport of [320, 360, 768, 1280]) {
     for (const rem of [16, 32]) {
-      // Reserve the full p-6 on both sides even if phone padding is smaller.
-      const space = Math.min(viewport - 2 * rem, 24 * rem) - 3 * rem
+      // The outer gutter stops growing at 16px. The panel insets still follow text size.
+      const edge = Math.min(rem, 16)
+      const inset = viewport < 640 ? 0.75 * rem : rem
+      const space = Math.min(viewport - 2 * edge, 24 * rem) - 2 * inset
       expect(avatar).toBeLessThan(space)
       const fitsBeside = avatar + (basis + 0.75) * rem <= space
       if (!fitsBeside) expect(html).toMatch(/<header[^>]+flex-wrap/)

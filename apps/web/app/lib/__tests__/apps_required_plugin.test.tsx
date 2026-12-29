@@ -3,6 +3,7 @@ import { decodeEnvelope, encodeEnvelope } from '@rchat/plugin/protocol'
 import { renderToStaticMarkup as html } from 'react-dom/server'
 import { RequiredPlugin } from '../../components/apps/required_plugin'
 import { PluginList } from '../../components/settings/plugin_list'
+import { PluginManagerSection } from '../../components/settings/plugins'
 import { readAppDefinition } from '../apps/builder'
 import type { AppClient, InstalledApp } from '../apps/installed'
 import { connectRequiredPlugin, pluginServices, requiredPluginState } from '../apps/required_plugin'
@@ -185,6 +186,31 @@ test('in-app plugin controls show only this installation and keep removal availa
   } finally {
     setDeviceStore(previous)
   }
+})
+
+test('the builder sizes plugin details by panel width and stays hidden when blocked', () => {
+  const account = testAccount('alice')
+  const render = () =>
+    html(
+      <AccountProvider session={account}>
+        <PluginManagerSection />
+      </AccountProvider>
+    )
+  const builder = render()
+  expect(builder).toMatch(/grid-cols-1[^>]*@xs:grid-cols-2[^>]*@2xl:grid-cols-4/)
+  expect(builder).toMatch(/JavaScript worker source<\/span><textarea/)
+  expect(builder).toContain('Export JavaScript plugin')
+  Object.assign(account.store.getInitialState(), {
+    accountRules: {
+      username: 'alice',
+      session: account.lifetime.sessionMark(),
+      value: { values: { plugins: false } },
+    },
+  })
+  const blocked = render()
+  expect(blocked).toContain('Plugins are off for your account')
+  expect(blocked).not.toContain('Export JavaScript plugin')
+  expect(blocked).not.toContain('Rust builds')
 })
 
 test('a reviewed local package is retained and re-inspected, with fresh consent on each open', async () => {

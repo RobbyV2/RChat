@@ -79,9 +79,11 @@ export function ChatEmpty({ title, line }: { title: ReactNode; line: ReactNode }
         <span className="max-w-full text-center text-2xl font-semibold text-on-surface-variant opacity-70">
           {title}
         </span>
-        <span className="max-w-full text-center text-sm text-on-surface-variant opacity-70">
-          {line}
-        </span>
+        {line != null && (
+          <span className="max-w-full text-center text-sm text-on-surface-variant opacity-70">
+            {line}
+          </span>
+        )}
         <SeasonGlyph />
       </Stack>
     </Surface>
@@ -113,6 +115,36 @@ export function ListEffects({
       {children}
     </FxLayer>
   )
+}
+
+export function useMessageTabStop(
+  contentRef: RefObject<HTMLDivElement | null>,
+  scope: string | null
+) {
+  // One row is the list's tab stop, whichever rows the list shows now. Keep this work off
+  // unrelated renders. A direct child observer catches rows being inserted or removed, including
+  // blocked runs opening and closing, without querying every row after each store update.
+  useEffect(() => {
+    const content = contentRef.current
+    if (!content) return
+    keepTabStop(content)
+    if (typeof MutationObserver !== 'function') return
+    let cancelFrame: (() => void) | null = null
+    const reconcile = () => {
+      cancelFrame = null
+      keepTabStop(content)
+    }
+    const schedule = () => {
+      if (cancelFrame !== null) return
+      cancelFrame = time().frame(reconcile)
+    }
+    const observer = new MutationObserver(schedule)
+    observer.observe(content, { childList: true })
+    return () => {
+      observer.disconnect()
+      cancelFrame?.()
+    }
+  }, [contentRef, scope])
 }
 
 export function MessageList({
@@ -173,30 +205,7 @@ export function MessageList({
     beforePage?.()
     list.loadOlder()
   }
-  // One row is the list's tab stop, whichever rows the list shows now. Keep this work off
-  // unrelated renders. A direct child observer catches rows being inserted or removed, including
-  // blocked runs opening and closing, without querying every row after each store update.
-  useEffect(() => {
-    const content = contentRef.current
-    if (!content) return
-    keepTabStop(content)
-    if (typeof MutationObserver !== 'function') return
-    let cancelFrame: (() => void) | null = null
-    const reconcile = () => {
-      cancelFrame = null
-      keepTabStop(content)
-    }
-    const schedule = () => {
-      if (cancelFrame !== null) return
-      cancelFrame = time().frame(reconcile)
-    }
-    const observer = new MutationObserver(schedule)
-    observer.observe(content, { childList: true })
-    return () => {
-      observer.disconnect()
-      cancelFrame?.()
-    }
-  }, [contentRef, scope])
+  useMessageTabStop(contentRef, scope)
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Announce

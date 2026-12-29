@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { Volume2 } from 'lucide-react'
 import { client } from '../client/client'
 import { accountPaletteSections } from '../client/palette_accounts'
 import { accountStorage } from '../client/keys'
@@ -12,6 +13,7 @@ import { testAccount } from './test_account'
 import { me, member, memoryStorage, msg, serverDetail, summary, textChannel } from './fixtures'
 import { Secret } from '../secret'
 import { closePalette, openPalette } from '../palette_store'
+import { peerChannelView, peerServerView } from './helpers/server_view'
 
 const ctx: ResultCtx = {
   usage: {},
@@ -255,6 +257,15 @@ test('identical peer contacts stay under each identity, the acting peer is first
         contacts: [contact],
         home: true,
       })
+    work.useP2p.setState({
+      servers: {
+        club: peerServerView('club', 'sam', {
+          channels: [peerChannelView('studio', 'studio', 'voice')],
+        }),
+      },
+    })
+    const studio = flatItems(accountPaletteSections(actor, '#studio', ctx))
+    expect(studio.map(row => row.icon)).toEqual([Volume2])
     const index = new PaletteIndex(200000)
     for (const app of [main, work]) {
       const room = {

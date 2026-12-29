@@ -62,7 +62,7 @@ function FoldedEnd({
   const typers = new Map(found.flatMap(e => e.typers.map(t => [t.who, t] as const)))
   const status =
     pings > 0 ? (
-      <PingBadge count={pings} className="ml-auto" />
+      <PingBadge count={pings} className="ml-auto tracking-normal" />
     ) : (
       <ChannelRowEnd
         typers={[...typers.values()]}
@@ -356,37 +356,39 @@ export function ChannelList({
         place="group/cat"
       >
         <Surface pad="sm" inset="line" tone="plain" radius="none">
-          <Row gap="2xs">
-            <OverflowTip content={header}>
-              <SideRow
-                {...categoryProps?.(category)}
-                data-unread-target={unreadTarget(
-                  hiddenEnds.some(e => e?.unread),
-                  hiddenEnds.some(e => e?.mentioned)
-                )}
-                onClick={() => channels.setOpen(category.key, !category.open)}
-                {...longPress(
-                  (x, y) => channels.categoryMenu(category.key, x, y, { header }),
-                  categoryDrag(category.key)
-                )}
-                tone="heading"
-                open={category.open}
-                caps={categoryStyleOf(category.style) === 'default'}
-              >
-                <ChevronDown
-                  size={14}
-                  {...moves('expand')}
-                  className={`vt-fold shrink-0 ${category.open ? '' : 'vt-shut -rotate-90'}`}
-                />
-                <Covered what="channel" data-tip-text="" look="truncate">
-                  <Masked text={category.name} own={state.ownPlace} />
-                </Covered>
-                <CategoryLine style={category.style} />
-                {hidden.length > 0 && (
-                  <FoldedEnd ends={ends} hidden={hidden} mode={channelTyping} />
-                )}
-              </SideRow>
-            </OverflowTip>
+          <Row gap="2xs" wrap justify="end">
+            <Row gap="none" place={hiddenEnds.some(e => e?.pings) ? 'grow basis-20' : 'flex-1'}>
+              <OverflowTip content={header}>
+                <SideRow
+                  {...categoryProps?.(category)}
+                  data-unread-target={unreadTarget(
+                    hiddenEnds.some(e => e?.unread),
+                    hiddenEnds.some(e => e?.mentioned)
+                  )}
+                  onClick={() => channels.setOpen(category.key, !category.open)}
+                  {...longPress(
+                    (x, y) => channels.categoryMenu(category.key, x, y, { header }),
+                    categoryDrag(category.key)
+                  )}
+                  tone="heading"
+                  open={category.open}
+                  caps={categoryStyleOf(category.style) === 'default'}
+                >
+                  <ChevronDown
+                    size={14}
+                    {...moves('expand')}
+                    className={`vt-fold shrink-0 ${category.open ? '' : 'vt-shut -rotate-90'}`}
+                  />
+                  <Covered what="channel" data-tip-text="" look="truncate">
+                    <Masked text={category.name} own={state.ownPlace} />
+                  </Covered>
+                  <CategoryLine style={category.style} />
+                  {hidden.length > 0 && (
+                    <FoldedEnd ends={ends} hidden={hidden} mode={channelTyping} />
+                  )}
+                </SideRow>
+              </OverflowTip>
+            </Row>
             {state.canManage && (
               <IconButton
                 icon={Plus}
@@ -418,9 +420,9 @@ export function ChannelList({
   const loose = NO_CATEGORY
   return (
     <>
-      <Surface pad="lg" inset="line" tone="plain" radius="none">
+      <Surface pad="md" inset="line" tone="plain" radius="none" look="@container">
         <Row gap="xs" wrap justify="between">
-          <span className="max-w-full text-xs font-medium tracking-wider wrap-anywhere text-on-surface-variant uppercase">
+          <span className="max-w-full truncate text-xs font-medium text-on-surface-variant @min-[6rem]:tracking-wider @min-[6rem]:uppercase">
             Channels
           </span>
           {state.canManage && (

@@ -20,7 +20,7 @@ import { errorText } from '../../lib/slices/ctx'
 import { Covered } from '../covered'
 import { longPress } from '../context_menu'
 import { Button, CheckRow, IconButton } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountSource, useAction, useRefreshWhen } from '../loaded'
 import { Name } from '../name'
 import { ReportApplication } from '../oauth/report_application'
@@ -138,8 +138,8 @@ function GrantDialog({
         if (!busy) close()
       }}
     >
-      <Stack gap="md">
-        <strong className="break-words">
+      <Stack gap="md" look="wrap-anywhere">
+        <strong>
           <Masked text={grant.application.name} />
         </strong>
         {action === 'activity' && <GrantHistory id={grant.id} />}
@@ -270,38 +270,35 @@ function GrantRow({
           }}
         />
       </Row>
-      <Stack gap="xs">
+      <Stack gap="2xs" text="sm">
         {app.run_by && (
-          <p className="text-sm">
+          <p>
             Run by <Masked text={app.run_by} />
           </p>
         )}
         {app.owners.length > 0 && (
-          <Row gap="xs" wrap>
-            <span className="text-sm">Made by</span>
+          <Row gap="xs" lineGap="2xs" align="baseline" wrap>
+            <span>Made by</span>
             {app.owners.map((name, i) => (
               <Name key={i} of={personCalled(name)} />
             ))}
           </Row>
         )}
-        <p className="text-sm text-on-surface-variant">
+        <p className="text-on-surface-variant">
           Allowed {date(grant.granted_at)} ·{' '}
           {grant.last_used_at ? 'Last used ' + date(grant.last_used_at) : 'Never used'}
         </p>
-        <p className="text-sm">{devicesLine(grant.devices) ?? 'Signed out everywhere'}</p>
+        <p>{devicesLine(grant.devices) ?? 'Signed out everywhere'}</p>
       </Stack>
-      <Stack gap="xs" as="ul">
+      <Stack gap="2xs" as="ul" text="sm">
         {capabilities(grant.scopes, grant.servers, []).map(group => (
-          <li
-            key={group.group}
-            className={group.warning ? 'text-sm font-medium text-error' : 'text-sm'}
-          >
+          <li key={group.group} className={group.warning ? 'font-medium text-error' : undefined}>
             {group.lines.map(d => d.line).join(' · ')}
           </li>
         ))}
         {grant.scopes.includes('servers') && (
           <li>
-            <Row wrap gap="xs">
+            <Row wrap gap="xs" lineGap="2xs" align="baseline">
               {!grant.servers.length ? 'No servers' : 'Server access'}
               {grant.servers.map(name => (
                 <Name key={name} of={serverCalled(name)} />
@@ -311,7 +308,7 @@ function GrantRow({
         )}
         {grant.scopes.includes('servers.join') && (
           <li>
-            <Row wrap gap="xs">
+            <Row wrap gap="xs" lineGap="2xs" align="baseline">
               {!grant.joins.length ? 'Any server you could join' : 'Can join or leave'}
               {grant.joins.map(name => (
                 <Name key={name} of={serverCalled(name)} />
@@ -359,18 +356,24 @@ export function ConnectedApps() {
   const [choice, choose] = useState<Choice | null>(null)
   useRefreshWhen(source, revision)
   return (
-    <Stack as="section" gap="md">
-      {!enabled && <p>Sign-in for other services is turned off on this site.</p>}
+    <Stack as="section" gap="sm" look="wrap-anywhere">
+      {!enabled && (
+        <Inset as="p" pad="md" inset="sides" text="sm">
+          Sign-in for other services is turned off on this site.
+        </Inset>
+      )}
       <Loaded load={load} what="connected applications">
         {items =>
           items.length ? (
-            <Stack as="ul" gap="md">
+            <Stack as="ul" gap="sm">
               {items.map(grant => (
                 <GrantRow key={grant.id} grant={grant} choose={choose} />
               ))}
             </Stack>
           ) : (
-            <p>No applications are connected to this account.</p>
+            <Inset as="p" pad="md" inset="sides" text="sm" ink="muted">
+              No applications are connected to this account.
+            </Inset>
           )
         }
       </Loaded>

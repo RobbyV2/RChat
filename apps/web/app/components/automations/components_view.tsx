@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react'
 import { Check, ChevronDown, ExternalLink } from 'lucide-react'
-import { Stack, Row, Surface, Inset } from '../layout'
+import { Stack, Row, RowText, Surface, Inset } from '../layout'
 import { AppButton, Button, CardButton } from '../controls'
 import { notAName } from '../../lib/label'
 
@@ -81,7 +81,7 @@ function ButtonView({
       pressed={role ? pressed : undefined}
     >
       {c.emoji && <span aria-hidden="true">{c.emoji}</span>}
-      <span className="min-w-0 truncate">{wait ?? c.label}</span>
+      <span className="min-w-0 wrap-anywhere">{wait ?? c.label}</span>
       {role && pressed && <Check size={14} className="shrink-0" aria-hidden="true" />}
       {c.do === 'link' && <ExternalLink size={14} className="shrink-0" aria-hidden="true" />}
     </AppButton>
@@ -161,12 +161,7 @@ function SelectView({
                   pad="md"
                 >
                   {o.emoji && <span aria-hidden="true">{o.emoji}</span>}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{o.label}</span>
-                    {o.description && (
-                      <span className="block truncate text-xs opacity-80">{o.description}</span>
-                    )}
-                  </span>
+                  <RowText label={o.label} line={o.description || undefined} />
                   {on && <Check size={16} className="shrink-0" aria-hidden="true" />}
                 </CardButton>
               )

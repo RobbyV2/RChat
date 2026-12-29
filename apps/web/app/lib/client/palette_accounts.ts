@@ -1,9 +1,10 @@
-import { Hash, KeyRound, Server } from 'lucide-react'
+import { KeyRound, Server } from 'lucide-react'
 import { parseQuery, rank, type PaletteItem } from '../palette'
 import {
   buildSections,
   messageItems,
   noApi,
+  paletteChannelIcon,
   type ResultCtx,
   type Section,
 } from '../palette_results'
@@ -159,7 +160,7 @@ function peerSections(peer: P2pApp, text: string, ctx: ResultCtx): Section[] {
             subtitleName: true,
             group: 'navigation',
             name: true,
-            icon: Hash,
+            icon: paletteChannelIcon(ch),
             run: () => {
               void peer.p2pServer.open(room.id, ch.id)
             },

@@ -79,8 +79,8 @@ export function WidgetForum({
           )}
           {page.messages.map(m => (
             <Surface as="article" tone="low" pad="sm" gap="xs" key={m.id}>
-              <Row gap="xs" wrap>
-                <Name of={personCalled(m.author)} fit />
+              <Row gap="xs" wrap align="baseline" lineGap="3xs">
+                <Name of={personCalled(m.author)} fit look="truncate" place="max-w-full" />
                 <span className="text-xs text-on-surface-variant">
                   {new Date(m.created_at * 1000).toLocaleString()}
                 </span>
@@ -99,8 +99,8 @@ export function WidgetForum({
             variant="card"
             label={preview(p.title || '(Untitled post)')}
             description={
-              <Row gap="xs" wrap>
-                <Name of={personCalled(p.author)} fit />
+              <Row as="span" gap="xs" wrap align="baseline" lineGap="3xs">
+                <Name of={personCalled(p.author)} fit look="truncate" place="max-w-full" />
                 <span>
                   {plural(p.reply_count, 'reply', 'replies')} ·{' '}
                   {new Date(p.last_activity_at * 1000).toLocaleDateString()}
@@ -111,7 +111,7 @@ export function WidgetForum({
           />
         ))
       )}
-      <Row wrap gap="sm">
+      <Row wrap gap="sm" look="empty:hidden">
         {(post || cursor) && <Button onClick={() => void client.browseForum('back')}>Back</Button>}
         {page.next_cursor && (
           <Button onClick={() => void client.browseForum({ post, cursor: page.next_cursor! })}>

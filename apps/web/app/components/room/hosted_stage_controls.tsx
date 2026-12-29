@@ -124,7 +124,7 @@ export function StagePanel({ room, me, owner, users, sharing, busy, act }: Panel
         return (
           <Surface key={username} tone="base" pad="sm" gap="xs">
             <Row gap="xs" wrap>
-              <Covered what="channel" look="font-medium break-words">
+              <Covered what="channel" look="font-medium wrap-anywhere">
                 <Masked text={username} />
               </Covered>
               {!other && <span className="text-xs">You</span>}
@@ -140,7 +140,7 @@ export function StagePanel({ room, me, owner, users, sharing, busy, act }: Panel
                 </span>
               )}
             </Row>
-            <Row gap="xs" wrap>
+            <Row gap="xs" wrap look="empty:hidden">
               {here && room.live && !speaker && (
                 <>
                   {other && !invitation && (
@@ -278,8 +278,8 @@ export function HostedStageBar({
   const speaker = room.speakers.includes(me)
   if (!room.can_manage && !room.live && !muted && !error) return null
   return (
-    <Surface tone="low" pad="sm" gap="xs" place="shrink-0">
-      <Row gap="sm" wrap>
+    <Surface tone="plain" pad="xs" inset="bar" gap="xs" place="max-w-full">
+      <Row gap="sm" wrap look="empty:hidden">
         {room.live && room.event_id == null && (
           <span role="status" className="text-sm">
             {speaker ? 'You’re on stage' : 'You’re a listener'}
@@ -311,7 +311,7 @@ export function HostedStageBar({
       </Row>
       {room.invited_by && (
         <Row gap="sm" wrap aria-live="polite">
-          <Covered what="channel">
+          <Covered what="channel" look="wrap-anywhere">
             <Masked text={room.invited_by} /> invited you to speak. Your microphone stays off until
             you turn it on.
           </Covered>

@@ -1,6 +1,6 @@
 'use client'
 
-import { Button, IconButton } from './controls'
+import { Button, ListRow } from './controls'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Download } from 'lucide-react'
 import { shellInfo } from '../lib/platform'
@@ -66,7 +66,7 @@ const trackUpdate = (reg: ServiceWorkerRegistration) =>
     () => window.location.reload()
   )
 
-export function InstallButton({ compact = false }: { compact?: boolean }) {
+export function InstallButton({ menu = false }: { menu?: boolean }) {
   const prompt = useSyncExternalStore(
     subscribe,
     () => deferred,
@@ -74,17 +74,17 @@ export function InstallButton({ compact = false }: { compact?: boolean }) {
   )
   if (!prompt) return null
   if (prompt === 'ios')
-    return compact ? null : (
+    return (
       <p className="text-center text-xs text-on-surface-variant">
-        Install RChat: tap Share, then Add to Home Screen.
+        To install RChat, tap Share, then Add to Home Screen.
       </p>
     )
   const install = () => {
     void prompt.prompt().catch(() => undefined)
     setDeferred(null)
   }
-  return compact ? (
-    <IconButton icon={Download} label="Install app" size="lg" onClick={install} />
+  return menu ? (
+    <ListRow icon={Download} variant="menu" label="Install app" wrap onClick={install} />
   ) : (
     <Button icon={Download} place="self-center" onClick={install}>
       Install app

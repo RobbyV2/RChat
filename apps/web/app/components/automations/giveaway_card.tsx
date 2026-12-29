@@ -34,10 +34,12 @@ export function GiveawayCard({
     return time().every(10_000, refresh)
   }, [at.side, disabled, draw.round, refresh])
   return (
-    <Surface data-giveaway tone="low" pad="sm" gap="sm">
+    <Surface data-giveaway tone="low" pad="sm" gap="sm" look="wrap-anywhere">
       <Row gap="sm" wrap look="text-sm">
-        <Trophy size={16} aria-hidden />
-        <span aria-live="polite">{draw.count} entered</span>
+        <Row gap="xs">
+          <Trophy size={16} aria-hidden className="shrink-0" />
+          <span aria-live="polite">{draw.count} entered</span>
+        </Row>
         {draw.entered && (
           <Row gap="2xs">
             <Check size={14} aria-hidden />

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { Eye, EyeOff, Globe, Lock, Pencil, Sparkles, Trash2, UserRound, Users } from 'lucide-react'
+import { Eye, EyeOff, Pencil, Sparkles, Trash2, UserRound } from 'lucide-react'
 import { useAccount, useStore } from '../../lib/client/react'
 import { useP2p } from '../../lib/client/p2p_react'
 import { accountLabel, handleName, p2pKey, p2pName, personName } from '../../lib/names'
@@ -9,15 +9,16 @@ import { displayName } from '../../lib/p2p/contacts'
 import { identityPerson, shownUser } from '../../lib/people'
 import { profileEditBlock } from '../../lib/policy'
 import { formatQualified } from '../../lib/qualified'
-import { AUDIENCES, type Post, type PostSource } from '../../lib/profile_posts/model'
+import type { Post, PostSource } from '../../lib/profile_posts/model'
 import { Button, IconButton, LinkButton } from '../controls'
 import { Covered } from '../covered'
 import { FaceAvatar } from '../face_avatar'
-import { Row, Stack, Surface } from '../layout'
+import { FirstLine, Row, Stack, Surface } from '../layout'
 import { useAction } from '../loaded'
 import { Name } from '../name'
 import { MessageTime } from '../timestamp'
 import { DialogActions, FieldError, Masked } from '../ui'
+import { PostAudience, PostText } from './content'
 import { PostInteractions } from './interactions'
 import { PostPhoto } from './photo'
 import { PostLink } from './share'
@@ -64,6 +65,7 @@ export type OpenAuthor = (post: Post, anchor: HTMLElement) => void
 // Mount the account or contact picture only when the author comes into view.
 // Keeping the slot fixed avoids moving the author link as the picture loads.
 function PostAvatar({ post, peer }: { post: Post; peer: boolean }) {
+  const size = 40
   const slot = useRef<HTMLSpanElement>(null)
   const [visible, show] = useState(false)
   const hidden = useStore(s => s.streamer || (!peer && s.blocked[post.author] === true))
@@ -89,11 +91,12 @@ function PostAvatar({ post, peer }: { post: Post; peer: boolean }) {
       gap="none"
       justify="center"
       aria-hidden
-      place="size-10 shrink-0"
+      place="shrink-0"
+      at={{ width: size, height: size }}
       look="rounded-full bg-surface-container-high text-on-surface-variant"
     >
       {visible && !hidden && person ? (
-        <FaceAvatar peer={peer} person={person} size={40} />
+        <FaceAvatar peer={peer} person={person} size={size} />
       ) : (
         <UserRound size={20} />
       )}
@@ -168,22 +171,17 @@ function PostBody({
         {shown && (
           <>
             {post.recommendation && (
-              <Row gap="xs" text="xs" ink="muted">
-                <Sparkles size={14} aria-hidden className="shrink-0" />
+              <Row gap="xs" align="start" text="xs" ink="muted">
+                <FirstLine>
+                  <Sparkles size={14} aria-hidden />
+                </FirstLine>
                 <Covered what="preview" look="wrap-anywhere">
                   <span className="sr-only">Recommended because </span>
                   <Masked text={post.recommendation} />
                 </Covered>
               </Row>
             )}
-            <Covered
-              as="p"
-              what="status"
-              dir="auto"
-              look="text-base leading-relaxed whitespace-pre-wrap wrap-anywhere"
-            >
-              <Masked text={post.body} own={own} />
-            </Covered>
+            <PostText text={post.body} own={own} />
             {(post.image || post.media) && <PostPhoto source={source} post={post} />}
             {source.kind === 'hosted' && (
               <PostInteractions post={post} source={source} changed={changed} />
@@ -213,19 +211,21 @@ export function PostCard({ source, post, open, edit, changed }: CardProps) {
   const confirmationId = useId()
   const removeButton = useRef<HTMLButtonElement>(null)
   const peer = source.kind === 'peer'
-  const AudienceIcon =
-    post.audience === 'public'
-      ? Globe
-      : post.audience === 'profile' || post.audience === 'contacts'
-        ? Users
-        : Lock
   const read = () => {
     action.fail(null)
     confirm(null)
     removeButton.current?.focus()
   }
   return (
-    <Surface as="article" aria-labelledby={authorId} gap="sm" tone="low" radius="lg" pad="md">
+    <Surface
+      as="article"
+      aria-labelledby={authorId}
+      gap="sm"
+      tone="low"
+      radius="lg"
+      pad="md"
+      look="wrap-anywhere"
+    >
       <Row as="header" gap="sm" justify="between" wrap>
         <LinkButton
           tone="strong"
@@ -250,9 +250,8 @@ export function PostCard({ source, post, open, edit, changed }: CardProps) {
                 <Name
                   of={handleName(formatQualified(post.author, account.conn.host), own)}
                   before="@"
-                  fit
                   dir="ltr"
-                  look="truncate text-sm font-normal text-on-surface-variant"
+                  look="wrap-anywhere text-sm font-normal text-on-surface-variant"
                 />
               </Stack>
             )}
@@ -265,13 +264,8 @@ export function PostCard({ source, post, open, edit, changed }: CardProps) {
       </Row>
       <PostBody source={source} post={post} changed={changed} visibility={visibility} />
       <Row as="footer" gap="xs" justify="between" wrap>
-        <Row as="span" gap="xs" text="xs" ink="muted">
-          <AudienceIcon size={14} aria-hidden className="shrink-0" />
-          <span className="wrap-anywhere">
-            {post.audience === 'public' ? 'Public' : AUDIENCES[post.audience]}
-          </span>
-        </Row>
-        <Row gap="2xs" wrap>
+        <PostAudience audience={post.audience} />
+        <Row gap="2xs" place="ml-auto" wrap>
           <PostLink source={source} post={post} shown={visibility.shown} />
           {own && mayChange && (
             <>

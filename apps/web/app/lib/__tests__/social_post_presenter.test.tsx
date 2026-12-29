@@ -131,6 +131,13 @@ test('the hosted composer presents enabled features only, with existing grants r
   const fresh = editor(hosted)
   expect(fresh).toContain('Add poll')
   expect(fresh).toContain('Add attachment')
+  const tools = fresh.match(/role="group" aria-label="Add to post".*?<\/div>/)?.[0]
+  expect(tools).toContain('Add attachment')
+  expect(tools).toContain('Record voice message')
+  expect(tools).toContain('Add poll')
+  expect(tools).toContain('flex-wrap')
+  expect(fresh).toContain('0 / 500 characters')
+  expect(editor(hosted, { ...item, body: '  🎈a  ' })).toContain('2 / 500 characters')
   expect(fresh).toContain('video/mp4')
   expect(fresh).toContain('audio/mpeg')
   expect(fresh).toContain('Content warning')
@@ -145,6 +152,10 @@ test('the hosted composer presents enabled features only, with existing grants r
   expect(publicEdit).toContain('Recommend this post')
   expect(publicEdit.match(/checked=""/g)).toHaveLength(3)
   expect(publicEdit).not.toContain('Add poll')
+  access.post_media = false
+  expect(editor(hosted)).toContain('Add poll')
+  expect(editor(hosted)).not.toContain('Add attachment')
+  access.post_media = true
   access.post_polls = access.post_video = access.post_audio = false
   const limited = editor(hosted)
   expect(limited).not.toContain('Add poll')
@@ -328,6 +339,16 @@ test('hosted interactions follow the body once and stay behind the same warning 
   expect(html.match(/3 replies/g)).toHaveLength(1)
   expect(html).toContain('localwalks')
   expect(html).toContain('Bookmark privately')
+  const buttons = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? []
+  for (const [label, icon, count] of [
+    ['Favourite', 'heart', 4],
+    ['Boost publicly', 'repeat-2', 1],
+  ] as const) {
+    const button = buttons.find(button => button.includes(`aria-label="${label} · ${count}"`))
+    expect(button).toContain('aria-pressed="false"')
+    expect(button).toContain('lucide-' + icon)
+    expect(button).toContain('>' + count + '</span>')
+  }
   const hidden = /Meadow path|3 replies|localwalks|Bookmark privately/
   expect(card({ ...published, sensitive: true })).not.toMatch(hidden)
   expect(card({ ...published, content_warning: 'Spoiler' })).not.toMatch(hidden)
@@ -358,12 +379,13 @@ test('the byline, buttons and multilingual body can reflow at normal and double 
   expect(form).toMatch(/<select[^>]*min-w-0[^>]*w-full/)
   expect(form).toMatch(/type="submit"[^>]*max-w-full/)
   // Reserve outer margins and both levels of panel padding on phones as well.
-  const avatar = Number(/\bsize-(\d+) shrink-0/.exec(html)?.[1]) / 4
-  expect(avatar).toBeGreaterThan(0)
+  const avatar = Number(/aria-hidden="true" style="width:(\d+)px;height:\1px"/.exec(html)?.[1])
+  expect(avatar).toBe(40)
+  expect(html).toMatch(/dir="ltr"[^>]*wrap-anywhere[^>]*>@alex@instance.test/)
   for (const width of [320, 360, 768, 1280]) {
     for (const rem of [16, 32]) {
       const inner = width - 5 * rem
-      expect(inner - avatar * rem - rem).toBeGreaterThanOrEqual(rem)
+      expect(inner - avatar - rem).toBeGreaterThanOrEqual(rem)
       if (inner < 3 * 44 + 4 * rem) {
         expect(html).toMatch(/<footer[^>]*flex-wrap/)
         expect(html).toMatch(/<header[^>]*flex-wrap/)

@@ -19,7 +19,7 @@ import { replaceSpoilers } from '../lib/spoilers'
 import { readBackup, writeBackup, type BackupSource } from '../lib/offline/backup'
 import { CHOICES, type Retention } from '../lib/offline/retention'
 import { Button, IconButton, ListRow, Select } from './controls'
-import { Row, Stack } from './layout'
+import { ActionGrid, Grid, Row, Stack } from './layout'
 import { Covered } from './covered'
 import { Name } from './name'
 import { SettingSwitch } from './settings_fields'
@@ -55,8 +55,8 @@ export function OfflineStorage() {
       />
       {open && (
         <Dialog top full title="Offline storage" onClose={() => setOpen(false)}>
-          <Stack gap="md">
-            <Row gap="sm" wrap look="wrap-anywhere">
+          <Stack gap="md" look="wrap-anywhere">
+            <Row gap="sm" lineGap="3xs" align="baseline" wrap>
               <Name of={accountLabel('@' + username)} />
               <Name of={instanceAddress(instance.host)} />
             </Row>
@@ -78,7 +78,13 @@ function retentionLabel(value: number, unit: string) {
   return value === Infinity ? `Unlimited ${unit}` : `${value.toLocaleString()} ${unit}`
 }
 
-function RetentionControls({ history, disabled }: { history: ViewedHistory; disabled?: boolean }) {
+export function RetentionControls({
+  history,
+  disabled,
+}: {
+  history: ViewedHistory
+  disabled?: boolean
+}) {
   const [policy, setPolicy] = useState<Retention>(() => history.retention())
   const [error, setError] = useState<string | null>(null)
   useEffect(() => setPolicy(history.retention()), [history])
@@ -99,14 +105,15 @@ function RetentionControls({ history, disabled }: { history: ViewedHistory; disa
       </option>
     ))
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" look="@container">
       <p className="text-sm font-medium text-on-surface">Automatic text retention</p>
       <p className="text-xs text-on-surface-variant">
         These limits apply only to recently viewed text. Downloads are separate.
       </p>
-      <Row gap="sm" wrap>
+      <Grid cols={1} gap="sm" align="end" look="@md:grid-cols-2">
         <Select
           label="Channel messages"
+          fill
           value={String(retentionChoice(policy.channels.count) ?? '')}
           disabled={disabled}
           onChange={event =>
@@ -123,6 +130,7 @@ function RetentionControls({ history, disabled }: { history: ViewedHistory; disa
         </Select>
         <Select
           label="Channel age"
+          fill
           value={String(retentionChoice(policy.channels.days) ?? '')}
           disabled={disabled}
           onChange={event =>
@@ -137,10 +145,9 @@ function RetentionControls({ history, disabled }: { history: ViewedHistory; disa
         >
           {options(CHOICES.channelDays, 'days')}
         </Select>
-      </Row>
-      <Row gap="sm" wrap>
         <Select
           label="Direct messages"
+          fill
           value={String(retentionChoice(policy.dms.count) ?? '')}
           disabled={disabled}
           onChange={event =>
@@ -157,6 +164,7 @@ function RetentionControls({ history, disabled }: { history: ViewedHistory; disa
         </Select>
         <Select
           label="Direct message age"
+          fill
           value={String(retentionChoice(policy.dms.days) ?? '')}
           disabled={disabled}
           onChange={event =>
@@ -171,7 +179,7 @@ function RetentionControls({ history, disabled }: { history: ViewedHistory; disa
         >
           {options(CHOICES.dmDays, 'days')}
         </Select>
-      </Row>
+      </Grid>
       <FieldError message={error} />
     </Stack>
   )
@@ -265,10 +273,8 @@ function Copies({ history }: { history: ViewedHistory }) {
     return (
       <Stack gap="md">
         <p className="text-sm text-on-surface">
-          Restore {restore.scopes.length} saved conversation{restore.scopes.length === 1 ? '' : 's'}
-          with {restore.scopes
-            .reduce((count, row) => count + row.rows.length, 0)
-            .toLocaleString()}{' '}
+          Restore {restore.scopes.length} saved conversation{restore.scopes.length === 1 ? '' : 's'}{' '}
+          with {restore.scopes.reduce((count, row) => count + row.rows.length, 0).toLocaleString()}{' '}
           message
           {restore.scopes.reduce((count, row) => count + row.rows.length, 0) === 1 ? '' : 's'}?
         </p>
@@ -321,7 +327,7 @@ function Copies({ history }: { history: ViewedHistory }) {
               account. Keep the ZIP file private.
             </p>
             <RetentionControls history={history} disabled={busy} />
-            <Row gap="sm" wrap>
+            <ActionGrid label="Saved text backups">
               <Button
                 disabled={busy}
                 onClick={() =>
@@ -378,7 +384,7 @@ function Copies({ history }: { history: ViewedHistory }) {
               >
                 Restore backup
               </Button>
-            </Row>
+            </ActionGrid>
             {rows === null ? (
               <p role="status">Loading saved text…</p>
             ) : (
@@ -387,24 +393,26 @@ function Copies({ history }: { history: ViewedHistory }) {
               )
             )}
             {rows?.map(copy => (
-              <Row key={copy.scope} gap="xs">
-                <ListRow
-                  label={<ScopeTitle copy={copy} />}
-                  description={plural(copy.held, 'message') + ' · ' + fmtSize(copy.bytes)}
-                  disabled={scope !== copy.scope}
-                  place="min-w-0 flex-1"
-                  onClick={() => setReading(copy.scope)}
-                  chevron={scope === copy.scope}
-                  wrap
-                />
+              <Row key={copy.scope} gap="xs" lineGap="none" wrap>
+                <Stack gap="none" place="grow basis-56">
+                  <ListRow
+                    label={<ScopeTitle copy={copy} />}
+                    description={plural(copy.held, 'message') + ' · ' + fmtSize(copy.bytes)}
+                    disabled={scope !== copy.scope}
+                    onClick={() => setReading(copy.scope)}
+                    chevron={scope === copy.scope}
+                    wrap
+                  />
+                </Stack>
                 <IconButton
+                  place="ml-auto"
                   icon={Trash2}
                   label="Remove saved text"
                   onClick={() => setRemove({ kind: 'one', copy })}
                 />
               </Row>
             ))}
-            <Row gap="sm" wrap>
+            <Row gap="sm" wrap look="empty:hidden">
               {!!after.length && (
                 <Button onClick={() => setAfter(after.slice(0, -1))}>Previous</Button>
               )}
@@ -525,9 +533,9 @@ function Reader({ history, scope, back }: { history: ViewedHistory; scope: Scope
       )}
       {page?.rows.map(m => (
         <Stack key={m.id} gap="xs">
-          <Row gap="sm" wrap>
+          <Row gap="sm" lineGap="3xs" align="baseline" wrap>
             <SavedAuthor message={m} />
-            <span className="text-xs text-on-surface-variant">
+            <span className="text-xs text-on-surface-variant tabular-nums">
               {new Date(m.created_at * 1000).toLocaleString()}
             </span>
           </Row>
@@ -535,7 +543,7 @@ function Reader({ history, scope, back }: { history: ViewedHistory; scope: Scope
             what="preview"
             as="p"
             dir="auto"
-            look="whitespace-pre-wrap break-words text-sm text-on-surface"
+            look="whitespace-pre-wrap wrap-anywhere text-sm text-on-surface"
           >
             <Masked text={replaceSpoilers(m.content, () => '[spoiler]')} by={m.author.username} />
           </Covered>

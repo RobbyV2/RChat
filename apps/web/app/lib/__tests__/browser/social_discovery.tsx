@@ -6,6 +6,7 @@ import { MediaLightbox } from '../../../components/media_lightbox'
 import { PaletteHost } from '../../../components/palette'
 import { MotionHost } from '../../../components/motion_host'
 import { PhoneNavigation } from '../../../components/phone_navigation'
+import { InboxButton } from '../../../components/inbox'
 import { callSource } from '../helpers/call_source'
 import SettingsMenu from '../../../components/settings_menu'
 import { AccountProvider } from '../../client/react'
@@ -29,6 +30,7 @@ const account = client.shown()
 const guest = location.search === '?guest'
 const linked = guest || location.search === '?public'
 const owner = location.search === '?owner'
+const server = location.search === '?member' ? 'pacific-coast-field-recordings' : null
 const token = linked ? null : Secret.of('local-browser-test')
 const viewer: Me = {
   username: 'sam',
@@ -84,7 +86,20 @@ const profile: Profile = {
   server_banner: null,
   server_bio: null,
   created_at: 1684756800,
-  member: null,
+  member: server
+    ? {
+        online: true,
+        is_creator: false,
+        is_admin: true,
+        joined_at: 1716379200,
+        perms: 0n,
+        role_ids: [],
+        roles: [],
+        timeout: null,
+        profile: null,
+        profile_locked_until: null,
+      }
+    : null,
 }
 account.api.setToken(token)
 account.store.setState(s => ({
@@ -100,7 +115,7 @@ account.store.setState(s => ({
   anim: { ...s.anim, on: false },
 }))
 const mark = account.lifetime.sessionMark()
-rememberProfile(profileKey(reader.username, null), profile, mark, mark)
+rememberProfile(profileKey(reader.username, server), profile, mark, mark)
 if (!linked) Object.assign(socialAccess(account), constant(policy))
 const compose = letterComposeIntent(account)
 const request = feedRequest(account)
@@ -125,13 +140,22 @@ account.api.call = (async (op: unknown) => {
 }) as typeof account.api.call
 
 const navigation = location.search === '?navigation'
-if (navigation) await client.calls.request(callSource(account, 'dm'), () => {})
+if (navigation) {
+  account.store.setState({
+    pings: { d2: { scope: 'd2', server: null, bulk: 3, bulkUntil: 10, ids: [] } },
+  })
+  await client.calls.request(callSource(account, 'dm'), () => {})
+}
 createRoot(
   document.body.appendChild(document.createElement(navigation || linked ? 'div' : 'main'))
 ).render(
   <AccountProvider session={account}>
     {navigation ? (
-      <PhoneNavigation id="phone" page="letters" show={() => {}} />
+      <div data-phone-shell>
+        <PhoneNavigation id="phone" page="letters" show={() => {}} />
+        <InboxButton />
+        <textarea data-composer aria-label="Message" rows={1} cols={8} />
+      </div>
     ) : linked ? (
       <>
         <MotionHost />
@@ -143,7 +167,7 @@ createRoot(
       <>
         <MotionHost />
         <Row gap="md" wrap place="min-w-0" aria-label="Test controls">
-          <ProfileButton user={reader} server={null}>
+          <ProfileButton user={reader} server={server}>
             Mira Torres
           </ProfileButton>
           <Button onClick={() => openPalette('', account)}>Commands</Button>

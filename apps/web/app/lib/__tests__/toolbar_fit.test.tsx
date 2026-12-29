@@ -18,6 +18,13 @@ describe('how much of the toolbar a row shows beside a name line', () => {
   test('narrower rows keep only the main buttons', () => {
     for (const w of [0, 319, 392, 463]) expect(toolbarFit(w)).toBe('tight')
   })
+
+  test('larger controls move into More before they cover the name at high zoom', () => {
+    expect(toolbarFit(760, 20)).toBe('full')
+    expect(toolbarFit(760, 24)).toBe('compact')
+    expect(toolbarFit(760, 32)).toBe('tight')
+    expect(toolbarFit(320, 8)).toBe('tight')
+  })
 })
 
 const action = (key: string, label: string, icon: ToolbarAction['icon']): ToolbarAction => ({
@@ -62,6 +69,8 @@ describe('the toolbar buttons', () => {
   test('the toolbar is the group its buttons hide by', () => {
     const bar = html.match(/<div role="toolbar"[^>]*class="([^"]*)"/)?.[1].split(' ') ?? []
     expect(bar).toContain('group/bar')
+    expect(bar).toContain('max-w-5/6')
+    expect(bar).toContain('overflow-x-auto')
   })
 
   test('the quick reactions leave a compact or tight toolbar', () => {

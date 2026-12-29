@@ -16,7 +16,7 @@ import { LiveAudio } from '../../lib/transcription/live'
 import { captionFeed, captionStage, remoteCaptionFeed } from '../../lib/transcription/live_call'
 import { CallButton, IconButton, LinkButton } from '../controls'
 import { Covered } from '../covered'
-import { Row, Surface } from '../layout'
+import { FirstLine, Row, Surface } from '../layout'
 import { Name } from '../name'
 import { CaptionInput } from '../voice_playback'
 import { useCaptionSession } from './index'
@@ -176,18 +176,24 @@ function Speech({ line }: { line: View['line'] }) {
   const { plan } = useOptions()
   const remote = plan.prefs.provider === 'remote'
   return (
-    <Row gap="sm" justify={line ? 'start' : 'center'}>
+    <Row gap="xs" align="start" justify={line ? 'start' : 'center'} text={line ? undefined : 'sm'}>
       {remote ? (
-        <span
-          role="img"
-          aria-label="Using an external transcription service"
-          title="Using an external transcription service"
-          className="shrink-0 text-primary"
-        >
-          <CloudUpload size={16} aria-hidden />
-        </span>
+        <FirstLine>
+          <span
+            role="img"
+            aria-label="Using an external transcription service"
+            title="Using an external transcription service"
+            className="text-primary"
+          >
+            <CloudUpload size={16} aria-hidden />
+          </span>
+        </FirstLine>
       ) : (
-        !line && <Captions size={16} aria-hidden />
+        !line && (
+          <FirstLine>
+            <Captions size={16} aria-hidden />
+          </FirstLine>
+        )
       )}
       {line ? (
         <Covered what="preview" as="p" place="min-w-0" look="wrap-anywhere">
@@ -197,7 +203,7 @@ function Speech({ line }: { line: View['line'] }) {
           </bdi>
         </Covered>
       ) : (
-        <span className="text-sm text-on-surface-variant">
+        <span className="min-w-0 wrap-anywhere text-on-surface-variant">
           {remote ? 'External captions on' : 'Listening for speech…'}
         </span>
       )}
@@ -220,7 +226,7 @@ export function CaptionLine({ claim, dock = false }: { claim: CallClaim; dock?: 
       role="status"
       aria-label="Live captions"
       aria-atomic
-      pad="md"
+      pad={dock ? 'sm' : 'md'}
       inset="bar"
       tone={error ? 'error' : 'high'}
       radius="lg"
@@ -228,17 +234,23 @@ export function CaptionLine({ claim, dock = false }: { claim: CallClaim; dock?: 
       place="max-h-24 w-full max-w-prose shrink-0 self-center overflow-y-auto"
     >
       {error ? (
-        <Row gap="sm">
-          <span className="min-w-0 flex-1 wrap-anywhere">{error}</span>
-          <LinkButton onClick={start}>Retry</LinkButton>
-          <IconButton icon={X} label="Dismiss caption error" size="sm" onClick={stop} />
+        <Row gap="xs" wrap>
+          <span className="min-w-0 grow basis-40 wrap-anywhere">{error}</span>
+          <Row gap="xs" place="ml-auto">
+            <LinkButton onClick={start}>Retry</LinkButton>
+            <IconButton icon={X} label="Dismiss caption error" size="sm" onClick={stop} />
+          </Row>
         </Row>
       ) : active && !paused ? (
         <Speech line={line} />
       ) : (
-        <Row gap="sm" justify="center" text="sm" ink="muted">
-          <Captions size={16} aria-hidden />
-          {paused ? 'Captions paused while deafened' : 'Starting captions…'}
+        <Row gap="xs" align="start" justify="center" text="sm" ink="muted">
+          <FirstLine>
+            <Captions size={16} aria-hidden />
+          </FirstLine>
+          <span className="min-w-0 wrap-anywhere">
+            {paused ? 'Captions paused while deafened' : 'Starting captions…'}
+          </span>
         </Row>
       )}
     </Surface>

@@ -8,8 +8,9 @@ import { Secret } from '../../../lib/secret'
 import { errorText } from '../../../lib/slices/ctx'
 import { Covered } from '../../covered'
 import { Button, Select, TextField } from '../../controls'
-import { Row, Stack, Surface } from '../../layout'
+import { Grid, Inset, Row, Stack, Surface } from '../../layout'
 import { Loaded, useAccountSource, useAction, useRefreshWhen } from '../../loaded'
+import { PageHeading } from '../../settings_page'
 import { useConfirmation } from '../../sso/use_confirmation'
 import { FieldError, Masked } from '../../ui'
 import { SaveSecret } from './credentials'
@@ -52,27 +53,32 @@ function Register({ created }: { created(id: string, secret: string | null): voi
       { text: errorText }
     )
   return (
-    <Stack
+    <Inset
       as="form"
-      gap="md"
+      pad="md"
+      inset="sides"
+      gap="sm"
+      look="@container"
       onSubmit={event => {
         event.preventDefault()
         register()
       }}
     >
-      <h3 className="font-medium">New application</h3>
+      <h2 className="text-sm font-medium">New application</h2>
       <OwnerNotice />
-      <TextField
-        label="Application name"
-        required
-        value={name}
-        maxLength={32}
-        onChange={e => setName(e.target.value)}
-      />
-      <Select label="Client type" value={type} onChange={e => setType(e.target.value)}>
-        <option value="confidential">Confidential · runs on a server</option>
-        <option value="public">Public · runs on someone’s device</option>
-      </Select>
+      <Grid cols={1} gap="sm" align="end" look="@xl:grid-cols-2">
+        <TextField
+          label="Application name"
+          required
+          value={name}
+          maxLength={32}
+          onChange={e => setName(e.target.value)}
+        />
+        <Select label="Client type" fill value={type} onChange={e => setType(e.target.value)}>
+          <option value="confidential">Confidential · runs on a server</option>
+          <option value="public">Public · runs on someone’s device</option>
+        </Select>
+      </Grid>
       <TextField
         label="Sign-in redirect address (optional)"
         value={redirect}
@@ -83,7 +89,7 @@ function Register({ created }: { created(id: string, secret: string | null): voi
       <Button type="submit" variant="filled" place="self-start" disabled={busy || !name.trim()}>
         Register application
       </Button>
-    </Stack>
+    </Inset>
   )
 }
 
@@ -105,7 +111,7 @@ function Invitation({ invite, refresh }: { invite: ApplicationInvitation; refres
     )
   return (
     <Surface tone="low" pad="md" gap="sm" radius="lg">
-      <strong className="break-words">
+      <strong className="wrap-anywhere">
         <Covered what="value">
           <Masked text={invite.name} />
         </Covered>
@@ -162,9 +168,9 @@ function Directory({ select }: { select(id: string, secret?: string | null): voi
     list.refresh()
   }
   return (
-    <Stack gap="lg">
+    <Stack gap="lg" look="wrap-anywhere">
       <Stack as="section" gap="sm">
-        <h3 className="font-medium">Your applications</h3>
+        <PageHeading>Your applications</PageHeading>
         <Loaded load={apps} what="your applications" empty="No applications yet.">
           {items =>
             items.length ? (
@@ -172,19 +178,23 @@ function Directory({ select }: { select(id: string, secret?: string | null): voi
                 <ApplicationTile app={app} key={app.id} open={() => select(app.id)} />
               ))
             ) : (
-              <p>No applications yet.</p>
+              <Inset as="p" pad="md" inset="sides" text="sm" ink="muted">
+                No applications yet.
+              </Inset>
             )
           }
         </Loaded>
       </Stack>
       <Stack as="section" gap="sm">
-        <h3 className="font-medium">Invitations</h3>
+        <PageHeading>Invitations</PageHeading>
         <Loaded load={invitations} what="your invitations" empty="No invitations.">
           {items =>
             items.length ? (
               items.map(invite => <Invitation invite={invite} key={invite.id} refresh={refresh} />)
             ) : (
-              <p>No invitations.</p>
+              <Inset as="p" pad="md" inset="sides" text="sm" ink="muted">
+                No invitations.
+              </Inset>
             )
           }
         </Loaded>
@@ -192,7 +202,9 @@ function Directory({ select }: { select(id: string, secret?: string | null): voi
       {canRegister ? (
         <Register created={select} />
       ) : (
-        <p>Registration of new applications is turned off on this site.</p>
+        <Inset as="p" pad="md" inset="sides" text="sm" ink="muted">
+          Registration of new applications is turned off on this site.
+        </Inset>
       )}
       {canRegister && metadata && <ServiceDescription onAdopt={refresh} />}
     </Stack>

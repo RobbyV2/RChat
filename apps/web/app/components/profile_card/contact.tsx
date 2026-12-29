@@ -83,7 +83,7 @@ export function ContactActions({
   const recipient = local && mail ? localLetterRecipient(account, username) : null
   return (
     <Stack gap="xs">
-      <Row role="group" aria-label="Contact" gap="xs" wrap>
+      <Row role="group" aria-label="Contact" gap="xs" align="stretch" wrap>
         {follow && local && <FollowAuthor username={username} server={server} />}
         <Button
           variant="filled"

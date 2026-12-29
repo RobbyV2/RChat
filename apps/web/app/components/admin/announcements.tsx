@@ -7,7 +7,8 @@ import { orMissing } from '../../lib/api_errors'
 import { errorText, useStore } from '../../lib/store'
 import { PageRow, type PageGroupOf } from '../settings_page'
 import { Button, TextField } from '../controls'
-import { Grid, Row, Stack, Surface } from '../layout'
+import { ROW_INSET } from '../../lib/layout'
+import { Grid, Inset, Row, Stack } from '../layout'
 import { Loaded, useAccountSource, useRefreshOn } from '../loaded'
 import { ops } from '../../lib/asks'
 
@@ -76,7 +77,7 @@ function Editor() {
     <>
       <Stack
         as="form"
-        gap="md"
+        gap="sm"
         onSubmit={e => {
           e.preventDefault()
           void save()
@@ -94,7 +95,7 @@ function Editor() {
             />
           </Stack>
         </label>
-        <Grid cols={{ base: 1, sm: 2 }} gap="md">
+        <Grid cols="cards" align="end" gap="sm">
           <label className="min-w-0 text-sm">
             <Stack as="span" gap="2xs">
               Start (leave blank for now)
@@ -119,10 +120,12 @@ function Editor() {
             </Stack>
           </label>
         </Grid>
-        <p className="text-xs text-on-surface-variant">Dates use your local time.</p>
-        <Button type="submit" variant="filled" size="md" disabled={busy} place="self-start">
-          {start ? 'Schedule announcement' : 'Publish now'}
-        </Button>
+        <Row gap="sm" wrap justify="between">
+          <p className="text-xs text-on-surface-variant">Dates use your local time.</p>
+          <Button type="submit" variant="filled" size="md" disabled={busy}>
+            {start ? 'Schedule announcement' : 'Publish now'}
+          </Button>
+        </Row>
       </Stack>
       {error && (
         <p role="alert" className="text-sm text-error">
@@ -138,7 +141,7 @@ function Editor() {
           rows === null ? (
             <p>Announcements are unavailable on this server version.</p>
           ) : (
-            <Stack gap="xl">
+            <Inset {...ROW_INSET} gap="md">
               {form}
               <Stack gap="sm">
                 <h3 className="text-sm font-medium">Active and upcoming</h3>
@@ -146,7 +149,7 @@ function Editor() {
                   <p className="text-sm text-on-surface-variant">No announcements.</p>
                 )}
                 {rows.map(a => (
-                  <Surface key={a.id} tone="plain" radius="none" border="top" pad="sm">
+                  <Inset key={a.id} border="top" pad="xs" inset="ends">
                     <Row gap="sm" wrap>
                       <div className="min-w-0 grow basis-48">
                         <p className="break-words text-sm">{a.message}</p>
@@ -159,10 +162,10 @@ function Editor() {
                         Remove
                       </Button>
                     </Row>
-                  </Surface>
+                  </Inset>
                 ))}
               </Stack>
-            </Stack>
+            </Inset>
           )
         }
       </Loaded>

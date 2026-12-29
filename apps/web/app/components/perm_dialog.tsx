@@ -151,10 +151,10 @@ export function HostedRules({
     return (
       <Surface pad="sm" tone="low" radius="lg">
         <Row gap="sm" wrap>
-          <Lock size={14} className="shrink-0 text-on-surface-variant" />
-          <span className="min-w-0 flex-1 text-xs text-on-surface-variant">
-            Confirm to open this channel
-          </span>
+          <Row gap="xs" place="grow basis-40" text="xs" ink="muted">
+            <Lock size={14} className="shrink-0" />
+            <span>Confirm to open this channel</span>
+          </Row>
           <Button onClick={() => askStaffView(channel.id)}>Open channel</Button>
         </Row>
       </Surface>

@@ -55,7 +55,7 @@ function Audit({ id, revision }: { id: string; revision: number }) {
         <Stack gap="sm">
           {entries.map(entry => (
             <Row key={entry.id} gap="sm" wrap justify="between">
-              <span className="break-words">
+              <span className="min-w-0 grow basis-40 wrap-anywhere">
                 {entry.action.startsWith('site.')
                   ? entry.action.slice(5).replaceAll('_', ' ') + ' by the site'
                   : entry.action}
@@ -328,14 +328,15 @@ function Workspace({
   const owner = app.role === 'owner'
   return (
     <Stack gap="md">
-      <Row gap="sm" wrap>
-        <h3 className="break-words font-medium">
+      <Row gap="sm" lineGap="2xs" wrap align="baseline">
+        <h3 className="min-w-0 font-medium wrap-anywhere">
           <Masked text={app.name} />
         </h3>
         <span className="text-sm text-on-surface-variant">{app.role}</span>
       </Row>
       <Chips
         label="Application pages"
+        compact
         automatic
         value={tab}
         options={tabs
@@ -422,7 +423,7 @@ export function ApplicationEditor({ id, back }: { id: string; back(): void }) {
   const version = revision + local
   useRefreshWhen(source, version)
   return (
-    <Stack gap="lg">
+    <Stack gap="sm" look="wrap-anywhere">
       <Button place="self-start" onClick={back}>
         Back to applications
       </Button>

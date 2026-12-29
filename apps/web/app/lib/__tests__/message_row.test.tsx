@@ -56,6 +56,34 @@ describe('a message row', () => {
     expect(chip).toContain('2 replies')
   })
 
+  test('reactions, picker and replies share one wrapping row without adding actions for readers', () => {
+    const m = msg(7, {
+      reply_count: 1,
+      reactions: [{ emoji: '👍', count: 3, me: true, first_at: 1 }],
+    })
+    const html = row({ m, chip: true, canReact: true, canUnreact: true })
+    const bar = html.match(/<div data-reactions=.*?<\/div>/)?.[0] ?? ''
+    expect(bar).toContain('flex-wrap')
+    const buttons = bar.match(/<button[^>]*>/g) ?? []
+    expect(buttons).toHaveLength(3)
+    expect(buttons[0]).toContain('aria-label="👍, 3 reactions, including you"')
+    expect(buttons[0]).toContain('aria-pressed="true"')
+    expect(buttons[0]).toContain('data-long-press')
+    expect(buttons[1]).toContain('aria-label="Add reaction"')
+    expect(buttons[1]).toContain('aria-haspopup="dialog"')
+    expect(buttons[2]).toContain('data-thread-chip')
+    expect(bar).toContain('1 reply')
+    for (const [i, button] of buttons.entries())
+      expect(button).toContain(`class="inline-flex ${chipLook(i === 0, 'reaction')}"`)
+
+    const read = row({ m, chip: true })
+    expect(read).toContain('data-reaction="👍"')
+    expect(read).toContain('1 reply')
+    expect(read).not.toContain('data-add-reaction')
+    expect(row({ m: msg(8), chip: true, canReact: true })).not.toContain('data-reactions=')
+    expect(row({ chip: true, canReact: true })).toContain('data-add-reaction')
+  })
+
   test('a row of a thread deletes a reply', () => {
     expect(labels(row({ inThread: true, canDelete: true }))).toContain(
       'Delete reply (hold Shift to skip confirmation)'

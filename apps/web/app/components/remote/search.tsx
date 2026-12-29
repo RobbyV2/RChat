@@ -101,9 +101,17 @@ function SearchForm({ place, channel, mode }: Props & { mode: Mode }) {
   }
   return (
     <Surface pad="sm" radius="lg" gap="sm">
-      <Row gap="xs" wrap>
-        {directory ? 'Public servers' : <Covered what="channel">#{channel.name}</Covered>}
-        on <Name of={instanceAddress(place.host)} />
+      <Row gap="xs" wrap lineGap="3xs" text="sm">
+        {directory ? (
+          'Public servers'
+        ) : (
+          <Covered what="channel" look="wrap-anywhere">
+            #{channel.name}
+          </Covered>
+        )}
+        <span className="min-w-0 wrap-anywhere">
+          on <Name of={instanceAddress(place.host)} />
+        </span>
         <HostChip host={place.host} />
       </Row>
       <TextField
@@ -123,7 +131,7 @@ function SearchForm({ place, channel, mode }: Props & { mode: Mode }) {
         {directory ? 'Search public servers' : 'Search messages'}
       </Button>
       {search && (
-        <div className="max-h-80 overflow-y-auto">
+        <div className="max-h-80 overflow-y-auto overscroll-contain">
           {directory ? (
             <Directory host={place.host} search={search} />
           ) : (
@@ -179,15 +187,20 @@ export function MatchText({ host, message }: { host: string; message: Message })
   const own = useStore(s => by === s.me?.username + '@' + (homeHost(s) || account.conn.host))
   return (
     <Stack gap="2xs">
-      <Row gap="xs" align="baseline" wrap>
+      <Row gap="xs" align="baseline" wrap lineGap="3xs">
         <Name as="strong" of={handleName(by, own)} look="text-sm wrap-anywhere" />
         {Math.abs(message.created_at) <= STAMP_MAX && (
-          <ShortTime ts={message.created_at} className="text-xs text-on-surface-variant" />
+          <ShortTime
+            ts={message.created_at}
+            className="max-w-full text-xs wrap-anywhere text-on-surface-variant tabular-nums"
+          />
         )}
       </Row>
-      <Covered what="preview" as="p" look="wrap-anywhere whitespace-pre-wrap text-sm">
-        <Masked own={own} text={message.content} />
-      </Covered>
+      {message.content.trim() && (
+        <Covered what="preview" as="p" look="wrap-anywhere whitespace-pre-wrap text-sm">
+          <Masked own={own} text={message.content} />
+        </Covered>
+      )}
     </Stack>
   )
 }

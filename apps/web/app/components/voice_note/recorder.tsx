@@ -37,10 +37,12 @@ function RecordingTime({ started }: { started: number }) {
     [started, time]
   )
   return (
-    <Row gap="sm">
-      <Mic size={18} aria-hidden className="text-error" />
-      <span role="status">Recording</span>
-      <span role="timer" className="ml-auto tabular-nums">
+    <Row gap="sm" lineGap="2xs" wrap>
+      <Row as="span" gap="xs" role="status">
+        <Mic size={18} aria-hidden className="shrink-0 text-error" />
+        Recording
+      </Row>
+      <span role="timer" dir="ltr" className="ml-auto tabular-nums">
         {fmtDuration(seconds)} / {fmtDuration(RECORD_SECONDS)}
       </span>
     </Row>
@@ -62,13 +64,16 @@ function Preview({ file, failed }: { file: File; failed(): void }) {
   }, [file])
   return (
     <>
-      <p role="status">Preview recording · {fmtSize(file.size)}</p>
+      <Row as="p" gap="sm" lineGap="2xs" wrap role="status">
+        Preview recording
+        <span className="ml-auto text-on-surface-variant tabular-nums">{fmtSize(file.size)}</span>
+      </Row>
       <audio
         aria-label="Voice message preview"
         ref={player}
         controls
         preload="metadata"
-        className="w-full"
+        className="block w-full min-w-0"
         onError={failed}
       />
     </>
@@ -165,8 +170,34 @@ export function VoiceRecorder({ disabled, maxBytes, trigger, onRecorded }: Props
         />
       )}
       {step && !blocked && (
-        <TopDialog labelledBy={title} backdrop onCancel={() => !busy && cancel()}>
-          <Stack gap="md" text="sm">
+        <TopDialog
+          labelledBy={title}
+          backdrop
+          onCancel={() => !busy && cancel()}
+          actions={
+            <Row gap="xs" lineGap="2xs" justify="end" wrap>
+              <Button disabled={busy} onClick={cancel}>
+                Cancel
+              </Button>
+              {step.kind === 'recording' && (
+                <Button icon={Square} variant="filled-danger" onClick={step.stop}>
+                  Stop recording
+                </Button>
+              )}
+              {(step.kind === 'error' || step.kind === 'preview') && (
+                <Button disabled={busy} onClick={start}>
+                  Record again
+                </Button>
+              )}
+              {step.kind === 'preview' && (
+                <Button icon={Check} variant="filled" busy={busy} onClick={attach}>
+                  Attach recording
+                </Button>
+              )}
+            </Row>
+          }
+        >
+          <Stack gap="sm" text="sm">
             <h2 id={title} className="text-lg font-medium">
               Voice message
             </h2>
@@ -195,26 +226,6 @@ export function VoiceRecorder({ disabled, maxBytes, trigger, onRecorded }: Props
                 <FieldError message={step.error ?? null} />
               </>
             )}
-            <Row gap="sm" justify="end" wrap>
-              <Button disabled={busy} onClick={cancel}>
-                Cancel
-              </Button>
-              {step.kind === 'recording' && (
-                <Button icon={Square} variant="filled-danger" onClick={step.stop}>
-                  Stop recording
-                </Button>
-              )}
-              {(step.kind === 'error' || step.kind === 'preview') && (
-                <Button disabled={busy} onClick={start}>
-                  Record again
-                </Button>
-              )}
-              {step.kind === 'preview' && (
-                <Button icon={Check} variant="filled" busy={busy} onClick={attach}>
-                  Attach recording
-                </Button>
-              )}
-            </Row>
           </Stack>
         </TopDialog>
       )}

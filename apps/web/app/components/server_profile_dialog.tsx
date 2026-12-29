@@ -46,7 +46,7 @@ import { BannerPicker } from './settings_menu'
 import { useLook } from './shown_user'
 import { useNow } from './timeout_dialog'
 import { Button, CheckRow, TextField } from './controls'
-import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
+import { FirstLine, Grid, Row, Stack, Surface, Inset, Lift } from './layout'
 import { Chips, Dialog, DialogActions, FieldError, Masked } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { UserAvatar } from './user_avatar'
@@ -115,7 +115,7 @@ function Preview({ source, draft }: { source: Shown; draft: ProfileDraft }) {
   )
   return (
     <Grid data-profile-preview aria-label="Preview" role="group" cols={{ base: 1, sm: 2 }} gap="md">
-      <Surface pad="md" gap="md" row tone="plain" align="stretch" look="bg-surface" place="min-w-0">
+      <Surface pad="md" gap="md" row tone="plain" look="bg-surface" place="min-w-0">
         <span className="shrink-0">{source.avatar(asAccount(user, 'editor'), 36)}</span>
         <div className="min-w-0">
           {name}
@@ -235,7 +235,7 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
         e.preventDefault()
         submit()
       }}
-      gap="lg"
+      gap="md"
     >
       {line && (
         <Surface
@@ -247,20 +247,22 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
           tone="error"
           radius="lg"
         >
-          <Row as="span" gap="sm" align="start">
-            <Lock size={16} className="shrink-0" aria-hidden />
-            <span className="text-sm">{line}</span>
+          <Row as="span" gap="sm" align="start" text="sm">
+            <FirstLine>
+              <Lock size={16} aria-hidden />
+            </FirstLine>
+            <span>{line}</span>
           </Row>
         </Surface>
       )}
       <Preview source={source} draft={shown} />
-      <Stack as="fieldset" disabled={locked || busy} gap="lg">
+      <Stack as="fieldset" disabled={locked || busy} gap="md">
         {source.names ? (
           <Stack gap="sm">
             <label htmlFor={nameId} className={labelCls}>
               Server name
             </label>
-            <Row gap="sm" align="stretch">
+            <Row gap="sm" align="stretch" justify="end" wrap>
               <NameInput
                 id={nameId}
                 value={draft.name}
@@ -268,7 +270,7 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
                 onChange={e => change({ name: e.target.value })}
                 placeholder={account.display_name}
                 autoComplete="off"
-                className={`${fieldShapeLook} min-w-0 flex-1 ${fieldEdge(false)}`}
+                className={`${fieldShapeLook} basis-40 ${fieldEdge(false)}`}
               />
               {draft.name !== '' && (
                 <Button onClick={() => change({ name: '' })}>Use {origin} name</Button>
@@ -295,23 +297,25 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
         )}
         <Stack gap="sm">
           {draft.avatar === null ? (
-            <Row gap="md" wrap>
+            <>
               <span className={labelCls}>Avatar</span>
-              {source.avatar(asAccount(account, 'editor'), 32)}
-              <span className="text-xs text-on-surface-variant">As on your {origin}</span>
-              <Button
-                onClick={() =>
-                  change({
-                    avatar: {
-                      kind: account.avatar_kind,
-                      color: account.avatar_color ?? (kind === 'color' ? DEFAULT_COLOR : null),
-                    },
-                  })
-                }
-              >
-                Change for this server
-              </Button>
-            </Row>
+              <Row gap="md" wrap>
+                {source.avatar(asAccount(account, 'editor'), 32)}
+                <span className="text-xs text-on-surface-variant">As on your {origin}</span>
+                <Button
+                  onClick={() =>
+                    change({
+                      avatar: {
+                        kind: account.avatar_kind,
+                        color: account.avatar_color ?? (kind === 'color' ? DEFAULT_COLOR : null),
+                      },
+                    })
+                  }
+                >
+                  Change for this server
+                </Button>
+              </Row>
+            </>
           ) : (
             <>
               <AvatarPicker
@@ -363,15 +367,13 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
             aria-describedby={`${bioId}-count`}
             className={`${fieldShapeLook} resize-none ${fieldEdge(left < 0)}`}
           />
-          <Row gap="md" justify="between">
-            {draft.bio !== '' ? (
+          <Row gap="sm" lineGap="none" wrap>
+            {draft.bio !== '' && (
               <Button onClick={() => change({ bio: '' })}>Use {origin} description</Button>
-            ) : (
-              <span />
             )}
             <span
               id={`${bioId}-count`}
-              className={`text-xs tabular-nums ${left < 0 ? 'text-error' : 'text-on-surface-variant'}`}
+              className={`ml-auto shrink-0 text-xs tabular-nums ${left < 0 ? 'text-error' : 'text-on-surface-variant'}`}
             >
               <span className="sr-only" aria-live="polite">
                 {charsLeft(left, 20)}
@@ -391,7 +393,7 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
         >
           Reset all
         </Button>
-        <Row as="span" gap="sm">
+        <Row as="span" gap="sm" lineGap="2xs" place="ml-auto" justify="end" wrap>
           <Button size="md" onClick={onClose}>
             {locked ? 'Close' : 'Cancel'}
           </Button>
@@ -546,12 +548,15 @@ export function ProfileReset({
         {lock.locked && (
           <Surface data-profile-reset-locked pad="md" inset="bar" tone="error" radius="lg">
             <Row gap="sm" wrap>
-              <Lock size={16} className="shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1 text-sm">
+              <Row as="span" gap="sm" align="start" text="sm" place="grow basis-40">
+                <FirstLine>
+                  <Lock size={16} aria-hidden />
+                </FirstLine>
                 {lock.until === null ? 'Locked until unlocked' : `Locked until ${when(lock.until)}`}
-              </span>
+              </Row>
               <Button
                 variant="danger"
+                place="ml-auto"
                 onClick={() => {
                   void source.unlock()
                   onClose()

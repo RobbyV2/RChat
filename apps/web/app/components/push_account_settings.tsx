@@ -4,9 +4,10 @@ import { useState } from 'react'
 import { useStore } from '../lib/client/react'
 import { readQuiet, type QuietHours, type PushKind } from '../lib/notify'
 import { Button, TextField } from './controls'
-import { Row, Stack } from './layout'
+import { Grid, Stack } from './layout'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { sectionCls } from './ui'
+import { PageHeading } from './settings_page'
+import { rowInsetLook } from '../lib/layout'
 
 const kinds = [
   ['dms', 'Direct messages'],
@@ -45,7 +46,10 @@ function QuietForm({
       />
       {quiet && (
         <SettingNotes>
-          <form
+          <Stack
+            as="form"
+            gap="sm"
+            look="@container"
             onSubmit={e => {
               e.preventDefault()
               const value = readQuiet({
@@ -63,48 +67,37 @@ function QuietForm({
               save(value)
             }}
           >
-            <Stack gap="sm">
-              <Row gap="sm" wrap>
-                <label className="text-sm">
-                  From
-                  <TextField
-                    type="time"
-                    required
-                    named="outside"
-                    value={start}
-                    onChange={e => setStart(e.target.value)}
-                  />
-                </label>
-                <label className="text-sm">
-                  Until
-                  <TextField
-                    type="time"
-                    required
-                    named="outside"
-                    value={end}
-                    onChange={e => setEnd(e.target.value)}
-                  />
-                </label>
-              </Row>
-              <label className="text-sm">
-                Time zone
-                <TextField
-                  required
-                  named="outside"
-                  value={zone}
-                  autoComplete="off"
-                  maxLength={100}
-                  onChange={e => setZone(e.target.value)}
-                />
-              </label>
-              {error && (
-                <p role="alert" className="text-xs text-error">
-                  {error}
-                </p>
-              )}
-              <Button type="submit">Save quiet hours</Button>
-            </Stack>
-          </form>
+            <Grid cols={1} gap="sm" look="@xs:grid-cols-2">
+              <TextField
+                type="time"
+                required
+                label="From"
+                value={start}
+                onChange={e => setStart(e.target.value)}
+              />
+              <TextField
+                type="time"
+                required
+                label="Until"
+                value={end}
+                onChange={e => setEnd(e.target.value)}
+              />
+            </Grid>
+            <TextField
+              required
+              label="Time zone"
+              value={zone}
+              autoComplete="off"
+              maxLength={100}
+              onChange={e => setZone(e.target.value)}
+            />
+            {error && (
+              <p role="alert" className="text-xs text-error">
+                {error}
+              </p>
+            )}
+            <Button type="submit">Save quiet hours</Button>
+          </Stack>
         </SettingNotes>
       )}
     </Stack>
@@ -123,25 +116,25 @@ export function PushAccountSettings() {
   const count = choices.filter(([key]) => prefs.kinds?.[key] !== false).length
   return (
     <section>
-      <p className={sectionCls}>Account notifications</p>
-      <SettingNotes>
-        <details>
-          <summary className="cursor-pointer text-sm font-medium">
-            Alert types{' '}
-            <span className="text-xs font-normal text-on-surface-variant">
-              {count} of {choices.length} on
-            </span>
-          </summary>
-          {choices.map(([key, label]) => (
-            <SettingSwitch
-              key={key}
-              label={label}
-              value={prefs.kinds?.[key] !== false}
-              onChange={on => setKind(key, on)}
-            />
-          ))}
-        </details>
-      </SettingNotes>
+      <PageHeading>Account notifications</PageHeading>
+      <details>
+        <summary
+          className={`${rowInsetLook} app-target cursor-pointer text-sm font-medium wrap-anywhere`}
+        >
+          Alert types{' '}
+          <span className="text-xs font-normal text-on-surface-variant">
+            {count} of {choices.length} on
+          </span>
+        </summary>
+        {choices.map(([key, label]) => (
+          <SettingSwitch
+            key={key}
+            label={label}
+            value={prefs.kinds?.[key] !== false}
+            onChange={on => setKind(key, on)}
+          />
+        ))}
+      </details>
       <QuietForm key={JSON.stringify(quiet)} quiet={quiet} save={setQuiet} />
     </section>
   )

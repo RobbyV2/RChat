@@ -122,27 +122,35 @@ function ThreadEntry({
       >
         <Surface pad="md" gap="2xs" tone="plain" radius="none">
           <Row as="span" gap="sm">
-            {peer ? (
-              <KeyAvatar person={shownUser(m.author, null)} size={24} />
-            ) : (
-              <ShownAvatar user={m.author} server={server} size={24} />
-            )}
-            {peer ? (
-              <Name
-                of={p2pName(m.author.display_name, own)}
-                place="min-w-0"
-                look="truncate text-sm font-medium text-on-surface"
+            <Row as="span" gap="sm" wrap lineGap="3xs">
+              <Row as="span" gap="sm" place="max-w-full">
+                {peer ? (
+                  <KeyAvatar person={shownUser(m.author, null)} size={24} />
+                ) : (
+                  <ShownAvatar user={m.author} server={server} size={24} />
+                )}
+                {peer ? (
+                  <Name
+                    of={p2pName(m.author.display_name, own)}
+                    place="min-w-0"
+                    look="truncate text-sm font-medium text-on-surface"
+                  />
+                ) : (
+                  <ShownName
+                    user={m.author}
+                    server={server}
+                    fit
+                    place="min-w-0"
+                    look="truncate text-sm font-medium text-on-surface"
+                  />
+                )}
+              </Row>
+              <MessageTime
+                ts={m.created_at}
+                className="max-w-full text-xs wrap-anywhere text-on-surface-variant"
               />
-            ) : (
-              <ShownName
-                user={m.author}
-                server={server}
-                place="min-w-0"
-                look="truncate text-sm font-medium text-on-surface"
-              />
-            )}
-            <MessageTime ts={m.created_at} className="shrink-0 text-xs text-on-surface-variant" />
-            {m.expires_at != null && <DeadlineMark at={m.expires_at} />}
+              {m.expires_at != null && <DeadlineMark at={m.expires_at} />}
+            </Row>
             {row.pinged && (
               <span
                 data-thread-pinged
@@ -169,13 +177,12 @@ function ThreadEntry({
               </span>
             )}
           </span>
-          <Row as="span" gap="xs">
-            <MessageSquareText size={12} className="shrink-0 text-primary" />
-            <span className="text-xs font-medium text-primary">{repliesText(row.replies)}</span>
-            <span aria-hidden className="text-xs text-on-surface-variant">
-              ·
-            </span>
-            <span className="truncate text-xs text-on-surface-variant">
+          <Row as="span" gap="sm" wrap lineGap="3xs" text="xs">
+            <Row as="span" gap="xs" look="font-medium text-primary">
+              <MessageSquareText size={12} className="shrink-0" />
+              {repliesText(row.replies)}
+            </Row>
+            <span className="wrap-anywhere text-on-surface-variant">
               Last reply <MessageTime ts={row.lastAt} />
             </span>
           </Row>

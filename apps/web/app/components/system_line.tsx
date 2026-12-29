@@ -36,6 +36,7 @@ export function LineInset({
 }) {
   const ref = useRef<HTMLElement>(null)
   const { openReactPicker } = useChat()
+  const standalone = reactions?.canReact && !reactions.m.reactions?.length
   const menu =
     onMenu ??
     (reactions?.canReact && !reactionsFull(reactions.m)
@@ -74,7 +75,7 @@ export function LineInset({
       pad="md"
       inset="line"
       gap="md"
-      align="start"
+      align={standalone ? 'center' : 'start'}
       look="group hover:bg-surface-container-low -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
     >
       {icon}
@@ -88,7 +89,7 @@ export function LineInset({
           />
         )}
       </Stack>
-      {reactions?.canReact && !reactions.m.reactions?.length && <AddReactionChip m={reactions.m} />}
+      {standalone && <AddReactionChip m={reactions.m} />}
     </Inset>
   )
 }

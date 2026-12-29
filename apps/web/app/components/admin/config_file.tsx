@@ -5,10 +5,11 @@ import type { ConfigBinding, ConfigFileView, ConfigReloadResult } from '../../li
 import { ask, ops, sendTo } from '../../lib/asks'
 import { useAccount } from '../../lib/client/react'
 import { handleName } from '../../lib/names'
+import { ROW_INSET } from '../../lib/layout'
 import { sharing } from '../../lib/platform'
 import { Button, CheckRow } from '../controls'
 import { Covered } from '../covered'
-import { Row, Stack, Surface } from '../layout'
+import { Inset, Row, Stack, Surface } from '../layout'
 import { useAction } from '../loaded'
 import { Name } from '../name'
 import { useConfirmation } from '../sso/use_confirmation'
@@ -90,8 +91,8 @@ export function ConfigFile({ file }: { file: ConfigFileView }) {
     })
 
   return (
-    <Stack gap="md" text="sm">
-      <Stack gap="2xs">
+    <Stack gap="xs" text="sm">
+      <Inset pad={ROW_INSET.pad} inset="sides" gap="2xs" look="wrap-anywhere">
         {file.path ? (
           <Covered as="code" what="value" look="break-all">
             {file.path}
@@ -125,7 +126,7 @@ export function ConfigFile({ file }: { file: ConfigFileView }) {
             <Messages lines={file.warnings} />
           </>
         )}
-      </Stack>
+      </Inset>
       {preview ? (
         <Surface tone="base" radius="lg" pad="md" gap="sm">
           <p className="font-medium">Apply the config file on this copy?</p>
@@ -150,7 +151,7 @@ export function ConfigFile({ file }: { file: ConfigFileView }) {
           </Row>
         </Surface>
       ) : (
-        <Row gap="sm" wrap>
+        <Row gap="xs" wrap lineGap="none">
           {file.path && (
             <Button variant="filled" busy={busy} onClick={() => void reload(null)}>
               Reload config file
@@ -159,7 +160,13 @@ export function ConfigFile({ file }: { file: ConfigFileView }) {
           <Button disabled={busy} onClick={() => void download()}>
             Export TOML
           </Button>
-          <CheckRow label="Include accounts" checked={users} disabled={busy} onChange={setUsers} />
+          <CheckRow
+            place="w-fit"
+            label="Include accounts"
+            checked={users}
+            disabled={busy}
+            onChange={setUsers}
+          />
         </Row>
       )}
       {notice && <p role="status">{notice}</p>}

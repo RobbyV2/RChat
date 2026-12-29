@@ -20,13 +20,14 @@ import { useAccount, useStore } from '../../lib/client/react'
 import { sharing } from '../../lib/platform'
 import { Refused, unavailable } from '../../lib/refusal'
 import { useMask } from '../../lib/store'
-import { Button, CheckRow, Select } from '../controls'
+import { Button, CheckRow, Select, TextField } from '../controls'
 import { Covered } from '../covered'
-import { Grid, Row, Stack, Surface } from '../layout'
+import { Row, Stack, Surface } from '../layout'
 import { useAction } from '../loaded'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Masked } from '../ui'
 import { RecordError } from './records_fields'
+import { FieldGrid } from './view_layout'
 
 type Props = { app: InstalledApp }
 
@@ -259,11 +260,11 @@ export function ExchangePanel({ app }: Props) {
       radius="lg"
       tone="low"
       border
-      place="min-w-0"
+      look="wrap-anywhere"
     >
-      <Stack as="fieldset" gap="md" disabled={busy || !!review} place="min-w-0">
+      <Stack as="fieldset" gap="sm" disabled={busy || !!review} place="min-w-0">
         <legend className="font-medium">Export visible records</legend>
-        <Grid cols={{ base: 1, md: 2 }} gap="sm">
+        <FieldGrid>
           <Select
             label="Data collection"
             value={collection.name}
@@ -290,7 +291,7 @@ export function ExchangePanel({ app }: Props) {
             <option value="json">JSON</option>
             <option value="csv">CSV</option>
           </Select>
-        </Grid>
+        </FieldGrid>
         {format === 'full' && (
           <p className="text-sm">
             Copies the definition and all visible current records, including inline documents.
@@ -339,19 +340,16 @@ export function ExchangePanel({ app }: Props) {
           20 MiB. Each transaction accepts up to 500 rows and 2 MiB of mapped data. CSV times use
           Unix milliseconds. Empty CSV cells are omitted.
         </p>
-        <Stack as="label" gap="xs">
-          Choose or drop a JSON, CSV or .rchat-app data file
-          <input
-            type="file"
-            accept=".json,.csv,.rchat-app"
-            className="max-w-full"
-            onChange={e => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) load(file)
-            }}
-          />
-        </Stack>
+        <TextField
+          label="Choose or drop a JSON, CSV or .rchat-app data file"
+          type="file"
+          accept=".json,.csv,.rchat-app"
+          onChange={e => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (file) load(file)
+          }}
+        />
         {source && (
           <FieldMappings
             source={source}

@@ -91,7 +91,7 @@ export function ToastRegion({
       look={
         actions
           ? 'action-toasts'
-          : 'notification-toasts pointer-events-auto empty:pointer-events-none sm:fixed sm:top-below-bar sm:right-safe-4 sm:z-top sm:w-80 sm:max-w-screen-inset'
+          : 'notification-toasts pointer-events-auto empty:pointer-events-none sm:w-80 sm:self-end'
       }
       place={actions ? undefined : 'w-full'}
     >

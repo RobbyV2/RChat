@@ -82,6 +82,7 @@ import { STAFF_MUTED, isGuestName } from '../lib/guest_voice'
 import { useGuestMenu, useGuestMenuOpen, useRoomGuestMenu } from './guest_voice_menu'
 import { bannerColor, cachedProfile, profileKey } from '../lib/profile'
 import {
+  TILE_GAP,
   autoFocus,
   endedShares,
   fitGrid,
@@ -111,6 +112,7 @@ import { COARSE_QUERY, longPress, useMedia } from './context_menu'
 import { openActionMenu } from '../lib/actions/menu'
 import { Anchored, Dialog, Masked, useEscape, useOwn } from './ui'
 import { Row, Stack, Surface, Inset } from './layout'
+import { SettingNotes } from './settings_fields'
 import { CameraViewSettings, PttStatus, TalkButton } from './voice_input'
 import { ownsP2pServer } from '../lib/p2p/server/types'
 import { ChannelTopic } from './channel_topic'
@@ -326,7 +328,7 @@ function MoreTile({
       className={`flex shrink-0 items-center justify-center rounded-xl bg-surface-container-high text-on-surface-variant select-none ${
         width === undefined && height === undefined
           ? compact
-            ? 'aspect-video w-32 sm:w-40'
+            ? 'aspect-video w-40 max-w-full'
             : 'h-full w-full'
           : ''
       }`}
@@ -407,8 +409,9 @@ export function Tile({
   const mirror = useDisplay(s => ownCamera && s.display.mirrorOwnCamera)
   const changeDisplay = useDisplay(s => s.change)
   const streamer = useStore(s => s.streamer)
-  const box = height ?? (compact ? 72 : 240)
-  const avatar = compact ? 32 : Math.round(Math.max(40, Math.min(96, box * 0.3)))
+  const box = height ?? (compact ? STRIP_HEIGHT : 240)
+  const small = box <= STRIP_HEIGHT
+  const avatar = small ? 28 : Math.round(Math.max(40, Math.min(96, box * 0.3)))
   const mine = useOwn(user.username)
   const say = useNameLabels()
   const name = say(
@@ -429,6 +432,8 @@ export function Tile({
   const cameraButton = useRef<HTMLButtonElement>(null)
   const volumeLabel = screen ? 'Stream volume' : 'User volume'
   const watch = tile.watch
+  const watchLabel = screen ? labelWith`Watch ${name}'s screen` : labelWith`Watch ${name}'s camera`
+  const watchTitle = screen ? (adding ? 'Add stream' : 'Watch stream') : 'Watch camera'
   const windowFocused = useWindowFocused()
   const previewPaused = !!tile.ownShare && hasVideo && !windowFocused
   const showAt = playbackPlace
@@ -457,7 +462,7 @@ export function Tile({
       } ${
         width === undefined && height === undefined
           ? compact
-            ? 'aspect-video w-32 sm:w-40'
+            ? 'aspect-video w-40 max-w-full'
             : 'h-full w-full'
           : ''
       }`}
@@ -489,11 +494,9 @@ export function Tile({
           {!compact && <span className="text-xs opacity-80">Your stream is still live</span>}
         </Surface>
       )}
-      {screen && !tile.ended && (
-        <span
-          className={`pointer-events-none absolute z-raised ${compact ? 'top-1 left-1' : 'top-2 left-2'}`}
-        >
-          <LiveBadge size={compact ? 'sm' : 'md'} />
+      {screen && !tile.ended && !small && (
+        <span className="pointer-events-none absolute top-1.5 left-1.5 z-raised">
+          <LiveBadge />
         </span>
       )}
       {!hasVideo && !screen && !watch && (
@@ -532,7 +535,7 @@ export function Tile({
         pressed={focused}
       />
       {hiddenCamera &&
-        (compact ? (
+        (small ? (
           <IconButton
             icon={Eye}
             label="Show my camera to me"
@@ -562,24 +565,36 @@ export function Tile({
           className="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-60"
         />
       )}
-      {watch && !watch.watching && (
-        <Button
-          data-watch-source
-          variant="tonal"
-          icon={Play}
-          label={screen ? labelWith`Watch ${name}'s screen` : labelWith`Watch ${name}'s camera`}
-          place="relative"
-          onClick={() => watch.set(true)}
-        >
-          {screen ? (adding ? 'Add stream' : 'Watch stream') : 'Watch camera'}
-        </Button>
-      )}
+      {watch &&
+        !watch.watching &&
+        (small ? (
+          <IconButton
+            data-watch-source
+            icon={Play}
+            tone="tonal"
+            label={watchLabel}
+            tooltip={watchTitle}
+            place="relative"
+            onClick={() => watch.set(true)}
+          />
+        ) : (
+          <Button
+            data-watch-source
+            variant="tonal"
+            icon={Play}
+            label={watchLabel}
+            place="relative"
+            onClick={() => watch.set(true)}
+          >
+            {watchTitle}
+          </Button>
+        ))}
       {tile.ended && (
         <Stack gap="xs" align="center" place="relative" data-share-ended>
-          <span className={`text-on-surface-variant ${compact ? 'text-2xs' : 'text-sm'}`}>
+          <span className={`text-on-surface-variant ${small ? 'text-2xs' : 'text-sm'}`}>
             Stream ended
           </span>
-          {onClose && !compact && (
+          {onClose && !small && (
             <Button variant="tonal" size="sm" onClick={onClose}>
               Close
             </Button>
@@ -592,21 +607,20 @@ export function Tile({
           <Surface
             as="span"
             row
-            pad={compact ? 'xs' : 'sm'}
+            pad={small ? 'xs' : 'sm'}
             inset="chip"
             gap="2xs"
             tone="plain"
             radius="md"
-            look={`bg-scrim/70 font-medium text-white ${opens ? 'hover:bg-scrim/85' : 'max-w-11/12'} ${compact ? 'text-2xs' : 'text-xs'}`}
-            place={opens ? 'min-w-0' : 'absolute bottom-1.5 left-1.5 @max-sm:bottom-0.5'}
+            look={`bg-scrim/70 font-medium text-white ${opens ? 'hover:bg-scrim/85' : ''} ${small ? 'text-2xs' : 'text-xs'}`}
           >
             {screen ? (
-              <Monitor size={compact ? 11 : 13} className="shrink-0" aria-hidden />
+              <Monitor size={small ? 11 : 13} className="shrink-0" aria-hidden />
             ) : (
               <VoiceStatusIcons
                 status={status}
                 self={tile.own ?? mine}
-                size={compact ? 10 : 12}
+                size={small ? 10 : 12}
                 variant="tile"
               />
             )}
@@ -620,122 +634,124 @@ export function Tile({
                 look="truncate"
               />
             )}
-            {tile.sharing && !screen && (
+            {(screen ? small && !tile.ended : tile.sharing) && (
               <LiveBadge
                 size="sm"
                 title={(tile.own ?? mine) ? "You're sharing your screen" : 'Sharing their screen'}
               />
             )}
             {pending && <span className="shrink-0 opacity-75">Ringing…</span>}
-            {status.forced === 'staff' && !screen && !compact && (
+            {status.forced === 'staff' && !screen && !small && (
               <span className="shrink-0 opacity-75">{STAFF_MUTED}</span>
             )}
           </Surface>
         )
-        return opens ? (
+        return (
           <Row
             as="span"
             gap="none"
-            place="absolute bottom-1.5 left-1.5 max-w-11/12 @max-sm:bottom-0.5"
+            place={
+              small
+                ? 'pointer-events-none absolute inset-x-1 bottom-1'
+                : 'pointer-events-none absolute inset-x-1.5 bottom-1.5'
+            }
           >
-            <ProfileButton user={user} server={server} title="View profile">
-              {chip}
-            </ProfileButton>
+            {opens ? (
+              <ProfileButton
+                user={user}
+                server={server}
+                title="View profile"
+                place="pointer-events-auto"
+              >
+                {chip}
+              </ProfileButton>
+            ) : (
+              chip
+            )}
           </Row>
-        ) : (
-          chip
         )
       })()}
-      {tile.ended && onClose && compact && (
-        <Row gap="2xs" place="absolute top-1.5 right-1.5">
+      <Row
+        gap="2xs"
+        justify="end"
+        place={
+          small
+            ? 'pointer-events-none absolute inset-x-1 top-1'
+            : 'pointer-events-none absolute inset-x-1.5 top-1.5'
+        }
+        look="*:pointer-events-auto"
+      >
+        <IconButton
+          icon={pinned ? PinOff : Pin}
+          label={isPinned ? labelWith`Unpin ${name}` : labelWith`Pin ${name}`}
+          tooltip={isPinned ? 'Unpin tile' : 'Pin tile'}
+          size={compact ? 'xs' : 'sm'}
+          tone="overlay"
+          place={`${small ? 'mr-auto ' : ''}opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100`}
+          pressed={isPinned}
+          onClick={togglePinned}
+        />
+        {ownCamera && (
+          <IconButton
+            ref={cameraButton}
+            icon={MoreVertical}
+            label="Camera view options"
+            aria-haspopup="dialog"
+            aria-expanded={cameraAnchor !== null}
+            size={compact ? 'xs' : 'sm'}
+            tone="overlay"
+            onClick={() => setCameraAnchor({ el: cameraButton, side: 'bottom', align: 'end' })}
+          />
+        )}
+        {watch?.watching && (
+          <IconButton
+            icon={EyeOff}
+            label={
+              screen
+                ? labelWith`Stop watching ${name}'s screen`
+                : labelWith`Stop watching ${name}'s camera`
+            }
+            tooltip="Stop watching"
+            size={compact ? 'xs' : 'sm'}
+            tone="overlay"
+            onClick={() => watch.set(false)}
+          />
+        )}
+        {playbackPlace && (
+          <IconButton
+            ref={volumeButton}
+            icon={Volume2}
+            label={
+              screen ? labelWith`Stream volume for ${name}` : labelWith`User volume for ${name}`
+            }
+            tooltip={volumeLabel}
+            aria-haspopup="dialog"
+            aria-expanded={volumeAnchor !== null}
+            size={compact ? 'xs' : 'sm'}
+            tone="overlay"
+            place="opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100"
+            onClick={() => setVolumeAnchor({ el: volumeButton, side: 'bottom', align: 'end' })}
+          />
+        )}
+        {menu && (
+          <IconButton
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={e => {
+              const r = e.currentTarget.getBoundingClientRect()
+              menu(r.right, r.bottom + 4)
+            }}
+            icon={MoreVertical}
+            label={labelWith`More for ${name}`}
+            tooltip="More"
+            tone="overlay"
+            size={compact ? 'xs' : 'sm'}
+          />
+        )}
+        {tile.ended && onClose && small && (
           <IconButton icon={X} label="Close" size="xs" tone="overlay" onClick={onClose} />
-        </Row>
-      )}
-      {(ownCamera || playbackPlace || menu || watch?.watching) && (
-        <Row gap="2xs" place="absolute top-1.5 right-1.5">
-          <IconButton
-            icon={pinned ? PinOff : Pin}
-            label={isPinned ? labelWith`Unpin ${name}` : labelWith`Pin ${name}`}
-            tooltip={isPinned ? 'Unpin tile' : 'Pin tile'}
-            size={compact ? 'xs' : 'sm'}
-            tone="overlay"
-            place="opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100"
-            pressed={isPinned}
-            onClick={togglePinned}
-          />
-          {ownCamera && (
-            <IconButton
-              ref={cameraButton}
-              icon={MoreVertical}
-              label="Camera view options"
-              aria-haspopup="dialog"
-              aria-expanded={cameraAnchor !== null}
-              size={compact ? 'xs' : 'sm'}
-              tone="overlay"
-              onClick={() => setCameraAnchor({ el: cameraButton, side: 'bottom', align: 'end' })}
-            />
-          )}
-          {watch?.watching && (
-            <IconButton
-              icon={EyeOff}
-              label={
-                screen
-                  ? labelWith`Stop watching ${name}'s screen`
-                  : labelWith`Stop watching ${name}'s camera`
-              }
-              tooltip="Stop watching"
-              size={compact ? 'xs' : 'sm'}
-              tone="overlay"
-              onClick={() => watch.set(false)}
-            />
-          )}
-          {playbackPlace && (
-            <IconButton
-              ref={volumeButton}
-              icon={Volume2}
-              label={
-                screen ? labelWith`Stream volume for ${name}` : labelWith`User volume for ${name}`
-              }
-              tooltip={volumeLabel}
-              aria-haspopup="dialog"
-              aria-expanded={volumeAnchor !== null}
-              size={compact ? 'xs' : 'sm'}
-              tone="overlay"
-              place="opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100"
-              onClick={() => setVolumeAnchor({ el: volumeButton, side: 'bottom', align: 'end' })}
-            />
-          )}
-          {menu && (
-            <IconButton
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              onClick={e => {
-                const r = e.currentTarget.getBoundingClientRect()
-                menu(r.right, r.bottom + 4)
-              }}
-              icon={MoreVertical}
-              label={labelWith`More for ${name}`}
-              tooltip="More"
-              tone="overlay"
-              size={compact ? 'xs' : 'sm'}
-            />
-          )}
-        </Row>
-      )}
-      {!ownCamera && !playbackPlace && !menu && !watch?.watching && (
-        <Row gap="2xs" place="absolute top-1.5 right-1.5">
-          <IconButton
-            icon={pinned ? PinOff : Pin}
-            label={isPinned ? labelWith`Unpin ${name}` : labelWith`Pin ${name}`}
-            tooltip={isPinned ? 'Unpin tile' : 'Pin tile'}
-            size={compact ? 'xs' : 'sm'}
-            tone="overlay"
-            place="opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100"
-            pressed={isPinned}
-            onClick={togglePinned}
-          />
-        </Row>
-      )}
+        )}
+      </Row>
       {playbackPlace && volumeAnchor && (
         <VolumeOptions
           place={playbackPlace}
@@ -753,11 +769,13 @@ export function Tile({
           raised
           onClose={() => setCameraAnchor(null)}
         >
-          <Surface pad="md" tone="plain" gap="sm">
+          <Surface pad="2xs" tone="plain">
             <CameraViewSettings />
-            <Button variant="tonal" place="self-end" onClick={() => setCameraAnchor(null)}>
-              Done
-            </Button>
+            <SettingNotes>
+              <Button variant="tonal" place="self-end" onClick={() => setCameraAnchor(null)}>
+                Done
+              </Button>
+            </SettingNotes>
           </Surface>
         </Anchored>
       )}
@@ -787,7 +805,7 @@ function StageAudienceControl({
   return (
     <CallButton
       icon={Hand}
-      size="bar"
+      size="lg"
       tone={raised ? 'on' : 'idle'}
       label={raised ? 'Lower hand' : 'Raise hand'}
       pressed={raised}
@@ -796,7 +814,18 @@ function StageAudienceControl({
   )
 }
 
-function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
+// On a narrow stage, camera, sharing and Leave move together to the next line.
+// The dock uses the available width for each control individually.
+function MediaActions({ large, children }: { large: boolean; children: ReactNode }) {
+  if (!large) return children
+  return (
+    <Row gap="xs" justify="center" wrap data-icon-actions="">
+      {children}
+    </Row>
+  )
+}
+
+function CallControls({ size = 'lg', children }: { size?: 'lg' | 'sm'; children?: ReactNode }) {
   const here = useCall()
   const state = here?.state
   const ends = usePeerTimeoutEnds(state?.timeoutEnds ?? undefined)
@@ -804,7 +833,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
     useAccount().voiceDevices,
     !!state?.cameraAllowed && state.can.video && ends === null && !state.listed
   )
-  if (!here || !state?.connected) return null
+  if (!here || !state?.connected) return children ?? null
   const { call } = here
   const { can, camera, deafened } = state
   const listed = state.listed || ends !== null
@@ -841,7 +870,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
         </Pill>
       )}
       {!muted && <TalkButton showStatus={lg} />}
-      <Row gap={lg ? 'sm' : '2xs'} justify="center" wrap place="w-full" data-icon-actions="">
+      <Row gap={lg ? 'xs' : '2xs'} justify="center" wrap place="w-full" data-icon-actions="">
         <CallButton
           icon={muted ? MicOff : Mic}
           tone={muted ? 'off' : 'idle'}
@@ -863,35 +892,38 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
           {...devices.secondary('audiooutput')}
         />
         <CaptionButton claim={here.claim} large={lg} />
-        {state.cameraAllowed && (
-          <CallButton
-            icon={camera ? Video : VideoOff}
-            tone={camera ? 'on' : 'idle'}
-            size={lg ? 'lg' : 'bar'}
-            label={camTitle}
-            pressed={camera}
-            disabled={sightless}
-            onClick={() => void toggleCamera()}
-            {...devices.secondary('videoinput')}
-          />
-        )}
-        {state.screenAllowed && (
-          <ShareControl
-            call={call}
-            state={state}
-            size={lg ? 'lg' : 'bar'}
-            off={sightless ? unnamed(shareOff) : null}
-          />
-        )}
-        {lg && (
-          <CallButton
-            icon={PhoneOff}
-            tone="danger"
-            size="wide"
-            label={inVoice ? 'Leave voice' : 'Leave call'}
-            onClick={leave}
-          />
-        )}
+        <MediaActions large={lg}>
+          {children}
+          {state.cameraAllowed && (
+            <CallButton
+              icon={camera ? Video : VideoOff}
+              tone={camera ? 'on' : 'idle'}
+              size={lg ? 'lg' : 'bar'}
+              label={camTitle}
+              pressed={camera}
+              disabled={sightless}
+              onClick={() => void toggleCamera()}
+              {...devices.secondary('videoinput')}
+            />
+          )}
+          {state.screenAllowed && (
+            <ShareControl
+              call={call}
+              state={state}
+              size={lg ? 'lg' : 'bar'}
+              off={sightless ? unnamed(shareOff) : null}
+            />
+          )}
+          {lg && (
+            <CallButton
+              icon={PhoneOff}
+              tone="danger"
+              size="wide"
+              label={inVoice ? 'Leave voice' : 'Leave call'}
+              onClick={leave}
+            />
+          )}
+        </MediaActions>
       </Row>
       {devices.notice}
       {devices.panel}
@@ -917,7 +949,7 @@ function StageHeader({
   press?: ReturnType<typeof longPress>
 }) {
   return (
-    <Surface pad="lg" inset="bar" tone="plain" radius="none" place="shrink-0">
+    <Surface pad="md" inset="bar" tone="plain" radius="none" place="shrink-0">
       <div className="text-xs text-on-surface-variant" {...press} data-call-head>
         <Row gap="sm" wrap lineGap="2xs">
           <Row as="span" gap="sm" place="max-w-full">
@@ -1000,7 +1032,7 @@ function CallSignal() {
 function CallLine() {
   const { status } = useCallLine()
   return (
-    <Row gap="sm" data-call-line>
+    <Row gap="xs" justify="center" data-call-line>
       <CallSignal />
       <span className={`min-w-0 text-sm font-semibold wrap-anywhere ${status.cls}`}>
         {status.label}
@@ -1119,7 +1151,7 @@ export function ExpandedCallPane() {
       onClose={client.calls.collapse}
     >
       <CallOwner>
-        <Stack gap="sm">
+        <Stack gap="sm" look="@container">
           <ExpandedStage place={call.place} />
           <CallLine />
         </Stack>
@@ -1132,7 +1164,7 @@ function ExpandedStage({ place }: { place: CallPlace }) {
   const hosted = useStore(s => (place.kind === 'hostedServer' ? s.voice?.channelId : null))
   const peer = useP2p(s => (place.kind === 'p2pRoom' ? s.voice?.ch : null))
   return (
-    <div className="flex h-dvh-60 min-h-36">
+    <div className="flex h-dvh-60 min-h-36 @xs:max-sm:h-dvh-80">
       <VoiceGrid place={place} channel={hosted != null ? String(hosted) : (peer ?? null)} />
     </div>
   )
@@ -1177,85 +1209,83 @@ function VoiceDockBody() {
   return (
     <Surface pad="sm" tone="base" radius="none" border="top" safe place="shrink-0">
       <Stack gap="sm">
-        <Surface pad="2xs" tone="plain" radius="none">
-          <Row gap="sm">
-            <CallSignal />
-            <div className="min-w-0 flex-1">
-              {account !== client.shown() && <AccountLabel />}
-              <Row gap="sm">
-                <p className={`min-w-0 truncate text-sm leading-tight font-semibold ${status.cls}`}>
-                  {status.label}
-                </p>
-                <PttStatus />
-                {relay && (
-                  <span
-                    role="img"
-                    aria-label={RELAY_TITLE}
-                    title={RELAY_TITLE}
-                    className="flex shrink-0 text-on-surface-variant"
-                  >
-                    <Server size={14} aria-hidden />
-                  </span>
-                )}
-              </Row>
-              <span className="flex max-w-full min-w-0 text-xs leading-tight">
-                <LinkButton
-                  title={`Go to ${inVoice ? 'voice channel' : 'call'}`}
-                  onClick={() => {
-                    if (identity && (roomVoice || roomCall)) {
-                      if (claim && account !== client.shown()) {
-                        client.calls.expand(claim)
-                        return
-                      }
-                      account.identities.show(identity)
-                    }
-                    if ((voice || call) && account !== client.shown()) client.show(account, 'none')
-                    if (voice) void openChannel(voice.server, voice.channelId)
-                    else if (roomVoice) p2pServer?.open(roomVoice.room, roomVoice.ch)
-                    else if (roomCall) {
-                      p2pApp?.openHome()
-                      void p2pDm?.openDm(roomCall.peer)
-                    } else if (call) void openDm(call.dmId)
-                  }}
-                  tone="muted"
+        <Row gap="sm">
+          <CallSignal />
+          <div className="min-w-0 flex-1">
+            {account !== client.shown() && <AccountLabel />}
+            <Row gap="xs" wrap lineGap="none">
+              <p className={`min-w-0 truncate text-sm leading-tight font-semibold ${status.cls}`}>
+                {status.label}
+              </p>
+              <PttStatus />
+              {relay && (
+                <span
+                  role="img"
+                  aria-label={RELAY_TITLE}
+                  title={RELAY_TITLE}
+                  className="flex shrink-0 text-on-surface-variant"
                 >
-                  {roomVoice && <P2pBadge />}
-                  <span className={`truncate ${roomVoice ? 'max-w-3/5 shrink-0' : ''}`}>
-                    <DockPlace place={place} peer={dmPeer} />
-                  </span>
-                  {roomCall && <P2pBadge />}
-                  {voice && detail && (
-                    <>
-                      <span className="shrink-0">/</span>
-                      <Name of={serverName(detail)} look="truncate" />
-                    </>
-                  )}
-                  {roomVoice && sv && (
-                    <>
-                      <span className="shrink-0">/</span>
-                      <Name of={roomName(sv.name, ownSv)} look="min-w-0 truncate" />
-                    </>
-                  )}
-                </LinkButton>
-              </span>
-            </div>
-            <CallButton
-              icon={PhoneOff}
-              tone="quiet"
-              size="sm"
-              label={inVoice ? 'Disconnect' : 'Leave call'}
-              onClick={() =>
-                voice
-                  ? leaveVoice()
-                  : roomVoice
-                    ? p2pVoice?.leave()
-                    : roomCall
-                      ? peerCall?.hangup()
-                      : hangupCall()
-              }
-            />
-          </Row>
-        </Surface>
+                  <Server size={14} aria-hidden />
+                </span>
+              )}
+            </Row>
+            <span className="flex max-w-full min-w-0 text-xs leading-tight">
+              <LinkButton
+                title={`Go to ${inVoice ? 'voice channel' : 'call'}`}
+                onClick={() => {
+                  if (identity && (roomVoice || roomCall)) {
+                    if (claim && account !== client.shown()) {
+                      client.calls.expand(claim)
+                      return
+                    }
+                    account.identities.show(identity)
+                  }
+                  if ((voice || call) && account !== client.shown()) client.show(account, 'none')
+                  if (voice) void openChannel(voice.server, voice.channelId)
+                  else if (roomVoice) p2pServer?.open(roomVoice.room, roomVoice.ch)
+                  else if (roomCall) {
+                    p2pApp?.openHome()
+                    void p2pDm?.openDm(roomCall.peer)
+                  } else if (call) void openDm(call.dmId)
+                }}
+                tone="muted"
+              >
+                {roomVoice && <P2pBadge />}
+                <span className={`truncate ${roomVoice ? 'max-w-3/5 shrink-0' : ''}`}>
+                  <DockPlace place={place} peer={dmPeer} />
+                </span>
+                {roomCall && <P2pBadge />}
+                {voice && detail && (
+                  <>
+                    <span className="shrink-0">/</span>
+                    <Name of={serverName(detail)} look="truncate" />
+                  </>
+                )}
+                {roomVoice && sv && (
+                  <>
+                    <span className="shrink-0">/</span>
+                    <Name of={roomName(sv.name, ownSv)} look="min-w-0 truncate" />
+                  </>
+                )}
+              </LinkButton>
+            </span>
+          </div>
+          <CallButton
+            icon={PhoneOff}
+            tone="quiet"
+            size="sm"
+            label={inVoice ? 'Disconnect' : 'Leave call'}
+            onClick={() =>
+              voice
+                ? leaveVoice()
+                : roomVoice
+                  ? p2pVoice?.leave()
+                  : roomCall
+                    ? peerCall?.hangup()
+                    : hangupCall()
+            }
+          />
+        </Row>
         {roomVoice && <MeshNotice users={users} at="dock" relayed={relay} />}
         {claim && <CaptionLine claim={claim} dock />}
         <CallControls size="sm" />
@@ -1594,7 +1624,8 @@ function Stage({
   const anyVideo = arrangedTiles.some(t => t.hasVideo)
   const bar = useRef<HTMLDivElement>(null)
   const { idle, wake } = useIdle(joined && anyVideo && !coarse, bar)
-  const fit = fitGrid(arrangedTiles.length, box.width, box.height)
+  const tileGap = TILE_GAP * box.zoom
+  const fit = fitGrid(arrangedTiles.length, box.width, box.height, tileGap)
   const pages = gridPages(arrangedTiles.length, box)
   const focused = focus === null ? undefined : arrangedTiles.find(t => t.key === focus)
   const others = arrangedTiles.filter(t => t.key !== focus)
@@ -1610,7 +1641,7 @@ function Stage({
         ? box.height
         : STRIP_HEIGHT
       : paged
-        ? fitGrid(pages.size, box.width, box.height).height
+        ? fitGrid(pages.size, box.width, box.height, tileGap).height
         : fit.height
   const drawn = useStable(
     joined
@@ -1672,25 +1703,27 @@ function Stage({
   const content = (
     <Stack gap="none" place="min-h-0 flex-1 overflow-y-auto" look="@container">
       {channel && (place.kind === 'hostedServer' || place.kind === 'p2pRoom') && (
-        <RoomEventHeader place={place} channel={channel} />
-      )}
-      {channel && place.kind === 'hostedServer' && joined && me && (
-        <HostedStageBar
-          key={pinScope + '/' + me.username}
-          place={place}
-          channel={channel}
-          users={users}
-          shares={sharingNow}
-        />
-      )}
-      {channel && place.kind === 'p2pRoom' && st.peerStage && (
-        <PeerStageBar
-          key={pinScope + '/' + self}
-          place={place}
-          ch={channel}
-          state={st}
-          stage={stage}
-        />
+        <Row gap="none" wrap place="shrink-0" look="bg-surface-container-low">
+          <RoomEventHeader place={place} channel={channel} />
+          {place.kind === 'hostedServer' && joined && me && (
+            <HostedStageBar
+              key={pinScope + '/' + me.username}
+              place={place}
+              channel={channel}
+              users={users}
+              shares={sharingNow}
+            />
+          )}
+          {place.kind === 'p2pRoom' && st.peerStage && (
+            <PeerStageBar
+              key={pinScope + '/' + self}
+              place={place}
+              ch={channel}
+              state={st}
+              stage={stage}
+            />
+          )}
+        </Row>
       )}
       {head?.kind === 'contact' && (
         <StageHeader
@@ -1752,14 +1785,11 @@ function Stage({
           <Stack gap="sm" place="h-full min-h-0">
             <div className="min-h-0 flex-1">{tile(focused, 'focus')}</div>
             {others.length > 0 && (
-              <Row
-                gap="sm"
-                align="stretch"
-                look="justify-center-safe"
-                place="shrink-0 overflow-x-auto"
-              >
-                {others.map(t => tile(t, 'strip'))}
-              </Row>
+              <div className="shrink-0 overflow-x-auto">
+                <Row gap="sm" align="stretch" place="mx-auto w-fit max-w-full">
+                  {others.map(t => tile(t, 'strip'))}
+                </Row>
+              </div>
             )}
           </Stack>
         ) : paged ? (
@@ -1771,7 +1801,14 @@ function Stage({
             renderTile={(t, fit) => tile(t, 'grid', fit)}
           />
         ) : arrangedTiles.length > 0 ? (
-          <Row gap="sm" justify="center" wrap look="min-h-full content-center-safe">
+          <Row
+            gap="sm"
+            justify="center"
+            wrap
+            look="min-h-full content-center-safe"
+            place="mx-auto w-full"
+            at={{ maxWidth: fit.cols * fit.width + (fit.cols - 1) * tileGap }}
+          >
             {box.width > 0 && arrangedTiles.map(t => tile(t, 'grid'))}
           </Row>
         ) : (
@@ -1805,10 +1842,9 @@ function Stage({
       >
         <div ref={bar} className="max-w-full" onFocus={wake}>
           {joined ? (
-            <>
+            <CallControls>
               <StageAudienceControl stage={stage} state={st} />
-              <CallControls />
-            </>
+            </CallControls>
           ) : st.join.kind === 'shut' ? (
             arrangedTiles.length > 0 && (
               <Surface

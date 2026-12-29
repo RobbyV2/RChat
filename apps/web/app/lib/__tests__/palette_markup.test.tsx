@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ApiConsole } from '../../components/api_console'
 import { PaletteHost } from '../../components/palette'
+import { PaletteLinks } from '../../components/palette_links'
 import { PaletteSettingsSection } from '../../components/palette_settings'
 import { useApiDoc } from '../api_console'
 import type { PaletteItem } from '../palette'
@@ -149,6 +150,44 @@ describe('palette markup', () => {
     expect(html).toContain('<option value="?" selected="">? Help</option>')
   })
 
+  test('the editor and result icons share an inset and selection reserves the return key column', () => {
+    const html = list('?')
+    expect(html).toMatch(
+      /px-\(--space-md\)[^>]*><label data-palette-editor[^>]*px-\(--space-sm\)[^>]*gap-\(--space-sm\)[^>]*><svg[^>]*width="18"/
+    )
+    expect(html).toMatch(
+      /role="option"[^>]*px-\(--space-md\)[^>]*gap-\(--space-sm\)[^>]*><svg[^>]*width="18"/
+    )
+    expect(html).toContain('@max-xs:line-clamp-3 @xs:truncate')
+    const options = [
+      ...html.matchAll(
+        /<div[^>]*role="option"[^>]*aria-selected="(true|false)"[^>]*>(.*?)<\/div>/gs
+      ),
+    ]
+    expect(options.length).toBeGreaterThan(1)
+    for (const [, selected, body] of options) {
+      const marker = body.match(/<svg[^>]*lucide-corner-down-left[^>]*>/)?.[0]
+      expect(marker).toContain('width="16"')
+      expect(marker?.includes('invisible')).toBe(selected === 'false')
+    }
+  })
+
+  test('the place picker joins the same keyboard and short-screen layout while results load', () => {
+    const html = renderToStaticMarkup(
+      <PaletteLinks draft={{ identity: null, available: () => true, insert: () => true }} />
+    )
+    const field = html.match(/<input[^>]*role="combobox"[^>]*>/)?.[0] ?? ''
+    expect(html).toContain('data-palette-editor')
+    expect(field).toContain('data-palette-input')
+    expect(field).toContain('aria-label="Search places"')
+    expect(field).toContain('app-target min-h-11')
+    expect(field).not.toContain('aria-activedescendant')
+    const listId = field.match(/aria-controls="([^"]+)"/)?.[1]
+    expect(html).toContain(`role="listbox" id="${listId}" aria-label="Places" aria-busy="true"`)
+    expect(html).toContain('overflow-y-auto overscroll-contain')
+    expect(html).toContain('Loading places…')
+  })
+
   test('scope names the actor without exposing the name in streamer mode', () => {
     setState({ me: me('private_reader'), guest: false, streamer: false })
     expect(list('?')).toContain('private_reader')
@@ -211,6 +250,12 @@ describe('palette markup', () => {
     expect(html).toContain('Garden')
     expect(html).toContain('Plant care')
     expect(html).not.toContain('Office')
+    expect(html).toContain('data-palette-editor')
+    setPalette({ view: { kind: 'arg', item: { ...item, initial: [] } } })
+    const all = renderToStaticMarkup(<PaletteHost />)
+    expectSelection(all)
+    expect(all.match(/lucide-corner-down-left/g)).toHaveLength(2)
+    expect(all.match(/lucide-corner-down-left invisible/g)).toHaveLength(1)
     setPalette({ view: { kind: 'arg', item: { ...item, initial: ['missing'] } } })
     const empty = renderToStaticMarkup(<PaletteHost />)
     expect(empty).toContain('No matching choices.')

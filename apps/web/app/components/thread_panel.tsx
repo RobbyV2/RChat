@@ -23,7 +23,7 @@ import { Bell, BellOff, MessageSquareText } from 'lucide-react'
 import { useLive, usePlace } from '../lib/place/react'
 import { isHosted, type Place } from '../lib/place/place'
 import { threadKey as peerThreadKey } from '../lib/p2p/app/store'
-import { ListEffects, readToBottom } from './message_list'
+import { ListEffects, readToBottom, useMessageTabStop } from './message_list'
 import { ListedRow } from './listed_row'
 import { ListReactPicker } from './list_picker'
 import { useStore } from '../lib/store'
@@ -246,6 +246,7 @@ export function ThreadPanelView({
 }) {
   const { older, newer, pagesOnSight, count } = state
   const { listRef, contentRef, scroll, beforePage, fresh, first } = at
+  useMessageTabStop(contentRef, state.scope)
   const place = usePlace()
   const draftKey = useThreadDraftKey(place, state.scope)
   const atBottom = useCallback(() => readToBottom(listRef.current), [listRef])
@@ -297,8 +298,9 @@ export function ThreadPanelView({
             inset="ends"
             look="overflow-y-auto"
             place="flex-1"
+            data-message-scroll=""
           >
-            <div ref={contentRef}>
+            <div ref={contentRef} data-message-list="">
               {pagesOnSight
                 ? scroll.positioned &&
                   first !== undefined &&

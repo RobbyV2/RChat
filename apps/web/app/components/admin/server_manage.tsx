@@ -1,8 +1,8 @@
 'use client'
 import { CustomCodeField } from '../server_access'
 import { ask, sendTo } from '../../lib/asks'
-import { Name, NameInput } from '../name'
-import { personCalled } from '../../lib/names'
+import { NameInput } from '../name'
+import { AdminAccountName } from './names'
 import { asAccount } from '../../lib/people'
 import { askKick } from '../../lib/place/moderation'
 import { HostedServer } from '../../lib/place/place'
@@ -155,13 +155,13 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
       )}
       {(found.active ? found.list : (cache?.list ?? [])).map(m => (
         <Surface key={m.username} tone="plain" radius="lg" pad="2xs" gap="xs">
-          <Row gap="sm" wrap justify="end">
-            <UserAvatar person={asAccount(m, 'administration')} size={24} />
-            <Name
-              of={personCalled(m.display_name)}
-              place="min-w-0 grow basis-24"
-              look="text-sm wrap-anywhere"
-            />
+          <Row gap="xs" wrap justify="end" lineGap="3xs">
+            <Row gap="sm" place="grow basis-40">
+              <UserAvatar person={asAccount(m, 'administration')} size={24} />
+              <span className="min-w-0 text-sm wrap-anywhere">
+                <AdminAccountName account={m} />
+              </span>
+            </Row>
             {m.is_admin && (
               <Button
                 onClick={() => setEditingAdmin(editingAdmin === m.username ? null : m.username)}

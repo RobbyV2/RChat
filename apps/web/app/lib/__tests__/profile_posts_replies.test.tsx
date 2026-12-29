@@ -191,6 +191,32 @@ test('replies stay on the publishing account and cannot silently expand the orig
   expect(sent).toBe(1)
 })
 
+test('the reply field describes the text limit and the audience field describes visibility', () => {
+  const { account, source } = fixture()
+  const html = renderToStaticMarkup(
+    <AccountProvider session={account}>
+      <ThreadContent
+        page={{ post: hostedPost(post(1, 'bob')), ancestors: [], replies: [], next: null }}
+        source={source}
+        select={() => {}}
+        changed={() => {}}
+      />
+    </AccountProvider>
+  )
+  const count = html.match(/<textarea[^>]*aria-describedby="([^"]+)"/)?.[1]
+  const audience = html.match(/<select[^>]*aria-describedby="([^"]+)"/)?.[1]
+  expect(count).toBeDefined()
+  expect(audience).toBeDefined()
+  expect(count).not.toBe(audience)
+  expect(html.split(`id="${count}"`)[1]?.split('</p>')[0]).toContain('0 / 500 characters')
+  const hint = html.split(`id="${audience}"`)[1]?.split('</form>')[0]
+  expect(hint).toContain('h-lh')
+  expect(hint).toContain('Signed-in readers of your profile')
+  expect(html).toMatch(/<select[^>]*w-full/)
+  expect(html).toContain('value="public">Public</option>')
+  expect(html).not.toContain('including RSS')
+})
+
 test('disconnected ancestors, late blocks, wrong parents, and private replies never appear', async () => {
   const { account, source } = fixture()
   const pending = Promise.withResolvers<ProfilePostThread>()

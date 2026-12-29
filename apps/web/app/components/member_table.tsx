@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { MoreVertical, SlidersHorizontal, X } from 'lucide-react'
 import {
   MEMBER_SORTS,
@@ -56,39 +56,32 @@ function DayRange({
   before: number | null
   onChange: (after: number | null, before: number | null) => void
 }) {
-  const id = useId()
   return (
     <Stack as="fieldset" gap="2xs">
       <legend className={label}>{what}</legend>
       <Row gap="sm" wrap>
-        <label htmlFor={`${id}f`} className="text-xs text-on-surface-variant">
+        <Stack as="label" gap="2xs" place="grow basis-40" text="xs" ink="muted">
           From
-        </label>
-        <TextField
-          maxWidth={40}
-          grow={false}
-          id={`${id}f`}
-          type="date"
-          value={after === null ? '' : dayOf(after)}
-          onChange={e => onChange(dayStart(e.target.value), before)}
-          size="sm"
-          fill={false}
-          named="outside"
-        />
-        <label htmlFor={`${id}t`} className="text-xs text-on-surface-variant">
+          <TextField
+            type="date"
+            value={after === null ? '' : dayOf(after)}
+            onChange={e => onChange(dayStart(e.target.value), before)}
+            size="sm"
+            place="min-w-0 max-w-full"
+            named="outside"
+          />
+        </Stack>
+        <Stack as="label" gap="2xs" place="grow basis-40" text="xs" ink="muted">
           To
-        </label>
-        <TextField
-          maxWidth={40}
-          grow={false}
-          id={`${id}t`}
-          type="date"
-          value={before === null ? '' : lastDay(before)}
-          onChange={e => onChange(after, dayEnd(e.target.value))}
-          size="sm"
-          fill={false}
-          named="outside"
-        />
+          <TextField
+            type="date"
+            value={before === null ? '' : lastDay(before)}
+            onChange={e => onChange(after, dayEnd(e.target.value))}
+            size="sm"
+            place="min-w-0 max-w-full"
+            named="outside"
+          />
+        </Stack>
       </Row>
     </Stack>
   )
@@ -112,7 +105,7 @@ export function MemberFilterBar({
     <Stack data-member-filters gap="sm">
       <Row gap="sm" wrap>
         <TextField
-          minWidth={40}
+          basis={48}
           type="search"
           value={value.q}
           onChange={e => onChange({ ...value, q: e.target.value })}
@@ -232,10 +225,12 @@ export function MemberFilterBar({
   )
 }
 
+// The settings sidebar can leave a narrow table even on a wide screen. Switch the
+// header, dates and inline summary together when the table itself has room.
 const columns = (created: boolean, joined: boolean) => {
-  if (created && joined) return 'sm:cols-member-2'
-  if (created || joined) return 'sm:cols-member-1'
-  return 'sm:cols-member-0'
+  if (created && joined) return '@lg:cols-member-2'
+  if (created || joined) return '@lg:cols-member-1'
+  return '@lg:cols-member-0'
 }
 
 export function MemberTable({
@@ -251,7 +246,7 @@ export function MemberTable({
   children: ReactNode
 }) {
   return (
-    <Stack role="table" aria-label={label} data-member-table gap="none">
+    <Stack role="table" aria-label={label} data-member-table gap="none" look="@container">
       <Inset
         role="row"
         pad="sm"
@@ -260,7 +255,7 @@ export function MemberTable({
         text="xs"
         ink="muted"
         look={`font-medium ${columns(created, joined)}`}
-        place="hidden sm:grid"
+        place="hidden @lg:grid"
       >
         <span role="columnheader">Member</span>
         {joined && <span role="columnheader">Joined</span>}
@@ -328,16 +323,18 @@ export function MemberTableRow({
             {badges}
           </Row>
           {facts && <div className="truncate text-xs text-on-surface-variant">{facts}</div>}
-          {narrow && <div className="text-xs text-on-surface-variant sm:hidden">{narrow}</div>}
+          {narrow && (
+            <div className="text-xs wrap-anywhere text-on-surface-variant @lg:hidden">{narrow}</div>
+          )}
         </div>
       </Row>
       {dated && (
-        <div role="cell" className="hidden text-xs text-on-surface-variant tabular-nums sm:block">
+        <div role="cell" className="hidden text-xs text-on-surface-variant tabular-nums @lg:block">
           {joined}
         </div>
       )}
       {created && (
-        <div role="cell" className="hidden text-xs text-on-surface-variant tabular-nums sm:block">
+        <div role="cell" className="hidden text-xs text-on-surface-variant tabular-nums @lg:block">
           {made}
         </div>
       )}

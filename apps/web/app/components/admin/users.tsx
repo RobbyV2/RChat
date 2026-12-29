@@ -1,7 +1,9 @@
 'use client'
 import { ask, asked } from '../../lib/asks'
-import { Name, NameInput } from '../name'
-import { handleName, personCalled, serverCalled, serverName } from '../../lib/names'
+import { NameInput } from '../name'
+import { AdminAccountName, AdminServerName } from './names'
+import { AdminFacts } from './facts'
+import { ROW_INSET } from '../../lib/layout'
 import { asAccount } from '../../lib/people'
 import { useAccount } from '../../lib/client/react'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -21,7 +23,7 @@ import { longPress } from '../context_menu'
 import { UserAvatar } from '../user_avatar'
 import { PageGroups } from '../settings_page'
 import { Button, CheckRow, ListRow, Pill, Select } from '../controls'
-import { Grid, Row, Stack, Surface } from '../layout'
+import { Grid, Inset, Row, Stack } from '../layout'
 import { Chips } from '../ui'
 import { AccountProtections } from './security'
 import { UserAccessSection } from './user_access'
@@ -53,21 +55,17 @@ function UserServers({ username }: { username: string }) {
       {pages => (
         <>
           {pages.items.map(sv => (
-            <Surface key={sv.name} tone="base" radius="lg" pad="md">
-              <Row gap="sm" wrap>
-                <span className="min-w-24 flex-1 truncate text-sm">
-                  <Name of={serverName(sv)} />{' '}
-                  <Name
-                    of={serverCalled(sv.name)}
-                    before="("
-                    after=")"
-                    look="text-on-surface-variant"
-                  />
+            <Inset key={sv.name} pad={ROW_INSET.pad} inset="sides">
+              <Row gap="sm" wrap lineGap="2xs">
+                <span className="min-w-0 grow basis-32 text-sm wrap-anywhere">
+                  <AdminServerName server={sv} />
                 </span>
-                <Button onClick={() => void openServer(sv.name)}>Open</Button>
-                <Button onClick={() => openAdmin('servers', sv.name)}>Manage</Button>
+                <Row gap="xs" wrap place="ml-auto">
+                  <Button onClick={() => void openServer(sv.name)}>Open</Button>
+                  <Button onClick={() => openAdmin('servers', sv.name)}>Manage</Button>
+                </Row>
               </Row>
-            </Surface>
+            </Inset>
           ))}
           <More pages={pages} />
         </>
@@ -97,18 +95,7 @@ export function AccountFacts({ account }: { account: AdminAccount }) {
       'Temporary password issued',
       new Date(account.temporary.issued_at * 1000).toLocaleDateString(),
     ])
-  return (
-    <Surface tone="base" radius="lg" pad="lg">
-      <Grid as="dl" cols={{ base: 1, sm: 2 }} gap="md">
-        {facts.map(([label, value]) => (
-          <Stack key={label} gap="3xs">
-            <dt className="text-xs text-on-surface-variant">{label}</dt>
-            <dd className="min-w-0 text-sm break-words">{value}</dd>
-          </Stack>
-        ))}
-      </Grid>
-    </Surface>
-  )
+  return <AdminFacts facts={facts} />
 }
 
 // An account's name and tools. `facts` is how it signs in; `mine` leaves out what an account
@@ -125,13 +112,12 @@ export function AccountBody({
   const openDialog = useStore(s => s.openDialog)
   return (
     <>
-      <Row gap="md">
+      <Inset row pad={ROW_INSET.pad} inset="sides" gap="md">
         <UserAvatar person={asAccount(user, 'administration')} size={40} />
-        <Stack as="span" gap="none">
-          <Name of={personCalled(user.display_name)} look="truncate font-medium" />
-          <Name of={handleName(user.username)} look="truncate text-sm text-on-surface-variant" />
-        </Stack>
-      </Row>
+        <span className="min-w-0 font-medium wrap-anywhere">
+          <AdminAccountName account={user} />
+        </span>
+      </Inset>
       {facts}
       <Row gap="sm" wrap>
         {!mine && (
@@ -209,7 +195,7 @@ export function UserPage({ username }: { username: string }) {
   useRefreshWhen(source, rev)
   useRefreshOn(source, { front: true })
   return (
-    <Stack gap="lg">
+    <Stack gap="sm">
       <Button onClick={() => openAdmin('users')} place="hidden md:inline-flex self-start">
         Back to users
       </Button>
@@ -262,7 +248,7 @@ export function AccountRows({ pages }: { pages: Pages<AdminListedAccount> }) {
             onChange={on =>
               setSelected(on ? [...names, u.username] : names.filter(n => n !== u.username))
             }
-            label={<Name of={personCalled(u.display_name, u.username)} withUsername fit />}
+            label={<AdminAccountName account={u} />}
             line={u.uid ? '#' + u.uid : undefined}
           />
         ) : (
@@ -288,7 +274,6 @@ function AccountRow({ user }: { user: AdminListedAccount }) {
   const openAdmin = useStore(s => s.openAdmin)
   return (
     <ListRow
-      variant="card"
       chevron
       onClick={() => openAdmin('users', user.username)}
       {...longPress((x, y) =>
@@ -304,7 +289,7 @@ function AccountRow({ user }: { user: AdminListedAccount }) {
       wrap
       description={
         user.two_factor !== undefined && (
-          <Stack as="span" gap="2xs">
+          <Stack as="span" gap="3xs">
             {!!user.uid && (
               <span>
                 #{user.uid} · <Covered what="value">{user.profile_name ?? 'Default'}</Covered>
@@ -327,17 +312,7 @@ function AccountRow({ user }: { user: AdminListedAccount }) {
           </Stack>
         )
       }
-      label={
-        <>
-          <Name of={personCalled(user.display_name, user.username)} />{' '}
-          <Name
-            of={handleName(user.username)}
-            before="("
-            after=")"
-            look="text-on-surface-variant"
-          />
-        </>
-      }
+      label={<AdminAccountName account={user} />}
     />
   )
 }
@@ -392,7 +367,7 @@ export function UsersSection() {
     void loadAdminOverview()
   }, [loadAdminOverview])
   return (
-    <Stack gap="md">
+    <Stack gap="sm">
       <Row gap="sm" wrap>
         {overview && (
           <p className="min-w-0 grow basis-24 text-sm text-on-surface-variant">
@@ -416,19 +391,27 @@ export function UsersSection() {
           aria-label="Search users"
         />
       </Row>
-      <Chips label="Show accounts" value={filter} options={ACCOUNT_FILTERS} onChange={setFilter} />
-      <Select
-        label="Required protection"
-        value={protection}
-        onChange={event => openAdmin('users', null, event.target.value || null)}
-      >
-        <option value="">All protection states</option>
-        {protectionFilters().map(option => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </Select>
+      <Grid cols="cards" gap="sm" align="end">
+        <Chips
+          compact
+          label="Show accounts"
+          value={filter}
+          options={ACCOUNT_FILTERS}
+          onChange={setFilter}
+        />
+        <Select
+          label="Required protection"
+          value={protection}
+          onChange={event => openAdmin('users', null, event.target.value || null)}
+        >
+          <option value="">All protection states</option>
+          {protectionFilters().map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </Grid>
       <Accounts q={q} filter={filter} protection={protection} />
     </Stack>
   )

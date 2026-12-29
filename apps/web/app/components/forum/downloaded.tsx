@@ -170,7 +170,7 @@ export function DownloadedForum({
         selected?.post && selected.post.id === post ? (
           <>
             <h3 className="font-semibold break-words">{preview(selected.post.title)}</h3>
-            <p className="text-xs text-on-surface-variant">
+            <p className="text-xs text-on-surface-variant wrap-anywhere">
               {preview(details({ ...selected, post: selected.post }))}
             </p>
             {selected.post.answer_id !== null &&
@@ -179,8 +179,13 @@ export function DownloadedForum({
               )}
             {thread?.messages.map(m => (
               <Surface key={m.id} as="article" tone="low" pad="sm" gap="xs">
-                <Row wrap gap="xs">
-                  <Name of={personCalled(m.author.display_name, m.author.username)} fit />
+                <Row wrap gap="xs" align="baseline" lineGap="3xs">
+                  <Name
+                    of={personCalled(m.author.display_name, m.author.username)}
+                    fit
+                    look="truncate"
+                    place="max-w-full"
+                  />
                   <span className="text-xs text-on-surface-variant">
                     {new Date(m.created_at * 1000).toLocaleString()}
                     {m.id === selected.post?.answer_id && ' · Accepted answer'}
@@ -206,9 +211,9 @@ export function DownloadedForum({
             wrap
             label={preview((faq && row.faq_question) || row.post.title || '(Untitled post)')}
             description={
-              <Stack gap="xs">
-                <Row wrap gap="xs">
-                  <Name of={personCalled(row.post.author)} fit />
+              <Stack as="span" gap="3xs">
+                <Row as="span" wrap gap="xs" align="baseline" lineGap="3xs">
+                  <Name of={personCalled(row.post.author)} fit look="truncate" place="max-w-full" />
                   <span>{plural(row.post.reply_count, 'reply', 'replies')}</span>
                 </Row>
                 {preview(details(row))}

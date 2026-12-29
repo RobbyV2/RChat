@@ -18,7 +18,7 @@ import { BlockedQuote } from './blocking'
 import { Button } from './controls'
 import { Masked } from './ui'
 import { ShownAvatar, ShownName } from './shown_user'
-import { Row, Surface } from './layout'
+import { FirstLine, Row, Stack, Surface } from './layout'
 
 export const WidgetLinkCards = createContext<ReadonlyMap<number, MessageLocation> | null>(null)
 // Whether a frame may show a forwarded copy from this source, and the room to ask about.
@@ -152,6 +152,7 @@ function LinkCard({
         tone="base"
         radius="lg"
         border
+        look="msg-part"
         place="max-w-160 min-w-0"
       >
         <BlockedQuote onShow={() => setShown(true)} />
@@ -165,45 +166,54 @@ function LinkCard({
   return (
     <Surface
       data-link-card={id}
-      row
       pad="md"
       inset="bar"
-      gap="md"
       tone="base"
       radius="lg"
       border
+      look="msg-part"
       place="max-w-160 min-w-0"
     >
-      <PreviewRow tabIndex={-1} onOpen={jump} className="min-w-0 flex-1 text-left">
-        <Row gap="sm">
-          <ShownAvatar user={author} server={card.server} size={20} />
-          <ShownName
-            user={author}
-            server={card.server}
-            look="min-w-0 truncate text-sm font-medium"
-          />
-          <MessageTime ts={created_at} className="shrink-0 text-xs text-on-surface-variant" />
-        </Row>
-        <Row gap="2xs" text="sm" ink="muted" place="min-w-0">
-          {gated ? (
-            <>
-              <Label icon={<Forward size={14} className="shrink-0" />} text="Forwarded message" />
-              {reveal && <RevealChannelPreview target={reveal} />}
-            </>
-          ) : (
-            <CardText card={card} />
-          )}
-        </Row>
-      </PreviewRow>
-      <Button
-        variant="tonal"
-        icon={CornerDownRight}
-        title="Jump to message"
-        onClick={onJump}
-        place="shrink-0"
-      >
-        Jump
-      </Button>
+      <Row gap="sm" lineGap="2xs" wrap>
+        <PreviewRow tabIndex={-1} onOpen={jump} className="min-w-0 grow basis-40 text-left">
+          <Row gap="xs" align="start" text="sm">
+            <FirstLine>
+              <ShownAvatar user={author} server={card.server} size={20} />
+            </FirstLine>
+            <Stack gap="3xs" place="flex-1">
+              <Row gap="xs" lineGap="none" wrap>
+                <ShownName user={author} server={card.server} look="min-w-0 truncate font-medium" />
+                <MessageTime
+                  ts={created_at}
+                  className="min-w-0 text-xs wrap-anywhere text-on-surface-variant tabular-nums"
+                />
+              </Row>
+              <Row gap="2xs" wrap={gated} ink="muted">
+                {gated ? (
+                  <>
+                    <Label
+                      icon={<Forward size={14} className="shrink-0" />}
+                      text="Forwarded message"
+                    />
+                    {reveal && <RevealChannelPreview target={reveal} />}
+                  </>
+                ) : (
+                  <CardText card={card} />
+                )}
+              </Row>
+            </Stack>
+          </Row>
+        </PreviewRow>
+        <Button
+          variant="tonal"
+          icon={CornerDownRight}
+          title="Jump to message"
+          onClick={onJump}
+          place="ml-auto shrink-0"
+        >
+          Jump
+        </Button>
+      </Row>
     </Surface>
   )
 }

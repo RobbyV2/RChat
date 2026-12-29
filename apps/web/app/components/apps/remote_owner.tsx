@@ -12,7 +12,7 @@ import { remoteOwner, remoteViewer } from '../../lib/apps/remote_scope'
 import { useAccount, useStore } from '../../lib/client/react'
 import { handleName, instanceAddress } from '../../lib/names'
 import { Button, CheckRow } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Grid, Row, Stack, Surface } from '../layout'
 import { useAction } from '../loaded'
 import { Name, NameInput } from '../name'
 import { FieldError, Masked, Note } from '../ui'
@@ -83,7 +83,7 @@ function Panel({ app }: { app: InstalledApp }) {
   }, [client])
   if (gone || !client.scope.allowed()) return null
   return (
-    <Surface pad="md" gap="sm" border>
+    <Surface pad="md" gap="sm" border look="@container wrap-anywhere">
       <h4 className="font-medium">Access from other instances</h4>
       <p className="text-sm wrap-anywhere">
         Installation #{app.id} on https://
@@ -211,32 +211,36 @@ function Review({
             <>
               {data.members.length === 0 && <Note>No remote members have access to this app.</Note>}
               {data.members.map(row => (
-                <Row key={row.member} gap="xs" wrap>
-                  <Name of={handleName(row.member)} />
-                  <span className="text-sm wrap-anywhere">
-                    <Masked text={row.roles.join(', ') || 'No roles'} />
-                  </span>
-                  <Button
-                    disabled={busy || !available}
-                    onClick={() => {
-                      enter(row.member)
-                      select(row.roles)
-                      fail(null)
-                    }}
-                  >
-                    Edit roles
-                  </Button>
-                  <Button
-                    variant="danger"
-                    disabled={busy || !available}
-                    onClick={() => confirm({ op: 'revoke', member: row.member })}
-                  >
-                    Revoke
-                  </Button>
+                <Row key={row.member} gap="sm" wrap>
+                  <Stack gap="2xs" place="grow basis-40">
+                    <Name of={handleName(row.member)} />
+                    <span className="text-sm text-on-surface-variant">
+                      <Masked text={row.roles.join(', ') || 'No roles'} />
+                    </span>
+                  </Stack>
+                  <Row gap="xs" wrap>
+                    <Button
+                      disabled={busy || !available}
+                      onClick={() => {
+                        enter(row.member)
+                        select(row.roles)
+                        fail(null)
+                      }}
+                    >
+                      Edit roles
+                    </Button>
+                    <Button
+                      variant="danger"
+                      disabled={busy || !available}
+                      onClick={() => confirm({ op: 'revoke', member: row.member })}
+                    >
+                      Revoke
+                    </Button>
+                  </Row>
                 </Row>
               ))}
               <Stack as="fieldset" gap="xs" disabled={busy || !available}>
-                <label>
+                <Stack as="label" gap="xs" text="sm">
                   Remote member
                   <NameInput
                     autoComplete="off"
@@ -248,19 +252,23 @@ function Review({
                       fail(null)
                     }}
                   />
-                </label>
-                {app.definition.roles?.map(role => (
-                  <CheckRow
-                    key={role.name}
-                    checked={roles.includes(role.name)}
-                    label={
-                      <Masked text={role.label ? role.label + ' (' + role.name + ')' : role.name} />
-                    }
-                    onChange={checked =>
-                      select(checked ? [...roles, role.name] : roles.filter(r => r !== role.name))
-                    }
-                  />
-                ))}
+                </Stack>
+                <Grid cols={1} gap="xs" lineGap="none" look="@sm:grid-cols-2 empty:hidden">
+                  {app.definition.roles?.map(role => (
+                    <CheckRow
+                      key={role.name}
+                      checked={roles.includes(role.name)}
+                      label={
+                        <Masked
+                          text={role.label ? role.label + ' (' + role.name + ')' : role.name}
+                        />
+                      }
+                      onChange={checked =>
+                        select(checked ? [...roles, role.name] : roles.filter(r => r !== role.name))
+                      }
+                    />
+                  ))}
+                </Grid>
                 <FieldError message={error} />
                 <Button place="self-start" disabled={!address.trim()} onClick={grant}>
                   Review access

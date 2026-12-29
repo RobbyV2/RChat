@@ -1,15 +1,37 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { OnboardingConfig } from '../../lib/automation_source'
 import type { OnboardingAt } from '../../lib/place/onboarding'
 import { Button, CheckRow, IconButton, Select, TextArea, TextField } from '../controls'
-import { Stack, Row, Surface } from '../layout'
+import { Inset, Stack, Row } from '../layout'
 import { Masked, sectionCls } from '../ui'
 
 type Welcome = NonNullable<OnboardingConfig['welcome']>
 type Todo = NonNullable<Welcome['todos']>[number]
 type Channel = NonNullable<OnboardingConfig['default_channels']>[number]
 type Source = Pick<OnboardingAt, 'textChannels' | 'wireId'>
+
+// Let the two fields stack on a narrow panel while Remove stays beside the first field.
+export function EditorRow({
+  label,
+  disabled,
+  remove,
+  children,
+}: {
+  label: 'Remove answer' | 'Remove task' | 'Remove recommendation'
+  disabled: boolean
+  remove: () => void
+  children: ReactNode
+}) {
+  return (
+    <Row gap="sm" align="start">
+      <Row gap="sm" wrap place="flex-1">
+        {children}
+      </Row>
+      <IconButton icon={Trash2} label={label} disabled={disabled} onClick={remove} />
+    </Row>
+  )
+}
 
 // A short id for a new rule, question, choice or guide task, unique in its list.
 export const freshId = (prefix: string, taken: { id?: string }[]) => {
@@ -94,7 +116,7 @@ export function GuideEditor({
     <Select
       label="Channel"
       labelShown={false}
-      maxWidth={48}
+      basis={48}
       value={id ?? ''}
       disabled={disabled}
       onChange={e => setChannel(at.wireId(e.target.value))}
@@ -146,24 +168,24 @@ export function GuideEditor({
           const set = (patch: Partial<typeof rec>) =>
             update({ recommended: recommended.map((r, j) => (i === j ? { ...r, ...patch } : r)) })
           return (
-            <Row key={i} gap="sm" wrap>
+            <EditorRow
+              key={i}
+              label="Remove recommendation"
+              disabled={disabled}
+              remove={() => update({ recommended: recommended.filter((_, j) => i !== j) })}
+            >
               {choose(rec.channel, channel => set({ channel }))}
-              <IconButton
-                icon={Trash2}
-                label="Remove recommendation"
-                disabled={disabled}
-                onClick={() => update({ recommended: recommended.filter((_, j) => i !== j) })}
-              />
               <TextField
                 label="Recommendation"
                 labelShown={false}
+                basis={48}
                 maxLength={100}
                 placeholder="What members can find here"
                 value={rec.text ?? ''}
                 disabled={disabled}
                 onChange={e => set({ text: e.target.value })}
               />
-            </Row>
+            </EditorRow>
           )
         })}
         <Row gap="sm">
@@ -179,12 +201,16 @@ export function GuideEditor({
       <Stack gap="sm">
         <p className={sectionCls}>Things to do</p>
         {todos.map((task, i) => (
-          <Surface key={task.id} pad="sm" gap="sm" tone="plain" radius="lg">
-            <Row gap="sm" wrap>
+          <Inset key={task.id} pad="sm" gap="sm" inset="ends">
+            <EditorRow
+              label="Remove task"
+              disabled={disabled}
+              remove={() => update({ todos: todos.filter((_, j) => j !== i) })}
+            >
               <Select
                 label="Task"
                 labelShown={false}
-                maxWidth={48}
+                basis={48}
                 value={task.kind ?? 'custom'}
                 disabled={disabled}
                 onChange={e => {
@@ -204,13 +230,7 @@ export function GuideEditor({
               </Select>
               {(task.kind === 'read_channel' || task.kind === 'post_in') &&
                 choose(task.channel, channel => setTodo(i, { channel }))}
-              <IconButton
-                icon={Trash2}
-                label="Remove task"
-                disabled={disabled}
-                onClick={() => update({ todos: todos.filter((_, j) => j !== i) })}
-              />
-            </Row>
+            </EditorRow>
             <TextField
               label="Task description"
               labelShown={false}
@@ -220,7 +240,7 @@ export function GuideEditor({
               value={task.text ?? ''}
               onChange={e => setTodo(i, { text: e.target.value })}
             />
-          </Surface>
+          </Inset>
         ))}
         <Row gap="sm">
           <Button

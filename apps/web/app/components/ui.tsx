@@ -142,7 +142,7 @@ export function DialogActions({
   onStop,
   busy = false,
   size = 'sm',
-  wrap = false,
+  wrap = true,
   focus = false,
   children,
 }: {
@@ -155,7 +155,7 @@ export function DialogActions({
   children: ReactNode
 }) {
   return (
-    <Row gap="sm" justify="end" wrap={wrap} look="vt-wide">
+    <Row gap="sm" lineGap="2xs" justify="end" wrap={wrap} look="vt-wide">
       <Button
         size={size}
         autoFocus={focus}
@@ -1113,20 +1113,20 @@ export function TopDialog({
         onKeyDown?.(e)
         if (!e.nativeEvent.isComposing) keepTabInside(e.currentTarget, e)
       }}
-      className={`fixed inset-visible-viewport m-auto max-h-dvh-85 max-w-full flex-col overflow-hidden rounded-3xl bg-surface-container-high text-on-surface shadow-elevation-3 open:flex backdrop:bg-scrim/60 ${
-        wide ? 'w-[min(32rem,calc(100%-2rem))]' : 'w-[min(24rem,calc(100%-2rem))]'
+      className={`fixed inset-visible-viewport m-auto max-h-dvh-85 w-[calc(100%-2*var(--app-float-edge))] flex-col overflow-hidden rounded-3xl bg-surface-container-high text-on-surface shadow-elevation-3 open:flex backdrop:bg-scrim/60 ${
+        wide ? 'max-w-lg' : 'max-w-sm'
       }`}
       {...(backdrop ? beside : {})}
     >
       {/* The native dialog fits its contents. A zero flex basis can leave just the padding
           as its intrinsic height. Start at the body's natural height and shrink at the cap. */}
       <div
-        className={`min-h-0 flex-auto overflow-y-auto overscroll-contain p-6${wide ? ' flex flex-col' : ''}`}
+        className={`min-h-0 flex-auto overflow-y-auto overscroll-contain p-4 max-sm:px-3${wide ? ' flex flex-col' : ''}`}
       >
         {children}
       </div>
       {actions && (
-        <footer className="max-h-dvh-35 shrink-0 overflow-y-auto border-t border-outline-variant px-6 py-3">
+        <footer className="max-h-dvh-35 shrink-0 overflow-y-auto border-t border-outline-variant px-4 py-2 max-sm:px-3">
           {actions}
         </footer>
       )}
@@ -1134,8 +1134,8 @@ export function TopDialog({
   )
 }
 
-// A full screen page over the app (invite, config link) with the logo and theme toggle on top.
-// The close button shows only when signed in or a guest.
+// A full screen page over the app (invite, config link). Signed-out visitors can change
+// the theme here. Signed-in users and guests can close the page and open Settings.
 export function LinkPage<const L extends string>({
   closeTitle,
   onClose,
@@ -1147,19 +1147,20 @@ export function LinkPage<const L extends string>({
 }) {
   const authed = useStore(s => s.me !== null || s.guest)
   return (
-    <div className="invite-backdrop fixed inset-x-0 top-app z-page flex h-app flex-col overflow-y-auto safe-x-4 pt-4 pb-[max(var(--space-lg),env(safe-area-inset-bottom))]">
+    <div className="invite-backdrop fixed inset-x-0 top-app z-page flex h-app flex-col overflow-y-auto px-(--app-float-edge) pt-4 pb-[max(var(--space-lg),env(safe-area-inset-bottom))]">
       <header className="flex shrink-0 items-center justify-between pb-2">
         <img
           src="/rchat_logo.png"
           alt="RChat"
           className="h-9 w-auto min-w-0 object-contain object-left"
         />
-        <div className="flex shrink-0 items-center gap-1">
+        {authed ? (
+          <IconButton icon={X} label={closeTitle} size="lg" onClick={onClose} />
+        ) : (
           <ThemeToggle />
-          {authed && <IconButton icon={X} label={closeTitle} size="lg" onClick={onClose} />}
-        </div>
+        )}
       </header>
-      <main className="my-auto flex w-full justify-center py-6">{children}</main>
+      <main className="my-auto flex w-full justify-center py-3">{children}</main>
     </div>
   )
 }

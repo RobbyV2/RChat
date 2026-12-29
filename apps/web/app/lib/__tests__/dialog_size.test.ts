@@ -17,9 +17,9 @@ const phone = (text: string) => classes(text).filter(c => !/^(sm|md|lg|xl):/.tes
 describe('named sizes', () => {
   test('without a size the dialog is the medium card', () => {
     const fit = dialogLayout({})
-    has(fit.panel, 'max-w-lg', 'rounded-2xl', 'max-h-[min(85vh,100%)]', 'p-6', 'overflow-y-auto')
-    has(fit.backdrop, 'z-page', 'safe-x-4', 'py-4', 'bg-scrim/60')
-    has(fit.header, 'mb-4')
+    has(fit.panel, 'max-w-lg', 'rounded-2xl', 'max-h-[min(85vh,100%)]', 'p-4', 'overflow-y-auto')
+    has(fit.backdrop, 'z-page', 'px-(--app-float-edge)', 'py-4', 'bg-scrim/60')
+    has(fit.header, 'mb-3')
     lacks(fit.header, 'sticky')
     expect(fit.style).toBeUndefined()
     expect(dialogLayout({ size: 'md' })).toEqual(fit)
@@ -33,6 +33,14 @@ describe('named sizes', () => {
     has(dialogLayout({ size: 'sm' }).backdrop, 'z-page')
   })
 
+  test('floating cards bound the outer gutter at large text and leave the home indicator clear', () => {
+    for (const size of ['sm', 'md', 'lg', 'xl'] as const) {
+      const fit = dialogLayout({ size })
+      has(fit.backdrop, 'px-(--app-float-edge)', 'pb-[max(1rem,env(safe-area-inset-bottom))]')
+      has(fit.panel, 'p-4', 'max-sm:px-3')
+    }
+  })
+
   test('lg and xl are wider cards', () => {
     has(dialogLayout({ size: 'lg' }).panel, 'max-w-2xl', 'rounded-2xl')
     has(dialogLayout({ size: 'xl' }).panel, 'max-w-4xl', 'rounded-2xl')
@@ -42,10 +50,17 @@ describe('named sizes', () => {
   test('small screens keep content room and scroll focused controls below the sticky heading', () => {
     for (const size of ['lg', 'xl', 'settings', 'full'] as const) {
       const fit = dialogLayout({ size, full: true })
-      has(fit.panel, 'max-sm:px-4', 'scroll-pt-24', 'scroll-pb-6', 'overflow-y-auto')
-      has(fit.header, 'max-sm:-mx-4', 'max-sm:px-4', 'sticky')
+      has(
+        fit.panel,
+        'p-4',
+        'max-sm:px-3',
+        'scroll-pt-[max(5rem,56px)]',
+        'scroll-pb-4',
+        'overflow-y-auto'
+      )
+      has(fit.header, '-mx-4', 'px-4', 'max-sm:-mx-3', 'max-sm:px-3', 'sticky')
       const bare = dialogLayout({ size, full: true, chrome: 'bare' })
-      lacks(bare.panel, 'scroll-pt-24', 'scroll-pb-6', 'max-sm:px-4')
+      lacks(bare.panel, 'scroll-pt-[max(5rem,56px)]', 'scroll-pb-4', 'p-4', 'max-sm:px-3')
     }
   })
 
@@ -55,15 +70,15 @@ describe('named sizes', () => {
       fit.panel,
       'h-full',
       'max-h-none',
-      'pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+      'pb-[max(1rem,env(safe-area-inset-bottom))]',
       'sm:h-auto',
-      'sm:pb-6',
+      'sm:pb-4',
       'sm:max-w-lg',
       'sm:rounded-2xl',
       'sm:max-h-[min(85vh,100%)]'
     )
     has(fit.backdrop, 'safe-x', 'sm:safe-x-4', 'sm:py-4')
-    has(fit.header, 'sticky', '-top-6', 'bg-surface-container-high')
+    has(fit.header, 'sticky', '-top-4', '-mt-4', 'py-2', 'mb-2', 'bg-surface-container-high')
     lacks(fit.header, 'border-b')
     has(dialogLayout({ full: true, size: 'lg' }).panel, 'h-full', 'sm:max-w-2xl')
   })
@@ -104,7 +119,7 @@ describe('large boxes on phones', () => {
   })
 
   test('keep the home indicator clear: the default chrome pads the bottom', () => {
-    has(dialogLayout({ size: 'settings' }).panel, 'pb-[max(1.5rem,env(safe-area-inset-bottom))]')
+    has(dialogLayout({ size: 'settings' }).panel, 'pb-[max(1rem,env(safe-area-inset-bottom))]')
   })
 })
 
@@ -112,7 +127,7 @@ describe('chrome', () => {
   test('bare leaves padding and scrolling to the content', () => {
     const fit = dialogLayout({ size: 'settings', chrome: 'bare' })
     has(fit.panel, 'flex', 'flex-col', 'overflow-hidden', 'bg-surface', 'safe-x', 'md:px-0')
-    lacks(fit.panel, 'p-6', 'overflow-y-auto', 'bg-surface-container-high')
+    lacks(fit.panel, 'p-4', 'overflow-y-auto', 'bg-surface-container-high')
   })
 
   test('a large box with the default chrome keeps its children in a readable column', () => {

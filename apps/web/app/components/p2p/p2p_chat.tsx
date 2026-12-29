@@ -51,7 +51,7 @@ import { groupPlaces, p2pCue } from '../../lib/message_groups'
 import { dayStarts } from '../../lib/date_dividers'
 import { DateDivider } from '../date_divider'
 import { P2pBadge } from './p2p_badge'
-import { Row, Surface } from '../layout'
+import { Inset, Row, Surface } from '../layout'
 import { playsOn } from '../../lib/motion/play'
 import { SelectionBar, useChatEscape, useSelectionKeys } from '../selection'
 import { useMedia } from '../context_menu'
@@ -70,27 +70,31 @@ function P2pIntroBody({ id, children }: { id: string; children: ReactNode }) {
   const open = useHome(s => noticeOpen(s.owner, account, s.prefs, id))
   if (!open) return null
   return (
-    <Surface pad="lg" tone="plain" radius="none">
-      <div
+    <Inset pad="lg">
+      <Surface
         data-p2p-intro
-        className="rounded-2xl border border-dashed border-tertiary bg-tertiary-container/40 text-sm text-on-surface"
+        pad="md"
+        tone="plain"
+        text="sm"
+        ink="strong"
+        look="@container border border-dashed border-tertiary bg-tertiary-container/40"
       >
-        <Surface pad="lg" tone="plain" radius="none">
-          <Row gap="md" align="start">
-            <P2pBadge />
-            <p className="min-w-0 flex-1">{children}</p>
-            <IconButton
-              icon={X}
-              label="Dismiss"
-              tone="inherit"
-              size="sm"
-              onClick={() => acct.home.hideTip(id)}
-              place="shrink-0"
-            />
-          </Row>
-        </Surface>
-      </div>
-    </Surface>
+        <Row gap="sm" lineGap="2xs" wrap>
+          <P2pBadge />
+          <p className="min-w-0 flex-1 wrap-anywhere @max-2xs:order-last @max-2xs:basis-full">
+            {children}
+          </p>
+          <IconButton
+            icon={X}
+            label="Dismiss"
+            tone="inherit"
+            size="sm"
+            onClick={() => acct.home.hideTip(id)}
+            place="ml-auto"
+          />
+        </Row>
+      </Surface>
+    </Inset>
   )
 }
 

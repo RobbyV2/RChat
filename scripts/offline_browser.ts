@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { chromium, type Page } from 'playwright-core'
 import { blobReader, entryChunks, readZip } from '../apps/web/app/lib/offline/zip'
+import { openAccountSettings } from './browser_account'
 
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:4670').replace(/\/$/, '')
 const PASSWORD = 'offline-browser-check-password-9'
@@ -42,7 +43,7 @@ async function signIn(page: Page, username: string, next: string) {
 }
 
 async function openStorage(page: Page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
+  await openAccountSettings(page)
   await page.locator('[data-settings-section="general"]:visible').click()
   await page.locator('#row-user_offline:visible').click()
   return page.getByRole('dialog', { name: 'Offline storage' })

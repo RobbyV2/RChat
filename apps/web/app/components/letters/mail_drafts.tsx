@@ -145,7 +145,7 @@ function DraftList({ account, home, storage, onClose, onResume, onChange, busy }
         else onClose()
       }}
     >
-      <Row as="header" gap="xs" wrap>
+      <Row as="header" gap="sm" wrap>
         <IconButton
           icon={ArrowLeft}
           label="Back to letters"
@@ -175,6 +175,7 @@ function DraftList({ account, home, storage, onClose, onResume, onChange, busy }
         <TextField
           ref={search}
           type="search"
+          grow={false}
           label="Search drafts by subject, To or Cc"
           labelShown={false}
           placeholder="Search drafts"
@@ -246,12 +247,12 @@ function DraftList({ account, home, storage, onClose, onResume, onChange, busy }
                       </span>
                     }
                     description={
-                      <Stack as="span" gap="2xs">
+                      <Stack as="span" gap="3xs">
                         <RecipientLine draft={draft} />
-                        <Row as="span" gap="xs" wrap>
+                        <Row as="span" gap="xs" lineGap="3xs" align="baseline" wrap>
                           <span className="text-primary">{mode}</span>
                           <time
-                            className="max-w-full truncate tabular-nums"
+                            className="ml-auto max-w-full truncate tabular-nums"
                             dateTime={date.toISOString()}
                             {...tooltipText(fullTime(draft.updatedAt))}
                           >
@@ -308,7 +309,8 @@ function DraftList({ account, home, storage, onClose, onResume, onChange, busy }
                 </Row>
                 {confirming && (
                   <Inset
-                    pad="sm"
+                    pad="md"
+                    inset="bar"
                     gap="xs"
                     role="group"
                     aria-describedby={subject}

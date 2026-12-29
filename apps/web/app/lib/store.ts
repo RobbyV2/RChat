@@ -736,7 +736,12 @@ export function createChatStore(acct: AccountSession) {
   const resetSessionCaches = () => {
     boot = undefined
     sessionHub.forgetSession()
-    Object.assign(chatStore.getInitialState(), pristine)
+    // Keep the snapshot reference used by server rendering, including the
+    // distinction between an absent optional route and a closed one.
+    const initial = chatStore.getInitialState()
+    for (const key of Object.keys(initial))
+      if (!Object.hasOwn(pristine, key)) Reflect.deleteProperty(initial, key)
+    Object.assign(initial, pristine)
     chatStore.setState({ ...pristine }, true)
   }
 

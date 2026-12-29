@@ -243,6 +243,25 @@ describe('ListRow, SectionHeading, Badge, Pill', () => {
       'bg-tertiary-container'
     )
   })
+
+  test('badge counts retain their spoken total and rich pills keep separate flex items', () => {
+    const count = renderToStaticMarkup(
+      <Badge>
+        <span aria-hidden>99+</span>
+        <span className="sr-only">107 unread</span>
+      </Badge>
+    )
+    expect(count).toContain(
+      '<span aria-hidden="true">99+</span><span class="sr-only">107 unread</span>'
+    )
+    const timer = renderToStaticMarkup(
+      <Pill>
+        <Pin aria-hidden />
+        <span>3m</span>
+      </Pill>
+    )
+    expect(timer).toMatch(/<span [^>]*><svg .*<\/svg><span>3m<\/span><\/span>$/)
+  })
 })
 
 describe('LinkButton', () => {
@@ -292,7 +311,21 @@ describe('Chip', () => {
     expect(tab).toContain('role="tab"')
     expect(tab).toContain('aria-selected="false"')
     expect(tab).toContain('aria-label="2 reactions"')
-    expect(tab).toContain('<span>2</span></button>')
+    expect(tab).toContain('data-reaction-choice=""')
+    expect(tab).toContain('edge-outline-variant bg-surface-container-high')
+    expect(tab).toContain('<span>2</span></span></button>')
+    const mine = renderToStaticMarkup(
+      <Chip on variant="reaction" plain>
+        👍 1
+      </Chip>
+    )
+    expect(mine).toContain('edge-primary bg-primary/15')
+    const reply = renderToStaticMarkup(
+      <Chip as="action" variant="reaction">
+        1 reply
+      </Chip>
+    )
+    expect(reply).not.toContain('data-reaction-choice')
     expect(attr(tab, 'class')).toBe(`inline-flex ${chipLook(false, 'reaction')}`)
   })
 })

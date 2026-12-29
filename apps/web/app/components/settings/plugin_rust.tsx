@@ -16,7 +16,7 @@ import {
 } from '../../lib/plugins/build/toolchain'
 import { validSha256 } from '../../lib/sha256'
 import { Button, Select, TextArea, TextField } from '../controls'
-import { Row, Stack } from '../layout'
+import { Inset, Row, Stack } from '../layout'
 import { SettingSwitch } from '../settings_fields'
 
 interface Details {
@@ -47,7 +47,12 @@ export function RustSourceBuilder(props: RustProps) {
     )
       setReason('This browser cannot run the isolated Rust compiler.')
   }, [])
-  if (reason) return <p className="text-sm text-on-surface-variant">{reason}</p>
+  if (reason)
+    return (
+      <Inset as="p" pad="md" inset="sides" text="sm" ink="muted">
+        {reason}
+      </Inset>
+    )
   return (
     <Stack gap="sm">
       <SettingSwitch
@@ -160,7 +165,7 @@ function LocalRustBuilder({ details, download }: RustProps) {
       setStatus('Built locally. The package is unsigned and has no verified release comparison.')
     })
   return (
-    <Stack gap="sm">
+    <Inset pad="md" inset="sides" gap="sm">
       {!toolchain && (
         <>
           <p className="text-sm text-on-surface-variant">
@@ -197,7 +202,7 @@ function LocalRustBuilder({ details, download }: RustProps) {
       )}
       {!!stored && (
         <Row gap="sm" align="center" wrap>
-          <span className="text-sm">
+          <span className="min-w-0 grow basis-40 text-sm wrap-anywhere">
             {toolchain?.developer ? 'Unverified developer toolchain' : 'Installed Rust toolchain'}{' '}
             {toolchain?.id} · {Math.ceil(stored / 1048576)} MiB
           </span>
@@ -221,7 +226,7 @@ function LocalRustBuilder({ details, download }: RustProps) {
       )}
       {project && (
         <>
-          <p className="break-all text-xs text-on-surface-variant">
+          <p className="text-xs wrap-anywhere text-on-surface-variant">
             {project.crates.length} {project.crates.length === 1 ? 'crate' : 'crates'} · Source
             SHA-256 {project.sourceHash}
           </p>
@@ -261,7 +266,7 @@ function LocalRustBuilder({ details, download }: RustProps) {
         </p>
       )}
       {error && (
-        <p role="alert" className="whitespace-pre-wrap break-words text-sm text-error">
+        <p role="alert" className="whitespace-pre-wrap wrap-anywhere text-sm text-error">
           {error}
         </p>
       )}
@@ -273,6 +278,6 @@ function LocalRustBuilder({ details, download }: RustProps) {
           Export {result.name} {result.version}
         </Button>
       )}
-    </Stack>
+    </Inset>
   )
 }

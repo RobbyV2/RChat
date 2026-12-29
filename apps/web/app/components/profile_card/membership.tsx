@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { labelWith, serverCalled } from '../../lib/names'
 import { roleEditable, type ActionInput, type JoinLine } from '../../lib/profile'
@@ -21,6 +21,17 @@ const fmtDate = (ts: number) =>
     day: 'numeric',
   })
 
+// Long server names wrap in the label column. When only one column fits,
+// keep the date on the same trailing edge as the other membership facts.
+function MembershipFact({ value, children }: { value: ReactNode; children: ReactNode }) {
+  return (
+    <Row align="baseline" gap="sm" wrap lineGap="none">
+      <dt className="min-w-0 grow basis-28 text-on-surface-variant">{children}</dt>
+      <dd className="ml-auto min-w-0 text-right text-on-surface tabular-nums">{value}</dd>
+    </Row>
+  )
+}
+
 export function MembershipDates({
   hidden,
   created,
@@ -39,49 +50,36 @@ export function MembershipDates({
   return (
     <Stack as="dl" gap="xs" text="sm" look="wrap-anywhere">
       {!hidden && (
-        <Row align="baseline" gap="sm" wrap lineGap="none" justify="between">
-          <dt className="text-on-surface-variant">Member since</dt>
-          <dd className="text-on-surface">{created === undefined ? '…' : fmtDate(created)}</dd>
-        </Row>
+        <MembershipFact value={created === undefined ? '…' : fmtDate(created)}>
+          Member since
+        </MembershipFact>
       )}
       {join && (
-        <Row align="baseline" gap="sm" wrap lineGap="none" justify="between">
-          <dt className="min-w-0 text-on-surface-variant">
-            Joined{' '}
-            <Covered
-              what="place"
-              title={
-                say.hiding
-                  ? undefined
-                  : labelWith`Joined ${say(serverCalled(join.name, ownServer))}`
-              }
-            >
-              <Masked text={join.name} own={ownServer} />
-            </Covered>
-          </dt>
-          <dd className="text-on-surface">
-            {join.joinedAt === null ? '…' : fmtDate(join.joinedAt)}
-          </dd>
-        </Row>
+        <MembershipFact value={join.joinedAt === null ? '…' : fmtDate(join.joinedAt)}>
+          Joined{' '}
+          <Covered
+            what="place"
+            title={
+              say.hiding ? undefined : labelWith`Joined ${say(serverCalled(join.name, ownServer))}`
+            }
+          >
+            <Masked text={join.name} own={ownServer} />
+          </Covered>
+        </MembershipFact>
       )}
       {timeout && (
-        <Row align="start" gap="sm" wrap justify="between">
-          <dt className="min-w-0 text-on-surface-variant">
-            Timed out
-            {timeout.reason && (
-              <>
-                {' '}
-                ·{' '}
-                <Covered what="value">
-                  <Masked text={timeout.reason} />
-                </Covered>
-              </>
-            )}
-          </dt>
-          <dd>
-            <TimeoutBadge t={timeout} />
-          </dd>
-        </Row>
+        <MembershipFact value={<TimeoutBadge t={timeout} />}>
+          Timed out
+          {timeout.reason && (
+            <>
+              {' '}
+              ·{' '}
+              <Covered what="value">
+                <Masked text={timeout.reason} />
+              </Covered>
+            </>
+          )}
+        </MembershipFact>
       )}
     </Stack>
   )

@@ -20,6 +20,9 @@ test('new drafts offer file and share imports without an install action', () => 
 
 test('published definitions open as a new version with labelled controls and a local preview', () => {
   const html = renderToStaticMarkup(<AppBuilder initial={appTemplates[0]} {...callbacks} />)
+  expect(html).toMatch(/<fieldset[^>]*@container[^>]*wrap-anywhere/)
+  expect(html).toMatch(/grid-cols-1[^>]*@2xl:grid-cols-2/)
+  expect(html).toMatch(/grid-cols-1[^>]*@sm:grid-cols-2/)
   for (const text of [
     'App ID',
     'Author name',
@@ -106,6 +109,7 @@ test('install requires a separate review with author and permissions', () => {
     />
   )
   expect(html).toContain('Back to editor')
+  expect(html).toMatch(/<h3[^>]*focus-visible:outline-2[^>]*>Review installation/)
   expect(html).toContain('Unverified')
   expect(html).toContain('author == me || me.admin')
   expect(html).toContain('Install app')
@@ -179,6 +183,7 @@ test('sample forms include required fields and use the same typed inputs as inst
   expect(html).toContain('status (required)')
   expect(html).toContain('Choose an option')
   expect(html).toContain('type="datetime-local"')
+  expect(html).toMatch(/<div[^>]*col-span-full[^>]*><label[^>]*>due/)
   expect(html).not.toContain('details')
   expect(html).toContain('type="submit"')
 })

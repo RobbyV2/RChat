@@ -75,6 +75,7 @@ export function IdentityPicker({
   initial,
   multiple,
   label,
+  labelShown = true,
   change,
 }: {
   readers: FeedReader[]
@@ -82,6 +83,7 @@ export function IdentityPicker({
   initial: string | undefined
   multiple: boolean
   label: string
+  labelShown?: boolean
   change: (keys: string[]) => void
 }) {
   const eligible = (reader: FeedReader) =>
@@ -108,8 +110,8 @@ export function IdentityPicker({
 
   return (
     <Stack gap="xs">
-      <Row gap="xs" justify="between" wrap>
-        <span className="text-sm font-medium wrap-anywhere">{label}</span>
+      <Row gap="xs" justify="between" wrap look="empty:hidden">
+        {labelShown && <span className="text-sm font-medium wrap-anywhere">{label}</span>}
         {multiple && choices.length > 1 && (
           <Row gap="2xs" wrap>
             <Button place="max-w-full" onClick={() => change(connectedKeys())}>

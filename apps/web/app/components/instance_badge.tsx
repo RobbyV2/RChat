@@ -8,7 +8,8 @@ import { useAccount, useConn } from '../lib/client/react'
 import { accountNoticeLabel, instanceLabel, labelParts } from '../lib/instance_label'
 import { openActionMenu } from '../lib/actions/menu'
 import { longPress } from './context_menu'
-import { Row, Stack, Surface } from './layout'
+import { Grid, Stack, Surface } from './layout'
+import { ROW_INSET } from '../lib/layout'
 import { CardButton } from './controls'
 
 // What the copy calls this instance: its name, or its host when the name tells nothing.
@@ -71,33 +72,32 @@ export function InstanceChip({ host }: { host: string }) {
   )
 }
 
-export function RailInstance() {
+export function RailInstance({ open, onClick }: { open: boolean; onClick: () => void }) {
   const acct = useAccount()
 
   const { label, host } = useInstanceLabel()
-  const openDialog = useStore(s => s.openDialog)
   const say = useNameLabels()
   const signedIn = useStore(s => s.me !== null)
   const named = label !== host
+  const title = say.line('Account menu and settings', () =>
+    named
+      ? labelWith`Account menu and settings for ${say(instanceName(label))} (${say(instanceAddress(host))})`
+      : labelWith`Account menu and settings for ${say(instanceAddress(host))}`
+  )
   return (
     <div className="w-15 shrink-0">
       <CardButton
-        onClick={() => openDialog({ kind: 'settings' })}
+        aria-haspopup="dialog"
+        data-switcher-tile
+        open={open}
+        onClick={onClick}
         {...(signedIn
           ? longPress((x, y) => openActionMenu(x, y, { kind: 'home' }, undefined, acct))
           : {})}
         column
         pad="sm"
-        title={say.line('Instance', () =>
-          named
-            ? labelWith`${say(instanceName(label))} (${say(instanceAddress(host))})`
-            : say(instanceAddress(host))
-        )}
-        label={say.line('Instance', () =>
-          named
-            ? labelWith`Instance ${say(instanceName(label))} on ${say(instanceAddress(host))}`
-            : labelWith`Instance ${say(instanceAddress(host))}`
-        )}
+        title={title}
+        label={title}
         place="w-full"
       >
         <Globe size={16} className="shrink-0" />
@@ -115,11 +115,11 @@ export function RailInstance() {
 
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <Surface tone="plain" radius="none" pad="sm" inset="bar">
-      <Row gap="lg" align="baseline" justify="between">
-        <dt className="shrink-0 text-sm text-on-surface-variant">{label}</dt>
-        <dd className="min-w-0 truncate text-right text-sm text-on-surface">{children}</dd>
-      </Row>
+    <Surface tone="plain" radius="none" {...ROW_INSET}>
+      <Grid cols={1} gap="md" lineGap="3xs" align="baseline" look="@xs:grid-cols-2">
+        <dt className="text-sm text-on-surface-variant">{label}</dt>
+        <dd className="text-sm wrap-anywhere text-on-surface @xs:text-right">{children}</dd>
+      </Grid>
     </Surface>
   )
 }
@@ -129,15 +129,15 @@ export function InstanceDetails() {
   const { label, host } = useInstanceLabel()
   return (
     <Stack gap="md">
-      <Stack as="dl" gap="none" divided>
+      <Stack as="dl" gap="none" divided look="@container">
         <DetailRow label="Instance ID">
           <span className="font-mono text-xs">{info?.id ?? 'Unknown'}</span>
         </DetailRow>
         <DetailRow label="Version">{info?.version ?? 'Unknown'}</DetailRow>
         <DetailRow label="API version">{info?.api_version ?? 'Unknown'}</DetailRow>
       </Stack>
-      <Surface tone="plain" radius="none" pad="sm" inset="bar">
-        <p className="text-xs text-on-surface-variant">
+      <Surface tone="plain" radius="none" {...ROW_INSET}>
+        <p className="text-xs wrap-anywhere text-on-surface-variant">
           Your account, servers and DMs
           {label === host ? null : (
             <>

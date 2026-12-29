@@ -21,6 +21,7 @@ import {
 import { ask, asked, ops, sendTo } from '../../lib/asks'
 import { orMissing } from '../../lib/api_errors'
 import { useAccount } from '../../lib/client/react'
+import { ROW_INSET } from '../../lib/layout'
 import { setupRequired } from '../../lib/identity/protections'
 import { handleName, notAName } from '../../lib/names'
 import { time } from '../../lib/platform/time'
@@ -28,7 +29,7 @@ import { localInput } from '../../lib/scheduled'
 import { useStore } from '../../lib/store'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
 import { Button, Pill, TextField } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountSource, useRefreshOn, useRefreshWhen } from '../loaded'
 import { Name } from '../name'
 import { PageGroups } from '../settings_page'
@@ -45,7 +46,7 @@ export function ProtectionOverview({ summary }: { summary: AdminProtections }) {
   const openAdmin = useStore(s => s.openAdmin)
   const restricted = useStore(s => setupRequired(s.me))
   return (
-    <Stack gap="sm">
+    <Stack gap="none" divided>
       {summary.no_usable_admin && (
         <Surface tone="base" radius="lg" pad="md">
           <p role="alert" className="text-sm text-error">
@@ -58,8 +59,8 @@ export function ProtectionOverview({ summary }: { summary: AdminProtections }) {
         const group = SECURITY_GROUPS.find(g => g.key === key.key)
         if (!group) return null
         return (
-          <Surface key={key.key} tone="base" radius="lg" pad="md" gap="xs">
-            <Row wrap gap="sm" justify="between" align="baseline">
+          <Inset key={key.key} {...ROW_INSET} gap="2xs">
+            <Row wrap gap="sm" lineGap="3xs" justify="between" align="baseline">
               <h3 className="text-sm font-medium">{group.label}</h3>
               <span className="text-xs text-on-surface-variant">
                 {key.scope === 'off'
@@ -81,7 +82,7 @@ export function ProtectionOverview({ summary }: { summary: AdminProtections }) {
                 ))}
               </Row>
             )}
-          </Surface>
+          </Inset>
         )
       })}
     </Stack>
@@ -105,7 +106,7 @@ export function SecuritySection() {
   useRefreshWhen(source, rev)
   useRefreshOn(source, { front: true })
   return (
-    <Stack gap="xl">
+    <Stack gap="md">
       <ConfigTrouble />
       <Loaded load={load} what="the protection counts">
         {summary =>

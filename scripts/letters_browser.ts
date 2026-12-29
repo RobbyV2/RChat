@@ -1,7 +1,7 @@
 // Run with bun scripts/letters_browser.ts and Playwright Chromium installed, or BROWSER=webkit.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { chromium, devices, webkit } from 'playwright-core'
+import { chromium, devices, webkit, type Locator } from 'playwright-core'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { apiTail } from '../apps/web/app/lib/api_version'
@@ -201,6 +201,13 @@ try {
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const field = (name: string) => page.getByRole('textbox', { name, exact: true })
     const recipient = (name: string) => page.getByRole('combobox', { name, exact: true })
+    const box = async (locator: Locator) => {
+      const rect = await locator.boundingBox()
+      assert.ok(rect, `${name} missing ${locator}`)
+      return rect
+    }
+    const aligned = (a: number, b: number, label: string) =>
+      assert.ok(Math.abs(a - b) <= 1, `${name} ${label} (${a} vs ${b})`)
     const chooseFolder = async (name: string) => {
       const rail = page.getByRole('navigation', { name: 'Letter folders' })
       if (await rail.isVisible()) {
@@ -230,15 +237,22 @@ try {
     if (!expanded) await page.getByRole('tab', { name: 'Letters' }).click()
     await pending
     await chooseFolder('Archive')
-    const row = page
-      .getByRole('list', { name: 'Letters' })
-      .getByText(archive.subject, { exact: true })
+    const letters = page.getByRole('list', { name: 'Letters' })
+    const row = letters.getByText(archive.subject, { exact: true })
     await row.waitFor()
     inbox.resolve()
     await page.waitForLoadState('networkidle')
     await row.waitFor()
     assert.equal(await page.getByText(letter('inbox').subject).count(), 0)
     await noOverflow()
+    const search = await box(page.locator('[data-letter-search]'))
+    const refresh = await box(button('Refresh letters'))
+    const pin = await box(button('Pin letter'))
+    aligned(search.x, (await box(page.locator('[data-letter-id]'))).x, 'search and list gutter')
+    aligned(refresh.x + refresh.width / 2, pin.x + pin.width / 2, 'refresh and pin column')
+    const subject = await box(row)
+    aligned(subject.x, (await box(letters.getByText('alex', { exact: true }))).x, 'sender column')
+    aligned(subject.x, (await box(letters.getByText(archive.snippet))).x, 'preview column')
     await screenshot('list')
 
     // Back should abandon the selected letter without marking it read.
@@ -254,6 +268,13 @@ try {
     await row.click()
     await page.getByText('Outside the museum at noon?').waitFor()
     await noOverflow()
+    if (name === 'mailbox') {
+      const list = await box(page.locator('[data-letter-pane="list"] header'))
+      const reader = await box(
+        page.locator('[data-letter-pane="reader"] [data-letter-scroll] > header')
+      )
+      aligned(list.y + list.height, reader.y + reader.height, 'list and reader dividers')
+    }
     await screenshot('reader')
     await button('More letter actions').click()
     await button('Pin').waitFor()
@@ -307,11 +328,23 @@ try {
     await screenshot('compose')
     await button('Cc / Bcc').click()
     await recipient('Bcc').fill('dana')
+    await recipient('Bcc').blur()
+    await button('Remove dana').waitFor()
+    const cc = await box(recipient('Cc'))
+    const bcc = await box(recipient('Bcc'))
+    if (name === 'mailbox') aligned(cc.y, bcc.y, 'copy fields with different recipient counts')
+    else aligned(cc.x, bcc.x, 'stacked copy fields')
+    await noOverflow()
+    await screenshot('copies')
     await button('Hide Cc').click()
     assert.equal(await recipient('Cc').count(), 0)
     await recipient('Bcc').waitFor()
     await button('Close composer').click()
     await chooseFolder('Drafts')
+    const draftSearch = await box(page.getByRole('searchbox', { name: /Search drafts/ }))
+    aligned(search.height, draftSearch.height, 'mailbox and draft search heights')
+    await noOverflow()
+    await screenshot('drafts')
     await page.getByRole('button', { name: /Resume draft .*Tomorrow/ }).click()
     assert.equal(await field('Message').inputValue(), 'The museum opens at noon.')
     assert.equal(await recipient('Bcc').inputValue(), 'dana')

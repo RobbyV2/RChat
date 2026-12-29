@@ -1,17 +1,18 @@
 'use client'
 
-import { useId, useState } from 'react'
-import { Ban, Bell, BellOff, Flag, UserMinus, UserPlus } from 'lucide-react'
+import { useState } from 'react'
+import { Ban, Flag, Send, UserMinus, UserPlus, Volume2, VolumeX } from 'lucide-react'
 import type { ApAccount, ApPost } from '../../lib/api/gen'
 import type { ActivityPubClient } from '../../lib/activitypub/client'
 import { handleOf, textIssue } from '../../lib/activitypub/model'
 import { useAccount } from '../../lib/client/react'
 import { handleName, personCalled } from '../../lib/names'
 import { errorText } from '../../lib/store'
-import { Button, Pill, TextArea } from '../controls'
-import { Row, Stack } from '../layout'
+import { Button, Pill } from '../controls'
+import { ActionGrid, Row, Stack } from '../layout'
 import { useAction } from '../loaded'
 import { Name } from '../name'
+import { PostTextField } from '../profile_posts/content'
 import { DialogActions, FieldError, Note } from '../ui'
 
 export function useChange(client: ActivityPubClient) {
@@ -33,7 +34,7 @@ export function useChange(client: ActivityPubClient) {
 
 export function ActorName({ actor }: { actor: ApAccount }) {
   return (
-    <Stack as="span" gap="2xs" place="min-w-0">
+    <Stack as="span" gap="none" place="min-w-0">
       {actor.name && actor.name !== actor.username && (
         <Name
           as="strong"
@@ -46,7 +47,7 @@ export function ActorName({ actor }: { actor: ApAccount }) {
         before="@"
         dir="ltr"
         of={handleName(handleOf(actor), false)}
-        look="text-sm text-on-surface-variant wrap-anywhere"
+        look="text-sm wrap-anywhere text-on-surface-variant"
       />
     </Stack>
   )
@@ -65,7 +66,6 @@ export function Write({
   close: () => void
 }) {
   const [text, edit] = useState('')
-  const id = useId()
   const change = useChange(client)
   const reply = 'reply' in action
   const issue = textIssue(text)
@@ -92,30 +92,32 @@ export function Write({
         }
       }}
     >
-      <TextArea
+      <PostTextField
         label={reply ? 'Public reply' : 'Reason for reporting'}
         value={text}
-        rows={3}
-        resize="y"
         autoFocus
-        aria-describedby={id}
         disabled={change.busy}
-        onChange={event => {
+        wrong={!!text.trim() && !!issue}
+        hint={
+          reply
+            ? 'Anyone can read this reply. Other servers may keep a copy.'
+            : 'Only moderators on your server receive this report.'
+        }
+        onChange={value => {
           change.clear()
-          edit(event.target.value)
+          edit(value)
         }}
       />
-      <Row id={id} gap="xs" justify="between" wrap text="xs" ink="muted">
-        <span>
-          {reply
-            ? 'Anyone can read this reply. Other servers may keep a copy.'
-            : 'Only moderators on your server receive this report.'}
-        </span>
-        <span>{Array.from(text.trim()).length} / 500</span>
-      </Row>
       <FieldError message={text.trim() && issue ? issue : change.error} />
       <DialogActions onCancel={close} busy={change.busy} wrap>
-        <Button type="submit" disabled={!!issue} busy={change.busy} variant="filled">
+        <Button
+          type="submit"
+          icon={reply ? Send : Flag}
+          place="max-w-full"
+          disabled={!!issue}
+          busy={change.busy}
+          variant="filled"
+        >
           {reply ? 'Reply publicly' : 'Send report'}
         </Button>
       </DialogActions>
@@ -151,13 +153,21 @@ export function AccountActions({
     )
   return (
     <Stack gap="xs">
-      <Row gap="xs" wrap>
-        {actor.blocked ? (
-          <Pill tone="danger">Blocked</Pill>
-        ) : (
+      {(actor.blocked || following || actor.muted) && (
+        <Row gap="xs" wrap>
+          {actor.blocked ? (
+            <Pill tone="danger">Blocked</Pill>
+          ) : (
+            <>
+              {following && <Pill tone="primary">{pending ? 'Request pending' : 'Following'}</Pill>}
+              {actor.muted && <Pill>Muted</Pill>}
+            </>
+          )}
+        </Row>
+      )}
+      <ActionGrid label="Account actions">
+        {!actor.blocked && (
           <>
-            {following && <Pill tone="primary">{pending ? 'Request pending' : 'Following'}</Pill>}
-            {actor.muted && <Pill>Muted</Pill>}
             {(following || client.can.follow) && (
               <Button
                 variant={following ? 'text' : 'tonal'}
@@ -169,7 +179,7 @@ export function AccountActions({
               </Button>
             )}
             <Button
-              icon={actor.muted ? Bell : BellOff}
+              icon={actor.muted ? Volume2 : VolumeX}
               disabled={change.busy}
               onClick={() =>
                 change.submit(
@@ -186,17 +196,23 @@ export function AccountActions({
         <Button
           icon={Ban}
           variant={actor.blocked ? 'text' : 'danger'}
+          aria-expanded={actor.blocked ? undefined : panel === 'block'}
           disabled={change.busy}
-          onClick={() => (actor.blocked ? block() : show('block'))}
+          onClick={() => (actor.blocked ? block() : panel === 'block' ? close() : show('block'))}
         >
           {actor.blocked ? 'Unblock' : 'Block'}
         </Button>
         {client.can.receive && !actor.blocked && (
-          <Button icon={Flag} disabled={change.busy} onClick={() => show('report')}>
+          <Button
+            icon={Flag}
+            disabled={change.busy}
+            aria-expanded={panel === 'report'}
+            onClick={() => (panel === 'report' ? close() : show('report'))}
+          >
             Report account
           </Button>
         )}
-      </Row>
+      </ActionGrid>
       {panel === 'block' && (
         <>
           <Note>Blocking hides this account and ends follows. Unblocking won’t restore them.</Note>

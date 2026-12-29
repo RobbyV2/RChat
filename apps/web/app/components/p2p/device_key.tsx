@@ -11,8 +11,9 @@ import {
   showsDeviceKey,
 } from '../../lib/device_key'
 import { Button } from '../controls'
-import { Row, Surface } from '../layout'
-import { sectionCls } from '../ui'
+import { Row } from '../layout'
+import { SettingNotes } from '../settings_fields'
+import { PageHeading } from '../settings_page'
 
 // "Replace this device's key", where this device stores P2P data encrypted.
 export const DeviceKeySection = withP2pIdentity(function DeviceKeySection() {
@@ -28,9 +29,9 @@ export const DeviceKeySection = withP2pIdentity(function DeviceKeySection() {
   }, [seal.replacing, p2pServer])
   if (!showsDeviceKey(seal)) return null
   return (
-    <>
-      <p className={sectionCls}>Device key</p>
-      <Surface tone="plain" pad="sm" gap="2xs">
+    <section>
+      <PageHeading>Device key</PageHeading>
+      <SettingNotes>
         <p className="text-xs text-on-surface-variant">{REPLACE_KEY_HINT}</p>
         {seal.replacing ? (
           <p role="status" className="text-sm">
@@ -52,7 +53,7 @@ export const DeviceKeySection = withP2pIdentity(function DeviceKeySection() {
             </Button>
           </Row>
         )}
-      </Surface>
-    </>
+      </SettingNotes>
+    </section>
   )
 })

@@ -83,31 +83,33 @@ export function RegistrationCodeStep({
           <Name of={instanceAddress(account.conn.host)} look="wrap-anywhere" /> for one.
         </p>
       )}
-      <TextField
-        label="Registration code"
-        type="password"
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
-        autoFocus
-        required
-        value={input}
-        disabled={busy}
-        onChange={e => {
-          setInput(e.target.value)
-          fail(null)
-        }}
-      />
-      <FieldError message={error} />
+      <Stack gap="none">
+        <TextField
+          label="Registration code"
+          type="password"
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          autoFocus
+          required
+          value={input}
+          disabled={busy}
+          onChange={e => {
+            setInput(e.target.value)
+            fail(null)
+          }}
+        />
+        <FieldError message={error} />
+      </Stack>
       <Button type="submit" variant="filled" size="md" busy={busy}>
         Continue
       </Button>
+      <SignInCheck origin={account.conn.origin} />
       {!required && (
         <Button disabled={busy} onClick={onSkip}>
           Sign up without a code
         </Button>
       )}
-      <SignInCheck origin={account.conn.origin} />
     </Stack>
   )
 }

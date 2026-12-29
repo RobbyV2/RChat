@@ -12,8 +12,9 @@ import { labelOf } from '../../lib/apps/records'
 import { useMask } from '../../lib/store'
 import { Button, CheckRow, Select } from '../controls'
 import { Covered } from '../covered'
-import { Grid, Row, Stack, Surface } from '../layout'
+import { Row, Stack, Surface } from '../layout'
 import { Masked } from '../ui'
+import { FieldGrid } from './view_layout'
 
 export function FieldMappings({
   source,
@@ -55,7 +56,7 @@ export function FieldMappings({
         const from = source.package?.source?.collections.find(c => c.name === group.source)
         const update = (next: FieldMap) => change(maps.map((old, j) => (i === j ? next : old)))
         return (
-          <Surface key={group.source} pad="sm" tone="base" gap="sm" border>
+          <Surface key={group.source} pad="sm" tone="base" gap="sm" border look="wrap-anywhere">
             {source.package && (
               <Stack as="label" gap="xs">
                 <span>
@@ -89,9 +90,9 @@ export function FieldMappings({
                 </Select>
               </Stack>
             )}
-            <Grid cols={{ base: 1, md: 2 }} gap="sm">
-              {target &&
-                group.columns.map((column, k) => {
+            {target && (
+              <FieldGrid>
+                {group.columns.map((column, k) => {
                   const field = from?.fields.find(f => f.name === column)
                   return (
                     <Stack as="label" key={column} gap="2xs" look="wrap-anywhere">
@@ -122,7 +123,8 @@ export function FieldMappings({
                     </Stack>
                   )
                 })}
-            </Grid>
+              </FieldGrid>
+            )}
           </Surface>
         )
       })}

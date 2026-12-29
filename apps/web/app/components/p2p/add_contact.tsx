@@ -3,7 +3,7 @@ import { Name, NameArea } from '../name'
 import { p2pKey, p2pName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { Button, Tab, TextArea } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Grid, Row, Stack, Surface } from '../layout'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
@@ -41,7 +41,7 @@ function Preview({ card }: { card: Card }) {
           <Name
             as="p"
             of={p2pKey(fingerprint(card.ik))}
-            look="truncate font-mono text-2xs text-on-surface-variant"
+            look="font-mono text-2xs text-on-surface-variant"
           />
         </div>
       </Row>
@@ -120,14 +120,20 @@ function AddContactDialogBody({
 
   return (
     <Dialog title="Add a P2P contact" onClose={close} full>
-      <Stack gap="lg">
-        <Row role="tablist" aria-label="Contact method" gap="2xs" align="stretch" wrap>
+      <Stack gap="lg" look="@container">
+        <Grid
+          role="tablist"
+          aria-label="Contact method"
+          cols={1}
+          gap="2xs"
+          look="auto-rows-fr @3xs:grid-cols-3"
+        >
           {tabs.map(([key, label]) => (
             <Tab key={key} selected={tab === key} onClick={() => setTab(key)}>
               {label}
             </Tab>
           ))}
-        </Row>
+        </Grid>
         {tab === 'mine' ? (
           <MyCode />
         ) : (

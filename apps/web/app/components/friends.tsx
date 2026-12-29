@@ -76,7 +76,7 @@ import { ProfileButton } from './profile_card'
 import { PingBadge } from './ping_badge'
 import { Button, IconButton, ListRow, Chip, Tab, LinkButton, SideRow, TextField } from './controls'
 import { Dialog, FieldError, PanelHeader, Sentinel, useEscape, smallFieldCls } from './ui'
-import { Choice } from './settings_fields'
+import { Choice, SettingNotes } from './settings_fields'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
 import { EmptyState } from './layout/panel_list'
@@ -1040,7 +1040,11 @@ export function PrivacyChoices() {
           note="The first option shares your name and picture with instances you’ve sent letters to or accepted letters from. Other people on those instances may also see them."
         />
       )}
-      {federated && <p className="text-sm text-on-surface-variant">{LETTER_HOLD_NOTICE}</p>}
+      {federated && (
+        <SettingNotes>
+          <p className="text-sm text-on-surface-variant">{LETTER_HOLD_NOTICE}</p>
+        </SettingNotes>
+      )}
     </Stack>
   )
 }

@@ -19,7 +19,7 @@ export function SyncLine({
 }) {
   return (
     <Row {...(peer ? { 'data-p2p-sync': '' } : { 'data-sync': '' })} gap="sm" wrap>
-      <span className="min-w-0 flex-1 text-xs text-on-surface-variant">
+      <span className="min-w-0 grow basis-40 text-xs wrap-anywhere text-on-surface-variant">
         {synced
           ? `Synced with ${category}. Changing a rule here stops it.`
           : `Not synced with ${category}.`}

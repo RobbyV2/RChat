@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Minus, Plus, Search } from 'lucide-react'
+import { Minus, Plus, Search } from 'lucide-react'
 import type { ProfileTag } from '../../../lib/api/gen'
 import { useAccount, useStore } from '../../../lib/client/react'
 import { handleName } from '../../../lib/names'
@@ -104,7 +104,7 @@ export function PostTags({
       )}
       {target && 'tag' in target && tags.includes(target.tag) && (
         <Dialog title="Hashtags" full onClose={close}>
-          <PostSearch source={source} close={close} initialTag={target.tag} />
+          <PostSearch source={source} initialTag={target.tag} />
         </Dialog>
       )}
     </Row>
@@ -186,7 +186,11 @@ function TagList({ followed, choose }: { followed: boolean; choose?: (name: stri
           ))}
           <Row as="nav" aria-label="Hashtag pages" gap="sm" wrap>
             {before && <Button onClick={() => move(history.slice(0, -1))}>Previous tags</Button>}
-            {page.next && <Button onClick={() => move([...history, page.next!])}>More tags</Button>}
+            {page.next && (
+              <Button place="ml-auto" onClick={() => move([...history, page.next!])}>
+                More tags
+              </Button>
+            )}
           </Row>
         </>
       )}
@@ -311,7 +315,7 @@ function Browse({
           else if (text) show({ kind: 'search', query: text })
         }}
       >
-        <Stack gap="xs" place="min-w-0 grow basis-40">
+        <Stack gap="none" place="max-w-full grow basis-44">
           <TextField
             label={topics ? 'Search public posts or #hashtags' : 'Search public posts'}
             value={query}
@@ -323,7 +327,13 @@ function Browse({
             onChange={event => type(event.target.value)}
           />
         </Stack>
-        <Button type="submit" variant="tonal" icon={Search} disabled={!text || unavailable}>
+        <Button
+          type="submit"
+          size="md"
+          variant="filled"
+          icon={Search}
+          disabled={!text || unavailable}
+        >
           Search
         </Button>
       </Row>
@@ -367,36 +377,21 @@ function Browse({
   )
 }
 
-export function PostSearch({
-  source,
-  close,
-  initialTag,
-}: {
-  source: PostSource
-  close: () => void
-  initialTag?: string
-}) {
+export function PostSearch({ source, initialTag }: { source: PostSource; initialTag?: string }) {
   const account = useAccount()
   const access = useSocialAccess()
   const viewer = useStore(s => s.me?.username)
   if (source.kind !== 'hosted' || !source.viewer || source.viewer !== viewer || !access) return null
-  return (
+  return access.profile_posts && access.post_search && access.social_feed ? (
+    <Browse
+      key={JSON.stringify([account.renderKey, viewer, initialTag, access.post_tags])}
+      source={source}
+      initialTag={initialTag}
+      topics={access.post_tags}
+    />
+  ) : (
     <Stack gap="md">
-      <Row gap="sm" wrap>
-        <Button icon={ArrowLeft} onClick={close}>
-          Back
-        </Button>
-      </Row>
-      {access.profile_posts && access.post_search && access.social_feed ? (
-        <Browse
-          key={JSON.stringify([account.renderKey, viewer, initialTag, access.post_tags])}
-          source={source}
-          initialTag={initialTag}
-          topics={access.post_tags}
-        />
-      ) : (
-        <TagList followed />
-      )}
+      <TagList followed />
     </Stack>
   )
 }

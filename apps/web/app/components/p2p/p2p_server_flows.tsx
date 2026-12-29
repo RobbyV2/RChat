@@ -48,7 +48,9 @@ import type { ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { Dialog, Masked, DialogActions } from '../ui'
 import { KeyAvatar } from './p2p_badge'
-import { Row, Stack, Surface } from '../layout'
+import { RequestLine } from './request_line'
+import { Inset, Row, Stack, Surface } from '../layout'
+import { ROW_INSET } from '../../lib/layout'
 import { andMore, fewOf, nextPage, page, PAGE } from '../../lib/paging'
 import { time as appTime } from '../../lib/platform/time'
 import { FUNCTIONAL } from '../../lib/motion/functional'
@@ -69,7 +71,7 @@ function Note({
   [data: `data-${string}`]: string | boolean | undefined
 }) {
   return (
-    <Surface {...rest} pad="lg" tone={tone}>
+    <Surface {...rest} pad="lg" tone={tone} look="wrap-anywhere">
       <Row gap="md" wrap text="sm" ink={tone === 'base' ? 'muted' : undefined}>
         {children}
       </Row>
@@ -151,7 +153,7 @@ function ModNote({ v, m }: { v: ServerView; m: ServerView['mods'][number] }) {
   return (
     <Note role="status" data-p2p-mod>
       <RefreshCw size={16} className={`shrink-0 text-tertiary ${FUNCTIONAL.spin}`} aria-hidden />
-      <span className="min-w-48 flex-1">
+      <span className="min-w-0 grow basis-48">
         {SYNC_WAIT_TEXT}{' '}
         <span className="text-on-surface">
           {m.act}
@@ -163,7 +165,7 @@ function ModNote({ v, m }: { v: ServerView; m: ServerView['mods'][number] }) {
           )}
         </span>
       </span>
-      <Row as="span" gap="2xs" align="stretch">
+      <Row as="span" gap="2xs" align="stretch" wrap>
         <Button size="md" onClick={() => p2pServer.cancelMod(v.id, m.id)}>
           Cancel
         </Button>
@@ -181,7 +183,7 @@ function ReachedNote({ v, r }: { v: ServerView; r: ServerView['reached'][number]
 
   return (
     <Note role="status" data-p2p-reached>
-      <span className="min-w-48 flex-1">
+      <span className="min-w-0 grow basis-48">
         {withNames(reachedText('\u0000', r.lost.length), <Who room={v.id} ik={r.by} />)}{' '}
         <NameList room={v.id} iks={r.lost} />
       </span>
@@ -208,7 +210,7 @@ function ReapplyNote({ v }: { v: ServerView }) {
   const own = useP2p(s => ownsP2pServer(v, s.me))
   return (
     <Note role="status" data-p2p-reapply>
-      <span className="min-w-48 flex-1">
+      <span className="min-w-0 grow basis-48">
         <Stack as="span" gap="2xs">
           <span className="font-medium text-on-surface">{REAPPLY_TEXT}</span>
           <Stack as="ul" gap="none">
@@ -250,7 +252,7 @@ function ConflictNote() {
   return (
     <Note role="alert" data-p2p-conflict tone="error">
       <CircleAlert size={16} className="shrink-0" aria-hidden />
-      <span className="min-w-48 flex-1">{CONFLICT_TEXT}</span>
+      <span className="min-w-0 grow basis-48">{CONFLICT_TEXT}</span>
       <Button variant="danger" onClick={() => void p2pServer.newDevice()}>
         Set up as a new device
       </Button>
@@ -265,7 +267,7 @@ function CheckpointNote({ v, signer, dev }: { v: ServerView; signer: string; dev
   return (
     <Note role="alert" data-p2p-checkpoint-mismatch tone="error">
       <CircleAlert size={16} className="shrink-0" aria-hidden />
-      <span className="min-w-48 flex-1">
+      <span className="min-w-0 grow basis-48">
         This server&rsquo;s history didn&rsquo;t match what <Who room={v.id} ik={signer} /> sent
         from <Name of={p2pKey(fingerprint(dev).split(' ').slice(0, 2).join(' '))} />. Showing the
         verified history.
@@ -289,7 +291,7 @@ function DisputedNote({ v }: { v: ServerView }) {
   }, [v.id])
   return (
     <Note role="status" data-p2p-disputed>
-      <span className="min-w-48 flex-1">
+      <span className="min-w-0 grow basis-48">
         <span className="font-medium text-on-surface">{DISPUTED_TEXT}</span>
         {v.next ? '' : '. Pick the copy to follow.'}
       </span>
@@ -330,7 +332,7 @@ function CarryNote({ v }: { v: ServerView }) {
   if (!c || c.state === 'running') return null
   return (
     <Note role="status" data-p2p-carry={c.state}>
-      <span className="min-w-48 flex-1">
+      <span className="min-w-0 grow basis-48">
         {c.state === 'failed'
           ? `${CARRY_FAILED_TEXT}: ${c.why ?? ''}`
           : carryWaitText(c.why ?? undefined)}
@@ -351,7 +353,7 @@ function MigrateDiffNote({ v }: { v: ServerView }) {
   const names = (list: string[]) => <NameList room={v.id} iks={list} />
   return (
     <Note role="status" data-p2p-migrate-diff>
-      <span className="min-w-48 flex-1">
+      <span className="min-w-0 grow basis-48">
         <Stack as="span" gap="3xs">
           <span className="font-medium text-on-surface">{MIGRATE_DIFF_TEXT}</span>
           {d.added.length > 0 && <span>Added: {names(d.added)}</span>}
@@ -458,10 +460,25 @@ function TransferAsksBody({ room }: { room?: string }) {
           data-p2p-transfer-ask={a.kind}
           className="rounded-2xl border border-dashed border-tertiary bg-surface-container"
         >
-          <Surface pad="md" tone="plain" radius="none">
-            <Row gap="md" wrap>
-              <KeyAvatar person={identityPerson(a.from, 'request')} size={32} />
-              <p className="min-w-48 flex-1 text-sm">
+          <Inset pad="md">
+            <RequestLine
+              leading={<KeyAvatar person={identityPerson(a.from, 'request')} size={32} />}
+              actions={
+                <>
+                  <Button size="md" onClick={() => void p2pServer.answerTransfer(a.key, false)}>
+                    Decline
+                  </Button>
+                  <Button
+                    variant="filled"
+                    size="md"
+                    onClick={() => void p2pServer.answerTransfer(a.key, true)}
+                  >
+                    {a.kind === 'take' ? 'Take it' : 'Approve'}
+                  </Button>
+                </>
+              }
+            >
+              <p className="text-sm">
                 <Who room={a.room} ik={a.from} />{' '}
                 {a.kind === 'take' ? (
                   <>
@@ -475,20 +492,8 @@ function TransferAsksBody({ room }: { room?: string }) {
                   </>
                 )}
               </p>
-              <Row as="span" gap="2xs" align="stretch" place="ml-auto">
-                <Button size="md" onClick={() => void p2pServer.answerTransfer(a.key, false)}>
-                  Decline
-                </Button>
-                <Button
-                  variant="filled"
-                  size="md"
-                  onClick={() => void p2pServer.answerTransfer(a.key, true)}
-                >
-                  {a.kind === 'take' ? 'Take it' : 'Approve'}
-                </Button>
-              </Row>
-            </Row>
-          </Surface>
+            </RequestLine>
+          </Inset>
         </li>
       ))}
     </Stack>
@@ -506,7 +511,7 @@ function CoOwnerAsksBody() {
   const contacts = useP2p(s => s.contacts)
   if (!asks.length) return null
   return (
-    <Stack as="section" aria-label="Co-owner requests" gap="sm">
+    <Stack as="section" aria-label="Co-owner requests" gap="none">
       <Surface pad="md" inset="bar" tone="plain" radius="none">
         <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
           Co-owner requests ({asks.length})
@@ -521,10 +526,25 @@ function CoOwnerAsksBody() {
               data-p2p-coowner-ask={a.name}
               className="rounded-2xl border border-dashed border-tertiary bg-surface-container"
             >
-              <Surface pad="md" tone="plain" radius="none">
-                <Row gap="md" wrap>
-                  <KeyAvatar person={identityPerson(a.from, 'request')} size={32} />
-                  <p className="min-w-48 flex-1 text-sm">
+              <Inset pad="md">
+                <RequestLine
+                  leading={<KeyAvatar person={identityPerson(a.from, 'request')} size={32} />}
+                  actions={
+                    <>
+                      <Button size="md" onClick={() => p2pServer.answerCoOwner(a.key, false)}>
+                        Decline
+                      </Button>
+                      <Button
+                        variant="filled"
+                        size="md"
+                        onClick={() => p2pServer.answerCoOwner(a.key, true)}
+                      >
+                        Agree
+                      </Button>
+                    </>
+                  }
+                >
+                  <p className="text-sm">
                     {c ? (
                       <Name of={p2pName(displayName(c))} look="font-medium" />
                     ) : (
@@ -533,20 +553,8 @@ function CoOwnerAsksBody() {
                     wants you as a co-owner of{' '}
                     <Name of={roomName(a.name || 'a new server')} look="font-medium" />.
                   </p>
-                  <Row as="span" gap="2xs" align="stretch" place="ml-auto">
-                    <Button size="md" onClick={() => p2pServer.answerCoOwner(a.key, false)}>
-                      Decline
-                    </Button>
-                    <Button
-                      variant="filled"
-                      size="md"
-                      onClick={() => p2pServer.answerCoOwner(a.key, true)}
-                    >
-                      Agree
-                    </Button>
-                  </Row>
-                </Row>
-              </Surface>
+                </RequestLine>
+              </Inset>
             </li>
           )
         })}
@@ -644,7 +652,7 @@ function DevicesSectionBody({ sessions = false }: { sessions?: boolean }) {
   if (!list.length) return null
   const others = list.filter(d => d.dk !== mine)
   return (
-    <Surface data-p2p-devices pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
+    <Inset data-p2p-devices {...ROW_INSET} gap="sm" look="wrap-anywhere">
       <p className="text-sm font-medium">
         {sessions ? (
           <>
@@ -693,12 +701,15 @@ function DevicesSectionBody({ sessions = false }: { sessions?: boolean }) {
         }))}
       />
       {others.length > 0 && (
-        <Button onClick={() => openOver(identity)({ kind: 'recover' })} place="self-start">
-          <ShieldCheck size={16} />
+        <Button
+          icon={ShieldCheck}
+          onClick={() => openOver(identity)({ kind: 'recover' })}
+          place="self-start"
+        >
           Recover with your recovery key
         </Button>
       )}
-    </Surface>
+    </Inset>
   )
 }
 

@@ -22,7 +22,8 @@ import { handleName, serverCalled } from '../../lib/names'
 import { Name, NameInput, NameSelect } from '../name'
 import { Button, Chip, Select, TextField } from '../controls'
 import { Covered } from '../covered'
-import { Row, Stack, Surface } from '../layout'
+import { ROW_INSET } from '../../lib/layout'
+import { Grid, Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, More, useAccountSource, useAction, useAccountPages, useRefreshOn } from '../loaded'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Dialog, DialogActions, FieldError } from '../ui'
@@ -334,7 +335,7 @@ export function CodeList({
       ('#' + row.id + ' ' + (row.label ?? '')).toLowerCase().includes(query.trim().toLowerCase())
   )
   return (
-    <Stack gap="md">
+    <Stack gap="sm">
       <Row gap="xs" wrap role="group" aria-label="Code status">
         {(['Live', 'Ended', 'All'] as const).map(value => (
           <Chip key={value} on={filter === value} onClick={() => setFilter(value)}>
@@ -342,7 +343,7 @@ export function CodeList({
           </Chip>
         ))}
       </Row>
-      <Row gap="sm" wrap align="end">
+      <Grid cols={fixedProfile ? 1 : 'cards'} gap="sm" align="end">
         <Stack gap="xs" as="label" text="sm" place="min-w-0 flex-1">
           Search loaded codes
           <NameInput type="search" value={query} onChange={e => setQuery(e.target.value)} />
@@ -363,7 +364,7 @@ export function CodeList({
             </NameSelect>
           </Stack>
         )}
-      </Row>
+      </Grid>
       <FieldError message={error} />
       {!shown.length && (
         <p className="text-sm text-on-surface-variant">No matching codes on this page.</p>
@@ -371,7 +372,7 @@ export function CodeList({
       {shown.map(row => {
         const profile = profiles.find(p => p.id === row.profile_id)
         return (
-          <Surface pad="md" radius="lg" gap="sm" key={row.id}>
+          <Inset {...ROW_INSET} gap="xs" border="bottom" key={row.id} look="wrap-anywhere">
             <CodeSummary row={row} />
             <p className="text-sm text-on-surface-variant">
               {profile ? (
@@ -455,7 +456,7 @@ export function CodeList({
                 <Accounts id={row.id} />
               </Stack>
             )}
-          </Surface>
+          </Inset>
         )
       })}
       {moving !== null && (
@@ -487,7 +488,7 @@ export function RegistrationCodesSection({ fixedProfile }: { fixedProfile?: Acce
   const passwords = useStore(s => siteDefaults(s).password_login)
   const openAdmin = useStore(s => s.openAdmin)
   return (
-    <Stack gap="md">
+    <Stack gap="sm">
       <Row wrap gap="sm">
         <p className="text-sm text-on-surface-variant min-w-0 flex-1">
           Create registration codes and see which accounts used each one.

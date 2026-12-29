@@ -64,6 +64,7 @@ export function ProxyChain({
           <Stack
             key={hop.id}
             gap="none"
+            look="@container"
             role="group"
             aria-label={i === 0 ? 'First proxy' : 'Second proxy'}
           >
@@ -93,7 +94,12 @@ export function ProxyChain({
                       </option>
                     ))}
                   </Select>
-                  <Grid gap="md" cols={{ base: 1, sm: 2 }}>
+                  <Grid
+                    gap="md"
+                    cols={1}
+                    align="start"
+                    look={key ? '@2xl:grid-cols-2' : '@md:grid-cols-2'}
+                  >
                     <TextField
                       label="Host"
                       autoComplete="off"
@@ -175,20 +181,19 @@ export function ProxyChain({
           <p className="text-sm text-on-surface-variant">
             Traffic goes through the first proxy, then the second.
           </p>
+        ) : chain.length === 0 ? (
+          <Button place="self-start" onClick={() => update([newHop()])}>
+            Add a proxy
+          </Button>
         ) : (
-          <Row gap="sm" wrap>
-            {chain.length === 0 ? (
-              <Button onClick={() => update([newHop()])}>Add a proxy</Button>
-            ) : (
-              addSecond && (
-                <Button
-                  onClick={() => update([...chain, newHop(first === 'http' ? 'socks5' : 'http')])}
-                >
-                  Add a second proxy
-                </Button>
-              )
-            )}
-          </Row>
+          addSecond && (
+            <Button
+              place="self-start"
+              onClick={() => update([...chain, newHop(first === 'http' ? 'socks5' : 'http')])}
+            >
+              Add a second proxy
+            </Button>
+          )
         )}
       </SettingNotes>
     </Stack>

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RoomEventLine } from '../../components/room/room_event_card'
+import { ServerEventsButton } from '../../components/room/event_feed'
 import { EventStage } from '../../components/room/room_event_stage'
 import { changeSpeaker } from '../../components/room/stage_speakers'
 import { AccountProvider } from '../client/react'
@@ -63,6 +64,26 @@ function fixture(guest: boolean) {
   }))
   return HostedServer.open(account, 'town')
 }
+
+test('Events uses an unselected sidebar row and keeps the live indicator', () => {
+  const place = fixture(false)
+  const { account } = place
+  Object.assign(account.store.getInitialState(), account.store.getState())
+  roomEvents(place).state.initial = () => ({
+    events: [hostedStage(event)],
+    manageable: ['5'],
+    busy: false,
+  })
+  const html = renderToStaticMarkup(
+    <AccountProvider session={account}>
+      <ServerEventsButton place={place} />
+    </AccountProvider>
+  )
+  expect(html).toContain('data-server-events')
+  expect(html).toContain('aria-label="Events"')
+  expect(html).toContain('>Live<')
+  expect(html).not.toMatch(/aria-current|app-pill/)
+})
 
 test('a public stage shows only the topic and sign-in prompt, even with guest voice on', async () => {
   const place = fixture(true)

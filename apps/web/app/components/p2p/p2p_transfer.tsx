@@ -48,7 +48,9 @@ function FilesOption({ value, onChange }: { value: boolean; onChange: (on: boole
         <>
           Include downloaded attachments{' '}
           {size !== null && (
-            <span className="text-xs text-on-surface-variant tabular-nums">({fmtSize(size)})</span>
+            <span className="inline-block text-xs text-on-surface-variant tabular-nums">
+              ({fmtSize(size)})
+            </span>
           )}
         </>
       }
@@ -83,20 +85,22 @@ function P2pExportOptionBody({
     <Stack gap="none">
       <CheckRow checked={on} onChange={onToggle} label="Include P2P identity and history" />
       {on && (
-        <SettingNotes>
-          <p className="text-xs text-on-surface-variant">
-            Encrypted with a passphrase. Anyone with the file and the passphrase can use your P2P
-            identity. Sending pauses here after the export, and stops for good once the new device
-            has it. Never in share links. This is for moving, not for a lost or stolen device: reset
-            your identity for that. Scheduled messages stay on this device.
-          </p>
-          <PassphrasePair
-            value={value}
-            onChange={v => onChange({ ...value, ...v })}
-            limits={p2p.limits().transfer}
-          />
+        <>
+          <SettingNotes>
+            <p className="text-xs text-on-surface-variant">
+              Encrypted with a passphrase. Anyone with the file and the passphrase can use your P2P
+              identity. Sending pauses here after the export, and stops for good once the new device
+              has it. Never in share links. This is for moving, not for a lost or stolen device:
+              reset your identity for that. Scheduled messages stay on this device.
+            </p>
+            <PassphrasePair
+              value={value}
+              onChange={v => onChange({ ...value, ...v })}
+              limits={p2p.limits().transfer}
+            />
+          </SettingNotes>
           <FilesOption value={!!value.files} onChange={files => onChange({ ...value, files })} />
-        </SettingNotes>
+        </>
       )}
     </Stack>
   )
@@ -215,7 +219,7 @@ function P2pImportBody({
       : void apply(u)
 
   return (
-    <Surface as="section" aria-label="P2P identity" pad="lg" gap="md">
+    <Surface as="section" aria-label="P2P identity" pad="md" gap="md" look="wrap-anywhere">
       <p className="text-sm font-medium text-on-surface">P2P identity and history</p>
       {!signedIn ? (
         <p className="text-sm text-on-surface-variant">Sign in to import a P2P identity.</p>
@@ -266,12 +270,7 @@ function P2pImportBody({
         </Row>
       ) : (
         <Stack gap="sm">
-          <Covered
-            what="preview"
-            as="p"
-            data-p2p-preview
-            look="text-sm break-words text-on-surface"
-          >
+          <Covered what="preview" as="p" data-p2p-preview look="text-sm text-on-surface">
             {summaryText(unlocked.summary)}
           </Covered>
           <p
@@ -294,15 +293,19 @@ function P2pImportBody({
                 disabled={busy !== null}
                 onClick={() => confirmApply(unlocked)}
               >
-                {busy === 'apply'
-                  ? read > 0
-                    ? `Importing files (${fmtSize(read)})…`
-                    : 'Importing…'
-                  : unlocked.kind === 'merge'
-                    ? 'Merge'
-                    : unlocked.kind === 'replace'
-                      ? 'Replace'
-                      : 'Import'}
+                {busy === 'apply' && read > 0 ? (
+                  <span className="tabular-nums">
+                    Importing files <span className="inline-block">({fmtSize(read)})…</span>
+                  </span>
+                ) : busy === 'apply' ? (
+                  'Importing…'
+                ) : unlocked.kind === 'merge' ? (
+                  'Merge'
+                ) : unlocked.kind === 'replace' ? (
+                  'Replace'
+                ) : (
+                  'Import'
+                )}
               </Button>
               <Button disabled={busy !== null} onClick={() => setUnlocked(null)}>
                 Cancel

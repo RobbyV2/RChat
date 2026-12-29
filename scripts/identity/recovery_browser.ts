@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import type { Page } from 'playwright-core'
 import type { ApiErrorBody, AuthResp, TwoFactorStatus } from '../../apps/web/app/lib/api/gen'
+import { accountTile, openAccountSettings } from '../browser_account'
 import { layoutCheck, scenarios } from './browser'
 import { codeFor } from './totp'
 
@@ -26,10 +27,11 @@ await scenarios(
     await register(username)
     const ready = async (page: Page) => {
       if (mobile) await page.getByRole('tab', { name: 'You' }).click()
-      await button(page, 'Settings').waitFor()
+      await (mobile ? button(page, 'Settings') : accountTile(page)).waitFor()
     }
     const security = async (page: Page) => {
-      await button(page, 'Settings').click()
+      if (mobile) await button(page, 'Settings').click()
+      else await openAccountSettings(page)
       await page.locator('[data-settings-section="security"]').click()
     }
     const login = async (page: Page, name: string) => {

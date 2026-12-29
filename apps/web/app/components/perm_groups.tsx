@@ -4,7 +4,7 @@ import { SwitchRow, TextField } from './controls'
 import { useState } from 'react'
 import { groupItems, matchItems, type PermItem } from '../lib/perm_source'
 import { hasBit } from '../lib/perms'
-import { Stack } from './layout'
+import { Inset, Stack } from './layout'
 import { notAName } from '../lib/names'
 
 // A role's or @everyone's permissions in groups, with a search: one switch each. `blockOf(next)`
@@ -38,9 +38,16 @@ export function PermGroups({
       )}
       {groups.map(g => (
         <Stack key={g.group} gap="3xs">
-          <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
+          <Inset
+            as="p"
+            pad="md"
+            inset="sides"
+            text="xs"
+            ink="muted"
+            look="font-medium tracking-wide uppercase"
+          >
             {g.group}
-          </p>
+          </Inset>
           {g.items.map(item => {
             const on = hasBit(value, item.bit)
             const next = value ^ item.bit

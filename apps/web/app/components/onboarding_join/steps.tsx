@@ -8,7 +8,7 @@ export function JoinRules({ config }: { config: OnboardingConfig }) {
   const rules = config.rules
   if (!rules?.items?.length) return null
   return (
-    <Stack gap="xs">
+    <Stack gap="2xs">
       <p className={sectionCls}>Rules</p>
       {rules.intro && (
         <p className="text-sm text-on-surface-variant">

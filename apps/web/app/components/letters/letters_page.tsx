@@ -93,7 +93,7 @@ export function LettersPage() {
         place="min-w-0 max-w-full shrink-0"
       >
         <IconButton icon={ArrowLeft} label="Back to Home" onClick={() => goHome()} />
-        <Row gap="sm" lineGap="none" wrap place="min-w-0 flex-1">
+        <Row gap="sm" lineGap="none" align="baseline" wrap place="flex-1">
           <h1 ref={heading} tabIndex={-1} className="min-w-0 text-lg font-semibold">
             Letters
           </h1>

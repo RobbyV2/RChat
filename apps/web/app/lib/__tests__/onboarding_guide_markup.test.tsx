@@ -38,6 +38,15 @@ test('the guide editor offers visible channels, limits and a locked read-only vi
       expect(html).toContain(word)
     expect(html.match(/<button[^>]* disabled=/g)).toHaveLength(1)
     expect(render(true).match(/<button[^>]* disabled=/g)).toHaveLength(8)
+    // A zero flex basis fits every field on one line even when the choices become unreadable.
+    const pairs = html.match(
+      /<(?:select|input)[^>]+aria-label="(?:Channel|Recommendation|Task)"[^>]*>/g
+    )
+    expect(pairs).toHaveLength(2 * (1 + config.welcome.todos.length))
+    for (const field of pairs ?? []) expect(field).toContain('basis-48')
+    expect(html.indexOf('aria-label="Recommendation"')).toBeLessThan(
+      html.indexOf('aria-label="Remove recommendation"')
+    )
   }
 })
 

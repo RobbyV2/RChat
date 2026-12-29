@@ -73,15 +73,13 @@ function FileCard({ compose, f, peer }: { compose: Compose; f: DraftFile; peer: 
       look={`border ${peer ? 'border-dashed border-tertiary/60' : 'border-outline-variant'}`}
     >
       <Row gap="xs">
-        {thumb ? (
-          <img src={thumb} alt="" aria-hidden className="h-10 w-14 shrink-0 rounded object-cover" />
-        ) : (
-          <Icon
-            size={20}
-            aria-hidden
-            className={peer ? 'shrink-0 text-tertiary' : 'shrink-0 text-primary'}
-          />
-        )}
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-container-highest">
+          {thumb ? (
+            <img src={thumb} alt="" aria-hidden className="size-full rounded-lg object-cover" />
+          ) : (
+            <Icon size={20} aria-hidden className={peer ? 'text-tertiary' : 'text-primary'} />
+          )}
+        </span>
         <Stack gap="none" place="flex-1">
           <span className="truncate text-xs" title={voice ? name : undefined}>
             {f.spoiler ? 'Spoiler · ' : ''}
@@ -120,21 +118,22 @@ function FileCard({ compose, f, peer }: { compose: Compose; f: DraftFile; peer: 
             {mode.now === 'p2p' ? 'P2P' : 'Server'}
           </Chip>
         )}
-        <IconButton
-          icon={f.spoiler ? EyeOff : Eye}
-          label={f.spoiler ? 'Unmark spoiler' : 'Mark as spoiler'}
-          size="sm"
-          place="ml-auto"
-          pressed={f.spoiler}
-          onClick={() => compose.toggleSpoiler(f.id)}
-        />
-        <IconButton
-          icon={X}
-          label="Remove file"
-          tone="filled-danger"
-          size="sm"
-          onClick={() => compose.detach(f.id)}
-        />
+        <Row gap="2xs" place="ml-auto">
+          <IconButton
+            icon={f.spoiler ? EyeOff : Eye}
+            label={f.spoiler ? 'Unmark spoiler' : 'Mark as spoiler'}
+            size="sm"
+            pressed={f.spoiler}
+            onClick={() => compose.toggleSpoiler(f.id)}
+          />
+          <IconButton
+            icon={X}
+            label="Remove file"
+            tone="filled-danger"
+            size="sm"
+            onClick={() => compose.detach(f.id)}
+          />
+        </Row>
       </Row>
     </Surface>
   )

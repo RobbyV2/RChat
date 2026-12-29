@@ -6,11 +6,12 @@ import { optionText, optionTitle } from '../../lib/admin/access'
 import { serverCalled } from '../../lib/names'
 import { Button } from '../controls'
 import { Covered } from '../covered'
-import { Row, Stack } from '../layout'
+import { Grid, Stack } from '../layout'
 import { useAction } from '../loaded'
 import { Name } from '../name'
-import { PageRow } from '../settings_page'
-import { FieldError, sectionCls } from '../ui'
+import { SettingNotes } from '../settings_fields'
+import { PageHeading, PageRow } from '../settings_page'
+import { FieldError } from '../ui'
 
 function VisibleServers({ policy, list }: { policy: AccountPolicy; list: 'listed' | 'auto_join' }) {
   const account = useAccount()
@@ -61,6 +62,9 @@ export function PolicySummary({ policy }: { policy: AccountPolicy }) {
     if (!value && key !== 'upload_mib' && key !== 'message_chars') return []
     return [{ key, title, description: `${value.toLocaleString()} ${unit}` }]
   })
+  const restrictions = policy.restricted
+    .filter(key => Object.hasOwn(policy.values, key) && !rows.some(row => row.key === key))
+    .map(key => ({ key, title: optionTitle(key), description: optionText(policy.values[key]) }))
   return (
     <Stack gap="md" look="wrap-anywhere">
       {policy.label && (
@@ -76,21 +80,13 @@ export function PolicySummary({ policy }: { policy: AccountPolicy }) {
       {policy.restricted.length === 0 && !rows.length && (
         <p className="text-sm text-on-surface-variant">No additional restrictions.</p>
       )}
-      <Stack as="dl" gap="xs" look="empty:hidden">
-        {rows.map(({ key, title, description }) => (
-          <Row key={key} gap="sm" wrap justify="between">
+      <Stack as="dl" gap="sm" look="@container empty:hidden">
+        {[...rows, ...restrictions].map(({ key, title, description }) => (
+          <Grid key={key} cols={1} align="baseline" gap="md" lineGap="3xs" look="@xs:grid-cols-2">
             <dt className="text-sm">{title}</dt>
-            <dd className="text-sm font-medium">{description}</dd>
-          </Row>
+            <dd className="text-sm font-medium tabular-nums @xs:text-right">{description}</dd>
+          </Grid>
         ))}
-        {policy.restricted
-          .filter(key => Object.hasOwn(policy.values, key) && !rows.some(row => row.key === key))
-          .map(key => (
-            <Row key={key} gap="sm" wrap justify="between">
-              <dt className="text-sm">{optionTitle(key)}</dt>
-              <dd className="text-sm font-medium">{optionText(policy.values[key])}</dd>
-            </Row>
-          ))}
       </Stack>
       {policy.unenforceable.map(key => (
         <p key={key} className="text-sm">
@@ -110,14 +106,16 @@ export function AccountLimits() {
   if (!member) return null
   return (
     <PageRow id="user_limits">
-      <h3 className={sectionCls}>Limits on this account</h3>
-      {policy ? (
-        <PolicySummary policy={policy} />
-      ) : (
-        <p className="text-sm text-on-surface-variant">
-          {pending ? 'Loading account limits…' : 'Account limits are unavailable.'}
-        </p>
-      )}
+      <PageHeading>Limits on this account</PageHeading>
+      <SettingNotes>
+        {policy ? (
+          <PolicySummary policy={policy} />
+        ) : (
+          <p className="text-sm text-on-surface-variant">
+            {pending ? 'Loading account limits…' : 'Account limits are unavailable.'}
+          </p>
+        )}
+      </SettingNotes>
     </PageRow>
   )
 }

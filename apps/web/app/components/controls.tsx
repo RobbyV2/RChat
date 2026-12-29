@@ -13,7 +13,7 @@ import type {
   ReactNode,
   Ref,
 } from 'react'
-import { useId } from 'react'
+import { Children, isValidElement, useId } from 'react'
 import { Check, ChevronRight, Eye, LoaderCircle, X, type LucideIcon } from 'lucide-react'
 import {
   BUTTON_ICON,
@@ -21,6 +21,7 @@ import {
   GLYPH_TEXT,
   ICON_SIZE,
   appButtonStyleLook,
+  badgeLabelLook,
   badgeLook,
   buttonLook,
   callButtonLook,
@@ -540,14 +541,15 @@ export function Chip<
   ...rest
 }: NativeButton &
   ChipAction &
-  Placed<S> & {
+  Placed<S> &
+  (
+    | { icon?: LucideIcon; label?: Said<L>; children: ReactNode }
+    | { icon: LucideIcon; label: Said<L>; children?: never }
+  ) & {
     variant?: ChipVariant
-    icon?: LucideIcon
     plain?: boolean
     title?: Said<T>
-    label?: Said<L>
     ref?: Ref<HTMLButtonElement>
-    children: ReactNode
   }) {
   return (
     <button
@@ -564,8 +566,23 @@ export function Chip<
       {...look('press')}
       className={placed('inline-flex', chipLook(on, variant), place)}
     >
-      {Icon && <Icon size={14} aria-hidden className="shrink-0" />}
-      {plain ? children : <span className="truncate">{children}</span>}
+      {Icon && (
+        <Icon size={variant === 'reaction' ? ICON_SIZE.sm : 14} aria-hidden className="shrink-0" />
+      )}
+      {variant === 'reaction' && as !== 'action' ? (
+        <span
+          data-reaction-choice=""
+          className={`inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-lg px-1 @max-[6rem]/reactions:px-0 ${
+            on ? 'edge-primary bg-primary/15' : 'edge-outline-variant bg-surface-container-high'
+          }`}
+        >
+          {children}
+        </span>
+      ) : plain || children === undefined ? (
+        children
+      ) : (
+        <span className={variant === 'reaction' ? undefined : 'truncate'}>{children}</span>
+      )}
     </button>
   )
 }
@@ -715,12 +732,13 @@ export function Badge<const S extends string = never>({
 }: Span & Placed<S> & { tone?: BadgeTone; children: ReactNode }) {
   return (
     <span {...rest} ref={plays('badge')} className={placed('inline-flex', badgeLook(tone), place)}>
-      {children}
+      <span className={badgeLabelLook}>{children}</span>
     </span>
   )
 }
 
-// A short label (a role, a kind, a state), on a pill.
+// Keep a text label in one box, including interpolated counts. A supplied icon and
+// label or a truncated name must remain direct flex items.
 export function Pill<const S extends string = never>({
   tone = 'neutral',
   place,
@@ -729,7 +747,11 @@ export function Pill<const S extends string = never>({
 }: Span & Placed<S> & { tone?: BadgeTone; children: ReactNode }) {
   return (
     <span {...rest} className={placed('inline-flex', pillLook(tone), place)}>
-      {children}
+      {Children.toArray(children).some(isValidElement) ? (
+        children
+      ) : (
+        <span className={badgeLabelLook}>{children}</span>
+      )}
     </span>
   )
 }

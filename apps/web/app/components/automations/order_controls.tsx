@@ -19,7 +19,7 @@ export function OrderControls({
   change: (items: Rec[]) => void
 }) {
   return (
-    <Row gap="2xs" wrap justify="end" place="ml-auto">
+    <Row gap="3xs" wrap justify="end" place="ml-auto">
       <IconButton
         icon={ArrowUp}
         label={kind === 'role' ? 'Move role up' : 'Move up'}

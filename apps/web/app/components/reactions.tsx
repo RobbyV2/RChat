@@ -5,7 +5,7 @@ import { handleName, personCalled, personName, notAName } from '../lib/names'
 import { nameWithUsername } from '../lib/display_name'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SmilePlus } from 'lucide-react'
+import { MessageSquareText, SmilePlus } from 'lucide-react'
 import { useMask, useStore } from '../lib/store'
 import type { Message, Reaction, UserRef } from '../lib/types'
 import {
@@ -53,7 +53,7 @@ const shield = {
   onContextMenu: stop,
   onKeyDown: stop,
 }
-// The glyph moves by the emoji font's own offset (`centerEmoji`), so it sits in the pill's middle.
+// The glyph moves by the emoji font's own offset (`centerEmoji`) to line up with the count.
 const emojiCls = 'relative top-emoji-shift font-emoji text-base leading-none'
 
 function useReactors(m: Message, emoji: string, enabled: boolean) {
@@ -164,24 +164,22 @@ export function AddReactionChip({ m }: { m: Message }) {
   const full = reactionsFull(m)
   return (
     <>
-      <IconButton
+      <Chip
+        as="action"
+        variant="reaction"
         icon={SmilePlus}
         label="Add reaction"
-        tooltip={full ? fullTitle() : 'Add reaction'}
+        title={full ? fullTitle() : 'Add reaction'}
         ref={ref}
         data-add-reaction=""
         aria-haspopup="dialog"
         aria-disabled={full || undefined}
         aria-expanded={open}
-        data-open={open ? '' : undefined}
         onClick={e => {
           if (full) return
           keyboard.current = e.detail === 0
           setOpen(o => !o)
         }}
-        tone="tonal"
-        size="sm"
-        place="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-open:opacity-100"
       />
       {open && (
         <EmojiPicker
@@ -204,18 +202,22 @@ export function ReactionBar({
   m: stored,
   canReact,
   canRemove,
+  onThread,
 }: {
   m: Message
   canReact: boolean
   canRemove: boolean
+  onThread?: () => void
 }) {
   const m = useShownReactions(stored)
   const list = m.reactions ?? EMPTY
   const [sheet, setSheet] = useState<string | null>(null)
   useEffect(centerEmoji, [])
-  if (!list.length) return null
+  const thread = onThread && m.reply_count > 0
+  if (!list.length && !thread) return null
+  const replyNoun = m.reply_count === 1 ? 'reply' : 'replies'
   return (
-    <Row data-reactions gap="2xs" wrap look="msg-part">
+    <Row data-reactions gap="3xs" wrap lineGap="none" align="stretch" look="@container/reactions">
       {list.map(r => (
         <ReactionChip
           key={r.emoji}
@@ -227,6 +229,20 @@ export function ReactionBar({
         />
       ))}
       {canReact && <AddReactionChip m={m} />}
+      {thread && (
+        <Chip
+          as="action"
+          variant="reaction"
+          icon={MessageSquareText}
+          title="Open thread"
+          label={notAName(`${m.reply_count} ${replyNoun}`)}
+          data-thread-chip
+          onClick={onThread}
+        >
+          {m.reply_count}
+          <span className="@max-[6rem]/reactions:hidden"> {replyNoun}</span>
+        </Chip>
+      )}
       {sheet !== null && <ReactorsSheet m={m} start={sheet} onClose={() => setSheet(null)} />}
     </Row>
   )

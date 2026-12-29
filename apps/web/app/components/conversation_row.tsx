@@ -73,7 +73,9 @@ function Line({
       current={active}
       dim={s.muted}
     >
-      <Face c={c} />
+      <span className="flex shrink-0 @max-[7rem]/navigation:hidden">
+        <Face c={c} />
+      </span>
       <Name of={s.name} withUsername={s.withUsername} look="truncate" />
       {!s.self && <DmStreak place={place} />}
       {s.scope && <MutedIcon scope={s.scope} />}
@@ -92,15 +94,8 @@ function Line({
           </Surface>
           <PingBadge count={s.pings} />
         </>
-      ) : s.typers.length ? (
-        <ChannelEnd typers={s.typers} pings={s.pings} unread={s.unread} />
       ) : (
-        <>
-          {s.unread && !s.pings && (
-            <span title="Unread" aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-error" />
-          )}
-          <PingBadge count={s.pings} className="ml-auto" />
-        </>
+        <ChannelEnd typers={s.typers} pings={s.pings} unread={s.unread} />
       )}
     </SideRow>
   )

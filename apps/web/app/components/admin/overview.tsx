@@ -1,15 +1,15 @@
 'use client'
 import { useConn } from '../../lib/client/react'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect } from 'react'
 import { summaryLine } from '../../lib/admin_config'
 import { adminRow } from '../../lib/admin_rows'
 import { useStore } from '../../lib/store'
 import type { RelayStatus } from '../../lib/types'
 import { useConfigStore } from './config_state'
-import { Button } from '../controls'
-import { Grid, Row, Stack, Surface } from '../layout'
-
-const cardTitleCls = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
+import { Button, ListRow } from '../controls'
+import { Grid, Inset, Row, RowText, Stack, Surface } from '../layout'
+import { ROW_INSET } from '../../lib/layout'
+import { AdminFacts } from './facts'
 
 // The name of the stored sign-up choice.
 const useSignUp = () => {
@@ -31,53 +31,31 @@ const useCounts = () => {
   return overview
 }
 
-function Card({ children }: { children: ReactNode }) {
-  return (
-    <Surface tone="base" radius="lg" pad="lg" gap="2xs">
-      {children}
-    </Surface>
-  )
-}
-
-// A line of a card and the button that opens where it is changed.
-function Line({ children, action }: { children: ReactNode; action: ReactNode }) {
-  return (
-    <Row gap="sm" wrap>
-      <span className="min-w-0 grow basis-24 text-sm wrap-anywhere">{children}</span>
-      {action}
-    </Row>
-  )
-}
-
-function SignUp({ children }: { children: ReactNode }) {
-  const openAdmin = useStore(s => s.openAdmin)
-  return (
-    <Line
-      action={
-        <Button onClick={() => openAdmin('features', null, 'registration')} place="shrink-0">
-          Change
-        </Button>
-      }
-    >
-      {children}
-    </Line>
-  )
-}
-
 // What the list of sections shows on top on narrow screens.
 export function OverviewSummary() {
   const signUp = useSignUp()
   const overview = useCounts()
+  const openAdmin = useStore(s => s.openAdmin)
   return (
-    <Card>
-      <SignUp>Sign-up: {signUp}</SignUp>
-      {overview && (
-        <p className="text-sm text-on-surface-variant">
-          {count(overview.user_count, 'account', 'accounts')},{' '}
-          {count(overview.server_count, 'server', 'servers')}
-        </p>
-      )}
-    </Card>
+    <Inset {...ROW_INSET} text="sm">
+      <Row gap="sm" wrap>
+        <RowText
+          layout="wrap"
+          label={`Sign-up: ${signUp}`}
+          line={
+            overview && (
+              <>
+                {count(overview.user_count, 'account', 'accounts')} ·{' '}
+                {count(overview.server_count, 'server', 'servers')}
+              </>
+            )
+          }
+        />
+        <Button label="Change sign-up" onClick={() => openAdmin('features', null, 'registration')}>
+          Change
+        </Button>
+      </Row>
+    </Inset>
   )
 }
 
@@ -111,81 +89,60 @@ export function OverviewSection() {
     ...(overview?.relay ? relayRows(overview.relay) : []),
     ['Media server', sfu ? 'On' : 'Off'],
   ]
+  const temporary = overview?.temporary_count
   return (
-    <Stack gap="md">
-      <Grid cols={{ base: 1, sm: 2 }} gap="md">
-        <Card>
-          <p className={cardTitleCls}>Sign-up</p>
-          <SignUp>{signUp}</SignUp>
-        </Card>
-        <Card>
-          <p className={cardTitleCls}>Accounts and servers</p>
+    <Stack gap="sm">
+      <Surface tone="base" radius="lg" pad="none">
+        <Grid cols="cards" gap="none">
+          <ListRow
+            chevron
+            wrap
+            label="Sign-up"
+            description={signUp}
+            onClick={() => openAdmin('features', null, 'registration')}
+          />
+          {config && (
+            <ListRow
+              chevron
+              wrap
+              label="Server config"
+              description={summaryLine(config)}
+              onClick={() => openAdmin('config')}
+            />
+          )}
           {overview ? (
             <>
-              <Line
-                action={
-                  <Button onClick={() => openAdmin('users')} place="shrink-0">
-                    Users
-                  </Button>
+              <ListRow
+                chevron
+                wrap
+                label={count(overview.user_count, 'account', 'accounts')}
+                description={
+                  temporary !== undefined && (
+                    <>
+                      Temporary passwords ·{' '}
+                      {temporary === 0
+                        ? 'None waiting'
+                        : `${temporary.toLocaleString()} not changed yet`}
+                    </>
+                  )
                 }
-              >
-                {count(overview.user_count, 'account', 'accounts')}
-              </Line>
-              <Line
-                action={
-                  <Button onClick={() => openAdmin('servers')} place="shrink-0">
-                    Servers
-                  </Button>
-                }
-              >
-                {count(overview.server_count, 'server', 'servers')}
-              </Line>
+                onClick={() => openAdmin('users')}
+              />
+              <ListRow
+                chevron
+                wrap
+                label={count(overview.server_count, 'server', 'servers')}
+                onClick={() => openAdmin('servers')}
+              />
             </>
           ) : (
-            <p className="text-sm text-on-surface-variant">Loading</p>
+            <Inset {...ROW_INSET} text="sm" ink="muted">
+              Loading
+            </Inset>
           )}
-        </Card>
-        {overview && overview.temporary_count !== undefined && (
-          <Card>
-            <p className={cardTitleCls}>Temporary passwords</p>
-            <Line
-              action={
-                <Button onClick={() => openAdmin('users')} place="shrink-0">
-                  Users
-                </Button>
-              }
-            >
-              {overview.temporary_count === 0
-                ? 'None waiting'
-                : `${overview.temporary_count.toLocaleString()} not changed yet`}
-            </Line>
-          </Card>
-        )}
-        {config && (
-          <Card>
-            <p className={cardTitleCls}>Server config</p>
-            <Line
-              action={
-                <Button onClick={() => openAdmin('config')} place="shrink-0">
-                  Config
-                </Button>
-              }
-            >
-              {summaryLine(config)}
-            </Line>
-          </Card>
-        )}
-      </Grid>
-      <Surface tone="base" radius="lg" pad="lg">
-        <Stack as="dl" gap="2xs">
-          {facts.map(([label, value]) => (
-            <Row key={label} gap="md" justify="between">
-              <dt className="text-sm text-on-surface-variant">{label}</dt>
-              <dd className="min-w-0 text-right text-sm break-words">{value}</dd>
-            </Row>
-          ))}
-        </Stack>
+        </Grid>
       </Surface>
+      <AdminFacts facts={facts} />
     </Stack>
   )
 }

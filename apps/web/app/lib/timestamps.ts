@@ -131,8 +131,14 @@ const dayBefore = (key: string) => {
 }
 
 // The time next to a message: the time today, "Yesterday at …", or the short date and time.
-export function messageTime(ms: number, now: number, o: FormatOptions = {}) {
-  const time = dateFormat('t', o).format(ms)
+export function messageTime(
+  ms: number,
+  now: number,
+  o: FormatOptions & { keepClockTogether?: boolean } = {}
+) {
+  const clock = dateFormat('t', o).format(ms)
+  // The day can wrap separately, but a day period like “PM” belongs with the digits.
+  const time = o.keepClockTogether ? clock.replaceAll(' ', '\u00a0') : clock
   const day = dayKey(ms, o)
   const today = dayKey(now, o)
   if (day === today) return time

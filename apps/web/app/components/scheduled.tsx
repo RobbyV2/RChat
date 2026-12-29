@@ -410,12 +410,15 @@ function ScheduledRowView({
       data-scheduled-row={item.key}
       {...(editing ? {} : press)}
     >
-      <Row gap="sm" wrap>
-        <span className="min-w-0 flex-1 text-sm font-medium" title={whenTitle(item.at)}>
+      <Row gap="sm" lineGap="2xs" wrap>
+        <span
+          className="min-w-0 grow basis-32 text-sm font-medium tabular-nums wrap-anywhere"
+          title={whenTitle(item.at)}
+        >
           {whenText(item.at, now)}
         </span>
         {!editing && item.state !== 'sending' && (
-          <Row gap="3xs" place="shrink-0">
+          <Row gap="3xs" wrap justify="end" place="ml-auto max-w-full">
             {item.poll === null && (
               <IconButton icon={Pencil} label="Edit" size="sm" onClick={() => row.edit()} />
             )}
@@ -466,7 +469,7 @@ function ScheduledRowView({
         </p>
       )}
       {(state || item.reply) && (
-        <p className={`text-xs ${unsent ? 'text-error' : 'text-on-surface-variant'}`}>
+        <p className={`text-xs wrap-anywhere ${unsent ? 'text-error' : 'text-on-surface-variant'}`}>
           {[state, item.reply && !unsent ? 'Replying to a message' : null]
             .filter(Boolean)
             .join(' · ')}
@@ -665,7 +668,7 @@ export function PickTimeDialog({
         </p>
         <p className="text-xs text-on-surface-variant">{note}</p>
         <FieldError message={refused ?? (value ? problem : null)} />
-        <DialogActions onCancel={onClose}>
+        <DialogActions onCancel={onClose} size="md">
           <Button type="submit" variant="filled" size="md" disabled={!!problem} busy={busy}>
             {confirm}
           </Button>
@@ -794,10 +797,15 @@ export function MissedDialog() {
         </Surface>
         <FieldError message={error} />
         <Row gap="sm" justify="end" wrap>
-          <Button variant="danger" onClick={() => void ops.remove(one.key).then(setError)}>
+          <Button
+            size="md"
+            variant="danger"
+            onClick={() => void ops.remove(one.key).then(setError)}
+          >
             Delete
           </Button>
           <Button
+            size="md"
             onClick={() => {
               close()
               openDialog({ kind: 'scheduled', focus: one.key })

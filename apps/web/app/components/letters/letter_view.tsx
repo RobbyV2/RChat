@@ -141,7 +141,7 @@ function People({
   const shown = expanded ? names : names.slice(0, limit)
   return (
     <Row gap="xs" lineGap="3xs" align="baseline" wrap text="sm" ink="muted">
-      <span id={id} className="min-w-0 wrap-anywhere">
+      <span id={id} className="min-w-0 wrap-anywhere empty:hidden">
         {(!blind || expanded) && <span className="font-medium">{label} </span>}
         {shown.map((person, index) => (
           <span key={person}>
@@ -317,15 +317,15 @@ export function LetterView(props: LetterViewProps) {
         return (
           <>
             <Stack as="header" gap="2xs">
-              <Row gap="xs" justify="between" wrap>
+              <Row gap="xs" lineGap="3xs" align="baseline" wrap text="sm">
                 <h3 className="min-w-0 font-semibold wrap-anywhere">
-                  <span className="text-sm font-normal text-on-surface-variant">From </span>
+                  <span className="font-normal text-on-surface-variant">From </span>
                   <Person address={node.author} node={node} carriers={carriers} author />
                 </h3>
                 {Math.abs(node.at) <= STAMP_MAX && (
                   <MessageTime
                     ts={node.at}
-                    className="text-sm wrap-anywhere text-on-surface-variant"
+                    className="ml-auto tabular-nums wrap-anywhere text-on-surface-variant"
                   />
                 )}
               </Row>

@@ -18,6 +18,7 @@ import { Name } from '../name'
 import { ErrorNotice } from '../notices'
 import { FieldError, Masked } from '../ui'
 import { OfficeField } from './office'
+import { FieldGrid } from './view_layout'
 
 export interface RecordContext {
   app: InstalledApp
@@ -39,6 +40,12 @@ type FieldContext =
 
 export const creationFields = (fields: Field[], shown?: string[]) =>
   fields.filter(f => !shown?.length || shown.includes(f.name) || f.required)
+
+// Keep documents, multi-line values and the native date picker at full width.
+export const recordFieldPlace = (field: Field) =>
+  field.multiple || ['doc', 'markdown', 'list', 'object', 'time'].includes(field.type)
+    ? 'col-span-full'
+    : undefined
 
 export function useRecordDraft(initial: Draft = {}) {
   const [draft, setDraft] = useState(initial)
@@ -69,23 +76,28 @@ export function RecordInputs({
   form: ReturnType<typeof useRecordDraft>
   onChange?: () => void
 }) {
-  return fields.map(field => {
-    const { name } = field
-    const value = context.record ? valueOf(context.record, field) : field.default
-    return (
-      <RecordField
-        key={name}
-        field={field}
-        context={context}
-        input={Object.hasOwn(form.draft, name) ? form.draft[name] : draftInput(field, value)}
-        onChange={input => {
-          form.change(name, input)
-          onChange?.()
-        }}
-        error={form.errors[name]}
-      />
-    )
-  })
+  if (!fields.length) return null
+  return (
+    <FieldGrid align="start">
+      {fields.map(field => {
+        const { name } = field
+        const value = context.record ? valueOf(context.record, field) : field.default
+        return (
+          <RecordField
+            key={name}
+            field={field}
+            context={context}
+            input={Object.hasOwn(form.draft, name) ? form.draft[name] : draftInput(field, value)}
+            onChange={input => {
+              form.change(name, input)
+              onChange?.()
+            }}
+            error={form.errors[name]}
+          />
+        )
+      })}
+    </FieldGrid>
+  )
 }
 
 // The shared notice intentionally contains only the server's own words. The app's
@@ -300,7 +312,8 @@ export function RecordField({
       as={grouped ? 'fieldset' : 'div'}
       gap="xs"
       aria-describedby={description}
-      place="min-w-0"
+      place={recordFieldPlace(field)}
+      look="wrap-anywhere"
     >
       {grouped ? <legend>{label}</legend> : <label htmlFor={id}>{label}</label>}
       {control()}

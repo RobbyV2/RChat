@@ -20,7 +20,7 @@ import { useMask } from '../../lib/store'
 import { replaceSpoilers } from '../../lib/spoilers'
 import { Button, IconButton, ListRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { Dialog, FieldError, fieldCls } from '../ui'
+import { Dialog, DialogActions, FieldError, fieldCls } from '../ui'
 import type { Forum } from './compose'
 import { Tags } from './fields'
 
@@ -124,14 +124,11 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
         <Stack gap="md">
           <p className="break-words">{mask(plain(s.title))}</p>
           <FieldError message={error} />
-          <Row gap="sm" justify="end" wrap>
-            <Button autoFocus disabled={busy} onClick={close}>
-              Cancel
-            </Button>
+          <DialogActions onCancel={close} busy={busy} focus>
             <Button variant="filled" busy={busy} onClick={() => change(confirm.change)}>
               {confirm.label}
             </Button>
-          </Row>
+          </DialogActions>
         </Stack>
       </Dialog>
     )
@@ -217,14 +214,11 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
             </Stack>
           )}
           <FieldError message={error} />
-          <Row gap="sm" justify="end">
-            <Button disabled={busy} onClick={close}>
-              Cancel
-            </Button>
+          <DialogActions onCancel={close} busy={busy}>
             <Button type="submit" variant="filled" busy={busy}>
               Save
             </Button>
-          </Row>
+          </DialogActions>
         </Stack>
       </Dialog>
     )
@@ -232,7 +226,15 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
   const item = (label: string, action: PostChange) => {
     if (changeProblem(s, action, actor, { options, has: post.has, replyInPost: () => false }))
       return null
-    return <ListRow label={label} disabled={busy} onClick={() => ask({ label, change: action })} />
+    return (
+      <ListRow
+        key={label}
+        wrap
+        label={label}
+        disabled={busy}
+        onClick={() => ask({ label, change: action })}
+      />
+    )
   }
   return (
     <Dialog top title="Post options" onClose={close}>
@@ -250,9 +252,7 @@ export function PostActions({ forum, message, onClose }: Item & { onClose(): voi
             />
             {options.types
               .filter(t => t !== s.ptype)
-              .map(t => (
-                <div key={t}>{item('Change type to ' + t, { field: 'ptype', value: t })}</div>
-              ))}
+              .map(t => item('Change type to ' + t, { field: 'ptype', value: t }))}
             {!!options.tags.length && (
               <ListRow
                 label="Edit tags"
@@ -394,7 +394,7 @@ export function ThreadActions({ message, root, forum }: Item & { root: P2pMessag
       {head && (
         <Row wrap gap="xs">
           {state.pin !== null && <Pin size={14} aria-label="Pinned" />}
-          <h3 className="font-medium break-words">{mask(plain(state.title))}</h3>
+          <h3 className="font-medium wrap-anywhere">{mask(plain(state.title))}</h3>
           {state.locked && <span className="text-xs">Locked</span>}
           {state.closed && <span className="text-xs">Closed</span>}
           {state.answer && (
@@ -405,7 +405,7 @@ export function ThreadActions({ message, root, forum }: Item & { root: P2pMessag
           {editor && <span className="text-xs">Wiki edit</span>}
         </Row>
       )}
-      <Row gap="xs" wrap>
+      <Row gap="xs" wrap look="empty:hidden">
         {!head && message.sender === state.author && <span className="text-xs">OP</span>}
         <VoteControl forum={forum} message={message} />
         {head ? (

@@ -178,6 +178,15 @@ placeContract(roles, (kind, world) => {
     expect(html).toContain('data-role="Crew"')
     expect(html).toContain('Allow anyone to mention this role')
     expect(html.includes('Needs two-factor')).toBe(hosted)
+    if (hosted) {
+      expect(html).toMatch(
+        /aria-describedby="([^"]+)"[^>]*>[^]*?Needs two-factor<[^]*?id="\1"[^>]*>Members without two-factor/
+      )
+    }
+    expect(html.match(/data-role-looks[^>]*flex-wrap/g)).toHaveLength(2)
+    expect(html).toMatch(
+      /grid-cols-\[repeat\(auto-fill,[^>]+><label[^>]*><span[^>]*><input[^>]+type="checkbox"/
+    )
     if (place.kind === 'p2pRoom') expect(html).toContain('1 member')
     expect(html).toContain('data-role="@everyone"')
   })

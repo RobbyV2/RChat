@@ -200,7 +200,7 @@ test('rail and phone show unread Letters, with one current destination even over
   expect(hidden).not.toContain('>Feed<')
 })
 
-test('phone destinations and the call control can reflow independently at double text size', async () => {
+test('phone destinations and Call keep their names when only icons fit', async () => {
   const { PhoneNavigation } = await import('../../components/phone_navigation')
   const { account, store } = session()
   Object.assign(store.getInitialState(), store.getState())
@@ -217,24 +217,10 @@ test('phone destinations and the call control can reflow independently at double
   expect(tabs).toHaveLength(5)
   expect(tabs.filter(tab => tab.includes('tabindex="0"'))).toHaveLength(1)
   for (const tab of tabs) expect(tab).toMatch(/app-target.*min-w-0 flex-auto/)
-  const basis = Number(/\bbasis-(\d+)/.exec(html)?.[1]) / 4
-  expect(basis).toBeGreaterThan(0)
-  for (const width of [320, 360, 768, 1280]) {
-    for (const rem of [16, 32]) {
-      // xs surface insets and a 2xs gap between adjacent touch targets.
-      const available = width - 0.75 * rem
-      const touch = Math.max(44, 2.75 * rem)
-      const row = tabs.length * touch + (tabs.length - 1) * 0.25 * rem
-      if (row > available) {
-        // Compact tabs keep their accessible labels and fit a single row of 44px targets.
-        expect(html).toContain('@container/phone-nav')
-        expect(html.match(/@max-2xs\/phone-nav:sr-only/g)).toHaveLength(tabs.length)
-        expect(tabs.length * 44 + (tabs.length - 1) * 0.25 * rem).toBeLessThanOrEqual(available)
-        expect(html).toMatch(/role="tablist"[^>]*overflow-x-auto/)
-      }
-      if (basis * rem + touch > available) expect(html).toMatch(/<nav[^>]*><div[^>]*flex-wrap/)
-    }
-  }
+  expect(html).toContain('@container/phone-nav')
+  expect(html).toMatch(/role="tablist"[^>]*@container\/phone-tabs[^>]*overflow-x-auto/)
+  expect(html.match(/\/phone-tabs:sr-only/g)).toHaveLength(tabs.length)
+  expect(html).toContain('/phone-nav:sr-only">Call</span>')
 })
 
 test('unavailable actions cannot leave the current chat, even with a stale Feed command', async () => {

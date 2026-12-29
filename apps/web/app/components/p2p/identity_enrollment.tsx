@@ -2,7 +2,7 @@
 import { NameInput, NameSelect } from '../name'
 
 import { Button } from '../controls'
-import { Stack, Surface } from '../layout'
+import { ActionGrid, Stack, Surface } from '../layout'
 import { DialogActions } from '../ui'
 import { useEffect, useRef, useState } from 'react'
 import { AccountProvider, useAccount, useLiveSessions } from '../../lib/client/react'
@@ -111,7 +111,7 @@ export function IdentityEnrollment({
   })
   const canContinue = !!name.trim() && eligible.includes(target)
   return (
-    <Surface pad={pad} gap="md" tone="plain" look="wrap-anywhere">
+    <Surface pad={pad} gap="md" tone="plain" place="shrink-0" look="wrap-anywhere">
       {!trusted ? (
         <>
           <h3 className="text-sm font-semibold">Keep your P2P identity in an app you trust</h3>
@@ -205,17 +205,20 @@ export function IdentityEnrollment({
               ))}
             </>
           )}
-          <Button disabled={busy} onClick={() => void submit(true)}>
-            Import {imported ? 'this identity' : 'a .rchat file'}
-          </Button>
-          {!imported && (
-            <Button
-              disabled={busy}
-              onClick={() => account.store.getState().openDialog({ kind: 'move', role: 'new' })}
-            >
-              Move from another device
+          <ActionGrid label="Use an existing P2P identity">
+            <Button size="md" disabled={busy} onClick={() => void submit(true)}>
+              Import {imported ? 'this identity' : 'a .rchat file'}
             </Button>
-          )}
+            {!imported && (
+              <Button
+                size="md"
+                disabled={busy}
+                onClick={() => account.store.getState().openDialog({ kind: 'move', role: 'new' })}
+              >
+                Move from another device
+              </Button>
+            )}
+          </ActionGrid>
         </>
       )}
       {error && (
@@ -224,7 +227,7 @@ export function IdentityEnrollment({
         </p>
       )}
       {named && (
-        <Button place="self-end" disabled={busy} onClick={cancel}>
+        <Button size="md" place="self-end" disabled={busy} onClick={cancel}>
           Cancel
         </Button>
       )}

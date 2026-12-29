@@ -9,8 +9,8 @@ import { HostedServer } from '../../lib/place/place'
 import { openEvents, roomEvents, upcoming } from '../../lib/place/room_events'
 import { canReadEvents, eventMember } from '../../lib/room_event_navigation'
 import { eventKind } from '../../lib/room_events'
-import { Button, Select } from '../controls'
-import { Inset, Stack, Surface, Row } from '../layout'
+import { Select, SideRow } from '../controls'
+import { Grid, Inset, Stack, Surface } from '../layout'
 import { useNameLabels } from '../name'
 import { UpcomingEventCard, useEventNow, useUpcomingEvents } from './room_event_card'
 
@@ -27,26 +27,21 @@ function ScheduleButton({ place }: { place: HostedServer }) {
   // Give organizers an entry point even for their first event.
   if (!events.length && !page.manageable.length) return null
   return (
-    <Inset pad="xs" inset="sides">
-      <Button
-        data-server-events=""
-        label="Events"
-        variant="tonal"
-        align="start"
-        icon={CalendarDays}
-        place="w-full"
-        onClick={() => {
-          if (eventMember(place.account.store.getState(), place.server)) openEvents(place)
-        }}
-      >
-        Events
-        {events.length > 0 && (
-          <span className="ml-auto text-xs">
-            {events.some(e => e.status === 'live') ? 'Live' : events.length}
-          </span>
-        )}
-      </Button>
-    </Inset>
+    <SideRow
+      data-server-events=""
+      label="Events"
+      onClick={() => {
+        if (eventMember(place.account.store.getState(), place.server)) openEvents(place)
+      }}
+    >
+      <CalendarDays size={16} className="shrink-0" aria-hidden />
+      <span className="truncate">Events</span>
+      {events.length > 0 && (
+        <span className="ml-auto shrink-0 text-xs tabular-nums">
+          {events.some(e => e.status === 'live') ? 'Live' : events.length}
+        </span>
+      )}
+    </SideRow>
   )
 }
 
@@ -79,13 +74,12 @@ export function EventFeed() {
   )
   return (
     <Stack as="section" aria-label="Upcoming events" gap="md">
-      <Row gap="sm" wrap>
+      <Grid cols="phrase" gap="sm">
         <Select
           label="Filter events"
           labelShown={false}
           value={filter}
-          basis={28}
-          place="max-w-full"
+          fill
           onChange={e => setFilter(e.target.value)}
         >
           {filters.map(([key, label]) => (
@@ -99,8 +93,7 @@ export function EventFeed() {
             label="Server calendar"
             labelShown={false}
             value=""
-            basis={28}
-            place="max-w-full"
+            fill
             onChange={e => {
               const name = e.target.value
               if (name && eventMember(account.store.getState(), name))
@@ -119,7 +112,7 @@ export function EventFeed() {
               ))}
           </Select>
         )}
-      </Row>
+      </Grid>
       {rows.map(({ place, event }) => (
         <Surface
           key={place.id + '/' + event.id}

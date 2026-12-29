@@ -1,4 +1,3 @@
-import type { DataConnection } from 'peerjs'
 import { decode, encode } from './api/protobuf'
 import { isRecord } from './bytes'
 import { readSources, type MediaSources } from './media_watch'
@@ -49,7 +48,7 @@ export const binaryControl = (data: unknown): data is ArrayBuffer | Uint8Array =
 // Keep a chunk's header and opaque bytes together in one PeerJS packet. Only
 // the header is a Document, so the bytes never become base64 or a list of nodes.
 export function sendPeerControl(
-  conn: DataConnection,
+  conn: { send(data: unknown): void | Promise<void> },
   msg: FileControl | CallControl,
   protobuf: boolean
 ) {

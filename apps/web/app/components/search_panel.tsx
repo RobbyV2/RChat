@@ -7,11 +7,11 @@ import { personCalled, serverCalled } from '../lib/names'
 import { PeerActorTag, ViewActorTag } from './view_actor'
 import { useAccount } from '../lib/client/react'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { CircleAlert, FileText, Hash, Search, X } from 'lucide-react'
+import { CircleAlert, FileText, Hash, Search, Server, X } from 'lucide-react'
 import { useMask } from '../lib/store'
 import { dayEndTs, dayStartTs, endOfList } from '../lib/search'
 import { Button, Chip, TextField, Select } from './controls'
-import { Inset, Row, Stack, Surface } from './layout'
+import { FirstLine, Inset, NavigationList, Row, Stack } from './layout'
 import { Masked, PanelHeader, Sentinel, useEscape } from './ui'
 import { MessageListSkeleton } from './skeletons'
 import { ShownAvatar, ShownName } from './shown_user'
@@ -80,21 +80,28 @@ function HitText({ r }: { r: SearchHit }) {
         {copy.target && <RevealChannelPreview target={copy.target} />}
       </Row>
     )
-  if (!r.content && r.file === null) return null
+  const hasText = !!r.content.trim()
+  if (!hasText && r.file === null) return null
   return (
     <Stack gap="3xs">
-      {r.content && (
-        <p className="line-clamp-2 text-sm break-words text-on-surface">
+      {hasText && (
+        <p className="line-clamp-2 text-sm wrap-anywhere text-on-surface">
           <SpoilerLine parts={spoilerParts(plainStamps(r.content))} own={r.own && !r.forwarded} />
         </p>
       )}
       {r.file !== null && (
-        <p className="text-xs text-on-surface-variant">
-          <Row as="span" gap="2xs">
-            <FileText size={12} />
-            <PreviewFilename name={r.file} spoiler={r.fileSpoiler} own={r.own && !r.forwarded} />
-          </Row>
-        </p>
+        <Row as="p" gap="2xs" align="start" text="xs" ink="muted">
+          <FirstLine>
+            <FileText size={12} aria-hidden />
+          </FirstLine>
+          <span className="min-w-0 wrap-anywhere">
+            <PreviewFilename
+              name={r.file.trim() ? r.file : 'Attachment'}
+              spoiler={r.fileSpoiler}
+              own={r.own && !r.forwarded}
+            />
+          </span>
+        </Row>
       )}
     </Stack>
   )
@@ -103,14 +110,14 @@ function HitText({ r }: { r: SearchHit }) {
 // Who wrote a hit, as its side shows people.
 function HitAuthor({ r }: { r: SearchHit }) {
   const { author } = r
-  if (author === null) return <>Open channel</>
+  if (author === null) return r.channel.trim() || r.server.trim() ? 'Open channel' : 'Open message'
   if (author.kind === 'key')
     return (
       <>
         <span className="shrink-0">
           <MemberAvatar members={author.of} ik={author.ik} size={20} />
         </span>
-        <Name of={personCalled(author.name, null, r.own)} look="truncate text-sm font-medium" />
+        <Name of={personCalled(author.name, null, r.own)} fit="line" look="truncate" />
       </>
     )
   return (
@@ -126,14 +133,51 @@ function HitAuthor({ r }: { r: SearchHit }) {
         <ShownAvatar user={author.user} server={author.server} size={20} />
       </ProfileButton>
       <ProfileButton user={author.user} server={author.server}>
-        <ShownName
-          user={author.user}
-          server={author.server}
-          link
-          look="min-w-0 truncate text-sm font-medium"
-        />
+        <ShownName user={author.user} server={author.server} link fit="line" look="truncate" />
       </ProfileButton>
     </>
+  )
+}
+
+function Hit({ r }: { r: SearchHit }) {
+  const channel = r.channel.trim()
+  const server = r.server.trim()
+  const Icon = channel ? Hash : Server
+  return (
+    <PreviewRow
+      onOpen={r.onOpen}
+      className="block w-full rounded-xl text-left hover:bg-surface-container-high"
+    >
+      <Inset pad="sm" gap="2xs">
+        {(channel || server) && (
+          <Row as="p" gap="2xs" text="xs" ink="muted">
+            <Icon size={12} aria-hidden className="shrink-0" />
+            {channel && (
+              <span className="truncate">
+                <Masked text={channel} own={r.ownPlace} />
+              </span>
+            )}
+            {channel && server && <span className="shrink-0">·</span>}
+            {server && <Name of={serverCalled(server, r.ownPlace)} fit look="truncate" />}
+          </Row>
+        )}
+        <Row gap="sm" wrap lineGap="3xs">
+          <Row gap="xs" text="sm" look="font-medium" place="max-w-full">
+            <HitAuthor r={r} />
+          </Row>
+          <MessageTime
+            ts={r.createdAt}
+            className="max-w-full text-xs wrap-anywhere text-on-surface-variant tabular-nums"
+          />
+          {r.forwarded && (
+            <span className="text-xs">
+              <ForwardedTag />
+            </span>
+          )}
+        </Row>
+        <HitText r={r} />
+      </Inset>
+    </PreviewRow>
   )
 }
 
@@ -220,9 +264,9 @@ export function SearchView({
     onChange: (value: string) => void,
     max?: string
   ) => (
-    <label className="text-xs text-on-surface-variant">
-      <Row as="span" gap="xs">
-        {label}
+    <label className="min-w-0 grow text-xs text-on-surface-variant">
+      <Row as="span" gap="xs" lineGap="2xs" wrap>
+        <span className="w-10">{label}</span>
         <TextField
           type="date"
           value={value}
@@ -230,6 +274,7 @@ export function SearchView({
           onChange={e => onChange(e.target.value)}
           size="sm"
           fill={false}
+          place="min-w-0 max-w-full grow"
           named="outside"
         />
       </Row>
@@ -245,7 +290,14 @@ export function SearchView({
         closeTitle="Close search"
         onClose={onClose}
       />
-      <Surface pad="md" gap="sm" tone="plain" radius="none" border="bottom" place="shrink-0">
+      <Inset
+        pad="md"
+        inset="bar"
+        gap="xs"
+        border="bottom"
+        look="max-h-dvh-50"
+        place="shrink-0 overflow-y-auto"
+      >
         <TextField
           ref={inputRef}
           value={q}
@@ -271,7 +323,10 @@ export function SearchView({
                       : labelWith`Remove ${notAName(c.label)}`
                   }
                   label={labelWith`Remove ${notAName(c.label)}`}
-                  onClick={() => setQ(c.without)}
+                  onClick={() => {
+                    setQ(c.without)
+                    inputRef.current?.focus()
+                  }}
                 >
                   {c.label}
                 </Chip>
@@ -279,15 +334,17 @@ export function SearchView({
             })}
           </Row>
         )}
-        <Row gap="sm" wrap>
+        <Row gap="xs" wrap>
           <TextField
-            width={28}
+            basis={28}
+            grow
             value={from}
             onChange={e => setFrom(e.target.value)}
             placeholder="from: user"
             size="sm"
             fill={false}
-            named="outside"
+            label="Filter by author"
+            labelShown={false}
           />
           {channels && (
             <Select
@@ -295,7 +352,11 @@ export function SearchView({
               value={channelId}
               onChange={e => setChannelId(e.target.value)}
               size="sm"
-              named="outside"
+              basis={28}
+              grow
+              place="max-w-full"
+              label="Filter by channel"
+              labelShown={false}
             >
               <option value="">in: any channel</option>
               {channels.map(c => (
@@ -308,28 +369,28 @@ export function SearchView({
           <Chip on={hasFile} title="Only messages with a file" onClick={() => setHasFile(v => !v)}>
             has:file
           </Chip>
+        </Row>
+        <Row gap="xs" wrap>
           {dateField('before', before, setBefore)}
           {dateField('after', after, setAfter)}
         </Row>
-        {note && <p className="text-xs text-on-surface-variant">{note}</p>}
-      </Surface>
+        {note && <p className="text-xs wrap-anywhere text-on-surface-variant">{note}</p>}
+      </Inset>
       <div ref={listRef} className="anchor-none flex-1 overflow-y-auto">
         <Inset pad="sm" safe>
           {!active && (
-            <Surface pad="xl" tone="plain" radius="none">
-              <Stack gap="md" align="center">
-                <p className="text-center text-sm text-on-surface-variant">
-                  Type a query or pick a filter to search.
-                </p>
-                <Row gap="xs" wrap justify="center">
-                  {SEARCH_EXAMPLES.map(e => (
-                    <Chip key={e.op} on={false} title={e.does} onClick={() => addOp(e.op)}>
-                      {e.op}
-                    </Chip>
-                  ))}
-                </Row>
-              </Stack>
-            </Surface>
+            <Inset pad="sm" gap="sm" align="center">
+              <p className="text-center text-sm text-on-surface-variant">
+                Type a query or pick a filter to search.
+              </p>
+              <Row gap="xs" wrap justify="center">
+                {SEARCH_EXAMPLES.map(e => (
+                  <Chip key={e.op} as="action" title={e.does} onClick={() => addOp(e.op)}>
+                    {e.op}
+                  </Chip>
+                ))}
+              </Row>
+            </Inset>
           )}
           {(active || results.status === 'ready') && (
             <Loaded
@@ -340,10 +401,12 @@ export function SearchView({
               }
               empty={
                 <FxLayer area="search_empty" place={null} empty>
-                  <Surface pad="xl" tone="plain" radius="none" gap="sm" align="center">
-                    <p className="text-center text-sm text-on-surface-variant">No results.</p>
+                  <Inset pad="sm" gap="sm" align="center">
+                    <p role="status" className="text-center text-sm text-on-surface-variant">
+                      No results.
+                    </p>
                     <SeasonGlyph />
-                  </Surface>
+                  </Inset>
                 </FxLayer>
               }
             >
@@ -397,38 +460,15 @@ function Hits({
   }, [list, end, more])
   return (
     <>
-      {hits.map(r => (
-        <PreviewRow
-          key={r.key}
-          onOpen={r.onOpen}
-          className="block w-full rounded-xl text-left hover:bg-surface-container-high"
-        >
-          <Surface pad="md" gap="2xs" tone="plain" radius="none">
-            {(r.channel || r.server) && (
-              <p className="text-xs text-on-surface-variant">
-                <Row as="span" gap="2xs">
-                  <Hash size={12} className="shrink-0" />
-                  <span className="truncate">
-                    <Masked text={r.channel} own={r.ownPlace} />
-                  </span>
-                  <span className="shrink-0">·</span>
-                  <Name of={serverCalled(r.server, r.ownPlace)} look="truncate" />
-                </Row>
-              </p>
-            )}
-            <Row gap="sm">
-              <HitAuthor r={r} />
-              <MessageTime ts={r.createdAt} className="shrink-0 text-xs text-on-surface-variant" />
-              {r.forwarded && (
-                <span className="text-xs">
-                  <ForwardedTag />
-                </span>
-              )}
-            </Row>
-            <HitText r={r} />
-          </Surface>
-        </PreviewRow>
-      ))}
+      {hits.length > 0 && (
+        <NavigationList as="ul" aria-label="Search results">
+          {hits.map(r => (
+            <li key={r.key}>
+              <Hit r={r} />
+            </li>
+          ))}
+        </NavigationList>
+      )}
       {!active ? null : failure !== null ? (
         <FailureNotice error={failure} lead="Could not load more results." retry={more} />
       ) : (
@@ -444,9 +484,9 @@ function Hits({
             </div>
           )}
           {loading && !stepped && (
-            <Surface pad="md" tone="plain" radius="none">
+            <Inset pad="sm">
               <p className="text-center text-xs text-on-surface-variant">Searching</p>
-            </Surface>
+            </Inset>
           )}
         </>
       )}

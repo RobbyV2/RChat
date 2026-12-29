@@ -50,7 +50,9 @@ test('remote badges show active membership totals and separate channel counts', 
       <ServerBody place={row} detail={detail} />
     </AccountProvider>
   )
-  expect(html).toContain('5 unread · 2 mentions')
+  // Announce the server and its host together, then the activity for the whole row.
+  expect(html).toContain(host)
+  expect(html.indexOf('5 unread · 2 mentions')).toBeGreaterThan(html.indexOf(host))
   expect(html).toContain('#c1 · 3 unread · 1 mention')
   expect(html).toContain('#c7 · 2 unread · 1 mention')
   expect(html).toContain('Unread threads (1)')

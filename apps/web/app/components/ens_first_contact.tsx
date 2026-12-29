@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useStore } from '../lib/client/react'
+import { fieldLabelLook } from '../lib/controls'
 import { checkEnsContact, ENS_CARD, ensName, type EnsContact } from '../lib/ens_contact'
 import { Button } from './controls'
 import { Covered } from './covered'
@@ -86,7 +87,7 @@ export function EnsFirstContact({
         </Suspense>
       )}
       <Stack as="label" gap="2xs">
-        ENS card record
+        <span className={fieldLabelLook}>ENS card record</span>
         <NameInput
           value={record}
           placeholder="ipfs://bafkrei…"
@@ -102,7 +103,7 @@ export function EnsFirstContact({
         />
       </Stack>
       <Stack as="label" gap="2xs">
-        Primary HTTPS address
+        <span className={fieldLabelLook}>Primary HTTPS address</span>
         <NameInput
           value={primary}
           placeholder="https://chat.example.com"

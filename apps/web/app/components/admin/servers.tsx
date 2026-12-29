@@ -2,7 +2,8 @@
 import { PUBLISHED_SERVERS } from './publications'
 import { ask, sendTo } from '../../lib/asks'
 import { Name, NameInput } from '../name'
-import { serverCalled, serverName } from '../../lib/names'
+import { serverCalled } from '../../lib/names'
+import { ROW_INSET } from '../../lib/layout'
 import { useAccount } from '../../lib/client/react'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
@@ -24,11 +25,12 @@ import { missing } from '../../lib/api_errors'
 import { errorText, useStore } from '../../lib/store'
 import { PageGroups, PageRow } from '../settings_page'
 import { Button, IconButton, ListRow, TextField } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Inset, NavigationList, Row, Stack } from '../layout'
 import { FieldError, Sentinel, fieldCls } from '../ui'
 import { useAction } from '../loaded'
 import { useControl } from './config_state'
 import { AdminServerGlyph, ServerMatches } from './server_matches'
+import { AdminServerName } from './names'
 import { ServerManage } from './server_manage'
 import { SourceNote } from './source'
 import { time } from '../../lib/platform/time'
@@ -114,9 +116,9 @@ function DefaultServers() {
     save(edit.list)
   }
   return (
-    <PageRow id="default_servers" className="bg-surface-container">
-      <Surface tone="plain" pad="md" gap="sm">
-        <p className="text-sm text-on-surface-variant">
+    <PageRow id="default_servers">
+      <Inset {...ROW_INSET} gap="xs">
+        <p className="text-xs text-on-surface-variant">
           New accounts join these, in order. Guests start in the ones anyone can read.
         </p>
         {control === null ? (
@@ -124,7 +126,7 @@ function DefaultServers() {
         ) : (
           <>
             {list.length === 0 && <p className="text-sm">New accounts join no server.</p>}
-            <Stack as="ol" gap="sm">
+            <Stack as="ol" gap="3xs">
               {list.map((name, i) => (
                 <Row as="li" key={name} gap="md" wrap lineGap="2xs">
                   <Row gap="md" place="grow basis-28">
@@ -216,17 +218,8 @@ function DefaultServers() {
                   leading={<AdminServerGlyph server={sv} />}
                   disabled={pinned || full || list.includes(sv.name)}
                   onClick={() => add(sv.name)}
-                  label={
-                    <>
-                      <Name of={serverName(sv)} />{' '}
-                      <Name
-                        of={serverCalled(sv.name)}
-                        before="("
-                        after=")"
-                        look="text-on-surface-variant"
-                      />
-                    </>
-                  }
+                  wrap
+                  label={<AdminServerName server={sv} />}
                   trailing={<span className="shrink-0 text-primary">Add</span>}
                 />
               )}
@@ -235,7 +228,7 @@ function DefaultServers() {
           </>
         )}
         {row && <SourceNote row={row} flush />}
-      </Surface>
+      </Inset>
     </PageRow>
   )
 }
@@ -251,11 +244,10 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
   const field = (key: keyof CreateServerForm) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm(f => ({ ...f, [key]: e.target.value }))
   return (
-    <PageRow id="create_server" className="bg-surface-container">
-      <Surface
+    <PageRow id="create_server">
+      <Inset
         as="form"
-        tone="plain"
-        pad="md"
+        {...ROW_INSET}
         gap="sm"
         onSubmit={e => {
           e.preventDefault()
@@ -282,28 +274,27 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
           )
         }}
       >
-        <p className="text-sm text-on-surface-variant">
-          The owner gets the server with every permission. This works whoever can create servers.
+        <p className="text-xs text-on-surface-variant">
+          The owner gets every permission, even if they can’t create servers.
         </p>
-        <Row gap="none">
+        <Row gap="sm" wrap>
           <NameInput
+            className={`${fieldCls} basis-48`}
             value={form.name}
             onChange={field('name')}
             placeholder="Server name"
             aria-label="Server name"
           />
-        </Row>
-        <Row gap="none">
           <NameInput
+            className={`${fieldCls} basis-48`}
             value={form.owner}
             onChange={field('owner')}
             placeholder="Owner's username"
             aria-label="Owner's username"
             autoCapitalize="none"
           />
-        </Row>
-        <Row gap="none">
           <TextField
+            basis={48}
             type="password"
             value={form.password}
             onChange={field('password')}
@@ -312,12 +303,12 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
             labelShown={false}
             autoComplete="new-password"
           />
+          <Button type="submit" variant="filled" size="md" disabled={busy} place="ml-auto">
+            Create server
+          </Button>
         </Row>
         <FieldError message={wrong} />
-        <Button type="submit" variant="filled" size="md" disabled={busy} place="self-end">
-          Create server
-        </Button>
-      </Surface>
+      </Inset>
     </PageRow>
   )
 }
@@ -327,7 +318,7 @@ function Builtin() {
   return (
     <PageRow id="builtin_server">
       <ListRow
-        variant="card"
+        wrap
         chevron
         onClick={() => openAdmin('servers', BUILTIN_SERVER)}
         label="Manage the built-in server"
@@ -384,38 +375,28 @@ export function ServersSection() {
             : 'All servers',
           body: (
             <Stack gap="sm">
-              <Row gap="none">
+              <Inset row pad={ROW_INSET.pad} inset="sides">
                 <NameInput
                   value={q}
                   onChange={e => setQ(e.target.value)}
                   placeholder="Search servers"
                   aria-label="Search servers"
                 />
-              </Row>
-              <Stack gap="2xs">
+              </Inset>
+              <NavigationList>
                 {adminServers.list.map(sv => (
                   <ListRow
                     key={sv.name}
-                    variant="card"
+                    wrap
                     chevron
                     onClick={() => openAdmin('servers', sv.name)}
-                    label={
-                      <>
-                        <Name of={serverName(sv)} />{' '}
-                        <Name
-                          of={serverCalled(sv.name)}
-                          before="("
-                          after=")"
-                          look="text-on-surface-variant"
-                        />
-                      </>
-                    }
+                    label={<AdminServerName server={sv} />}
                   />
                 ))}
                 {adminServers.hasMore && (
                   <Sentinel key={adminServers.list.length} onVisible={more} />
                 )}
-              </Stack>
+              </NavigationList>
             </Stack>
           ),
         },

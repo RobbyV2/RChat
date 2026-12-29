@@ -118,7 +118,7 @@ export function RevealChannelPreview({ target }: { target: ViewingTarget }) {
       place="shrink-0"
       underlined
     >
-      <span className="text-sm whitespace-nowrap">Reveal preview</span>
+      <span className="text-sm whitespace-normal">Reveal preview</span>
     </LinkButton>
   )
 }

@@ -2,6 +2,7 @@
 
 import { useId, useState, type ReactNode, type RefObject } from 'react'
 import { useAccount } from '../../lib/client/react'
+import { fieldLabelLook } from '../../lib/controls'
 import { isGuestName } from '../../lib/guest_voice'
 import { composing } from '../../lib/keys'
 import { addressTokens, hostedAddresses } from '../../lib/letters/address'
@@ -140,49 +141,11 @@ export function ComposeRecipients({
       }}
     >
       <Row gap="xs" justify="between" wrap>
-        <label className="text-sm font-medium" htmlFor={id + '-input'}>
+        <label className={fieldLabelLook} htmlFor={id + '-input'}>
           {names[field]}
         </label>
         {action}
       </Row>
-      {!!chips.length && (
-        <Row gap="2xs" wrap>
-          {chips.map((raw, index) => {
-            const parsed = hostedAddresses(raw, host)
-            const name = personCalled(parsed.error ? raw : (parsed.values[0] ?? raw))
-            return (
-              <span
-                key={index + '-' + raw}
-                className="inline-flex min-w-0 max-w-full"
-                draggable
-                onDragStart={event => {
-                  dragging.current = { field, index, raw }
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('application/x-rchat-letter-recipient', 'move')
-                }}
-                onDragEnd={() => {
-                  dragging.current = null
-                }}
-              >
-                <InputChip
-                  remove={{
-                    label: labelWith`Remove ${say(name)}`,
-                    run: () => {
-                      replace(
-                        chips.filter((_, i) => i !== index),
-                        tail
-                      )
-                      input.current?.focus()
-                    },
-                  }}
-                >
-                  <Name of={name} />
-                </InputChip>
-              </span>
-            )
-          })}
-        </Row>
-      )}
       <Stack gap="none" place="relative min-w-0">
         <TextField
           id={id + '-input'}
@@ -241,6 +204,44 @@ export function ComposeRecipients({
         <p id={id + '-error'} className="text-xs text-error">
           {error}
         </p>
+      )}
+      {!!chips.length && (
+        <Row gap="2xs" wrap>
+          {chips.map((raw, index) => {
+            const parsed = hostedAddresses(raw, host)
+            const name = personCalled(parsed.error ? raw : (parsed.values[0] ?? raw))
+            return (
+              <span
+                key={index + '-' + raw}
+                className="inline-flex min-w-0 max-w-full"
+                draggable
+                onDragStart={event => {
+                  dragging.current = { field, index, raw }
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('application/x-rchat-letter-recipient', 'move')
+                }}
+                onDragEnd={() => {
+                  dragging.current = null
+                }}
+              >
+                <InputChip
+                  remove={{
+                    label: labelWith`Remove ${say(name)}`,
+                    run: () => {
+                      replace(
+                        chips.filter((_, i) => i !== index),
+                        tail
+                      )
+                      input.current?.focus()
+                    },
+                  }}
+                >
+                  <Name of={name} />
+                </InputChip>
+              </span>
+            )
+          })}
+        </Row>
       )}
       {children}
     </Stack>

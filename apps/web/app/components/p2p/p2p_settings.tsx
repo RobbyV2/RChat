@@ -27,10 +27,10 @@ import {
 } from '../../lib/p2p/user_limits'
 import { iceOffer } from '../../lib/ice'
 import { fmtSize } from '../../lib/bytes'
-import { SettingSwitch } from '../settings_fields'
+import { SettingNotes, SettingSwitch } from '../settings_fields'
 import { Button, Select } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { sectionCls } from '../ui'
+import { PageHeading } from '../settings_page'
 import { ServerProfileList, ServerProfileRow } from '../server_profile_list'
 import { ServerStatusList, ServerStatusRow } from '../server_status'
 import { useP2pRoom } from '../../lib/place/react'
@@ -137,13 +137,13 @@ function P2pServerProfiles() {
   )
   if (!rooms.length) return null
   return (
-    <Surface pad="sm" inset="bar" tone="plain" radius="none">
+    <SettingNotes>
       <ServerProfileList>
         {rooms.map(room => (
           <P2pProfileRow key={room} room={room} />
         ))}
       </ServerProfileList>
-    </Surface>
+    </SettingNotes>
   )
 }
 
@@ -165,13 +165,13 @@ function P2pServerStatuses() {
   )
   if (!rooms.length) return null
   return (
-    <Surface pad="sm" inset="bar" tone="plain" radius="none">
+    <SettingNotes>
       <ServerStatusList>
         {rooms.map(room => (
           <P2pStatusRow key={room} room={room} />
         ))}
       </ServerStatusList>
-    </Surface>
+    </SettingNotes>
   )
 }
 
@@ -214,7 +214,7 @@ function BadgeSetting() {
   return (
     <Stack data-p2p-badge-setting gap="none">
       <SettingSwitch label="Account badge" value={on} onChange={change} disabled={busy} />
-      <Surface pad="sm" inset="bar" tone="plain" radius="none">
+      <SettingNotes>
         <p className="text-xs text-on-surface-variant">
           {busy ? (
             'Asking the instance…'
@@ -233,13 +233,13 @@ function BadgeSetting() {
             </>
           )}
         </p>
-      </Surface>
+      </SettingNotes>
       {error && (
-        <Surface pad="sm" inset="bar" tone="plain" radius="none">
+        <SettingNotes>
           <p role="alert" className="text-xs text-error">
             <LabelText text={error} />
           </p>
-        </Surface>
+        </SettingNotes>
       )}
     </Stack>
   )
@@ -446,7 +446,7 @@ function AdvancedLimits() {
   }
   return (
     <div ref={ref} data-p2p-limits className="scroll-mt-4">
-      <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
+      <SettingNotes>
         <p className="text-sm font-medium">Advanced</p>
         <p className="text-xs text-on-surface-variant">Storage on this device</p>
         {LIMIT_ROWS.map(([f, label]) => select(f, label))}
@@ -463,7 +463,7 @@ function AdvancedLimits() {
             Reset to defaults
           </Button>
         </Row>
-      </Surface>
+      </SettingNotes>
     </div>
   )
 }
@@ -493,8 +493,8 @@ export function P2pOffSection() {
     confirmIdentityRemoval(account, account, slot.id, ok => setDone({ session, username, ok }))
   return (
     <section aria-label="Peer-to-peer">
-      <p className={sectionCls}>Peer-to-peer</p>
-      <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none" align="start">
+      <PageHeading>Peer-to-peer</PageHeading>
+      <SettingNotes>
         <p className="text-xs text-on-surface-variant">
           {siteOff ? (
             <>
@@ -516,7 +516,7 @@ export function P2pOffSection() {
             </p>
           ))}
         {data.map(slot => (
-          <Button key={slot.id} variant="danger" onClick={() => remove(slot)}>
+          <Button key={slot.id} variant="danger" place="self-start" onClick={() => remove(slot)}>
             {slot.id === 'main' ? (
               'Remove P2P data from this browser'
             ) : (
@@ -526,7 +526,7 @@ export function P2pOffSection() {
             )}
           </Button>
         ))}
-      </Surface>
+      </SettingNotes>
     </section>
   )
 }
@@ -570,14 +570,14 @@ function P2pSectionBody() {
   const remove = () => confirmIdentityRemoval(account, account, identity.localId)
   return (
     <section aria-label="Peer-to-peer">
-      <div className={sectionCls}>
-        <Row as="p" gap="sm">
-          Peer-to-peer <P2pBadge />{' '}
+      <PageHeading>
+        <Row as="span" gap="sm" lineGap="2xs" wrap>
+          Peer-to-peer <P2pBadge />
           {enabled && <Name of={p2pName(name || record?.name || identity.localId, true)} />}
         </Row>
-      </div>
+      </PageHeading>
       {!enabled ? (
-        <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none" align="start">
+        <SettingNotes>
           <p className="text-xs text-on-surface-variant">
             Contacts you add by code, connected straight to you. Off by default.
           </p>
@@ -589,6 +589,7 @@ function P2pSectionBody() {
           <Button
             variant="filled"
             size="md"
+            place="self-start"
             onClick={() => {
               account.identities.show(identity)
               p2p.openDialog({ kind: 'enable' })
@@ -596,41 +597,41 @@ function P2pSectionBody() {
           >
             Turn on P2P
           </Button>
-        </Surface>
+        </SettingNotes>
       ) : elsewhere || loading || status === 'moved' ? (
         <Stack gap="lg">
           {elsewhere ? (
             <ElsewhereNotice />
           ) : loading ? (
-            <Surface pad="sm" inset="bar" tone="plain" radius="none">
+            <SettingNotes>
               <p className="text-sm text-on-surface-variant">Starting…</p>
-            </Surface>
+            </SettingNotes>
           ) : (
-            <Surface pad="sm" inset="bar" gap="md" tone="plain" radius="none">
+            <SettingNotes gap="md">
               <IdentityAlert />
               <MovedBanner />
-            </Surface>
+            </SettingNotes>
           )}
           <AdvancedLimits />
         </Stack>
       ) : (
         <Stack gap="lg">
-          <Surface pad="sm" inset="sides" gap="md" tone="plain" radius="none" look="empty:hidden">
+          <SettingNotes gap="md">
             <IdentityAlert />
             <MovingBanner />
-          </Surface>
+          </SettingNotes>
           {error && (
-            <Surface pad="sm" inset="bar" tone="plain" radius="none">
+            <SettingNotes>
               <p role="alert" className="text-xs text-error">
                 <LabelText text={error} />
               </p>
-            </Surface>
+            </SettingNotes>
           )}
-          <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
+          <SettingNotes>
             <p className="text-sm font-medium">Your contact code</p>
             <MyCode />
-          </Surface>
-          <Surface pad="sm" inset="bar" gap="xs" tone="plain" radius="none">
+          </SettingNotes>
+          <SettingNotes gap="xs">
             <NameField />
             <Name
               as="p"
@@ -638,13 +639,11 @@ function P2pSectionBody() {
               before="Key "
               look="font-mono text-2xs text-on-surface-variant"
             />
-          </Surface>
-          <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
+          </SettingNotes>
+          <SettingNotes>
             <PictureRow />
-          </Surface>
-          <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
-            <RepliesRow />
-          </Surface>
+          </SettingNotes>
+          <RepliesRow />
           <P2pServerProfiles />
           <P2pServerStatuses />
           <BadgeSetting />
@@ -654,15 +653,15 @@ function P2pSectionBody() {
               value={paused}
               onChange={on => void p2p.setPaused(on)}
             />
-            <Surface pad="sm" inset="bar" tone="plain" radius="none">
+            <SettingNotes>
               <p className="text-xs text-on-surface-variant">
                 Stops every P2P connection. Nothing is delivered while paused.
               </p>
-            </Surface>
+            </SettingNotes>
           </Stack>
           <Stack gap="none">
             <SettingSwitch label="Use connection helpers" value={helpers} onChange={setHelpers} />
-            <Surface pad="sm" inset="bar" tone="plain" radius="none">
+            <SettingNotes>
               <p className="text-xs text-on-surface-variant">
                 {helpers && offer.length
                   ? `In use: ${offer.join(', ')}.`
@@ -671,11 +670,11 @@ function P2pSectionBody() {
                 While you are offline, anyone with your code can take your P2P address and see when
                 your contacts try to reach you, and from which IP unless helpers relay everything.
               </p>
-            </Surface>
+            </SettingNotes>
           </Stack>
           <FilesSettings />
           <div className="text-xs text-on-surface-variant">
-            <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
+            <SettingNotes>
               <Stack gap="none">
                 <p className="text-sm font-medium text-on-surface">Storage</p>
                 <p data-p2p-storage>
@@ -696,18 +695,18 @@ function P2pSectionBody() {
                   and have to verify you again. Remove it from your P2P servers below.
                 </p>
               </Stack>
-            </Surface>
+            </SettingNotes>
           </div>
           <AdvancedLimits />
           <DevicesSection />
-          <Surface pad="2xs" tone="plain" radius="none">
+          <SettingNotes>
             <Row gap="sm" align="stretch" wrap>
               <Button onClick={() => confirmResetFor(identity)(ask)}>Reset identity</Button>
               <Button variant="danger" onClick={remove}>
                 Remove P2P data from this browser
               </Button>
             </Row>
-          </Surface>
+          </SettingNotes>
         </Stack>
       )}
     </section>
@@ -727,9 +726,14 @@ export function P2pSection() {
           <IdentitySettings />
         </P2pProvider>
       ))}
-      <Button onClick={() => account.identities.viewed()?.p2p.openDialog({ kind: 'enable' })}>
-        Add a P2P identity
-      </Button>
+      <SettingNotes>
+        <Button
+          place="self-start"
+          onClick={() => account.identities.viewed()?.p2p.openDialog({ kind: 'enable' })}
+        >
+          Add a P2P identity
+        </Button>
+      </SettingNotes>
     </>
   )
 }

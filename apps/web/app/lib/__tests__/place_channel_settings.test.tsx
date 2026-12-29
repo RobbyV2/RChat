@@ -190,6 +190,28 @@ placeContract(channelSettings, (kind, world) => {
     expect(html.includes('Slow mode')).toBe(false)
   })
 
+  if (kind === 'p2pRoom') {
+    test('a narrow channel editor wraps the label separately from all three permission choices', () => {
+      const { account, app } = world().ann
+      const deck = peerChannelView('c1', 'deck', 'text')
+      deck.over['r:retired'] = { allow: P.ViewChannel, deny: P.SendMessages }
+      const v = peerServerView(world().room, 'A', { perms: P.ManageChannels, channels: [deck] })
+      const html = renderToStaticMarkup(
+        <AccountProvider session={account}>
+          <P2pProvider identity={app}>
+            <ChannelAccess v={v} c={deck} />
+          </P2pProvider>
+        </AccountProvider>
+      )
+      expect(html).toContain('aria-label="Add role"')
+      expect(html).not.toContain('min-w-48')
+      expect(html.match(/data-perm="[^"]+"[^>]*flex-wrap/g)).toHaveLength(2)
+      expect(html.match(/role="group"[^>]+data-icon-actions/g)).toHaveLength(2)
+      expect(html).toMatch(/aria-label="Allow View channels"[^>]*aria-pressed="true"/)
+      expect(html).toMatch(/aria-label="Deny Send messages"[^>]*aria-pressed="true"/)
+    })
+  }
+
   test('saving checks the latest site maximum, target kind and manage permission', async () => {
     const calls: unknown[][] = []
     const here = open(calls)

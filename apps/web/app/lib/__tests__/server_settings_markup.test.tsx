@@ -2,6 +2,7 @@ import { controlHasTip } from './helpers/control_markup'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ServerSettings from '../../components/server_settings'
+import { CustomCodeField } from '../../components/server_access'
 import { serverSettingsSections, type ServerSettingsSection } from '../server_settings_sections'
 import { useStore } from '../store'
 import { ALL_PERMS, Perm } from '../types'
@@ -59,6 +60,13 @@ const entries = (html: string) =>
   [...html.matchAll(/data-settings-section="([a-z]+)"/g)].map(m => m[1])
 
 describe('hosted server settings', () => {
+  test('invite code actions wrap together and the label targets its field', () => {
+    const html = renderToStaticMarkup(<CustomCodeField server="garden" current="picnic" />)
+    expect(html).toMatch(/<label for="([^"]+)"[^>]*>Custom code<\/label>[^]*?<input id="\1"/)
+    expect(html).toMatch(/flex-wrap[^>]*><div[^>]*grow basis-48[^>]*><span>\/i\//)
+    expect(html).toMatch(/flex-wrap[^>]*><button[^>]*>Save<\/button><button[^>]*>Remove<\/button>/)
+  })
+
   test('Preview opens the member and invite editor only with Manage server', () => {
     open('owner', 'garden', 'preview')
     useStore.setState({ ...initial })

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { MailOpen } from 'lucide-react'
-import { Row, Stack, Surface } from '../layout'
+import { Inset, Row, Stack, Surface } from '../layout'
 
 interface Panes {
   expanded: boolean
@@ -68,9 +68,9 @@ export function MailPanes({
             {compact}
           </Stack>
           {toolbar}
-          <Stack gap="xs" place="min-w-0 max-w-full shrink-0">
+          <Inset pad="sm" gap="xs" place="max-w-full shrink-0">
             {list}
-          </Stack>
+          </Inset>
         </Stack>
         {section ? (
           <Stack

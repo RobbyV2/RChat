@@ -6,6 +6,7 @@ import { AppByline } from '../app_preview'
 import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Masked } from '../ui'
+import { appFocus } from './view_layout'
 
 function Permission({ rule }: { rule: string }) {
   const preset = ruleChoices.find(([source]) => source === rule)
@@ -45,7 +46,7 @@ export function BuilderReview({
   }, [])
   return (
     <Stack as="section" gap="md" look="wrap-anywhere">
-      <h3 ref={heading} tabIndex={-1} className="text-lg font-medium">
+      <h3 ref={heading} tabIndex={-1} className={`text-lg font-medium ${appFocus}`}>
         {initial ? 'Review update' : 'Review installation'}
       </h3>
       <Stack gap="xs">

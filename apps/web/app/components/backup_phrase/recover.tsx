@@ -121,10 +121,10 @@ export function RecoverAccount({
       >
         Reset password
       </Button>
+      <SignInCheck origin={account.conn.origin} />
       <Button onClick={back} disabled={busy}>
         Back to sign-in
       </Button>
-      <SignInCheck origin={account.conn.origin} />
     </Stack>
   )
 }

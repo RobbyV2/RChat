@@ -26,11 +26,12 @@ export function RadioOptions({
   return (
     <Stack gap="xs" role="radiogroup" aria-label={label}>
       <p className="text-sm font-medium">{label}</p>
-      <Row gap="sm" wrap>
+      <Row gap="none" wrap>
         {choices.map(([id, caption]) => (
           <RadioRow
             key={id}
             label={caption}
+            place="w-fit"
             name={name}
             checked={id === value}
             onChange={() => change(id)}
@@ -79,8 +80,8 @@ export function PanelRoles({
         const related = picks.bundled?.get(id)
         const set = (patch: Rec) => change(replaced(entries, i, { ...entry, ...patch }))
         return (
-          <Surface key={id || i} gap="sm" pad="md" tone="low">
-            <Row gap="xs" wrap>
+          <Surface key={id || i} gap="sm" pad="sm" radius="lg" tone="lowest" border>
+            <Row gap="sm" wrap align="end">
               <Select
                 label="Role"
                 maxWidth={48}
@@ -107,7 +108,7 @@ export function PanelRoles({
                 change={change}
               />
             </Row>
-            <Row gap="sm" wrap>
+            <Row gap="sm" wrap align="end">
               <TextField
                 label="Label"
                 maxWidth={48}

@@ -114,6 +114,54 @@ test('the same record has keyboard actions, a calendar date and an accessible ta
   expect(chart).toContain('<td>2</td>')
 })
 
+test('long field labels stay inside the focusable table and wrap in the chart data', () => {
+  const label = 'Category'.repeat(16)
+  const fields = collection.fields.map(f => (f.name === 'status' ? { ...f, label } : f))
+  const props = { ...visible, collection: { ...collection, fields } }
+  const table = html(<RecordTable {...props} hints={{}} />)
+  const region = table.match(/<div[^>]*aria-label="Record table"[^>]*>/)?.[0]
+  expect(region).toContain('tabindex="0"')
+  expect(region).toContain('overflow-x-auto')
+  expect(region).toContain('focus-visible:outline-2')
+  expect(table).toContain('min-w-24 max-w-72')
+  expect(table).toContain(label)
+  const chart = html(<RecordChart {...props} hints={{ x: 'status' }} />)
+  expect(chart).toContain(label)
+  expect(chart).toMatch(/<summary[^>]*focus-visible:outline-2[^>]*>Chart data table/)
+  expect(chart).toMatch(/<table[^>]*table-fixed[^>]*wrap-anywhere/)
+})
+
+test('read-only details retain the focus target and wrap values without edit actions', () => {
+  const collection = { ...inspector.collection, update: [], delete: 'false' }
+  const markup = html(<RecordInspector {...inspector} collection={collection} record={record} />)
+  expect(markup).toMatch(/<h4[^>]*tabindex="-1"[^>]*focus-visible:outline-2/)
+  expect(markup).toMatch(/<dl[^>]*grid-cols-1[^>]*@sm:grid-cols-2/)
+  expect(markup).toContain('Back to records')
+  expect(markup).toContain('Team &lt;script&gt;')
+  expect(markup).not.toMatch(/Edit record|Delete record/)
+  expect(
+    html(<RecordBoard {...visible} collection={collection} move={unexpected} />)
+  ).not.toContain('Move to column')
+})
+
+test('calendar titles have room alongside Open even when a time range needs its own line', () => {
+  const agenda = html(
+    <RecordCalendar
+      {...visible}
+      collection={{
+        ...collection,
+        fields: [...collection.fields, { name: 'until', type: 'time' }],
+      }}
+      records={[{ ...record, values: { ...record.values, until: 90000000 } }]}
+      hints={{ ...hints, start: 'due', end: 'until' }}
+    />
+  )
+  expect(agenda).toContain('grow basis-32')
+  expect(agenda).toMatch(/<div[^>]*flex-wrap[^>]*tabular-nums[^>]*><time/)
+  expect(agenda.match(/<time\b/g)).toHaveLength(2)
+  expect(agenda).toContain('Open record ca_1')
+})
+
 test('record detail offers JSON and explicit actions, with no app markup or remote embeds', () => {
   const detail = html(<RecordInspector {...inspector} record={record} />)
   expect(detail).toContain('Edit record')

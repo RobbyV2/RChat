@@ -13,7 +13,7 @@ function LocalTimes({ event }: { event: Schedule }) {
   const end = event.ends_at === null ? null : new Date(event.ends_at * 1000)
   const timeStyle = end && start.getTimezoneOffset() !== end.getTimezoneOffset() ? 'long' : 'short'
   return (
-    <span>
+    <span className="tabular-nums">
       <time dateTime={start.toISOString()}>
         {start.toLocaleString(undefined, { dateStyle: 'medium', timeStyle })}
       </time>

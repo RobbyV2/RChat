@@ -15,7 +15,7 @@ import { accountUsername, isHomeHost, parseQualified } from '../lib/qualified'
 import { Button, LinkButton } from './controls'
 import { FedPicture } from './fed_picture'
 import { HostNotice, useHostStatus } from './host_chip'
-import { Row, Stack, Surface } from './layout'
+import { FirstLine, Row, Stack, Surface } from './layout'
 import { Loaded, useAccountRequest } from './loaded'
 import { Name, useNameLabel, useNameLabels } from './name'
 import { RemoteReport } from './reports/remote'
@@ -107,7 +107,9 @@ function RemoteProfileIdentity({ host, username, profile }: Target & { profile: 
           look="text-xl font-semibold wrap-anywhere"
         />
         <Row gap="xs" align="start" text="sm" ink="muted" place="min-w-0">
-          <Globe size={16} aria-hidden className="shrink-0" />
+          <FirstLine>
+            <Globe size={16} aria-hidden />
+          </FirstLine>
           <p className="min-w-0 wrap-anywhere">
             Hosted by <Name dir="ltr" of={instanceAddress(host)} />
           </p>

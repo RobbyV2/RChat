@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { openAccountSettings } from './browser_account'
 import { responseBody } from './browser_api'
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
@@ -331,7 +332,7 @@ const CHECKS: Record<string, () => Promise<void>> = {
 
     // Exercise the browser download path, avoiding a native save dialog under automation.
     await original.evaluate(() => Reflect.deleteProperty(window, 'showSaveFilePicker'))
-    await button(original, 'Settings').click()
+    await openAccountSettings(original)
     await original.locator('[data-settings-section="sync"]:visible').first().click()
     await original.getByLabel('Include P2P identity and history').check()
     await original.getByLabel('Passphrase', { exact: true }).fill(pass)

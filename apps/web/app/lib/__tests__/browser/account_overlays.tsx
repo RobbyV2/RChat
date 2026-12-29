@@ -5,19 +5,25 @@ import { callSource } from '../helpers/call_source'
 import SsoPage from '../../../sso/page'
 import { setupCallControls } from './call_controls'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
+import { WifiOff } from 'lucide-react'
 import { RelayPrompt } from '../../../components/relay_settings'
 import { CallBanner } from '../../../components/voice_grid'
 import { ConfirmDialog } from '../../../components/server_settings'
 import { ContextMenu } from '../../../components/context_menu'
 import { ActionToasts } from '../../../components/action_toasts'
+import { Banner, BannerAction, BannerStack } from '../../../components/banner'
 import { NoticeStack } from '../../../components/notice_stack'
+import { UnreadBanner } from '../../../components/unread_banner'
 import { Button } from '../../../components/controls'
 import { ManualTime } from '../../clock'
 import { setTime } from '../../platform/time'
 import { ServerRail } from '../../../components/server_rail'
+import { PaletteHost } from '../../../components/palette'
+import { watchInstallOffer } from '../../../components/pwa_register'
 import { ssoActions } from '../../sso_actions'
 import { paletteCtx } from '../../actions/ctx'
 import { registerAppActions } from '../../actions'
+import { useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AppPreview } from '../../../components/app_preview'
 import { P2pHome, P2pDialogs } from '../../../components/p2p/p2p_home'
@@ -171,8 +177,37 @@ function RotationFixture({ account }: { account: AccountSession }) {
   )
 }
 
-function EnrollmentFixture() {
+function AccountDialogs() {
   const switcher = useStore(s => s.activeDialog?.kind === 'account_switcher')
+  return (
+    <>
+      <SettingsMenu />
+      {switcher && <SwitcherDialog initialManage={false} />}
+    </>
+  )
+}
+
+function RailFixture() {
+  const current = useSyncExternalStore(client.subscribe, client.shown)
+  return (
+    <AccountProvider key={current.renderKey} session={current}>
+      <PaletteHost />
+      <ServerRail />
+      <AccountDialogs />
+    </AccountProvider>
+  )
+}
+
+const savedAccount = (username: string) => ({
+  username,
+  display: null,
+  avatar: null,
+  added: 1,
+  connect: true,
+  identities: [],
+})
+
+function EnrollmentFixture() {
   return (
     <>
       <AccountSwitcherTile />
@@ -182,9 +217,8 @@ function EnrollmentFixture() {
         P2P settings
       </button>
       <P2pHome onMenu={() => {}} />
-      <SettingsMenu />
+      <AccountDialogs />
       <P2pDialogs />
-      {switcher && <SwitcherDialog initialManage={false} />}
     </>
   )
 }
@@ -298,10 +332,56 @@ if (location.pathname === '/sso/') {
       >
         Show notification
       </Button>
+      <div className="relative">
+        <UnreadBanner
+          unread={{ count: 1, more: false, since: clock.now() }}
+          onJump={() => {}}
+          onMarkRead={() => {}}
+        />
+      </div>
       <div className="banner-stack">
+        <BannerStack>
+          <Banner
+            tone="notice"
+            icon={WifiOff}
+            actions={<BannerAction onClick={() => {}}>Try again</BannerAction>}
+          >
+            Connection lost. Reconnecting...
+          </Banner>
+        </BannerStack>
         <NoticeStack sessions={[shown]} />
       </div>
     </AccountProvider>
+  )
+} else if (location.search === '?guest' || location.search === '?admin') {
+  if (location.search === '?guest') {
+    // The rail must work even before the current session has a saved account row.
+    shown.store.setState({ me: null, guest: true })
+    shown.api.setToken(null)
+  } else {
+    shown.store.setState({ me: { ...me, is_site_admin: true }, token: Secret.of('shown-token') })
+    owner.store.setState({
+      me: { ...me, username: 'member', display_name: 'Member' },
+      token: Secret.of('owner-token'),
+    })
+    owner.identities.setAccount('member')
+    client.book.setState({
+      instances: [shown, owner].map(account => ({
+        origin: account.conn.origin,
+        id: account.conn.host,
+        name: account.conn.host,
+        accounts: [savedAccount(account.store.getState().me!.username)],
+        guest: false,
+      })),
+    })
+  }
+  watchInstallOffer()
+  root.render(
+    <AppRouterContext.Provider
+      value={{ ...router, replace: path => history.replaceState(null, '', path) }}
+    >
+      <RailFixture />
+    </AppRouterContext.Provider>
   )
 } else if (location.search === '?enrollment') {
   shown.store.setState({ token: Secret.of('fixture-token') })
@@ -311,22 +391,17 @@ if (location.pathname === '/sso/') {
       addAccount(
         addInstance(book, { origin, id: 'enrollment', name: 'Shown' }),
         origin,
-        {
-          username: me.username,
-          display: null,
-          avatar: null,
-          added: 1,
-          connect: true,
-          identities: [],
-        },
+        savedAccount(me.username),
         origin
       )
     )
   ).then(() =>
     root.render(
-      <AccountProvider session={shown}>
-        <EnrollmentFixture />
-      </AccountProvider>
+      <AppRouterContext.Provider value={router}>
+        <AccountProvider session={shown}>
+          <EnrollmentFixture />
+        </AccountProvider>
+      </AppRouterContext.Provider>
     )
   )
 } else

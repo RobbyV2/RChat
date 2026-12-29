@@ -33,11 +33,11 @@ import { messagesAt } from '../../lib/place/use_messages'
 import { useGate } from '../composer_gate'
 import { useNow } from '../timeout_dialog'
 import { longPress } from '../context_menu'
-import { Button, CheckRow, IconButton, ListRow } from '../controls'
+import { Button, CheckRow, IconButton, ListRow, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Name } from '../name'
 import { Covered } from '../covered'
-import { Dialog, fieldCls, Masked } from '../ui'
+import { Dialog, Masked } from '../ui'
 import { RuleHideOffer, useRuleHidden } from '../p2p/rule_hide'
 import { Pick, Tags } from './fields'
 import { PostComposer, type Forum } from './compose'
@@ -186,7 +186,7 @@ function PostCard({
             {state.title}
           </Covered>
         }
-        leading={state.pin !== null && <Pin aria-label="Pinned" size={15} />}
+        leading={state.pin !== null && <Pin aria-label="Pinned" size={16} className="shrink-0" />}
         description={
           card.body && (
             <Covered what="preview" look="line-clamp-3">
@@ -197,14 +197,19 @@ function PostCard({
         onClick={open}
         {...longPress(actions)}
       />
-      <Surface tone="plain" pad="xs" gap="xs">
-        <Row gap="sm" wrap>
-          <Name of={personCalled(m.author.display_name, m.author.username, own)} fit />
+      <Surface tone="plain" pad="md" inset="sides" gap="xs" place="mt-auto" look="wrap-anywhere">
+        <Row gap="sm" lineGap="3xs" align="baseline" wrap>
+          <Name
+            of={personCalled(m.author.display_name, m.author.username, own)}
+            fit
+            look="truncate"
+            place="max-w-full"
+          />
           <span className="text-xs text-on-surface-variant">
             {new Date(card.activity * 1000).toLocaleDateString()}
           </span>
         </Row>
-        <p className="text-xs break-words text-on-surface-variant" id={id + '-about'}>
+        <p className="text-xs text-on-surface-variant" id={id + '-about'}>
           {replies} {replies === 1 ? 'reply' : 'replies'} · {description}
         </p>
         <Row gap="sm" wrap>
@@ -345,7 +350,14 @@ export function ForumView({
   return (
     <Stack gap="none" place="min-h-0 flex-1" onKeyDown={key}>
       <RuleHideOffer room={room} latest={messages.at(-1)?.id ?? null} />
-      <Surface pad="sm" radius="none" gap="xs" tone="plain" border="bottom">
+      <Surface
+        pad="sm"
+        radius="none"
+        gap="xs"
+        tone="plain"
+        border="bottom"
+        place="max-h-1/2 shrink-0 overflow-y-auto"
+      >
         <Row wrap gap="xs">
           <Button
             aria-pressed={!query.faq}
@@ -363,18 +375,21 @@ export function ForumView({
           </Button>
           <IconButton
             icon={Filter}
+            size="sm"
             label="Filter posts"
             aria-haspopup="dialog"
             onClick={() => show('filters')}
           />
           <IconButton
             icon={layout === 'list' ? LayoutGrid : List}
+            size="sm"
             label={layout === 'list' ? 'Gallery view' : 'List view'}
             onClick={() => setLayout(layout === 'list' ? 'gallery' : 'list')}
           />
           {forum.manage && (
             <IconButton
               icon={Settings}
+              size="sm"
               label="Forum settings"
               onClick={() => show('settings')}
               aria-haspopup="dialog"
@@ -394,11 +409,12 @@ export function ForumView({
           )}
         </Row>
         {search && (
-          <input
+          <TextField
             type="search"
-            aria-label="Search loaded posts"
+            label="Search loaded posts"
+            labelShown={false}
             placeholder="Search loaded posts"
-            className={fieldCls}
+            grow={false}
             value={query.q}
             maxLength={256}
             autoComplete="off"
@@ -465,7 +481,7 @@ export function ForumView({
           <Grid
             role="feed"
             aria-label="Forum posts"
-            cols={layout === 'gallery' ? { base: 1, sm: 2 } : 1}
+            cols={layout === 'gallery' ? 'cards' : 1}
             gap="sm"
           >
             {entries.slice(0, count).map((card, i) => (

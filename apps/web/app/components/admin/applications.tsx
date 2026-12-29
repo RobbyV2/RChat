@@ -6,11 +6,12 @@ import { adminRow, APPLICATION_CONTROLS } from '../../lib/admin_rows'
 import { ask, ops, sendTo } from '../../lib/asks'
 import { useAccount, useStore } from '../../lib/client/react'
 import { ADMIN_NOTE, scopeDef } from '../../lib/identity/consent'
+import { ROW_INSET } from '../../lib/layout'
 import { handleName, serverCalled } from '../../lib/names'
 import { errorText } from '../../lib/slices/ctx'
 import { Button, Select, TextField } from '../controls'
 import { Covered } from '../covered'
-import { Row, Stack, Surface } from '../layout'
+import { Grid, Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountSource, useAction, useRefreshOn } from '../loaded'
 import { Name, NameInput } from '../name'
 import { PageGroups } from '../settings_page'
@@ -65,12 +66,12 @@ function ApplicationList({ q, filter }: { q: string; filter: string }) {
           <>
             {!items.length && <p>No applications found.</p>}
             {items.map(app => (
-              <Surface key={app.id} tone="low" pad="md" radius="lg">
-                <Row gap="md" wrap>
+              <Inset key={app.id} {...ROW_INSET} border="bottom">
+                <Row gap="sm" wrap>
                   <Identity app={app} />
                   <Button onClick={() => openAdmin('applications', app.id)}>Review</Button>
                 </Row>
-              </Surface>
+              </Inset>
             ))}
             {items.length === 50 && (
               <Button onClick={() => setCursors([...cursors, items[items.length - 1].id])}>
@@ -91,9 +92,11 @@ export function ApplicationsSection() {
   const [q, setQuery] = useState('')
   const [search, setSearch] = useState('')
   return (
-    <Stack gap="lg">
-      <Stack
+    <Stack gap="md">
+      <Grid
         as="form"
+        cols="cards"
+        align="end"
         gap="sm"
         onSubmit={e => {
           e.preventDefault()
@@ -106,7 +109,7 @@ export function ApplicationsSection() {
           value={q}
           onChange={e => setQuery(e.target.value)}
         />
-        <Row gap="md" wrap align="end">
+        <Row gap="sm" wrap align="end">
           <Select
             label="Filter applications"
             value={filter}
@@ -122,7 +125,7 @@ export function ApplicationsSection() {
             Search
           </Button>
         </Row>
-      </Stack>
+      </Grid>
       {supported && <ProxyApps />}
       <ApplicationList key={JSON.stringify([search, filter])} q={search} filter={filter} />
       <PageGroups

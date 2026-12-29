@@ -19,6 +19,7 @@ import { Name, NameInput } from '../name'
 import { FieldError, Masked, Note } from '../ui'
 import { RemoteAction, RemoteSignals } from './remote_actions'
 import { RemoteRecords } from './remote_records'
+import { FieldGrid } from './view_layout'
 
 export function RemoteJoin() {
   const account = useAccount()
@@ -146,24 +147,26 @@ function Join({ member, host }: { member: string; host: string }) {
               Enter the exact HTTPS origin and installation number supplied by the owner. Use your
               current account.
             </Note>
-            <Stack as="label" gap="xs" text="sm">
-              Instance origin
-              <NameInput
-                type="url"
-                spellCheck={false}
-                autoCapitalize="none"
-                placeholder="https://chat.example"
-                value={origin}
-                onChange={e => address(e.currentTarget.value)}
+            <FieldGrid>
+              <Stack as="label" gap="xs" text="sm">
+                Instance origin
+                <NameInput
+                  type="url"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  placeholder="https://chat.example"
+                  value={origin}
+                  onChange={e => address(e.currentTarget.value)}
+                />
+              </Stack>
+              <TextField
+                label="Installation number"
+                inputMode="numeric"
+                maxLength={16}
+                value={id}
+                onChange={e => number(e.currentTarget.value)}
               />
-            </Stack>
-            <TextField
-              label="Installation number"
-              inputMode="numeric"
-              maxLength={16}
-              value={id}
-              onChange={e => number(e.currentTarget.value)}
-            />
+            </FieldGrid>
             <FieldError message={error} />
             <Button type="submit" place="self-start" disabled={!id.trim() || !origin.trim()}>
               Review join
@@ -181,7 +184,7 @@ function Member({ remote, leave }: { remote: RemoteSession; leave: () => void })
   return (
     <Surface pad="md" gap="md" border look="wrap-anywhere">
       <Row wrap gap="sm">
-        <h3 className="font-medium">
+        <h3 className="min-w-0 grow basis-40 font-medium">
           Remote app #{remote.id} on <Name of={instanceAddress(remote.origin.slice(8))} />
         </h3>
         <Button place="ml-auto" onClick={leave}>

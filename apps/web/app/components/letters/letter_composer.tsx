@@ -12,6 +12,7 @@ import { PickTimeDialog } from '../scheduled'
 import { whenText } from '../../lib/scheduled'
 import { errorText } from '../../lib/store'
 import { useAccount, useClock, useStore } from '../../lib/client/react'
+import { fieldLabelLook } from '../../lib/controls'
 import { letterBlock } from '../../lib/policy'
 import type { ForwardSelection } from '../../lib/letters/forward'
 import { ForwardPreview, useForwardSelection } from './forward'
@@ -367,7 +368,7 @@ function Editor({
       return null
     const available = peerChoices.filter(a => !selected.includes(a))
     return (
-      <Row gap="xs" wrap>
+      <Row gap="2xs" wrap>
         {peers[field].map(addr => {
           const value = contactLabel(addr, carriers)
           return (
@@ -425,7 +426,7 @@ function Editor({
       move={move}
       action={
         field === 'to' && (
-          <Row gap="xs" wrap>
+          <Row gap="xs" wrap justify="end" place="ml-auto" look="empty:hidden">
             {count >= 45 && (
               <span className="text-xs tabular-nums text-on-surface-variant">{count} / 50</span>
             )}
@@ -800,8 +801,8 @@ function Editor({
                 }}
               />
               <Stack gap="2xs" place="min-w-0 min-h-44 flex-auto">
-                <Row gap="xs" justify="between" wrap>
-                  <label className="text-sm font-medium" htmlFor={id + '-message'}>
+                <Row gap="xs" justify="between" align="baseline" wrap>
+                  <label className={fieldLabelLook} htmlFor={id + '-message'}>
                     Message
                   </label>
                   {form.body.length >= 18000 && (
@@ -960,42 +961,45 @@ function Editor({
           safe="bottom"
           place="shrink-0"
         >
-          <Row gap="xs" wrap place="mx-auto w-full max-w-4xl">
-            {reschedule === undefined && onSend && (
-              <Button
-                ref={submitButton}
-                type="submit"
-                variant="filled"
-                size="md"
-                icon={sealed && !review ? LockKeyhole : Send}
-                busy={busy}
-                aria-keyshortcuts="Control+Enter Meta+Enter"
-                title="Ctrl or Cmd + Enter"
-                disabled={!!problem}
-                place="max-w-full"
-              >
-                {sealed
-                  ? review
-                    ? 'Send sealed letter'
-                    : 'Review encryption'
-                  : queue
-                    ? 'Queue letter'
-                    : 'Send'}
-              </Button>
-            )}
-            {canSchedule && (
-              <Button
-                icon={CalendarClock}
-                variant={reschedule !== undefined ? 'filled' : 'text'}
-                disabled={busy || !!problem}
-                place="max-w-full"
-                aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
-                title="Ctrl or Cmd + Shift + Enter"
-                onClick={() => submit(true)}
-              >
-                {reschedule !== undefined ? 'Save and schedule' : 'Send later'}
-              </Button>
-            )}
+          <Row gap="xs" place="mx-auto w-full max-w-4xl">
+            <Row gap="xs" wrap place="flex-1">
+              {reschedule === undefined && onSend && (
+                <Button
+                  ref={submitButton}
+                  type="submit"
+                  variant="filled"
+                  size="md"
+                  icon={sealed && !review ? LockKeyhole : Send}
+                  busy={busy}
+                  aria-keyshortcuts="Control+Enter Meta+Enter"
+                  title="Ctrl or Cmd + Enter"
+                  disabled={!!problem}
+                  place="max-w-full"
+                >
+                  {sealed
+                    ? review
+                      ? 'Send sealed letter'
+                      : 'Review encryption'
+                    : queue
+                      ? 'Queue letter'
+                      : 'Send'}
+                </Button>
+              )}
+              {canSchedule && (
+                <Button
+                  icon={CalendarClock}
+                  size="md"
+                  variant={reschedule !== undefined ? 'filled' : 'text'}
+                  disabled={busy || !!problem}
+                  place="max-w-full"
+                  aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
+                  title="Ctrl or Cmd + Shift + Enter"
+                  onClick={() => submit(true)}
+                >
+                  {reschedule !== undefined ? 'Save and schedule' : 'Send later'}
+                </Button>
+              )}
+            </Row>
             {onClose && reschedule === undefined && (edited || saved || files.length > 0) && (
               <IconButton
                 place="ml-auto"

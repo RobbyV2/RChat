@@ -205,10 +205,10 @@ export function HostedPostPanel({
           <Stack gap="xs">
             {head && (
               <Surface tone="low" pad="sm" gap="xs">
-                <h3 className="font-medium break-words">
+                <h3 className="font-medium wrap-anywhere">
                   <Masked text={post.title} />
                 </h3>
-                <Row gap="xs" wrap>
+                <Row gap="xs" wrap look="wrap-anywhere empty:hidden">
                   {post.locked && <span>Locked</span>}
                   {post.closed && <span>Closed</span>}
                   {post.archived && <span>Archived</span>}

@@ -171,7 +171,7 @@ export function EventForm({
           value={title}
           onChange={e => setTitle(e.target.value)}
         />
-        <Grid cols={supportsTimed ? { base: 1, sm: 2 } : 1} gap="md">
+        <Grid cols="phrase" gap="md" align="end">
           {supportsTimed && (
             <Select
               label="Event type"
@@ -221,7 +221,7 @@ export function EventForm({
             onChange={e => setLocation(e.target.value)}
           />
         )}
-        <Stack gap="xs">
+        <Stack gap="xs" look="wrap-anywhere">
           <Row gap="md" align="stretch" wrap>
             <DateField start value={starts} set={setStarts} />
             <DateField optional={kind === 'stage'} value={ends} set={setEnd} />
@@ -235,7 +235,7 @@ export function EventForm({
         </Stack>
         {allowRepeat && (
           <Stack gap="xs">
-            <Grid cols={repeat ? { base: 1, sm: 2 } : 1} gap="md">
+            <Grid cols="phrase" gap="md" align="end">
               <Select
                 label="Repeat"
                 value={repeat}

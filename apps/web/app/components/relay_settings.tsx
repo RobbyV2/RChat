@@ -20,7 +20,7 @@ import {
 } from '../lib/relays'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Button, IconButton, TextField, Select } from './controls'
-import { Inset, Row, Stack, Surface } from './layout'
+import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { PageHeading } from './settings_page'
 import { CloseButton, FieldError, TopDialog } from './ui'
 import { notAName } from '../lib/names'
@@ -33,17 +33,19 @@ export function RelayPicker({
   onChange,
   prefs,
   label = 'Relay',
+  wrap = false,
 }: {
   value: RelayChoice
   onChange: (choice: RelayChoice) => void
   prefs: RelayPrefs
   label?: string
+  wrap?: boolean
 }) {
   const id = useId()
   const manual = manualRelays(prefs)
   if (manual.length === 0) return null
   return (
-    <Row gap="sm">
+    <Row gap="sm" wrap={wrap}>
       <label htmlFor={id} className="shrink-0 text-sm text-on-surface-variant">
         {label}
       </label>
@@ -97,7 +99,7 @@ function AddRelay({ prefs }: { prefs: RelayPrefs }) {
     setError(null)
   }
   return (
-    <Stack as="form" onSubmit={submit} gap="sm">
+    <Stack as="form" onSubmit={submit} gap="sm" look="@container">
       <TextField
         value={url}
         onChange={e => {
@@ -112,7 +114,7 @@ function AddRelay({ prefs }: { prefs: RelayPrefs }) {
         spellCheck={false}
         disabled={full}
       />
-      <Row gap="sm" align="stretch" wrap>
+      <Grid cols={1} gap="sm" look="@md:grid-cols-2">
         <TextField
           value={username}
           onChange={e => setUsername(e.target.value)}
@@ -132,9 +134,9 @@ function AddRelay({ prefs }: { prefs: RelayPrefs }) {
           autoComplete="new-password"
           disabled={full}
         />
-      </Row>
+      </Grid>
       <FieldError id={errorId} message={error} />
-      <Row gap="sm" justify="between">
+      <Row gap="sm" justify="between" wrap>
         <span className="text-xs text-on-surface-variant">
           {full ? `Up to ${RELAYS_MAX} relays.` : 'Logins stay on this device.'}
         </span>
@@ -168,7 +170,7 @@ export function RelaySection() {
           <Stack as="ul" gap="2xs">
             {prefs.relays.map(r => (
               <Surface as="li" key={r.url} pad="md" tone="base" radius="lg">
-                <Row gap="sm">
+                <Row gap="sm" wrap>
                   <Inset
                     as="span"
                     pad="2xs"
@@ -178,16 +180,20 @@ export function RelaySection() {
                   >
                     {isTurn(r.url) ? 'TURN' : 'STUN'}
                   </Inset>
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs" title={r.url}>
+                  <span
+                    className="min-w-0 grow basis-32 font-mono text-xs wrap-anywhere"
+                    title={r.url}
+                  >
                     {r.url}
                   </span>
                   {r.username !== undefined && (
-                    <span className="shrink-0 text-xs text-on-surface-variant">Login saved</span>
+                    <span className="text-xs text-on-surface-variant">Login saved</span>
                   )}
                   <IconButton
                     icon={X}
                     label={notAName(`Remove relay ${relayLabel(r.url)}`)}
                     tooltip="Remove relay"
+                    place="ml-auto"
                     size="sm"
                     onClick={() => remove(r.url)}
                   />
@@ -200,6 +206,7 @@ export function RelaySection() {
         <Stack gap="2xs">
           <RelayPicker
             label="Default for P2P"
+            wrap
             value={prefs.choice}
             prefs={prefs}
             onChange={choice => saveRelays({ ...prefs, choice })}
@@ -229,7 +236,7 @@ export function RelaySection() {
               {prefs.allowed.map(host => (
                 <Surface as="li" key={host} pad="md" tone="base" radius="lg">
                   <Row gap="sm">
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                    <span className="min-w-0 flex-1 font-mono text-xs wrap-anywhere">
                       {displayHost(host)}
                     </span>
                     <IconButton

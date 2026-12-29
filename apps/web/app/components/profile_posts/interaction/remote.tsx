@@ -1,7 +1,16 @@
 'use client'
 
 import { useId, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Eye, EyeOff, RefreshCw, Search, UserMinus, UserPlus } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Search,
+  UserMinus,
+  UserPlus,
+} from 'lucide-react'
 import type {
   RemoteProfileAddress,
   RemoteProfilePost,
@@ -30,6 +39,7 @@ import { Loaded, useAction, useSource } from '../../loaded'
 import { Name } from '../../name'
 import { MessageTime } from '../../timestamp'
 import { FieldError, Masked } from '../../ui'
+import { PostText } from '../content'
 
 type Open = (address: RemoteProfileAddress) => void
 
@@ -56,16 +66,18 @@ export function RemotePost({
       <Row gap="xs" justify="between" wrap>
         <Handle address={author} />
         <Row gap="xs" text="xs" ink="muted" wrap>
-          <MessageTime ts={post.created_at} />
+          <MessageTime ts={post.created_at} className="wrap-anywhere" />
           {post.edited_at !== null && 'Edited'}
         </Row>
       </Row>
       {covered && (
-        <Row gap="sm" wrap>
+        <Row gap="sm" wrap justify="between">
           <Covered what="status" id={warning} dir="auto" look="font-medium wrap-anywhere">
             <Masked text={post.content_warning || 'Sensitive content'} />
           </Covered>
           <Button
+            variant="tonal"
+            place="max-w-full"
             icon={revealed ? EyeOff : Eye}
             aria-expanded={revealed}
             aria-describedby={warning}
@@ -75,11 +87,7 @@ export function RemotePost({
           </Button>
         </Row>
       )}
-      {(!covered || revealed) && (
-        <Covered as="p" what="status" dir="auto" look="whitespace-pre-wrap wrap-anywhere">
-          <Masked text={post.body} />
-        </Covered>
-      )}
+      {(!covered || revealed) && <PostText text={post.body} />}
     </Surface>
   )
 }
@@ -116,8 +124,11 @@ function Profile({
         <Button icon={ArrowLeft} onClick={back}>
           Remote profiles
         </Button>
-        <Button icon={RefreshCw} onClick={() => (before ? move([]) : request.retry())}>
-          Refresh
+        <Button
+          icon={before ? ArrowUp : RefreshCw}
+          onClick={() => (before ? move([]) : request.retry())}
+        >
+          {before ? 'Back to latest' : 'Refresh'}
         </Button>
       </Row>
       <Loaded load={load} what="public posts from another RChat instance">
@@ -154,14 +165,18 @@ function Profile({
                   author={page}
                 />
               ))}
-              <Row as="nav" aria-label="Remote profile pages" gap="sm" wrap>
-                {before !== null && (
-                  <Button onClick={() => move(history.slice(0, -1))}>Newer posts</Button>
-                )}
-                {page.next_before !== null && (
-                  <Button onClick={() => move([...history, page.next_before!])}>Older posts</Button>
-                )}
-              </Row>
+              {(before !== null || page.next_before !== null) && (
+                <Row as="nav" aria-label="Remote profile pages" gap="sm" wrap>
+                  {before !== null && (
+                    <Button onClick={() => move(history.slice(0, -1))}>Newer posts</Button>
+                  )}
+                  {page.next_before !== null && (
+                    <Button place="ml-auto" onClick={() => move([...history, page.next_before!])}>
+                      Older posts
+                    </Button>
+                  )}
+                </Row>
+              )}
             </>
           ) : (
             <p role="status">This profile has no public posts available here.</p>
@@ -345,7 +360,7 @@ function Panel({ reader }: { reader: FeedReader }) {
                     onChange={event => type(event.target.value)}
                   />
                 </Stack>
-                <Button type="submit" icon={Search} variant="filled" disabled={!target}>
+                <Button type="submit" size="md" icon={Search} variant="filled" disabled={!target}>
                   Open profile
                 </Button>
               </Row>

@@ -32,8 +32,10 @@ import {
 import { useStore } from '../../lib/store'
 import type { BrandAsset, BrandLink, InstanceSuggestion, SiteSettingsPatch } from '../../lib/types'
 import { PageGroups, PageRow } from '../settings_page'
-import { Button, IconButton, Pill, TextField } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { SettingRow } from '../settings_fields'
+import { ROW_INSET } from '../../lib/layout'
+import { Button, IconButton, TextField } from '../controls'
+import { Inset, Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
 import { useApplyConfig, useControl } from './config_state'
 import { type Said } from '../../lib/names'
@@ -58,7 +60,6 @@ export const BRAND_IMAGE_ROWS = [
   },
 ]
 
-const labelCls = 'text-sm font-medium text-on-surface'
 const lineCls = 'text-sm text-on-surface-variant'
 const noteCls = 'text-xs text-on-surface-variant'
 
@@ -92,8 +93,8 @@ function Source({ rowKey }: { rowKey: string }) {
       )
     case 'same':
       return (
-        <p data-source="same" className="text-xs">
-          <Pill tone="outline">From server config</Pill>
+        <p data-source="same" className={noteCls}>
+          From server config
         </p>
       )
     case 'differs':
@@ -125,12 +126,7 @@ function TextControl({ row }: { row: TextRow }) {
   const off = control === null || pinned
   const field = `${fieldCls} disabled:opacity-50`
   return (
-    <Surface
-      as="form"
-      tone="base"
-      radius="lg"
-      pad="md"
-      gap="xs"
+    <form
       onSubmit={e => {
         e.preventDefault()
         const wrong = textError(row, text)
@@ -139,45 +135,46 @@ function TextControl({ row }: { row: TextRow }) {
         void updateSettings({ [row.key]: text } as SiteSettingsPatch).then(() => setDraft(null))
       }}
     >
-      <label htmlFor={id} className={labelCls}>
-        {row.label}
-      </label>
-      <p className={lineCls}>{row.line}</p>
-      <Row gap="sm" wrap align="end">
-        {row.lines ? (
-          <NameArea
-            id={id}
-            rows={3}
-            value={text}
-            disabled={off}
-            maxLength={row.max * 2}
-            onChange={e => setDraft(e.target.value)}
-            className={`${field} min-h-20 basis-full resize-y`}
-          />
-        ) : (
-          <NameInput
-            id={id}
-            value={text}
-            disabled={off}
-            maxLength={row.max * 2}
-            onChange={e => setDraft(e.target.value)}
-            className={`${field} basis-40`}
-          />
-        )}
-        <Button
-          type="submit"
-          variant="filled"
-          size="md"
-          disabled={off || text === stored}
-          place="shrink-0"
-        >
-          Save
-        </Button>
-      </Row>
-      <FieldError message={error} />
-      {control === null && <p className={lineCls}>Loading</p>}
-      <Source rowKey={row.key} />
-    </Surface>
+      <SettingRow
+        title={row.label}
+        line={row.line}
+        htmlFor={id}
+        control={
+          <Row gap="sm" wrap justify="end">
+            {row.lines ? (
+              <NameArea
+                id={id}
+                rows={3}
+                value={text}
+                disabled={off}
+                maxLength={row.max * 2}
+                onChange={e => setDraft(e.target.value)}
+                className={`${field} min-h-20 basis-full resize-y`}
+              />
+            ) : (
+              <NameInput
+                id={id}
+                value={text}
+                disabled={off}
+                maxLength={row.max * 2}
+                onChange={e => setDraft(e.target.value)}
+                className={`${field} basis-40`}
+              />
+            )}
+            <Button type="submit" disabled={off || text === stored}>
+              Save
+            </Button>
+          </Row>
+        }
+        notes={
+          <>
+            <FieldError message={error} />
+            {control === null && <p className={lineCls}>Loading</p>}
+            <Source rowKey={row.key} />
+          </>
+        }
+      />
+    </form>
   )
 }
 
@@ -215,45 +212,37 @@ function ListFrame({
   const control = useControl(rowKey)
   const off = control === null || locked(control)
   return (
-    <Surface
-      as="form"
-      tone="base"
-      radius="lg"
-      pad="md"
-      gap="xs"
+    <form
       onSubmit={e => {
         e.preventDefault()
         onSave()
       }}
     >
-      <p className={labelCls}>{row?.label}</p>
-      <p className={lineCls}>{row?.line}</p>
-      <fieldset disabled={off} className="min-w-0 disabled:opacity-50">
-        <Stack gap="sm">{children}</Stack>
-      </fieldset>
-      <Row gap="sm" wrap justify="between">
-        <Button disabled={off || full} onClick={onAdd}>
-          {addLabel}
-        </Button>
-        <Button type="submit" variant="filled" size="md" disabled={off || !dirty} place="shrink-0">
-          Save
-        </Button>
-      </Row>
-      <FieldError message={error} />
-      {control === null && <p className={lineCls}>Loading</p>}
-      <Source rowKey={rowKey} />
-    </Surface>
-  )
-}
-
-// One entry of a list: its fields and the button that removes it.
-function Pair({ children }: { children: ReactNode }) {
-  return (
-    <Surface tone="high" radius="lg" pad="sm">
-      <Row gap="sm" wrap>
-        {children}
-      </Row>
-    </Surface>
+      <SettingRow
+        title={row?.label}
+        line={row?.line}
+        control={
+          <fieldset disabled={off} className="min-w-0 disabled:opacity-50">
+            <Stack gap="sm">{children}</Stack>
+          </fieldset>
+        }
+        notes={
+          <>
+            <Row gap="sm" wrap justify="between">
+              <Button disabled={off || full} onClick={onAdd}>
+                {addLabel}
+              </Button>
+              <Button type="submit" disabled={off || !dirty}>
+                Save
+              </Button>
+            </Row>
+            <FieldError message={error} />
+            {control === null && <p className={lineCls}>Loading</p>}
+            <Source rowKey={rowKey} />
+          </>
+        }
+      />
+    </form>
   )
 }
 
@@ -283,7 +272,7 @@ function LinksControl() {
     >
       {list.length === 0 && <p className={lineCls}>No links.</p>}
       {list.map((link, i) => (
-        <Pair key={i}>
+        <Row key={i} gap="sm" wrap>
           <TextField
             basis={28}
             value={link.label}
@@ -292,20 +281,21 @@ function LinksControl() {
             label="Link label"
             labelShown={false}
           />
-          <TextField
-            basis={48}
-            value={link.url}
-            onChange={e => edit(i, { url: e.target.value })}
-            placeholder="https://"
-            label="Link address"
-            labelShown={false}
-            inputMode="url"
-          />
-          <RemoveButton
-            label="Remove the link"
-            onClick={() => setDraft(list.filter((_, at) => at !== i))}
-          />
-        </Pair>
+          <Row gap="xs" place="grow basis-48">
+            <TextField
+              value={link.url}
+              onChange={e => edit(i, { url: e.target.value })}
+              placeholder="https://"
+              label="Link address"
+              labelShown={false}
+              inputMode="url"
+            />
+            <RemoveButton
+              label="Remove the link"
+              onClick={() => setDraft(list.filter((_, at) => at !== i))}
+            />
+          </Row>
+        </Row>
       ))}
     </ListFrame>
   )
@@ -351,7 +341,7 @@ function SuggestionsControl() {
       />
       {shown.list.length === 0 && <p className={lineCls}>No instances.</p>}
       {shown.list.map((s, i) => (
-        <Pair key={i}>
+        <Row key={i} gap="sm" wrap>
           <NameInput
             value={s.url}
             onChange={e => edit(i, { url: e.target.value })}
@@ -360,18 +350,19 @@ function SuggestionsControl() {
             inputMode="url"
             className={`${fieldCls} basis-48`}
           />
-          <NameInput
-            value={s.label}
-            onChange={e => edit(i, { label: e.target.value })}
-            placeholder="Label (optional)"
-            aria-label="Instance label"
-            className={`${fieldCls} basis-28`}
-          />
-          <RemoveButton
-            label="Remove the instance"
-            onClick={() => setDraft({ ...shown, list: shown.list.filter((_, at) => at !== i) })}
-          />
-        </Pair>
+          <Row gap="xs" place="grow basis-40">
+            <NameInput
+              value={s.label}
+              onChange={e => edit(i, { label: e.target.value })}
+              placeholder="Label (optional)"
+              aria-label="Instance label"
+            />
+            <RemoveButton
+              label="Remove the instance"
+              onClick={() => setDraft({ ...shown, list: shown.list.filter((_, at) => at !== i) })}
+            />
+          </Row>
+        </Row>
       ))}
     </ListFrame>
   )
@@ -465,55 +456,57 @@ function ImageControl({
       setBrand(await ownerSession.lifetime.live(sendTo(ownerSession, ask.call(ops.get_brand, {}))))
     })
   return (
-    <PageRow id={id} className="bg-surface-container">
-      <Surface tone="plain" pad="md" gap="xs">
-        <p className={labelCls}>{label}</p>
-        <p className={lineCls}>{line}</p>
-        <Row gap="md" wrap>
-          <Surface
-            data-brand-preview={preview}
-            row
-            pad={round ? 'none' : 'sm'}
-            inset="sides"
-            tone="highest"
-            radius={round ? 'xl' : 'lg'}
-            justify="center"
-            look={round ? 'h-16 w-16 min-w-16' : 'h-16 min-w-16'}
-            place="max-w-full shrink-0 overflow-hidden"
-          >
-            {path === null ? (
-              <span className="text-xs text-on-surface-variant">None</span>
-            ) : (
-              <img
-                src={assetUrl(apiOriginOf(ownerSession), path)}
-                alt={`${label} uploaded now`}
-                className={round ? 'h-16 w-16 object-cover' : 'max-h-12 w-auto max-w-48'}
-              />
-            )}
-          </Surface>
-          <input
-            ref={input}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            aria-label={`${label} file`}
-            className="hidden"
-            onChange={e => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) upload(file)
-            }}
-          />
-          <Button variant="filled" size="md" disabled={busy} onClick={() => input.current?.click()}>
-            {busy ? 'Working' : path === null ? 'Upload' : 'Replace'}
-          </Button>
-          {path !== null && (
-            <Button variant="danger" disabled={busy} onClick={remove}>
-              Remove
+    <PageRow id={id}>
+      <SettingRow
+        title={label}
+        line={line}
+        end={
+          <Row gap="sm" wrap>
+            <Surface
+              data-brand-preview={preview}
+              row
+              pad={round ? 'none' : 'sm'}
+              inset="sides"
+              tone="highest"
+              radius={round ? 'xl' : 'lg'}
+              justify="center"
+              look={round ? 'h-16 w-16 min-w-16' : 'h-16 min-w-16'}
+              place="max-w-full shrink-0 overflow-hidden"
+            >
+              {path === null ? (
+                <span className="text-xs text-on-surface-variant">None</span>
+              ) : (
+                <img
+                  src={assetUrl(apiOriginOf(ownerSession), path)}
+                  alt={`${label} uploaded now`}
+                  className={round ? 'h-16 w-16 object-cover' : 'max-h-12 w-auto max-w-48'}
+                />
+              )}
+            </Surface>
+            <input
+              ref={input}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              aria-label={`${label} file`}
+              className="hidden"
+              onChange={e => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) upload(file)
+              }}
+            />
+            <Button disabled={busy} onClick={() => input.current?.click()}>
+              {busy ? 'Working' : path === null ? 'Upload' : 'Replace'}
             </Button>
-          )}
-        </Row>
-        <FieldError message={error} />
-      </Surface>
+            {path !== null && (
+              <Button variant="danger" disabled={busy} onClick={remove}>
+                Remove
+              </Button>
+            )}
+          </Row>
+        }
+        notes={<FieldError message={error} />}
+      />
     </PageRow>
   )
 }
@@ -582,10 +575,10 @@ export function BrandingSection() {
                 make={makeMark}
                 kinds={MARK_SIZES.map(m => m.kind)}
               />
-              <p className="text-xs text-on-surface-variant">
+              <Inset as="p" pad={ROW_INSET.pad} inset="sides" text="xs" ink="muted">
                 The page title and the installed app follow the brand when the server serves the app
                 too.
-              </p>
+              </Inset>
             </>
           ),
         },

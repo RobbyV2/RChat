@@ -22,7 +22,7 @@ import { ProviderButtons } from './sso/provider_buttons'
 import { AvatarPicker } from './avatar_picker'
 import { AccountWords, PassSwitch } from './word_grid'
 import { FieldError } from './ui'
-import { signInFieldLook } from '../lib/controls'
+import { fieldLabelLook, signInFieldLook } from '../lib/controls'
 import { SecondFactorStep, type PendingSignIn } from './second_factor_step'
 import { SignInCheck } from './trust/solve_progress'
 import { time } from '../lib/platform/time'
@@ -319,7 +319,7 @@ export function SignInStep({
         <Stack as="form" gap="lg" onSubmit={submit}>
           <Stack gap="none">
             <Stack as="label" gap="2xs">
-              <span className="text-sm text-on-surface-variant">Username</span>
+              <span className={fieldLabelLook}>Username</span>
               <input
                 readOnly={!!owner}
                 value={username}
@@ -340,7 +340,7 @@ export function SignInStep({
           <PassSwitch value={passKind} onChange={setPassKind} />
           {passKind === 'text' ? (
             <Stack as="label" gap="2xs">
-              <span className="text-sm text-on-surface-variant">Password</span>
+              <span className={fieldLabelLook}>Password</span>
               <input
                 type="password"
                 value={password}
@@ -390,6 +390,7 @@ export function SignInStep({
           <Button type="submit" variant="filled" size="md" disabled={busy}>
             {mode === 'login' ? 'Log in' : 'Create account'}
           </Button>
+          <SignInCheck origin={account.conn.origin} />
           {recovery && mode === 'login' && (
             <Button
               disabled={busy}
@@ -403,7 +404,6 @@ export function SignInStep({
               Recover with a backup phrase
             </Button>
           )}
-          <SignInCheck origin={account.conn.origin} />
         </Stack>
       )}
       {(!owner || owner.username === null) && guestsEnabled && !missing && (

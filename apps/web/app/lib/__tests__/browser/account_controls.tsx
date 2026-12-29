@@ -1,7 +1,11 @@
 import { createRoot } from 'react-dom/client'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
+import { InstanceTag } from '../../../components/account_tag'
+import { Badge, Pill } from '../../../components/controls'
 import { HomePage } from '../../../components/home'
 import { MessagePane } from '../../../components/message_pane'
+import { PollCard } from '../../../components/poll_card'
+import { WordGrid } from '../../../components/word_grid'
 import ThreadPanel from '../../../components/thread_panel'
 import { ContextMenu } from '../../../components/context_menu'
 import { PaletteHost } from '../../../components/palette'
@@ -266,6 +270,30 @@ declare global {
 window.accountControls = controls
 
 const accounts = location.search === '?accounts'
+const ranking: Message = {
+  ...root,
+  kind: 'poll',
+  poll: {
+    kind: 'ranked',
+    question: 'Lunch?',
+    options: [
+      { id: 1, text: 'Soup', emoji: null },
+      { id: 2, text: 'Salad', emoji: null },
+    ],
+    anonymous: false,
+    show_results: 'always',
+    min_choices: 1,
+    max_choices: 2,
+    allow_change: true,
+    allow_add: false,
+    closed: false,
+    closes_at: null,
+    scale: null,
+    voters: 0,
+    results: null,
+    mine: null,
+  },
+}
 if (accounts) {
   const sessions = [shown, owner]
   client.book.setState({
@@ -287,7 +315,22 @@ if (accounts) {
     })),
   })
   for (const account of sessions)
-    account.store.setState({ token: Secret.of('fixture-' + account.conn.host), view: null })
+    account.store.setState({
+      token: Secret.of('fixture-' + account.conn.host),
+      view: null,
+      readsReady: true,
+      reads: { c1: { lastRead: 1, latest: 2, server: 'garden' } },
+      pings: {
+        c1: {
+          scope: 'c1',
+          server: 'garden',
+          bulk: account === shown ? 1 : 12,
+          bulkUntil: 2,
+          ids: [],
+        },
+        d1: { scope: 'd1', server: null, bulk: account === shown ? 7 : 100, bulkUntil: 2, ids: [] },
+      },
+    })
 }
 
 function Fixture() {
@@ -316,6 +359,16 @@ createRoot(document.body.appendChild(document.createElement('main'))).render(
     {accounts ? (
       <AccountProvider session={shown}>
         <HomePage onMenu={() => {}} />
+        <div data-sample-badges className="flex h-10 items-center gap-1">
+          <Badge>{1}</Badge>
+          <Badge tone="primary">{12}+</Badge>
+          <Pill>GIF</Pill>
+          <InstanceTag name="Reader" origin={shown.conn.origin} />
+        </div>
+        <div data-sample-choices>
+          <WordGrid words={['sky']} selected={['sky']} onChange={() => {}} />
+          <PollCard m={ranking} canVote />
+        </div>
       </AccountProvider>
     ) : (
       <Fixture />

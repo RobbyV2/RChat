@@ -5,13 +5,15 @@ import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, firefox, webkit } from 'playwright-core'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MarkdownMessage } from '../apps/web/app/components/markdown_message'
 import { MessageRow } from '../apps/web/app/components/message_row'
+import { SystemNotice } from '../apps/web/app/components/system_messages'
 import { AccountProvider } from '../apps/web/app/lib/client/react'
 import { DISPLAY_DEFAULT, displayVars, TEXT } from '../apps/web/app/lib/display'
 import { useDisplay } from '../apps/web/app/lib/display_store'
 import { HostedDm } from '../apps/web/app/lib/place/place'
 import { PlaceProvider } from '../apps/web/app/lib/place/react'
-import { msg, user } from '../apps/web/app/lib/__tests__/fixtures'
+import { media, msg, user } from '../apps/web/app/lib/__tests__/fixtures'
 import { peerPlace } from '../apps/web/app/lib/__tests__/helpers/peer_place'
 import { NO_HANDLERS } from '../apps/web/app/lib/__tests__/helpers/peer_row'
 import { createPeerFixture } from '../apps/web/app/lib/__tests__/peer_fixture'
@@ -24,7 +26,13 @@ const author = user('helloworld', { display_name: 'Helloworld' })
 // In a 12-hour locale, a single group can span both one- and two-digit hours.
 const sentAt = (i: number) => new Date(2025, 11, 23, 21, 59 + i).getTime() / 1000
 const messages = ['hello', 'corvex.', 'A sentence that wraps over several lines. '.repeat(5)]
-const rows = (inThread: boolean) =>
+const reactions = [...'👍😀🙂🌈✨🚀🎂🍎⭐'].map((emoji, i) => ({
+  emoji,
+  count: [1, 99][i] ?? 123,
+  me: !i,
+  first_at: i,
+}))
+const rows = (inThread: boolean, { activity = false, crowded = false } = {}) =>
   renderToStaticMarkup(
     <AccountProvider session={account}>
       {[hosted, peer].map(place => (
@@ -34,11 +42,25 @@ const rows = (inThread: boolean) =>
               <MessageRow
                 key={i}
                 m={msg(i + 1, {
-                  author,
+                  author: crowded ? user('@auto:1', { display_name: 'Reminders' }) : author,
+                  reply_to: crowded
+                    ? {
+                        author: user('somebody', { display_name: 'A very long display name' }),
+                        id: 9,
+                        content: 'A long forwarded message with an attachment',
+                        deleted: false,
+                        forward: null,
+                        forwarded: true,
+                        has_media: true,
+                        mention: true,
+                      }
+                    : null,
                   created_at: sentAt(i),
                   content,
                   channel_id: null,
                   dm_id: 1,
+                  reactions: activity ? (i ? reactions : reactions.slice(0, 1)) : [],
+                  reply_count: activity ? (i ? 123 : 1) : 0,
                 })}
                 first={i === 0}
                 last={i === messages.length - 1}
@@ -53,12 +75,14 @@ const rows = (inThread: boolean) =>
                 canForward={false}
                 thread={null}
                 canDelete={false}
-                canReact={false}
-                canUnreact={false}
+                chip={!inThread}
+                canReact={activity}
+                canUnreact={activity}
                 editing={false}
                 on={NO_HANDLERS}
               />
             ))}
+            {activity && <SystemNotice m={msg(4, { kind: 'join' })} divider={null} canReact />}
           </PlaceProvider>
         </section>
       ))}
@@ -168,6 +192,283 @@ try {
   }
   console.log(
     `${engine.name()} passed ${count} message rows, maximum first-line center offset ${worst.toFixed(3)} CSS px`
+  )
+  // A long quoted name, a forwarded attachment and an automation badge all need room.
+  for (const compact of [false, true]) {
+    const display = { ...DISPLAY_DEFAULT, compact, compactAvatars: true }
+    useDisplay.setState({ display })
+    await page.setContent(
+      `<!doctype html><style>${css}</style><body>${rows(false, { crowded: true })}`
+    )
+    for (const [width, zoom] of [
+      [320, 1],
+      [390, 2],
+      [320, 2],
+    ]) {
+      await page.setViewportSize({ width, height: 900 })
+      const results = await page.evaluate(
+        vars => {
+          for (const [key, value] of Object.entries(vars))
+            document.documentElement.style.setProperty(key, value)
+          return [...document.querySelectorAll('[data-mid="1"]')].map(row => {
+            const text = row.querySelector('.md-p')!.getBoundingClientRect()
+            const badge = row.querySelector('[data-automation-chip]')!.getBoundingClientRect()
+            const quote = row.querySelector('[data-reply-to]')!
+            const preview = quote.querySelector('.preview-row-content')!
+            return {
+              place: row.closest('section')!.dataset.place,
+              overlaps: badge.bottom > text.top && badge.right > text.left,
+              quoteOverflow: preview.scrollWidth - preview.clientWidth,
+              rowOverflow: row.scrollWidth - row.clientWidth,
+            }
+          })
+        },
+        displayVars({ ...display, zoom })
+      )
+      for (const result of results) {
+        const detail = JSON.stringify({ compact, width, zoom, ...result })
+        assert(!result.overlaps && result.quoteOverflow <= 1 && result.rowOverflow <= 1, detail)
+      }
+    }
+  }
+  // Check the short row, a crowded row that wraps, and the standalone picker on a notice.
+  for (const hasTouch of [false, true]) {
+    const feed = await browser.newPage({ hasTouch })
+    await feed.route('**/*', route => route.abort())
+    for (const [width, zoom, compact, compactAvatars = false] of [
+      [760, 1, false],
+      [760, 0.5, false],
+      [760, 1.5, false],
+      [320, 1, false],
+      [320, 1, true, true],
+      [320, 2, false],
+      [390, 2, true],
+      [390, 2, true, true],
+      [320, 2, true],
+      [320, 2, true, true],
+    ] as const) {
+      const display = { ...DISPLAY_DEFAULT, zoom, compact, compactAvatars }
+      useDisplay.setState({ display })
+      await feed.setContent(
+        `<!doctype html><style>${css}</style><body>${rows(false, { activity: true })}`
+      )
+      await feed.setViewportSize({ width, height: 900 })
+      const results = await feed.evaluate(vars => {
+        for (const [key, value] of Object.entries(vars))
+          document.documentElement.style.setProperty(key, value)
+        const center = (rect: DOMRect) => rect.top + rect.height / 2
+        return [...document.querySelectorAll('[data-reactions], [data-system]')].map(bar => {
+          const box = bar.getBoundingClientRect()
+          const buttons = [...bar.querySelectorAll(':scope > button')]
+          const thread = bar.querySelector<HTMLElement>('[data-thread-chip]')
+          return {
+            place: bar.closest('section')!.dataset.place,
+            id: bar.closest('[data-mid]')!.getAttribute('data-mid'),
+            width: box.width,
+            replies: thread?.innerText.trim(),
+            label: thread?.getAttribute('aria-label'),
+            lines: new Set(buttons.map(b => b.getBoundingClientRect().top)).size,
+            buttons: buttons.map(button => {
+              const rect = button.getBoundingClientRect()
+              const style = getComputedStyle(button)
+              const choice = button.querySelector<HTMLElement>('[data-reaction-choice]')
+              const face = choice && getComputedStyle(choice)
+              return {
+                reaction: button.hasAttribute('data-reaction'),
+                framed:
+                  !!face &&
+                  face.borderWidth === '1px' &&
+                  face.backgroundColor !== 'rgba(0, 0, 0, 0)',
+                width: rect.width,
+                height: rect.height,
+                contained: rect.left >= box.left && rect.right <= box.right,
+                clipped:
+                  button.scrollWidth > button.clientWidth ||
+                  [...button.children].some(
+                    child => child instanceof HTMLElement && child.scrollWidth > child.clientWidth
+                  ),
+                offset: Math.max(
+                  bar.hasAttribute('data-system') ? Math.abs(center(rect) - center(box)) : 0,
+                  ...[...button.children].map(child =>
+                    Math.abs(center(child.getBoundingClientRect()) - center(rect))
+                  )
+                ),
+                plain:
+                  style.opacity === '1' &&
+                  style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+                  style.borderWidth === '0px' &&
+                  style.boxShadow === 'none',
+              }
+            }),
+          }
+        })
+      }, displayVars(display))
+      assert.equal(results.length, 8)
+      for (const result of results) {
+        const detail = JSON.stringify({
+          hasTouch,
+          zoom,
+          compact,
+          compactAvatars,
+          viewport: width,
+          ...result,
+        })
+        const short = result.id === '1'
+        const notice = result.id === '4'
+        assert.equal(result.buttons.length, notice ? 1 : short ? 3 : reactions.length + 2, detail)
+        if (!notice) {
+          assert.equal(result.label, short ? '1 reply' : '123 replies', detail)
+          assert.equal(
+            result.replies,
+            result.width < 96 * zoom ? (short ? '1' : '123') : result.label,
+            detail
+          )
+        }
+        if (short && (zoom === 1 || width === 760)) assert.equal(result.lines, 1, detail)
+        if (!short && !notice && width === 320) assert(result.lines > 1, detail)
+        for (const button of result.buttons) {
+          assert.equal(button.framed, button.reaction, detail)
+          assert(button.plain && button.contained && !button.clipped, detail)
+          assert(button.offset <= 0.5, detail)
+          if (hasTouch) assert(button.width >= 44 && button.height >= 44, detail)
+          if (zoom === 1) assert.equal(button.height, hasTouch ? 44 : 28, detail)
+        }
+      }
+    }
+    const bar = feed.locator('[data-reactions]').first()
+    const picker = bar.locator('[data-add-reaction]')
+    await bar.locator('[data-reaction]').first().focus()
+    await feed.keyboard.press('Tab')
+    assert(
+      await picker.evaluate(
+        el => el.matches(':focus-visible') && getComputedStyle(el).outlineWidth === '2px'
+      )
+    )
+    await feed.keyboard.press('Tab')
+    assert(await bar.locator('[data-thread-chip]').evaluate(el => el.matches(':focus-visible')))
+    if (!hasTouch) {
+      await picker.hover()
+      assert.notEqual(
+        await picker.evaluate(el => getComputedStyle(el).backgroundColor),
+        'rgba(0, 0, 0, 0)'
+      )
+    }
+    // File previews can have three actions and a separate removal button.
+    // Neither it nor an embed menu may cover a link or another tap target.
+    const url = 'https://page.example/'
+    const title = 'Long preview title '.repeat(4)
+    const attachments = renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <PlaceProvider place={hosted}>
+          <MarkdownMessage
+            canDelete
+            message={msg(5, {
+              content: url,
+              media: media({ filename: 'Long name for an audio file.mp3', mime: 'audio/mpeg' }),
+              embeds: [
+                {
+                  ord: 0,
+                  url,
+                  title,
+                  site_name: null,
+                  description: null,
+                  image_url: null,
+                  placeholder: null,
+                  banner_removed: false,
+                  color: null,
+                  media_kind: null,
+                  video: null,
+                },
+              ],
+              rich_embeds: [
+                {
+                  title,
+                  url,
+                  fields: ['Heading', 'Another heading'].map(name => ({
+                    name,
+                    value: title,
+                    inline: true,
+                  })),
+                },
+              ],
+            })}
+          />
+          <MarkdownMessage
+            canDelete
+            message={msg(6, {
+              media: media({
+                filename: 'voice-20261228-112233.webm',
+                mime: 'audio/webm',
+                size: 19500,
+              }),
+            })}
+          />
+        </PlaceProvider>
+      </AccountProvider>
+    )
+    await feed.setContent(`<!doctype html><style>${css}</style><body>${attachments}`)
+    for (const [width, zoom] of [
+      [220, 1],
+      [320, 1],
+      [640, 1],
+      [320, 0.5],
+      [320, 2],
+    ]) {
+      await feed.setViewportSize({ width, height: 900 })
+      const geometry = await feed.evaluate(
+        vars => {
+          for (const [key, value] of Object.entries(vars))
+            document.documentElement.style.setProperty(key, value)
+          const boxes = (query: string) =>
+            Array.from(document.querySelectorAll(query), el => el.getBoundingClientRect())
+          const actions = boxes('button, a, input[type=range]')
+          const targets = boxes('[data-file-card] button, [data-file-card] a')
+          const seek = boxes('input[type=range]')[0]
+          const play = boxes('[aria-label="Play voice message"]')[0]
+          const label = document.querySelector('[data-voice-note] span[dir=ltr]')!
+          const fields = boxes('[data-rich-embed] .grid > div')
+          const overlap = actions.some((a, i) =>
+            actions
+              .slice(i + 1)
+              .some(
+                b => a.right > b.left && b.right > a.left && a.bottom > b.top && b.bottom > a.top
+              )
+          )
+          return {
+            overlap,
+            outside: actions.some(box => box.left < -1 || box.right > innerWidth + 1),
+            base: boxes('[data-file-card] [data-tip-text]')[0]?.width,
+            labelClipped: label.scrollWidth - label.clientWidth,
+            seekOffset: (play.top + play.bottom - seek.top - seek.bottom) / 2,
+            seekWidth: seek.width,
+            fieldRows: new Set(fields.map(box => box.top)).size,
+            actions: targets.length,
+            centers: targets.map(box => box.top + box.height / 2),
+            menus: boxes(
+              '[aria-label="Embed options"], [aria-label="Remove embed 1"], [aria-label="Remove attachment"]'
+            ).length,
+          }
+        },
+        displayVars({ ...DISPLAY_DEFAULT, zoom })
+      )
+      const detail = JSON.stringify({ hasTouch, width, zoom, ...geometry })
+      assert.equal(geometry.menus, 4, detail)
+      assert.equal(geometry.actions, 3, detail)
+      assert(geometry.base > 0 && !geometry.overlap && !geometry.outside, detail)
+      assert(Math.abs(geometry.seekOffset) <= 1 && geometry.seekWidth >= 44, detail)
+      assert(geometry.labelClipped <= 1, detail)
+      if (width === 640 || width === 220)
+        assert.equal(geometry.fieldRows, width === 640 ? 1 : 2, detail)
+      if (zoom === 1)
+        assert(
+          geometry.centers.every(y => Math.abs(y - geometry.centers[0]) <= 1),
+          detail
+        )
+    }
+    await feed.close()
+  }
+  console.log(
+    `${engine.name()} passed mouse and touch reaction, file, voice message and embed layouts, including narrow and zoomed rows`
   )
 } finally {
   await browser.close()

@@ -41,6 +41,8 @@ function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
   const called = useNameLabel(p2pName(lookalike ? displayName(lookalike) : ''), 'a contact')
   if (!contact || !me) return null
   const shield = shieldOf(contact)
+  const name = p2pName(displayName(contact))
+  const inlineName = <Name of={name} look="wrap-anywhere" />
 
   const scanned = async (text: string) => {
     const r = await p2p.scanVerify(ik, text)
@@ -51,7 +53,7 @@ function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
     <VerifyFrame
       title="Verify contact"
       mark={<ContactShield kind={shield} size={20} />}
-      name={<Name of={p2pName(displayName(contact))} look="min-w-0 truncate font-medium" />}
+      name={<Name of={name} look="min-w-0 truncate font-medium" />}
       standing={shieldText(shield)}
       onClose={p2p.closeDialog}
       onVerify={
@@ -92,22 +94,19 @@ function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
         keyLine={<>Their key {fingerprint(ik)}</>}
         numberNote={
           <>
-            Compare these numbers with <Name of={p2pName(displayName(contact))} />, in person or on
-            a call. If they match, nobody is in between.
+            Compare these numbers with {inlineName}, in person or on a call. If they match, nobody
+            is in between.
           </>
         }
         showNote={
-          <>
-            Let <Name of={p2pName(displayName(contact))} /> scan this. When it matches, you both see
-            each other as verified.
-          </>
+          <>Let {inlineName} scan this. When it matches, you both see each other as verified.</>
         }
         code={code}
         pastePlaceholder="Or paste their code (rcv1.…)"
         onScan={t => void scanned(t)}
         emoji={
           <EmojiPanel
-            name={<Name of={p2pName(displayName(contact))} />}
+            name={inlineName}
             view={sas?.ik === ik ? sas : null}
             onStart={() => p2p.sasStart(ik)}
             onAccept={p2p.sasAccept}

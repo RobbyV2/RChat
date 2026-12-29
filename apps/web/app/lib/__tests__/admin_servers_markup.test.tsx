@@ -6,7 +6,7 @@ import { useConfigStore } from '../../components/admin/config_state'
 import { useStore } from '../store'
 import type { AdminConfig, ConfigControl, SiteSettings } from '../types'
 import type { AdminSection } from '../view'
-import { me } from './fixtures'
+import { lite, me } from './fixtures'
 
 const initial = useStore.getInitialState()
 const saved = { ...initial }
@@ -186,6 +186,19 @@ test('the servers section makes a server for someone and manages the built-in on
   expect(page('servers', config(), { builtin_server: 'removed' })).not.toContain(
     'id="row-builtin_server"'
   )
+})
+
+test('the server list shows each matching name once and keeps different addresses visible', () => {
+  initial.adminServers = {
+    ...initial.adminServers,
+    list: [lite('garden'), lite('library', { display_name: 'Reading room' })],
+  }
+  const html = page('servers', config())
+  const text = html.replace(/<[^>]+>/g, '')
+  expect(text).toContain('garden')
+  expect(text).not.toContain('garden (garden)')
+  expect(text).toContain('Reading room (library)')
+  expect(html).toMatch(/class="streamer[^"]*"> \(library\)<\/span>/)
 })
 
 test('the built-in server cannot be deleted while it is a default server', () => {

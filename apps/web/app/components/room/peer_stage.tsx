@@ -86,7 +86,7 @@ function Members({
                 </span>
               )}
             </Row>
-            <Row gap="xs" wrap>
+            <Row gap="xs" wrap look="empty:hidden">
               {view.sid && here && !kept && !speaker && ik !== me && (
                 <>
                   {may && !older && !invited && (
@@ -258,7 +258,7 @@ export function PeerStageBar({ place, ch, state, stage }: Props) {
   const invite = view.invited
   if (!view.sid && !view.moderator && !view.muted.includes(me)) return null
   return (
-    <Surface tone="plain" pad="sm" inset="bar" radius="none" gap="xs">
+    <Surface tone="plain" pad="xs" inset="bar" place="max-w-full" gap="xs">
       <Row gap="sm" wrap>
         {view.sid && view.status !== 'lapsed' && (
           <>

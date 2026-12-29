@@ -2,7 +2,7 @@
 
 import { MessageSquare, Plus, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, CheckRow, ListRow } from '../controls'
+import { Button, CheckRow, ListRow, Select, TextField } from '../controls'
 import { Name } from '../name'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { fieldCls, FieldError, Masked } from '../ui'
@@ -346,7 +346,7 @@ function Board({ server, channelId }: Props) {
             <MessageSquare size={18} aria-hidden className="text-on-surface-variant" />
             <h2 className="font-semibold">Forum</h2>
           </Row>
-          <Row gap="xs">
+          <Row gap="xs" wrap>
             <Button icon={RefreshCw} busy={busy} onClick={() => void load()}>
               Refresh
             </Button>
@@ -371,12 +371,12 @@ function Board({ server, channelId }: Props) {
         )}
         {config?.guidelines && (
           <Surface tone="low" pad="sm" radius="md">
-            <p className="whitespace-pre-wrap text-sm text-on-surface-variant">
+            <p className="whitespace-pre-wrap text-sm wrap-anywhere text-on-surface-variant">
               <Masked text={config.guidelines} />
             </p>
           </Surface>
         )}
-        <Row gap="sm" wrap>
+        <Grid cols="phrase" gap="sm" align="end">
           <Pick
             label="Layout"
             choices={['list', 'gallery'] as const}
@@ -407,26 +407,56 @@ function Board({ server, channelId }: Props) {
               onChange={setPeriod}
             />
           )}
-          <input
+          {(types.length > 1 || filterType) && (
+            <Select
+              label="Filter by type"
+              value={filterType}
+              fill
+              onChange={event => setFilterType(event.target.value)}
+            >
+              <option value="">All types</option>
+              {types.map(type => (
+                <option key={type.type} value={type.type}>
+                  {type.type}
+                </option>
+              ))}
+            </Select>
+          )}
+          {filterTags.length > 1 && (
+            <Pick
+              label="Match tags"
+              choices={['any', 'all'] as const}
+              value={match}
+              onChange={value => setMatch(value as 'all' | 'any')}
+            />
+          )}
+        </Grid>
+        <Row gap="sm" wrap>
+          <TextField
             type="search"
             value={search}
             onChange={e => setSearch(e.currentTarget.value)}
             maxLength={256}
-            aria-label="Search this forum"
+            label="Search this forum"
+            labelShown={false}
             placeholder="Search this forum"
-            className={fieldCls}
+            basis={48}
+            fill={false}
           />
-          <input
+          <TextField
             type="search"
-            aria-label="Filter by author"
+            label="Filter by author"
+            labelShown={false}
             placeholder="Author"
             value={author}
             maxLength={128}
-            className={fieldCls}
+            basis={48}
+            fill={false}
             onChange={e => setAuthor(e.target.value)}
           />
           {username && page?.votes !== undefined && (
             <Button
+              size="md"
               aria-pressed={following}
               variant={following ? 'tonal' : 'text'}
               onClick={() => setFollowing(f => !f)}
@@ -435,39 +465,12 @@ function Board({ server, channelId }: Props) {
             </Button>
           )}
         </Row>
-        {(types.length > 1 || filterType || tags.length > 0) && (
-          <Row gap="sm" wrap>
-            {(types.length > 1 || filterType) && (
-              <label className="text-sm">
-                <span className="sr-only">Filter by type</span>
-                <select
-                  value={filterType}
-                  onChange={event => setFilterType(event.target.value)}
-                  className={`${fieldCls} min-w-36`}
-                >
-                  <option value="">All types</option>
-                  {types.map(type => (
-                    <option key={type.type} value={type.type}>
-                      {type.type}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <Tags values={filterTags} options={hostedTags(tags)} onChange={setFilterTags} />
-            {filterTags.length > 1 && (
-              <Pick
-                label="Match tags"
-                choices={['any', 'all'] as const}
-                value={match}
-                onChange={value => setMatch(value as 'all' | 'any')}
-              />
-            )}
-          </Row>
+        {tags.length > 0 && (
+          <Tags values={filterTags} options={hostedTags(tags)} onChange={setFilterTags} />
         )}
         {error && (
           <Surface tone="plain" pad="sm" radius="md">
-            <span role="alert" className="text-sm text-error">
+            <span role="alert" className="text-sm text-error wrap-anywhere">
               {error}
             </span>
           </Surface>
@@ -610,12 +613,17 @@ function Board({ server, channelId }: Props) {
             </span>
           </Surface>
         )}
-        <Grid gap="xs" cols={(layout ?? config?.layout) === 'gallery' ? 'cards' : 1}>
+        <Grid
+          gap="sm"
+          cols={(layout ?? config?.layout) === 'gallery' ? 'cards' : 1}
+          look="empty:hidden"
+        >
           {posts.map(post => (
             <Surface key={post.id} tone="low" pad="xs" gap="xs">
               <ListRow
                 onClick={() => open(post)}
                 variant="card"
+                wrap
                 icon={MessageSquare}
                 label={
                   <Masked
@@ -625,9 +633,12 @@ function Board({ server, channelId }: Props) {
                   />
                 }
                 description={
-                  <Row gap="xs">
+                  <Row as="span" gap="xs" lineGap="3xs" align="baseline" wrap>
                     {post.new && <span className="text-xs font-semibold text-primary">New</span>}
-                    <Name of={personCalled(post.author)} />
+                    <Name of={personCalled(post.author)} fit look="truncate" place="max-w-full" />
+                    <span className={post.unread ? 'font-bold text-on-surface' : undefined}>
+                      {post.reply_count} {post.reply_count === 1 ? 'reply' : 'replies'}
+                    </span>
                     <span className="text-xs text-on-surface-variant">
                       {[
                         post.type,
@@ -650,17 +661,6 @@ function Board({ server, channelId }: Props) {
                       </span>
                     )}
                   </Row>
-                }
-                trailing={
-                  <span
-                    className={
-                      post.unread
-                        ? 'shrink-0 text-xs font-bold text-on-surface'
-                        : 'shrink-0 text-xs text-on-surface-variant'
-                    }
-                  >
-                    {post.reply_count} {post.reply_count === 1 ? 'reply' : 'replies'}
-                  </span>
                 }
               />
               <HostedVote

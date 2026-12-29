@@ -33,7 +33,7 @@ import {
 import { longPress } from '../context_menu'
 import { Button, IconButton } from '../controls'
 import { FileCard, FileDownload, useFileMenu, type FileCardProps } from '../file_card'
-import { Row, Stack, Surface } from '../layout'
+import { Grid, Row, Surface } from '../layout'
 import { Waveform } from './waveform'
 
 const TranscriptAction = lazy(() =>
@@ -341,6 +341,7 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
     if (audio.current) audio.current.playbackRate = speeds[next]
     setSpeed(next)
   }
+  const speedLabel = notAName(`Playback speed, ${speeds[speed]}×`)
   return (
     <div
       {...(menu ? longPress(menu) : {})}
@@ -348,7 +349,11 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
       data-voice-note=""
       role="group"
       aria-label={label || 'Voice message'}
-      className={card ? 'msg-part w-80 min-w-0 max-w-full' : 'w-full min-w-0 max-w-full'}
+      className={
+        card
+          ? '@container msg-part w-80 min-w-0 max-w-full'
+          : '@container w-full min-w-0 max-w-full'
+      }
     >
       <Surface
         pad="sm"
@@ -387,52 +392,52 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
             {track}
           </audio>
         )}
-        <Row gap="xs" lineGap="none" wrap>
-          <Row gap="sm" place="min-w-0 grow basis-36">
-            <IconButton
-              icon={busy ? X : playing ? Pause : Play}
-              label={
-                busy
-                  ? 'Cancel loading audio'
-                  : playing
-                    ? 'Pause voice message'
-                    : 'Play voice message'
-              }
-              size="lg"
-              tone="filled"
-              onClick={busy ? cancel : () => void read('play')}
-            />
-            <Stack gap="none" place="min-w-0 flex-1">
-              <Waveform
-                source={played ? source : undefined}
-                length={url ? length : 0}
-                position={position}
-                seek={seek}
-              />
-              <span dir="ltr" className="truncate text-xs text-on-surface-variant tabular-nums">
-                {busy
-                  ? 'Loading audio…'
-                  : length
-                    ? elapsedLabel(position, length)
-                    : card?.size
-                      ? `Voice message · ${fmtSize(card.size)}`
-                      : 'Voice message'}
+        {/* The label starts under the waveform. Give the other tools their own row
+            until four touch buttons and the seek target can fit side by side. */}
+        <Grid cols="pair" gap="sm" lineGap="none" align="center">
+          <IconButton
+            icon={busy ? X : playing ? Pause : Play}
+            label={
+              busy ? 'Cancel loading audio' : playing ? 'Pause voice message' : 'Play voice message'
+            }
+            size="lg"
+            tone="filled"
+            onClick={busy ? cancel : () => void read('play')}
+          />
+          <Waveform
+            source={played ? source : undefined}
+            length={url ? length : 0}
+            position={position}
+            seek={seek}
+          />
+          <span
+            dir="ltr"
+            className="col-start-2 text-xs wrap-anywhere text-on-surface-variant tabular-nums @3xs:@min-[272px]:col-end-4"
+          >
+            {busy
+              ? 'Loading audio…'
+              : length
+                ? elapsedLabel(position, length)
+                : card?.size
+                  ? `Voice message · ${fmtSize(card.size)}`
+                  : 'Voice message'}
+          </span>
+          <Row
+            gap="2xs"
+            justify="end"
+            wrap
+            place="col-span-2"
+            look="@3xs:@min-[272px]:col-start-3 @3xs:@min-[272px]:col-end-4 @3xs:@min-[272px]:row-start-1"
+          >
+            <Button variant="inherit" label={speedLabel} title={speedLabel} onClick={changeSpeed}>
+              <span className="min-w-8 text-xs font-semibold whitespace-nowrap text-on-surface-variant tabular-nums">
+                {speeds[speed]}×
               </span>
-            </Stack>
-          </Row>
-          <Row gap="2xs" place="ml-auto">
-            <IconButton
-              label={notAName(`Playback speed, ${speeds[speed]}×`)}
-              glyph={
-                <span className="font-sans text-xs font-semibold tabular-nums">
-                  {speeds[speed]}×
-                </span>
-              }
-              onClick={changeSpeed}
-            />
+            </Button>
             {!offline && (
               <IconButton
                 icon={Captions}
+                size="lg"
                 label="View transcript"
                 aria-haspopup="dialog"
                 onClick={transcript.run}
@@ -441,12 +446,12 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
             )}
             {card &&
               (card.progress && card.onCancel ? (
-                <IconButton icon={X} label="Cancel download" onClick={card.onCancel} />
+                <IconButton icon={X} size="lg" label="Cancel download" onClick={card.onCancel} />
               ) : (
                 <FileDownload primary={card.primary} shown={shown} compact />
               ))}
           </Row>
-        </Row>
+        </Grid>
         {card?.progress && (
           <span role="status" className="text-xs text-on-surface-variant tabular-nums">
             {card.leaving ?? 'Downloading'} {pct(card.progress)}%

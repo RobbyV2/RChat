@@ -18,7 +18,7 @@ export function RoleTabs({ tab, onTab }: { tab: RolesTab; onTab: (tab: RolesTab)
     ['display', 'Display order'],
   ]
   return (
-    <Row role="tablist" aria-label="Roles" gap="2xs">
+    <Row role="tablist" aria-label="Roles" gap="2xs" wrap lineGap="none">
       {tabs.map(([t, text]) => (
         <Tab key={t} onClick={() => onTab(t)} selected={tab === t}>
           {text}

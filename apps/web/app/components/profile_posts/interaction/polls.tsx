@@ -18,7 +18,7 @@ import {
 import { useSocialAccess } from '../../../lib/profile_posts/social_access'
 import { Button, CheckRow, IconButton, RadioRow, Select, TextField } from '../../controls'
 import { Covered } from '../../covered'
-import { Row, Stack } from '../../layout'
+import { Grid, Row, Stack } from '../../layout'
 import { useAction } from '../../loaded'
 import { FieldError, Masked } from '../../ui'
 
@@ -49,7 +49,7 @@ export function PollEditor({
     return enabled ? (
       <Button
         icon={ChartNoAxesColumn}
-        place="self-start"
+        place="max-w-full"
         disabled={disabled}
         onClick={() =>
           onChange({ options: ['', ''], multiple: false, expires_in: 86400, results: 'after_vote' })
@@ -110,9 +110,10 @@ export function PollEditor({
         disabled={disabled || !enabled}
         onChange={multiple => patch({ multiple })}
       />
-      <Stack gap="sm" rowFrom="sm">
+      <Grid cols="phrase" gap="sm" align="end">
         <Select
           label="Close after"
+          fill
           value={value.expires_in}
           disabled={disabled || !enabled}
           onChange={e => patch({ expires_in: Number(e.target.value) })}
@@ -125,6 +126,7 @@ export function PollEditor({
         </Select>
         <Select
           label="Show results"
+          fill
           value={value.results ?? 'after_vote'}
           disabled={disabled || !enabled}
           onChange={e => {
@@ -138,7 +140,7 @@ export function PollEditor({
             </option>
           ))}
         </Select>
-      </Stack>
+      </Grid>
       {!enabled && <p role="status">Polls are off. Remove the poll before publishing.</p>}
       <Button
         variant="danger"
@@ -249,22 +251,32 @@ function Ballot({ post, source, changed, initial }: Props & { initial: ProfilePo
         return (
           <Stack gap="3xs" key={index}>
             <Row gap="xs" justify="between" wrap>
-              {canVote ? (
-                poll.multiple ? (
-                  <CheckRow
-                    {...input}
-                    onChange={on =>
-                      setDraft(on ? [...selection, index] : selection.filter(i => i !== index))
-                    }
-                  />
+              <Stack gap="none" place="grow basis-40 max-w-full">
+                {canVote ? (
+                  poll.multiple ? (
+                    <CheckRow
+                      {...input}
+                      onChange={on =>
+                        setDraft(on ? [...selection, index] : selection.filter(i => i !== index))
+                      }
+                    />
+                  ) : (
+                    <RadioRow {...input} onChange={() => setDraft([index])} />
+                  )
                 ) : (
-                  <RadioRow {...input} onChange={() => setDraft([index])} />
-                )
-              ) : (
-                label
-              )}
+                  label
+                )}
+              </Stack>
               {(voted || totals) && (
-                <Row as="span" gap="xs" text="xs" ink="muted" look="tabular-nums" wrap>
+                <Row
+                  as="span"
+                  gap="xs"
+                  text="xs"
+                  ink="muted"
+                  place="ml-auto"
+                  look="tabular-nums wrap-anywhere"
+                  wrap
+                >
                   {voted && <Check size={16} className="text-primary" aria-label="Your vote" />}
                   {totals && (
                     <span>

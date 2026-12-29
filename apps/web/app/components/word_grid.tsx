@@ -6,6 +6,7 @@ import type { PassKind } from '../lib/password'
 import { ActionGrid, Grid, Row, Stack } from './layout'
 import { Loaded, useAccountRequest } from './loaded'
 import { Button, Chip, CardButton } from './controls'
+import { badgeLabelLook } from '../lib/controls'
 import { notAName } from '../lib/names'
 import { ops } from '../lib/asks'
 
@@ -36,8 +37,8 @@ export function WordGrid({ words, selected, onChange }: Props) {
             >
               <span className="w-full text-center wrap-anywhere">{word}</span>
               {idx >= 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-3xs font-medium text-on-primary">
-                  {idx + 1}
+                <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-primary text-3xs leading-none font-medium text-on-primary">
+                  <span className={badgeLabelLook}>{idx + 1}</span>
                 </span>
               )}
             </CardButton>

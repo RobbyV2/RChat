@@ -1,4 +1,5 @@
 import { callSource } from './helpers/call_source'
+import { ACCEPT, encode, MEDIA_TYPE } from '../api/protobuf'
 import { Ended } from '../slices/ctx'
 import { testAccount } from './test_account'
 import { createPeerFixture } from './peer_fixture'
@@ -78,6 +79,36 @@ test('first settings republish the book when another tab updated the cache after
     }
   } finally {
     writeLocal(key, previous)
+  }
+})
+
+test('anonymous settings apply a binary lock and keep it across a malformed answer', async () => {
+  const policy = createHostedPolicy()
+  const before = globalThis.fetch
+  const replies = [
+    new Response(encode({ client_other_instances: false }), {
+      headers: { 'Content-Type': MEDIA_TYPE },
+    }),
+    new Response('bad', { headers: { 'Content-Type': MEDIA_TYPE } }),
+    Response.json({ client_other_instances: true }),
+  ]
+  const calls: RequestInit[] = []
+  try {
+    globalThis.fetch = (async (_url, init) => {
+      calls.push(init!)
+      return replies.shift()!
+    }) as typeof fetch
+    for (const allowed of [false, false, true]) {
+      await policy.refreshHostedPolicy()
+      expect(policy.canAddInstance()).toBe(allowed)
+    }
+    expect(calls).toHaveLength(3)
+    for (const init of calls) {
+      expect(init.headers).toEqual({ Accept: ACCEPT })
+      expect(init.credentials).toBe('omit')
+    }
+  } finally {
+    globalThis.fetch = before
   }
 })
 

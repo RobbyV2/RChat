@@ -85,9 +85,11 @@ export function Banner({
       look={`pointer-events-auto max-w-full self-center text-center sm:w-max sm:max-w-screen-inset ${look}`}
     >
       <Row gap="md" lineGap="2xs" wrap justify="center">
-        {Icon && <Icon size={16} aria-hidden className="shrink-0" />}
         {actor}
-        <span className="min-w-0">{children}</span>
+        <Row as="span" gap="xs">
+          {Icon && <Icon size={16} aria-hidden className="shrink-0" />}
+          <span className="min-w-0 wrap-anywhere">{children}</span>
+        </Row>
         {actions}
         {dismiss && <IconButton icon={X} label={dismiss.label} onClick={dismiss.run} size="xs" />}
       </Row>

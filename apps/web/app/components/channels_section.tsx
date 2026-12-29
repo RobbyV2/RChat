@@ -387,13 +387,13 @@ function CategoryCard({
   return (
     <Surface data-category-row={name} pad="md" gap="sm" tone="base" radius="lg">
       <Row gap="md" wrap lineGap="2xs">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+        <span className="min-w-0 grow basis-32 truncate text-sm font-medium">
           <Masked text={name} own={own} />
         </span>
         <span className="text-xs text-on-surface-variant">
           {synced === 1 ? '1 synced channel' : `${synced} synced channels`}
         </span>
-        <Button onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Button place="ml-auto" onClick={() => setOpen(!open)} aria-expanded={open}>
           {open ? 'Hide permissions' : 'Permissions'}
         </Button>
       </Row>

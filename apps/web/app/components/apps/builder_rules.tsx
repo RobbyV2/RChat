@@ -6,6 +6,7 @@ import { Button, CheckRow, Select, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Masked } from '../ui'
 import type { ChangeCollection } from './builder_data'
+import { appSummary, FieldGrid } from './view_layout'
 
 type Roles = NonNullable<AppDefinition['roles']>
 type Privileges = NonNullable<AppDefinition['privileges']>
@@ -123,7 +124,7 @@ function FieldGroups({
             radius="lg"
             tone="low"
             border
-            place="min-w-0"
+            look="@container"
           >
             {locked && <p>Existing visibility rules are kept to protect earlier records.</p>}
             <RulePicker
@@ -140,7 +141,7 @@ function FieldGroups({
               />
             )}
             {fields !== '*' && (
-              <Grid cols={{ base: 1, sm: 2 }} gap="xs">
+              <Grid cols={1} gap="xs" lineGap="none" look="@sm:grid-cols-2">
                 {names.map((name, j) => (
                   <CheckRow
                     key={j}
@@ -201,13 +202,13 @@ export function Permissions({
         admin.
       </p>
       <details>
-        <summary className="cursor-pointer font-medium">App roles ({roles.length})</summary>
+        <summary className={appSummary}>App roles ({roles.length})</summary>
         <Stack gap="sm">
           {roles.map((role, i) => {
             const patch = (change: Partial<Roles[number]>) =>
               setRoles(roles.map((old, j) => (i === j ? { ...old, ...change } : old)))
             return (
-              <Grid cols={{ base: 1, sm: 2 }} key={i} gap="sm">
+              <FieldGrid key={i}>
                 <TextField
                   label="Role name"
                   value={role.name}
@@ -231,7 +232,7 @@ export function Permissions({
                 <Button variant="danger" onClick={() => setRoles(roles.filter((_, j) => i !== j))}>
                   Remove role
                 </Button>
-              </Grid>
+              </FieldGrid>
             )
           })}
           <Button
@@ -249,9 +250,7 @@ export function Permissions({
       </details>
       {setPrivileges && (
         <details>
-          <summary className="cursor-pointer font-medium">
-            Record privileges ({privileges.length})
-          </summary>
+          <summary className={appSummary}>Record privileges ({privileges.length})</summary>
           <Stack gap="sm">
             <p className="text-sm">
               A manager can grant a privilege on a record they can see. Only a rule that uses it
@@ -259,36 +258,39 @@ export function Permissions({
               and invited readers see a record.
             </p>
             {privileges.map((priv, i) => (
-              <Row gap="sm" wrap key={i}>
-                <TextField
-                  label="Privilege name"
-                  value={priv.name}
-                  maxLength={40}
-                  onChange={e =>
-                    setPrivileges(
-                      privileges.map((p, j) => (j === i ? { ...p, name: e.target.value } : p))
-                    )
-                  }
-                />
-                <TextField
-                  label="Display label"
-                  value={priv.label ?? ''}
-                  maxLength={160}
-                  onChange={e =>
-                    setPrivileges(
-                      privileges.map((p, j) =>
-                        j === i ? { ...p, label: e.target.value || undefined } : p
+              <Stack gap="xs" key={i}>
+                <FieldGrid>
+                  <TextField
+                    label="Privilege name"
+                    value={priv.name}
+                    maxLength={40}
+                    onChange={e =>
+                      setPrivileges(
+                        privileges.map((p, j) => (j === i ? { ...p, name: e.target.value } : p))
                       )
-                    )
-                  }
-                />
+                    }
+                  />
+                  <TextField
+                    label="Display label"
+                    value={priv.label ?? ''}
+                    maxLength={160}
+                    onChange={e =>
+                      setPrivileges(
+                        privileges.map((p, j) =>
+                          j === i ? { ...p, label: e.target.value || undefined } : p
+                        )
+                      )
+                    }
+                  />
+                </FieldGrid>
                 <Button
+                  place="self-start"
                   variant="danger"
                   onClick={() => setPrivileges(privileges.filter((_, j) => j !== i))}
                 >
                   Remove privilege
                 </Button>
-              </Row>
+              </Stack>
             ))}
             <Button
               disabled={privileges.length >= 32}

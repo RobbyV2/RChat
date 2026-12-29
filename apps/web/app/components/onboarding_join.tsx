@@ -44,16 +44,16 @@ function useJoining(at: OnboardingAt) {
 }
 
 // The line in a server's composer area for a member who isn't let in yet, or who is asked to
-// agree to the rules again, with the steps a dialog takes them through. Nothing in a DM.
-export function JoinBanner() {
+// agree to the rules again. The generic read-only notice is only needed without a join step.
+export function JoinBanner({ fallback = null }: { fallback?: ReactNode }) {
   const here = useFeature(onboarding)
-  return isUnsupported(here) ? null : <Banner at={here} />
+  return isUnsupported(here) ? fallback : <Banner at={here} fallback={fallback} />
 }
 
-function Banner({ at }: { at: OnboardingAt }) {
+function Banner({ at, fallback }: { at: OnboardingAt; fallback: ReactNode }) {
   const { data, refresh } = useJoining(at)
   const [open, setOpen] = useState(false)
-  if (!data) return null
+  if (!data) return fallback
   const { me: mine, config } = data
   const due = mine.rulesDue !== null
   const offer = mine.state === 'pending' && at.widget?.draft(config)
@@ -62,14 +62,20 @@ function Banner({ at }: { at: OnboardingAt }) {
     !!config.application?.length &&
     mine.missing.length > 0 &&
     mine.missing.every(item => item.kind === 'approval')
-  if (mine.state === 'in' && !due) return <GuidePanel at={at} data={data} />
+  if (mine.state === 'in' && !due)
+    return (
+      <>
+        <GuidePanel at={at} data={data} />
+        {fallback}
+      </>
+    )
   const line =
     mine.state === 'held'
       ? 'A moderator has to let you in.'
       : applied
         ? 'Your application is waiting for moderator approval.'
         : mine.state === 'pending'
-          ? "You're not in yet. Finish joining this server first."
+          ? 'Join this server to participate.'
           : 'Agree to the updated rules to keep talking.'
   return (
     <>

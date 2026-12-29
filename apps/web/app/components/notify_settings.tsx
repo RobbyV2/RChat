@@ -15,9 +15,11 @@ import { ruleSummary, type NotifyScope, type Rule } from '../lib/notify'
 import { p2pOverride } from '../lib/p2p/alerts'
 import { displayName } from '../lib/p2p/contacts'
 import { SettingNotes, SettingSwitch } from './settings_fields'
+import { PageHeading } from './settings_page'
+import { ROW_INSET } from '../lib/layout'
 import { Button } from './controls'
-import { Row, Stack, Surface } from './layout'
-import { Masked, sectionCls } from './ui'
+import { Inset, Row, RowText, Stack } from './layout'
+import { Masked } from './ui'
 import { time } from '../lib/platform/time'
 import { pushSupported } from '../lib/platform/web_notifications'
 import dynamic from 'next/dynamic'
@@ -176,28 +178,29 @@ function OverrideRow({ o, now }: { o: Override; now: number }) {
   const reset = useStore(s => s.resetNotify)
   return (
     <li className="rounded-xl hover:bg-surface-container">
-      <Surface pad="sm" inset="bar" tone="plain">
-        <Row gap="md">
-          <Stack as="span" gap="none" place="min-w-0 flex-1">
-            <span className="truncate text-sm text-on-surface">
-              {o.prefix}
-              <OverrideName o={o} />
-              {o.hint && (
-                <span className="text-on-surface-variant">
-                  {' · '}
-                  <Name of={o.scope.kind === 'p2pc' ? roomName(o.hint) : serverCalled(o.hint)} />
-                </span>
-              )}
-            </span>
-            <span className="truncate text-xs text-on-surface-variant">
-              {ruleSummary(o.rule, now)}
-            </span>
-          </Stack>
-          <Button onClick={() => reset(o.scope)} place="shrink-0">
+      <Inset {...ROW_INSET}>
+        <Row gap="sm" lineGap="2xs" wrap>
+          <RowText
+            layout="wrap"
+            label={
+              <span className="text-sm text-on-surface">
+                {o.prefix}
+                <OverrideName o={o} />
+                {o.hint && (
+                  <span className="text-on-surface-variant">
+                    {' · '}
+                    <Name of={o.scope.kind === 'p2pc' ? roomName(o.hint) : serverCalled(o.hint)} />
+                  </span>
+                )}
+              </span>
+            }
+            line={ruleSummary(o.rule, now)}
+          />
+          <Button onClick={() => reset(o.scope)} place="ml-auto">
             Reset
           </Button>
         </Row>
-      </Surface>
+      </Inset>
     </li>
   )
 }
@@ -287,19 +290,23 @@ export function NotificationsSection() {
   const any = serverList.length + channelList.length + dmList.length + p2pList.length > 0
   const now = time().now()
   return (
-    <Stack gap="2xl">
+    <Stack gap="lg">
       <section>
-        <p className={sectionCls}>This device</p>
+        <PageHeading>This device</PageHeading>
         <DesktopSwitch />
         {push && pushSupported() && <DevicePushSettings />}
       </section>
       {push && <PushAccountSettings />}
       {any && (
         <section>
-          <Row gap="sm" justify="between">
-            <p className={sectionCls}>Custom settings</p>
-            <Button onClick={resetAll}>Reset all</Button>
-          </Row>
+          <Inset pad={ROW_INSET.pad} inset="sides">
+            <Row gap="sm" lineGap="2xs" wrap justify="between">
+              <h2 className="text-sm font-medium wrap-anywhere text-on-surface">Custom settings</h2>
+              <Button place="ml-auto" onClick={resetAll}>
+                Reset all
+              </Button>
+            </Row>
+          </Inset>
           <Stack gap="2xs">
             <Group title="Servers" list={serverList} now={now} />
             <Group title="Channels" list={channelList} now={now} />

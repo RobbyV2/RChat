@@ -24,9 +24,9 @@ export function CopyValue({ text, label }: { text: string; label: string }) {
     if (current()) setNote(ok ? 'Copied' : 'Select the text and copy it by hand.')
   }
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" look="wrap-anywhere">
       <span className="text-sm font-medium">{label}</span>
-      <Covered what="address" as="code" look="select-all break-all">
+      <Covered what="address" as="code" look="select-all whitespace-pre-wrap text-sm">
         {text}
       </Covered>
       <Row gap="sm" wrap>

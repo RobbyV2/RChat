@@ -21,7 +21,7 @@ import {
 } from '../lib/identity/sign_in'
 import { secondFactorOf } from '../lib/api_errors'
 import { groupCode } from '../lib/identity/totp_display'
-import { signInFieldLook } from '../lib/controls'
+import { fieldLabelLook, signInFieldLook } from '../lib/controls'
 import { Button, CheckRow } from './controls'
 import { FieldError } from './ui'
 import { Stack } from './layout'
@@ -132,7 +132,7 @@ export function SecondFactorStep({
     }
   }
   return (
-    <Stack as="form" gap="md" onSubmit={send}>
+    <Stack as="form" gap="md" look="wrap-anywhere" onSubmit={send}>
       <p className="text-sm wrap-anywhere text-on-surface-variant">
         Signing in as <Name of={handleName(username, true)} />
       </p>
@@ -140,8 +140,8 @@ export function SecondFactorStep({
       {mode === 'phrase' ? (
         <PhraseInput key={attempt} label={heading(mode)} onWords={setWords} />
       ) : mode ? (
-        <Stack as="label" gap="xs">
-          <span>{heading(mode)}</span>
+        <Stack as="label" gap="2xs">
+          <span className={fieldLabelLook}>{heading(mode)}</span>
           <input
             key={mode}
             className={`${signInFieldLook} edge-outline focus-visible:edge-primary`}
@@ -168,6 +168,7 @@ export function SecondFactorStep({
           Log in
         </Button>
       )}
+      <SignInCheck origin={origin} />
       {links(step).map(link => (
         <Button
           type="button"
@@ -187,7 +188,6 @@ export function SecondFactorStep({
       <Button type="button" disabled={busy} onClick={() => back()}>
         Back to sign-in
       </Button>
-      <SignInCheck origin={origin} />
     </Stack>
   )
 }

@@ -14,6 +14,7 @@ import type {
   Unreads,
 } from '../apps/web/app/lib/api/gen'
 import { apiTail } from '../apps/web/app/lib/api_version'
+import { openAccountMenu } from './browser_account'
 import { requestBody } from './browser_api'
 import { withSite, type Site } from './identity/instance'
 
@@ -272,8 +273,9 @@ async function logout(page: Page, mobile: boolean, guest = false) {
     await page.locator('[data-settings-section="profile"]:visible').click()
     await page.locator('[data-settings-logout]:visible').click()
   } else {
+    const menu = await openAccountMenu(page)
     const name = guest ? 'Exit guest mode' : 'Log out'
-    await page.getByRole('button', { name, exact: true }).first().click()
+    await menu.getByRole('button', { name, exact: true }).click()
   }
   await page.waitForURL(url => url.pathname.startsWith('/login'))
 }

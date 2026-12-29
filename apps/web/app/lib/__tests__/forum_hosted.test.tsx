@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import HostedThreadPanel, { HostedPostPanel } from '../../components/forum/hosted_thread'
 import { HostedPostEditor, HostedVote } from '../../components/forum/hosted_controls'
 import { HostedSettings } from '../../components/forum/hosted_settings'
+import { HostedForumView } from '../../components/forum/hosted_view'
 import { AccountProvider } from '../client/react'
 import { testAccount } from './test_account'
 import { msg, serverDetail, textChannel, user } from './fixtures'
@@ -285,6 +286,20 @@ test('hosted vote buttons show personal choices only and deny self, guest and re
   expect(render('updown')).not.toContain('Upvote')
 })
 
+test('forum filters use the pane width and preserve space for both search fields', () => {
+  const html = renderToStaticMarkup(
+    <AccountProvider session={testAccount('reader')}>
+      <HostedForumView server="test" channelId={1} />
+    </AccountProvider>
+  )
+  expect(html).toMatch(/<div[^>]*auto-fit[^>]*items-end[^>]*><label[^>]*><span[^>]*>Layout/)
+  const searches = html.match(/<input[^>]*type="search"[^>]*>/g) ?? []
+  expect(searches).toHaveLength(2)
+  expect(searches[0]).toContain('aria-label="Search this forum"')
+  expect(searches[1]).toContain('aria-label="Filter by author"')
+  for (const input of searches) expect(input).toContain('basis-48')
+})
+
 test('hosted post editing retains existing moderated tags and keeps ordering controls for moderators', () => {
   const account = testAccount('writer')
   const render = (moderator: boolean, tags: number[]) =>
@@ -311,6 +326,11 @@ test('hosted post editing retains existing moderated tags and keeps ordering con
   expect(moderator).toContain('Staff')
   expect(moderator).toContain('FAQ position')
   expect(moderator).toContain('Pin position')
+  expect(
+    moderator.match(
+      /<div[^>]*flex-wrap[^>]*items-end[^>]*><label[^>]*><span[^>]*>(?:Pin|FAQ) position/g
+    )
+  ).toHaveLength(2)
   expect(moderator).toContain('Reply slow mode')
   expect(moderator).toContain('Announcement')
 })

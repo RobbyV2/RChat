@@ -26,7 +26,7 @@ import {
 } from '../lib/perm_source'
 import { hasBit, type Ow } from '../lib/perms'
 import { stableKey } from '../lib/stable_key'
-import { Row, Stack, Surface } from './layout'
+import { Row, RowText, Stack, Surface } from './layout'
 import { notAName, labelWith, type Label } from '../lib/names'
 
 // The rules of a channel or category, for hosted servers and P2P rooms alike: the subjects with a
@@ -50,7 +50,8 @@ function TriControl({
     <div
       role="group"
       aria-label={item.label}
-      className="flex shrink-0 overflow-hidden rounded-full edge-outline-variant"
+      data-icon-actions=""
+      className="ml-auto flex max-w-full shrink-0 overflow-hidden rounded-full edge-outline-variant"
     >
       {TRIS.map(tri => {
         const Icon = TRI_ICON[tri]
@@ -171,7 +172,7 @@ export function RuleEditor({
     <Surface data-rule-editor pad="sm" gap="sm" tone="low" radius="lg">
       {children}
       {subjects.length === 0 && empty && <p className="text-xs text-on-surface-variant">{empty}</p>}
-      <Stack as="ul" aria-label="Rules" gap="2xs">
+      <Stack as="ul" aria-label="Rules" gap="2xs" look="empty:hidden">
         {subjects.map(s => {
           const name = label(s)
           const block = clearBlock(view, s)
@@ -209,10 +210,10 @@ export function RuleEditor({
           )
         })}
       </Stack>
-      <Row gap="sm" align="start" wrap>
+      <Row gap="sm" align="start" wrap look="empty:hidden">
         {choices.length > 0 && (
-          <span className="flex min-w-48 flex-1">
-            <Row as="span" gap="sm" place="flex-1">
+          <Row gap="sm" wrap lineGap="2xs" place="grow basis-48">
+            <Stack gap="none" place="grow basis-28">
               <Select
                 value={adding}
                 onChange={e => setAdding(e.target.value)}
@@ -227,20 +228,24 @@ export function RuleEditor({
                   </option>
                 ))}
               </Select>
-              <Button
-                type="button"
-                onClick={() => {
-                  if (!adding) return
-                  add(adding)
-                  setAdding('')
-                }}
-              >
-                Add
-              </Button>
-            </Row>
-          </span>
+            </Stack>
+            <Button
+              type="button"
+              onClick={() => {
+                if (!adding) return
+                add(adding)
+                setAdding('')
+              }}
+            >
+              Add
+            </Button>
+          </Row>
         )}
-        {picker && <div className="flex min-w-48 flex-1">{picker}</div>}
+        {picker && (
+          <Stack gap="none" place="grow basis-48">
+            {picker}
+          </Stack>
+        )}
       </Row>
       {current && (
         <Surface
@@ -248,12 +253,13 @@ export function RuleEditor({
           data-rule-for={current}
           aria-label={`Permissions for ${label(current)}`}
           pad="sm"
+          inset="ends"
           gap="sm"
           tone="plain"
           radius="none"
           border="top"
         >
-          <p className="text-xs font-medium text-on-surface-variant">
+          <p className="text-xs font-medium wrap-anywhere text-on-surface-variant">
             Permissions for <Covered what="role">{label(current)}</Covered>
           </p>
           {src.merges && subjectKind(current, src.everyone) === 'member' && (
@@ -269,6 +275,7 @@ export function RuleEditor({
                 return (
                   <Chip
                     key={text}
+                    plain
                     disabled={!!block}
                     title={notAName(block ?? text)}
                     onClick={() =>
@@ -276,7 +283,7 @@ export function RuleEditor({
                     }
                     on={on}
                   >
-                    {text}
+                    <span className="wrap-anywhere">{text}</span>
                   </Chip>
                 )
               })}
@@ -298,13 +305,8 @@ export function RuleEditor({
                 {g.group}
               </p>
               {g.items.map(item => (
-                <Row key={item.name} data-perm={item.name} gap="sm">
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-sm">{item.label}</span>
-                    {item.hint && (
-                      <span className="text-xs text-on-surface-variant">{item.hint}</span>
-                    )}
-                  </span>
+                <Row key={item.name} data-perm={item.name} gap="sm" wrap lineGap="3xs" text="sm">
+                  <RowText label={item.label} line={item.hint} layout="wrap" />
                   <TriControl
                     item={item}
                     value={triOf(row, item.bit)}
@@ -320,11 +322,12 @@ export function RuleEditor({
           )}
         </Surface>
       )}
-      <Surface pad="sm" gap="2xs" tone="plain" radius="none" border="top">
-        <Row as="label" gap="sm">
+      <Surface pad="sm" inset="ends" gap="2xs" tone="plain" radius="none" border="top">
+        <Row as="label" gap="sm" wrap lineGap="2xs">
           <span className="text-xs text-on-surface-variant">View as</span>
           <Select
             grow
+            basis={28}
             value={viewed ?? ''}
             onChange={e => setAs(e.target.value)}
             label="View as"
@@ -351,6 +354,7 @@ function ViewAs({ src, subject, items }: { src: RuleSource; subject: string; ite
     <Row as="ul" aria-label="What they can do" data-view-as gap="2xs" wrap>
       {items.map(item => {
         const can = hasBit(mask, src.canonical(item.bit))
+        const Icon = can ? Check : X
         return (
           <Surface
             key={item.name}
@@ -369,8 +373,8 @@ function ViewAs({ src, subject, items }: { src: RuleSource; subject: string; ite
                 : 'bg-surface-container-highest text-on-surface-variant line-through'
             }
           >
-            {can ? <Check size={12} aria-hidden /> : <X size={12} aria-hidden />}
-            <span>{item.label}</span>
+            <Icon size={12} aria-hidden className="shrink-0" />
+            <span className="wrap-anywhere">{item.label}</span>
             <span className="sr-only">{can ? 'allowed' : 'not allowed'}</span>
           </Surface>
         )

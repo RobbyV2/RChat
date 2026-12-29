@@ -156,12 +156,13 @@ export function PhoneNavigation({
       look="@container/phone-nav"
       place="order-last shrink-0 keyboard:hidden"
     >
-      <Row gap="xs" justify="center" wrap>
+      <Row gap="2xs">
         <Row
           role="tablist"
           aria-label="Phone pages"
-          gap="2xs"
-          place="grow basis-72 overflow-x-auto"
+          gap="3xs"
+          look="@container/phone-tabs"
+          place="flex-1 overflow-x-auto"
         >
           {pages.map(([key, label, Icon]) => {
             if ((key === 'letters' && !showLetters) || (key === 'feed' && !showFeed)) return null
@@ -184,7 +185,9 @@ export function PhoneNavigation({
                       />
                     )}
                   </span>
-                  <span className="max-w-full truncate @max-2xs/phone-nav:sr-only">{label}</span>
+                  <span className="max-w-full truncate @max-[17rem]/phone-tabs:sr-only">
+                    {label}
+                  </span>
                   {key === 'letters' && unread > 0 && (
                     <span className="sr-only">, {unread} unread</span>
                   )}
@@ -194,8 +197,13 @@ export function PhoneNavigation({
           })}
         </Row>
         {call && (
-          <Button icon={Phone} aria-haspopup="dialog" onClick={() => client.calls.expand(call)}>
-            Call
+          <Button
+            icon={Phone}
+            aria-haspopup="dialog"
+            place="shrink-0"
+            onClick={() => client.calls.expand(call)}
+          >
+            <span className="@max-[22rem]/phone-nav:sr-only">Call</span>
           </Button>
         )}
       </Row>

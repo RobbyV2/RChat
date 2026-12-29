@@ -198,7 +198,7 @@ function ChannelPick({
   return (
     <Labelled label={label}>
       <Select
-        maxWidth={72}
+        maxWidth={96}
         label={notAName(label)}
         labelShown={false}
         value={current}
@@ -242,7 +242,7 @@ function Ticks({
   return (
     <Stack as="fieldset" gap="2xs" text="sm">
       <legend>{label}</legend>
-      <Row gap="md" wrap>
+      <Row gap="none" wrap>
         {options.map(o => (
           <Check
             key={o.id}
@@ -277,7 +277,7 @@ function ScopePick({
     <Stack gap="xs">
       <Labelled label={label}>
         <Select
-          maxWidth={72}
+          maxWidth={96}
           label={notAName(label)}
           labelShown={false}
           value={view.mode}
@@ -367,7 +367,7 @@ function SchedulePick({
     <Stack gap="xs">
       <Labelled label="Repeat">
         <Select
-          maxWidth={72}
+          maxWidth={96}
           label="Repeat"
           labelShown={false}
           value={kind}
@@ -383,7 +383,7 @@ function SchedulePick({
           ))}
         </Select>
       </Labelled>
-      <Row gap="md" wrap>
+      <Row gap="md" wrap align="end">
         {kind === 'once' && (
           <Labelled label="On">
             <TextField
@@ -446,9 +446,9 @@ export function NestedCondition({
 }) {
   const spec = specOf(CONDITIONS, item)
   return (
-    <Surface pad="sm" gap="xs" tone="lowest" border>
+    <Surface pad="sm" gap="sm" radius="lg" tone="lowest" border>
       <Select
-        maxWidth={72}
+        maxWidth={96}
         label="Condition"
         labelShown={false}
         value={spec.type}
@@ -531,17 +531,20 @@ function FieldEditor({
           ? new Date(at - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
           : ''
       return (
-        <TextField
-          type="datetime-local"
-          label={notAName(f.label)}
-          maxWidth={60}
-          value={local}
-          disabled={off}
-          onChange={e => {
-            const at = new Date(e.target.value).getTime()
-            set(Number.isFinite(at) ? Math.floor(at / 1000) : 0)
-          }}
-        />
+        <Labelled label={f.label}>
+          <TextField
+            type="datetime-local"
+            label={notAName(f.label)}
+            labelShown={false}
+            maxWidth={96}
+            value={local}
+            disabled={off}
+            onChange={e => {
+              const at = new Date(e.target.value).getTime()
+              set(Number.isFinite(at) ? Math.floor(at / 1000) : 0)
+            }}
+          />
+        </Labelled>
       )
     }
     case 'seconds':
@@ -569,7 +572,7 @@ function FieldEditor({
       return (
         <Labelled label={f.label}>
           <Select
-            maxWidth={72}
+            maxWidth={96}
             label={notAName(f.label)}
             labelShown={false}
             value={current}
@@ -598,7 +601,7 @@ function FieldEditor({
       return (
         <Labelled label={f.label}>
           <Select
-            maxWidth={72}
+            maxWidth={96}
             label={notAName(f.label)}
             labelShown={false}
             value={current}
@@ -699,7 +702,7 @@ function FieldEditor({
       return (
         <Labelled label={f.label}>
           <Select
-            maxWidth={72}
+            maxWidth={96}
             label={notAName(f.label)}
             labelShown={false}
             value={text(v)}
@@ -718,7 +721,7 @@ function FieldEditor({
       const a = isRec(v) ? v : {}
       const range = isRec(a.random) ? a.random : null
       return (
-        <Row gap="xs" wrap>
+        <Row gap="sm" wrap align="end">
           <Select
             label="Amount"
             value={range ? 'random' : 'fixed'}
@@ -779,6 +782,7 @@ function FieldEditor({
             <option value="over">Over</option>
           </Select>
           <TextField
+            basis={28}
             maxWidth={28}
             type="number"
             min={0}

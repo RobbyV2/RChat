@@ -307,7 +307,7 @@ function AddServerDialog({
 
   return (
     <Dialog compact title={guest ? 'Join a server' : 'Add a server'} onClose={closeDialog}>
-      <Stack gap="lg">
+      <Stack gap="md">
         {picker}
         {!guest && (
           <Surface
@@ -328,7 +328,7 @@ function AddServerDialog({
                   setStep('name')
                   setError(null)
                 }}
-                place="flex-1"
+                place="flex-auto"
               >
                 {t === 'create' ? 'Create' : 'Join'}
               </Tab>
@@ -487,7 +487,7 @@ function AddServerDialog({
           )}
           <FieldError message={error} />
         </Stack>
-        <Row gap="sm" justify="end">
+        <Row gap="sm" lineGap="2xs" justify="end" wrap>
           {joining && step === 'password' && (
             <Button size="md" onClick={() => rename(name)} place="mr-auto">
               Back

@@ -81,12 +81,12 @@ export const boxVars = ({ width, maxWidth, height, maxHeight }: DialogBox) => ({
   '--dialog-max-h': `min(${length(maxHeight ?? '100%')}, 100%)`,
 })
 
-const HEADER = 'flex min-w-0 items-center justify-between gap-3 mb-4'
-const STICKY = `${HEADER} sticky -top-6 z-raised -mx-6 -mt-6 bg-surface-container-high px-6 py-4 max-sm:-mx-4 max-sm:px-4`
-// Leave space for a wrapped heading and its close button when focus moves
-// to an offscreen control. Bare panels own their header and scroll region.
-const STICKY_SCROLL = 'scroll-pt-24 scroll-pb-6'
-const FILL_PAD = 'pb-[max(1.5rem,env(safe-area-inset-bottom))]'
+const HEADER = 'flex min-w-0 items-center justify-between gap-2'
+// The sticky bar reaches the panel edges. Its contents line up with the form below.
+const STICKY = `${HEADER} sticky -top-4 z-raised -mx-4 -mt-4 mb-2 bg-surface-container-high px-4 py-2 max-sm:-mx-3 max-sm:px-3`
+// Clear a two-line title, or the 44px close target and its padding at minimum zoom.
+const STICKY_SCROLL = 'scroll-pt-[max(5rem,56px)] scroll-pb-4'
+const FILL_PAD = 'pb-[max(1rem,env(safe-area-inset-bottom))]'
 
 export const dialogLayout = ({
   size,
@@ -104,26 +104,26 @@ export const dialogLayout = ({
     blur ? { blur: `pointer-events-none fixed inset-x-0 top-app ${z} h-app ${at}` } : {}
   const skin = bare
     ? 'flex w-full flex-col overflow-hidden bg-surface text-on-surface shadow-elevation-3 outline-none'
-    : 'w-full min-w-0 overflow-y-auto overscroll-contain bg-surface-container-high p-6 max-sm:px-4 text-on-surface shadow-elevation-3 outline-none'
+    : 'w-full min-w-0 overflow-y-auto overscroll-contain bg-surface-container-high p-4 max-sm:px-3 text-on-surface shadow-elevation-3 outline-none'
   if (!largeDialog(asked) && !full)
     return {
-      backdrop: `${base} safe-x-4 py-4`,
+      backdrop: `${base} px-(--app-float-edge) py-4 ${FILL_PAD}`,
       ...veil('backdrop-blur-[6px]'),
       panel: `${skin} ${CARDS[asked][0]}`,
-      header: HEADER,
+      header: `${HEADER} mb-3`,
     }
   if (!largeDialog(asked))
     return {
       backdrop: `${base} safe-x sm:safe-x-4 sm:py-4`,
       ...veil('sm:backdrop-blur-[6px]'),
-      panel: `${skin} h-full max-h-none ${bare ? 'sm:h-auto' : `${STICKY_SCROLL} ${FILL_PAD} sm:h-auto sm:pb-6`} ${CARDS[asked][1]}`,
+      panel: `${skin} h-full max-h-none ${bare ? 'sm:h-auto' : `${STICKY_SCROLL} ${FILL_PAD} sm:h-auto sm:pb-4`} ${CARDS[asked][1]}`,
       header: STICKY,
     }
   const box = typeof asked === 'object' ? asked : null
   return {
     backdrop: `${base} ${bare ? '' : 'safe-x '}md:safe-x-4 md:py-4`,
     ...veil('md:backdrop-blur-[6px]'),
-    panel: `${skin} h-full max-h-none ${bare ? 'safe-x md:px-0' : `${STICKY_SCROLL} ${FILL_PAD} md:pb-6`} md:rounded-2xl md:border md:border-outline-variant/60 ${
+    panel: `${skin} h-full max-h-none ${bare ? 'safe-x md:px-0' : `${STICKY_SCROLL} ${FILL_PAD} md:pb-4`} md:rounded-2xl md:border md:border-outline-variant/60 ${
       box ? LARGE.box : LARGE[asked as 'settings' | 'full']
     }`,
     header: `${STICKY} border-b border-outline-variant`,

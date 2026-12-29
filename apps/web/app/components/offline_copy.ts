@@ -54,7 +54,8 @@ export function downloadSummary(
         : 'Saved on device'
     lines.push(`${available} · ${copySummary(saved)}`)
   }
-  return lines.join(' · ')
+  // Keep an in-progress refresh separate from the copy the reader can still open.
+  return lines.join('\n')
 }
 
 // A group download must never silently replace a saved copy or restart a

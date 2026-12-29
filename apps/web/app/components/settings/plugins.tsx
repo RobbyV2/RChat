@@ -5,10 +5,9 @@ import { policyOf } from '../../lib/policy'
 import { useState } from 'react'
 import { PluginList } from './plugin_list'
 import { buildSourcePlugin, sourcePluginFileName } from '../../lib/plugins/build/source'
-import { SettingRow } from '../settings_fields'
 import { Button, TextArea, TextField } from '../controls'
 import { PageHeading, PageRow } from '../settings_page'
-import { Row, Stack, Surface } from '../layout'
+import { Grid, Inset, Stack, Surface } from '../layout'
 import { RustSourceBuilder } from './plugin_rust'
 
 function downloadPackage(bytes: Uint8Array, id: string, version: string) {
@@ -41,8 +40,8 @@ function SourceBuilder() {
   }
 
   return (
-    <Surface tone="low" pad="md" radius="lg">
-      <Stack gap="md">
+    <Surface tone="low" pad="md" inset="ends" radius="lg" gap="sm" look="wrap-anywhere">
+      <Inset pad="md" inset="sides" gap="sm" look="@container">
         <Stack gap="2xs">
           <strong>Build a plugin</strong>
           <span className="text-sm text-on-surface-variant">
@@ -50,53 +49,38 @@ function SourceBuilder() {
             installer. The browser builder does not execute source while building.
           </span>
         </Stack>
-        <Stack gap="sm">
-          <SettingRow
-            title="Plugin details"
-            control={
-              <Row gap="sm" wrap>
-                <TextField label="Id" value={id} onChange={event => setId(event.target.value)} />
-                <TextField
-                  label="Name"
-                  value={name}
-                  onChange={event => setName(event.target.value)}
-                />
-                <TextField
-                  label="Version"
-                  value={version}
-                  onChange={event => setVersion(event.target.value)}
-                />
-                <TextField
-                  label="License"
-                  value={license}
-                  onChange={event => setLicense(event.target.value)}
-                />
-              </Row>
-            }
+        <Grid cols={1} gap="sm" look="@xs:grid-cols-2 @2xl:grid-cols-4">
+          <TextField label="Id" value={id} onChange={event => setId(event.target.value)} />
+          <TextField label="Name" value={name} onChange={event => setName(event.target.value)} />
+          <TextField
+            label="Version"
+            value={version}
+            onChange={event => setVersion(event.target.value)}
           />
-          <SettingRow
-            title="JavaScript worker source"
-            control={
-              <TextArea
-                label="Worker source"
-                labelShown={false}
-                value={worker}
-                onChange={event => setWorker(event.target.value)}
-                code
-                resize="y"
-                rows={12}
-              />
-            }
+          <TextField
+            label="License"
+            value={license}
+            onChange={event => setLicense(event.target.value)}
           />
-        </Stack>
-        {error && <p className="text-sm text-error">{error}</p>}
-        <Row gap="sm" wrap>
-          <Button variant="filled" onClick={build}>
-            Export JavaScript plugin
-          </Button>
-        </Row>
-        <RustSourceBuilder details={{ id, name, version, license }} download={downloadPackage} />
-      </Stack>
+        </Grid>
+        <TextArea
+          label="JavaScript worker source"
+          value={worker}
+          onChange={event => setWorker(event.target.value)}
+          code
+          resize="y"
+          rows={12}
+        />
+        {error && (
+          <p role="alert" className="text-sm text-error">
+            {error}
+          </p>
+        )}
+        <Button variant="filled" place="self-start" onClick={build}>
+          Export JavaScript plugin
+        </Button>
+      </Inset>
+      <RustSourceBuilder details={{ id, name, version, license }} download={downloadPackage} />
     </Surface>
   )
 }
@@ -104,24 +88,24 @@ function SourceBuilder() {
 export function PluginManagerSection() {
   const blocked = useStore(s => policyOf(s)?.values.plugins === false)
   return (
-    <Stack gap="xl">
-      <PageRow id="user_plugins">
-        <Stack gap="md">
-          <PageHeading>Plugins</PageHeading>
+    <PageRow id="user_plugins">
+      <Stack gap="sm" look="wrap-anywhere">
+        <PageHeading>Plugins</PageHeading>
+        <Inset pad="md" inset="sides" gap="xs" text="sm" ink="muted">
           {blocked && (
-            <p className="text-sm text-on-surface-variant">
+            <p>
               Plugins are off for your account. You can still disable or remove them from this
               device.
             </p>
           )}
-          <p className="text-sm text-on-surface-variant">
+          <p>
             Review installed plugins and pause one immediately. Plugin permissions stay on this
             device and are never included in config exports.
           </p>
-          <PluginList blocked={blocked} />
-          {!blocked && <SourceBuilder />}
-        </Stack>
-      </PageRow>
-    </Stack>
+        </Inset>
+        <PluginList blocked={blocked} />
+        {!blocked && <SourceBuilder />}
+      </Stack>
+    </PageRow>
   )
 }

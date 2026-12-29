@@ -73,7 +73,7 @@ export const keptSession = (conn = client.shown().conn, target?: string | null) 
 // invite, config link, hosted profile or public post can open signed out. Other links go to `toLogin`.
 export const startApp = async (toLogin: () => void, account = client.shown()) => {
   const st = account.store.getState()
-  // A direct link can open before the rail and its theme toggle are mounted.
+  // Apply the device theme before opening a direct link or restoring a session.
   restoreTheme(account)
   restoreStreamer(account)
   if (awaitingInstance(account.conn)) {

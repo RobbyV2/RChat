@@ -28,8 +28,8 @@ import { NO_CRYPTO, ready } from '../../lib/crypto/load'
 import { PeerTransport } from '../../lib/p2p/transport'
 import { FAILURE_TEXT, MoveRun, type MoveView } from '../../lib/move/run'
 import { accountLabel, instanceAddress } from '../../lib/names'
-import { Badge, Button, CheckRow, RadioRow } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Button, CheckRow, Pill, RadioRow } from '../controls'
+import { Row, RowText, Stack, Surface } from '../layout'
 import { Name, NameInput } from '../name'
 import { QrScan } from '../p2p/qr_scan'
 import { CopyButton, QrCode } from '../share_code'
@@ -123,8 +123,8 @@ function ShowCode({ view, onNew }: { view: MoveView; onNew: () => void }) {
       <Covered what="secret" as="div" place="w-full max-w-56">
         <QrCode text={view.qr} label="Move code" size="md" />
       </Covered>
-      <Row gap="sm" align="center">
-        <Covered what="secret" look="font-mono text-2xl font-semibold tracking-widest">
+      <Row gap="sm" justify="center" wrap place="max-w-full">
+        <Covered what="secret" look="text-center font-mono text-2xl font-semibold tracking-widest">
           {view.code}
         </Covered>
         <CopyButton text={view.code} label="Copy code" />
@@ -132,8 +132,8 @@ function ShowCode({ view, onNew }: { view: MoveView; onNew: () => void }) {
       <p className="text-sm text-on-surface-variant">
         on <Name of={instanceAddress(hostOf(view.origin))} />
       </p>
-      <Row gap="lg" align="center">
-        <span className="text-sm text-on-surface-variant">
+      <Row gap="md" justify="center" wrap place="max-w-full">
+        <span className="text-sm text-on-surface-variant tabular-nums">
           {view.expires ? <Countdown until={view.expires} /> : null}
         </span>
         <Button onClick={onNew}>New code</Button>
@@ -202,7 +202,8 @@ function CheckDigits({ view, run }: { view: MoveView; run: MoveRun }) {
       <p className="text-sm text-on-surface-variant">Do these numbers match on both devices?</p>
       <Covered
         what="secret"
-        look="font-mono text-4xl font-semibold tracking-widest"
+        place="max-w-full"
+        look="text-center font-mono text-4xl font-semibold tracking-widest"
         aria-label={digits}
       >
         {digits.slice(0, half)} {digits.slice(half)}
@@ -210,7 +211,7 @@ function CheckDigits({ view, run }: { view: MoveView; run: MoveRun }) {
       {view.step === 'confirmed' ? (
         <p className="text-sm text-on-surface-variant">Waiting for the other device...</p>
       ) : (
-        <Row gap="sm" justify="center">
+        <Row gap="sm" justify="center" wrap place="max-w-full">
           <Button onClick={() => run.differs()}>Doesn&apos;t match</Button>
           <Button variant="filled" onClick={() => run.matches()}>
             Matches
@@ -313,7 +314,12 @@ function Choose({ run }: { run: MoveRun }) {
         <CheckRow
           checked={withFiles}
           onChange={setWithFiles}
-          label={`Include downloaded attachments (${fmtSize(filesTotal)})`}
+          label={
+            <>
+              Include downloaded attachments{' '}
+              <span className="inline-block tabular-nums">({fmtSize(filesTotal)})</span>
+            </>
+          }
           line="Without them, files load again from contacts when they are online."
         />
       ) : null}
@@ -332,6 +338,34 @@ function Choose({ run }: { run: MoveRun }) {
         </Button>
       </Row>
     </Stack>
+  )
+}
+
+function MoveRow({
+  name,
+  origin,
+  kind,
+  children,
+}: {
+  name: string
+  origin: string
+  kind?: string
+  children: ReactNode
+}) {
+  return (
+    <Row gap="sm" lineGap="2xs" wrap text="sm">
+      <RowText
+        layout="wrap"
+        label={
+          <>
+            {kind && `${kind} `}
+            <Name of={accountLabel(name)} look="font-semibold" />
+          </>
+        }
+        line={<Name of={instanceAddress(hostOf(origin))} />}
+      />
+      {children}
+    </Row>
   )
 }
 
@@ -354,15 +388,10 @@ function PlanStep({ view, run }: { view: MoveView; run: MoveRun }) {
           return (
             <Surface key={accountKey(a.origin, a.username)} tone="low" pad="sm">
               <Stack gap="2xs">
-                <Row gap="sm" align="center">
-                  <Name of={accountLabel(a.username)} look="text-sm font-semibold" />
-                  <Name
-                    of={instanceAddress(hostOf(a.origin))}
-                    look="text-sm text-on-surface-variant"
-                  />
-                  {p?.refused ? <Badge tone="neutral">{p.refused}</Badge> : null}
-                  {p && !p.refused && !p.signIn ? <Badge tone="neutral">Already here</Badge> : null}
-                </Row>
+                <MoveRow name={a.username} origin={a.origin}>
+                  {p?.refused ? <Pill>{p.refused}</Pill> : null}
+                  {p && !p.refused && !p.signIn ? <Pill>Already here</Pill> : null}
+                </MoveRow>
                 {p && !p.refused && !p.signIn && a.settings ? (
                   <CheckRow
                     checked={p.settings}
@@ -408,7 +437,7 @@ function PlanStep({ view, run }: { view: MoveView; run: MoveRun }) {
           />
         </Stack>
       ))}
-      <Row gap="sm" justify="end">
+      <Row gap="sm" justify="end" wrap>
         <Button onClick={() => void run.cancel()}>Cancel</Button>
         <Button variant="filled" onClick={() => run.accept()}>
           Receive
@@ -434,29 +463,33 @@ const STATE_TEXT: Record<Item['state'], string> = {
   skipped: 'Left out',
 }
 
-function ItemRow({ item }: { item: Item }) {
-  const bytes =
-    item.total > 0 && item.state === 'moving'
-      ? `${fmtSize(item.done)} of ${fmtSize(item.total)} (${Math.floor((item.done * 100) / item.total)}%)`
-      : item.total > 0 && item.state === 'done'
-        ? fmtSize(item.total)
-        : null
+function ByteCount({ bytes }: { bytes: number }) {
+  return <span className="inline-block">{fmtSize(bytes)}</span>
+}
+
+export function MoveItem({ item }: { item: Item }) {
   return (
-    <Row gap="sm" align="center" justify="between">
-      <Stack gap="2xs">
-        <Row gap="xs" align="center">
-          <span className="text-sm">{KIND_TEXT[item.kind]}</span>
-          <Name of={accountLabel(item.name ?? item.username)} look="text-sm font-semibold" />
-          <Name of={instanceAddress(hostOf(item.origin))} look="text-sm text-on-surface-variant" />
-        </Row>
-        {item.reason && item.state !== 'done' ? (
-          <span className="text-sm text-on-surface-variant">{item.reason}</span>
-        ) : null}
-        {bytes ? <span className="text-sm text-on-surface-variant">{bytes}</span> : null}
-        {item.note ? <span className="text-sm text-on-surface-variant">{item.note}</span> : null}
-      </Stack>
-      <Badge tone={item.state === 'refused' ? 'danger' : 'neutral'}>{STATE_TEXT[item.state]}</Badge>
-    </Row>
+    <Stack gap="2xs" text="sm" look="wrap-anywhere">
+      <MoveRow name={item.name ?? item.username} origin={item.origin} kind={KIND_TEXT[item.kind]}>
+        <Pill tone={item.state === 'refused' ? 'danger' : 'neutral'}>{STATE_TEXT[item.state]}</Pill>
+      </MoveRow>
+      {item.reason && item.state !== 'done' ? (
+        <span className="text-on-surface-variant">{item.reason}</span>
+      ) : null}
+      {item.total > 0 && (item.state === 'moving' || item.state === 'done') && (
+        <span className="text-on-surface-variant tabular-nums">
+          {item.state === 'moving' ? (
+            <>
+              <ByteCount bytes={item.done} /> of <ByteCount bytes={item.total} /> (
+              {Math.floor((item.done * 100) / item.total)}%)
+            </>
+          ) : (
+            fmtSize(item.total)
+          )}
+        </span>
+      )}
+      {item.note ? <span className="text-on-surface-variant">{item.note}</span> : null}
+    </Stack>
   )
 }
 
@@ -485,13 +518,17 @@ function Progress({
       ) : null}
       <Stack gap="sm">
         {view.items.map(i => (
-          <ItemRow key={i.id} item={i} />
+          <MoveItem key={i.id} item={i} />
         ))}
       </Stack>
       {t && !done && t.total > 0 ? (
-        <p className="text-sm text-on-surface-variant" aria-live="polite">
-          {fmtSize(t.done)} of {fmtSize(t.total)}
-          {t.rate > 0 ? `, ${fmtSize(Math.round(t.rate))} per second` : ''}
+        <p className="text-sm text-on-surface-variant tabular-nums" aria-live="polite">
+          <ByteCount bytes={t.done} /> of <ByteCount bytes={t.total} />
+          {t.rate > 0 && (
+            <>
+              , <ByteCount bytes={Math.round(t.rate)} /> per second
+            </>
+          )}
           {t.eta !== null ? `, ${fmtEta(t.eta)}` : ''}
         </p>
       ) : null}
@@ -515,7 +552,7 @@ function Progress({
       ) : (
         <>
           <p className="text-sm text-on-surface-variant">Keep this screen open.</p>
-          <Row gap="sm" justify="end">
+          <Row gap="sm" justify="end" wrap>
             <Button onClick={() => void run.cancel()}>Cancel</Button>
             {view.paused ? (
               <Button icon={Play} variant="tonal" onClick={() => run.resume()}>
@@ -555,7 +592,7 @@ function Failed({
       {view.items.length > 0 ? (
         <Stack gap="sm">
           {view.items.map(i => (
-            <ItemRow key={i.id} item={i} />
+            <MoveItem key={i.id} item={i} />
           ))}
         </Stack>
       ) : null}
@@ -688,35 +725,37 @@ export function MoveDialog({
   const close = () => (busy && !asking ? setAsking(true) : closeDialog())
   return (
     <Dialog title="Move to another device" onClose={close}>
-      {asking ? (
-        <Surface tone="low" pad="sm">
-          <Stack gap="sm">
-            <p className="text-sm">
-              The move is still running. Closing stops it on this device. Open Move to another
-              device again in this tab to go on.
-            </p>
-            <Row gap="sm" justify="end">
-              <Button onClick={() => setAsking(false)}>Keep open</Button>
-              <Button variant="tonal" onClick={closeDialog}>
-                Close
-              </Button>
-            </Row>
-          </Stack>
-        </Surface>
-      ) : null}
-      {role === null ? (
-        <PickRole onPick={setRole} />
-      ) : (
-        <Running
-          key={`${role}:${attempt}`}
-          role={role}
-          onAgain={() => setAttempt(n => n + 1)}
-          mismatches={mismatches}
-          onMismatch={onMismatch}
-          onBusy={setBusy}
-          afterMove={afterMove}
-        />
-      )}
+      <Stack gap="md" look="wrap-anywhere">
+        {asking ? (
+          <Surface tone="low" pad="sm">
+            <Stack gap="sm">
+              <p className="text-sm">
+                The move is still running. Closing stops it on this device. Open Move to another
+                device again in this tab to go on.
+              </p>
+              <Row gap="sm" justify="end" wrap>
+                <Button onClick={() => setAsking(false)}>Keep open</Button>
+                <Button variant="tonal" onClick={closeDialog}>
+                  Close
+                </Button>
+              </Row>
+            </Stack>
+          </Surface>
+        ) : null}
+        {role === null ? (
+          <PickRole onPick={setRole} />
+        ) : (
+          <Running
+            key={`${role}:${attempt}`}
+            role={role}
+            onAgain={() => setAttempt(n => n + 1)}
+            mismatches={mismatches}
+            onMismatch={onMismatch}
+            onBusy={setBusy}
+            afterMove={afterMove}
+          />
+        )}
+      </Stack>
     </Dialog>
   )
 }

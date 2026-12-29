@@ -32,7 +32,7 @@ import { refreshSocialAccess } from '../../lib/profile_posts/social_access'
 import { available, defaultSection, type Section } from '../../lib/profile_posts/timeline'
 import { Button, IconButton, Select } from '../controls'
 import { useHomeActors } from '../home_actors'
-import { Inset, Row, Stack, Surface } from '../layout'
+import { ActionGrid, Inset, Row, Stack, Surface } from '../layout'
 import { Dialog } from '../ui'
 import { Alerts, Discover, Federated } from './explore'
 import { Following } from './following'
@@ -197,6 +197,8 @@ export function NewsFeed({
   const change = (next: string[]) =>
     choose(combined ? { ...picked, following: next } : { ...picked, actor: next[0] })
   const label = combined ? 'Show updates for' : section === 'write' ? 'Publish as' : 'View as'
+  const hasFollowing = combined && selected.length > 0
+  const needsIdentity = !reader && !hasFollowing
   const picker = (
     <IdentityPicker
       readers={candidates}
@@ -204,6 +206,7 @@ export function NewsFeed({
       initial={initial}
       multiple={combined}
       label={label}
+      labelShown={needsIdentity}
       change={change}
     />
   )
@@ -211,14 +214,13 @@ export function NewsFeed({
   const saved = library.filter(([value]) => can(value))
   const current = saved.find(([value]) => section === value)?.[1]
   const other = section === 'write' ? 'New post' : section === 'people' ? 'Discover' : current
-  const hasFollowing = combined && selected.length > 0
   const more = !!settings || saved.length > 0 || hasFollowing
   const options = (actions?: ReactNode) =>
     more && (
       <div id={tools} hidden={!expanded} onKeyDown={escape}>
         <Surface pad="xs" tone="low" radius="lg" gap="xs">
           {saved.length > 0 && (
-            <Row as="nav" aria-label="Library" gap="2xs" wrap>
+            <ActionGrid label="Library">
               {saved.map(([value, title, icon]) => (
                 <Button
                   key={value}
@@ -230,10 +232,10 @@ export function NewsFeed({
                   {title}
                 </Button>
               ))}
-            </Row>
+            </ActionGrid>
           )}
           {(actions || settings) && (
-            <Row gap="2xs" wrap>
+            <Row gap="2xs" wrap justify="end">
               {actions}
               {settings && (
                 <Button icon={Settings2} onClick={settings}>
@@ -248,44 +250,51 @@ export function NewsFeed({
 
   return (
     <Stack gap="md">
-      <Row as="nav" aria-label="Feed actions" gap="2xs" wrap>
-        <Back back={back} />
-        <Select
-          label="Timeline"
-          ref={timeline}
-          labelShown={false}
-          fit
-          place="max-w-full"
-          value={section}
-          onChange={event => {
-            const next = views.find(([value]) => value === event.target.value)
-            if (next) show(next[0])
-          }}
-        >
-          {!views.some(([value]) => section === value) && (
-            <option value={section} disabled>
-              {other ?? 'Choose a feed'}
-            </option>
-          )}
-          {views.map(([value, title]) => (
-            <option key={value} value={value}>
-              {title}
-            </option>
-          ))}
-        </Select>
+      <Row as="nav" aria-label="Feed actions" gap="2xs" look="@container" wrap>
+        <Row gap="2xs" place="grow basis-44 max-w-full">
+          <Back back={back} />
+          <Select
+            label="Timeline"
+            ref={timeline}
+            labelShown={false}
+            place="max-w-full"
+            value={section}
+            onChange={event => {
+              const next = views.find(([value]) => value === event.target.value)
+              if (next) show(next[0])
+            }}
+          >
+            {!views.some(([value]) => section === value) && (
+              <option value={section} disabled>
+                {other ?? 'Choose a feed'}
+              </option>
+            )}
+            {views.map(([value, title]) => (
+              <option key={value} value={value}>
+                {title}
+              </option>
+            ))}
+          </Select>
+        </Row>
         <Row gap="2xs" place="ml-auto" wrap>
           {can('people') && section !== 'people' && (
-            <IconButton label="Discover" icon={Search} onClick={() => show('people')} />
+            <IconButton
+              label="Discover"
+              tooltip={combined ? 'Discover people and manage following' : 'Discover'}
+              icon={Search}
+              onClick={() => show('people')}
+            />
           )}
-          {section !== 'write' && can('write') && (
+          {section !== 'write' && !(section === 'mine' && writer) && can('write') && (
             <Button
               variant="filled"
+              size="md"
               icon={PenLine}
               label="Write"
               title="New post"
               onClick={() => show('write')}
             >
-              <span className="max-sm:hidden">Write</span>
+              <span className="@max-sm:hidden">Write</span>
             </Button>
           )}
           {more && (
@@ -301,13 +310,19 @@ export function NewsFeed({
           )}
         </Row>
       </Row>
-      {!reader && !hasFollowing ? (
+      {needsIdentity ? (
         picker
       ) : candidates.length > 1 ? (
-        <details>
-          <Row as="summary" gap="xs" text="sm" look="cursor-pointer" wrap>
-            <ChevronDown size={16} aria-hidden />
-            {label}
+        <details className="group/identities">
+          <Row as="summary" gap="xs" text="sm" look="app-target cursor-pointer wrap-anywhere" wrap>
+            <Row as="span" gap="2xs">
+              <ChevronDown
+                size={16}
+                aria-hidden
+                className="shrink-0 group-open/identities:rotate-180"
+              />
+              {label}
+            </Row>
             {reader ? (
               <Scope reader={reader}>
                 <ReaderName reader={reader} />

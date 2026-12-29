@@ -92,6 +92,13 @@ describe('messageTime', () => {
   test('older shows the date', () => {
     expect(messageTime(MS, MS + 3 * 86400000, o)).toBe('10/29/2026 4:20 PM')
   })
+  test('inline times keep the day period with the clock and allow a break after the date', () => {
+    const inline = { ...o, keepClockTogether: true }
+    expect(messageTime(MS, MS, inline)).toBe('4:20\u00a0PM')
+    expect(messageTime(MS, MS + 86400000, inline)).toBe('Yesterday at 4:20\u00a0PM')
+    expect(messageTime(MS, MS + 2 * 86400000, inline)).toBe('10/29/2026 4:20\u00a0PM')
+    expect(messageTime(MS, MS, { ...inline, locale: 'en-GB' })).toBe('16:20')
+  })
   test('the same message changes label at local midnight', () => {
     const sent = new Date(2026, 11, 31, 23, 58).getTime()
     const time = formatStamp(sent, 't', sent)

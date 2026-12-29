@@ -1,5 +1,7 @@
 import { createRoot } from 'react-dom/client'
+import { callCaptions } from '../../../components/transcription/live'
 import { ExpandedCallPane, VoiceGrid } from '../../../components/voice_grid'
+import { VoiceInputSetting } from '../../../components/voice_input'
 import { VoiceRow } from '../../../components/voice_row'
 import { client } from '../../client/client'
 import { AccountProvider } from '../../client/react'
@@ -12,6 +14,16 @@ import { reader } from './reader'
 await loadPermissionRules()
 const account = client.shown()
 const mode = location.search.slice(1)
+if (mode === 'settings') {
+  // Exercise wrapping and alignment without reading any local device names.
+  Object.defineProperty(navigator, 'mediaDevices', {
+    value: {
+      enumerateDevices: async () => [
+        { kind: 'audioinput', deviceId: 'a', label: 'ConferenceRoomUSBMicrophone'.repeat(3) },
+      ],
+    },
+  })
+}
 const dm = mode === 'dm'
 const place = dm ? HostedDm.open(account, 1) : HostedServer.open(account, 'club')
 const channel = {
@@ -22,7 +34,7 @@ const channel = {
   user_limit: mode === 'large' ? 10_000 : 1,
 }
 const club = { name: 'club', display_name: 'Club', is_admin: false } as ServerSummary
-const joined = mode === 'stage' || mode === 'expanded'
+const joined = mode === 'stage' || mode === 'expanded' || mode === 'audience'
 const leave = () => client.calls.current()?.release()
 account.api.setToken(Secret.of('fixture-token'))
 account.rtc.active = () => joined || dm
@@ -67,10 +79,29 @@ if (dm)
 if (joined || dm) {
   const claim = await client.calls.request({ place }, () => {})
   if (mode === 'expanded' || dm) client.calls.expand(claim!)
+  if (mode === 'audience') {
+    account.store.setState({
+      voiceStage: {
+        1: {
+          mode: 'stage',
+          live: true,
+          topic: 'Town hall',
+          speakers: [],
+          hands: [],
+          muted: [],
+          spotlight: [],
+          event_id: null,
+        },
+      },
+    })
+    callCaptions(claim!).view.setState({ active: true, paused: true })
+  }
 }
 createRoot(document.body.appendChild(document.createElement('main'))).render(
   <AccountProvider session={account}>
-    {mode === 'expanded' || dm ? (
+    {mode === 'settings' ? (
+      <VoiceInputSetting recordingTalk={false} onRecord={() => {}} />
+    ) : mode === 'expanded' || dm ? (
       <ExpandedCallPane />
     ) : joined ? (
       <VoiceGrid place={place} channel="1" />

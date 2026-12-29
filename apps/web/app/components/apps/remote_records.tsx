@@ -29,7 +29,8 @@ export function RemoteRecords({
     <Stack gap="sm">
       <Row
         as="form"
-        gap="xs"
+        gap="sm"
+        align="end"
         wrap
         onSubmit={event => {
           event.preventDefault()
@@ -41,12 +42,14 @@ export function RemoteRecords({
           }
         }}
       >
-        <TextField
-          label="Collection name"
-          value={name}
-          onChange={e => enter(e.currentTarget.value)}
-          autoComplete="off"
-        />
+        <Stack gap="none" place="grow basis-48">
+          <TextField
+            label="Collection name"
+            value={name}
+            onChange={e => enter(e.currentTarget.value)}
+            autoComplete="off"
+          />
+        </Stack>
         <Button type="submit" disabled={!name || name === collection}>
           Open collection
         </Button>
@@ -108,9 +111,9 @@ function Collection({
     }
   }, [selected, row, page.loading])
   return (
-    <Surface pad="sm" gap="sm" border>
+    <Surface pad="sm" gap="sm" border look="wrap-anywhere">
       <Row gap="xs" wrap>
-        <strong className="wrap-anywhere">
+        <strong className="min-w-0 grow basis-40">
           <Masked text={name} />
         </strong>
         <Button disabled={busy} place="ml-auto" onClick={reload}>
@@ -169,18 +172,21 @@ function Collection({
         <>
           <Row
             as="form"
-            gap="xs"
+            gap="sm"
+            align="end"
             wrap
             onSubmit={event => {
               event.preventDefault()
               void pager.search(search)
             }}
           >
-            <TextField
-              label="Search records"
-              value={search}
-              onChange={e => enter(e.currentTarget.value)}
-            />
+            <Stack gap="none" place="grow basis-48">
+              <TextField
+                label="Search records"
+                value={search}
+                onChange={e => enter(e.currentTarget.value)}
+              />
+            </Stack>
             <Button type="submit" disabled={busy}>
               Search
             </Button>
@@ -191,9 +197,9 @@ function Collection({
             const text = Object.values(row.values).find(v => typeof v === 'string' && v.length)
             return (
               <Row key={row.id} gap="xs" wrap>
-                <Stack gap="xs" place="min-w-0 flex-1">
+                <Stack gap="2xs" place="grow basis-40">
                   {typeof text === 'string' && (
-                    <p className="truncate">
+                    <p className="line-clamp-2">
                       <Masked text={text.slice(0, 120)} />
                     </p>
                   )}

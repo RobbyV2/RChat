@@ -6,9 +6,9 @@ import type { ForumRevision, PostSummary } from '../../lib/api/gen'
 import { canOf, hostedMask } from '../../lib/channel_perms'
 import { useAccount, useStore } from '../../lib/client/react'
 import { postChanged } from '../../lib/forum/hosted'
-import { Button } from '../controls'
+import { Button, TextArea } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { Dialog, FieldError, Masked, fieldCls } from '../ui'
+import { Dialog, DialogActions, FieldError, Masked } from '../ui'
 import type { Update } from './hosted_controls'
 
 type Props = {
@@ -36,7 +36,7 @@ export function WikiDiff({ before, after }: { before: string; after: string }) {
     endB--
   }
   return (
-    <div className="break-words whitespace-pre-wrap">
+    <div className="wrap-anywhere whitespace-pre-wrap">
       {start > 0 && (
         <div>
           <Masked text={a.slice(0, start).join('\n')} />
@@ -91,7 +91,7 @@ export function WikiHistory({
         return (
           <Surface key={row.id} tone="low" pad="sm" gap="sm">
             <details>
-              <summary className="cursor-pointer break-words">
+              <summary className="cursor-pointer wrap-anywhere">
                 <Masked text={row.editor ?? 'Deleted user'} /> ·{' '}
                 <time dateTime={at.toISOString()}>{at.toLocaleString()}</time>
                 {row.hidden && ' · Hidden'}
@@ -124,7 +124,7 @@ export function WikiHistory({
                 </Row>
               </Stack>
             ) : (
-              <Row gap="xs" wrap>
+              <Row gap="xs" wrap look="empty:hidden">
                 {restore && (
                   <Button
                     disabled={busy}
@@ -265,7 +265,7 @@ function Wiki({
   const count = editors.size || 1
   return (
     <>
-      <Row gap="xs" wrap>
+      <Row gap="xs" wrap look="empty:hidden">
         {post.wiki && (
           <span className="text-sm">
             Wiki{rows && `, edited by ${count} ${count === 1 ? 'person' : 'people'}`}
@@ -309,23 +309,20 @@ function Wiki({
           }}
         >
           <Stack gap="sm">
-            <label>
-              Opening text
-              <textarea
-                className={fieldCls}
-                rows={10}
-                disabled={disabled}
-                value={draft.content}
-                onChange={event => setDraft({ ...draft, content: event.currentTarget.value })}
-              />
-            </label>
+            <TextArea
+              label="Opening text"
+              rows={10}
+              disabled={disabled}
+              value={draft.content}
+              onChange={event => setDraft({ ...draft, content: event.currentTarget.value })}
+            />
             {draft.previous !== content && (
               <p role="alert">
                 The post changed while you were editing. Copy your changes and reopen the editor.
               </p>
             )}
             <FieldError message={error} />
-            <Row gap="xs" wrap>
+            <DialogActions onCancel={() => setDraft(null)} busy={saving}>
               <Button
                 variant="filled"
                 disabled={disabled || draft.previous !== content || draft.content === content}
@@ -333,10 +330,7 @@ function Wiki({
               >
                 Save revision
               </Button>
-              <Button disabled={saving} onClick={() => setDraft(null)}>
-                Cancel
-              </Button>
-            </Row>
+            </DialogActions>
           </Stack>
         </Dialog>
       )}

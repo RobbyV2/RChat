@@ -464,13 +464,14 @@ const LINK_SIZE: Record<LinkSize, string> = { xs: ' text-xs', sm: ' text-sm' }
 export const linkLook = (tone: LinkTone = 'primary', underlined = false, size?: LinkSize) =>
   `max-w-full min-w-0 items-center gap-1 rounded-sm text-left wrap-anywhere ${LINK_TONE[tone]}${size ? LINK_SIZE[size] : ''} underline-offset-2 ${underlined ? 'underline' : 'hover-idle:underline'} ${LABELLED}`
 
-// One choice of a few, as a chip: the chosen one is filled.
+// Reactions and thread actions share a line. Keep the hit area even when only the icon is shown.
+// A chosen reaction emphasizes its count. A chosen filter fills its pill.
 export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
   variant === 'reaction'
-    ? `app-target h-7 max-w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-sm font-medium tabular-nums select-none ${FOCUS} ${OFF} ${
+    ? `app-target [--app-touch-size:44px] min-h-7 min-w-7 max-w-full items-center justify-center gap-1 rounded-md px-1 text-sm wrap-anywhere tabular-nums select-none @max-[6rem]/reactions:px-0 ${INSET_FOCUS} ${OFF} ${HOVER} ${
         on
-          ? 'edge-primary bg-primary/15 text-primary'
-          : 'border-transparent bg-surface-container-high text-on-surface-variant hover-idle:edge-outline-variant hover-idle:text-on-surface'
+          ? 'font-semibold text-primary'
+          : 'font-medium text-on-surface-variant hover-idle:text-on-surface expanded:text-primary'
       }`
     : `app-filter max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-2 py-1 text-sm font-medium ${LABELLED} ${
         on
@@ -501,13 +502,16 @@ const BADGE_TONE: Record<BadgeTone, string> = {
   error: 'bg-error-container text-on-error-container',
 }
 
-// A count on a small round badge.
+// Center the visible label in its flex badge by cap height. Engines without
+// text-box trimming keep the centered line box.
+export const badgeLabelLook = '[text-box-trim:trim-both] [text-box-edge:cap_alphabetic]'
+
 export const badgeLook = (tone: BadgeTone) =>
   `h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1 text-2xs leading-none font-bold tabular-nums ${BADGE_TONE[tone]}`
 
-// A short label on a pill.
+// Keep a full line of room inside a pill even when the label's line box is trimmed.
 export const pillLook = (tone: BadgeTone) =>
-  `max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs leading-4 font-medium wrap-anywhere tabular-nums ${BADGE_TONE[tone]}`
+  `max-w-full min-h-5 min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs leading-4 font-medium wrap-anywhere tabular-nums ${BADGE_TONE[tone]}`
 
 // Looks of single controls that only one screen uses. Their padding is fixed here, like every
 // control's, so the screen that places them sets none.

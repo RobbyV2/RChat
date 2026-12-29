@@ -15,7 +15,7 @@ import { formatStamp, fullTime, STAMP_MAX } from '../../lib/timestamps'
 import { IconButton, ListRow, Pill } from '../controls'
 import { Covered } from '../covered'
 import { HostChip } from '../host_chip'
-import { Row, Stack } from '../layout'
+import { FirstLine, Row, Stack } from '../layout'
 import { EmptyState, PanelRows } from '../layout/panel_list'
 import { Name } from '../name'
 import { Masked } from '../ui'
@@ -79,7 +79,7 @@ function DateStamp({ seconds, now }: { seconds: number; now: number }) {
     <time
       dateTime={date.toISOString()}
       {...tooltipText(fullTime(ms))}
-      className="max-w-full truncate text-xs tabular-nums"
+      className="max-w-full self-baseline truncate text-xs tabular-nums"
     >
       {formatStamp(ms, date.toDateString() === new Date(now).toDateString() ? 't' : 'd', now)}
     </time>
@@ -114,14 +114,18 @@ function Details({ row, now }: { row: LetterRow; now: number }) {
   return (
     <Row as="span" gap="xs" lineGap="3xs" text="xs" wrap>
       {stamp(snoozeUntil) && (
-        <Row as="span" gap="2xs" place="min-w-0" look="text-primary">
-          <AlarmClock aria-hidden size={14} className="shrink-0" />
+        <Row as="span" gap="2xs" align="start" ink="primary">
+          <FirstLine>
+            <AlarmClock aria-hidden size={14} />
+          </FirstLine>
           <span className="wrap-anywhere">Snoozed until {whenText(snoozeUntil * 1000, now)}</span>
         </Row>
       )}
       {stamp(followUpAt) && (
-        <Row as="span" gap="2xs" place="min-w-0" look="text-primary">
-          <BellRing aria-hidden size={14} className="shrink-0" />
+        <Row as="span" gap="2xs" align="start" ink="primary">
+          <FirstLine>
+            <BellRing aria-hidden size={14} />
+          </FirstLine>
           <span className="wrap-anywhere">
             {followUpAt * 1000 <= now
               ? 'Follow up now'
@@ -151,66 +155,52 @@ function Summary({
   carriers: Carriers
   pinButton: boolean
 }) {
-  const Status = row.unread ? Mail : MailOpen
   return (
-    <Stack as="span" gap="3xs" place="min-w-0">
-      <Row as="span" gap="xs" lineGap="3xs" wrap>
-        <Row
-          as="span"
-          gap="xs"
-          place="min-w-0 max-w-full grow basis-24 @xl:flex-none @xl:w-1/4"
-          look={row.unread ? 'font-semibold' : 'font-medium'}
-        >
-          <Status
-            size={15}
-            aria-hidden
-            className={row.unread ? 'shrink-0 text-primary' : 'shrink-0 text-on-surface-variant'}
-          />
-          <span className="sr-only">{row.unread ? 'Unread' : 'Read'}</span>
-          <People row={row} carriers={carriers} />
-          {row.count != null && row.count > 1 && (
-            <span className="max-w-full truncate text-xs text-on-surface-variant">
-              {row.count}
-              <span className="sr-only"> messages</span>
-            </span>
-          )}
-        </Row>
-        <Row
-          as="span"
-          gap="xs"
-          place="ml-auto min-w-0 max-w-full @xl:order-last"
-          look={row.unread ? 'font-semibold text-primary' : 'text-on-surface-variant'}
-        >
-          {row.pinned &&
-            (pinButton ? (
-              <span className="sr-only">Pinned</span>
-            ) : (
-              <Pin size={14} aria-label="Pinned" className="shrink-0 text-primary" />
-            ))}
-          {row.muted && <VolumeX size={14} aria-label="Muted" className="shrink-0" />}
-          {row.hasFiles && (
-            <Paperclip size={14} aria-label="Has attachments" className="shrink-0" />
-          )}
-          <DateStamp seconds={row.lastAt} now={now} />
-        </Row>
-        <Stack as="span" gap="3xs" place="min-w-0 w-full @xl:flex-1">
-          <Covered
-            what="title"
-            dir="auto"
-            look={row.unread ? 'truncate font-semibold' : 'truncate'}
-          >
-            <Masked text={row.subject || '(No subject)'} />
-          </Covered>
-          {row.request && <span className="sr-only">Request</span>}
-          {row.snippet && (
-            <Covered what="preview" dir="auto" look="truncate text-xs text-on-surface-variant">
-              <Masked text={row.snippet} />
-            </Covered>
-          )}
-          <Details row={row} now={now} />
-        </Stack>
+    <Row as="span" gap="xs" lineGap="3xs" wrap align="baseline">
+      <Row
+        as="span"
+        gap="xs"
+        place="min-w-0 max-w-full grow basis-20 @xl:flex-none @xl:w-1/4"
+        look={row.unread ? 'font-semibold' : 'font-medium'}
+      >
+        <span className="sr-only">{row.unread ? 'Unread' : 'Read'}</span>
+        <People row={row} carriers={carriers} />
+        {row.count != null && row.count > 1 && (
+          <span className="max-w-full shrink-0 truncate text-xs tabular-nums text-on-surface-variant">
+            {row.count}
+            <span className="sr-only"> messages</span>
+          </span>
+        )}
       </Row>
-    </Stack>
+      <Row
+        as="span"
+        gap="xs"
+        place="ml-auto min-w-0 max-w-full @xl:order-last"
+        look={row.unread ? 'font-semibold text-primary' : 'text-on-surface-variant'}
+      >
+        {row.pinned &&
+          (pinButton ? (
+            <span className="sr-only">Pinned</span>
+          ) : (
+            <Pin size={14} aria-label="Pinned" className="shrink-0 text-primary" />
+          ))}
+        {row.muted && <VolumeX size={14} aria-label="Muted" className="shrink-0" />}
+        {row.hasFiles && <Paperclip size={14} aria-label="Has attachments" className="shrink-0" />}
+        <DateStamp seconds={row.lastAt} now={now} />
+      </Row>
+      <Stack as="span" gap="3xs" place="min-w-0 w-full @xl:flex-1">
+        <Covered what="title" dir="auto" look={row.unread ? 'truncate font-semibold' : 'truncate'}>
+          <Masked text={row.subject || '(No subject)'} />
+        </Covered>
+        {row.request && <span className="sr-only">Request</span>}
+        {row.snippet && (
+          <Covered what="preview" dir="auto" look="truncate text-xs text-on-surface-variant">
+            <Masked text={row.snippet} />
+          </Covered>
+        )}
+        <Details row={row} now={now} />
+      </Stack>
+    </Row>
   )
 }
 
@@ -278,19 +268,20 @@ export function LetterList({
 
   if (!rows.length)
     return (
-      <EmptyState ref={list} icon={MailOpen}>
+      <EmptyState contained ref={list} icon={MailOpen}>
         {empty}
       </EmptyState>
     )
   return (
-    <PanelRows label="Letters" ref={list} divided>
+    <PanelRows label="Letters" ref={list} contained divided>
       {rows.map((row, index) => {
+        const Status = row.unread ? Mail : MailOpen
         const stop = chosen === row ? 0 : -1
         const remember = () => {
           if (focused?.cid !== row.cid || focused.index !== index) focus({ cid: row.cid, index })
         }
         return (
-          <Row as="li" gap="none" key={row.cid} place="min-w-0">
+          <Row as="li" gap="2xs" key={row.cid}>
             <ListRow
               current={selected === row.cid}
               data-letter-id={row.cid}
@@ -298,6 +289,15 @@ export function LetterList({
               place="flex-1"
               wrap
               aria-keyshortcuts="ArrowUp ArrowDown Home End PageUp PageDown J K"
+              leading={
+                <Status
+                  size={18}
+                  aria-hidden
+                  className={
+                    row.unread ? 'shrink-0 text-primary' : 'shrink-0 text-on-surface-variant'
+                  }
+                />
+              }
               label={<Summary row={row} now={now} carriers={carriers} pinButton={!!onPin} />}
               onClick={() => onOpen(row.cid)}
               onFocus={remember}

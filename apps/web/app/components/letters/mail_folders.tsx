@@ -199,8 +199,8 @@ export function MailFolders({
   const selected = folders[current]
   return (
     <Inset pad="sm" inset="bar" place="min-w-0 max-w-full">
-      <Row gap="sm" wrap place="min-w-0">
-        <Stack gap="none" place="min-w-0 max-w-full grow basis-32">
+      <Row gap="sm" wrap justify="end">
+        <Stack gap="none" place="max-w-full flex-auto">
           <ListRow
             ref={trigger}
             data-letter-folders=""
@@ -327,7 +327,7 @@ export function MailToolbar({
       border="bottom"
       place="min-w-0 max-w-full shrink-0"
     >
-      <Row gap="xs" wrap place="min-w-0">
+      <Row gap="xs" wrap place="min-h-10 md:min-h-9">
         <Stack gap="none" place="min-w-0 max-w-full grow basis-32">
           <TextField
             type="search"
@@ -346,7 +346,7 @@ export function MailToolbar({
             }}
           />
         </Stack>
-        <Row gap="2xs" wrap place="min-w-0 max-w-full">
+        <Row gap="2xs" wrap justify="end" place="ml-auto max-w-full">
           {onFilter && <FilterButton filter={filter} change={onFilter} />}
           <IconButton icon={RefreshCw} label="Refresh letters" onClick={onRefresh} />
           {onCompose && <Compose onCompose={onCompose} />}

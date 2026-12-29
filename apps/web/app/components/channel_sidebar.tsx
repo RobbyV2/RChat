@@ -62,7 +62,7 @@ import { look } from '../lib/motion/play'
 // Use the rows' own current and unmuted unread markers. The leading bar takes
 // no space, so switching conversations doesn't move the names or drag targets.
 const base = [
-  'flex h-full w-drawer-channels shrink-0 flex-col bg-surface-container-low text-on-surface md:w-pane-channels',
+  '@container/navigation flex h-full w-drawer-channels shrink-0 flex-col bg-surface-container-low text-on-surface md:w-pane-channels',
   '**:current:relative **:current:before:absolute **:current:before:inset-y-2 **:current:before:start-0',
   '**:current:before:w-1 **:current:before:rounded-full **:current:before:bg-primary',
   '**:data-unread-target:font-semibold **:data-unread-target:not-current:text-on-surface',
@@ -649,7 +649,7 @@ function DmSidebar({ dmId }: { dmId: number }) {
                             .filter(p => p.username === row.username)
                             .map(p => ({
                               row: p,
-                              label: p.display + ' · P2P · ' + row.username + ' · ' + g.name,
+                              label: p.display + ' · ' + row.username + ' · ' + g.name,
                             }))}
                         />
                       </P2pProvider>

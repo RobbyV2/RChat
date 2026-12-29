@@ -6,8 +6,9 @@ import { recordPatch } from '../../lib/apps/records_form'
 import { collectionPage, type Page } from '../../lib/apps/templates'
 import { AppByline } from '../app_preview'
 import { Button, Select, TextField } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Inset, Row, Stack, Surface } from '../layout'
 import { Masked } from '../ui'
+import { FieldGrid } from './view_layout'
 import { creationFields, FieldValue, RecordInputs, useRecordDraft } from './records_fields'
 import { RecordBoard, RecordCalendar, RecordChart, RecordTable } from './records_views'
 
@@ -31,16 +32,18 @@ export function LayoutEditor({
   const fieldKey = mode === 'board' ? 'column_field' : mode === 'calendar' ? 'start' : 'x'
   return (
     <Stack gap="sm">
-      <TextField
-        label="Page title"
-        value={page.title}
-        onChange={e => change({ ...page, title: e.target.value })}
-      />
-      <TextField
-        label="Route"
-        value={page.route}
-        onChange={e => change({ ...page, route: e.target.value })}
-      />
+      <FieldGrid>
+        <TextField
+          label="Page title"
+          value={page.title}
+          onChange={e => change({ ...page, title: e.target.value })}
+        />
+        <TextField
+          label="Route"
+          value={page.route}
+          onChange={e => change({ ...page, route: e.target.value })}
+        />
+      </FieldGrid>
       <Select
         label="Layout"
         value={mode}
@@ -241,7 +244,7 @@ export function BuilderPreview({
         Sample data only. Nothing you enter here is sent or saved.
       </p>
       <div className="min-w-0 overflow-x-auto contain-paint">
-        <Stack gap="sm">
+        <Inset pad="xs" gap="sm">
           <strong>
             <Masked text={page.title} />
           </strong>
@@ -251,7 +254,7 @@ export function BuilderPreview({
             page={page}
             collection={collection}
           />
-        </Stack>
+        </Inset>
       </div>
     </Surface>
   )

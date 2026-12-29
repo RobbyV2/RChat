@@ -4,7 +4,7 @@ import { siteDefaults } from '../../lib/policy'
 import { Covered } from '../covered'
 import { ask, asked, sendTo } from '../../lib/asks'
 import { Name, NameInput } from '../name'
-import { handleName, serverCalled, serverName } from '../../lib/names'
+import { handleName, serverCalled } from '../../lib/names'
 import { useId, useState, type ReactNode } from 'react'
 import { Check, Copy, X } from 'lucide-react'
 import {
@@ -29,6 +29,7 @@ import { Row, Stack, Surface } from '../layout'
 import { Dialog, DialogActions, FieldError, fieldCls } from '../ui'
 import { useCopied } from '../../lib/use_copied'
 import { useAccountChanges } from './account_state'
+import { AdminServerName } from './names'
 import { AdminServerGlyph, ServerMatches } from './server_matches'
 import { listOf } from '../../lib/admin_servers'
 import { profilePasswords, profileServers, type AccessProfile } from '../../lib/admin/access'
@@ -150,22 +151,12 @@ export function ServerSearch({
             <ListRow
               key={sv.name}
               leading={<AdminServerGlyph server={sv} />}
-              variant="card"
+              wrap
               onClick={() => {
                 setQ('')
                 onPick(sv)
               }}
-              label={
-                <>
-                  <Name of={serverName(sv)} />{' '}
-                  <Name
-                    of={serverCalled(sv.name)}
-                    before="("
-                    after=")"
-                    look="text-on-surface-variant"
-                  />
-                </>
-              }
+              label={<AdminServerName server={sv} />}
             />
           )
         }

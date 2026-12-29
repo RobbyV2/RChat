@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { ExternalLink, Flag, Heart, MoreHorizontal, Repeat2, Reply, Undo2 } from 'lucide-react'
+import { Ellipsis, ExternalLink, Flag, Heart, MessageCircle, Repeat2, Undo2 } from 'lucide-react'
 import type { ApAccount, ApPost } from '../../lib/api/gen'
 import type { ActivityPubClient, Interaction, Reaction } from '../../lib/activitypub/client'
 import { handleOf, originalLink } from '../../lib/activitypub/model'
@@ -13,13 +13,14 @@ import { Button, IconButton, LinkButton } from '../controls'
 import { Covered } from '../covered'
 import { Row, Stack, Surface } from '../layout'
 import { Name } from '../name'
+import { PostText } from '../profile_posts/content'
 import { MessageTime } from '../timestamp'
 import { DialogActions, FieldError, Masked, Note } from '../ui'
 import { AccountActions, ActorName, useChange, Write } from './actions'
 
 function When({ seconds }: { seconds: number }) {
   return Number.isSafeInteger(seconds) && Math.abs(seconds) <= STAMP_MAX ? (
-    <MessageTime ts={seconds} className="text-xs text-on-surface-variant" />
+    <MessageTime ts={seconds} className="text-xs wrap-anywhere text-on-surface-variant" />
   ) : null
 }
 
@@ -58,8 +59,10 @@ export function FederatedPost({
     <Surface as="article" tone="low" radius="lg" pad="md" gap="sm" place="min-w-0">
       {booster && (
         <Row gap="xs" text="xs" ink="muted" wrap>
-          <Repeat2 size={15} aria-hidden />
-          Boosted by
+          <Row as="span" gap="2xs">
+            <Repeat2 size={14} aria-hidden className="shrink-0" />
+            Boosted by
+          </Row>
           <LinkButton
             place="min-w-0 max-w-full"
             aria-expanded={panel === 'booster'}
@@ -77,11 +80,11 @@ export function FederatedPost({
           <ActorName actor={post.author} />
           <Row gap="xs" wrap text="xs" ink="muted">
             <When seconds={post.published_at} />
-            {post.reply_to && <span>Reply</span>}
+            {post.reply_to && <span>In reply to another post</span>}
           </Row>
         </Stack>
         <IconButton
-          icon={MoreHorizontal}
+          icon={Ellipsis}
           label="Manage author"
           aria-expanded={panel === 'author'}
           onClick={() => toggle('author')}
@@ -90,10 +93,8 @@ export function FederatedPost({
       {panel === 'author' && (
         <AccountActions key={post.author.id} client={client} actor={post.author} update={update} />
       )}
-      <Covered as="p" what="status" dir="auto" look="text-sm whitespace-pre-wrap wrap-anywhere">
-        <Masked text={post.body} />
-      </Covered>
-      <Row gap="2xs" wrap>
+      <PostText text={post.body} />
+      <Row as="footer" gap="2xs" wrap>
         {(client.can.like || post.liked) && (
           <Button
             icon={Heart}
@@ -110,6 +111,7 @@ export function FederatedPost({
             icon={Repeat2}
             variant={post.announced ? 'tonal' : 'text'}
             aria-pressed={post.announced}
+            aria-expanded={post.announced ? undefined : panel === 'boost'}
             disabled={change.busy}
             onClick={() => (post.announced ? react('announce', false) : toggle('boost'))}
           >
@@ -118,7 +120,7 @@ export function FederatedPost({
         )}
         {client.can.reply && (
           <Button
-            icon={Reply}
+            icon={MessageCircle}
             aria-expanded={panel === 'reply'}
             disabled={change.busy}
             onClick={() => toggle('reply')}
@@ -126,22 +128,22 @@ export function FederatedPost({
             Reply
           </Button>
         )}
-        <Button
-          icon={Flag}
-          aria-expanded={panel === 'report'}
-          disabled={change.busy}
-          onClick={() => toggle('report')}
-        >
-          Report post
-        </Button>
-        {link && (
+        <Row gap="2xs" place="ml-auto" wrap>
           <IconButton
-            place="ml-auto"
-            icon={ExternalLink}
-            label="Open original post"
-            onClick={() => openMessageLink(account, link, null, false)}
+            icon={Flag}
+            label="Report post"
+            aria-expanded={panel === 'report'}
+            disabled={change.busy}
+            onClick={() => toggle('report')}
           />
-        )}
+          {link && (
+            <IconButton
+              icon={ExternalLink}
+              label="Open original post"
+              onClick={() => openMessageLink(account, link, null, false)}
+            />
+          )}
+        </Row>
       </Row>
       {panel === 'boost' && !post.announced && client.can.announce && (
         <>

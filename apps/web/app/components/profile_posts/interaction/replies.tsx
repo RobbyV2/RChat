@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeft, MessageCircle, RefreshCw, Send } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, MessageCircle, RefreshCw, Send } from 'lucide-react'
 import type { ProfilePostAudience } from '../../../lib/api/gen'
 import { plural } from '../../../lib/bytes'
 import { useAccount, useStore } from '../../../lib/client/react'
@@ -9,12 +9,7 @@ import { accountLabel, personName } from '../../../lib/names'
 import { shownUser } from '../../../lib/people'
 import { useLive } from '../../../lib/place/react'
 import { profileEditBlock } from '../../../lib/policy'
-import {
-  AUDIENCES,
-  postProblem,
-  type Post,
-  type PostSource,
-} from '../../../lib/profile_posts/model'
+import { postProblem, type Post, type PostSource } from '../../../lib/profile_posts/model'
 import { mayAttach, photoLimit, photoProblem } from '../../../lib/profile_posts/photo'
 import { warningProblem } from '../../../lib/profile_posts/polls'
 import {
@@ -25,13 +20,14 @@ import {
 } from '../../../lib/profile_posts/replies'
 import { useSocialAccess } from '../../../lib/profile_posts/social_access'
 import { formatQualified } from '../../../lib/qualified'
-import { Button, IconButton, Select, TextArea, TextField } from '../../controls'
+import { Button, Chip, IconButton, Select, TextField } from '../../controls'
 import { Covered } from '../../covered'
 import { Row, Stack, Surface } from '../../layout'
 import { Loaded, useAccountWork, useAction, useRefreshOn } from '../../loaded'
 import { Name } from '../../name'
 import { MessageTime } from '../../timestamp'
 import { Dialog, FieldError, Masked } from '../../ui'
+import { audienceLabel, PostAudience, PostText, PostTextField } from '../content'
 import { HostedPicker, usePostDraft } from '../media_picker'
 import { PostPhoto } from '../photo'
 import { PostPoll } from './polls'
@@ -53,15 +49,16 @@ function ReplyForm({ source, post, changed }: Props) {
   const description = useId()
   if (!source.viewer || !policy?.profile_posts || !policy.post_replies || denied) return null
   const choices = replyAudiences(post, policy.public_posts)
+  const bodyError = postProblem(body)
+  const warningError = warningProblem(warning)
   const problem = !choices.includes(audience)
     ? 'Choose a smaller audience to continue.'
-    : (warningProblem(warning) ??
-      postProblem(body) ??
-      (photo && photoProblem(photo, 'hosted', max)))
+    : (warningError ?? bodyError ?? (photo && photoProblem(photo, 'hosted', max)))
   return (
     <Stack
       as="form"
       gap="sm"
+      look="wrap-anywhere"
       aria-label="Reply to this post"
       onSubmit={event => {
         event.preventDefault()
@@ -83,48 +80,50 @@ function ReplyForm({ source, post, changed }: Props) {
           look="wrap-anywhere"
         />
       </Row>
-      <TextArea
+      <PostTextField
         label="Your reply"
-        dir="auto"
         value={body}
-        rows={3}
-        resize="y"
         disabled={action.busy}
-        aria-describedby={description}
-        onChange={event => write(event.target.value)}
+        wrong={!!body.trim() && !!bodyError}
+        onChange={write}
       />
       <TextField
         label="Content warning (optional)"
         value={warning}
+        dir="auto"
+        wrong={!!warningError}
         disabled={action.busy}
         onChange={event => warn(event.target.value)}
       />
-      <Select
-        label="Who can read your reply?"
-        value={audience}
-        disabled={action.busy}
-        onChange={event => {
-          const next = choices.find(value => value === event.target.value)
-          if (next) choose(next)
-        }}
-      >
-        {choices.map(value => (
-          <option key={value} value={value}>
-            {AUDIENCES[value]}
-          </option>
-        ))}
-      </Select>
-      <Row id={description} gap="xs" wrap justify="between" text="xs" ink="muted">
-        <span>
+      <Stack gap="xs">
+        <Select
+          label="Who can read your reply?"
+          fill
+          aria-describedby={description}
+          value={audience}
+          disabled={action.busy}
+          onChange={event => {
+            const next = choices.find(value => value === event.target.value)
+            if (next) choose(next)
+          }}
+        >
+          {choices.map(value => (
+            <option key={value} value={value}>
+              {audienceLabel(value, policy.post_rss)}
+            </option>
+          ))}
+        </Select>
+        <PostAudience id={description} audience={audience}>
           {audience === 'private'
             ? 'Only you will see this reply.'
             : audience === 'public'
-              ? 'Guests can read this reply on your public profile.'
+              ? policy.guest_posts
+                ? 'Guests can read this reply on your public profile.'
+                : 'Guest access is off. Visitors may see public replies if guest access is enabled later.'
               : 'Signed-in readers of your profile can see this reply.'}
-        </span>
-        <span>{Array.from(body.trim()).length} / 500</span>
-      </Row>
-      <FieldError message={body.trim() && problem ? problem : action.error} />
+        </PostAudience>
+      </Stack>
+      <FieldError message={warningError ?? (body.trim() && problem ? problem : action.error)} />
       <Row gap="xs" justify="end" wrap>
         <HostedPicker
           source={source}
@@ -137,7 +136,14 @@ function ReplyForm({ source, post, changed }: Props) {
           max={max}
           busy={action.busy}
         />
-        <Button type="submit" variant="filled" icon={Send} disabled={!!problem} busy={action.busy}>
+        <Button
+          type="submit"
+          variant="filled"
+          place="max-w-full"
+          icon={Send}
+          disabled={!!problem}
+          busy={action.busy}
+        >
           Post reply
         </Button>
       </Row>
@@ -161,9 +167,9 @@ function ThreadPost({ post, source, select }: Props & { select?: (id: number) =>
           <Name of={personName(shownUser(post.user, null), own)} withUsername fit="line" />
         </span>
         <Row gap="xs" text="xs" ink="muted" wrap>
-          <MessageTime ts={post.created / 1000} />
+          <MessageTime ts={post.created / 1000} className="wrap-anywhere" />
           {post.edited !== null && 'Edited'}
-          <span>{post.audience === 'public' ? 'Public' : AUDIENCES[post.audience]}</span>
+          <PostAudience audience={post.audience} />
         </Row>
       </Row>
       {guarded && (
@@ -173,6 +179,8 @@ function ThreadPost({ post, source, select }: Props & { select?: (id: number) =>
           </Covered>
           <Button
             variant="tonal"
+            place="max-w-full"
+            icon={shown ? EyeOff : Eye}
             aria-expanded={shown}
             aria-controls={body}
             onClick={() => reveal(shown ? null : post)}
@@ -184,16 +192,18 @@ function ThreadPost({ post, source, select }: Props & { select?: (id: number) =>
       <Stack id={body} gap="xs" hidden={!shown}>
         {shown && (
           <>
-            <Covered as="p" what="status" dir="auto" look="whitespace-pre-wrap wrap-anywhere">
-              <Masked text={post.body} own={own} />
-            </Covered>
+            <PostText text={post.body} own={own} />
             {(post.image || post.media) && <PostPhoto post={post} source={source} />}
             {post.poll && <PostPoll post={post} source={source} />}
           </>
         )}
       </Stack>
       {select && (
-        <Button place="self-start" icon={MessageCircle} onClick={() => select(Number(post.id))}>
+        <Button
+          place="self-start max-w-full"
+          icon={MessageCircle}
+          onClick={() => select(Number(post.id))}
+        >
           {count ? plural(count, 'reply', 'replies') : source.viewer ? 'Reply' : 'View thread'}
         </Button>
       )}
@@ -336,9 +346,15 @@ export function PostReplies(props: Props) {
     return null
   return (
     <>
-      <Button icon={MessageCircle} aria-haspopup="dialog" onClick={() => show(true)}>
+      <Chip
+        as="action"
+        variant="reaction"
+        icon={MessageCircle}
+        aria-haspopup="dialog"
+        onClick={() => show(true)}
+      >
         {count ? plural(count, 'reply', 'replies') : earlier ? 'View thread' : 'Reply'}
-      </Button>
+      </Chip>
       {open && <Conversation {...props} close={() => show(false)} />}
     </>
   )

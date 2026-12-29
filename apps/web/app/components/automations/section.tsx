@@ -14,6 +14,7 @@ import {
   type Rec,
 } from '../../lib/automation_builder'
 import type { AutomationRow, AutomationState } from '../../lib/automation_source'
+import { ROW_INSET } from '../../lib/layout'
 import {
   automationsOf,
   clearRequestedAutomation,
@@ -26,9 +27,9 @@ import { time } from '../../lib/platform/time'
 import { whenText } from '../../lib/scheduled'
 import { errorText } from '../../lib/store'
 import { Button, ListRow, Tick, TextField } from '../controls'
-import { Grid, Row, Stack, Surface } from '../layout'
+import { Grid, Inset, Row, Stack, Surface } from '../layout'
 import { Name } from '../name'
-import { SettingSwitch } from '../settings_fields'
+import { SettingNotes, SettingSwitch } from '../settings_fields'
 import { Chips, FieldError } from '../ui'
 import { useAction } from '../loaded'
 import { AutomationBuilder } from './builder'
@@ -93,7 +94,7 @@ function AutomationLine({
           }`
   return (
     <Stack gap="2xs" as="li" data-automation-row={row.id}>
-      <Row gap="sm" align="start" wrap lineGap="none">
+      <Row gap="none" align="start" wrap>
         <Tick
           row
           checked={row.enabled}
@@ -163,17 +164,19 @@ function PresetGallery({
   const manages = useLive(at.manages)
   return (
     <Stack gap="md" look="wrap-anywhere" data-automation-presets>
-      <Row gap="sm" wrap>
-        <p className="grow font-medium">Presets</p>
-        <Button onClick={onBack}>Back</Button>
-      </Row>
-      <FieldError message={error} />
-      {all === null && !error && <p className="text-sm text-on-surface-variant">Loading…</p>}
+      <Inset pad={ROW_INSET.pad} inset="sides" gap="sm">
+        <Row gap="sm" wrap justify="end">
+          <h2 className="grow font-medium">Presets</h2>
+          <Button onClick={onBack}>Back</Button>
+        </Row>
+        <FieldError message={error} />
+        {all === null && !error && <p className="text-sm text-on-surface-variant">Loading…</p>}
+      </Inset>
       {all && (
         <Grid cols="cards" gap="sm">
           {all.map(p => (
             <Surface key={p.id} pad="md" gap="xs" tone="low" data-preset={p.id}>
-              <p className="font-medium">{p.name}</p>
+              <h3 className="font-medium">{p.name}</h3>
               <p className="text-sm text-on-surface-variant">{p.summary}</p>
               {p.needs.length > 0 && (
                 <p className="text-xs text-on-surface-variant">Needs: {p.needs.join(', ')}</p>
@@ -183,11 +186,14 @@ function PresetGallery({
                   Sets up {p.automations.length} automations
                 </p>
               )}
-              <Row gap="none" justify="end">
-                <Button variant="tonal" disabled={!manages} onClick={() => onPick(p)}>
-                  Set up
-                </Button>
-              </Row>
+              <Button
+                variant="tonal"
+                place="mt-auto self-end"
+                disabled={!manages}
+                onClick={() => onPick(p)}
+              >
+                Set up
+              </Button>
             </Surface>
           ))}
         </Grid>
@@ -289,71 +295,81 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
   const setPaused = (paused: boolean) => settle(at.source.setPaused(paused))
   const setMemory = (on: boolean) => settle(at.source.setRoleMemory(on))
   return (
-    <Stack gap="lg" data-automations-section>
-      {requested && !linked && (
-        <p role="status" className="text-sm text-on-surface-variant">
-          This automation is unavailable.
-        </p>
-      )}
-      <Row gap="sm" wrap justify="end">
-        <Button icon={LayoutGrid} onClick={() => setView({ kind: 'presets' })}>
-          Presets
-        </Button>
-        <Button
-          variant="filled"
-          icon={Plus}
-          disabled={!manages}
-          onClick={() => edit({ row: null, start: blankAutomation(), next: [], step: null })}
-        >
-          New
-        </Button>
-      </Row>
-      {!manages && (
-        <p className="text-sm text-on-surface-variant">
-          Only members who manage automations change these.
-        </p>
-      )}
-      <SettingSwitch
-        label="Pause all automations"
-        hint="Locked ones keep running."
-        value={state.paused}
-        disabled={!manages || pausing}
-        onChange={setPaused}
-      />
-      <Stack gap="2xs" data-role-memory>
-        <SettingSwitch
-          label="Give back roles when people rejoin"
-          hint="Roles without permissions come back if they return within 30 days."
-          value={state.roleMemory !== null}
-          disabled={!remembers || pausing}
-          onChange={setMemory}
-        />
-        {state.roleMemory !== null && (
-          <p className="text-xs text-on-surface-variant">
-            Turned on by <Name of={at.ownerName(state.roleMemory)} />. Only roles they may give come
-            back.
+    <Stack gap="sm" look="wrap-anywhere" data-automations-section>
+      <Inset pad={ROW_INSET.pad} inset="sides" gap="sm">
+        {requested && !linked && (
+          <p role="status" className="text-sm text-on-surface-variant">
+            This automation is unavailable.
           </p>
         )}
+        <Row gap="sm" wrap justify="end">
+          <Button icon={LayoutGrid} onClick={() => setView({ kind: 'presets' })}>
+            Presets
+          </Button>
+          <Button
+            variant="filled"
+            icon={Plus}
+            disabled={!manages}
+            onClick={() => edit({ row: null, start: blankAutomation(), next: [], step: null })}
+          >
+            New
+          </Button>
+        </Row>
+        {!manages && (
+          <p className="text-sm text-on-surface-variant">
+            Only members who manage automations change these.
+          </p>
+        )}
+      </Inset>
+      <Stack gap="none">
+        <SettingSwitch
+          label="Pause all automations"
+          hint="Locked ones keep running."
+          value={state.paused}
+          disabled={!manages || pausing}
+          onChange={setPaused}
+        />
+        <Stack gap="none" data-role-memory>
+          <SettingSwitch
+            label="Give back roles when people rejoin"
+            hint="Roles without permissions come back if they return within 30 days."
+            value={state.roleMemory !== null}
+            disabled={!remembers || pausing}
+            onChange={setMemory}
+          />
+          {state.roleMemory !== null && (
+            <SettingNotes>
+              <p className="text-xs text-on-surface-variant">
+                Turned on by <Name of={at.ownerName(state.roleMemory)} />. Only roles they may give
+                come back.
+              </p>
+            </SettingNotes>
+          )}
+        </Stack>
       </Stack>
       {state.automations.length > 0 && (
-        <Stack gap="sm">
-          <TextField
-            maxWidth={72}
-            label="Search automations"
-            labelShown={false}
-            placeholder="Search"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-          />
-          <Chips label="Show" value={filter} options={FILTERS} onChange={setFilter} />
-        </Stack>
+        <SettingNotes>
+          <Row gap="sm" wrap>
+            <TextField
+              basis={48}
+              label="Search automations"
+              labelShown={false}
+              placeholder="Search"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+            <Chips label="Show" value={filter} options={FILTERS} onChange={setFilter} />
+          </Row>
+        </SettingNotes>
       )}
-      {state.automations.length === 0 ? (
-        <p className="text-sm text-on-surface-variant">
-          No automations yet. Start from a preset, or make a new one.
-        </p>
-      ) : shown.length === 0 ? (
-        <p className="text-sm text-on-surface-variant">None match.</p>
+      {shown.length === 0 ? (
+        <SettingNotes>
+          <p className="text-sm text-on-surface-variant">
+            {state.automations.length === 0
+              ? 'No automations yet. Start from a preset, or make a new one.'
+              : 'None match.'}
+          </p>
+        </SettingNotes>
       ) : (
         <Stack as="ul" gap="sm" aria-label="Automations">
           {shown.map(row => (
@@ -369,9 +385,11 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
         </Stack>
       )}
       {unfilled(state.automations.map(a => a.body)) > 0 && (
-        <p className="text-xs text-on-surface-variant">
-          Some automations name a channel or role still to pick.
-        </p>
+        <SettingNotes>
+          <p className="text-xs text-on-surface-variant">
+            Some automations name a channel or role still to pick.
+          </p>
+        </SettingNotes>
       )}
     </Stack>
   )

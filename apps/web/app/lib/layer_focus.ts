@@ -61,7 +61,13 @@ export function keepTabInside(panel: HTMLElement, e: TabEvent) {
   // its portal is elsewhere in the document. The front layer owns Tab.
   if (e.key !== 'Tab' || e.defaultPrevented || layerAbove(panel)) return
   const stops = tabStops(panel)
-  const now = panel.ownerDocument.activeElement
+  // The document reports the host of a protected prompt. Inside its own
+  // shadow tree the active element is the actual button or field.
+  const root = panel.getRootNode?.()
+  const now =
+    root && 'activeElement' in root
+      ? (root as Document | ShadowRoot).activeElement
+      : panel.ownerDocument.activeElement
   const index = stops.findIndex(el => el === now)
   if (index === -1 && now && now !== panel && panel.contains(now)) {
     // A search jump or heading can hold programmatic focus with tabindex=-1. Tab should

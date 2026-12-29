@@ -369,9 +369,11 @@ function AccountCard() {
   const me = useStore(s => s.me)
   const { label, host } = useInstanceLabel()
   return (
-    <Surface data-account-card pad="md" gap="sm">
-      <Row gap="sm">
-        {me ? <UserAvatar person={asAccount(me, 'own')} size={48} /> : <GuestAvatar size={48} />}
+    <Surface data-account-card pad="md">
+      <Grid cols="pair" align="center" gap="sm">
+        <Row as="span" gap="none" place="justify-self-center">
+          {me ? <UserAvatar person={asAccount(me, 'own')} size={48} /> : <GuestAvatar size={48} />}
+        </Row>
         <div className="min-w-0 wrap-anywhere">
           <Name
             as="p"
@@ -389,10 +391,8 @@ function AccountCard() {
             <p className="text-sm text-on-surface-variant">Browsing without an account</p>
           )}
         </div>
-      </Row>
-      <div aria-hidden className="border-t border-outline-variant" />
-      <Row gap="sm">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-container text-on-primary-container">
+        <div aria-hidden className="col-span-full border-t border-outline-variant" />
+        <span className="flex size-8 items-center justify-center justify-self-center rounded-lg bg-primary-container text-on-primary-container">
           <Globe size={16} />
         </span>
         <div className="min-w-0 wrap-anywhere">
@@ -401,7 +401,7 @@ function AccountCard() {
             <Name as="p" of={instanceAddress(host)} look="text-xs text-on-surface-variant" />
           )}
         </div>
-      </Row>
+      </Grid>
     </Surface>
   )
 }
@@ -505,8 +505,8 @@ function ProfileFields() {
   if (!me) return null
   return (
     <PageRow id="user_profile">
-      <p className={sectionCls}>Your profile</p>
-      <Stack gap="lg">
+      <PageHeading>Your profile</PageHeading>
+      <SettingNotes gap="lg">
         {editName && <DisplayNameField focus={focusName} />}
         {noName && (
           <p className="text-sm text-on-surface-variant">Display names are off for your account.</p>
@@ -559,7 +559,7 @@ function ProfileFields() {
           </Stack>
         </fieldset>
         <ServerProfiles />
-      </Stack>
+      </SettingNotes>
     </PageRow>
   )
 }
@@ -911,25 +911,27 @@ function SignInSection() {
   const logout = useStore(s => s.logout)
   const closeDialog = useStore(s => s.closeDialog)
   return (
-    <Stack as="section" gap="sm">
-      <h2 className="text-sm font-medium text-on-surface">Sign-in</h2>
-      <Stack gap="lg" align="start">
-        {signedIn && <AccountMethods key={accountKey} />}
-        <ButtonLink
-          as={Link}
-          href="/login"
-          replace
-          variant="danger"
-          data-settings-logout
-          onClick={() => {
-            closeDialog()
-            logout()
-          }}
-        >
-          {signedIn ? 'Log out' : 'Exit guest mode'}
-        </ButtonLink>
-      </Stack>
-    </Stack>
+    <section>
+      <PageHeading>Sign-in</PageHeading>
+      <SettingNotes>
+        <Stack gap="lg" align="start">
+          {signedIn && <AccountMethods key={accountKey} />}
+          <ButtonLink
+            as={Link}
+            href="/login"
+            replace
+            variant="danger"
+            data-settings-logout
+            onClick={() => {
+              closeDialog()
+              logout()
+            }}
+          >
+            {signedIn ? 'Log out' : 'Exit guest mode'}
+          </ButtonLink>
+        </Stack>
+      </SettingNotes>
+    </section>
   )
 }
 
@@ -1307,9 +1309,9 @@ function ProfileSection() {
       </PageRow>
       <AccountTrustRow />
       <PageRow id="user_instance">
-        <p className={sectionCls}>
+        <PageHeading>
           About <Name of={instanceName(label)} />
-        </p>
+        </PageHeading>
         <InstanceDetails />
       </PageRow>
     </Stack>
@@ -1824,8 +1826,10 @@ function SectionBody({ section, funEffects }: { section: SettingsSection; funEff
           </PageRow>
           <PhotoDetailsChoice />
           <PageRow id="user_blocked">
-            <p className={sectionCls}>Blocked users</p>
-            <BlockedUsersSection />
+            <PageHeading>Blocked users</PageHeading>
+            <SettingNotes>
+              <BlockedUsersSection />
+            </SettingNotes>
           </PageRow>
           <DeviceKeySection />
         </Stack>

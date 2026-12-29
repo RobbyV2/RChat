@@ -6,11 +6,12 @@ import type { AppDefinition } from '../../lib/apps/installed'
 import { approvedPublisher, reviewTemplate } from '../../lib/apps/portable'
 import type { PublisherQuestion, TemplateSelection } from '../../lib/apps/verified'
 import { useAccount } from '../../lib/client/react'
-import { Button, CheckRow, TextArea } from '../controls'
+import { Button, CheckRow, TextArea, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { useAction } from '../loaded'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Masked } from '../ui'
+import { appFocus } from './view_layout'
 
 function Fingerprint({ value }: { value: string }) {
   return (
@@ -31,7 +32,7 @@ export function PublisherApproval({ question }: { question: PublisherQuestion })
   }, [])
   return (
     <Stack as="section" aria-label="Publisher approval" gap="sm" look="wrap-anywhere">
-      <h4 ref={title} tabIndex={-1} className="font-medium">
+      <h4 ref={title} tabIndex={-1} className={`font-medium ${appFocus}`}>
         Check the publisher key
       </h4>
       <p>
@@ -194,7 +195,7 @@ export function TemplateImport({
       tone="low"
       border
       radius="lg"
-      place="min-w-0"
+      look="wrap-anywhere"
       onDragOver={e => e.preventDefault()}
       onDrop={e => {
         e.preventDefault()
@@ -215,19 +216,16 @@ export function TemplateImport({
       }}
     >
       <Stack as="fieldset" disabled={busy} gap="sm" place="min-w-0">
-        <Stack as="label" gap="xs">
-          Choose or drop a .rchat-app file
-          <input
-            type="file"
-            className="max-w-full"
-            accept=".rchat-app"
-            onChange={e => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) load(file)
-            }}
-          />
-        </Stack>
+        <TextField
+          label="Choose or drop a .rchat-app file"
+          type="file"
+          accept=".rchat-app"
+          onChange={e => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (file) load(file)
+          }}
+        />
         <TextArea
           label="App share string"
           rows={2}

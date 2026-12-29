@@ -26,8 +26,9 @@ import { sharing } from '../../lib/platform'
 import { useMask } from '../../lib/store'
 import { AppByline } from '../app_preview'
 import { Button, Select, TextField } from '../controls'
-import { Row, Stack } from '../layout'
+import { Grid, Inset, Row, Stack } from '../layout'
 import { FieldError, Masked } from '../ui'
+import { appFocus, appSummary, FieldGrid } from './view_layout'
 import { RecordError } from './records_fields'
 import { RecordInspector } from './records_inspector'
 import { RecordBoard, RecordCalendar, RecordChart, RecordTable } from './records_views'
@@ -212,9 +213,13 @@ function Browser({
     )
 
   return (
-    <Stack as="section" gap="md" aria-label="App records" place="min-w-0" look="wrap-anywhere">
+    <Inset as="section" pad="xs" gap="sm" aria-label="App records" look="@container wrap-anywhere">
       <Row gap="sm" wrap justify="between">
-        <h3 ref={heading} tabIndex={-1} className="text-lg font-medium">
+        <h3
+          ref={heading}
+          tabIndex={-1}
+          className={`min-w-0 grow basis-40 text-lg font-medium ${appFocus}`}
+        >
           <Masked text={labelOf(collection)} />
         </h3>
         {canCreate && (
@@ -223,8 +228,13 @@ function Browser({
           </Button>
         )}
       </Row>
-      <Row gap="sm" wrap align="end">
-        <Select label="Collection" value={collection.name} onChange={e => select(e.target.value)}>
+      <Grid cols={1} gap="sm" align="end" look="@xs:grid-cols-2 @lg:grid-cols-3">
+        <Select
+          label="Collection"
+          fill
+          value={collection.name}
+          onChange={e => select(e.target.value)}
+        >
           {app.definition.collections.map(item => (
             <option key={item.name} value={item.name}>
               {mask(labelOf(item))}
@@ -233,6 +243,7 @@ function Browser({
         </Select>
         <Select
           label="View"
+          fill
           value={view}
           onChange={e => {
             const next = e.target.value as RecordView
@@ -253,12 +264,13 @@ function Browser({
         <Button
           size="md"
           icon={RefreshCw}
+          place="justify-self-start"
           busy={page.loading ? 'keep-focus' : false}
           onClick={() => void pager.refresh()}
         >
           Refresh
         </Button>
-      </Row>
+      </Grid>
       {searchable && (
         <Row
           as="form"
@@ -277,32 +289,32 @@ function Browser({
             placeholder="Search records"
             value={search}
             onChange={event => setSearch(event.target.value)}
-            grow
+            basis={48}
             fill={false}
             maxLength={256}
           />
-          <Button type="submit" icon={Search} size="md" variant="tonal">
-            Search
-          </Button>
-          {(page.q || search) && (
-            <Button
-              size="md"
-              onClick={() => {
-                setSearch('')
-                void pager.search('')
-              }}
-            >
-              Clear
+          <Row gap="xs" wrap>
+            <Button type="submit" icon={Search} size="md" variant="tonal">
+              Search
             </Button>
-          )}
+            {(page.q || search) && (
+              <Button
+                size="md"
+                onClick={() => {
+                  setSearch('')
+                  void pager.search('')
+                }}
+              >
+                Clear
+              </Button>
+            )}
+          </Row>
         </Row>
       )}
       {!!filters.length && (!!page.records.length || !!filter.field) && (
         <details>
-          <summary className="min-h-11 cursor-pointer text-primary">
-            Filter this page{filter.field && ' · Active'}
-          </summary>
-          <Row gap="sm" wrap align="end">
+          <summary className={appSummary}>Filter this page{filter.field && ' · Active'}</summary>
+          <FieldGrid>
             <Select
               label="Field"
               value={filter.field}
@@ -335,12 +347,12 @@ function Browser({
                     onChange={e => setFilter({ ...filter, text: e.target.value })}
                   />
                 )}
-                <Button size="md" onClick={() => setFilter(noFilter)}>
+                <Button size="md" place="justify-self-start" onClick={() => setFilter(noFilter)}>
                   Clear filter
                 </Button>
               </>
             )}
-          </Row>
+          </FieldGrid>
         </details>
       )}
       <RecordError error={page.error} app={app} />
@@ -410,6 +422,6 @@ function Browser({
         </Row>
       )}
       <FieldError message={downloadError} />
-    </Stack>
+    </Inset>
   )
 }

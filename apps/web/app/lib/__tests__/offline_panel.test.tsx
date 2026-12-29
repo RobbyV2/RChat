@@ -12,6 +12,7 @@ import {
 import { DownloadRow } from '../../components/offline_downloads'
 import { DownloadPicker } from '../../components/offline_picker'
 import { readPage } from '../../components/offline_reader'
+import { RetentionControls } from '../../components/offline_storage'
 import { AccountProvider } from '../client/react'
 import { newDownload, type Destination, type Download } from '../offline/download'
 import { MIB } from '../offline/retention'
@@ -109,6 +110,15 @@ test('the picker names one conversation, shows a per-file limit, and never defau
   expect(picker()).not.toContain('Download this conversation')
 })
 
+test('retention fields share one column until their pane can fit two full-width selects', () => {
+  const { history } = fixture()
+  const html = renderToStaticMarkup(<RetentionControls history={history} disabled />)
+  expect(html).toContain('@container')
+  expect(html).toContain('grid-cols-1')
+  expect(html).toContain('@md:grid-cols-2')
+  expect(html.match(/<select[^>]*disabled[^>]*w-full/g)).toHaveLength(4)
+})
+
 test('a voice room downloads only its schedule, and a staff view cannot select it', () => {
   const { account, picker } = fixture()
   account.store.setState({ view: { kind: 'channel', server: 'club', channelId: 2 } })
@@ -150,6 +160,21 @@ test('stored size includes files and both copies during refresh, without claimin
   expect(downloadSummary({ ...previous, saved: { ...previous.saved, held: 0 } }, null)).toContain(
     'No messages saved'
   )
+})
+
+test('a refresh keeps the in-progress and saved sizes on separate lines beside Pause', () => {
+  const { row, history } = fixture()
+  const next = newDownload({ ...target, label: 'general'.repeat(12) }, 8, MIB, finished().saved)
+  Object.assign(next.pending!, { held: 10, bytes: 2 * MIB, files: 3 * MIB })
+  history.downloads.state = () => 'Downloading'
+  const html = row(next)
+  expect(html).toContain('whitespace-pre-line')
+  expect(html).toContain(
+    'Update · Downloading · 10 messages · 5.0 MB · 3.0 MB in files\nAvailable offline · 3 messages · 2.0 MB'
+  )
+  expect(html).toContain('aria-label="Pause club · #' + 'general'.repeat(12) + '"')
+  expect(html).toContain('flex-wrap')
+  expect(html).not.toContain('truncate')
 })
 
 test('pause remains available when a policy changes, while resuming or retrying requires access', () => {

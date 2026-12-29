@@ -136,7 +136,7 @@ export function ServerColorsField({
             <span className="text-xs text-error">{warning}</span>
           </Row>
         )}
-        <Row gap="sm" wrap>
+        <Row gap="sm" wrap look="empty:hidden">
           {!inPage && (
             <Button
               variant="filled"

@@ -122,8 +122,7 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
           onClick={onBack}
         />
       )}
-      {/* Below 360 px the header has room for the avatar only: the shield sits on it, and the
-          name stays the label. */}
+      {/* A narrow pane or phone shows the shield on the avatar and keeps the name as its label. */}
       <CardButton
         title={peerLabel}
         aria-labelledby={peer ? `${nameId} ${shieldId} ${statusId}` : `${nameId} ${statusId}`}
@@ -138,12 +137,12 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
           <KeyAvatar person={identityPerson(peerIk, 'contact')} size={28} />
           <PresenceDot presence={presence} />
           {peer && (
-            <span className="absolute -top-1 -right-1 hidden rounded-full bg-surface-container-low max-[360px]:flex">
+            <span className="absolute -top-1 -right-1 hidden rounded-full bg-surface-container-low @max-2xs:flex max-[360px]:flex">
               <ContactShield kind={shieldOf(peer)} size={12} />
             </span>
           )}
         </span>
-        <span className="flex min-w-0 flex-col text-left max-[360px]:hidden">
+        <span className="flex min-w-0 flex-col text-left @max-2xs:hidden max-[360px]:hidden">
           <Row as="span" gap="xs">
             <Name
               id={nameId}
@@ -153,13 +152,13 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
               look="truncate text-sm font-medium"
             />
             {peer && <ContactShield id={shieldId} kind={shieldOf(peer)} size={14} />}
-            <span className="flex min-w-0 max-sm:hidden">
+            <span className="flex min-w-0 empty:hidden max-sm:hidden">
               <AccountChip ik={peerIk} />
             </span>
           </Row>
           {/* A phone's header has no room next to the name: the badge leads the status line. */}
           <Row as="span" gap="2xs">
-            <span className="flex shrink-0 sm:hidden">
+            <span className="flex shrink-0 empty:hidden sm:hidden">
               <AccountChip ik={peerIk} size="icon" />
             </span>
             <span
@@ -172,7 +171,7 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
           </Row>
         </span>
       </CardButton>
-      <span className="max-sm:hidden">
+      <span className="hidden sm:flex">
         <P2pBadge />
       </span>
       {(room?.store?.on || sealAll) && <StoredLock />}

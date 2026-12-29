@@ -124,7 +124,7 @@ test('the feed exposes identity filters and a separate writer, and leaves guests
     'My posts',
     'Current only',
     'All identities',
-    'Manage following',
+    'Discover people and manage following',
     'People you follow',
     'Find a local account',
     '@alex@one.test',
@@ -132,6 +132,8 @@ test('the feed exposes identity filters and a separate writer, and leaves guests
   ])
     expect(html).toContain(control)
   expect(html.match(/aria-pressed="true"/g)).toHaveLength(1)
+  expect(html.match(/>Show updates for</g)).toHaveLength(1)
+  expect(html).toContain('aria-label="Show updates for"')
   expect(html).not.toContain('@guest')
   expect(html).not.toContain('@paused')
 })
@@ -157,6 +159,9 @@ test('one feed bar keeps writing and discovery in reach without repeating the on
   for (const label of ['Back to Home', 'Timeline', 'Discover', 'Write', 'More feed actions'])
     expect(bar).toContain(label)
   expect(bar.match(/<select\b/g)).toHaveLength(1)
+  expect(bar).toMatch(/<nav[^>]*@container[^>]*><div[^>]*grow basis-44 max-w-full/)
+  expect(bar).toContain('@max-sm:hidden')
+  expect(bar).not.toContain('min-w-fit')
   for (const title of ['Following', 'For you', 'Local', 'Media'])
     expect(bar).toContain(`>${title}</option>`)
   expect(bar).not.toContain('Federated')
@@ -172,11 +177,13 @@ test('one feed bar keeps writing and discovery in reach without repeating the on
     'Favourites',
     'Alerts',
     'My posts',
-    'Manage following',
     'Refresh',
     'Posts and feeds settings',
   ])
     expect(panel).toContain(label)
+  expect(panel).toContain('class="action-grid" role="group" aria-label="Library"')
+  expect(panel).not.toContain('Manage following')
+  expect(render('mine')).not.toContain('aria-label="Write"')
   const composer = render('write')
   expect(composer).toContain('Publish as')
   expect(composer).toContain('@alex@one.test')

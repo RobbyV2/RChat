@@ -73,33 +73,35 @@ function EditRule({
       aria-label={remove ? 'Edit exception' : 'Add an exception'}
       onClose={close}
     >
-      <Inset pad="lg" gap="lg">
+      <Inset pad="lg" gap="lg" look="@container">
         <Row gap="sm" justify="between" wrap>
           <h2 className="text-base font-medium">
             {remove ? 'Edit exception' : 'Add an exception'}
           </h2>
-          <Row gap="sm">
-            {move && (
-              <IconButton
-                label="Move up"
-                icon={ArrowUp}
-                onClick={() => {
-                  move()
-                  close()
-                }}
-              />
-            )}
-            {remove && (
-              <IconButton
-                label="Remove exception"
-                icon={Trash2}
-                onClick={() => {
-                  remove()
-                  close()
-                }}
-              />
-            )}
-          </Row>
+          {(move || remove) && (
+            <Row gap="sm">
+              {move && (
+                <IconButton
+                  label="Move up"
+                  icon={ArrowUp}
+                  onClick={() => {
+                    move()
+                    close()
+                  }}
+                />
+              )}
+              {remove && (
+                <IconButton
+                  label="Remove exception"
+                  icon={Trash2}
+                  onClick={() => {
+                    remove()
+                    close()
+                  }}
+                />
+              )}
+            </Row>
+          )}
         </Row>
         <TextField
           label="Host or domain (start with a dot for every subdomain)"
@@ -109,7 +111,7 @@ function EditRule({
           value={host}
           onChange={e => setHost(e.target.value)}
         />
-        <Grid gap="md" cols={{ base: 1, sm: 2 }}>
+        <Grid gap="md" cols={1} look="@sm:grid-cols-2">
           <Select
             label="For"
             value={scope}
@@ -201,8 +203,13 @@ export function ProxyExceptions({
           <ListRow
             key={i}
             label={rule.host ? <Covered what="address">{rule.host}</Covered> : who}
-            description={rule.host ? who : undefined}
-            trailing={<span className="text-sm text-on-surface-variant">{routes[rule.use]}</span>}
+            description={
+              <Row as="span" gap="sm" lineGap="3xs" wrap justify="between">
+                {rule.host && <span>{who}</span>}
+                <span className="ml-auto">{routes[rule.use]}</span>
+              </Row>
+            }
+            wrap
             chevron
             aria-haspopup="dialog"
             {...longPress(() => setEditing(i))}

@@ -190,6 +190,16 @@ describe('rows, chips, badges', () => {
     expect(classes(chipLook(false))).toContain('edge-outline')
   })
 
+  test('the hit area around a reaction is clear and the selected count has emphasis', () => {
+    for (const chosen of [false, true]) {
+      const look = chipLook(chosen, 'reaction')
+      has(look, 'app-target', 'items-center', 'focus-visible:outline-primary')
+      expect(classes(look).filter(c => /^(bg-|edge-|border|shadow|ring-)/.test(c))).toEqual([])
+    }
+    has(chipLook(true, 'reaction'), 'text-primary', 'font-semibold')
+    has(chipLook(false, 'reaction'), 'hover-idle:text-on-surface')
+  })
+
   test('badges and pills take their size from the type scale', () => {
     has(badgeLook('danger'), 'text-2xs', 'bg-danger')
     has(pillLook('tertiary'), 'text-2xs', 'bg-tertiary-container')

@@ -1,7 +1,7 @@
 'use client'
 import { AllowMemberList, useMemberListWrite } from './member_list_switch'
 import { ServerVisibilityField } from './server_visibility_field'
-import { tooltipText } from '../lib/controls'
+import { fieldLabelLook, tooltipText } from '../lib/controls'
 
 import { ask, sendTo } from '../lib/asks'
 import { Name, NameInput } from './name'
@@ -69,7 +69,7 @@ import { WITH_OPTION, keepGuestsChoices } from './server_settings'
 import { GuestChatSwitch, GuestVoiceSwitch } from './guest_switches'
 import { Button, IconButton, RadioRow, TextField, Select } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
-import { Chips, Dialog, FieldError, fieldCls, sectionCls, DialogActions } from './ui'
+import { Chips, Dialog, FieldError, fieldCls, DialogActions } from './ui'
 import { time } from '../lib/platform/time'
 import { copyText } from '../lib/clipboard'
 import { useCopied } from '../lib/use_copied'
@@ -915,6 +915,7 @@ export function CustomCodeField({
   const owner = useAccount()
   const askConfirm = useStore(s => s.askConfirm)
   const [text, setText] = useState(current ?? '')
+  const id = useId()
   const { busy, error, run: act, fail } = useAction()
   const checked = text.trim() ? customCode(text) : null
   const update = async (remove: boolean) => {
@@ -942,12 +943,15 @@ export function CustomCodeField({
     })
   }
   return (
-    <Stack gap="xs">
-      <label className="text-sm">
+    <Stack gap="2xs">
+      <label htmlFor={id} className="text-sm">
         Custom code
-        <Row gap="xs">
+      </label>
+      <Row gap="sm" wrap lineGap="2xs">
+        <Row gap="xs" place="grow basis-48" text="sm">
           <span>/i/</span>
           <TextField
+            id={id}
             label="Custom code"
             labelShown={false}
             value={text}
@@ -957,23 +961,23 @@ export function CustomCodeField({
             }}
           />
         </Row>
-      </label>
+        <Row gap="xs" wrap>
+          <Button
+            disabled={busy || !checked || !('code' in checked) || checked.code === current}
+            onClick={() => void update(false)}
+          >
+            Save
+          </Button>
+          {current && !admin && (
+            <Button disabled={busy} onClick={() => void update(true)}>
+              Remove
+            </Button>
+          )}
+        </Row>
+      </Row>
       {checked && 'why' in checked && (
         <p className="text-xs text-on-surface-variant">{checked.text}</p>
       )}
-      <Row gap="xs" wrap>
-        <Button
-          disabled={busy || !checked || !('code' in checked) || checked.code === current}
-          onClick={() => void update(false)}
-        >
-          Save
-        </Button>
-        {current && !admin && (
-          <Button disabled={busy} onClick={() => void update(true)}>
-            Remove
-          </Button>
-        )}
-      </Row>
       <FieldError message={error} />
     </Stack>
   )
@@ -994,8 +998,8 @@ function StandingInvite({
     [server, mode]
   )
   return (
-    <>
-      <p className={sectionCls}>Server link</p>
+    <Stack gap="sm">
+      <p className={fieldLabelLook}>Server link</p>
       <Loaded load={load} skeleton={null} what="the server link">
         {info => (
           <StandingLink
@@ -1007,7 +1011,7 @@ function StandingInvite({
           />
         )}
       </Loaded>
-    </>
+    </Stack>
   )
 }
 
@@ -1067,7 +1071,7 @@ function StandingLink({
         <p className="text-sm font-medium">Server link #{info.id}</p>
       )}
       {link && <TextField readOnly value={link} label="Invite link" labelShown={false} />}
-      <Row gap="sm" wrap>
+      <Row gap="sm" wrap lineGap="2xs" look="empty:hidden">
         {link && (
           <Button onClick={() => void copyText(link).then(setCopied)}>
             {copied ? 'Copied' : 'Copy link'}
@@ -1104,16 +1108,16 @@ function InviteLinkField({ server, hasPassword }: { server: string; hasPassword:
   const link = inviteUrl(server, hasPassword ? password : null, shareOrigin)
   const withPassword = hasPassword && password.trim() !== ''
   return (
-    <>
-      <p className={sectionCls}>Invite</p>
+    <Stack gap="sm">
+      <p className={fieldLabelLook}>Invite</p>
       <Stack gap="xs">
-        <Row gap="sm" align="stretch">
+        <Row gap="sm" align="stretch" wrap>
           <NameInput
             readOnly
             value={link}
             aria-label="Invite link"
             onFocus={e => e.currentTarget.select()}
-            className={`${fieldCls} text-on-surface-variant`}
+            className={`${fieldCls} basis-48 text-on-surface-variant`}
           />
           <Button
             variant="filled"
@@ -1142,7 +1146,7 @@ function InviteLinkField({ server, hasPassword }: { server: string; hasPassword:
               : 'Paste this link in a chat to show an invite card.'}
         </p>
       </Stack>
-    </>
+    </Stack>
   )
 }
 

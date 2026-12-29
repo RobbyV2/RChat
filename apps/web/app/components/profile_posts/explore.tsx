@@ -63,7 +63,7 @@ export function Discover({ reader, close }: Props) {
       )}
       {posts ? (
         <Suspense fallback={<p role="status">Opening search…</p>}>
-          <PostSearch source={reader.source} close={() => choose('people')} />
+          <PostSearch source={reader.source} />
         </Suspense>
       ) : follows ? (
         <Suspense fallback={<p role="status">Opening remote follows…</p>}>

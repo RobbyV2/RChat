@@ -66,7 +66,14 @@ function Guests({ place, id }: { place: EventPlace; id: string }) {
   return (
     <Stack gap="xs" align="start">
       {users.map(person => (
-        <Name key={person.username} of={looksAt(place).of(person).get().name} withUsername />
+        <Name
+          key={person.username}
+          of={looksAt(place).of(person).get().name}
+          withUsername
+          fit="line"
+          place="max-w-full min-w-0"
+          look="truncate"
+        />
       ))}
       {cursor === null && !users.length && (
         <p className="text-sm">Nobody has asked for a reminder.</p>
@@ -246,6 +253,7 @@ function EventRow({
             ref={opener}
             label="Manage event"
             icon={Ellipsis}
+            size="sm"
             aria-expanded={manage}
             aria-controls={controls}
             disabled={busy}
@@ -373,6 +381,7 @@ export function RoomEventsDialog({ place, channel, eventId }: Props) {
               {mayCreate && (
                 <Button
                   ref={editor?.key === 'new' ? opener : undefined}
+                  size="md"
                   variant="filled"
                   icon={CalendarPlus}
                   onClick={() => edit('new')}
@@ -382,6 +391,7 @@ export function RoomEventsDialog({ place, channel, eventId }: Props) {
               )}
               {channel && (
                 <Button
+                  size="md"
                   onClick={() =>
                     place.account.store.getState().openDialog({ kind: 'room_events', place })
                   }
@@ -413,7 +423,7 @@ export function RoomEventsDialog({ place, channel, eventId }: Props) {
           )}
           {page.error ? (
             <Row gap="sm" wrap>
-              <p role="alert" className="text-error">
+              <p role="alert" className="text-error wrap-anywhere">
                 {page.error}
               </p>
               <Button onClick={() => void roomEvents(place).refresh()}>Retry</Button>

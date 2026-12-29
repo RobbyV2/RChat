@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
+import { labelWith, notAName } from '../../lib/label'
 import { newShortId } from '../../lib/p2p/server/types'
 import { canonical } from '../../lib/p2p/canonical'
 import { isEventId } from '../../lib/p2p/content'
@@ -18,10 +19,10 @@ import {
   type ForumTag,
 } from '../../lib/forum/rules'
 import { errorText } from '../../lib/slices/ctx'
-import { Button, CheckRow, ColorInput, IconButton } from '../controls'
+import { Button, CheckRow, ColorInput, IconButton, TextArea, TextField } from '../controls'
 import { Covered } from '../covered'
 import { Row, Stack, Surface } from '../layout'
-import { Dialog, fieldCls, FieldError, Masked } from '../ui'
+import { Dialog, DialogActions, FieldError, Masked } from '../ui'
 import type { Forum } from './compose'
 import { labelOf, Pick } from './fields'
 
@@ -57,10 +58,12 @@ function TagEditor({
       </Row>
       {value.map((t, i) => (
         <Surface key={t.id} tone="low" pad="sm" gap="xs">
-          <Row gap="xs">
-            <input
-              aria-label={`Tag ${i + 1} name`}
-              className={fieldCls}
+          <Row gap="xs" wrap>
+            <TextField
+              label={labelWith`Tag ${i + 1} name`}
+              labelShown={false}
+              basis={48}
+              fill={false}
               maxLength={2 * FORUM_LIMIT.tagName}
               required
               value={t.name}
@@ -68,35 +71,41 @@ function TagEditor({
                 set(value.map(tag => (tag === t ? { ...tag, name: event.target.value } : tag)))
               }
             />
-            <IconButton
-              label="Move tag up"
-              icon={ArrowUp}
-              disabled={!i}
-              onClick={() => move(i, -1)}
-            />
-            <IconButton
-              label="Move tag down"
-              icon={ArrowDown}
-              disabled={i === value.length - 1}
-              onClick={() => move(i, 1)}
-            />
-            <IconButton label="Remove tag" icon={Trash2} tone="danger" onClick={() => ask(t.id)} />
-          </Row>
-          <Row gap="xs" wrap>
-            <label>
-              Emoji
-              <input
-                className={fieldCls}
-                value={t.emoji ?? ''}
-                maxLength={32}
-                onChange={e => {
-                  const { emoji: _, ...rest } = t
-                  const emoji = e.currentTarget.value.trim()
-                  set(value.map(tag => (tag !== t ? tag : emoji ? { ...rest, emoji } : rest)))
-                }}
+            <Row gap="2xs" wrap place="ml-auto max-w-full" justify="end">
+              <IconButton
+                label="Move tag up"
+                icon={ArrowUp}
+                disabled={!i}
+                onClick={() => move(i, -1)}
               />
-            </label>
-            <Row as="label" gap="sm">
+              <IconButton
+                label="Move tag down"
+                icon={ArrowDown}
+                disabled={i === value.length - 1}
+                onClick={() => move(i, 1)}
+              />
+              <IconButton
+                label="Remove tag"
+                icon={Trash2}
+                tone="danger"
+                onClick={() => ask(t.id)}
+              />
+            </Row>
+          </Row>
+          <Row gap="xs" wrap align="end">
+            <TextField
+              label="Emoji"
+              width={24}
+              fill={false}
+              value={t.emoji ?? ''}
+              maxLength={32}
+              onChange={e => {
+                const { emoji: _, ...rest } = t
+                const emoji = e.currentTarget.value.trim()
+                set(value.map(tag => (tag !== t ? tag : emoji ? { ...rest, emoji } : rest)))
+              }}
+            />
+            <Row as="label" gap="sm" text="sm" wrap>
               Color
               <ColorInput
                 named="outside"
@@ -129,7 +138,7 @@ function TagEditor({
           {remove === t.id && (
             <Stack gap="xs">
               <p className="text-sm">Saving will remove this tag from every post.</p>
-              <Row gap="sm" justify="end">
+              <Row gap="sm" justify="end" wrap>
                 <Button onClick={() => ask(null)}>Keep tag</Button>
                 <Button
                   variant="danger"
@@ -217,7 +226,7 @@ export function ForumSettings({ forum, close }: { forum: Forum; close(): void })
           void save()
         }}
       >
-        <Stack as="fieldset" disabled={busy} gap="lg" place="min-w-0">
+        <Stack as="fieldset" disabled={busy} gap="lg" look="wrap-anywhere">
           {conflict && !busy && (
             <Surface tone="low" pad="sm" gap="sm">
               <p role="alert">Someone changed these settings. Reload to see the latest version.</p>
@@ -227,10 +236,7 @@ export function ForumSettings({ forum, close }: { forum: Forum; close(): void })
           <ForumFields available={available} value={value} patch={patch} />
         </Stack>
         <FieldError message={error} />
-        <Row gap="sm" justify="end">
-          <Button onClick={cancel} disabled={busy}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={cancel} busy={busy}>
           <Button
             type="submit"
             busy={busy}
@@ -239,7 +245,7 @@ export function ForumSettings({ forum, close }: { forum: Forum; close(): void })
           >
             Save
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )
@@ -305,16 +311,13 @@ export function ForumFields({
           ))}
         </Stack>
       )}
-      <Stack as="label" gap="xs">
-        Guidelines
-        <textarea
-          rows={4}
-          className={fieldCls}
-          value={value.guidelines}
-          maxLength={2 * FORUM_LIMIT.guidelines}
-          onChange={e => patch({ guidelines: e.target.value })}
-        />
-      </Stack>
+      <TextArea
+        label="Guidelines"
+        rows={4}
+        value={value.guidelines}
+        maxLength={2 * FORUM_LIMIT.guidelines}
+        onChange={e => patch({ guidelines: e.target.value })}
+      />
       <Stack gap="xs">
         <h3 className="font-medium">Post types</h3>
         {POST_TYPES.filter(t => hosted || t !== 'media' || value.types.includes(t)).map(t => (
@@ -339,16 +342,14 @@ export function ForumFields({
           onChange={default_type => patch({ default_type })}
         />
         {value.types.map(t => (
-          <Stack as="label" gap="xs" key={t} text="sm">
-            {labelOf(t)} template
-            <textarea
-              className={fieldCls}
-              rows={2}
-              maxLength={2 * FORUM_LIMIT.template}
-              value={value.templates[t] ?? ''}
-              onChange={e => patch({ templates: { ...value.templates, [t]: e.target.value } })}
-            />
-          </Stack>
+          <TextArea
+            key={t}
+            label={notAName(labelOf(t) + ' template')}
+            rows={2}
+            maxLength={2 * FORUM_LIMIT.template}
+            value={value.templates[t] ?? ''}
+            onChange={e => patch({ templates: { ...value.templates, [t]: e.target.value } })}
+          />
         ))}
       </Stack>
       {!hosted && <TagEditor value={value.tags} onChange={tags => patch({ tags })} />}
@@ -395,17 +396,14 @@ export function ForumFields({
         name={v => archiveLabels[archives.indexOf(v)]}
         onChange={v => patch({ archive_after: Number(v) })}
       />
-      <Stack as="label" gap="xs" text="sm">
-        Seconds between replies
-        <input
-          className={fieldCls}
-          type="number"
-          min={0}
-          max={FORUM_LIMIT.slow}
-          value={value.reply_slowmode}
-          onChange={e => patch({ reply_slowmode: Number(e.target.value) })}
-        />
-      </Stack>
+      <TextField
+        label="Seconds between replies"
+        type="number"
+        min={0}
+        max={FORUM_LIMIT.slow}
+        value={value.reply_slowmode}
+        onChange={e => patch({ reply_slowmode: Number(e.target.value) })}
+      />
       <Pick
         label="Close solved questions after"
         choices={

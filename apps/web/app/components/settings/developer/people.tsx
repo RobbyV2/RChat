@@ -6,7 +6,7 @@ import { ask, ops, sendTo } from '../../../lib/asks'
 import { useAccount } from '../../../lib/client/react'
 import { personCalled } from '../../../lib/names'
 import { Button, Select } from '../../controls'
-import { Row, Stack, Surface } from '../../layout'
+import { Grid, Row, Stack, Surface } from '../../layout'
 import { Loaded, useAccountSource, useRefreshWhen } from '../../loaded'
 import { Name, NameInput } from '../../name'
 import { fieldCls, Masked } from '../../ui'
@@ -71,21 +71,27 @@ export function AppPeople({ editor, members, back }: Members & { back(): void })
         })}
       </Stack>
       {editor.owner && (
-        <Stack gap="sm">
-          <Stack as="label" gap="xs">
-            <span className="text-sm">Invite by username</span>
-            <NameInput
-              autoComplete="off"
-              className={fieldCls}
-              value={username}
-              onChange={e => setName(e.target.value)}
-            />
-          </Stack>
-          <Select label="Role" value={role} onChange={e => pick(e.target.value as ApplicationRole)}>
-            <option value="owner">Owner · equal control</option>
-            <option value="developer">Developer · edit the description</option>
-            <option value="viewer">Viewer · read settings</option>
-          </Select>
+        <Stack gap="sm" look="@container">
+          <Grid cols={1} gap="sm" align="end" look="@xl:grid-cols-2">
+            <Stack as="label" gap="xs">
+              <span className="text-sm">Invite by username</span>
+              <NameInput
+                autoComplete="off"
+                className={fieldCls}
+                value={username}
+                onChange={e => setName(e.target.value)}
+              />
+            </Stack>
+            <Select
+              label="Role"
+              value={role}
+              onChange={e => pick(e.target.value as ApplicationRole)}
+            >
+              <option value="owner">Owner · equal control</option>
+              <option value="developer">Developer · edit the description</option>
+              <option value="viewer">Viewer · read settings</option>
+            </Select>
+          </Grid>
           <Button
             place="self-start"
             disabled={!username.trim()}
@@ -139,7 +145,7 @@ function Removals({ editor }: { editor: Editor }) {
           rows.length ? (
             rows.map(row => (
               <Surface key={row.id} tone="low" radius="md" pad="md" gap="xs">
-                <span className="break-all">
+                <span className="wrap-anywhere">
                   <Masked text={removalName(row.removed)} />
                 </span>
                 <p className="text-sm">Restorable until {date(row.expires_at)}</p>

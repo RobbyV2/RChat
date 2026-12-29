@@ -9,20 +9,10 @@ import { client } from '../lib/client/client'
 import { useP2p } from '../lib/client/p2p_react'
 import { AccountProvider, useAccount } from '../lib/client/react'
 
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type KeyboardEvent,
-  type MouseEvent,
-} from 'react'
-import { ArrowLeft, ChevronRight, Command, CornerDownLeft, Search, SearchX, X } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowLeft, Command, CornerDownLeft, SearchX, X } from 'lucide-react'
 import { fuzzyParts } from '../lib/fuzzy'
 import type { HereFocus } from '../lib/here_request'
-import { composing } from '../lib/keys'
 import { useHome } from '../lib/home_store'
 import { loadSignInChoices } from '../lib/sso_actions'
 import { registerAppActions } from '../lib/actions'
@@ -67,9 +57,8 @@ import { Button, Chip, IconButton, Select } from './controls'
 import { Inset, Row, Surface } from './layout'
 import { MaskControl, Masked, MaskedText, Sheet } from './ui'
 import { layerAbove } from '../lib/layer_focus'
-import { resultIndex } from '../lib/choice_keys'
 import { useToggleKeys } from './choice_keys'
-import { usePaletteEditor } from './palette_focus'
+import { PaletteInput, PaletteOption, usePaletteInput } from './palette_input'
 
 const SHEET = '(max-width: 767px)'
 const PaletteLinks = dynamic(() => import('./palette_links').then(module => module.PaletteLinks))
@@ -206,7 +195,7 @@ function PaletteScope({
           )}
         </Row>
         {key && (
-          <kbd className="hidden shrink-0 font-mono text-xs text-on-surface-variant md:block">
+          <kbd className="hidden max-w-1/3 shrink-0 truncate font-mono text-xs text-on-surface-variant md:block">
             {key}
           </kbd>
         )}
@@ -224,7 +213,11 @@ function Title({ item, hits }: { item: PaletteItem; hits: number[] }) {
     <Covered
       what="title"
       on={!!item.name}
-      look={item.danger ? 'truncate text-sm text-error' : 'truncate text-sm'}
+      look={
+        item.danger
+          ? 'text-sm wrap-anywhere text-error @max-xs:line-clamp-3 @xs:truncate'
+          : 'text-sm wrap-anywhere @max-xs:line-clamp-3 @xs:truncate'
+      }
     >
       {item.originalTitle ? (
         <MaskedText key={item.originalTitle} text={item.originalTitle} shown={item.title} />
@@ -247,17 +240,6 @@ function Title({ item, hits }: { item: PaletteItem; hits: number[] }) {
   )
 }
 
-const optionLook = (active: boolean) =>
-  active
-    ? 'app-target min-h-11 forced-colors:outline-2 forced-colors:-outline-offset-2'
-    : 'app-target min-h-11 hover:bg-surface-container-highest'
-
-// Options use virtual focus. Even a click that keeps the palette open must leave the
-// editor ready for typing. Touch scrolling and clicking a masked word still work.
-const keepEditor = (event: MouseEvent) => {
-  if (event.button === 0) event.preventDefault()
-}
-
 function ResultRow({
   id,
   item,
@@ -275,22 +257,14 @@ function ResultRow({
 }) {
   const Icon = item.icon ?? Command
   return (
-    <Surface
+    <PaletteOption
       id={id}
-      role="option"
-      aria-selected={active}
-      data-palette-item={item.id}
-      aria-disabled={item.disabled || undefined}
-      onMouseDown={keepEditor}
-      onClick={onPick}
-      onMouseMove={onHover}
-      row
-      pad="md"
-      inset="chip"
-      gap="sm"
-      tone={active ? 'primary' : 'plain'}
-      radius="lg"
-      look={optionLook(active)}
+      itemId={item.id}
+      active={active}
+      disabled={item.disabled}
+      next={!!item.arg || item.group === 'here'}
+      onPick={onPick}
+      onHover={onHover}
     >
       <Icon
         size={18}
@@ -331,80 +305,15 @@ function ResultRow({
           pad="xs"
           inset="chip"
           look="rounded-md edge-outline-variant font-mono text-2xs text-on-surface-variant"
-          place="hidden shrink-0 md:flex"
+          place="hidden max-w-1/3 shrink-0 md:@md:flex"
         >
-          {/^Mod|^Shift|^Escape/.test(item.hint) ? shortcutLabel(item.hint) : item.hint}
+          <span className="truncate">
+            {/^Mod|^Shift|^Escape/.test(item.hint) ? shortcutLabel(item.hint) : item.hint}
+          </span>
         </Inset>
       )}
-      {!item.disabled &&
-        (item.arg || item.group === 'here' ? (
-          <ChevronRight size={16} className="shrink-0" aria-hidden />
-        ) : (
-          active && <CornerDownLeft size={16} className="shrink-0" aria-hidden />
-        ))}
-    </Surface>
+    </PaletteOption>
   )
-}
-
-// Both levels retain focus in the editor. Let native text selection, modifiers
-// and composition run before interpreting navigation or submitting a command.
-function usePaletteInput(
-  text: string,
-  count: number | null,
-  current: number,
-  select: (index: number) => void,
-  run: () => void,
-  reveal?: (row: HTMLElement | null) => void
-) {
-  const listId = useId()
-  const optionId = count && current >= 0 && current < count ? `${listId}-${current}` : undefined
-  const { input, results, navigate } = usePaletteEditor(text, optionId)
-
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.defaultPrevented || composing(e) || e.metaKey || e.ctrlKey || e.shiftKey) return
-    if (e.altKey) {
-      if (e.key === 'Enter' && reveal && optionId) {
-        e.preventDefault()
-        if (!e.repeat) reveal(document.getElementById(optionId))
-      }
-      return
-    }
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      if (!e.repeat) run()
-      return
-    }
-    const next = resultIndex(e.key, current, count ?? 0)
-    if (next !== null) {
-      e.preventDefault()
-      navigate(`${listId}-${next}`)
-      select(next)
-    }
-  }
-  const combo =
-    count === null
-      ? {}
-      : {
-          role: 'combobox',
-          'aria-autocomplete': 'list' as const,
-          'aria-expanded': true,
-          'aria-controls': listId,
-          'aria-activedescendant': optionId,
-        }
-  return {
-    listId,
-    results,
-    field: {
-      ...combo,
-      ref: input,
-      value: text,
-      onKeyDown,
-      autoComplete: 'off',
-      autoCorrect: 'off',
-      spellCheck: false,
-      enterKeyHint: 'go' as const,
-    },
-  }
 }
 
 const running = new WeakSet<PaletteView>()
@@ -506,11 +415,11 @@ function ArgView({
   )
 
   return (
-    <div className="flex min-h-0 flex-auto flex-col">
-      <Surface pad="md" inset="bar" tone="plain" radius="none" border="bottom" place="shrink-0">
+    <div className="@container flex min-h-0 flex-auto flex-col">
+      <Inset pad="md" inset="sides" border="bottom" place="shrink-0">
         <Row gap="sm">
           <IconButton icon={ArrowLeft} label="Back" size="lg" onClick={back} />
-          <span className="min-w-0 flex-1 truncate font-medium">
+          <span className="min-w-0 flex-1 font-medium @xs:truncate">
             <MaskControl>
               <Title item={item} hits={[]} />
             </MaskControl>
@@ -521,17 +430,16 @@ function ArgView({
             </span>
           )}
         </Row>
-      </Surface>
-      <Surface pad="md" inset="bar" gap="xs" tone="plain" radius="none" place="shrink-0">
+      </Inset>
+      <Inset pad="md" inset="bar" gap="xs" place="shrink-0">
         <label htmlFor={listId + '-input'} className="text-sm font-medium wrap-anywhere">
           {arg.placeholder}
         </label>
         <Row gap="sm">
-          {choices && <Search size={16} aria-hidden className="shrink-0 text-on-surface-variant" />}
-          <input
+          <PaletteInput
             {...field}
+            search={!!choices}
             id={listId + '-input'}
-            data-palette-input
             onChange={e => {
               setText(e.target.value)
               setError(null)
@@ -540,7 +448,6 @@ function ArgView({
             placeholder={choices ? 'Filter choices' : arg.placeholder}
             aria-invalid={error !== null}
             aria-describedby={error ? scopeId + ' ' + errorId : scopeId}
-            className="app-target min-h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant"
           />
           {!choices && (
             <IconButton
@@ -552,11 +459,11 @@ function ArgView({
           )}
         </Row>
         {error && (
-          <p id={errorId} role="alert" className="text-xs text-error">
+          <p id={errorId} role="alert" className="text-xs wrap-anywhere text-error">
             {error}
           </p>
         )}
-      </Surface>
+      </Inset>
       {choices && (
         <Inset ref={results} pad="sm" place="min-h-0 flex-auto overflow-y-auto overscroll-contain">
           {!shown.length && (
@@ -566,29 +473,26 @@ function ArgView({
           )}
           <div id={listId} role="listbox" aria-label={arg.placeholder}>
             {shown.map((c, i) => (
-              <Surface
+              <PaletteOption
                 key={c.value}
                 id={`${listId}-${i}`}
-                role="option"
-                aria-selected={i === current}
-                onMouseDown={keepEditor}
-                onClick={() => finish(c.value)}
-                onMouseMove={() => i !== current && setActive(i)}
-                pad="md"
-                inset="chip"
-                gap="sm"
-                row
-                tone={i === current ? 'primary' : 'plain'}
-                radius="lg"
-                text="sm"
-                look={optionLook(i === current)}
+                active={i === current}
+                onPick={() => finish(c.value)}
+                onHover={() => i !== current && setActive(i)}
               >
                 <span className="min-w-0 flex-1 wrap-anywhere">
                   {c.label}
-                  {c.subtitle && <span className="block text-xs">{c.subtitle}</span>}
+                  {c.subtitle && (
+                    <span
+                      className={
+                        i === current ? 'block text-xs' : 'block text-xs text-on-surface-variant'
+                      }
+                    >
+                      {c.subtitle}
+                    </span>
+                  )}
                 </span>
-                {i === current && <CornerDownLeft size={16} className="shrink-0" aria-hidden />}
-              </Surface>
+              </PaletteOption>
             ))}
           </div>
         </Inset>
@@ -738,30 +642,16 @@ function ListView({ focused }: { focused: HereFocus | null }) {
     <div className="@container flex min-h-0 flex-auto flex-col">
       <PaletteScope id={scopeId} owner={active?.owner} onClose={closePalette} />
       <Inset pad="md" inset="sides" place="shrink-0">
-        <Surface
-          as="label"
-          data-palette-editor
-          pad="md"
-          inset="sides"
-          gap="md"
-          tone="low"
-          radius="lg"
-          row
-        >
-          <Search size={18} aria-hidden className="shrink-0 text-primary" />
-          <input
-            {...field}
-            onChange={e => setPaletteText(e.target.value)}
-            aria-label="Search or run a command"
-            aria-describedby={scopeId + ' ' + listId + '-help'}
-            placeholder="Search or type > for commands"
-            data-palette-input
-            className="app-target min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant"
-          />
-          <span className="sr-only" id={listId + '-help'}>
-            Use up and down arrows to move, Enter to choose and Escape to close. Type ? for help.
-          </span>
-        </Surface>
+        <PaletteInput
+          {...field}
+          onChange={e => setPaletteText(e.target.value)}
+          aria-label="Search or run a command"
+          aria-describedby={scopeId + ' ' + listId + '-help'}
+          placeholder="Search or type > for commands"
+        />
+        <span className="sr-only" id={listId + '-help'}>
+          Use up and down arrows to move, Enter to choose and Escape to close. Type ? for help.
+        </span>
       </Inset>
       <Inset pad="md" inset="bar" border="bottom" place="shrink-0">
         <Row

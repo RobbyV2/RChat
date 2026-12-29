@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { SmilePlus, X } from 'lucide-react'
 import { IconButton, CheckRow } from './controls'
 import { EmojiPicker } from './emoji_picker'
-import { Row } from './layout'
+import { Grid, Row } from './layout'
 import { useNameLabels } from './name'
 import { notAName, labelWith } from '../lib/names'
 
@@ -46,11 +46,10 @@ export function RoleLooksFields({
       disabled={!!locked}
       onChange={flip}
       label={text}
-      place="w-fit"
     />
   )
   return (
-    <Row data-role-looks gap="lg" wrap>
+    <Row data-role-looks gap="sm" wrap lineGap="2xs" align="start">
       <Row as="span" gap="2xs">
         <IconButton
           ref={ref}
@@ -71,15 +70,17 @@ export function RoleLooksFields({
           />
         )}
       </Row>
-      {check(
-        hoist,
-        'Show members separately',
-        'Its members get a group of their own in the member list',
-        () => onChange({ hoist: !hoist })
-      )}
-      {check(tint, 'Color member names', "Its color shows on its members' names", () =>
-        onChange({ tint: !tint })
-      )}
+      <Grid cols="cards" gap="none" place="grow basis-56">
+        {check(
+          hoist,
+          'Show members separately',
+          'Its members get a group of their own in the member list',
+          () => onChange({ hoist: !hoist })
+        )}
+        {check(tint, 'Color member names', "Its color shows on its members' names", () =>
+          onChange({ tint: !tint })
+        )}
+      </Grid>
       {picking && (
         <EmojiPicker
           anchor={ref.current}

@@ -63,7 +63,11 @@ export function BootProxyNote() {
   if (!blocked) return null
   return (
     <>
-      <span data-proxy-banner="" role="alert" className="text-center text-sm text-on-surface">
+      <span
+        data-proxy-banner=""
+        role="alert"
+        className="text-center text-sm wrap-anywhere text-on-surface"
+      >
         <ProxyLine account={account} />
       </span>
       <Button onClick={() => open(account)}>Open in browser</Button>

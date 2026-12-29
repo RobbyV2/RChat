@@ -10,7 +10,7 @@ import { useAction } from '../loaded'
 import { FieldError } from '../ui'
 import type { Post, PostSource } from '../../lib/profile_posts/model'
 import { useSocialAccess } from '../../lib/profile_posts/social_access'
-import { Row, Stack } from '../layout'
+import { Row } from '../layout'
 import { PostPoll } from './interaction/polls'
 import { PostReactions } from './interaction/reactions'
 import { PostReplies } from './interaction/replies'
@@ -28,15 +28,17 @@ function AuthorOptions({ source, post, changed }: Props) {
   const muted = useLive(mutedAuthors(account)).has(post.author)
   const action = useAction()
   return (
-    <Stack gap="xs">
+    <>
       <IconButton
+        place="ml-auto"
+        size="sm"
         icon={Ellipsis}
         label="Author options"
         aria-expanded={show}
         onClick={() => open(!show)}
       />
       {show && (
-        <Row gap="xs" wrap>
+        <Row gap="xs" place="w-full" justify="end" wrap>
           <Button
             disabled={action.busy}
             icon={muted ? Volume2 : VolumeX}
@@ -71,7 +73,7 @@ function AuthorOptions({ source, post, changed }: Props) {
         </Row>
       )}
       <FieldError message={action.error} />
-    </Stack>
+    </>
   )
 }
 
@@ -98,14 +100,14 @@ export function PostInteractions(props: Props) {
   )
     return null
   return (
-    <Stack gap="xs" place="min-w-0">
+    <>
       <PostTags {...props} />
       <PostPoll {...props} />
-      <Row gap="sm" wrap>
-        <PostReplies {...props} />
+      <Row gap="2xs" lineGap="3xs" wrap look="wrap-anywhere empty:hidden">
         <PostReactions {...props} />
+        <PostReplies {...props} />
         {source.viewer && post.author !== source.viewer && <AuthorOptions {...props} />}
       </Row>
-    </Stack>
+    </>
   )
 }

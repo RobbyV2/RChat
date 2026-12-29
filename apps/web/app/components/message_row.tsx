@@ -3,9 +3,9 @@
 import { useDisplay } from '../lib/display_store'
 import { doubleClickAct, doubleClickSkips } from '../lib/double_click'
 import type { ContextMenuItem } from '../lib/store_types'
-import { tooltipText } from '../lib/controls'
+import { badgeLabelLook, tooltipText } from '../lib/controls'
 
-import { Button, Chip, LinkButton } from './controls'
+import { Button, LinkButton } from './controls'
 import { UNREADABLE_TEXT } from '../lib/sealing'
 import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
@@ -108,10 +108,11 @@ function FollowBadge() {
       pad="2xs"
       inset="bar"
       title="Posted in a channel this channel follows"
-      place="shrink-0 self-center"
-      look="rounded-md bg-surface-container-high text-3xs font-semibold text-on-surface-variant"
+      place="max-w-full shrink-0 self-center"
+      justify="center"
+      look="min-h-5 rounded-md bg-surface-container-high text-3xs font-semibold text-on-surface-variant"
     >
-      FOLLOWED
+      <span className={`truncate ${badgeLabelLook}`}>FOLLOWED</span>
     </Inset>
   )
 }
@@ -181,14 +182,22 @@ export function CompactRow({
   ts,
   avatar,
   meta,
+  reactions,
+  failed,
   children,
 }: {
   face: Chipped
   ts: number
   avatar: number | null
   meta: ReactNode
+  reactions: ReactNode
+  failed: boolean
   children: ReactNode
 }) {
+  // A badge or failed-send action needs its own space. Let the body continue below
+  // the name if there isn't even room for a short word beside it.
+  const labelled =
+    failed || face.followed || face.auto !== undefined || isWebhookAuthor(face.who.person.username)
   return (
     <Row gap="sm" align="start" data-compact>
       <ShortTime ts={ts} className={compactTimeCls} />
@@ -197,11 +206,22 @@ export function CompactRow({
           <FacePicture face={face} size={avatar} />
         </span>
       )}
-      <Row gap="xs" wrap lineGap="3xs" look="msg-first-line" place="min-w-0 max-w-1/2">
-        <FaceLine face={face} meta={meta} />
-      </Row>
-      {/* Share a tight line with the name before the time and picture crowd out the text. */}
-      <div className="min-w-0 grow basis-1/3">{children}</div>
+      <div className="@container/compact min-w-0 flex-1">
+        <Row gap="sm" align="start" wrap lineGap="none">
+          <Row
+            gap="xs"
+            wrap
+            lineGap="3xs"
+            look="msg-first-line @max-[5rem]/compact:max-w-full"
+            place={labelled ? 'max-w-full' : 'max-w-1/2'}
+          >
+            <FaceLine face={face} meta={meta} />
+          </Row>
+          <div className="min-w-0 grow basis-8">{children}</div>
+        </Row>
+        {/* The text column alone can be narrower than a single tap target at high zoom. */}
+        {reactions}
+      </div>
     </Row>
   )
 }
@@ -463,6 +483,14 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
   ) : undefined
   const files =
     local && !m.unreadable ? <RowFiles m={m} canFetch={props.canFetch === true} /> : null
+  const reactions = (
+    <ReactionBar
+      m={m}
+      canReact={canReact}
+      canRemove={props.canUnreact}
+      onThread={chip ? () => on.thread(m) : undefined}
+    />
+  )
   const body = (
     <>
       {m.follow && !m.unreadable && <FollowSourcePill follow={m.follow} />}
@@ -513,21 +541,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       {!m.forward && files}
       {!!automationOf(m) && !m.forward && <PostComponents m={m} event={props.event} />}
       {!first && !look.compact && !m.e2ee && m.dm_id !== null && <EncryptionMark m={m} />}
-      <ReactionBar m={m} canReact={canReact} canRemove={props.canUnreact} />
-      {chip && m.reply_count > 0 && (
-        <div className="msg-part">
-          <Chip
-            as="action"
-            variant="reaction"
-            icon={MessageSquareText}
-            title="Open thread"
-            data-thread-chip
-            onClick={() => on.thread(m)}
-          >
-            {m.reply_count} {m.reply_count === 1 ? 'reply' : 'replies'}
-          </Chip>
-        </div>
-      )}
+      {!look.compact && reactions}
     </>
   )
   const publication =
@@ -632,8 +646,10 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         {look.compact ? (
           <CompactRow
             face={chipped(m, face)}
+            failed={props.sent === 'failed'}
             ts={m.created_at}
             avatar={look.avatar}
+            reactions={reactions}
             meta={
               <>
                 {props.lateAt !== undefined && <Late at={props.lateAt} />}

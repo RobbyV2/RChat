@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { ask, ops, sendTo } from '../../lib/asks'
 import { adminRemoval, type SiteAdmins } from '../../lib/admin/access'
 import { useAccount, useStore } from '../../lib/client/react'
-import { handleName, instanceAddress, personCalled } from '../../lib/names'
+import { handleName, instanceAddress } from '../../lib/names'
+import { AdminAccountName } from './names'
 import type { IssuedPassword, ReAuthBody } from '../../lib/types'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
 import { Button, CheckRow } from '../controls'
@@ -277,16 +278,9 @@ export function AdminRoster({ site, refresh }: { site: SiteAdmins; refresh: () =
           return (
             <Surface key={admin.uid} pad="md" radius="lg" gap="sm">
               <Row gap="sm" wrap>
-                <Stack gap="2xs" place="min-w-0 flex-1">
-                  <Name
-                    of={personCalled(admin.display_name, admin.username)}
-                    look="font-medium wrap-anywhere"
-                  />
-                  <Name
-                    of={handleName(admin.username)}
-                    look="text-sm text-on-surface-variant wrap-anywhere"
-                  />
-                </Stack>
+                <span className="min-w-0 grow basis-32 font-medium wrap-anywhere">
+                  <AdminAccountName account={admin} />
+                </span>
                 <Button
                   variant="danger"
                   disabled={!!reason}

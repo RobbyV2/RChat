@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ApplicationTile } from '../../components/settings/developer/applications'
+import type { Editor } from '../../components/settings/developer/editor'
 import { ProposalCard } from '../../components/settings/developer/proposal'
+import { SignIn, SignInLink } from '../../components/settings/developer/sign_in'
 import { ApplicationIdentity } from '../../components/oauth/application_permissions'
 import type { ApplicationCard, ApplicationProposal, ApplicationSummary } from '../api/gen'
 
@@ -47,6 +49,36 @@ test('the Open action can wrap to keep the application name readable', () => {
   expect(row).toContain('flex-wrap')
   expect(row).toContain('basis-40')
   expect(row).toContain('wrap-anywhere')
+})
+
+test('a viewer can read a long redirect without gaining edit or sign-in link actions', () => {
+  const redirect = 'https://example.test/' + 'callback'.repeat(32)
+  const unexpected = () => {
+    throw new Error('Viewing an application should not start an action.')
+  }
+  const editor: Editor = {
+    detail: {
+      application: { ...app, role: 'viewer' },
+      settings: { name: app.name, redirect_uris: [redirect], scopes: ['openid', 'profile'] },
+      secrets: [],
+      subject_group: app.id,
+    },
+    owner: false,
+    revision: 1,
+    saveLabel: 'Save',
+    apply: unexpected,
+    credential: unexpected,
+    confirm: unexpected,
+    edit: unexpected,
+    refresh: unexpected,
+  }
+  const html = renderToStaticMarkup(<SignIn editor={editor} />)
+  expect(html).toContain('Only owners can change sign-in settings.')
+  expect(html).toContain(redirect)
+  expect(html).toMatch(/<span[^>]*streamer[^>]*wrap-anywhere[^>]*>https:/)
+  expect(html).toMatch(/<fieldset[^>]*disabled/)
+  expect(html).not.toMatch(/New redirect address|Add a permission|Make optional|>Remove</)
+  expect(renderToStaticMarkup(<SignInLink editor={editor} />)).toBe('')
 })
 
 test('a proposal explains manager overlap and offers only eligible voters a vote', () => {

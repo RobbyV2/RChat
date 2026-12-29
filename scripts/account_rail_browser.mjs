@@ -238,11 +238,7 @@ async function run({ actors, origins, fillCredentials, signIn }) {
   await personal.waitFor()
   await work.locator('[data-ping-badge="7"]').waitFor()
   await work.click()
-  await p.waitForFunction(() =>
-    globalThis.document
-      .querySelector('[data-switcher-tile]')
-      ?.title.startsWith('Acting as work on Alpha')
-  )
+  await rail.locator('[data-switcher-tile][data-tooltip^="Acting as work on Alpha"]').waitFor()
   assert.equal(await p.evaluate(() => globalThis.history.state.acct), 'alice2@' + host.Alpha)
   assert.equal(await personal.getAttribute('aria-pressed'), 'false')
   assert.equal(await work.getAttribute('aria-pressed'), 'true')

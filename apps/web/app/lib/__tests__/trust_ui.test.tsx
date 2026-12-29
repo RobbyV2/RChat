@@ -6,6 +6,7 @@ import { AccountProvider } from '../client/react'
 import { checks } from '../trust/checks'
 import { SOLVER_DEVICE_DEFAULTS, solverDevice } from '../trust/device'
 import { Chip, TrustChip } from '../../components/trust/status_chip'
+import { RegistrationCodeStep } from '../../components/registration_code'
 import { SignInCheck } from '../../components/trust/solve_progress'
 import { AccountTrustRow, DeviceCheckSettings } from '../../components/trust/trust_settings'
 import { BootProxyNote, ProxyBanner } from '../../components/trust/proxy_banner'
@@ -57,6 +58,8 @@ describe('the status chip', () => {
     expect(html).toContain('Checking this device')
     expect(html).toContain('title="Cancel the device check"')
     expect(html).toContain('data-long-press')
+    expect(html).toContain('flex-wrap')
+    expect(html).toContain('wrap-anywhere')
   })
 
   test('shows nothing for a short check, and nothing when idle', () => {
@@ -83,6 +86,16 @@ describe('the status chip', () => {
 })
 
 describe('the sign-in check', () => {
+  test('the registration check follows Continue before the alternative sign-up action', () => {
+    at(2000)
+    checks.set({ running: running({ kind: 'signin' }), paused: [] })
+    const html = render(
+      <RegistrationCodeStep initial="" required={false} onChecked={() => {}} onSkip={() => {}} />
+    )
+    expect(html).toMatch(/Continue<\/button><div[^>]*data-signin-check/)
+    expect(html.indexOf('data-signin-check')).toBeLessThan(html.indexOf('Sign up without a code'))
+  })
+
   test('shows under the button for a sign-in check of this instance only', () => {
     at(2000)
     checks.set({ running: running({ kind: 'signin' }), paused: [] })

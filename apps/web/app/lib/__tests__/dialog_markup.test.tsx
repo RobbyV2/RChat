@@ -1,7 +1,8 @@
 import { controlHasTip } from './helpers/control_markup'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Dialog } from '../../components/ui'
+import { Button } from '../../components/controls'
+import { Dialog, DialogActions } from '../../components/ui'
 import type { DialogFit } from '../dialog_size'
 import { useStore } from '../store'
 import { setLive } from '../motion/wire'
@@ -44,7 +45,19 @@ describe('Dialog', () => {
     expect(render({ compact: true })).toContain('max-w-sm rounded-3xl')
     expect(backdropOf(render({ compact: true }))).toContain('z-top')
     expect(render({ full: true })).toContain('sm:max-w-lg')
-    expect(render({ full: true })).toContain('sticky -top-6')
+    expect(render({ full: true })).toContain('sticky -top-4')
+  })
+
+  test('actions wrap as whole buttons by default with Cancel first', () => {
+    const html = renderToStaticMarkup(
+      <DialogActions onCancel={() => {}} size="md" focus>
+        <Button variant="filled" size="md">
+          Open on its site
+        </Button>
+      </DialogActions>
+    )
+    expect(html).toMatch(/^<div class="[^"]*flex-wrap[^"]*justify-end/)
+    expect(html).toMatch(/<button[^>]*autofocus[^>]*>Cancel<\/button><button[^>]*>Open on its site/)
   })
 
   test('bare chrome leaves the header to the children and is named by the title', () => {

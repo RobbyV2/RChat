@@ -55,6 +55,7 @@ import type { DropTarget } from '../../lib/drag'
 import { AboutLine, ServerIcon } from '../server_about'
 import { InviteBlocks } from '../server_browser/blocks'
 import { P2pServerGlyph } from './p2p_server_glyph'
+import { RequestLine } from './request_line'
 import { longPress } from '../context_menu'
 import { useP2pVoice } from '../rail_voice_badge'
 import { RailFolder, RailMini, RailTile, dropOnRail, folderLabel } from '../rail_tile'
@@ -62,7 +63,7 @@ import { ChannelTitle, PaneActions, PaneHeader } from '../pane_header'
 import { identityScopeKey } from '../../lib/p2p/app/host'
 import { chatScope } from '../../lib/p2p/app'
 import { Masked } from '../ui'
-import { Row, Stack, Surface, Inset } from '../layout'
+import { Stack, Surface, Inset } from '../layout'
 import { KeyAvatar, P2pBadge } from './p2p_badge'
 import { ElsewhereNotice } from './p2p_home'
 import { ServerNotices } from './p2p_server_flows'
@@ -277,7 +278,7 @@ function P2pServerRailBody({ actorLabel }: { actorLabel?: string }) {
           data-peer-section
           title={actorLabel}
           aria-label={actorLabel}
-          className="rounded-full outline-2 outline-offset-1 outline-dashed outline-tertiary"
+          className="inline-flex shrink-0 rounded-full outline-2 outline-offset-1 outline-dashed outline-tertiary"
         >
           <KeyAvatar
             person={identityPerson(identity.useP2p.getState().ik ?? identity.localId, 'own')}
@@ -468,7 +469,7 @@ function P2pChannelPaneBody({
           inset="sides"
           gap="sm"
           border="bottom"
-          look="h-14"
+          look="min-h-12"
           place="shrink-0"
         >
           <IconButton
@@ -496,7 +497,7 @@ function P2pChannelPaneBody({
         restricted={!!channel?.restrict_view}
         slow={channel?.slow ?? 0}
       />
-      <span className={voiceCh ? 'flex' : 'max-sm:hidden'}>
+      <span className={voiceCh ? 'flex' : 'hidden sm:flex'}>
         <P2pBadge />
       </span>
       <PlaceProvider place={P2pRoom.open(identity, room)}>
@@ -578,37 +579,37 @@ function P2pChannelPaneBody({
             <JoinBanner />
           </PlaceProvider>
         )}
-        <Surface pad="xl" tone="plain" radius="none" place="flex-1">
-          <div className="flex flex-1 flex-col text-center text-on-surface-variant">
-            <Stack gap="sm" align="center" justify="center" place="flex-1">
-              {v.readOnly ? (
-                <>
-                  <span data-p2p-readonly className="text-sm">
-                    {v.readOnly}
-                  </span>
-                  <LinkButton
-                    onClick={() => peerServer.forIdentity(identity).confirmForget(v, acct)}
-                  >
-                    Remove from this device
-                  </LinkButton>
-                </>
-              ) : waiting ? (
-                <>
-                  <span data-p2p-joining className="text-lg font-medium text-on-surface">
-                    Joining <Name of={roomName(v.name, own)} />…
-                  </span>
-                  <span data-p2p-join-wait className="max-w-md text-sm">
-                    {v.joinWait ??
-                      'Waiting for a member to send the server. Someone who can invite must be online.'}
-                  </span>
-                  {v.syncing !== null && <span className="text-xs">{SYNCING_TEXT(v.syncing)}</span>}
-                </>
-              ) : (
-                <span>No channel open.</span>
-              )}
-            </Stack>
-          </div>
-        </Surface>
+        <Inset
+          pad="xl"
+          place="min-h-0 flex-1 overflow-y-auto"
+          look="text-center wrap-anywhere text-on-surface-variant"
+        >
+          <Stack gap="sm" align="center" place="my-auto shrink-0">
+            {v.readOnly ? (
+              <>
+                <span data-p2p-readonly className="text-sm">
+                  {v.readOnly}
+                </span>
+                <LinkButton onClick={() => peerServer.forIdentity(identity).confirmForget(v, acct)}>
+                  Remove from this device
+                </LinkButton>
+              </>
+            ) : waiting ? (
+              <>
+                <span data-p2p-joining className="text-lg font-medium text-on-surface">
+                  Joining <Name of={roomName(v.name, own)} />…
+                </span>
+                <span data-p2p-join-wait className="max-w-md text-sm">
+                  {v.joinWait ??
+                    'Waiting for a member to send the server. Someone who can invite must be online.'}
+                </span>
+                {v.syncing !== null && <span className="text-xs">{SYNCING_TEXT(v.syncing)}</span>}
+              </>
+            ) : (
+              <span>No channel open.</span>
+            )}
+          </Stack>
+        </Inset>
       </main>
     )
   }
@@ -669,36 +670,41 @@ function ServerInviteRowsBody() {
               data-p2p-server-invite={i.name}
               className="rounded-2xl border border-dashed border-tertiary bg-surface-container"
             >
-              <Surface pad="md" tone="plain" radius="none">
-                <Row gap="md">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-tertiary font-semibold">
-                    <P2pServerGlyph pic={i.about.pic} animate>
-                      <ServerIcon
-                        seed={i.room}
-                        name={i.name}
-                        kind={i.about.icon}
-                        color={hex(i.color)}
-                      />
-                    </P2pServerGlyph>
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <Name as="p" of={roomName(i.name)} look="truncate text-sm font-medium" />
-                    {i.about.preview === undefined ? (
-                      <AboutLine text={i.about.text} oneLine />
-                    ) : (
-                      <InviteBlocks layout={i.about.preview?.layout} description={i.about.text} />
-                    )}
-                    <p className="truncate text-xs text-on-surface-variant">
-                      From {c ? <Name of={p2pName(displayName(c))} /> : 'a contact'}. Someone in it
-                      must be online to let you in.
-                    </p>
-                  </div>
-                  <Button onClick={() => void p2pServer.declineInvite(i.room)}>Decline</Button>
-                  <Button onClick={() => void p2pServer.acceptInvite(i.room)} variant="filled">
-                    Join
-                  </Button>
-                </Row>
-              </Surface>
+              <Inset pad="md">
+                <RequestLine
+                  leading={
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-tertiary font-semibold">
+                      <P2pServerGlyph pic={i.about.pic} animate>
+                        <ServerIcon
+                          seed={i.room}
+                          name={i.name}
+                          kind={i.about.icon}
+                          color={hex(i.color)}
+                        />
+                      </P2pServerGlyph>
+                    </span>
+                  }
+                  actions={
+                    <>
+                      <Button onClick={() => void p2pServer.declineInvite(i.room)}>Decline</Button>
+                      <Button onClick={() => void p2pServer.acceptInvite(i.room)} variant="filled">
+                        Join
+                      </Button>
+                    </>
+                  }
+                >
+                  <Name as="p" of={roomName(i.name)} look="truncate text-sm font-medium" />
+                  {i.about.preview === undefined ? (
+                    <AboutLine text={i.about.text} oneLine />
+                  ) : (
+                    <InviteBlocks layout={i.about.preview?.layout} description={i.about.text} />
+                  )}
+                  <p className="truncate text-xs text-on-surface-variant">
+                    From {c ? <Name of={p2pName(displayName(c))} /> : 'a contact'}. Someone in it
+                    must be online to let you in.
+                  </p>
+                </RequestLine>
+              </Inset>
             </li>
           )
         })}

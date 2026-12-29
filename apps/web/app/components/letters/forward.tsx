@@ -48,7 +48,7 @@ export function ForwardedMessages({
           look="border-s-2 border-outline"
         >
           {choice?.(quote)}
-          <Row gap="xs" justify="between" wrap>
+          <Row gap="xs" lineGap="3xs" align="baseline" wrap>
             <span className="min-w-0 text-sm wrap-anywhere">
               Written by {person(quote.author, true)}
               {forwarder && <> as {person(forwarder)} saw it</>}
@@ -56,7 +56,7 @@ export function ForwardedMessages({
             {Math.abs(quote.ts) <= STAMP_MAX && (
               <MessageTime
                 ts={quote.ts}
-                className="text-xs wrap-anywhere text-on-surface-variant"
+                className="ml-auto text-xs tabular-nums wrap-anywhere text-on-surface-variant"
               />
             )}
           </Row>
@@ -133,9 +133,9 @@ export function ForwardPreview({
   const excessive = files.length > MAX_FILES || bytes > MAX_BYTES
   return (
     <Stack as="section" gap="sm" aria-label="Forward preview">
-      <Row gap="xs" wrap justify="between">
+      <Row gap="xs" lineGap="3xs" align="baseline" wrap>
         <h3 className="font-semibold">Forwarded messages</h3>
-        <span role="status" className="text-sm text-on-surface-variant">
+        <span role="status" className="ml-auto text-sm tabular-nums text-on-surface-variant">
           {quotes.length === 1 ? '1 message' : `${quotes.length} messages`} ·{' '}
           {includeFiles ? `${files.length} ${files.length === 1 ? 'file' : 'files'}` : 'No files'}
         </span>

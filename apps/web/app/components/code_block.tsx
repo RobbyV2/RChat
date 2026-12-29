@@ -64,16 +64,7 @@ export function CodeBlock({ code, tag }: { code: string; tag: string | null }) {
   const label = hl ? LANGS[hl.lang] : named ? LANGS[named] : tag || 'Text'
   return (
     <div data-code-block="" className="msg-block max-w-full rounded-lg bg-surface-container-high">
-      <Inset
-        row
-        pad="md"
-        inset="sides"
-        gap="sm"
-        justify="between"
-        text="2xs"
-        ink="muted"
-        look="h-7"
-      >
+      <Inset row pad="md" inset="sides" gap="sm" justify="between" text="2xs" ink="muted">
         <span className="truncate font-medium">{label}</span>
         <CopyButton text={code} />
       </Inset>

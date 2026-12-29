@@ -11,6 +11,7 @@
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
+import { openAccountMenu, openAccountSettings } from './browser_account'
 import { measure, settlePanels } from './layout_audit_measure'
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
@@ -269,9 +270,13 @@ const settings =
   async (page, s) => {
     await channel(page, s, FRAMES[0])
     await openMenu(page)
-    await page.locator('button[aria-label="Settings"]:visible').first().click()
-    await page.getByRole('dialog').last().waitFor({ timeout: 15000 })
-    if (section) await page.locator(`[data-settings-section="${section}"]:visible`).first().click()
+    await openAccountSettings(page)
+    const panel = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await panel.waitFor({ timeout: 15000 })
+    if (section) {
+      await panel.locator(`[data-settings-section="${section}"]`).click()
+      await panel.locator(`[data-section-body="${section}"]`).waitFor()
+    }
     await settle(page)
   }
 
@@ -313,9 +318,22 @@ const gate =
 
 const admin =
   (path = ''): Scene =>
-  async page => {
-    await page.goto(`${BASE}/admin/${path}`, { waitUntil: 'domcontentloaded' })
-    await settle(page, 2500)
+  async (page, s, f) => {
+    if (path) await page.goto(`${BASE}/admin/${path}`, { waitUntil: 'domcontentloaded' })
+    else {
+      await channel(page, s, f)
+      await openMenu(page)
+      const menu = await openAccountMenu(page)
+      await menu.getByRole('button', { name: 'Site administration', exact: true }).click()
+    }
+    // The administration bundle can load after Home. A phone hides the section list
+    // once a section is selected, so require the requested content itself.
+    const section = path.split('/')[0]
+    const panel = page.getByRole('dialog', { name: 'Site administration', exact: true })
+    await panel
+      .locator(section ? `[data-section-body="${section}"]` : '[data-settings-section="overview"]')
+      .waitFor({ timeout: 30000 })
+    await settle(page)
   }
 
 const SCENES: Record<string, Scene> = {
@@ -326,21 +344,43 @@ const SCENES: Record<string, Scene> = {
   channel: async (page, s, f) => {
     await channel(page, s, f)
     const topic = page.locator('header [data-topic]:visible').first()
-    if (f.zoom && (await topic.count())) {
-      const label = await topic.locator('span').first().boundingBox()
+    if (await topic.count()) {
+      const label = await topic.locator('[data-topic-text]').first().boundingBox()
       if (!label || label.width < 1 || label.height < 16)
         throw new Error(`The channel topic text is clipped (${JSON.stringify(label)})`)
+      if (f.phone) {
+        const delta = await topic.evaluate(el => {
+          const title = el.querySelector('[data-channel-title]')!.getBoundingClientRect()
+          const text = el.querySelector('[data-topic-text]')!.getBoundingClientRect()
+          const button = el.getBoundingClientRect()
+          return Math.max(
+            Math.abs(title.left - text.left),
+            Math.abs(title.top - button.top - (button.bottom - text.bottom)),
+            text.top - title.bottom
+          )
+        })
+        if (delta > 1) throw new Error(`Channel summary alignment differs by ${delta}px`)
+      }
     }
     await page
       .locator('[data-thread-chip]:visible')
       .first()
       .evaluate((thread, touch) => {
-        const reaction = document.querySelector<HTMLElement>('[data-reaction]')
-        if (!reaction || !(thread instanceof HTMLElement)) throw new Error('Missing message chip')
+        const row = thread.closest('[data-reactions]')
+        const reaction = row?.querySelector<HTMLElement>('[data-reaction]')
+        const add = row?.querySelector<HTMLElement>('[data-add-reaction]')
+        if (!reaction || !add || !(thread instanceof HTMLElement))
+          throw new Error('Missing message action')
         if (thread.offsetHeight !== reaction.offsetHeight)
           throw new Error('The reply count and reaction chips differ in height')
         if (touch && (thread.offsetHeight < 44 || thread.offsetWidth < 44))
           throw new Error('The reply count has a small tap target')
+        const boxes = [reaction, add, thread].map(button => button.getBoundingClientRect())
+        if (boxes.reduce((sum, b) => sum + b.width, 4) <= row!.clientWidth) {
+          const middle = boxes.map(b => b.y + b.height / 2)
+          if (Math.max(...middle) - Math.min(...middle) > 1)
+            throw new Error('Reactions and replies do not share a center line')
+        }
       }, isTouch(f))
     const rounded = await page
       .locator('[data-composer-box]:visible')
@@ -630,6 +670,22 @@ const SCENES: Record<string, Scene> = {
     try {
       const block = page.locator('pre').filter({ hasText: code }).last()
       await block.scrollIntoViewIfNeeded()
+      // Check the temporary message before deleting it. Copy shares the
+      // header with the language label and must not take taps on the code.
+      const fits = await block.evaluate(pre => {
+        const copy = pre.closest('[data-code-block]')?.querySelector('button')
+        if (!copy?.parentElement) return false
+        const button = copy.getBoundingClientRect()
+        const header = copy.parentElement.getBoundingClientRect()
+        return (
+          button.width >= 44 &&
+          button.height >= 44 &&
+          button.top >= header.top &&
+          button.bottom <= header.bottom &&
+          button.bottom <= pre.getBoundingClientRect().top
+        )
+      })
+      if (!fits) throw new Error('Copy code must fit inside its header with a full touch target')
       const bounds = await block.boundingBox()
       if (!bounds) throw new Error('The code block did not render')
       const line = bounds.y + bounds.height / 2
@@ -816,6 +872,22 @@ const SCENES: Record<string, Scene> = {
       await page.goBack()
       await selected.waitFor()
       await nav.getByRole('tab', { name: 'Home', exact: true }).click()
+      await page.locator('main:visible [data-channel-summary]').first().waitFor()
+      await page.getByText('Audit hello').first().waitFor()
+      await settle(page)
+      if (f.zoom) {
+        const header = page.locator('main:visible [data-pane-header]').first()
+        const separate = await header.evaluate(el => {
+          const topic = el.querySelector('[data-topic]')
+          const actions = el.querySelector('[data-pane-actions]')
+          return (
+            !!topic &&
+            !!actions &&
+            actions.getBoundingClientRect().top > topic.getBoundingClientRect().bottom
+          )
+        })
+        if (!separate) throw new Error('The wrapped action row touches the channel topic')
+      }
     } finally {
       release.resolve()
       await page.unroute(around)
@@ -1162,7 +1234,7 @@ const SCENES: Record<string, Scene> = {
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
     await settle(page, 1500)
     await openMenu(page)
-    await page.locator('[data-switcher-tile]:visible').first().click()
+    await openAccountMenu(page)
     await settle(page)
     await settlePanels(page)
     const active = page.locator('[data-account-row][aria-current="true"]').first()

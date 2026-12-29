@@ -67,12 +67,20 @@ test('the users section offers to create an account and to filter by temporary p
     />
   )
   expect(rows.match(/data-long-press/g)).toHaveLength(2)
-  expect(rows).toContain('Dana R.')
+  const text = rows.replace(/<[^>]+>/g, '')
+  expect(text).toContain('root')
+  expect(text).not.toContain('root (root)')
+  expect(text).toContain('Dana R. (dana)')
+  expect(rows).toMatch(/class="streamer[^"]*"> \(dana\)<\/span>/)
 })
 
 test('the overview counts the temporary passwords nobody changed yet', () => {
   signIn()
-  expect(renderToStaticMarkup(<OverviewSection />)).toContain('1 not changed yet')
+  const overview = renderToStaticMarkup(<OverviewSection />)
+  const shortcuts = overview.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []
+  const accounts = shortcuts.find(button => button.includes('2 accounts'))
+  expect(accounts).toContain('1 not changed yet')
+  expect(shortcuts.some(button => button.includes('2 servers'))).toBe(true)
   signIn({
     adminOverview: {
       server_count: 2,

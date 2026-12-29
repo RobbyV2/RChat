@@ -10,7 +10,7 @@ import {
   type ServerFacts,
 } from '../../lib/fx/retro_buttons'
 import { notAName } from '../../lib/names'
-import { Button, SectionHeading } from '../controls'
+import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { RetroButton } from './retro_button'
 import '../../vintage.css'
@@ -62,25 +62,25 @@ export function RetroButtonWall(props: Facts & { vintage: boolean; moments: bool
 
   return (
     <Stack as="section" aria-labelledby={heading} gap="xs" data-web-buttons="">
-      <SectionHeading
-        id={heading}
-        action={
-          more ? (
-            <Button
-              aria-controls={list}
-              aria-expanded={expanded}
-              label={notAName(
-                expanded ? 'Show fewer web buttons' : `Show ${more} more web buttons`
-              )}
-              onClick={() => expand(!expanded)}
-            >
-              {expanded ? 'Show fewer' : `+${more}`}
-            </Button>
-          ) : undefined
-        }
-      >
-        Web buttons
-      </SectionHeading>
+      <Row gap="xs" wrap lineGap="none">
+        <h3
+          id={heading}
+          className="text-xs font-medium tracking-wide wrap-anywhere text-on-surface-variant uppercase"
+        >
+          Web buttons
+        </h3>
+        {more > 0 && (
+          <Button
+            place="ml-auto"
+            aria-controls={list}
+            aria-expanded={expanded}
+            label={notAName(expanded ? 'Show fewer web buttons' : `Show ${more} more web buttons`)}
+            onClick={() => expand(!expanded)}
+          >
+            {expanded ? 'Show fewer' : `+${more}`}
+          </Button>
+        )}
+      </Row>
       <Surface pad={props.vintage ? 'xs' : 'none'} tone="plain" radius="none" look="retro-wall">
         <Row
           ref={wall}
@@ -89,7 +89,7 @@ export function RetroButtonWall(props: Facts & { vintage: boolean; moments: bool
           aria-labelledby={heading}
           gap="2xs"
           wrap
-          align="start"
+          align="stretch"
           place="relative"
         >
           {buttons.map((button, i) => {
@@ -101,6 +101,7 @@ export function RetroButtonWall(props: Facts & { vintage: boolean; moments: bool
                 role="listitem"
                 key={button.id}
                 gap="none"
+                align="stretch"
                 aria-hidden={hidden || undefined}
                 place={
                   hidden ? 'absolute top-0 left-0 invisible pointer-events-none w-fit' : 'shrink-0'

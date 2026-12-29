@@ -91,7 +91,9 @@ export function ChannelEnd({
   if (typers.length)
     return (
       <Row as="span" gap="xs" place="ml-auto shrink-0">
-        <RowTyping names={typers} p2p={peer} pictures={pictures} />
+        <span className={pings ? 'flex @max-[7rem]/navigation:sr-only' : 'flex'}>
+          <RowTyping names={typers} p2p={peer} pictures={pictures} />
+        </span>
         <PingBadge count={pings} />
       </Row>
     )

@@ -36,12 +36,13 @@ export function PeerStorage() {
         icon={HardDrive}
         label="P2P storage"
         description="Download and keep history from your P2P contacts"
+        wrap
         onClick={() => setOpen(true)}
         chevron
       />
       {open && (
         <Dialog full title="P2P storage" onClose={() => setOpen(false)}>
-          <Stack gap="md">
+          <Stack gap="md" look="wrap-anywhere">
             <p className="text-sm text-on-surface-variant">
               Keep messages on this device and request older history from online peers. Missing
               messages may be unavailable. Releasing a copy returns its messages to normal storage
@@ -126,7 +127,7 @@ function IdentityCopies({ app, me, close }: { app: P2pApp; me: string; close: ()
     <Stack gap="xs">
       <FieldError message={error} />
       {stats && (
-        <p role="status" className="text-xs text-on-surface-variant">
+        <p role="status" className="text-xs text-on-surface-variant tabular-nums">
           {plural(stats.count, 'event')} kept · {fmtSize(stats.bytes)} of {fmtSize(stats.keptBytes)}
           {(!stats.remaining || !stats.remainingBytes) && ' · Storage limit reached'}
         </p>
@@ -139,6 +140,7 @@ function IdentityCopies({ app, me, close }: { app: P2pApp; me: string; close: ()
             <ListRow
               icon={Download}
               label={<Masked text={label} />}
+              wrap
               description={
                 busy === scope.id
                   ? 'Updating history…'
@@ -188,6 +190,7 @@ function IdentityCopies({ app, me, close }: { app: P2pApp; me: string; close: ()
             key={s.id}
             label="Unavailable conversation"
             description={fmtSize(s.bytes) + ' · Release copy'}
+            wrap
             disabled={!!busy}
             onClick={() => void run(s.id, 'release')}
           />

@@ -16,7 +16,8 @@ import { isSocialControl } from '../../lib/admin/social'
 import { listOf } from '../../lib/admin_servers'
 import { useAction, useAccountSource, useRefreshOn, useRefreshWhen, Loaded } from '../loaded'
 import { Button, CheckRow, Chip, Pill, Select } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { ROW_INSET } from '../../lib/layout'
+import { Inset, Row, Stack, Surface } from '../layout'
 import { FieldError } from '../ui'
 import { Covered } from '../covered'
 import { NameInput } from '../name'
@@ -377,9 +378,9 @@ export function ProfilesSection() {
       )}
       <Loaded load={load} what="access profiles" empty="No access profiles.">
         {items => (
-          <Stack gap="sm" as="ul" aria-label="Access profiles">
+          <Stack gap="none" as="ul" divided aria-label="Access profiles">
             {items.map(profile => (
-              <Surface key={profile.id} as="li" pad="md" radius="lg" gap="sm">
+              <Inset key={profile.id} as="li" {...ROW_INSET} gap="xs">
                 <Row gap="sm" wrap>
                   <Covered what="value" as="h3" look="min-w-0 flex-1 font-medium wrap-anywhere">
                     {profile.name}
@@ -388,7 +389,7 @@ export function ProfilesSection() {
                     {profile.members} accounts
                   </span>
                 </Row>
-                <Row gap="xs" wrap>
+                <Row gap="xs" wrap look="empty:hidden">
                   {Object.entries(profile.values)
                     .slice(0, 6)
                     .map(([key, value]) => (
@@ -431,7 +432,7 @@ export function ProfilesSection() {
                     </>
                   )}
                 </Row>
-              </Surface>
+              </Inset>
             ))}
           </Stack>
         )}

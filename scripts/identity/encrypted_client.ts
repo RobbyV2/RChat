@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
+import { openAccountSettings } from '../browser_account'
 import { scenarios } from './browser'
 
 import type { Site } from './instance'
@@ -135,8 +136,8 @@ async function run() {
           if (mobile) {
             await a.goto(base + '/')
             await a.getByRole('tab', { name: 'You' }).click()
-          }
-          await a.getByRole('button', { name: 'Settings', exact: true }).first().click()
+            await a.getByRole('button', { name: 'Settings', exact: true }).click()
+          } else await openAccountSettings(a)
           await a.locator('[data-settings-section="security"]:visible').first().click()
           const rows = a.locator('[data-e2ee-devices] [data-e2ee-device="active"]')
           await rows

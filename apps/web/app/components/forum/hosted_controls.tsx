@@ -15,9 +15,9 @@ import { useAccount, useStore } from '../../lib/client/react'
 import { postChanged } from '../../lib/forum/hosted'
 import { FORUM_LIMIT } from '../../lib/forum/rules'
 import { followsThread } from '../../lib/notify'
-import { Button, IconButton } from '../controls'
+import { Button, IconButton, Select, TextField } from '../controls'
 import { Row, Stack } from '../layout'
-import { fieldCls, FieldError } from '../ui'
+import { FieldError } from '../ui'
 import { Pick, Tags } from './fields'
 
 export function hostedTags(tags: ForumTag[]) {
@@ -71,7 +71,7 @@ export function HostedVote({
     }
   }
   return (
-    <Row gap="xs" wrap>
+    <Row gap="xs" wrap place="mt-auto" look="wrap-anywhere">
       {can && (
         <IconButton
           icon={ArrowUp}
@@ -140,9 +140,9 @@ export function HostedFollow({
   }, [post.following, scope, account])
   return (
     <Row gap="xs" wrap>
-      <select
-        className={fieldCls}
-        aria-label="Follow post"
+      <Select
+        label="Follow post"
+        labelShown={false}
         disabled={busy}
         value={post.following ?? ''}
         onChange={e => void update(e.currentTarget.value)}
@@ -150,7 +150,7 @@ export function HostedFollow({
         <option value="">Follow post</option>
         <option value="all">All replies</option>
         <option value="mentions">Mentions only</option>
-      </select>
+      </Select>
       <FieldError message={error} />
     </Row>
   )
@@ -194,16 +194,13 @@ export function HostedPostEditor({
   return (
     <details>
       <summary className="cursor-pointer text-sm font-medium">Edit post</summary>
-      <Stack as="fieldset" gap="sm" disabled={busy}>
-        <label>
-          Title
-          <input
-            className={fieldCls}
-            maxLength={FORUM_LIMIT.title}
-            value={title}
-            onChange={e => setTitle(e.target.value)}
-          />
-        </label>
+      <Stack as="fieldset" gap="sm" disabled={busy} look="wrap-anywhere">
+        <TextField
+          label="Title"
+          maxLength={FORUM_LIMIT.title}
+          value={title}
+          onChange={e => setTitle(e.target.value)}
+        />
         {types.length > 1 && (
           <Pick label="Post type" value={kind} choices={types} onChange={setKind} />
         )}
@@ -218,17 +215,14 @@ export function HostedPostEditor({
           limit={FORUM_LIMIT.attached}
         />
         {moderator && (
-          <label>
-            Reply slow mode in seconds
-            <input
-              className={fieldCls}
-              type="number"
-              min={0}
-              max={FORUM_LIMIT.slow}
-              value={slow}
-              onChange={e => setSlow(Number(e.currentTarget.value))}
-            />
-          </label>
+          <TextField
+            label="Reply slow mode in seconds"
+            type="number"
+            min={0}
+            max={FORUM_LIMIT.slow}
+            value={slow}
+            onChange={e => setSlow(Number(e.currentTarget.value))}
+          />
         )}
         <Button
           disabled={
@@ -242,29 +236,26 @@ export function HostedPostEditor({
         </Button>
         {moderator && (
           <>
-            <label>
-              FAQ question
-              <input
-                className={fieldCls}
-                maxLength={FORUM_LIMIT.title}
-                placeholder={post.title}
-                value={faq}
-                onChange={e => setFaq(e.currentTarget.value)}
+            <TextField
+              label="FAQ question"
+              maxLength={FORUM_LIMIT.title}
+              placeholder={post.title}
+              value={faq}
+              onChange={e => setFaq(e.currentTarget.value)}
+            />
+            <Row gap="xs" align="end" wrap>
+              <TextField
+                label="FAQ position"
+                type="number"
+                min={1}
+                max={FORUM_LIMIT.faq}
+                width={24}
+                fill={false}
+                value={position}
+                onChange={e => setPosition(Number(e.currentTarget.value))}
               />
-            </label>
-            <Row gap="xs" wrap>
-              <label>
-                FAQ position
-                <input
-                  className={fieldCls}
-                  type="number"
-                  min={1}
-                  max={FORUM_LIMIT.faq}
-                  value={position}
-                  onChange={e => setPosition(Number(e.currentTarget.value))}
-                />
-              </label>
               <Button
+                size="md"
                 disabled={position < 1 || position > FORUM_LIMIT.faq}
                 onClick={() =>
                   change({ faq: { position: position - 1, question: faq.trim() || null } })
@@ -273,19 +264,19 @@ export function HostedPostEditor({
                 Save FAQ entry
               </Button>
             </Row>
-            <Row gap="xs" wrap>
-              <label>
-                Pin position
-                <input
-                  className={fieldCls}
-                  type="number"
-                  min={1}
-                  max={FORUM_LIMIT.pins}
-                  value={pin}
-                  onChange={e => setPin(Number(e.currentTarget.value))}
-                />
-              </label>
+            <Row gap="xs" align="end" wrap>
+              <TextField
+                label="Pin position"
+                type="number"
+                min={1}
+                max={FORUM_LIMIT.pins}
+                width={24}
+                fill={false}
+                value={pin}
+                onChange={e => setPin(Number(e.currentTarget.value))}
+              />
               <Button
+                size="md"
                 disabled={pin < 1 || pin > FORUM_LIMIT.pins}
                 onClick={() => change({ pin_position: pin - 1 })}
               >

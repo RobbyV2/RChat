@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-Settings opens from the gear in the server rail, and a search finds any row. App settings live in this browser, per account. Your site stores your account privacy choices and hosted notification rules.
+Select your profile at the top of the server rail, then choose **Settings**. On a phone, you can also use **You → Settings**. Search by name to find a control. App settings live in this browser, per account. Your site stores your account privacy choices and hosted notification rules.
 
 Most rows save as soon as you change them. The server name and the About, Appearance and Who can join forms of server settings hold their edits until you save them: a bar at the bottom of the page offers **Reset** and **Save changes**, and the page does not close or change section until you choose one.
 

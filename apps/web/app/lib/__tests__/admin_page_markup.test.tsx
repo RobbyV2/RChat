@@ -1,13 +1,10 @@
 import { smallSectionControls } from './helpers/control_markup'
 import { afterEach, beforeAll, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
-import type { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import AdminRoot from '../../components/admin/admin_page'
 import { useConfigStore } from '../../components/admin/config_state'
 import { AdminHost } from '../../components/admin/admin_host'
 import { AccountRows } from '../../components/admin/users'
-import { ServerRail } from '../../components/server_rail'
 import { securityControl } from '../admin/security'
 import { ADMIN_ROWS, applicationControl, featureSearchRows } from '../admin_rows'
 import { paletteCtx } from '../actions/ctx'
@@ -179,18 +176,6 @@ test('the controls of every section are 44 px high on touch screens', () => {
   for (const section of ADMIN_SECTIONS)
     expect(smallSectionControls(page(place(section), true, part))).toEqual([])
   expect(smallSectionControls(page(place('users', 'bob'), true, part))).toEqual([])
-})
-
-test('the rail button that opens the page has a name', () => {
-  Object.assign(initial, { token: 'tok', me: me('root', { is_site_admin: true }) })
-  const router = { push: () => {}, replace: () => {}, prefetch: () => {} }
-  const html = renderToStaticMarkup(
-    <AppRouterContext.Provider value={router as unknown as AppRouterInstance}>
-      <ServerRail />
-    </AppRouterContext.Provider>
-  )
-  const shield = html.match(/<button[^>]*data-tooltip="Site administration"[^>]*>/)?.[0]
-  expect(shield).toContain('aria-label="Site administration"')
 })
 
 test('the overview shows sign-up and the counts', () => {

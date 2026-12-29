@@ -48,30 +48,26 @@ export function Following({
     heading.current?.focus()
     move(next)
   }
-  const actions = (
-    <>
-      <Button icon={UsersRound} place="max-w-full" onClick={people}>
-        Manage following
-      </Button>
-      {!before && (
-        <Button
-          icon={RefreshCw}
-          place="max-w-full"
-          busy={load.status === 'loading' ? 'keep-focus' : false}
-          onClick={source.retry}
-        >
-          Refresh
-        </Button>
-      )}
-    </>
+  const refresh = !before && (
+    <Button
+      icon={RefreshCw}
+      place="max-w-full"
+      busy={load.status === 'loading' ? 'keep-focus' : false}
+      onClick={source.retry}
+    >
+      Refresh
+    </Button>
   )
   return (
     <Stack as="section" aria-label="Following" gap="sm">
       {renderOptions ? (
-        renderOptions(actions)
+        renderOptions(refresh)
       ) : (
         <Row gap="xs" wrap>
-          {actions}
+          <Button icon={UsersRound} place="max-w-full" onClick={people}>
+            Manage following
+          </Button>
+          {refresh}
         </Row>
       )}
       <Row gap="xs" justify="between" wrap look={before ? undefined : 'sr-only'}>

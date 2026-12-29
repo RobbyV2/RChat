@@ -5,6 +5,7 @@ import { nameOf, remoteFields } from '../../lib/apps/remote_protocol'
 import { Button, Select, TextArea, TextField } from '../controls'
 import { Row, Stack } from '../layout'
 import { FieldError, Note } from '../ui'
+import { appSummary, FieldGrid } from './view_layout'
 
 // Open deliberately supplies no schema. Help a member prepare a typed change
 // without deriving required fields, permissions or defaults from one row.
@@ -59,9 +60,9 @@ export function RemoteFields({
     }
   }
   return (
-    <Stack as="fieldset" gap="xs" place="min-w-0" disabled={disabled}>
+    <Stack as="fieldset" gap="xs" look="wrap-anywhere" disabled={disabled}>
       <details>
-        <summary className="min-h-11 cursor-pointer text-primary">Add a field by name</summary>
+        <summary className={appSummary}>Add a field by name</summary>
         <Stack gap="xs">
           {existing && (
             <Select
@@ -79,19 +80,21 @@ export function RemoteFields({
                 ))}
             </Select>
           )}
-          <TextField
-            label="Field name"
-            value={key}
-            autoComplete="off"
-            onChange={e => select(e.currentTarget.value)}
-          />
-          <Select label="Value type" value={type} onChange={e => choose(e.currentTarget.value)}>
-            <option value="text">Text</option>
-            <option value="number">Number</option>
-            <option value="true">Yes</option>
-            <option value="false">No</option>
-            {existing && <option value="clear">Clear field</option>}
-          </Select>
+          <FieldGrid>
+            <TextField
+              label="Field name"
+              value={key}
+              autoComplete="off"
+              onChange={e => select(e.currentTarget.value)}
+            />
+            <Select label="Value type" value={type} onChange={e => choose(e.currentTarget.value)}>
+              <option value="text">Text</option>
+              <option value="number">Number</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+              {existing && <option value="clear">Clear field</option>}
+            </Select>
+          </FieldGrid>
           {(type === 'text' || type === 'number') && (
             <TextArea
               label="Field value"

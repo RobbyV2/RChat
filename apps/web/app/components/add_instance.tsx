@@ -13,6 +13,7 @@ import {
   watchHostedPolicy,
 } from '../lib/client/hosted_policy'
 import { client } from '../lib/client/client'
+import { fieldLabelLook } from '../lib/controls'
 import { AccountSession } from '../lib/client/session'
 import { createSavedSession } from '../lib/client/saved_session'
 import { AccountProvider, useAccount, useStore } from '../lib/client/react'
@@ -236,6 +237,10 @@ export function AddInstanceFlow({
     onDone(a)
   }
   const cancel = onCancel ?? back
+  const known =
+    step === 'address' && !ens && !streamer && !linkTarget
+      ? knownInstances().filter(i => allowed || i.origin === ownInstance()?.origin)
+      : []
   const offer =
     target && registrationOffer(target.settings, target.info.auth, initialCode !== undefined)
   return (
@@ -250,7 +255,7 @@ export function AddInstanceFlow({
           }}
         >
           <Stack as="label" gap="2xs">
-            Instance address
+            <span className={fieldLabelLook}>Instance address</span>
             <NameInput
               autoFocus
               required
@@ -275,37 +280,37 @@ export function AddInstanceFlow({
           {ens && (!allowed || linkTarget) && (
             <p role="alert">This app requires a direct instance address here.</p>
           )}
-          {!ens && !streamer && !linkTarget && (
+          {known.length > 0 && (
             <Row gap="sm" align="stretch" wrap>
-              {knownInstances()
-                .filter(i => allowed || i.origin === ownInstance()?.origin)
-                .map(({ origin, info }) => (
-                  <Button
-                    size="md"
-                    key={origin}
-                    disabled={busy}
-                    onClick={() => {
-                      setAddress(origin)
-                      void probe(origin)
-                    }}
-                  >
-                    {info.name} · {new URL(origin).host}
-                  </Button>
-                ))}
+              {known.map(({ origin, info }) => (
+                <Button
+                  size="md"
+                  key={origin}
+                  disabled={busy}
+                  onClick={() => {
+                    setAddress(origin)
+                    void probe(origin)
+                  }}
+                >
+                  {info.name} · {new URL(origin).host}
+                </Button>
+              ))}
             </Row>
           )}
-          <Row gap="sm" justify="end" wrap>
-            {onCancel && (
-              <Button size="md" onClick={onCancel}>
-                Cancel
-              </Button>
-            )}
-            {!ens && (
-              <Button type="submit" variant="filled" size="md" disabled={busy || !address.trim()}>
-                {busy ? 'Checking…' : 'Connect'}
-              </Button>
-            )}
-          </Row>
+          {(onCancel || !ens) && (
+            <Row gap="sm" justify="end" wrap>
+              {onCancel && (
+                <Button size="md" onClick={onCancel}>
+                  Cancel
+                </Button>
+              )}
+              {!ens && (
+                <Button type="submit" variant="filled" size="md" disabled={busy || !address.trim()}>
+                  {busy ? 'Checking…' : 'Connect'}
+                </Button>
+              )}
+            </Row>
+          )}
         </Stack>
       )}
       {error && (

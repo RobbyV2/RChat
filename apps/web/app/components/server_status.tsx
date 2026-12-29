@@ -37,7 +37,7 @@ export function ServerStatusList({
       <p className="text-xs text-on-surface-variant">
         Default follows Appear offline. A server can show everyone who is connected.
       </p>
-      <Stack as="ul" gap="none">
+      <Stack as="ul" gap="xs">
         {children}
       </Stack>
       {more && (
@@ -60,7 +60,10 @@ export function ServerStatusRow({ place, name }: { place: Place; name: NameValue
   return (
     <li className="flex min-h-10 items-center" data-status-row>
       <Row gap="md" lineGap="2xs" wrap place="flex-1">
-        <Name of={name} look="min-w-0 max-w-full grow basis-32 truncate text-sm text-on-surface" />
+        <Name
+          of={name}
+          look="min-w-0 max-w-full grow basis-32 text-sm wrap-anywhere text-on-surface"
+        />
         {state.forced ? (
           <span
             id={id}
@@ -72,7 +75,7 @@ export function ServerStatusRow({ place, name }: { place: Place; name: NameValue
           </span>
         ) : (
           <Select
-            place="max-w-full shrink-0"
+            place="ml-auto max-w-full shrink-0"
             id={id}
             label={notAName(`Your status in ${called}`)}
             labelShown={false}

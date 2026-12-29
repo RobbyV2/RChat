@@ -298,7 +298,7 @@ describe('unread state from the server', () => {
     expect(st().reads.c49).toEqual({ lastRead: 0, latest: 700, server: 's' })
     unreads([], false)
     dispatch({ type: 'banned', username: 'dave' })
-    await tick()
+    await until(() => !st().unreadsCut)
     dispatch(live(48, 800))
     expect(st().reads.c48).toEqual({ lastRead: 799, latest: 800, server: 's' })
   })

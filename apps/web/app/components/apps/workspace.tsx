@@ -12,7 +12,7 @@ import { useAccount, useStore } from '../../lib/client/react'
 import { sharing } from '../../lib/platform'
 import type { ViewingTarget } from '../../lib/viewing'
 import { Button } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { FirstLine, Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountWork, useAction } from '../loaded'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Masked } from '../ui'
@@ -72,7 +72,7 @@ function PrivatePanel({ id, available }: { id: number; available: boolean }) {
       }
     })
   return (
-    <Stack gap="md">
+    <Stack gap="sm" look="wrap-anywhere">
       <p>
         Apps in this DM store their contents on the server without end-to-end encryption. Either
         participant can manage or permanently remove an app.
@@ -176,12 +176,12 @@ function OpenApp({
 
   const refresh = () => updated(n => n + 1)
   return (
-    <Stack gap="md">
+    <Stack gap="sm" look="wrap-anywhere">
       <Row gap="sm" wrap>
         <Button size="md" onClick={() => exit()}>
           All apps
         </Button>
-        <h3 className="min-w-0 break-words font-medium">
+        <h3 className="min-w-0 grow basis-40 font-medium">
           <Masked text={app.definition.name} />
         </h3>
         {target && <ForgetApproval app={app} />}
@@ -284,29 +284,33 @@ function Panel({ server, appId }: { server: string | number; appId?: number }) {
             />
           )
         return (
-          <Stack gap="md">
+          <Stack gap="sm" look="wrap-anywhere">
             <Row gap="sm" wrap>
-              <h3 className="mr-auto font-medium">Workspace apps</h3>
-              <Button
-                size="md"
-                disabled={busy}
-                onClick={() => {
-                  list()
-                  source.refresh()
-                }}
-              >
-                <RefreshCw size={16} /> Refresh
-              </Button>
-              {value.canManage && (
+              <h3 className="min-w-0 grow basis-40 font-medium">Workspace apps</h3>
+              <Row gap="xs" wrap>
                 <Button
                   size="md"
-                  variant="filled"
+                  icon={RefreshCw}
                   disabled={busy}
-                  onClick={() => show({ kind: 'add' })}
+                  onClick={() => {
+                    list()
+                    source.refresh()
+                  }}
                 >
-                  <Plus size={16} /> Add app
+                  Refresh
                 </Button>
-              )}
+                {value.canManage && (
+                  <Button
+                    size="md"
+                    icon={Plus}
+                    variant="filled"
+                    disabled={busy}
+                    onClick={() => show({ kind: 'add' })}
+                  >
+                    Add app
+                  </Button>
+                )}
+              </Row>
             </Row>
             {typeof server === 'string' && <RemoteJoin />}
             {error && (
@@ -337,18 +341,27 @@ function Panel({ server, appId }: { server: string | number; appId?: number }) {
                 can_manage
               return (
                 <Surface key={id} as="section" pad="md" gap="sm" radius="lg" border tone="low">
-                  <Row gap="sm" wrap>
-                    <AppWindow size={18} />
-                    <h4 className="min-w-0 break-words font-medium">
-                      <Masked text={definition.name} />
-                    </h4>
-                    <span className="text-sm text-on-surface-variant">
-                      v{definition.version} · <Masked text={definition.author.name} /> · Unverified
-                    </span>
-                    {!active && <span className="text-sm">{removed ? 'Removed' : 'Paused'}</span>}
+                  <Row gap="sm" align="start">
+                    <FirstLine>
+                      <AppWindow size={18} aria-hidden />
+                    </FirstLine>
+                    <Stack gap="2xs" place="flex-1">
+                      <h4 className="font-medium">
+                        <Masked text={definition.name} />
+                      </h4>
+                      <span className="text-sm text-on-surface-variant">
+                        v{definition.version} · <Masked text={definition.author.name} /> ·
+                        Unverified
+                      </span>
+                      {!active && (
+                        <span className="text-sm font-medium">
+                          {removed ? 'Removed' : 'Paused'}
+                        </span>
+                      )}
+                    </Stack>
                   </Row>
                   {definition.description && (
-                    <p className="break-words text-sm">
+                    <p className="text-sm">
                       <Masked text={definition.description} />
                     </p>
                   )}
@@ -414,8 +427,13 @@ function Panel({ server, appId }: { server: string | number; appId?: number }) {
                           >
                             {active ? 'Pause' : removed ? 'Undo removal' : 'Resume'}
                           </Button>
-                          <Button size="md" disabled={busy} onClick={() => download(app)}>
-                            <Download size={16} /> Save template
+                          <Button
+                            size="md"
+                            icon={Download}
+                            disabled={busy}
+                            onClick={() => download(app)}
+                          >
+                            Save template
                           </Button>
                           {!removed && app.rollback && (
                             <Button

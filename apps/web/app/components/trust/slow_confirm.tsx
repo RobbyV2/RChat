@@ -38,7 +38,7 @@ export function SlowCheckDialog() {
     <Dialog title="Continue the check?" onClose={() => close(false)} layer="confirm">
       <Stack gap="xl">
         <p className="text-sm text-on-surface-variant">{slowTitle(asked.ms)}</p>
-        <DialogActions onCancel={() => close(false)} focus>
+        <DialogActions onCancel={() => close(false)} size="md" focus>
           <Button variant="filled" size="md" onClick={() => close(true)}>
             Continue
           </Button>

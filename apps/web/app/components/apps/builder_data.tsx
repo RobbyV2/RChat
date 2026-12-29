@@ -2,8 +2,9 @@ import { docKinds, fieldTypes, searchableFields } from '../../lib/apps/builder'
 import type { Collection, Field } from '../../lib/apps/installed'
 import { notAName } from '../../lib/label'
 import { Button, CheckRow, Select, TextArea, TextField } from '../controls'
-import { Grid, Row, Stack, Surface } from '../layout'
+import { Row, Stack, Surface } from '../layout'
 import { Masked } from '../ui'
+import { appSummary, FieldGrid } from './view_layout'
 
 export type ChangeCollection = (next: Collection, renamed?: { from: string; to: string }) => void
 
@@ -75,7 +76,7 @@ function FieldEditor({
       <legend className="font-medium wrap-anywhere">
         <Masked text={field.label || field.name || 'New field'} />
       </legend>
-      <Grid cols={{ base: 1, sm: 2 }} gap="sm">
+      <FieldGrid>
         <TextField
           label="Field name"
           value={field.name}
@@ -187,7 +188,7 @@ function FieldEditor({
           ['bool', 'text', 'markdown', 'number', 'choice'].includes(field.type) && (
             <DefaultValue field={field} locked={locked} patch={patch} />
           )}
-      </Grid>
+      </FieldGrid>
       {remove && (
         <Button label={notAName('Remove field ' + field.name)} variant="danger" onClick={remove}>
           Remove field
@@ -217,7 +218,7 @@ export function CollectionEditor({
   }
   return (
     <Stack gap="md">
-      <Grid cols={{ base: 1, sm: 2 }} gap="sm">
+      <FieldGrid>
         <TextField
           label="Collection name"
           value={c.name}
@@ -230,7 +231,7 @@ export function CollectionEditor({
           value={c.label ?? ''}
           onChange={e => change({ ...c, label: e.target.value || undefined })}
         />
-      </Grid>
+      </FieldGrid>
       <p className="text-sm text-on-surface-variant">
         Use lowercase letters, digits and underscores for names. Labels can include spaces.
       </p>
@@ -259,7 +260,7 @@ export function CollectionEditor({
         )
       })}
       <details>
-        <summary className="cursor-pointer font-medium">Search fields and indexes</summary>
+        <summary className={appSummary}>Search fields and indexes</summary>
         <Stack gap="sm">
           <CheckRow
             label="Search all unmasked text fields"

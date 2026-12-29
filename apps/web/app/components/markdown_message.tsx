@@ -139,7 +139,7 @@ import { ViewableImage } from './media_lightbox'
 import { ProgressiveImage } from './progressive_image'
 import { altText } from '../lib/alt_text'
 import { cause, logError } from '../lib/log'
-import { Row, Surface, Inset } from './layout'
+import { Row, Stack, Surface, Inset } from './layout'
 import { time } from '../lib/platform/time'
 import { embedNoteLook } from '../lib/controls'
 import { FUNCTIONAL } from '../lib/motion/functional'
@@ -1363,53 +1363,59 @@ function EmbedCard({
     )
   }
 
+  const options = canDelete && (
+    <IconButton
+      icon={EllipsisVertical}
+      label="Embed options"
+      size="sm"
+      onClick={e => menu(e.clientX, e.clientY)}
+      place="ml-auto opacity-0 group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 pointer-coarse:opacity-100 max-md:opacity-100"
+    />
+  )
   if (embed.media_kind)
     return (
-      <div
+      <Row
         {...(!selecting ? longPress(menu) : {})}
         {...gif.point}
         data-picture-link={embed.media_kind}
-        className="msg-part group/embed relative w-fit max-w-md"
+        gap="2xs"
+        align="start"
+        look="msg-part"
+        place="group/embed w-fit max-w-full"
       >
-        {(src && broken !== src) || (placeholder && !src) ? (
-          <>
-            <ProgressiveImage
-              imageRef={picture}
-              placeholder={placeholder}
-              width={facts?.width}
-              height={facts?.height}
-              src={src}
-              alt=""
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              onError={() => setBroken(src ?? null)}
-              className={`max-h-80 max-w-full rounded-md${src && !gif.plays ? ' invisible' : ''}`}
-            />
-            <StillFrame img={picture} shown={!gif.plays} look="rounded-md" />
-          </>
-        ) : (
-          <MessageLink href={url} className="text-sm break-all text-primary hover:underline">
-            {url}
-          </MessageLink>
-        )}
-        {embed.media_kind === 'gif' && src && broken !== src && (
-          <Pill place="absolute top-2 left-2 pointer-events-none">GIF</Pill>
-        )}
-        {canDelete && (
-          <IconButton
-            icon={EllipsisVertical}
-            label="Embed options"
-            size="sm"
-            onClick={e => menu(e.clientX, e.clientY)}
-            place="absolute top-1.5 right-1.5 opacity-0 group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 max-md:opacity-100"
-          />
-        )}
-      </div>
+        <div className="relative min-w-0 max-w-md">
+          {(src && broken !== src) || (placeholder && !src) ? (
+            <>
+              <ProgressiveImage
+                imageRef={picture}
+                placeholder={placeholder}
+                width={facts?.width}
+                height={facts?.height}
+                src={src}
+                alt=""
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                onError={() => setBroken(src ?? null)}
+                className={`max-h-80 max-w-full rounded-md${src && !gif.plays ? ' invisible' : ''}`}
+              />
+              <StillFrame img={picture} shown={!gif.plays} look="rounded-md" />
+            </>
+          ) : (
+            <MessageLink href={url} className="text-sm break-all text-primary hover:underline">
+              {url}
+            </MessageLink>
+          )}
+          {embed.media_kind === 'gif' && src && broken !== src && (
+            <Pill place="absolute top-2 left-2 pointer-events-none">GIF</Pill>
+          )}
+        </div>
+        {options}
+      </Row>
     )
 
   return (
     <div
-      className="contents"
+      className="msg-part w-fit max-w-full"
       style={accent ? ({ '--embed-accent': accent } as CSSProperties) : undefined}
     >
       <Surface
@@ -1419,22 +1425,25 @@ function EmbedCard({
         gap="2xs"
         tone="base"
         radius="md"
-        fit
-        look="msg-part border-l-4 border-l-accent"
-        place="group/embed relative max-w-md"
+        look="border-l-4 border-l-accent"
+        place="group/embed max-w-md"
       >
-        {site_name !== null && (
-          <div className="text-xs text-on-surface-variant">
-            <Masked text={site_name} />
-          </div>
-        )}
-        <MessageLink
-          href={url}
-
-          className="block text-sm font-medium break-words text-primary hover:underline"
-        >
-          {title === null ? url : <Masked text={title} />}
-        </MessageLink>
+        <Row gap="xs">
+          <Stack gap="3xs" place="flex-1" look="wrap-anywhere">
+            {site_name !== null && (
+              <div className="text-xs text-on-surface-variant">
+                <Masked text={site_name} />
+              </div>
+            )}
+            <MessageLink
+              href={url}
+              className="block text-sm font-medium text-primary hover:underline"
+            >
+              {title === null ? url : <Masked text={title} />}
+            </MessageLink>
+          </Stack>
+          {options}
+        </Row>
         {description !== null && (
           <p className="line-clamp-3 text-xs break-words text-on-surface-variant">
             <Masked text={description} />
@@ -1450,16 +1459,7 @@ function EmbedCard({
             referrerPolicy="no-referrer"
             loading="lazy"
             onError={() => setBroken(src ?? null)}
-            className="max-h-60 max-w-full rounded-md"
-          />
-        )}
-        {canDelete && (
-          <IconButton
-            icon={EllipsisVertical}
-            label="Embed options"
-            size="sm"
-            onClick={e => menu(e.clientX, e.clientY)}
-            place="absolute top-1.5 right-1.5 opacity-0 group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 max-md:opacity-100"
+            className="max-h-60 max-w-full self-start rounded-md"
           />
         )}
       </Surface>
@@ -1713,42 +1713,44 @@ export const MarkdownMessage = memo(function MarkdownMessage({
             </p>
           )}
           {media !== null && (
-            <div className="group/att relative w-fit max-w-full">
-              {!media.removed && attachmentsOff(media) ? (
-                <Row as="p" gap="xs" text="xs" ink="muted" look="msg-part italic">
-                  <Ban size={12} className="shrink-0" />
-                  {attachmentsOff(media)}
-                </Row>
-              ) : media.kind === 'p2p' && !media.removed ? (
-                <P2pFile media={media} messageId={message.id} remove={remove} />
-              ) : (
-                <MediaAttachment
-                  media={media}
-                  own={own}
-                  postedAt={message.created_at}
-                  remove={remove}
-                  messageId={message.id}
-                />
-              )}
-              {!widget && !event && mineCards && !message.forward && media.kind === 'server' && (
-                <>
-                  <DevicePin key={media.id} message={message} />
-                  {message.channel_id != null && (
-                    <IpfsPin key={`ipfs:${message.id}:${media.id}`} message={message} />
-                  )}
-                </>
-              )}
+            <Row gap="2xs" align="start" place="group/att w-fit max-w-full">
+              <div className="min-w-0">
+                {!media.removed && attachmentsOff(media) ? (
+                  <Row as="p" gap="xs" text="xs" ink="muted" look="msg-part italic">
+                    <Ban size={12} className="shrink-0" />
+                    {attachmentsOff(media)}
+                  </Row>
+                ) : media.kind === 'p2p' && !media.removed ? (
+                  <P2pFile media={media} messageId={message.id} remove={remove} />
+                ) : (
+                  <MediaAttachment
+                    media={media}
+                    own={own}
+                    postedAt={message.created_at}
+                    remove={remove}
+                    messageId={message.id}
+                  />
+                )}
+                {!widget && !event && mineCards && !message.forward && media.kind === 'server' && (
+                  <>
+                    <DevicePin key={media.id} message={message} />
+                    {message.channel_id != null && (
+                      <IpfsPin key={`ipfs:${message.id}:${media.id}`} message={message} />
+                    )}
+                  </>
+                )}
+              </div>
               {remove && (
                 <IconButton
                   icon={X}
                   label="Remove attachment"
                   tone="danger"
-                  size="xs"
+                  size="sm"
                   onClick={remove}
-                  place="absolute -top-1.5 -right-1.5 opacity-0 group-focus-within/att:opacity-100 group-hover/att:opacity-100 video-present:hidden max-md:opacity-100"
+                  place="opacity-0 group-focus-within/att:opacity-100 group-hover/att:opacity-100 video-present:hidden pointer-coarse:opacity-100 max-md:opacity-100"
                 />
               )}
-            </div>
+            </Row>
           )}
           {cardsOf(message).length > 0 && (
             <RichEmbeds

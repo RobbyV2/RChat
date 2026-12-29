@@ -1,15 +1,16 @@
 'use client'
 
-import { Bookmark, Repeat2, Star } from 'lucide-react'
+import { Bookmark, Heart, Repeat2 } from 'lucide-react'
 import { useStore } from '../../../lib/client/react'
+import { ICON_SIZE } from '../../../lib/controls'
 import { labelWith } from '../../../lib/label'
 import { personName } from '../../../lib/names'
 import { shownUser } from '../../../lib/people'
 import type { Post, PostSource } from '../../../lib/profile_posts/model'
 import type { ReactionKind } from '../../../lib/profile_posts/reactions'
 import { useSocialAccess } from '../../../lib/profile_posts/social_access'
-import { IconButton } from '../../controls'
-import { Row, Stack } from '../../layout'
+import { Chip, IconButton } from '../../controls'
+import { Row } from '../../layout'
 import { useAction } from '../../loaded'
 import { Name } from '../../name'
 import { MessageTime } from '../../timestamp'
@@ -49,13 +50,16 @@ export function PostReactions({
     })
   }
   const attribution = actor && !blocked && post.audience === 'public' && (
-    <Row gap="xs" wrap text="xs" ink="muted">
-      <Repeat2 size={14} aria-hidden />
-      Boosted by
+    <Row gap="xs" wrap text="xs" ink="muted" place="w-full" look="wrap-anywhere">
+      <Row as="span" gap="2xs">
+        <Repeat2 size={14} aria-hidden className="shrink-0" />
+        Boosted by
+      </Row>
       <Name
         of={personName(shownUser(actor, null), actor.username === source.viewer)}
         withUsername
         fit="line"
+        place="min-w-0 max-w-full"
       />
       {post.boostedAt !== undefined && <MessageTime ts={post.boostedAt / 1000} />}
     </Row>
@@ -64,59 +68,58 @@ export function PostReactions({
   if (!favourite && !boost && !bookmark && !stats.favourites && !stats.boosts)
     return attribution || null
   return (
-    <Stack gap="xs">
+    <>
       {attribution}
-      <Row gap="md" wrap text="xs" ink="muted" look="tabular-nums">
-        {favourite ? (
-          <Row gap="2xs">
-            <IconButton
-              icon={Star}
-              label={labelWith`Favourite · ${stats.favourites}`}
-              tooltip={stats.favourited ? 'Remove favourite' : 'Favourite'}
-              pressed={stats.favourited}
-              aria-disabled={action.busy}
-              onClick={() => toggle('favourite', stats.favourited)}
-            />
-            <span aria-hidden>{stats.favourites}</span>
-          </Row>
-        ) : (
-          stats.favourites > 0 && (
-            <span>
-              {stats.favourites} {stats.favourites === 1 ? 'favourite' : 'favourites'}
-            </span>
-          )
-        )}
-        {boost ? (
-          <Row gap="2xs">
-            <IconButton
-              icon={Repeat2}
-              label={labelWith`Boost publicly · ${stats.boosts}`}
-              tooltip={stats.boosted ? 'Undo boost' : 'Boost publicly'}
-              pressed={stats.boosted}
-              aria-disabled={action.busy}
-              onClick={() => toggle('boost', stats.boosted)}
-            />
-            <span aria-hidden>{stats.boosts}</span>
-          </Row>
-        ) : (
-          stats.boosts > 0 && (
-            <span>
-              {stats.boosts} {stats.boosts === 1 ? 'boost' : 'boosts'}
-            </span>
-          )
-        )}
-        {bookmark && (
-          <IconButton
-            icon={Bookmark}
-            label="Bookmark privately"
-            tooltip={stats.bookmarked ? 'Remove bookmark' : 'Bookmark privately'}
-            pressed={stats.bookmarked}
-            aria-disabled={action.busy}
-            onClick={() => toggle('bookmark', stats.bookmarked)}
-          />
-        )}
-      </Row>
+      {favourite ? (
+        <Chip
+          variant="reaction"
+          label={labelWith`Favourite · ${stats.favourites}`}
+          title={stats.favourited ? 'Remove favourite' : 'Favourite'}
+          on={stats.favourited}
+          aria-disabled={action.busy}
+          onClick={() => toggle('favourite', stats.favourited)}
+        >
+          <Heart size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
+          <span aria-hidden>{stats.favourites}</span>
+        </Chip>
+      ) : (
+        stats.favourites > 0 && (
+          <span className="text-xs text-on-surface-variant tabular-nums">
+            {stats.favourites} {stats.favourites === 1 ? 'favourite' : 'favourites'}
+          </span>
+        )
+      )}
+      {boost ? (
+        <Chip
+          variant="reaction"
+          label={labelWith`Boost publicly · ${stats.boosts}`}
+          title={stats.boosted ? 'Undo boost' : 'Boost publicly'}
+          on={stats.boosted}
+          aria-disabled={action.busy}
+          onClick={() => toggle('boost', stats.boosted)}
+        >
+          <Repeat2 size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
+          <span aria-hidden>{stats.boosts}</span>
+        </Chip>
+      ) : (
+        stats.boosts > 0 && (
+          <span className="text-xs text-on-surface-variant tabular-nums">
+            {stats.boosts} {stats.boosts === 1 ? 'boost' : 'boosts'}
+          </span>
+        )
+      )}
+      {bookmark && (
+        <IconButton
+          icon={Bookmark}
+          size="sm"
+          label="Bookmark privately"
+          tooltip={stats.bookmarked ? 'Remove bookmark' : 'Bookmark privately'}
+          pressed={stats.bookmarked}
+          aria-disabled={action.busy}
+          onClick={() => toggle('bookmark', stats.bookmarked)}
+        />
+      )}
       <FieldError message={action.error} />
-    </Stack>
+    </>
   )
 }

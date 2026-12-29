@@ -6,7 +6,7 @@ import { Lock } from 'lucide-react'
 import { patchFor, shownValue, sourceOf } from '../../lib/admin_config'
 import type { AdminRow } from '../../lib/admin_rows'
 import { useApplyConfig, useControl, useConfigStore } from './config_state'
-import { Button, Pill } from '../controls'
+import { Button } from '../controls'
 import { ROW_INSET } from '../../lib/layout'
 import { Inset, Row } from '../layout'
 
@@ -28,7 +28,11 @@ function Line({
     </p>
   )
   if (flush) return line
-  return <Inset {...ROW_INSET}>{line}</Inset>
+  return (
+    <Inset pad={ROW_INSET.pad} inset="sides">
+      {line}
+    </Inset>
+  )
 }
 
 export function FileLock() {
@@ -81,7 +85,7 @@ export function SourceNote({ row, flush = false }: { row: AdminRow; flush?: bool
     case 'same':
       return (
         <Line source="same" flush={flush}>
-          <Pill tone="outline">From server config</Pill>
+          From server config
         </Line>
       )
     case 'differs': {

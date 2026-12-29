@@ -19,6 +19,7 @@ import { CollectionEditor, type ChangeCollection } from './builder_data'
 import { BuilderPreview, LayoutEditor } from './builder_preview'
 import { Permissions, RuleTester } from './builder_rules'
 import { BuilderReview } from './builder_review'
+import { FieldGrid } from './view_layout'
 import { TemplateImport } from './verified'
 
 interface BuilderProps {
@@ -56,16 +57,19 @@ function Templates({
           Start from scratch
         </Button>
       )}
-      {!initial &&
-        appTemplates.map(app => (
-          <Surface key={app.id} pad="md" gap="sm" tone="base" border radius="lg">
-            <strong>{app.name}</strong>
-            <p className="text-sm text-on-surface-variant">{app.description}</p>
-            <Button variant="tonal" onClick={() => choose(app)}>
-              Use {app.name}
-            </Button>
-          </Surface>
-        ))}
+      {!initial && (
+        <Grid cols={1} gap="sm" look="@2xl:grid-cols-2">
+          {appTemplates.map(app => (
+            <Surface key={app.id} pad="md" gap="sm" tone="base" border radius="lg">
+              <strong>{app.name}</strong>
+              <p className="text-sm text-on-surface-variant">{app.description}</p>
+              <Button variant="tonal" place="mt-auto" onClick={() => choose(app)}>
+                Use {app.name}
+              </Button>
+            </Surface>
+          ))}
+        </Grid>
+      )}
     </Stack>
   )
 }
@@ -198,8 +202,10 @@ function Editor({ initial, preview, onSave, onCancel, templatePlace = '' }: Buil
         }
       />
     )
+  const showTester = section === 'Rules' && !!collection
+  const showPreview = section !== 'Templates' && !!app && !!collection && !!page
   return (
-    <Stack gap="md" as="fieldset" disabled={busy} place="min-w-0" aria-busy={busy}>
+    <Stack gap="md" as="fieldset" disabled={busy} look="@container wrap-anywhere" aria-busy={busy}>
       <legend className="text-lg font-medium">{initial ? 'Edit app' : 'Build an app'}</legend>
       <Row role="tablist" aria-label="App builder" gap="xs" wrap>
         {sections.map(tab => (
@@ -226,7 +232,12 @@ function Editor({ initial, preview, onSave, onCancel, templatePlace = '' }: Buil
           five seconds.
         </p>
       ) : null}
-      <Grid cols={{ base: 1, lg: 2 }} gap="lg" align="start">
+      <Grid
+        cols={1}
+        gap="md"
+        align="start"
+        look={showTester || showPreview ? '@2xl:grid-cols-2' : undefined}
+      >
         <Stack
           as="section"
           role="tabpanel"
@@ -248,7 +259,7 @@ function Editor({ initial, preview, onSave, onCancel, templatePlace = '' }: Buil
           )}
           {section === 'Data' && (
             <>
-              <Grid cols={{ base: 1, sm: 2 }} gap="sm">
+              <FieldGrid>
                 <TextField
                   label="App name"
                   value={draft.name}
@@ -273,7 +284,7 @@ function Editor({ initial, preview, onSave, onCancel, templatePlace = '' }: Buil
                   value={draft.version}
                   onChange={e => edit({ ...draft, version: e.target.value })}
                 />
-              </Grid>
+              </FieldGrid>
               <TextArea
                 label="Description"
                 value={draft.description ?? ''}
@@ -375,17 +386,15 @@ function Editor({ initial, preview, onSave, onCancel, templatePlace = '' }: Buil
             />
           )}
         </Stack>
-        <Stack gap="md" place="min-w-0">
-          {section === 'Rules' && collection && (
+        <Stack gap="md" look="empty:hidden">
+          {showTester && (
             <RuleTester
               collection={collection}
               roles={draft.roles ?? []}
               privileges={draft.privileges}
             />
           )}
-          {section !== 'Templates' && app && collection && page && (
-            <BuilderPreview app={app} collection={collection} page={page} />
-          )}
+          {showPreview && <BuilderPreview app={app} collection={collection} page={page} />}
         </Stack>
       </Grid>
       {section !== 'Templates' && (

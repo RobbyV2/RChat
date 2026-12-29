@@ -41,7 +41,7 @@ function SlotSheet({ slot, anim, onChange, onClose }: SlotProps & { onClose: () 
   return (
     <Sheet scroll aria-label={slot.label} data-slot-sheet={slot.id} onClose={onClose}>
       <Surface pad="lg" inset="bar" tone="plain" radius="none" border="bottom">
-        <h2 className="truncate text-base font-medium text-on-surface">{slot.label}</h2>
+        <h2 className="text-base font-medium wrap-anywhere text-on-surface">{slot.label}</h2>
       </Surface>
       <Inset pad="sm" inset="bar">
         <Stack gap="none" role="radiogroup" aria-label={slot.label} {...keys.group}>
@@ -53,6 +53,7 @@ function SlotSheet({ slot, anim, onChange, onClose }: SlotProps & { onClose: () 
               role="radio"
               aria-checked={o.value === value}
               label={o.label}
+              wrap
               trailing={
                 o.value === value ? (
                   <Check size={18} aria-hidden className="shrink-0 text-primary" />
@@ -82,7 +83,8 @@ function SlotRow({ slot, anim, onChange }: SlotProps) {
         aria-haspopup="dialog"
         title={notAName(slot.where)}
         label={slot.label}
-        trailing={<span className="shrink-0 text-sm text-on-surface-variant">{label}</span>}
+        description={label}
+        wrap
         chevron
         onClick={() => setOpen(true)}
       />
@@ -97,17 +99,17 @@ function SlotRow({ slot, anim, onChange }: SlotProps) {
 function SlotChoice({ slot, anim, onChange }: SlotProps) {
   const id = useId()
   return (
-    <Row gap="sm" justify="between" data-slot-choice={slot.id}>
+    <Row gap="sm" lineGap="2xs" wrap justify="between" data-slot-choice={slot.id}>
       <label
         htmlFor={id}
         title={notAName(slot.where)}
-        className="min-w-0 truncate text-sm text-on-surface"
+        className="min-w-0 grow basis-32 text-sm wrap-anywhere text-on-surface"
       >
         {slot.label}
       </label>
       <Select
         width={40}
-        place="shrink-0"
+        place="ml-auto max-w-full shrink-0"
         id={id}
         size="sm"
         named="outside"
@@ -162,7 +164,7 @@ export function AnimationsSetting() {
                   ))}
                 </Stack>
               ) : (
-                <Grid cols={{ base: 1, md: 2 }} gap="lg" lineGap="sm">
+                <Grid cols="cards" gap="lg" lineGap="sm">
                   {SLOTS.map(slot => (
                     <SlotChoice key={slot.id} slot={slot} anim={anim} onChange={setAnim} />
                   ))}

@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useRef, useState } from 'react'
 import {
+  ArrowUp,
   Check,
   CheckCheck,
   Heart,
@@ -83,7 +84,10 @@ export function NoticeRow({
           )}
           <span className="wrap-anywhere">{action}</span>
         </Row>
-        <MessageTime ts={item.created_at} className="text-xs text-on-surface-variant" />
+        <MessageTime
+          ts={item.created_at}
+          className="text-xs wrap-anywhere text-on-surface-variant"
+        />
       </Row>
       <Row gap="xs" wrap>
         {!item.read && <span className="text-sm font-medium text-primary">Unread</span>}
@@ -155,8 +159,11 @@ function Alerts({ reader, close }: { reader: FeedReader; close: () => void }) {
         <h2 id={label} ref={title} tabIndex={-1} className="font-medium">
           Post notifications
         </h2>
-        <Button icon={RefreshCw} onClick={() => (before === null ? request.retry() : navigate([]))}>
-          Refresh
+        <Button
+          icon={before === null ? RefreshCw : ArrowUp}
+          onClick={() => (before === null ? request.retry() : navigate([]))}
+        >
+          {before === null ? 'Refresh' : 'Back to latest'}
         </Button>
       </Row>
       <FieldError message={action.error} />
@@ -211,7 +218,7 @@ function Alerts({ reader, close }: { reader: FeedReader; close: () => void }) {
                     </Button>
                   )}
                   {page.next && (
-                    <Button onClick={() => navigate([...history, page.next!])}>
+                    <Button place="ml-auto" onClick={() => navigate([...history, page.next!])}>
                       Older notifications
                     </Button>
                   )}

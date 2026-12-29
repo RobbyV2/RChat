@@ -18,7 +18,7 @@ import { notAName } from '../../lib/names'
 import { errorText, useStore } from '../../lib/store'
 import { useMedia } from '../../lib/use_media'
 import { Button, CheckRow, RadioRow, Slider, TextArea, TextField } from '../controls'
-import { Grid, Row, Stack, Surface } from '../layout'
+import { Grid, Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountSource, useAction, useRefreshOn } from '../loaded'
 import { SettingNotes, SettingRow, SettingSwitch } from '../settings_fields'
 import { PageGroups, PageRow } from '../settings_page'
@@ -34,9 +34,9 @@ function ClassRates({ value, disabled, change }: Field) {
   const edit = classEditor(value)
   if (!edit) return <FieldError message="The server returned unreadable action classes." />
   return (
-    <Stack gap="sm">
+    <Stack gap="none" divided>
       {edit.rows.map(({ key, label, rate }) => (
-        <Surface key={key} tone="base" radius="lg" pad="md" gap="xs">
+        <Inset key={key} inset="ends" pad="sm" gap="2xs">
           <Row align="center" justify="between" gap="sm" wrap>
             <h3 className="text-sm font-medium">{label}</h3>
             <TextField
@@ -69,7 +69,7 @@ function ClassRates({ value, disabled, change }: Field) {
               Attempts per sign-in. Registration uses all remaining attempts.
             </p>
           )}
-          <Grid cols={{ base: 1, sm: 2 }} gap="xs">
+          <Grid cols={{ base: 1, sm: 2 }} gap="none">
             {key !== 'create' && key !== 'upload' && (
               <CheckRow
                 label="Without an account"
@@ -87,7 +87,7 @@ function ClassRates({ value, disabled, change }: Field) {
               />
             )}
           </Grid>
-        </Surface>
+        </Inset>
       ))}
     </Stack>
   )
@@ -315,7 +315,7 @@ function Group({ saved, save, group }: EditProps & { group: (typeof GROUPS)[numb
   )
   if (!small) return <PageGroups groups={[{ label: group.label, body: content }]} />
   return (
-    <Surface tone="base" radius="lg" pad="sm" gap="sm">
+    <Surface tone="base" radius="lg" pad="none" gap="2xs">
       <Button
         align="start"
         aria-expanded={expanded}
@@ -352,12 +352,12 @@ export function LastHour({ stats }: { stats: PowStats }) {
       {stats.scope === 'copy' && (
         <p className="text-xs text-on-surface-variant">Counts from this server process only.</p>
       )}
-      <Grid cols={{ base: 2, md: 3 }} gap="sm">
+      <Grid as="dl" cols={{ base: 2, md: 3 }} gap="sm">
         {hourTotals(stats).map(([name, value]) => (
-          <Surface key={name} tone="base" radius="lg" pad="md" gap="2xs">
-            <span className="text-xs text-on-surface-variant">{name}</span>
-            <span className="text-sm font-medium tabular-nums">{value}</span>
-          </Surface>
+          <Stack key={name} gap="3xs" look="wrap-anywhere">
+            <dt className="text-xs text-on-surface-variant">{name}</dt>
+            <dd className="text-sm font-medium tabular-nums">{value}</dd>
+          </Stack>
         ))}
       </Grid>
     </Stack>

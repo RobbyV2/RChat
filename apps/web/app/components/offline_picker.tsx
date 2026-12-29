@@ -9,7 +9,7 @@ import type { Destination, Download } from '../lib/offline/download'
 import type { Downloader } from '../lib/offline/downloader'
 import { MIB } from '../lib/offline/retention'
 import { Button, Select } from './controls'
-import { Stack } from './layout'
+import { Inset, Stack } from './layout'
 import { useNameLabels } from './name'
 import { copyName, groupPlan, running } from './offline_copy'
 import { Chips, FieldError, Note } from './ui'
@@ -197,13 +197,16 @@ export function DownloadPicker({
           <summary className="app-target cursor-pointer text-sm font-medium text-primary">
             {summary}
           </summary>
-          {preview &&
-            queue.map(t => (
-              <p key={t.scope} className="text-sm">
-                {copyName(say, t)}
-                {schedule(t) ? ' · Schedule only' : ''}
-              </p>
-            ))}
+          {preview && (
+            <Inset as="ul" pad="xs" inset="ends" gap="2xs" text="sm">
+              {queue.map(t => (
+                <li key={t.scope}>
+                  {copyName(say, t)}
+                  {schedule(t) ? ' · Schedule only' : ''}
+                </li>
+              ))}
+            </Inset>
+          )}
         </details>
       )}
       {existing && existing.denied && <Note>Access to this download was lost.</Note>}

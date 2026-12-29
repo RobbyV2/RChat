@@ -11,7 +11,7 @@ import { useLive, useWatch } from '../../lib/place/react'
 import type { FeedReader } from '../../lib/profile_posts/readers'
 import { available } from '../../lib/profile_posts/timeline'
 import { Button, IconButton, Select } from '../controls'
-import { Row, Stack } from '../layout'
+import { Grid, Row, Stack } from '../layout'
 import { Loaded, useRefreshOn, useSource } from '../loaded'
 import { useNameLabels } from '../name'
 import { ChannelPicker } from './channel_picker'
@@ -88,54 +88,56 @@ function Messages({ reader, close, choices, expand }: Selected) {
           <h2 className="sr-only" tabIndex={-1} ref={heading}>
             Channel updates, page {history.length + 1}
           </h2>
-          <Row wrap gap="xs">
-            <Select
-              label="Show updates"
-              labelShown={false}
-              place="max-w-full"
-              basis={28}
-              value={kind}
-              onChange={e => {
-                const choice = kinds.find(([key]) => key === e.target.value)
-                if (choice) filter(choice[0])
-                move([])
-                showNew(false)
-              }}
-            >
-              {kinds.map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-            {choices.length > 1 && (
+          <Row gap="xs" align="start">
+            <Grid cols="phrase" gap="xs" place="flex-1">
               <Select
-                label="Filter channels"
+                label="Show updates"
                 labelShown={false}
-                place="max-w-full"
-                basis={28}
-                value={channel}
+                fill
+                value={kind}
                 onChange={e => {
-                  choose(e.target.value)
+                  const choice = kinds.find(([key]) => key === e.target.value)
+                  if (choice) filter(choice[0])
                   move([])
                   showNew(false)
                 }}
               >
-                <option value="">All channels</option>
-                {access.map(({ source: s, channel: detail }, i) => {
-                  const server = account.store.getState().me?.servers.find(m => m.name === s.server)
-                  const label =
-                    detail && server
-                      ? say(serverName(server)) + ' / #' + say.covered(detail.name, 'Channel')
-                      : 'Unavailable channel ' + (i + 1)
-                  return (
-                    <option key={s.channel} value={String(s.channel)}>
-                      {label}
-                    </option>
-                  )
-                })}
+                {kinds.map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
               </Select>
-            )}
+              {choices.length > 1 && (
+                <Select
+                  label="Filter channels"
+                  labelShown={false}
+                  fill
+                  value={channel}
+                  onChange={e => {
+                    choose(e.target.value)
+                    move([])
+                    showNew(false)
+                  }}
+                >
+                  <option value="">All channels</option>
+                  {access.map(({ source: s, channel: detail }, i) => {
+                    const server = account.store
+                      .getState()
+                      .me?.servers.find(m => m.name === s.server)
+                    const label =
+                      detail && server
+                        ? say(serverName(server)) + ' / #' + say.covered(detail.name, 'Channel')
+                        : 'Unavailable channel ' + (i + 1)
+                    return (
+                      <option key={s.channel} value={String(s.channel)}>
+                        {label}
+                      </option>
+                    )
+                  })}
+                </Select>
+              )}
+            </Grid>
             {!newer && !before && (
               <IconButton
                 icon={RefreshCw}
@@ -174,14 +176,18 @@ function Messages({ reader, close, choices, expand }: Selected) {
                 <ChannelEntry key={entry.message.id} reader={reader} entry={entry} close={close} />
               ))}
               {!expand && (before !== null || cursor !== null) && (
-                <Row gap="sm" justify="between" wrap>
+                <Row as="nav" aria-label="Channel update pages" gap="sm" wrap>
                   {before !== null && (
                     <Button icon={ArrowUp} onClick={() => turn(history.slice(0, -1))}>
                       Newer
                     </Button>
                   )}
                   {cursor !== null && (
-                    <Button icon={ArrowDown} onClick={() => turn([...history, cursor])}>
+                    <Button
+                      icon={ArrowDown}
+                      place="ml-auto"
+                      onClick={() => turn([...history, cursor])}
+                    >
                       Older
                     </Button>
                   )}

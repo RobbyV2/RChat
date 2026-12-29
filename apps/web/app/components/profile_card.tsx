@@ -461,7 +461,7 @@ function CardBody({
           close={close}
         />
         <Inset
-          pad={full ? 'md' : 'lg'}
+          pad={full ? 'none' : 'lg'}
           inset={sheet ? 'sides' : 'open-top'}
           gap={full ? 'md' : 'xs'}
         >

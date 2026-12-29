@@ -42,32 +42,43 @@ import {
   type AdminEncryption,
 } from '../../lib/admin_encryption'
 import { useAccount } from '../../lib/client/react'
+import { ROW_INSET } from '../../lib/layout'
 import { jobText, serverPlace } from '../../lib/sealing'
 import { Button, Pill, SectionHeading } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Inset, Row, Stack, Surface } from '../layout'
 import type { ReAuthBody, StoredSeal } from '../../lib/types'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
 import { useSealJob } from '../server_storage'
 import { SettingSwitch } from '../settings_fields'
-import { PageRow } from '../settings_page'
+import { PageHeading, PageRow } from '../settings_page'
 import { time } from '../../lib/platform/time'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { Dialog } from '../ui'
 import { ops } from '../../lib/asks'
 
-const cardTitleCls = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
-
-function Card({ children }: { children: ReactNode }) {
+function StatusGroup({
+  title,
+  children,
+  controls,
+}: {
+  title: string
+  children: ReactNode
+  controls?: ReactNode
+}) {
   return (
-    <Surface tone="base" radius="lg" pad="lg" gap="2xs">
-      {children}
-    </Surface>
+    <Stack as="section" gap="2xs">
+      <PageHeading>{title}</PageHeading>
+      <Inset pad={ROW_INSET.pad} inset="sides" gap="2xs" look="wrap-anywhere">
+        {children}
+      </Inset>
+      {controls}
+    </Stack>
   )
 }
 
 function Warning({ kind, children }: { kind: string; children: ReactNode }) {
   return (
-    <Surface as="p" role="alert" data-warning={kind} tone="error" radius="lg" pad="lg">
+    <Surface as="p" role="alert" data-warning={kind} tone="error" radius="lg" pad="md">
       <Row as="span" gap="sm" align="start">
         <TriangleAlert size={18} aria-hidden className="shrink-0" />
         <span className="min-w-0 text-sm break-words">{children}</span>
@@ -76,8 +87,7 @@ function Warning({ kind, children }: { kind: string; children: ReactNode }) {
   )
 }
 
-// The key status, with the controls the section passes in: by the key source, under the
-// encrypted storage card and under the jobs.
+// Switches and buttons supply their own inset beside the status information.
 export function EncryptionStatus({
   view,
   now = time().now(),
@@ -103,8 +113,15 @@ export function EncryptionStatus({
       {view.needs_backup && <Warning kind="backup">{BACKUP_WARNING}</Warning>}
       {lost.length > 0 && <Warning kind="lost">{lostWarning(lost)}</Warning>}
       {reset !== null && <Warning kind="reset">{reset}</Warning>}
-      <Card>
-        <p className={cardTitleCls}>Key source</p>
+      <StatusGroup
+        title="Key source"
+        controls={
+          <>
+            {keyAction}
+            {prints.length === 0 && view.database_key && rotateAction}
+          </>
+        }
+      >
         <Row as="p" gap="sm">
           <KeyRound size={16} aria-hidden className="shrink-0 text-on-surface-variant" />
           <span data-key-source={view.source} className="min-w-0 text-sm break-words">
@@ -132,21 +149,14 @@ export function EncryptionStatus({
             {keySavedLine(view.backed_up_at, now)}
           </p>
         )}
-        {keyAction}
-        {prints.length === 0 && view.database_key && (
-          <>
-            {view.rotation && (
-              <p role="status" data-rotation className="text-sm">
-                {rotationLine(view.rotation)}
-              </p>
-            )}
-            {rotateAction}
-          </>
+        {prints.length === 0 && view.database_key && view.rotation && (
+          <p role="status" data-rotation className="text-sm">
+            {rotationLine(view.rotation)}
+          </p>
         )}
-      </Card>
+      </StatusGroup>
       {prints.length > 0 && (
-        <Card>
-          <p className={cardTitleCls}>Key fingerprints</p>
+        <StatusGroup title="Key fingerprints" controls={rotateAction}>
           <Stack as="ul" gap="2xs">
             {prints.map(p => (
               <Row as="li" key={p.id} gap="sm" wrap>
@@ -162,11 +172,9 @@ export function EncryptionStatus({
               {rotationLine(view.rotation)}
             </p>
           )}
-          {rotateAction}
-        </Card>
+        </StatusGroup>
       )}
-      <Card>
-        <p className={cardTitleCls}>Encrypted storage</p>
+      <StatusGroup title="Encrypted storage" controls={storage}>
         <p className="text-sm">{readinessLine(view)}</p>
         <p className="text-sm">{placesLine(view)}</p>
         {unreadable !== null && (
@@ -178,10 +186,8 @@ export function EncryptionStatus({
           Where it is on, messages are stored encrypted with a key this site keeps. This is not
           end-to-end encryption.
         </p>
-        {storage}
-      </Card>
-      <Card>
-        <p className={cardTitleCls}>Stored messages</p>
+      </StatusGroup>
+      <StatusGroup title="Stored messages" controls={jobActions}>
         {view.jobs.length === 0 ? (
           <p className="text-sm text-on-surface-variant">Nothing was encrypted or decrypted yet.</p>
         ) : (
@@ -199,8 +205,7 @@ export function EncryptionStatus({
             })}
           </Stack>
         )}
-        {jobActions}
-      </Card>
+      </StatusGroup>
     </Stack>
   )
 }
@@ -337,7 +342,7 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
     </Row>
   )
   const jobActions = (
-    <Row gap="sm" wrap>
+    <Row gap="xs" wrap lineGap="none">
       <Button
         onClick={() =>
           setStep({
@@ -417,11 +422,9 @@ export function EncryptionSection() {
   const reload = useCallback(() => source.refresh(), [source])
   return (
     <PageRow id="keys">
-      <Surface tone="plain" pad="sm">
-        <Loaded load={load} what="the key status">
-          {view => <EncryptionControls view={view} reload={reload} />}
-        </Loaded>
-      </Surface>
+      <Loaded load={load} what="the key status">
+        {view => <EncryptionControls view={view} reload={reload} />}
+      </Loaded>
     </PageRow>
   )
 }

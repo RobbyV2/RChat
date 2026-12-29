@@ -49,7 +49,7 @@ export function Waveform({
   return (
     <div
       dir="ltr"
-      className="relative flex h-7 items-center rounded-md focus-within:outline-2 focus-within:outline-primary pointer-coarse:h-11"
+      className="relative flex min-w-0 items-center self-stretch rounded-md focus-within:outline-2 focus-within:outline-primary"
     >
       <svg
         aria-hidden
@@ -71,7 +71,7 @@ export function Waveform({
         <span
           aria-hidden
           className="absolute h-6 w-0.5 rounded-full bg-primary"
-          style={{ left: `${progress}%` }}
+          style={{ left: `${progress}%`, translate: `-${progress}%` }}
         />
       )}
       <input

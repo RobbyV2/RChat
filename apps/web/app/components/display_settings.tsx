@@ -56,7 +56,7 @@ function Disc({ initial, size }: { initial: string; size: number }) {
 
 function SampleText({ sample }: { sample: Sample }) {
   return (
-    <p className="md-p min-w-0 flex-1 text-message break-words">
+    <p className="md-p min-w-0 text-message wrap-anywhere">
       {sample.text}
       {sample.link && (
         <a
@@ -86,18 +86,23 @@ function SampleRow({
   look: MessageLook
 }) {
   const name = (
-    <Name of={personCalled(sample.who)} look="shrink-0 text-sm font-medium text-on-surface" />
+    <Name
+      of={personCalled(sample.who)}
+      look="min-w-0 text-sm font-medium wrap-anywhere text-on-surface"
+    />
   )
   if (look.compact)
     return (
       <div className={groupPadCls(first, last)}>
-        <Row gap="sm" align="start">
-          <span className={compactTimeCls}>{sample.time}</span>
+        <Row gap="sm" align="start" wrap lineGap="none">
+          <span className={`${compactTimeCls} @max-xs:min-w-0`}>{sample.time}</span>
           <Row gap="sm" look="msg-first-line">
             {look.avatar !== null && <Disc initial={sample.initial} size={look.avatar} />}
             {name}
           </Row>
-          <SampleText sample={sample} />
+          <Stack gap="none" place="grow basis-24">
+            <SampleText sample={sample} />
+          </Stack>
         </Row>
       </div>
     )
@@ -110,7 +115,7 @@ function SampleRow({
         </span>
         <Stack gap="none" place="min-w-0 flex-1">
           {first && (
-            <Row gap="sm">
+            <Row gap="sm" lineGap="3xs" wrap look="wrap-anywhere">
               {name}
               <span className="text-xs text-on-surface-variant">Today at {sample.time}</span>
             </Row>
@@ -125,7 +130,15 @@ function SampleRow({
 function DisplayPreview() {
   const look = useMessageLook()
   return (
-    <Surface pad="none" tone="plain" radius="lg" border aria-label="Preview" role="group">
+    <Surface
+      pad="none"
+      tone="plain"
+      radius="lg"
+      border
+      aria-label="Preview"
+      role="group"
+      look="@container"
+    >
       {SAMPLES.map((group, g) =>
         group.map((sample, i) => (
           <SampleRow

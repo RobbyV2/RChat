@@ -1,7 +1,12 @@
 import { controlHasTip } from './helpers/control_markup'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ScheduledChip, ScheduledList, SendButton } from '../../components/scheduled'
+import {
+  ScheduledChip,
+  ScheduledList,
+  SendButton,
+  SendLaterDialog,
+} from '../../components/scheduled'
 import type { ScheduledItem, ScheduledOps } from '../scheduled'
 import { resetSessionCaches } from '../store'
 
@@ -104,6 +109,22 @@ describe('scheduled markup', () => {
     expect(html).toContain('Send later under Add to message')
     expect(html).toContain('calendar next to Send')
     expect(html).toContain('right-click or long-press Send')
+  })
+
+  test('the delivery time and four actions can reflow independently in a narrow list', () => {
+    const html = renderToStaticMarkup(<ScheduledList items={[item({})]} ops={ops} />)
+    expect(html).toMatch(/<span[^>]*grow basis-32[^>]*tabular-nums[^>]*title=/)
+    expect(html).toMatch(/<div[^>]*flex-wrap[^>]*max-w-full[^>]*><button[^>]*aria-label="Edit"/)
+    expect(html.match(/<button\b/g)).toHaveLength(4)
+  })
+
+  test('both Send later footer actions use the same height', () => {
+    const html = renderToStaticMarkup(
+      <SendLaterDialog side="hosted" onClose={() => {}} onPick={async () => null} />
+    )
+    const buttons = html.match(/<button[^>]*app-pill[^>]*>/g) ?? []
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) expect(button).toContain('py-1.5')
   })
 
   test('the chip counts its place only', () => {

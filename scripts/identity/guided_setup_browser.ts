@@ -8,6 +8,7 @@ import type {
   TotpEnrolment,
   ServerDetail,
 } from '../../apps/web/app/lib/api/gen'
+import { openAccountSettings } from '../browser_account'
 import { layoutCheck, scenarios } from './browser'
 import { OFFLINE_AFTER_MS } from '../../apps/web/app/lib/banners'
 import type { Site } from './instance'
@@ -93,7 +94,7 @@ async function guidedSetup(
     .waitFor()
   await composer.waitFor()
   if (mobile) await button('Menu').click()
-  await button('Settings').click()
+  await openAccountSettings(page)
   await page.locator('[data-settings-section="security"]').click()
   await button('Set up two-factor').waitFor()
   await patch(0)

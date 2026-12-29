@@ -5,7 +5,7 @@ import { ChevronDown } from 'lucide-react'
 import { useStore } from 'zustand'
 import { deviceOptions, noDeviceList, type DeviceList } from '../lib/device_list'
 import { deviceTitle, type DeviceKind, type VoiceDevices } from '../lib/voice_devices'
-import { Button, IconButton, RadioRow } from './controls'
+import { Button, IconButton, LinkButton, RadioRow } from './controls'
 import { longPress } from './context_menu'
 import { Covered } from './covered'
 import { Row, Stack, Surface } from './layout'
@@ -76,7 +76,7 @@ function DeviceGroup({
   }
   const showAccess = output ? supported && hardware.canChooseOutput() : !named
   return (
-    <Stack gap="2xs" place="min-w-0">
+    <Stack gap="none">
       <SettingNotes>
         <h3 id={name} className="text-sm font-medium text-on-surface">
           {heading[kind]}
@@ -137,8 +137,8 @@ function DeviceGroup({
               </p>
             )}
           {showAccess && (
-            <Button
-              variant="text"
+            <LinkButton
+              size="sm"
               place="self-start"
               disabled={asking}
               onClick={() => void access()}
@@ -148,7 +148,7 @@ function DeviceGroup({
                 : kind === 'audioinput'
                   ? 'Allow microphone access'
                   : 'Allow camera access'}
-            </Button>
+            </LinkButton>
           )}
           {(asking || pending !== undefined) && (
             <p role="status" className="text-xs text-on-surface-variant">
@@ -161,13 +161,13 @@ function DeviceGroup({
             </p>
           )}
           {error && supported && (
-            <Button
-              variant="text"
+            <LinkButton
+              size="sm"
               place="self-start"
               onClick={() => choose(devices.retryChoice(kind))}
             >
               Retry
-            </Button>
+            </LinkButton>
           )}
         </SettingNotes>
       )}
@@ -194,7 +194,7 @@ export function DeviceLists({
     (a, b) => Number(b === first) - Number(a === first)
   )
   return (
-    <Stack gap="lg" place="min-w-0" data-call-devices>
+    <Stack gap="xs" data-call-devices>
       {order.map(kind => (
         <DeviceGroup key={kind} kind={kind} devices={devices} list={list} />
       ))}
@@ -209,9 +209,9 @@ export function DeviceLists({
               <p role="alert" className="text-xs text-error">
                 Couldn’t refresh devices.
               </p>
-              <Button variant="text" onClick={survey.refresh}>
+              <LinkButton size="sm" onClick={survey.refresh}>
                 Retry
-              </Button>
+              </LinkButton>
             </Row>
           )}
         </SettingNotes>
@@ -272,11 +272,13 @@ export function useDeviceMenu(devices: VoiceDevices, camera: boolean) {
         raised
         onClose={close}
       >
-        <Surface pad="md" gap="md" tone="plain" place="shrink-0">
+        <Surface pad="2xs" tone="plain" place="shrink-0">
           <DeviceLists devices={devices} camera={camera} first={menu.first} />
-          <Button variant="tonal" place="self-end" onClick={close}>
-            Done
-          </Button>
+          <SettingNotes>
+            <Button variant="tonal" place="self-end" onClick={close}>
+              Done
+            </Button>
+          </SettingNotes>
         </Surface>
       </Anchored>
     ),

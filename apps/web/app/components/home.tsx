@@ -940,10 +940,10 @@ function UnreadRow({
               <Name of={name} look="truncate font-semibold" />
             )}
             {badge && <P2pBadge />}
-            <PingBadge count={pings} className="ml-auto" />
           </Row>
         }
         description={detail}
+        trailing={<PingBadge count={pings} />}
         place="flex-1"
         wrap
       />

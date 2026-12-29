@@ -5,10 +5,10 @@ import { ask, ops, sendTo } from '../../lib/asks'
 import type { ForumConfig, ForumTag, Role } from '../../lib/api/gen'
 import { useAccount, useStore } from '../../lib/client/react'
 import { defaultForum, isPostType, FORUM_LIMIT, type ForumOptions } from '../../lib/forum/rules'
-import { Button, CheckRow, ColorInput } from '../controls'
+import { Button, CheckRow, ColorInput, Select, TextField } from '../controls'
 import { Covered } from '../covered'
-import { Row, Stack, Surface } from '../layout'
-import { Dialog, FieldError, fieldCls, Masked } from '../ui'
+import { Grid, Row, Stack, Surface } from '../layout'
+import { Dialog, FieldError, Masked } from '../ui'
 import { hostedTags } from './hosted_controls'
 import { ForumFields } from './settings'
 
@@ -60,47 +60,40 @@ function TagForm({ id, tag, run }: { id: number; tag?: ForumTag; run: Action }) 
     })
   return (
     <details>
-      <summary className="cursor-pointer text-sm">
+      <summary className="cursor-pointer text-sm wrap-anywhere">
         {tag ? <Masked text={tag.name} /> : 'Add a tag'}
       </summary>
       <Surface pad="sm" tone="low" gap="sm">
+        <Grid cols="phrase" gap="sm" align="end">
+          <TextField
+            label="Name"
+            value={name}
+            maxLength={FORUM_LIMIT.tagName}
+            onChange={e => setName(e.target.value)}
+          />
+          <TextField
+            label="Emoji"
+            value={emoji}
+            maxLength={32}
+            onChange={e => setEmoji(e.target.value)}
+          />
+          {tag && (
+            <TextField
+              label="Position"
+              type="number"
+              min={1}
+              max={FORUM_LIMIT.tags}
+              value={position}
+              onChange={e => setPosition(Number(e.target.value))}
+            />
+          )}
+        </Grid>
         <Row gap="sm" wrap>
-          <label>
-            Name
-            <input
-              className={fieldCls}
-              value={name}
-              maxLength={FORUM_LIMIT.tagName}
-              onChange={e => setName(e.target.value)}
-            />
-          </label>
-          <label>
-            Emoji
-            <input
-              className={fieldCls}
-              value={emoji}
-              maxLength={32}
-              onChange={e => setEmoji(e.target.value)}
-            />
-          </label>
-          <Row as="label" gap="sm">
+          <Row as="label" gap="sm" text="sm" wrap>
             Color
             <ColorInput named="outside" value={color || '#000000'} onChange={setColor} />
           </Row>
           {color && <Button onClick={() => setColor('')}>Clear color</Button>}
-          {tag && (
-            <label>
-              Position
-              <input
-                className={fieldCls}
-                type="number"
-                min={1}
-                max={FORUM_LIMIT.tags}
-                value={position}
-                onChange={e => setPosition(Number(e.target.value))}
-              />
-            </label>
-          )}
         </Row>
         <CheckRow
           label="Only moderators can apply this tag"
@@ -177,26 +170,31 @@ function Moderators({ id, roles, run }: { id: number; roles: Role[]; run: Action
       <h3 className="font-medium">Additional forum moderators</h3>
       {failed && <p role="alert">Could not load the moderator list.</p>}
       {list.map(key => (
-        <Row key={key} gap="xs">
-          {key.startsWith('r:') ? (
-            <Covered what="role">
-              <Masked text={roles.find(r => 'r:' + r.id === key)?.name ?? 'Removed role'} />
-            </Covered>
-          ) : (
-            <Masked text={'@' + key.slice(2)} />
-          )}
+        <Row key={key} gap="xs" wrap>
+          <span className="min-w-0 grow basis-32 wrap-anywhere">
+            {key.startsWith('r:') ? (
+              <Covered what="role">
+                <Masked text={roles.find(r => 'r:' + r.id === key)?.name ?? 'Removed role'} />
+              </Covered>
+            ) : (
+              <Masked text={'@' + key.slice(2)} />
+            )}
+          </span>
           <Button onClick={() => update(key, false)}>Remove</Button>
         </Row>
       ))}
       <Row gap="xs" wrap>
-        <input
-          className={fieldCls}
+        <TextField
+          basis={48}
+          fill={false}
           value={subject}
-          aria-label="Member username"
+          label="Member username"
+          labelShown={false}
           placeholder="Member username"
           onChange={e => setSubject(e.target.value)}
         />
         <Button
+          size="md"
           disabled={!subject.trim()}
           onClick={() => update('u:' + subject.trim().toLowerCase(), true)}
         >
@@ -205,9 +203,9 @@ function Moderators({ id, roles, run }: { id: number; roles: Role[]; run: Action
       </Row>
       {!!roles.length && (
         <Row gap="xs" wrap>
-          <select
-            className={fieldCls}
-            aria-label="Moderator role"
+          <Select
+            label="Moderator role"
+            labelShown={false}
             value={role}
             onChange={e => setRole(e.target.value)}
           >
@@ -217,8 +215,8 @@ function Moderators({ id, roles, run }: { id: number; roles: Role[]; run: Action
                 {r.name}
               </option>
             ))}
-          </select>
-          <Button disabled={!role} onClick={() => update('r:' + role, true)}>
+          </Select>
+          <Button size="md" disabled={!role} onClick={() => update('r:' + role, true)}>
             Add role
           </Button>
         </Row>
@@ -286,7 +284,7 @@ export function HostedSettings({
         if (!busy) close()
       }}
     >
-      <Stack as="fieldset" gap="lg" disabled={busy}>
+      <Stack as="fieldset" gap="lg" disabled={busy} look="wrap-anywhere">
         <h3 className="font-medium">Tags</h3>
         <p className="text-sm">Tag and moderator changes take effect immediately.</p>
         {config.tags?.map(t => (
@@ -302,7 +300,7 @@ export function HostedSettings({
         />
         {version !== config.version && <p role="alert">Settings changed. Reload before saving.</p>}
         <FieldError message={error} />
-        <Row gap="sm" wrap>
+        <Row gap="sm" wrap justify="end">
           <Button onClick={close}>Cancel</Button>
           <Button
             onClick={() =>

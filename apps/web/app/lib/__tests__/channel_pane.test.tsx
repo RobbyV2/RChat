@@ -130,6 +130,7 @@ test('a pinned open DM and an unread DM keep distinct states, order and drag han
   expect(pins).toContain('data-drag-key="1"')
   expect(pins).not.toContain('data-dm="2"')
   expect(recent).toMatch(/<button[^>]*data-dm="2"[^>]*data-unread-target="message"/)
+  expect(recent).toMatch(/<span title="Unread"[^>]*class="ml-auto /)
   expect(recent).toContain('data-drag-key="2"')
   expect(recent).not.toContain('aria-current="page"')
   expect(controlHasTip(html, 'New direct message')).toBe(true)

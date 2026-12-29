@@ -28,6 +28,14 @@ describe('CodePreview', () => {
 })
 
 describe('CodeBlock', () => {
+  test('the code header can grow to fit the Copy touch target', () => {
+    const html = renderToStaticMarkup(<CodeBlock code="example" tag="text" />)
+    const header = html.match(/<div[^>]*data-code-block[^>]*>(<div[^>]*>)/)?.[1]
+    expect(header).toContain('items-center')
+    expect(header).not.toMatch(/\s(?:max-)?h-\d+/)
+    expect(html).toMatch(/<button[^>]*aria-label="Copy code"[^>]*app-target/)
+  })
+
   test('untagged fences are labelled Text', () => {
     expect(renderToStaticMarkup(<CodeBlock code="hello" tag={null} />)).toContain('>Text<')
   })

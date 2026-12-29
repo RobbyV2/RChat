@@ -68,7 +68,7 @@ export function MessageTime({ ts, className }: { ts: number; className?: string 
       {...tooltipText(fullTime(ms))}
       className={className}
     >
-      {messageTime(ms, time().now())}
+      {messageTime(ms, time().now(), { keepClockTogether: true })}
     </time>
   )
 }

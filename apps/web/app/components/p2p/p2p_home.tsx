@@ -65,6 +65,7 @@ import { VoiceDock } from '../voice_grid'
 import { Dialog, fieldCls, Masked, TopDialog, DialogActions } from '../ui'
 import { AddContactDialog } from './add_contact'
 import { PeerConversationList } from './conversation_list'
+import { RequestLine } from './request_line'
 import { VerifyDialog } from './verify_dialog'
 import { P2pFolderDialog, ServerInviteDialog, ServerNewDialog } from './p2p_invite_dialog'
 import { ProfileResetDialog, ServerProfileDialog } from './p2p_server_profile'
@@ -83,7 +84,6 @@ import {
   ContactShield,
   KeyAvatar,
   P2pBadge,
-  useHasChip,
   PresenceDot,
   presenceText,
   shieldText,
@@ -96,7 +96,7 @@ import { ConversationRow } from '../conversation_row'
 import { P2pDm } from '../../lib/place/place'
 import { noticeOf } from '../../lib/place/conversation'
 import { DmListSkeleton } from '../skeletons'
-import { NavigationList, Row, Stack, Surface, Inset } from '../layout'
+import { ActionGrid, NavigationList, Row, Stack, Surface, Inset } from '../layout'
 import { ClosedComposer } from '../composer_frame'
 import { time } from '../../lib/platform/time'
 import { Button, IconButton, LinkButton, Tile, CardButton } from '../controls'
@@ -152,7 +152,7 @@ function P2pRailTileBody({ actorLabel }: { actorLabel?: Label }) {
       pressed={open}
     >
       {actorLabel ? (
-        <span className="rounded-full outline-2 outline-dashed outline-tertiary">
+        <span className="inline-flex shrink-0 rounded-full outline-2 outline-dashed outline-tertiary">
           <KeyAvatar
             person={identityPerson(identity.useP2p.getState().ik ?? identity.localId, 'own')}
             size={28}
@@ -399,7 +399,6 @@ function RequestRow({ c }: { c: Contact }) {
   const called = useNameLabel(p2pName(displayName(c)), 'this person')
   const target = { kind: 'p2p_contact', c, me } as const
   const shield = shieldOf(c)
-  const chip = useHasChip(c.ik)
   return (
     <Surface
       as="li"
@@ -410,48 +409,52 @@ function RequestRow({ c }: { c: Contact }) {
       radius="lg"
       {...longPress((x, y) => openActionMenu(x, y, target, undefined, acct, identity))}
     >
-      <Row gap="md">
-        <KeyAvatar person={identityPerson(c.ik, 'request')} />
-        <div className="min-w-0 flex-1">
-          <Row as="p" gap="xs">
-            <Name
-              of={p2pName(displayName(c))}
-              place={chip ? 'max-w-3/5 shrink-0' : undefined}
-              look="truncate text-sm font-medium"
+      <RequestLine
+        leading={<KeyAvatar person={identityPerson(c.ik, 'request')} />}
+        actions={
+          <>
+            <IconButton
+              icon={Check}
+              label={labelWith`Accept ${called}`}
+              tooltip="Accept"
+              tone="primary"
+              size="lg"
+              onClick={() => void p2p.accept(c.ik)}
             />
+            <IconButton
+              icon={X}
+              label={labelWith`Deny ${called}`}
+              tooltip="Deny"
+              tone="error"
+              size="lg"
+              onClick={() => void p2p.ignore(c.ik)}
+            />
+            <IconButton
+              icon={Ban}
+              label={labelWith`Block ${called}`}
+              tooltip="Block"
+              tone="danger"
+              size="lg"
+              onClick={e =>
+                actionPress('member_block', target, acct, identity)?.(e.clientX, e.clientY)
+              }
+            />
+          </>
+        }
+      >
+        <Row as="p" gap="xs" lineGap="3xs" wrap>
+          <Row as="span" gap="xs">
+            <Name of={p2pName(displayName(c))} look="truncate text-sm font-medium" />
             <ContactShield kind={shield} size={14} />
-            <AccountChip ik={c.ik} />
           </Row>
-          <Name
-            as="p"
-            of={p2pKey(fingerprint(c.ik))}
-            look="truncate font-mono text-2xs text-on-surface-variant"
-          />
-        </div>
-        <IconButton
-          icon={Check}
-          label={labelWith`Accept ${called}`}
-          tooltip="Accept"
-          tone="primary"
-          size="lg"
-          onClick={() => void p2p.accept(c.ik)}
+          <AccountChip ik={c.ik} />
+        </Row>
+        <Name
+          as="p"
+          of={p2pKey(fingerprint(c.ik))}
+          look="truncate font-mono text-2xs text-on-surface-variant"
         />
-        <IconButton
-          icon={X}
-          label={labelWith`Deny ${called}`}
-          tooltip="Deny"
-          tone="error"
-          size="lg"
-          onClick={() => void p2p.ignore(c.ik)}
-        />
-        <IconButton
-          icon={Ban}
-          label={labelWith`Block ${called}`}
-          tooltip="Block"
-          tone="danger"
-          onClick={e => actionPress('member_block', target, acct, identity)?.(e.clientX, e.clientY)}
-        />
-      </Row>
+      </RequestLine>
       {shield === 'warning' && (
         <p className="text-xs text-error">Uses the same name or account as one of your contacts.</p>
       )}
@@ -470,7 +473,14 @@ function Off() {
 
   const error = useP2p(s => s.error)
   return (
-    <Surface pad="2xl" gap="lg" tone="plain" radius="none" align="start" place="mx-auto max-w-md">
+    <Inset
+      pad="lg"
+      gap="lg"
+      align="center"
+      justify="center"
+      place="mx-auto max-w-md"
+      look="min-h-full text-center wrap-anywhere"
+    >
       <Waypoints size={40} className="text-tertiary" />
       <h2 className="text-xl font-medium">Peer-to-peer contacts</h2>
       <p className="text-sm text-on-surface-variant">{ENABLE_COPY}</p>
@@ -482,7 +492,7 @@ function Off() {
       <Button variant="filled" size="md" onClick={() => p2p.openDialog({ kind: 'enable' })}>
         Turn on P2P
       </Button>
-    </Surface>
+    </Inset>
   )
 }
 
@@ -493,24 +503,22 @@ function DmList() {
 
   const open = useP2p(s => s.chat?.peer ?? null)
   return (
-    <aside className="hidden w-72 shrink-0 flex-col border-r border-outline-variant bg-surface-container-low md:flex">
-      <Surface
+    <aside className="hidden w-72 max-w-1/2 shrink-0 flex-col border-r border-outline-variant bg-surface-container-low md:flex">
+      <Inset
         as="header"
-        pad="lg"
+        pad="md"
         inset="sides"
         gap="sm"
         row
-        tone="plain"
-        radius="none"
         border="bottom"
-        look="h-14"
+        look="min-h-12"
         place="shrink-0"
       >
         <LinkButton onClick={p2pDm.closeDm} tone="inherit">
           Contacts
         </LinkButton>
         <P2pBadge />
-      </Surface>
+      </Inset>
       <PeerConversationList where="home" open={open} />
       <VoiceDock />
     </aside>
@@ -575,66 +583,70 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
     <main className="flex min-w-0 flex-1 flex-col bg-surface">
       <Inset
         as="header"
-        row
-        pad="lg"
+        pad="sm"
         inset="sides"
-        gap={actor ? '2xs' : 'md'}
+        justify="center"
         border="bottom"
-        look="h-14"
+        look="@container min-h-12"
         place="shrink-0"
       >
-        <IconButton
-          icon={Menu}
-          label="Menu"
-          onClick={onMenu}
-          size="lg"
-          tone="inherit"
-          place="md:hidden"
-        />
-        <ActorLabel actor={actor} header />
-        <span className="font-medium">Contacts</span>
-        <P2pBadge />
-        {enabled && !elsewhere && (
-          <span
-            data-p2p-status={status}
-            className="min-w-0 truncate text-xs text-on-surface-variant"
-          >
-            {loading ? (
-              'Starting…'
-            ) : (
-              <LabelText
-                text={failure === null ? statusText(status, paused, label) : NOT_STARTED}
-              />
-            )}
-          </span>
-        )}
-        <span className="flex-1" />
-        {enabled && (
-          <Button
-            title="Add a P2P identity"
-            onClick={() => p2p.openDialog({ kind: 'enable' })}
-            place="shrink-0"
-          >
-            {actor && <Fingerprint size={20} className="sm:hidden" aria-hidden />}
-            <span className={actor ? 'max-sm:sr-only' : undefined}>Add a P2P identity</span>
-          </Button>
-        )}
-        {adds && (
-          <>
+        <Row gap="xs" lineGap="3xs" wrap>
+          <Row gap="xs" place="grow basis-48">
             <IconButton
-              icon={QrIcon}
-              label="Show my code"
+              icon={Menu}
+              label="Menu"
+              onClick={onMenu}
               size="lg"
-              onClick={() => p2p.openDialog({ kind: 'add', tab: 'mine' })}
+              tone="inherit"
+              place="md:hidden"
             />
-            <IconButton
-              icon={UserPlus}
-              label="Add contact"
-              size="lg"
-              onClick={() => p2p.openDialog({ kind: 'add' })}
-            />
-          </>
-        )}
+            <ActorLabel actor={actor} header />
+            <Stack gap="none" rowFrom="md" rowGap="sm" place="grow basis-32">
+              <Row gap="xs" lineGap="3xs" wrap>
+                <span className="font-medium">Contacts</span>
+                <P2pBadge />
+              </Row>
+              {enabled && !elsewhere && (
+                <span
+                  data-p2p-status={status}
+                  className="min-w-0 truncate text-xs text-on-surface-variant"
+                >
+                  {loading ? (
+                    'Starting…'
+                  ) : (
+                    <LabelText
+                      text={failure === null ? statusText(status, paused, label) : NOT_STARTED}
+                    />
+                  )}
+                </span>
+              )}
+            </Stack>
+          </Row>
+          {enabled && (
+            <Row gap="2xs" place="ml-auto">
+              <Button title="Add a P2P identity" onClick={() => p2p.openDialog({ kind: 'enable' })}>
+                <Fingerprint size={20} className="shrink-0 @md:hidden" aria-hidden />
+                <span className="@max-md:sr-only">Add a P2P identity</span>
+              </Button>
+              {adds && (
+                <>
+                  <IconButton
+                    icon={QrIcon}
+                    label="Show my code"
+                    size="lg"
+                    onClick={() => p2p.openDialog({ kind: 'add', tab: 'mine' })}
+                  />
+                  <IconButton
+                    icon={UserPlus}
+                    label="Add contact"
+                    size="lg"
+                    onClick={() => p2p.openDialog({ kind: 'add' })}
+                  />
+                </>
+              )}
+            </Row>
+          )}
+        </Row>
       </Inset>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!enabled ? (
@@ -692,7 +704,7 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
                   Swap contact codes with someone: scan theirs, paste it, or show them yours.
                 </p>
                 {adds && (
-                  <Row gap="sm" align="stretch">
+                  <ActionGrid label="Contact codes">
                     <Button
                       variant="filled"
                       size="md"
@@ -700,10 +712,10 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
                     >
                       Add contact
                     </Button>
-                    <Button onClick={() => p2p.openDialog({ kind: 'add', tab: 'mine' })}>
+                    <Button size="md" onClick={() => p2p.openDialog({ kind: 'add', tab: 'mine' })}>
                       Show my code
                     </Button>
-                  </Row>
+                  </ActionGrid>
                 )}
               </Surface>
             ) : (

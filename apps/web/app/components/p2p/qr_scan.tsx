@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '../controls'
-import { Row, Stack } from '../layout'
+import { ActionGrid, Stack } from '../layout'
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ImageUp } from 'lucide-react'
 import { scanner } from '../../lib/platform'
@@ -115,17 +115,17 @@ export function QrScan({ onCode, label }: { onCode: (text: string) => void; labe
           <Button onClick={() => setStream(null)}>Stop camera</Button>
         </Stack>
       ) : (
-        <Row gap="sm" wrap>
-          {scanner().canUseCamera() && (
-            <Button onClick={() => void start()}>
-              <Camera size={16} />
-              Scan with camera
+        <>
+          <ActionGrid label="Scan a QR code">
+            {scanner().canUseCamera() && (
+              <Button icon={Camera} onClick={() => void start()}>
+                Scan with camera
+              </Button>
+            )}
+            <Button icon={ImageUp} onClick={() => file.current?.click()}>
+              Scan a picture
             </Button>
-          )}
-          <Button onClick={() => file.current?.click()}>
-            <ImageUp size={16} />
-            Scan a picture
-          </Button>
+          </ActionGrid>
           <input
             ref={file}
             type="file"
@@ -137,7 +137,7 @@ export function QrScan({ onCode, label }: { onCode: (text: string) => void; labe
               e.target.value = ''
             }}
           />
-        </Row>
+        </>
       )}
       {note && <p className="text-xs text-on-surface-variant">{note}</p>}
     </Stack>

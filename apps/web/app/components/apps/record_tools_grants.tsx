@@ -21,6 +21,7 @@ import { useElapsed } from '../notices'
 import { FieldError, Masked } from '../ui'
 import { Author, RecordError } from './records_fields'
 import { useRecordTool, type ToolContext } from './record_tools_shared'
+import { FieldGrid } from './view_layout'
 
 function GrantInfo({
   context,
@@ -73,7 +74,7 @@ export function GrantItem({
   const now = useElapsed(end)
   if (grant.scope !== record.id || (end != null && end <= now)) return null
   return (
-    <Surface as="li" pad="md" gap="sm" tone="low">
+    <Surface as="li" pad="md" gap="sm" tone="low" look="wrap-anywhere">
       <GrantInfo context={context} grant={grant} />
       {grant.can_regrant && <p>This member may share the same access.</p>}
       {supportedGrant(app, record, grant) &&
@@ -146,7 +147,7 @@ function GrantForm({
   if (!privileges.some(p => p.name === choice)) return null
   if (request)
     return (
-      <Surface pad="md" gap="sm" border tone="base">
+      <Surface pad="md" gap="sm" border tone="base" look="wrap-anywhere">
         <strong>
           Grant access to record <code>{context.record.id}</code>?
         </strong>
@@ -183,26 +184,28 @@ function GrantForm({
       }}
     >
       <Stack as="fieldset" gap="sm" disabled={busy} place="min-w-0">
-        <Stack gap="xs" as="label">
-          Member username
-          <NameInput
-            required
-            value={member}
-            aria-invalid={issue?.fields.includes('who')}
-            aria-describedby={issue?.fields.includes('who') ? errorId : undefined}
-            onChange={e => {
-              setMember(e.target.value)
-              setError(undefined)
-            }}
-          />
-        </Stack>
-        <Select label="Privilege" value={choice} fill onChange={e => setChoice(e.target.value)}>
-          {privileges.map(p => (
-            <option key={p.name} value={p.name}>
-              {mask(p.label || p.name)}
-            </option>
-          ))}
-        </Select>
+        <FieldGrid>
+          <Stack gap="xs" as="label" text="sm">
+            Member username
+            <NameInput
+              required
+              value={member}
+              aria-invalid={issue?.fields.includes('who')}
+              aria-describedby={issue?.fields.includes('who') ? errorId : undefined}
+              onChange={e => {
+                setMember(e.target.value)
+                setError(undefined)
+              }}
+            />
+          </Stack>
+          <Select label="Privilege" value={choice} fill onChange={e => setChoice(e.target.value)}>
+            {privileges.map(p => (
+              <option key={p.name} value={p.name}>
+                {mask(p.label || p.name)}
+              </option>
+            ))}
+          </Select>
+        </FieldGrid>
         <TextField
           label="End date and time (optional, within 365 days)"
           type="datetime-local"

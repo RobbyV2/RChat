@@ -13,7 +13,7 @@ import { requestPersistence, storageStatus } from '../lib/platform/offline_statu
 import { saveStream, startFile } from '../lib/platform/save_stream'
 import { Button, ListRow } from './controls'
 import { DownloadedForum } from './forum/downloaded'
-import { Row, Stack } from './layout'
+import { ActionGrid, Row, Stack } from './layout'
 import { useNameLabels } from './name'
 import {
   copyName,
@@ -124,16 +124,18 @@ export function Downloads({ history }: { history: ViewedHistory }) {
             <DownloadPicker downloads={downloads} rows={rows} busy={busy} start={start} />
           )}
           <Stack gap="xs">
-            <Row gap="sm" justify="between" wrap>
-              <h3 className="text-sm font-medium">On this device</h3>
-              <span role="status" className="text-xs text-on-surface-variant">
-                {adding
-                  ? `Preparing ${plural(adding.targets.length, 'download')}…`
-                  : rows.length
-                    ? `${plural(rows.length, 'download')} · ${fmtSize(bytes)}`
-                    : 'No downloads yet'}
-                {!!active.length && ` · ${active.length} active or queued`}
-              </span>
+            <Row gap="sm" wrap>
+              <Stack gap="3xs" place="grow basis-48">
+                <h3 className="text-sm font-medium">On this device</h3>
+                <span role="status" className="text-xs text-on-surface-variant tabular-nums">
+                  {adding
+                    ? `Preparing ${plural(adding.targets.length, 'download')}…`
+                    : rows.length
+                      ? `${plural(rows.length, 'download')} · ${fmtSize(bytes)}`
+                      : 'No downloads yet'}
+                  {!!active.length && ` · ${active.length} active or queued`}
+                </span>
+              </Stack>
               {(active.length > 1 || (adding && adding.targets.length > 1)) && (
                 <Button icon={Pause} onClick={pauseAll}>
                   Pause all
@@ -255,10 +257,14 @@ export function DownloadRow({
   return (
     <Stack gap="xs">
       <Row gap="xs" wrap>
-        <Stack gap="none" place="min-w-0 grow basis-40">
+        <Stack gap="none" place="grow basis-56">
           <ListRow
             label={name}
-            description={downloadSummary(row, state, readable, !!schedule)}
+            description={
+              <span className="whitespace-pre-line tabular-nums">
+                {downloadSummary(row, state, readable, !!schedule)}
+              </span>
+            }
             wrap
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
@@ -318,7 +324,7 @@ export function DownloadRow({
                 ' The previous copy stays available until the update finishes.'}
             </Note>
           )}
-          <Row gap="xs" wrap>
+          <ActionGrid label="Download actions">
             {readable && (
               <Button variant="tonal" onClick={() => setOpen(true)}>
                 Open copy
@@ -333,8 +339,6 @@ export function DownloadRow({
                 Export text (ZIP)
               </Button>
             )}
-          </Row>
-          <Row gap="xs" wrap>
             {!!fileBytes(row) && (
               <Button icon={FileX} variant="danger" disabled={busy} onClick={() => remove(true)}>
                 Remove files
@@ -343,7 +347,7 @@ export function DownloadRow({
             <Button icon={Trash2} variant="danger" disabled={busy} onClick={() => remove(false)}>
               Remove download
             </Button>
-          </Row>
+          </ActionGrid>
         </>
       )}
       {readable && open && (

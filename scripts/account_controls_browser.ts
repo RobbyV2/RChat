@@ -1,10 +1,80 @@
-// Run with bun scripts/account_controls_browser.ts. BROWSER=webkit selects Playwright WebKit.
+// Run with bun scripts/account_controls_browser.ts. BROWSER=webkit or firefox selects another engine.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
-import { chromium, webkit, type Page } from 'playwright-core'
+import { chromium, firefox, webkit, type Page } from 'playwright-core'
 import { browserFixture } from './browser_fixture'
+
+async function checkBadges(page: Page, width: number, zoom: number) {
+  const selector =
+    '[data-unread-server] [data-ping-badge], [data-sample-badges] > *, [data-sample-choices] [aria-pressed="true"] .rounded-full'
+  const badges = await page.locator(selector).evaluateAll(elements => {
+    const context = document.createElement('canvas').getContext('2d')!
+    const centerY = (box: DOMRect) => box.top + box.height / 2
+    return elements.map(badge => {
+      const row = badge.closest('[data-unread-server]')
+      const item = row ? row.querySelector('button')! : badge.parentElement!
+      const glyph = item.querySelector('[data-place-glyph]')
+      const content = row ? badge.querySelector('[aria-hidden]')! : badge.firstElementChild!
+      const text = content.textContent!
+      const box = badge.getBoundingClientRect()
+      // Word-grid numbers sit on the corner of a button, outside the line.
+      const corner = badge.closest('[data-sample-choices]') && !badge.closest('[data-poll-option]')
+      const line: Element[] = corner ? [] : [item]
+      // When the pane is too narrow the glyph disappears and Mark read gets its own line.
+      if (row && glyph?.getClientRects().length)
+        line.push(glyph, row.querySelector('button:last-child svg')!)
+
+      // An empty inline block marks the alphabetic baseline. Measure the ink of
+      // the label, since a centered line box can still put it too low.
+      const style = getComputedStyle(content)
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const ink = context.measureText(text)
+      const marker = document.createElement('span')
+      marker.style.display = 'inline-block'
+      content.append(marker)
+      const baseline = marker.getBoundingClientRect().top
+      marker.remove()
+      const label = content.getBoundingClientRect()
+      return {
+        text,
+        unread: !!row,
+        height: box.height,
+        offsets: line.map(el => centerY(el.getBoundingClientRect()) - centerY(box)),
+        x: label.left + label.width / 2 - (box.left + box.width / 2),
+        y:
+          baseline +
+          (ink.actualBoundingBoxDescent - ink.actualBoundingBoxAscent) / 2 -
+          centerY(box),
+      }
+    })
+  })
+  const unread = badges.filter(b => b.unread)
+  assert.deepEqual(unread.map(b => b.text).sort(), ['1', '12', '7', '99+'])
+  // The badge, pill, initial and two numbered circles keep their original sizes.
+  const samples = badges.filter(b => !b.unread)
+  assert.deepEqual(
+    samples.map(b => [b.text, Math.round(b.height / zoom)]),
+    [
+      ['1', 18],
+      ['12+', 18],
+      ['GIF', 20],
+      ['R', 20],
+      ['1', 16],
+      ['1', 20],
+    ]
+  )
+  for (const badge of badges) {
+    const detail = JSON.stringify({ width, zoom, badge })
+    if (badge.unread && zoom === 1) assert.equal(badge.offsets.length, 3, detail)
+    assert(
+      badge.offsets.every(offset => Math.abs(offset) <= 1),
+      detail
+    )
+    assert(Math.abs(badge.x) <= 1 && Math.abs(badge.y) <= 1, detail)
+  }
+}
 
 async function homeAccounts(page: Page) {
   const base = fileURLToPath(new URL('../apps/web', import.meta.url))
@@ -18,6 +88,9 @@ async function homeAccounts(page: Page) {
   await add.waitFor()
   await strip.getByRole('button', { pressed: true }).filter({ hasText: 'shown.test' }).waitFor()
   await strip.getByRole('button', { pressed: false }).filter({ hasText: 'owner.test' }).waitFor()
+  const first = page.locator('[data-sample-choices] [data-poll-option="1"]')
+  await first.press('Space')
+  await page.locator('[data-sample-choices] [data-poll-option][aria-pressed="true"]').waitFor()
   for (const [width, zoom] of [
     [1280, 1],
     [768, 1.5],
@@ -76,16 +149,18 @@ async function homeAccounts(page: Page) {
     const last = metrics.items[2]
     assert(last.left >= metrics.left - 1 && last.right <= metrics.right + 1, detail)
     assert(await home.evaluate(el => el.scrollWidth <= el.clientWidth + 1), detail)
+    await checkBadges(page, width, zoom)
   }
   await add.click()
   assert.equal(await page.evaluate(() => window.accountControls.dialog()), 'add_instance')
 }
 
 const js = await browserFixture('account_controls')
-const browser =
-  process.env.BROWSER === 'webkit'
-    ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH })
-    : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+const engine =
+  process.env.BROWSER === 'webkit' ? webkit : process.env.BROWSER === 'firefox' ? firefox : chromium
+const browser = await engine.launch({
+  executablePath: process.env[engine.name().toUpperCase() + '_PATH'],
+})
 try {
   const context = await browser.newContext()
   const page = await context.newPage()
@@ -341,7 +416,7 @@ try {
   await homeAccounts(page)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed two-account palette and Home strip, poll lifetime, shortcut guards, selection controls and reaction headers'
+    'Passed two-account palette, Home strip, badge alignment, poll lifetime, shortcut guards, selection controls and reaction headers'
   )
 } finally {
   await browser.close()

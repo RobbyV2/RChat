@@ -69,7 +69,13 @@ describe('test isolation', () => {
       settings: { ...start.settings, guests_enabled: false },
     })
     // Server rendering reads the initial state, so tests of markup write there too.
-    Object.assign(initial, { me: me('carol'), streamer: true })
+    Object.assign(initial, {
+      me: me('carol'),
+      streamer: true,
+      feedOpen: true,
+      lettersOpen: false,
+      serverBrowser: false,
+    })
     resetSessionCaches()
     expect(useStore.getState()).toEqual(start)
     expect(useStore.getState().settings).toBe(start.settings)

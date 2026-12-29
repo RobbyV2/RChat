@@ -1316,12 +1316,32 @@ select:focus-visible {
   }
 }
 
-/* The title can contain actions of its own. Keep their touch targets separate. */
-@media (pointer: coarse) and (width < 64rem) {
-  header [data-topic] {
-    display: flex;
-    align-items: center;
-    min-block-size: 44px;
+/* One target across both lines. A separate 44px topic row pushes the
+   channel name above the center of the other header controls. */
+[data-channel-summary] {
+  display: inline-flex;
+  gap: var(--space-sm);
+  text-decoration: none;
+}
+
+[data-channel-summary]:hover [data-topic-text] {
+  text-decoration: underline;
+}
+
+@media (width < 64rem) {
+  [data-channel-summary] {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    line-height: 1.25;
+  }
+}
+
+@media (width >= 64rem) {
+  [data-channel-summary] [data-channel-title] {
+    flex-shrink: 0;
+    max-inline-size: 50%;
   }
 }
 
@@ -1501,7 +1521,7 @@ body {
 
 /* Short viewports (mobile landscape): let the server rail scroll as one column so the top
    switcher and bottom utilities never collapse the server list to zero height. */
-@media (height < 36rem) {
+@media (height < 20rem) {
   [data-server-rail] {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1621,9 +1641,10 @@ body {
   }
 }
 
-/* The member list beside a channel. */
-.member-list {
-  padding: var(--space-sm);
+/* The header spans the pane. Keep the inset outside the measured member rows. */
+.member-list > :not(header) {
+  margin-inline: var(--space-sm);
+  margin-block-end: var(--space-sm);
 }
 
 /* Centered panels need equal clearance on both sides of a display cutout.
@@ -1861,20 +1882,59 @@ body {
   top: calc(var(--safe-top) + 4rem);
 }
 
-/* The banners of every signed-in account: one column under the header, centered on wide screens. */
+/* Keep the jump and mark-read buttons reachable while an account notification is open. */
+[data-unread-banner] {
+  anchor-name: --unread-banner;
+}
+
 .banner-stack {
   pointer-events: none;
   position: fixed;
-  inset-inline: var(--space-lg);
+  left: max(var(--space-xs), env(safe-area-inset-left));
+  right: max(var(--space-xs), env(safe-area-inset-right));
   top: calc(var(--safe-top) + 4rem);
+  bottom: calc(100dvh - var(--app-height) + max(var(--space-sm), env(safe-area-inset-bottom)));
   z-index: var(--z-index-banner);
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
 }
 
-.banner-stack > div {
-  display: contents;
+@supports (top: anchor(--unread-banner bottom)) {
+  .banner-stack {
+    top: max(
+      calc(var(--safe-top) + 4rem),
+      calc(anchor(--unread-banner bottom, 0px) + var(--space-2xs))
+    );
+  }
+}
+
+@supports not (top: anchor(--unread-banner bottom)) {
+  /* Reserve a wrapped header, the unread bar and its inset at large text sizes. */
+  body:has([data-unread-banner]) .banner-stack {
+    top: calc(var(--safe-top) + max(128px, 7.25rem));
+  }
+}
+
+/* Banners and notifications share the available height, including when either list scrolls. */
+.banner-stack > [data-banners]:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+  max-width: 100%;
+  gap: var(--space-sm);
+  padding: min(var(--space-xs), 6px) var(--space-xs);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.banner-stack > [data-banners] > * {
+  flex-shrink: 0;
+  max-inline-size: 100%;
+}
+
+.banner-stack [data-banner] {
+  --app-touch-size: 44px;
+  padding: min(var(--space-md), 12px) min(var(--space-lg), 12px);
 }
 
 /* Keep account notices behind the navigation and member drawers, including during a swipe. */
@@ -1884,19 +1944,12 @@ body:has([data-drawer-panel]) .banner-stack {
 
 @media (width >= 40rem) {
   .banner-stack {
-    display: contents;
+    left: max(var(--space-lg), env(safe-area-inset-left));
+    right: max(var(--space-lg), env(safe-area-inset-right));
   }
 
-  .banner-stack > div {
-    pointer-events: none;
-    position: fixed;
-    top: calc(var(--safe-top) + 4rem);
-    left: 50%;
-    z-index: var(--z-index-banner);
-    display: flex;
-    transform: translateX(-50%);
-    flex-direction: column;
-    gap: var(--space-sm);
+  .banner-stack:not(:has([data-banner])) {
+    --z-index-banner: var(--z-index-top);
   }
 }
 
@@ -1908,15 +1961,27 @@ body:has([data-drawer-panel]) .banner-stack {
 /* Multiple accounts can all receive alerts. Leave the rest of the page reachable,
    including in landscape and at large type sizes. */
 .notification-toasts {
+  max-inline-size: 100%;
   max-block-size: min(55dvh, calc(var(--app-height) - var(--safe-top) - 5rem));
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-block: var(--space-sm);
-  padding: var(--space-xs);
+  padding: min(var(--space-xs), 6px) var(--space-xs);
 }
 
 .notification-toasts:empty {
   padding: 0;
+}
+
+/* Match UserAvatar's fixed size and leave space for the preview at large text sizes. */
+.notification-avatar {
+  width: 36px;
+  height: 36px;
+}
+
+.notification-card > button {
+  gap: min(var(--space-md), 12px);
+  padding: min(var(--space-md), 12px);
 }
 
 @media (forced-colors: active) {
@@ -2054,6 +2119,7 @@ article[aria-labelledby] > footer {
 }
 
 .app-icon-control:focus-visible,
+:is([data-code-block], [data-pane-header]) .app-control:focus-visible,
 :is([data-toolbar], [data-motion-with='lightbox'], .overflow-x-auto) .app-control:focus-visible {
   outline-offset: -2px;
 }
@@ -2227,6 +2293,15 @@ article[aria-labelledby] > footer {
   display: none;
 }
 
+/* The sheet button and the Inbox tab share a count. Show it on the tab
+   while the navigation is visible, and on the bell while writing. */
+:root:not([data-keyboard])
+  [data-phone-shell]:has([data-phone-nav]):not(:has([data-composer]:focus), [data-composer-press])
+  [data-inbox-button]
+  [data-ping-badge] {
+  display: none;
+}
+
 [data-phone-nav] button {
   min-width: 44px;
   min-height: 44px;
@@ -2238,7 +2313,7 @@ article[aria-labelledby] > footer {
   padding-inline: min(var(--space-xs), 6px);
 }
 
-@container phone-nav (width < 18rem) {
+@container phone-tabs (width < 17rem) {
   [data-phone-nav] [role='tab'] {
     flex: 1 0 44px;
     padding-inline: 0;
@@ -2266,11 +2341,11 @@ article[aria-labelledby] > footer {
   align-items: flex-end;
 }
 
-/* Narrow panes can put the conversation actions below the title. Keep
-   icon-only actions tappable without scaling them like paragraphs. */
+/* Narrow panes can put actions below a pressable topic. Separate their
+   touch targets even when the pane moves by a fraction of a pixel. */
 [data-pane-header] {
   flex-wrap: wrap;
-  row-gap: 0;
+  row-gap: var(--space-3xs);
 }
 
 @container (width < 18rem) {
@@ -2329,6 +2404,7 @@ article[aria-labelledby] > footer {
   }
 
   [data-settings-page] [data-icon-only],
+  [data-profile-identity] .app-icon-control,
   .vt-title-bar > .app-control {
     --app-touch-size: 44px;
     inline-size: 44px;

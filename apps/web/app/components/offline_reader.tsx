@@ -112,7 +112,7 @@ export function DownloadedMessages({
       ) : (
         !page.rows.length && <p role="status">No matching messages.</p>
       )}
-      <Row gap="sm" wrap>
+      <Row gap="sm" wrap look="empty:hidden">
         {page?.earlier && (
           <Button onClick={() => setBefore([...before, page.rows[0].id])}>Earlier</Button>
         )}
@@ -120,15 +120,18 @@ export function DownloadedMessages({
       </Row>
       {page?.rows.map(message => (
         <Stack key={message.id} as="article" gap="2xs">
-          <Note>
-            <Masked
-              text={message.author.display_name || message.author.username}
-              by={message.author.username}
-            />
-            {' · '}
-            {new Date(message.created_at * 1000).toLocaleString()}
-          </Note>
-          <p dir="auto" className="text-sm whitespace-pre-wrap">
+          <Row gap="sm" lineGap="3xs" align="baseline" wrap text="xs" ink="muted">
+            <span>
+              <Masked
+                text={message.author.display_name || message.author.username}
+                by={message.author.username}
+              />
+            </span>
+            <span className="tabular-nums">
+              {new Date(message.created_at * 1000).toLocaleString()}
+            </span>
+          </Row>
+          <p dir="auto" className="text-sm whitespace-pre-wrap empty:hidden">
             <Masked
               text={replaceSpoilers(
                 message.content || message.poll?.question || '',
@@ -211,16 +214,18 @@ function SavedFile({
     )
   return (
     <>
-      <Note>
-        <Masked file text={media.spoiler ? '[spoiler]' : media.filename} />
-      </Note>
-      {copy.files && media.kind === 'server' && media.size && media.size <= copy.fileLimit ? (
-        <Button place="self-start" busy={busy} onClick={() => void save()}>
-          Save file as…
-        </Button>
-      ) : (
-        <Note>File unavailable offline</Note>
-      )}
+      <Row gap="sm" lineGap="2xs" wrap>
+        <span className="min-w-0 text-xs text-on-surface-variant">
+          <Masked file text={media.spoiler ? '[spoiler]' : media.filename} />
+        </span>
+        {copy.files && media.kind === 'server' && media.size && media.size <= copy.fileLimit ? (
+          <Button busy={busy} onClick={() => void save()}>
+            Save file as…
+          </Button>
+        ) : (
+          <Note>File unavailable offline</Note>
+        )}
+      </Row>
       <FieldError message={error} />
     </>
   )

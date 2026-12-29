@@ -1,5 +1,5 @@
 'use client'
-import { tooltipText } from '../lib/controls'
+import { badgeLabelLook, tooltipText } from '../lib/controls'
 import { personCalled } from '../lib/names'
 import { Name } from './name'
 
@@ -30,10 +30,11 @@ export function WebhookBadge() {
       as="span"
       pad="2xs"
       inset="bar"
-      look="rounded-md bg-tertiary-container text-3xs leading-4 font-semibold tracking-wide text-on-tertiary-container"
-      place="shrink-0 self-center"
+      justify="center"
+      look="min-h-5 rounded-md bg-tertiary-container text-3xs leading-4 font-semibold tracking-wide text-on-tertiary-container"
+      place="max-w-full shrink-0 self-center"
     >
-      WEBHOOK
+      <span className={`truncate ${badgeLabelLook}`}>WEBHOOK</span>
     </Inset>
   )
 }
@@ -47,11 +48,12 @@ export function AutomationBadge({ name }: { name: string }) {
       as="span"
       pad="2xs"
       inset="bar"
-      look="rounded-md bg-secondary-container text-3xs leading-4 font-semibold tracking-wide text-on-secondary-container"
-      place="shrink-0 self-center"
+      justify="center"
+      look="min-h-5 rounded-md bg-secondary-container text-3xs leading-4 font-semibold tracking-wide text-on-secondary-container"
+      place="max-w-full shrink-0 self-center"
       data-automation-chip
     >
-      AUTOMATION
+      <span className={`truncate ${badgeLabelLook}`}>AUTOMATION</span>
     </Inset>
   )
 }
@@ -100,9 +102,16 @@ function RichCard({
       {...(menu ? longPress(menu) : {})}
       data-rich-embed
       style={color ? { borderLeftColor: color } : undefined}
-      className="group/card relative w-full max-w-md min-w-0 rounded-lg border-l-4 border-outline bg-surface-container"
+      className="group/card flex w-full max-w-md min-w-0 rounded-lg border-l-4 border-outline bg-surface-container"
     >
-      <Surface pad="md" tone="plain" gap="sm">
+      <Surface
+        pad="md"
+        inset="bar"
+        tone="plain"
+        gap="xs"
+        place="flex-1 self-center"
+        look="@container"
+      >
         {embed.author && (
           <p className="text-xs font-medium break-words text-on-surface">
             {authorLink
@@ -130,7 +139,12 @@ function RichCard({
           </Stack>
         )}
         {rows.map((row, i) => (
-          <Grid key={i} cols={row.length > 1 ? { base: 1, sm: 3 } : 1} gap="sm">
+          <Grid
+            key={i}
+            cols={1}
+            gap="sm"
+            look={row.length === 3 ? '@sm:grid-cols-3' : row.length === 2 ? '@3xs:grid-cols-2' : ''}
+          >
             {row.map((f, j) => (
               <div key={j} className="min-w-0">
                 <p className="text-xs font-semibold break-words text-on-surface">{line(f.name)}</p>
@@ -148,14 +162,16 @@ function RichCard({
         )}
       </Surface>
       {remove && (
-        <IconButton
-          icon={X}
-          label={labelWith`Remove embed ${index + 1}`}
-          tooltip="Remove embed"
-          size="xs"
-          onClick={remove}
-          place="absolute top-1.5 right-1.5 opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 max-md:opacity-100"
-        />
+        <Inset pad="2xs" place="shrink-0 self-start">
+          <IconButton
+            icon={X}
+            label={labelWith`Remove embed ${index + 1}`}
+            tooltip="Remove embed"
+            size="sm"
+            onClick={remove}
+            place="opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 pointer-coarse:opacity-100 max-md:opacity-100"
+          />
+        </Inset>
       )}
     </div>
   )

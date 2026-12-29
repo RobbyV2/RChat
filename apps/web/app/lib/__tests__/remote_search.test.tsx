@@ -143,6 +143,20 @@ test('a directory lookup uses its own budgeted endpoint and the chosen holder, i
   expect(() => publicServers(account, place.host, '', null, signal)).toThrow()
 })
 
+test('long remote handles can wrap beside a timestamp and empty previews leave no blank row', () => {
+  const account = session()
+  const handle = 'reader'.repeat(20)
+  const html = renderToStaticMarkup(
+    <AccountProvider session={account}>
+      <MatchText host={place.host} message={hit({ author: user(handle), content: '  ' }).message} />
+    </AccountProvider>
+  )
+  expect(html).toContain(`${handle}@${place.host}`)
+  expect(html).toMatch(/flex-wrap[^>]*items-baseline[^>]*><strong[^>]*wrap-anywhere/)
+  expect(html).toMatch(/<time[^>]*max-w-full[^>]*tabular-nums/)
+  expect(html).not.toContain('<p')
+})
+
 test('remote search controls respect the channel switch and the directory capability', () => {
   const account = session()
   const render = () =>

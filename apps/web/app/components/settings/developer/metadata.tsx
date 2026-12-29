@@ -8,7 +8,7 @@ import { scopeDef } from '../../../lib/identity/consent'
 import { serviceHost } from '../../../lib/identity/metadata'
 import { errorText } from '../../../lib/slices/ctx'
 import { Button, TextField } from '../../controls'
-import { Row, Stack, Surface } from '../../layout'
+import { Inset, Row, Stack, Surface } from '../../layout'
 import { useAction } from '../../loaded'
 import { useConfirmation } from '../../sso/use_confirmation'
 import { FieldError, Masked } from '../../ui'
@@ -25,16 +25,16 @@ function Description({ preview }: { preview: MetadataPreview }) {
     ['Terms', app.terms_url],
   ]
   return (
-    <Surface gap="sm" pad="md" radius="lg" tone="low">
+    <Surface gap="sm" pad="md" radius="lg" tone="low" look="wrap-anywhere">
       <Stack gap="xs">
-        <strong className="break-all text-lg">
+        <strong className="text-lg">
           <Masked text={serviceHost(url) ?? url} />
         </strong>
-        <span className="break-words text-sm">
+        <span className="text-sm">
           <Masked text={app.name} />
         </span>
         {app.description && (
-          <p className="break-words">
+          <p>
             <Masked text={app.description} />
           </p>
         )}
@@ -42,9 +42,9 @@ function Description({ preview }: { preview: MetadataPreview }) {
       {addresses.map(
         ([label, uri], i) =>
           uri && (
-            <Stack key={i} gap="xs">
+            <Stack key={i} gap="2xs">
               <span className="text-sm text-on-surface-variant">{label}</span>
-              <span className="break-all">
+              <span>
                 <Masked text={uri} />
               </span>
             </Stack>
@@ -99,8 +99,8 @@ export function ServiceDescription({ onAdopt }: { onAdopt?(): void }) {
       { text: errorText }
     )
   return (
-    <Stack as="section" gap="md">
-      <h3 className="text-base font-medium">Use a service’s description</h3>
+    <Inset as="section" pad="md" inset="sides" gap="sm">
+      <h2 className="text-sm font-medium">Use a service’s description</h2>
       <p className="text-sm text-on-surface-variant">
         Enter the HTTPS address the service provided. Review its details before allowing people to
         sign in.
@@ -134,6 +134,6 @@ export function ServiceDescription({ onAdopt }: { onAdopt?(): void }) {
           </Button>
         )}
       </Row>
-    </Stack>
+    </Inset>
   )
 }

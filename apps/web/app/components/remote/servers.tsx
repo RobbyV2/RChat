@@ -275,18 +275,25 @@ export function Membership({
   const note = stateLine(row)
   const totals = countLabel(row)
   return (
-    <Surface gap="xs" pad="sm" radius="lg">
+    <Surface gap="xs" pad="sm" radius="lg" look="@container">
       <ListRow
-        icon={Globe}
+        leading={<Globe size={18} aria-hidden className="shrink-0 @max-[12rem]:hidden" />}
         wrap
         disabled={!!note || !!disabled}
-        label={
-          <Row as="span" gap="xs" wrap>
-            <Name of={serverCalled(row.server, false)} />
-            {totals && <Pill tone={counts(row).mentions ? 'danger' : 'primary'}>{totals}</Pill>}
-          </Row>
+        label={<Name of={serverCalled(row.server, false)} />}
+        description={
+          <>
+            <Name of={instanceAddress(row.host)} />
+            {totals && <span className="block @min-[16rem]:hidden">{totals}</span>}
+          </>
         }
-        description={<Name of={instanceAddress(row.host)} />}
+        trailing={
+          totals && (
+            <span className="hidden max-w-1/2 text-center @min-[16rem]:flex">
+              <Pill tone={counts(row).mentions ? 'danger' : 'primary'}>{totals}</Pill>
+            </span>
+          )
+        }
         chevron={!note && !disabled}
         onClick={() => open(row)}
       />

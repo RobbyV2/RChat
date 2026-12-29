@@ -177,7 +177,7 @@ describe('settings nav', () => {
 
 describe('where each request to open settings lands', () => {
   const CALLERS: [string, ActiveDialog, string][] = [
-    ['the rail gear and the instance tile', { kind: 'settings' }, 'profile'],
+    ['Settings in the account menu', { kind: 'settings' }, 'profile'],
     ['Edit profile on the profile card', { kind: 'settings', section: 'profile' }, 'profile'],
     ['Add a description on the profile card', { kind: 'settings', focus: 'bio' }, 'profile'],
     ['Change display name', { kind: 'settings', focus: 'display_name' }, 'profile'],

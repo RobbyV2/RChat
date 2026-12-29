@@ -86,7 +86,7 @@ function NoticeCard({ notice, paused }: { notice: Notice; paused: boolean }) {
   return (
     <div
       {...frame}
-      className="notification-card relative flex min-w-0 shrink-0 items-start rounded-xl bg-surface-container-high shadow-elevation-2"
+      className="notification-card relative flex min-w-0 shrink-0 items-center rounded-xl bg-surface-container-high shadow-elevation-2"
     >
       <CardButton
         onClick={event => {
@@ -100,7 +100,7 @@ function NoticeCard({ notice, paused }: { notice: Notice; paused: boolean }) {
         {actor && !streamer ? (
           <UserAvatar person={asAccount(actor, 'notice')} size={36} />
         ) : (
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-container-highest text-on-surface-variant">
+          <span className="notification-avatar flex shrink-0 items-center justify-center rounded-full bg-surface-container-highest text-on-surface-variant">
             <User size={20} aria-hidden />
           </span>
         )}

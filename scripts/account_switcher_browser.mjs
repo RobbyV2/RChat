@@ -42,7 +42,7 @@ export async function check({ actors, origins, fillCredentials, signIn }) {
           await page.evaluate(() => [
             history.state?.acct,
             location.pathname,
-            document.querySelector('[data-switcher-tile]')?.title,
+            document.querySelector('[data-switcher-tile]')?.dataset.tooltip,
             [...document.querySelectorAll('[role=alert], [data-add-instance-step]')].map(el =>
               el.textContent?.slice(0, 500)
             ),
@@ -84,9 +84,9 @@ export async function check({ actors, origins, fillCredentials, signIn }) {
   }
   async function actions(label, user, local = null) {
     const r = row(label, user, local)
-    const parent = r.locator('..')
+    const parent = r.locator('xpath=ancestor::*[@data-order-target][1]')
     await parent.getByRole('button', { name: 'Account actions', exact: true }).click()
-    return parent.locator('..')
+    return parent
   }
   const shot = (page, file) => page.screenshot({ path: join(evidence, file + '.png') })
   let stage = 'two accounts on one instance'
@@ -236,6 +236,10 @@ export async function check({ actors, origins, fillCredentials, signIn }) {
     await tile.filter({ hasText: 'work' }).waitFor()
     assert.equal(await tile.getByText('1', { exact: true }).count(), 0)
     await open()
+    // The selected P2P identity belongs to the hosted login on Alpha.
+    await dialog()
+      .getByRole('button', { name: 'Log out of alice2 on Alpha', exact: true })
+      .waitFor()
     await shot(p, 'two-by-two-identities')
     await dialog().getByRole('button', { name: 'Manage accounts', exact: true }).click()
     const gameMenu = await actions('Alpha', 'alice2', gamesLocal)
@@ -311,11 +315,8 @@ export async function check({ actors, origins, fillCredentials, signIn }) {
     await p.keyboard.press('Escape')
 
     stage = 'scoped settings'
-    await p
-      .getByRole('button', { name: 'Settings', exact: true })
-      .filter({ visible: true })
-      .first()
-      .click()
+    await open()
+    await dialog().getByRole('button', { name: 'Settings', exact: true }).click()
     await p.locator('[data-settings-section=profile]:visible').click()
     await p.getByRole('combobox', { name: 'Settings for' }).selectOption({ label: 'alice · Beta' })
     await at('Beta', 'alice')
@@ -338,6 +339,7 @@ export async function check({ actors, origins, fillCredentials, signIn }) {
       .first()
     if (!(await p.locator('[data-switcher-tile]:visible').count())) await menu.click()
     await open()
+    await dialog().getByRole('button', { name: 'Log out of alice on Beta', exact: true }).waitFor()
     const box = await dialog().boundingBox()
     assert(box && box.width === 390 && Math.abs(box.y + box.height - 844) < 2)
     for (const rr of await dialog().locator('[data-account-row]').all())

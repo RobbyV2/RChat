@@ -9,6 +9,7 @@ import { fromBinary } from '@bufbuild/protobuf'
 import { toValue } from '../apps/web/app/lib/api/protobuf.ts'
 import { ClientFrameSchema } from '../apps/web/app/lib/fed/gen/rchat/realtime/v1/client_pb.ts'
 import { decodeEvent } from '../apps/web/app/lib/ws_protobuf.ts'
+import { accountTile } from './browser_account.ts'
 import { requestBody, responseBody } from './browser_api.ts'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -691,7 +692,7 @@ try {
   await managerPage.getByRole('textbox', { name: 'Username' }).fill(account)
   await managerPage.locator('input[type=password]').fill(password)
   await on(managerPage, 'Log in').last().click()
-  await on(managerPage, 'Settings').filter({ visible: true }).first().waitFor()
+  await accountTile(managerPage).waitFor()
   await managerPage.goto(base + '/s/' + server + '/' + text + '/')
   await on(managerPage, 'Server settings').filter({ visible: true }).first().waitFor()
   await managerPage.keyboard.press('Control+k')

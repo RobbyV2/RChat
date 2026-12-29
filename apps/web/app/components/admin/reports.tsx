@@ -3,12 +3,13 @@ import { useState } from 'react'
 import { ask, ops, sendTo } from '../../lib/asks'
 import type { ReportDetail, ReportRow, SnapMessage } from '../../lib/api/gen'
 import { useAccount } from '../../lib/client/react'
+import { ROW_INSET } from '../../lib/layout'
 import { personCalled } from '../../lib/names'
 import { shownRow } from '../../lib/place/reports'
 import { proofMark, rowAbout, type ReportStatus } from '../../lib/reports'
 import { errorText, useStore } from '../../lib/store'
 import { Button, Pill } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, More, useAccountPages, useAccountSource, useRefreshWhen } from '../loaded'
 import { Chips, Masked } from '../ui'
 import { IncomingReports } from '../reports/incoming'
@@ -20,8 +21,9 @@ const when = (at: number) => new Date(at * 1000).toLocaleString()
 export function ReportsSection() {
   const [source, setSource] = useState('local')
   return (
-    <Stack gap="md">
+    <Stack gap="sm">
       <Chips
+        compact
         label="Report source"
         value={source}
         onChange={setSource}
@@ -47,7 +49,7 @@ function LocalReports() {
   return (
     <Loaded load={load} empty="No reports." what="the reports">
       {pages => (
-        <Stack gap="sm" data-reports={pages.items.length}>
+        <Stack gap="none" divided data-reports={pages.items.length}>
           {pages.items.map(r => (
             <ReportItem key={r.id} row={r} />
           ))}
@@ -62,19 +64,20 @@ function ReportItem({ row }: { row: ReportRow }) {
   const openAdmin = useStore(s => s.openAdmin)
   const shown = shownRow(row)
   return (
-    <Surface tone="base" radius="lg" pad="md" data-report={row.id} data-status={row.status}>
-      <Stack gap="xs">
+    <Inset row {...ROW_INSET} gap="sm" data-report={row.id} data-status={row.status}>
+      <Stack gap="2xs" place="flex-1" look="wrap-anywhere">
         <ReportSummary about={rowAbout(row)} report={shown} />
-        <Row gap="sm" wrap align="center">
-          <span className="min-w-0 flex-1 text-xs text-on-surface-variant">
-            {when(row.created_at)}
-          </span>
-          <Button size="sm" onClick={() => openAdmin('reports', String(row.id))}>
-            Open
-          </Button>
-        </Row>
+        <time
+          dateTime={new Date(row.created_at * 1000).toISOString()}
+          className="text-xs text-on-surface-variant"
+        >
+          {when(row.created_at)}
+        </time>
       </Stack>
-    </Surface>
+      <Button size="sm" place="shrink-0" onClick={() => openAdmin('reports', String(row.id))}>
+        Open
+      </Button>
+    </Inset>
   )
 }
 
@@ -106,18 +109,16 @@ function Report({ detail, onChanged }: { detail: ReportDetail; onChanged: () => 
     )
   return (
     <Stack gap="md">
-      <Surface tone="base" radius="lg" pad="md">
-        <Stack gap="xs">
-          <ReportSummary about={rowAbout(report)} report={{ ...shown, note: detail.note ?? '' }} />
-          <span className="text-xs text-on-surface-variant">
-            {snapshot.message?.kind === 'letter'
-              ? `In a letter · ${when(report.created_at)}`
-              : report.server === null && report.target_kind === 'message'
-                ? `In a direct message · ${when(report.created_at)}`
-                : when(report.created_at)}
-          </span>
-        </Stack>
-      </Surface>
+      <Inset {...ROW_INSET} gap="xs" look="wrap-anywhere">
+        <ReportSummary about={rowAbout(report)} report={{ ...shown, note: detail.note ?? '' }} />
+        <span className="text-xs text-on-surface-variant">
+          {snapshot.message?.kind === 'letter'
+            ? `In a letter · ${when(report.created_at)}`
+            : report.server === null && report.target_kind === 'message'
+              ? `In a direct message · ${when(report.created_at)}`
+              : when(report.created_at)}
+        </span>
+      </Inset>
       {report.target_kind === 'application' && report.target_key.startsWith('a:') && (
         <Surface tone="low" radius="md" pad="md" gap="sm">
           <h3 className="font-medium">Reported application</h3>
@@ -159,24 +160,30 @@ export function Reported({ m }: { m: SnapMessage }) {
     ? personCalled(m.author.display_name || m.author.username, m.author.username)
     : null
   return (
-    <Surface tone="low" radius="md" pad="sm" data-message={m.id} data-proof={mark?.label ?? ''}>
-      <Stack gap="xs">
-        <Row gap="xs" wrap align="center">
-          {author ? (
-            <Name of={author} look="text-xs font-medium text-on-surface" />
-          ) : (
-            <span className="text-xs font-medium text-on-surface">{m.webhook ?? 'Unknown'}</span>
-          )}
-          <span className="text-xs text-on-surface-variant">{when(m.created_at)}</span>
-          {mark && (
-            <Pill tone={mark.tone} title={mark.line}>
-              {mark.label}
-            </Pill>
-          )}
-        </Row>
-        {m.content && <p className="text-sm break-words whitespace-pre-wrap">{m.content}</p>}
-        {mark && <p className="text-xs text-on-surface-variant">{mark.line}</p>}
-      </Stack>
+    <Surface
+      tone="low"
+      radius="md"
+      {...ROW_INSET}
+      gap="xs"
+      look="wrap-anywhere"
+      data-message={m.id}
+      data-proof={mark?.label ?? ''}
+    >
+      <Row gap="xs" wrap align="center">
+        {author ? (
+          <Name of={author} look="text-xs font-medium text-on-surface" />
+        ) : (
+          <span className="text-xs font-medium text-on-surface">{m.webhook ?? 'Unknown'}</span>
+        )}
+        <span className="text-xs text-on-surface-variant">{when(m.created_at)}</span>
+        {mark && (
+          <Pill tone={mark.tone} title={mark.line}>
+            {mark.label}
+          </Pill>
+        )}
+      </Row>
+      {m.content && <p className="text-sm break-words whitespace-pre-wrap">{m.content}</p>}
+      {mark && <p className="text-xs text-on-surface-variant">{mark.line}</p>}
     </Surface>
   )
 }

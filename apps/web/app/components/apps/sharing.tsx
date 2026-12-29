@@ -14,6 +14,7 @@ import { CopyButton } from '../share_code'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Masked } from '../ui'
 import { Author } from './records_fields'
+import { appSummary } from './view_layout'
 
 type Props = { app: InstalledApp; record: AppRecord }
 
@@ -34,10 +35,11 @@ export function ClaimAccess({ app, refresh }: { app: InstalledApp; refresh: () =
         }
       }}
     >
-      <summary className="cursor-pointer text-primary">Use a record invitation</summary>
+      <summary className={appSummary}>Use a record invitation</summary>
       <Stack
         gap="sm"
         as="form"
+        look="wrap-anywhere"
         autoComplete="off"
         onSubmit={event => {
           event.preventDefault()
@@ -216,7 +218,7 @@ function Links({ app, record, choices, viewer }: Props & { choices: string[]; vi
       }
     })
   return (
-    <Surface pad="md" border gap="sm">
+    <Surface pad="md" border gap="sm" look="wrap-anywhere">
       <p>Only existing members can claim access. A shared link ends if your authority ends.</p>
       <Stack as="fieldset" disabled={busy} place="min-w-0" gap="sm">
         <Select label="Privilege to share" value={priv} onChange={e => setPriv(e.target.value)}>
@@ -269,10 +271,13 @@ function Links({ app, record, choices, viewer }: Props & { choices: string[]; vi
               .filter(link => link.scope === scope)
               .map(link => (
                 <Row key={link.id} gap="sm" wrap>
-                  <Author author={link.maker} />{' '}
-                  <span>
-                    <Masked text={link.priv} /> · {link.uses} of {link.max_uses ?? 'unlimited'} used
-                  </span>
+                  <Stack gap="2xs" place="grow basis-40">
+                    <Author author={link.maker} />
+                    <span className="text-sm tabular-nums text-on-surface-variant">
+                      <Masked text={link.priv} /> · {link.uses} of {link.max_uses ?? 'unlimited'}{' '}
+                      used
+                    </span>
+                  </Stack>
                   <Button size="md" variant="danger" disabled={busy} onClick={() => end(link.id)}>
                     End invitation
                   </Button>

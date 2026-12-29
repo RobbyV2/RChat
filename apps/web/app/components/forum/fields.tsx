@@ -1,10 +1,10 @@
 'use client'
 
 import { type ForumTag } from '../../lib/forum/rules'
+import { notAName } from '../../lib/label'
 import { useMask } from '../../lib/store'
-import { Button } from '../controls'
-import { Row, Stack } from '../layout'
-import { fieldCls } from '../ui'
+import { Button, Select } from '../controls'
+import { Row } from '../layout'
 
 export const labelOf = (value: string) =>
   value ? value[0].toUpperCase() + value.slice(1).replaceAll('_', ' ') : 'Any'
@@ -23,23 +23,21 @@ export function Pick<T extends string>({
   name?: (value: T) => string
 }) {
   return (
-    <Stack as="label" gap="xs" text="sm">
-      {label}
-      <select
-        className={fieldCls}
-        value={value}
-        onChange={event => {
-          const next = choices.find(c => c === event.target.value)
-          if (next !== undefined) onChange(next)
-        }}
-      >
-        {choices.map(c => (
-          <option key={c} value={c}>
-            {name(c)}
-          </option>
-        ))}
-      </select>
-    </Stack>
+    <Select
+      label={notAName(label)}
+      value={value}
+      fill
+      onChange={event => {
+        const next = choices.find(c => c === event.target.value)
+        if (next !== undefined) onChange(next)
+      }}
+    >
+      {choices.map(c => (
+        <option key={c} value={c}>
+          {name(c)}
+        </option>
+      ))}
+    </Select>
   )
 }
 
@@ -58,7 +56,7 @@ export function Tags({
 }) {
   const mask = useMask()
   return (
-    <Row gap="xs" wrap role="group" aria-label="Tags">
+    <Row gap="xs" wrap role="group" aria-label="Tags" look="empty:hidden">
       {options.map(tag => {
         const picked = values.includes(tag.id)
         if (!picked && restricted && tag.mod) return null

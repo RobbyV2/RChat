@@ -13,7 +13,7 @@ import { useStore } from '../../lib/store'
 import { PAGE } from '../../lib/slices/ctx'
 import { DmListControl, useHeldOrder } from '../dm_list_control'
 import { Button, LinkButton } from '../controls'
-import { NavigationList, Row, Surface } from '../layout'
+import { Inset, NavigationList, Row, Surface } from '../layout'
 import { DmListSkeleton, Held } from '../skeletons'
 import { UnreadEdges } from '../unread_edges'
 
@@ -102,7 +102,9 @@ export function PeerConversationList({
       >
         <Surface pad="sm" tone="plain" radius="none">
           <Row justify="between" gap="sm">
-            <span className="text-xs font-medium text-on-surface-variant">Direct messages</span>
+            <span className="min-w-0 text-xs font-medium wrap-anywhere text-on-surface-variant">
+              Direct messages
+            </span>
             <DmListControl peer={app} prefs={prefs} />
           </Row>
         </Surface>
@@ -114,6 +116,7 @@ export function PeerConversationList({
             data-drop-zone="pinned"
             data-drop-label="Pin"
             pad="sm"
+            gap="2xs"
             tone="plain"
             radius="none"
           >
@@ -134,7 +137,7 @@ export function PeerConversationList({
         </NavigationList>
         {!loading && !recent.length && filtersOn(prefs) > 0 && (
           <Surface pad="sm" tone="plain" radius="none">
-            <Row gap="sm" wrap>
+            <Row gap="sm" align="baseline" wrap text="sm" ink="muted">
               <span>No conversations match</span>
               <LinkButton onClick={() => app.p2pRail.setDmList(clearDmFilters(prefs))}>
                 Clear filters
@@ -143,9 +146,11 @@ export function PeerConversationList({
           </Surface>
         )}
         {page.more && (
-          <Button onClick={() => setPaging({ layout, size: size + PAGE })}>
-            Show more conversations
-          </Button>
+          <Inset pad="sm">
+            <Button onClick={() => setPaging({ layout, size: size + PAGE })}>
+              Show more conversations
+            </Button>
+          </Inset>
         )}
       </div>
     </UnreadEdges>

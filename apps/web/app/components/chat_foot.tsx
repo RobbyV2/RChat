@@ -20,9 +20,10 @@ export function ChatFoot({
   sheet: boolean
   children?: ReactNode
 }) {
-  const { shut } = useGate(useCompose('main'))
-  // A join notice and a disabled editor can be taller than the chat. Only
-  // constrain the blocked state so suggestions can open above a live editor.
+  const { gate, shut } = useGate(useCompose('main'))
+  const editor = sheet ? <SelectionBar scope={scope} sheet /> : <Composer />
+  // Joining explains the restriction. Keep other notices and selection actions available.
+  const readOnly = !sheet && gate?.kind === 'noSend'
   return (
     <div
       className={
@@ -32,9 +33,9 @@ export function ChatFoot({
       }
     >
       <ComposerStatus />
-      <JoinBanner />
+      <JoinBanner fallback={readOnly && editor} />
       {children}
-      {sheet ? <SelectionBar scope={scope} sheet /> : <Composer />}
+      {!readOnly && editor}
     </div>
   )
 }

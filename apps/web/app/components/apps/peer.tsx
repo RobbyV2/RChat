@@ -13,6 +13,7 @@ import { Row, Stack, Surface } from '../layout'
 import { Loaded, useAction, useRefreshOn, useRefreshWhen, useSource } from '../loaded'
 import { FieldError, Note } from '../ui'
 import { PeerRecords, type PeerControls } from './peer_records'
+import { FieldGrid } from './view_layout'
 
 const options: Record<Template, string> = { board: 'Board', poll: 'Poll' }
 type Manage = { op: 'install'; template: Template; ch: string } | { op: 'remove'; app: string }
@@ -80,9 +81,9 @@ export function PeerApps({ page, ...props }: PeerControls & { page: Workspace })
   }
 
   return (
-    <Stack gap="md" place="min-w-0" look="wrap-anywhere">
+    <Stack gap="sm" look="wrap-anywhere">
       {page.full && (
-        <p role="status">
+        <p role="status" className="text-sm font-medium">
           This room has reached the workspace event limit. Only complete collections can be shown,
           in read-only mode.
         </p>
@@ -108,9 +109,10 @@ export function PeerApps({ page, ...props }: PeerControls & { page: Workspace })
         </Note>
       )}
       {page.manage && !!available.length && chosen && !page.full && (
-        <Row gap="sm" wrap align="end">
+        <FieldGrid>
           <Select
             label="Public channel"
+            fill
             value={chosen.id}
             onChange={e => setChannel(e.target.value)}
           >
@@ -120,23 +122,30 @@ export function PeerApps({ page, ...props }: PeerControls & { page: Workspace })
               </option>
             ))}
           </Select>
-          {available.map(template => (
-            <Button
-              key={template}
-              size="md"
-              disabled={busy}
-              variant="tonal"
-              onClick={() => review({ op: 'install', template, ch: chosen.id })}
-            >
-              Install {options[template]}
-            </Button>
-          ))}
-        </Row>
+          <Row gap="xs" wrap>
+            {available.map(template => (
+              <Button
+                key={template}
+                size="md"
+                disabled={busy}
+                variant="tonal"
+                onClick={() => review({ op: 'install', template, ch: chosen.id })}
+              >
+                Install {options[template]}
+              </Button>
+            ))}
+          </Row>
+        </FieldGrid>
       )}
       {active ? (
         <>
-          <Row gap="sm" justify="between" align="end" wrap>
-            <Select label="Public app" value={active.id} onChange={e => select(e.target.value)}>
+          <FieldGrid>
+            <Select
+              label="Public app"
+              fill
+              value={active.id}
+              onChange={e => select(e.target.value)}
+            >
               {page.apps.map(app => (
                 <option key={app.id} value={app.id}>
                   {options[app.template]} · #{channelName(app.ch)}
@@ -147,13 +156,14 @@ export function PeerApps({ page, ...props }: PeerControls & { page: Workspace })
               <Button
                 size="md"
                 variant="danger"
+                place="justify-self-start"
                 disabled={busy}
                 onClick={() => review({ op: 'remove', app: active.id })}
               >
                 Remove app
               </Button>
             )}
-          </Row>
+          </FieldGrid>
           <PeerRecords key={active.id} {...props} app={active} />
         </>
       ) : (

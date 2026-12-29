@@ -18,6 +18,7 @@ import { Button } from '../controls'
 import { Covered } from '../covered'
 import { Row, Stack, Surface } from '../layout'
 import { FieldError, Masked } from '../ui'
+import { appFocus, appSummary, FieldGrid } from './view_layout'
 import { Coedit } from './coedit'
 import { ShareRecord } from './sharing'
 import { AppSharedWith } from './app_links'
@@ -29,6 +30,7 @@ import {
   FieldValue,
   RecordError,
   RecordInputs,
+  recordFieldPlace,
   useRecordDraft,
   type RecordContext,
 } from './records_fields'
@@ -51,9 +53,9 @@ function RecordDetails({
         {' · '}
         <code>{record.id}</code>
       </p>
-      <Stack as="dl" gap="md">
+      <FieldGrid as="dl" align="start">
         {visibleFields(collection, [record]).map(field => (
-          <Stack key={field.name} gap="xs">
+          <Stack key={field.name} gap="2xs" place={recordFieldPlace(field)}>
             <dt className="text-xs text-on-surface-variant">
               <Masked text={labelOf(field)} />
             </dt>
@@ -71,7 +73,7 @@ function RecordDetails({
             </dd>
           </Stack>
         ))}
-      </Stack>
+      </FieldGrid>
       <AppActions
         app={context.app}
         record={record}
@@ -82,7 +84,7 @@ function RecordDetails({
       <ShareRecord app={context.app} record={record} />
       <RecordTools app={context.app} record={record} />
       <details>
-        <summary className="min-h-11 cursor-pointer text-primary">Record JSON</summary>
+        <summary className={appSummary}>Record JSON</summary>
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs wrap-anywhere">
           <Covered what="value">
             <Masked text={JSON.stringify(record, null, 2)} />
@@ -184,7 +186,7 @@ export function RecordInspector(props: Props) {
         else close()
       }}
     >
-      <h4 ref={heading} tabIndex={-1} className="font-medium">
+      <h4 ref={heading} tabIndex={-1} className={`font-medium ${appFocus}`}>
         {mode === 'delete'
           ? 'Delete record?'
           : mode === 'review'

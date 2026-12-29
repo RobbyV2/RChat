@@ -10,7 +10,7 @@ const m = msg(7, {
   ],
 })
 
-test('reaction pills center the emoji: one line box, moved by the emoji font offset', () => {
+test('reaction buttons center the emoji in one line using the emoji font offset', () => {
   const html = renderToStaticMarkup(<ReactionBar m={m} canReact canRemove />)
   const spans = [...html.matchAll(/<span aria-hidden="true" class="([^"]*)">(😀|🇺🇸)<\/span>/g)]
   expect(spans.map(s => s[2])).toEqual(['😀', '🇺🇸'])

@@ -62,6 +62,12 @@ test('navigation keeps an inset keyboard ring and a two-pixel gap at normal text
     )
 })
 
+test('tertiary surfaces pair the container and foreground colors', () => {
+  expect(surface({ tone: 'tertiary' })).toContain(
+    'bg-tertiary-container text-on-tertiary-container'
+  )
+})
+
 test('every gap and padding the boxes set is a step of the scale', () => {
   for (const look of every())
     for (const word of look.split(' ')) {

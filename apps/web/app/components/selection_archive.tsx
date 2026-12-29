@@ -85,8 +85,8 @@ function ExportDialog({ request, close }: { request: Request; close(): void }) {
   }
   return (
     <Dialog full top title="Export selected messages" onClose={stop}>
-      <Stack gap="md">
-        <Row gap="sm" wrap>
+      <Stack gap="md" look="wrap-anywhere">
+        <Row gap="sm" lineGap="3xs" align="baseline" wrap>
           <Name of={accountLabel('@' + origin.username)} fit />
           <Name of={instanceAddress(origin.host)} fit />
           {c.kind === 'peer' && <Name of={p2pKey(c.identity.slice(0, 12))} fit />}
@@ -129,7 +129,7 @@ function ExportDialog({ request, close }: { request: Request; close(): void }) {
             )}
           </>
         )}
-        <p role="status" className="text-sm text-on-surface-variant">
+        <p role="status" className="text-sm text-on-surface-variant tabular-nums">
           {progress}
         </p>
         <FieldError message={error} />

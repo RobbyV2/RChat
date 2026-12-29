@@ -51,7 +51,7 @@ import { ShownAvatar, ShownName, useViewServer } from './shown_user'
 import { MessageTime } from './timestamp'
 import { Row, Stack, Surface } from './layout'
 import { time } from '../lib/platform/time'
-import { pollOptionLook } from '../lib/controls'
+import { badgeLabelLook, pollOptionLook } from '../lib/controls'
 import { notAName } from '../lib/names'
 
 const nowSec = () => Math.floor(time().now() / 1000)
@@ -146,11 +146,11 @@ function ChoiceList({
                 (ranked ? (
                   <span
                     aria-hidden
-                    className={`flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums ${
+                    className={`flex size-5 shrink-0 items-center justify-center rounded-full text-xs leading-none font-medium tabular-nums ${
                       rank ? 'bg-primary text-on-primary' : 'border-2 border-outline'
                     }`}
                   >
-                    {rank || ''}
+                    {rank > 0 && <span className={badgeLabelLook}>{rank}</span>}
                   </span>
                 ) : (
                   <Mark on={sel} square={poll.kind === 'multiple'} />

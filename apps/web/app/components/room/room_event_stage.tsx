@@ -56,7 +56,9 @@ export function EventStage({ place, event, details }: Props) {
     )
   if (!event.canManage)
     return speaker ? (
-      <Button onClick={() => changeSpeaker(place, event, me, 'move_down')}>Step down</Button>
+      <Button place="self-start" onClick={() => changeSpeaker(place, event, me, 'move_down')}>
+        Step down
+      </Button>
     ) : null
 
   const move = (username: string, up: boolean) => {
@@ -87,7 +89,7 @@ export function EventStage({ place, event, details }: Props) {
         .filter(user => user !== me)
         .map(user => (
           <Row key={user} gap="xs" wrap>
-            <Covered what="channel" look="break-words">
+            <Covered what="channel" look="wrap-anywhere" place="grow basis-32">
               <Masked text={user} />
             </Covered>
             <Button

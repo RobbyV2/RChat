@@ -31,7 +31,12 @@ try {
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
       if (url.pathname === '/') {
-        const box = url.search === '?stage' ? `height:${stage}px` : `width:${sidebar}px`
+        const box =
+          url.search === '?stage'
+            ? `height:${stage}px`
+            : url.search === '?settings' || url.search === '?audience'
+              ? 'height:100dvh;overflow-y:auto'
+              : `width:${sidebar}px`
         return route.fulfill({
           contentType: 'text/html',
           body: `<!doctype html><html data-theme="dark"><meta name="viewport" content="width=device-width"><style>${css}html{--app-zoom:${zoom}}main{display:flex;flex-direction:column;${box}}</style><body><script type="module" src="/bundle.js"></script>`,
@@ -62,7 +67,7 @@ try {
       return route.abort()
     })
     await serveBrowserCrypto(page)
-    for (const mode of ['full', 'large', 'stage', 'expanded', 'dm']) {
+    for (const mode of ['full', 'large', 'stage', 'expanded', 'dm', 'settings', 'audience']) {
       await page.goto(`https://shown.test/?${mode}`)
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const exit = mode === 'dm' ? 'Leave call' : 'Leave voice'
@@ -78,12 +83,54 @@ try {
         await button('Focus Reader').waitFor()
         const leave = await button(exit).boundingBox()
         assert(leave && leave.y >= 0 && leave.y + leave.height <= height)
-        for (const name of ['Mute', 'Turn on camera', 'Share screen', exit])
+        for (const name of ['Mute', 'Turn on camera', 'Share screen', exit]) {
+          const box = await button(name).boundingBox()
+          assert(box && box.width >= 44 && box.height >= 44)
+          if (name !== 'Mute' || zoom === 1)
+            assert.equal(box.y, leave.y, `${name} should be on the same line as ${exit}`)
           await button(name).tap({ trial: true })
+        }
         // The floating bar used to cover both room actions while the call was open.
-        if (mode !== 'dm')
+        if (mode !== 'dm') {
+          if (zoom === 1)
+            assert.equal(
+              (await button('Schedule event').boundingBox())?.y,
+              (await button('Room controls').boundingBox())?.y
+            )
           for (const name of ['Schedule event', 'Room controls'])
             await button(name).tap({ trial: true })
+        }
+      } else if (mode === 'audience') {
+        await button('Raise hand').tap({ trial: true })
+        const hand = await button('Raise hand').boundingBox()
+        const leave = await button(exit).boundingBox()
+        assert(hand && leave && hand.y === leave.y && hand.height === leave.height)
+        const caption = page.getByRole('status', { name: 'Live captions' })
+        const label = caption.getByText('Captions paused while deafened')
+        const notice = await label.boundingBox()
+        const line = await label.evaluate(el => parseFloat(getComputedStyle(el).lineHeight))
+        const icon = await caption.locator('svg').boundingBox()
+        assert(notice && icon)
+        assert(Math.abs(notice.y + line / 2 - icon.y - icon.height / 2) < 1)
+      } else if (mode === 'settings') {
+        await page.getByText(/ConferenceRoomUSBMicrophone/).waitFor()
+        const edges = []
+        for (const label of [
+          'Microphone input',
+          'Speaker output',
+          'Camera',
+          'Allow camera access',
+          'Camera view',
+          'Show my camera to me',
+          'Mirror my camera',
+          'Streams',
+          'Start watching streams automatically',
+        ]) {
+          const box = await page.getByText(label, { exact: true }).boundingBox()
+          assert(box)
+          edges.push(box.x)
+        }
+        assert(Math.max(...edges) - Math.min(...edges) < 1, 'Voice setting titles must align')
       } else {
         const row = page.locator('[data-voice-channel]')
         await row.waitFor()
@@ -100,8 +147,29 @@ try {
       if (mode === 'dm') {
         // The profile chip must leave the tile tappable, even above a participant strip.
         await button('Focus Reader').tap()
+        await button('Back to grid from Reader').waitFor()
+        const strip = page.locator('[data-tile="audit-owner"]')
+        const thumb = await strip.boundingBox()
+        const main = await page.locator('[data-tile="reader"]').boundingBox()
+        assert(thumb && main)
+        assert(
+          Math.abs(thumb.x + thumb.width / 2 - main.x - main.width / 2) < 1,
+          'A single thumbnail should be centered under the focused tile'
+        )
+        await strip.tap({ trial: true })
         await button('Back to grid from Reader').tap()
         await button('Focus Reader').waitFor()
+        if (zoom === 2) {
+          // A fixed eight-pixel allowance used to send the second tile to the next line.
+          await page.setViewportSize({ width: 640, height: 840 })
+          await page.waitForFunction(() => {
+            const [left, right] = [...document.querySelectorAll('[data-tile]')].map(el =>
+              el.getBoundingClientRect()
+            )
+            return left && right && left.top === right.top && right.left - left.right === 16
+          })
+          await page.setViewportSize({ width, height })
+        }
       }
       if (mode === 'expanded' || mode === 'dm') {
         await button(exit).tap()

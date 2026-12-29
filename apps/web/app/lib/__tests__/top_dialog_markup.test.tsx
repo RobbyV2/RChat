@@ -16,9 +16,17 @@ test('a top dialog is a labelled modal dialog with the shared look and a scrolli
   expect(attr(html, 'aria-describedby')).toBe('d')
   const cls = attr(html, 'class')?.split(' ') ?? []
   expect(cls).toContain('backdrop:bg-scrim/60')
-  expect(cls).toContain('w-[min(24rem,calc(100%-2rem))]')
+  expect(cls).toContain('w-[calc(100%-2*var(--app-float-edge))]')
+  expect(cls).toContain('max-w-sm')
   const body = /<div class="([^"]+)"><h2 id="t">/.exec(html)?.[1].split(' ')
-  for (const cls of ['min-h-0', 'flex-auto', 'overflow-y-auto', 'overscroll-contain', 'p-6'])
+  for (const cls of [
+    'min-h-0',
+    'flex-auto',
+    'overflow-y-auto',
+    'overscroll-contain',
+    'p-4',
+    'max-sm:px-3',
+  ])
     expect(body).toContain(cls)
   expect(html).not.toContain('<footer')
 })
@@ -29,9 +37,9 @@ test('a wide top dialog is 32rem at most', () => {
       x
     </TopDialog>
   )
-  expect(attr(html, 'class')?.split(' ')).toContain('w-[min(32rem,calc(100%-2rem))]')
+  expect(attr(html, 'class')?.split(' ')).toContain('max-w-lg')
   const body = /<div class="([^"]+)">x<\/div>/.exec(html)?.[1].split(' ')
-  for (const cls of ['flex-auto', 'overflow-y-auto', 'p-6', 'flex', 'flex-col'])
+  for (const cls of ['flex-auto', 'overflow-y-auto', 'p-4', 'max-sm:px-3', 'flex', 'flex-col'])
     expect(body).toContain(cls)
 })
 
@@ -44,7 +52,8 @@ test('top dialog actions stay outside the scrolling body and can scroll on short
   const footer = /Rules<\/div><footer class="([^"]+)"><button>Save rule<\/button><\/footer>/
     .exec(html)?.[1]
     .split(' ')
-  for (const cls of ['shrink-0', 'max-h-dvh-35', 'overflow-y-auto']) expect(footer).toContain(cls)
+  for (const cls of ['shrink-0', 'max-h-dvh-35', 'overflow-y-auto', 'px-4', 'py-2', 'max-sm:px-3'])
+    expect(footer).toContain(cls)
 })
 
 const panelOf = (html: string) => /<div ([^>]*role="(?:dialog|menu)"[^>]*)>/.exec(html)?.[1] ?? ''

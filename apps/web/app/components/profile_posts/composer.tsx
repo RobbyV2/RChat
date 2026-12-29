@@ -1,11 +1,9 @@
 'use client'
 
 import { useEffect, useId, useState } from 'react'
-import { Globe, Lock, Users } from 'lucide-react'
 import { useAccount, useStore } from '../../lib/client/react'
 import { profileEditBlock } from '../../lib/policy'
 import {
-  AUDIENCES,
   choices,
   postProblem,
   type Audience,
@@ -20,10 +18,11 @@ import {
   useSocialAccess,
   type SocialPolicy,
 } from '../../lib/profile_posts/social_access'
-import { Button, CheckRow, Select, TextArea, TextField } from '../controls'
-import { Row, Stack } from '../layout'
+import { Button, CheckRow, Select, TextField } from '../controls'
+import { Stack } from '../layout'
 import { useAction } from '../loaded'
 import { DialogActions, FieldError } from '../ui'
+import { audienceIcon, audienceLabel, PostAudience, PostTextField } from './content'
 import { PollEditor } from './interaction/polls'
 import { usePostDraft } from './media_picker'
 import { PhotoPicker } from './photo'
@@ -151,7 +150,6 @@ function Composer({
       : {}
     : (original ?? {})
   const action = useAction()
-  const countId = useId()
   const audienceId = useId()
   const options = choices(source.kind)
   const canPost = !hosted || policy?.profile_posts === true
@@ -190,13 +188,14 @@ function Composer({
     denied ?? accessError ?? (mayUpload ? photoError : null) ?? warningError ?? pollError
   const problem = error ?? photoError ?? bodyError
   const privatePost = audience === 'private' || audience === 'only_me'
-  const Icon = privatePost ? Lock : audience === 'public' ? Globe : Users
   const busy = action.busy
   const withdraw = !!original && !canPost && audience === 'private'
+  const pollEditor = canPoll && <PollEditor value={poll} onChange={setPoll} disabled={busy} />
   return (
     <Stack
       as="form"
       gap="md"
+      look="wrap-anywhere"
       aria-label={original ? 'Edit post' : 'New post'}
       onSubmit={event => {
         event.preventDefault()
@@ -225,33 +224,16 @@ function Composer({
         })
       }}
     >
-      <Stack gap="2xs">
-        <TextArea
-          label={original ? 'Edit post' : 'New post'}
-          autoFocus
-          rows={4}
-          resize="y"
-          textSize="base"
-          dir="auto"
-          placeholder="What’s on your mind?"
-          value={body}
-          disabled={busy || (!!original && !canPost)}
-          aria-describedby={countId}
-          wrong={!!body.trim() && !!bodyError}
-          onChange={event => setBody(event.target.value)}
-        />
-        <Row
-          as="p"
-          id={countId}
-          gap="xs"
-          justify="end"
-          text="xs"
-          ink={body.trim() && bodyError ? 'error' : 'muted'}
-          look="tabular-nums"
-        >
-          {Array.from(body.trim()).length} / 500 characters
-        </Row>
-      </Stack>
+      <PostTextField
+        label={original ? 'Edit post' : 'New post'}
+        autoFocus
+        rows={4}
+        placeholder="What’s on your mind?"
+        value={body}
+        disabled={busy || (!!original && !canPost)}
+        wrong={!!body.trim() && !!bodyError}
+        onChange={setBody}
+      />
       <PhotoPicker
         source={source}
         original={original}
@@ -262,19 +244,20 @@ function Composer({
           choose(value, recorded)
         }}
         busy={busy}
-      />
-      {canPoll ? (
-        <PollEditor value={poll} onChange={setPoll} disabled={busy} />
-      ) : poll ? (
-        <Button
-          variant="danger"
-          disabled={busy}
-          place="self-start"
-          onClick={() => setPoll(undefined)}
-        >
-          Remove poll
-        </Button>
-      ) : null}
+      >
+        {!poll && pollEditor}
+      </PhotoPicker>
+      {poll &&
+        (pollEditor || (
+          <Button
+            variant="danger"
+            disabled={busy}
+            place="self-start max-w-full"
+            onClick={() => setPoll(undefined)}
+          >
+            Remove poll
+          </Button>
+        ))}
       {hosted && (
         <Stack gap="xs">
           <TextField
@@ -323,24 +306,21 @@ function Composer({
               value={value}
               disabled={value === 'public' ? !canPublish : value === 'profile' && !canPost}
             >
-              {value === 'public' && !policy?.post_rss ? 'Public' : AUDIENCES[value]}
+              {audienceLabel(value, policy?.post_rss)}
             </option>
           ))}
         </Select>
-        <Row id={audienceId} gap="xs" align="start" text="sm" ink="muted">
-          <Icon size={16} aria-hidden className="shrink-0" />
-          <span className="wrap-anywhere">
-            {audience === 'public'
-              ? policy?.guest_posts
-                ? 'Where your profile is public, visitors can read your post and view attachments. Others may keep copies even after you edit or delete it.'
-                : 'Guest access is off. Visitors may see public posts if guest access is enabled later.'
-              : audience === 'profile'
-                ? 'Only signed-in people who can see your profile can read this post.'
-                : audience === 'contacts'
-                  ? 'Mutual contacts can read this post while your P2P identities are connected.'
-                  : 'Only you can read this post, even if someone has the link.'}
-          </span>
-        </Row>
+        <PostAudience id={audienceId} audience={audience}>
+          {audience === 'public'
+            ? policy?.guest_posts
+              ? 'Where your profile is public, visitors can read your post and view attachments. Others may keep copies even after you edit or delete it.'
+              : 'Guest access is off. Visitors may see public posts if guest access is enabled later.'
+            : audience === 'profile'
+              ? 'Only signed-in people who can see your profile can read this post.'
+              : audience === 'contacts'
+                ? 'Mutual contacts can read this post while your P2P identities are connected.'
+                : 'Only you can read this post, even if someone has the link.'}
+        </PostAudience>
         {(available.activitypub || available.remote || available.recommend) && (
           <Stack as="fieldset" gap="2xs" disabled={busy}>
             <legend className="text-sm font-medium">Also share this post</legend>
@@ -384,7 +364,7 @@ function Composer({
           type="submit"
           variant="filled"
           place="max-w-full"
-          icon={Icon}
+          icon={audienceIcon(audience)}
           disabled={!!problem}
           busy={busy}
         >

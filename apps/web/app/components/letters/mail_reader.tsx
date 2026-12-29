@@ -130,8 +130,8 @@ export function MailReader({
         else if (!busy) back()
       }}
     >
-      <Surface pad="sm" inset="bar" tone="plain" radius="none" border="bottom" place="shrink-0">
-        <Row gap="xs" justify="between" wrap>
+      <Inset as="header" pad="sm" inset="bar" gap="xs" border="bottom" place="shrink-0">
+        <Row gap="xs" wrap place="mx-auto w-full max-w-3xl min-h-10 md:min-h-9">
           <Button
             ref={backButton}
             icon={ArrowLeft}
@@ -146,7 +146,14 @@ export function MailReader({
               {thread =>
                 thread.folder !== 'requests' &&
                 thread.folder !== 'trash' && (
-                  <Row role="group" aria-label="Conversation actions" gap="2xs" wrap>
+                  <Row
+                    role="group"
+                    aria-label="Conversation actions"
+                    gap="2xs"
+                    wrap
+                    justify="end"
+                    place="ml-auto max-w-full"
+                  >
                     {thread.folder === 'archive'
                       ? !thread.left &&
                         (thread.left === undefined ? service.rejoin : service.restore) && (
@@ -187,7 +194,7 @@ export function MailReader({
           )}
         </Row>
         <FieldError message={error} />
-      </Surface>
+      </Inset>
       <Surface
         tone="plain"
         radius="none"
@@ -197,7 +204,7 @@ export function MailReader({
       >
         <Loaded load={load} what="this letter">
           {thread => (
-            <>
+            <Stack gap="sm" place="mx-auto w-full max-w-3xl shrink-0">
               {thread.folder === 'requests' ? (
                 <Surface tone="secondary" pad="md" gap="xs">
                   <p className="text-sm">Accept this request to move it to your inbox and reply.</p>
@@ -392,7 +399,7 @@ export function MailReader({
                     : reply
                 }
               />
-            </>
+            </Stack>
           )}
         </Loaded>
       </Surface>

@@ -65,7 +65,7 @@ import {
   type SectionKey,
 } from '../lib/config_transfer'
 import { Button, Cover, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
-import { Row, RowText, Stack, Surface } from './layout'
+import { Grid, Row, RowText, Stack, Surface } from './layout'
 import { FieldError, LinkPage, sectionCls } from './ui'
 import { CopyButton, QrCode } from './share_code'
 import { fmtSize } from '../lib/bytes'
@@ -97,12 +97,7 @@ function StreamerCover({
   const [open, setOpen] = useState(false)
   if ((!streamer && !always) || open) return <>{children}</>
   return (
-    <Cover
-      data-streamer-cover
-      aria-label={`Show ${what}`}
-      onClick={() => setOpen(true)}
-      place="flex-1"
-    >
+    <Cover data-streamer-cover aria-label={`Show ${what}`} onClick={() => setOpen(true)}>
       {streamer ? `Hidden in streamer mode. Show ${what}` : `Show ${what}`}
     </Cover>
   )
@@ -274,19 +269,21 @@ function IncludeList({
   return (
     <Stack as="fieldset" gap="2xs">
       <legend className="text-sm text-on-surface-variant">Include</legend>
-      {SECTIONS.map(s => {
-        const ok = available(s.key)
-        return (
-          <CheckRow
-            key={s.key}
-            title={ok ? undefined : 'Needs an account'}
-            checked={ok && include.has(s.key)}
-            disabled={!ok}
-            onChange={() => onToggle(s.key)}
-            label={s.label}
-          />
-        )
-      })}
+      <Grid cols="cards" gap="2xs">
+        {SECTIONS.map(s => {
+          const ok = available(s.key)
+          return (
+            <CheckRow
+              key={s.key}
+              title={ok ? undefined : 'Needs an account'}
+              checked={ok && include.has(s.key)}
+              disabled={!ok}
+              onChange={() => onToggle(s.key)}
+              label={s.label}
+            />
+          )
+        })}
+      </Grid>
     </Stack>
   )
 }
@@ -497,34 +494,40 @@ function ExportBlock({
         </p>
       ) : (
         (p2p === false || text) && (
-          <Row gap="2xs" align="start">
-            <StreamerCover what="config string" always>
-              <TextArea
-                readOnly
-                rows={3}
-                value={text}
-                label="Config string"
-                labelShown={false}
-                onFocus={e => e.currentTarget.select()}
-                code
-              />
-            </StreamerCover>
+          <Row gap="xs" justify="end" wrap>
+            <Stack gap="none" place="grow basis-48">
+              <StreamerCover what="config string" always>
+                <TextArea
+                  readOnly
+                  rows={3}
+                  grow={false}
+                  value={text}
+                  label="Config string"
+                  labelShown={false}
+                  onFocus={e => e.currentTarget.select()}
+                  code
+                />
+              </StreamerCover>
+            </Stack>
             <CopyButton text={text} label="Copy config string" />
           </Row>
         )
       )}
       <FieldError message={error} />
       {(p2p === false || text) && (
-        <div>
-          <Button
-            variant={fileOnly ? 'filled' : 'text'}
-            size="md"
-            disabled={!text || writing !== null}
-            onClick={() => void save()}
-          >
-            {writing !== null ? `Writing files ${Math.floor(writing * 100)}%` : 'Download file'}
-          </Button>
-        </div>
+        <Button
+          variant={fileOnly ? 'filled' : 'text'}
+          size="md"
+          place="self-start"
+          disabled={!text || writing !== null}
+          onClick={() => void save()}
+        >
+          {writing !== null ? (
+            <span className="tabular-nums">Writing files {Math.floor(writing * 100)}%</span>
+          ) : (
+            'Download file'
+          )}
+        </Button>
       )}
     </Stack>
   )
@@ -573,12 +576,10 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
   return (
     <Stack gap="md">
       <Row gap="sm" align="end" wrap>
-        <Stack as="label" gap="2xs" place="max-w-full grow basis-40">
-          <span className="text-xs text-on-surface-variant">Expires after</span>
+        <Stack gap="none" place="grow basis-40">
           <Select
             surface="high"
             label="Expires after"
-            labelShown={false}
             value={expiry}
             onChange={e => setExpiry(Number(e.target.value))}
             fill
@@ -602,19 +603,19 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
       {empty && <p className="text-xs text-on-surface-variant">Include at least one section.</p>}
       <FieldError message={error} />
       {shownUrl && (
-        <Surface pad="lg" gap="md" align="center">
+        <Surface pad="md" gap="sm" align="center">
           <StreamerCover key={shownUrl} what="QR code and link">
             <QrCode text={shownUrl} label="QR code of the config link" />
             <p className="text-center text-xs text-on-surface-variant">
               Scan to open on your phone
             </p>
           </StreamerCover>
-          <Row gap="2xs" wrap place="w-full">
+          <Row gap="xs" wrap place="w-full">
             {streamer ? (
               <span className="grow text-sm text-on-surface-variant">Config link</span>
             ) : (
               <TextField
-                basis={28}
+                basis={48}
                 mono
                 textSize="xs"
                 readOnly
@@ -655,7 +656,7 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
                       }
                       line={`Active ${untilText(l.expires_at * 1000, time().now())}`}
                     />
-                    <Row gap="sm" wrap justify="end" place="ml-auto">
+                    <Row gap="2xs" wrap justify="end" place="ml-auto">
                       <IconButton
                         icon={QrIcon}
                         label={shown === l.id ? 'Hide QR code' : 'Show QR code'}
@@ -916,6 +917,7 @@ function ImportSections({
         (importMode === 'new' ? (
           <IdentityEnrollment
             account={account}
+            pad="none"
             imported={{ section: doc.p2p, files }}
             cancel={() => setImportMode('choose')}
           />
@@ -976,21 +978,23 @@ function IdentityExport({ doc }: { doc: ConfigDoc }) {
         ? null
         : pass.pass
   return (
-    <Stack as="section" gap="md">
+    <section>
       <p className={sectionCls}>Export</p>
-      {hasP2p && (
-        <P2pExportOption
-          on={withP2p}
-          onToggle={on => {
-            setWithP2p(on)
-            if (!on) setPass({ pass: '', again: '', files: false })
-          }}
-          value={pass}
-          onChange={setPass}
-        />
-      )}
-      <ExportBlock doc={doc} p2p={p2pPass} files={withP2p && pass.files} />
-    </Stack>
+      <Stack gap="sm">
+        {hasP2p && (
+          <P2pExportOption
+            on={withP2p}
+            onToggle={on => {
+              setWithP2p(on)
+              if (!on) setPass({ pass: '', again: '', files: false })
+            }}
+            value={pass}
+            onChange={setPass}
+          />
+        )}
+        <ExportBlock doc={doc} p2p={p2pPass} files={withP2p && pass.files} />
+      </Stack>
+    </section>
   )
 }
 
@@ -1013,8 +1017,8 @@ export function ConfigSyncSection() {
       return next
     })
   return (
-    <Stack gap="2xl">
-      <Stack as="section" gap="lg">
+    <Stack gap="xl" look="wrap-anywhere">
+      <Stack as="section" gap="md">
         <p className="text-sm text-on-surface-variant">
           Move your settings and layout to another device or account. Passwords, sessions, drafts
           and files are never included.
@@ -1083,7 +1087,7 @@ function LinkCard({ id }: { id: string }) {
 
   return (
     <div className="w-full max-w-md rounded-3xl bg-surface-container shadow-elevation-2">
-      <Surface pad="xl" gap="lg" tone="plain">
+      <Surface pad="lg" gap="md" tone="plain" look="wrap-anywhere">
         <Loaded
           load={load}
           what="the shared config"

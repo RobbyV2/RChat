@@ -18,20 +18,7 @@ import { useHostedVoice, useVoiceLists } from './rail_voice_badge'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 
 import type { CSSProperties } from 'react'
-import { logoutForLogin } from '../login/account_login'
-import { useRouter } from 'next/navigation'
-import {
-  Eye,
-  House,
-  LayoutGrid,
-  LogOut,
-  MessageCircle,
-  Newspaper,
-  Play,
-  Plus,
-  Settings,
-  Shield,
-} from 'lucide-react'
+import { Eye, House, LayoutGrid, MessageCircle, Newspaper, Play, Plus } from 'lucide-react'
 import {
   previewServer,
   type RailServer,
@@ -48,11 +35,7 @@ import { client } from '../lib/client/client'
 import { feedAvailable, selectedHomePage } from '../lib/feed_navigation'
 import { canOpenLetters, openLetters, useLettersUnread } from '../lib/letters/navigation'
 import { railBlocks } from '../lib/client/rail_blocks'
-import {
-  createSwitcherSource,
-  signOutSwitcherAccount,
-  type SwitcherRow,
-} from '../lib/client/switcher_rows'
+import { createSwitcherSource, type SwitcherRow } from '../lib/client/switcher_rows'
 import { switchActor, switcherSession } from '../lib/client/switch_actor'
 import { ActorAvatar } from './account_tag'
 import type { AccountSession } from '../lib/client/session'
@@ -74,12 +57,10 @@ import { useAccountAnimation, useAccountPicture, useAvatarView, usePlays } from 
 import { longPress } from './context_menu'
 import { useDrawerClose } from './drawer'
 import { dragScope } from './drag'
-import { InstallButton } from './pwa_register'
 import { AccountSwitcherTile } from './account_switcher'
 import { useFunCommands } from './fx/fx_shell'
-import { ThemeToggle } from './status_clock'
 import { PaletteButton } from './palette'
-import { IconButton, Tile, RailToggle } from './controls'
+import { Tile, RailToggle } from './controls'
 import { Stack, Surface, Inset } from './layout'
 import { Sentinel, useOwnServer } from './ui'
 import { ServerRailSkeleton } from './skeletons'
@@ -474,7 +455,6 @@ export function ServerRail() {
   const identity = useP2pApp()
   const p2pView = identity?.p2p
 
-  const router = useRouter()
   const me = useStore(s => s.me)
   const view = useStore(s => s.view)
   const goHome = useStore(s => s.goHome)
@@ -484,7 +464,6 @@ export function ServerRail() {
   const lettersUnread = useLettersUnread()
   const fun = useFunCommands()
   const openDialog = useStore(s => s.openDialog)
-  const openAdmin = useStore(s => s.openAdmin)
   const loginAccount = useAccount()
   const live = useLiveSessions()
   const accounts = useMemo(() => {
@@ -586,8 +565,8 @@ export function ServerRail() {
     >
       <Surface
         data-rail="instance"
-        pad="sm"
-        gap="xs"
+        pad="2xs"
+        gap="2xs"
         align="center"
         tone="plain"
         radius="none"
@@ -885,50 +864,8 @@ export function ServerRail() {
           </Stack>
         </div>
       </UnreadEdges>
-      <Inset pad="sm" border="top" safe place="shrink-0">
-        <Stack gap="sm" align="center">
-          <PaletteButton rail />
-          <ThemeToggle />
-          <InstallButton compact />
-          <IconButton
-            icon={Settings}
-            label="Settings"
-            size="lg"
-            onClick={() => openDialog({ kind: 'settings' })}
-          />
-          {me?.is_site_admin && (
-            <IconButton
-              icon={Shield}
-              label="Site administration"
-              size="lg"
-              onClick={() => openAdmin()}
-            />
-          )}
-          <IconButton
-            icon={LogOut}
-            size="lg"
-            tone="danger"
-            label={
-              me
-                ? model.accountCount > 1
-                  ? say.line(
-                      'Log out',
-                      () =>
-                        labelWith`Log out of ${say(accountLabel(me.username))} on ${say(instanceName(loginAccount.conn.name))}`
-                    )
-                  : 'Log out'
-                : 'Exit guest mode'
-            }
-            onClick={() => {
-              if (model.accountCount > 1) {
-                signOutSwitcherAccount(loginAccount.conn.origin, me?.username ?? null)
-                return
-              }
-              logoutForLogin(loginAccount)
-              router.replace('/login')
-            }}
-          />
-        </Stack>
+      <Inset pad="2xs" align="center" border="top" safe place="shrink-0">
+        <PaletteButton rail />
       </Inset>
     </nav>
   )

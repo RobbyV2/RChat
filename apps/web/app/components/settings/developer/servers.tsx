@@ -27,7 +27,7 @@ export function ApplicationServers({ editor }: { editor: Editor }) {
   )
   useRefreshWhen(source, editor.revision)
   return (
-    <Stack gap="md">
+    <Stack gap="sm" look="wrap-anywhere">
       <h3 className="font-medium">Server seat and endorsements</h3>
       <p className="text-sm">
         One server can share ownership with a single vote. An endorsement gives no access and
@@ -39,10 +39,12 @@ export function ApplicationServers({ editor }: { editor: Editor }) {
             {!rows.length && <p>No server requests.</p>}
             {rows.map(row => (
               <Row gap="sm" wrap key={row.kind + row.server}>
-                <Name of={serverCalled(row.server)} />
-                <span className="text-sm">
-                  {row.kind} · {row.status}
-                </span>
+                <Stack gap="2xs" place="grow basis-40">
+                  <Name of={serverCalled(row.server)} />
+                  <span className="text-sm text-on-surface-variant">
+                    {row.kind} · {row.status}
+                  </span>
+                </Stack>
                 {editor.owner && row.kind === 'endorsement' && (
                   <Button
                     onClick={() =>
@@ -238,7 +240,7 @@ export function ServerApplications({ name }: { name: string }) {
   const [review, set] = useState<{ row: ServerApplication; accept: boolean } | null>(null)
   useRefreshOn(source, { front: true })
   return (
-    <Stack gap="lg">
+    <Stack gap="sm" look="wrap-anywhere">
       <Loaded
         load={load}
         what="application requests"
@@ -247,12 +249,12 @@ export function ServerApplications({ name }: { name: string }) {
         {items =>
           items.length ? (
             items.map(row => (
-              <Surface key={row.id + row.kind} tone="low" radius="lg" pad="md" gap="md">
-                <Stack gap="xs">
-                  <strong className="break-words">
+              <Surface key={row.id + row.kind} tone="low" radius="lg" pad="md" gap="sm">
+                <Stack gap="2xs">
+                  <strong>
                     <Masked text={row.name} />
                   </strong>
-                  <p>
+                  <p className="text-sm text-on-surface-variant">
                     {row.kind} · {row.status}
                   </p>
                 </Stack>

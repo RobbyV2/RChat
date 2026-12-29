@@ -166,7 +166,16 @@ function Selected({
   )
 }
 
-export function HostedPicker({ source, original, value, choose, max, busy, replyTo }: Props) {
+export function HostedPicker({
+  source,
+  original,
+  value,
+  choose,
+  max,
+  busy,
+  replyTo,
+  children,
+}: Props) {
   const account = useAccount()
   const policy = useSocialAccess()
   const photosEnabled = useStore(s => mayAttach(s, policy, null))
@@ -175,7 +184,7 @@ export function HostedPicker({ source, original, value, choose, max, busy, reply
   const canAdd = max > 0 && photosEnabled && (!replyTo || audio)
   const previous = original?.media ?? original?.image
   const has = !!value || (value === undefined && !!previous)
-  if (!canAdd && !previous && !value) return null
+  if (!canAdd && !previous && !value && !children) return null
   const types = [
     ...photos,
     ...(video ? mediaTypes('video') : []),
@@ -199,7 +208,7 @@ export function HostedPicker({ source, original, value, choose, max, busy, reply
           Attachment will be removed.
         </p>
       )}
-      <Row gap="xs" wrap>
+      <Row gap="xs" wrap role="group" aria-label={replyTo ? 'Reply attachment' : 'Add to post'}>
         {canAdd && !replyTo && (
           <FileButton
             label={has ? 'Replace attachment' : 'Add attachment'}
@@ -238,6 +247,7 @@ export function HostedPicker({ source, original, value, choose, max, busy, reply
             Keep original attachment
           </Button>
         )}
+        {children}
       </Row>
       {replyTo && value && (
         <p className="text-xs text-on-surface-variant">

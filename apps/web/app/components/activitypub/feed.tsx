@@ -1,11 +1,12 @@
 'use client'
 
 import { useId, useMemo, useState, type ReactNode } from 'react'
-import { RefreshCw, Search, Settings2 } from 'lucide-react'
+import { ArrowUp, RefreshCw, Search, Settings2 } from 'lucide-react'
 import type { ApAccount } from '../../lib/api/gen'
 import { activityPub, type ActivityPubClient } from '../../lib/activitypub/client'
 import { changedAccount, parseHandle, permissions, viewer } from '../../lib/activitypub/model'
 import { useAccount, useStore } from '../../lib/client/react'
+import { fieldLabelLook } from '../../lib/controls'
 import type { Page } from '../../lib/load'
 import { accountLabel } from '../../lib/names'
 import { useLive } from '../../lib/place/react'
@@ -53,7 +54,11 @@ function Pages<T>({
     <Stack gap="sm">
       <Row gap="xs" justify="between" wrap>
         <h3 className="font-medium">{what}</h3>
-        <Button icon={RefreshCw} onClick={() => (cursor ? move([]) : source.refresh())}>
+        <Button
+          icon={cursor ? ArrowUp : RefreshCw}
+          place="ml-auto max-w-full"
+          onClick={() => (cursor ? move([]) : source.refresh())}
+        >
           {cursor ? 'Back to latest' : 'Refresh'}
         </Button>
       </Row>
@@ -72,12 +77,14 @@ function Pages<T>({
                 empty
               )}
               {(cursor || next) && (
-                <Row gap="xs" wrap justify="between">
+                <Row as="nav" aria-label={what + ' pages'} gap="xs" wrap>
                   {cursor && (
                     <Button onClick={() => move(h => h.slice(0, -1))}>Previous page</Button>
                   )}
                   {next && !history.includes(next) && (
-                    <Button onClick={() => move(h => [...h, next])}>Next page</Button>
+                    <Button place="ml-auto" onClick={() => move(h => [...h, next])}>
+                      Next page
+                    </Button>
                   )}
                 </Row>
               )}
@@ -137,11 +144,12 @@ function People({ client }: { client: ActivityPubClient }) {
           }}
         >
           <Row gap="sm" align="end" wrap>
-            <Stack as="label" gap="2xs" text="sm" place="max-w-full grow basis-44">
-              ActivityPub address
+            <Stack as="label" gap="2xs" place="max-w-full grow basis-44">
+              <span className={fieldLabelLook}>ActivityPub address</span>
               <NameInput
                 value={text}
                 placeholder="@name@server.example"
+                dir="ltr"
                 autoCapitalize="none"
                 autoComplete="off"
                 autoCorrect="off"
@@ -157,6 +165,7 @@ function People({ client }: { client: ActivityPubClient }) {
             </Stack>
             <Button
               variant="filled"
+              size="md"
               icon={Search}
               type="submit"
               disabled={!text.trim() || !!search}
@@ -221,13 +230,14 @@ export function FederatedSections({
       id={id + value}
       aria-controls={id}
       selected={section === value}
+      place="min-w-0 max-w-full grow"
       onClick={() => select(value)}
     >
       {label}
     </Tab>
   )
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" look="wrap-anywhere">
       {management ? null : !can.receive ? (
         <Note>
           Receiving ActivityPub posts is off. You can still manage accounts and withdraw past

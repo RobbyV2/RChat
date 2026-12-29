@@ -21,20 +21,19 @@ import { UserAvatar } from './user_avatar'
 import { ActorLabel, type useViewActor } from './view_actor'
 
 export function Badge({ tone, children }: { tone: 'primary' | 'tertiary'; children: string }) {
-  const cls =
-    tone === 'primary'
-      ? 'bg-primary-container text-on-primary-container'
-      : 'bg-tertiary-container text-on-tertiary-container'
   return (
-    <Inset
+    <Surface
       as="span"
       pad="xs"
       inset="chip"
-      look={`rounded-md text-3xs font-medium ${cls}`}
+      radius="md"
+      tone={tone}
+      text="3xs"
+      look="font-medium"
       place="shrink-0"
     >
       {children}
-    </Inset>
+    </Surface>
   )
 }
 
@@ -103,8 +102,8 @@ export function ProfileHero({
       >
         {sheet && !full && <SheetGrip overBanner />}
       </ProfileBanner>
-      <Inset pad={full ? 'md' : 'lg'} inset="sides" gap="xs">
-        <Row gap="sm" align="start" wrap>
+      <Inset pad={full ? 'none' : 'lg'} inset="sides" gap="xs">
+        <Row gap="sm" wrap>
           <Lift by={full ? '3xl' : '2xl'}>
             <Surface as="span" pad="2xs" tone="high" radius="full" place="shrink-0">
               <PictureMenu subject={{ kind: 'user', user, server }} available={available}>
@@ -112,7 +111,7 @@ export function ProfileHero({
               </PictureMenu>
             </Surface>
           </Lift>
-          <Inset pad="xs" inset="ends" place="min-w-0 grow basis-36">
+          <Inset pad="xs" inset="ends" place="grow">
             <Row gap="xs" wrap>
               {member && (
                 <Row as="span" gap="xs" text="sm" ink="muted" look="wrap-anywhere">
@@ -123,12 +122,11 @@ export function ProfileHero({
                   {member.online ? 'Online' : 'Offline'}
                 </Row>
               )}
-              <Row gap="xs" place="ml-auto" wrap>
+              <Row gap="xs" place="ml-auto" justify="end" wrap>
                 <IconButton
                   label={copied ? 'Copied' : 'Copy User ID'}
                   icon={copied ? Check : Copy}
                   tone={copied ? 'primary' : 'plain'}
-                  size="lg"
                   onClick={() => void copyText(user.username).then(flash)}
                 />
                 <span className="sr-only" role="status">

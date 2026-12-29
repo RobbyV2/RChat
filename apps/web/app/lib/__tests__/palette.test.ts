@@ -1,5 +1,6 @@
 import { shownPeer } from './shown_peer'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { Hash, Megaphone, MessageSquareText, MessagesSquare, Volume2 } from 'lucide-react'
 import { paletteCtx } from '../actions/ctx'
 import { registerAppActions } from '../actions/index'
 import { paletteCommands } from '../actions/palette'
@@ -18,7 +19,14 @@ import {
   type PaletteItem,
 } from '../palette'
 import { PaletteIndex } from '../palette_index'
-import { buildSections, flatItems, snippet, type ResultCtx } from '../palette_results'
+import {
+  buildSections,
+  channelItems,
+  flatItems,
+  recentItems,
+  snippet,
+  type ResultCtx,
+} from '../palette_results'
 import { usePaletteUi } from '../palette_store'
 import { REDACTED, parseOpenApi } from '../openapi'
 import { useStore } from '../store'
@@ -26,7 +34,7 @@ import { emptySelection, selectAll, toggle } from '../selection'
 import type { RChatState } from '../store_types'
 
 import { writeUserLimits } from '../p2p/user_limits'
-import { me, memoryStorage, msg, serverDetail, user } from './fixtures'
+import { me, memoryStorage, msg, serverDetail, textChannel, user } from './fixtures'
 import { Secret } from '../secret'
 
 const has = (list: string[], want: string[]) => want.every(x => list.includes(x))
@@ -324,6 +332,31 @@ describe('sections', () => {
     expect(flatItems(buildSections(st(), '@bob', ctx()))).toEqual([])
   })
 
+  test('recent and searched channels use the same icon and current name for each kind', () => {
+    const channels = [
+      textChannel(5),
+      { ...textChannel(6), kind: 'voice' as const },
+      { ...textChannel(7), kind: 'forum' as const },
+      { ...textChannel(8), announcement: true },
+    ]
+    const state = { ...st(), view: null, servers: { s: serverDetail('s', { channels }) } }
+    const recents = recentItems(
+      state,
+      channels.map(c => ({
+        kind: 'channel',
+        server: 's',
+        channelId: c.id,
+        channel: 'old',
+        serverName: null,
+        at: 1,
+      }))
+    )
+    expect(recents.map(i => i.title)).toEqual(channels.map(c => c.name))
+    for (const results of [recents, channelItems(state)]) {
+      expect(results.map(i => i.icon)).toEqual([Hash, Volume2, MessagesSquare, Megaphone])
+    }
+  })
+
   test('messages come from the index, spoilers masked, nothing shown in streamer mode', () => {
     const index = new PaletteIndex(1e9)
     index.add(
@@ -346,6 +379,7 @@ describe('sections', () => {
     const found = flatItems(buildSections(st(), 'banana', ctx({ index })))
     const hit = found.find(i => i.id === 'message_m2')
     expect(hit?.title).toBe('the secret is ████████ ok')
+    expect(hit?.icon).toBe(MessageSquareText)
     expect(hit?.subtitle?.startsWith('bob · #general')).toBe(true)
     expect(found.some(i => i.id === 'search_server')).toBe(true)
     expect(

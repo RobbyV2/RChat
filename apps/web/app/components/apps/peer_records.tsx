@@ -195,9 +195,9 @@ export function PeerRecords(props: Props) {
       proposals.set(key, group)
     }
   return (
-    <Stack gap="md" look="wrap-anywhere">
+    <Stack gap="sm" look="wrap-anywhere">
       <Row gap="xs" wrap justify="between">
-        <strong>
+        <strong className="tabular-nums">
           {poll ? 'Poll' : 'Board'} · {app.rows.length} {poll ? 'votes' : 'cards'}
         </strong>
         {app.writable && (
@@ -206,7 +206,11 @@ export function PeerRecords(props: Props) {
           </Button>
         )}
       </Row>
-      {!app.writable && <p className="text-sm">This app is read-only for you.</p>}
+      {!app.writable && (
+        <p role="status" className="text-sm font-medium">
+          This app is read-only for you.
+        </p>
+      )}
       {app.rows.length > 0 && (
         <TextField
           label={poll ? 'Filter proposals' : 'Filter cards'}
@@ -226,7 +230,7 @@ export function PeerRecords(props: Props) {
               <strong>
                 <Masked text={proposal} />
               </strong>
-              <Row wrap gap="sm">
+              <Row wrap gap="sm" lineGap="2xs" text="sm" look="tabular-nums">
                 {votes.map(vote => (
                   <span key={vote}>
                     {vote} · {group.filter(r => r.values.vote === vote).length}
@@ -246,8 +250,10 @@ export function PeerRecords(props: Props) {
               <Stack as="ul" gap="xs" aria-label="Public votes">
                 {group.map(row => (
                   <Row as="li" key={row.id} gap="sm" wrap>
-                    {author(row)}
-                    <span>{row.values.vote}</span>
+                    <Row gap="xs" lineGap="none" align="baseline" wrap place="grow basis-40">
+                      {author(row)}
+                      <span className="ml-auto">{row.values.vote}</span>
+                    </Row>
                     {mine(row)}
                   </Row>
                 ))}
@@ -256,14 +262,14 @@ export function PeerRecords(props: Props) {
           ))}
         </Stack>
       ) : (
-        <Grid cols="cards" align="start" gap="md">
+        <Grid cols="cards" align="start" gap="sm">
           {stages.map(status => (
             <Surface as="section" tone="high" key={status} pad="sm" gap="sm">
               <strong>{status}</strong>
               {rows
                 .filter(row => row.values.status === status)
                 .map(row => (
-                  <Surface as="article" key={row.id} pad="md" gap="xs" tone="base" border>
+                  <Surface as="article" key={row.id} pad="sm" gap="xs" tone="base" border>
                     <strong>
                       <Masked text={String(row.values.title)} />
                     </strong>

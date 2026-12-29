@@ -66,7 +66,7 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
       className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <Surface pad="sm" gap="xs" tone="base" radius="lg">
-        <Row gap="sm" wrap>
+        <Row gap="sm">
           {r.movable && (
             <span
               title="Drag to reorder"
@@ -77,7 +77,7 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
             </span>
           )}
           {r.fields ? (
-            <Row {...keepPress} gap="sm" wrap place="grow basis-40">
+            <Row {...keepPress} gap="sm" wrap place="flex-1">
               <ColorSwatch
                 initial={r.color ?? NO_COLOR}
                 locked={r.locked}
@@ -115,7 +115,7 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
             </span>
           )}
         </Row>
-        <Row {...keepPress} gap="sm" wrap>
+        <Row {...keepPress} gap="sm" wrap lineGap="2xs">
           {r.mentionable !== null && (
             <Stack gap="none" place="grow basis-48">
               <CheckRow
@@ -134,7 +134,12 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
               {r.holders} {r.holders === 1 ? 'member' : 'members'}
             </p>
           )}
-          <Button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+          <Button
+            type="button"
+            place="ml-auto"
+            onClick={() => setOpen(o => !o)}
+            aria-expanded={open}
+          >
             {open ? 'Hide permissions' : 'Permissions'}
           </Button>
         </Row>
@@ -142,11 +147,11 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
           <Stack gap="xs" {...keepPress}>
             <CheckRow
               label="Needs two-factor"
+              line="Members without two-factor don’t get this role’s permissions."
               checked={r.requiresTotp}
               disabled={r.locked !== null || (!hasCodes && !r.requiresTotp)}
               onChange={on => roles.setRequiresTotp?.(r.key, on)}
             />
-            <Line>Members without two-factor don’t get this role’s permissions.</Line>
             {!hasCodes && !r.requiresTotp && !r.locked && <SetUpCodes />}
           </Stack>
         )}
@@ -200,7 +205,7 @@ function Everyone({
       <Row gap="sm" wrap lineGap="2xs" place="min-h-9">
         <span className="min-w-0 grow basis-24 text-sm font-medium wrap-anywhere">@everyone</span>
         <span className="text-xs text-on-surface-variant">Every member</span>
-        <Button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        <Button type="button" place="ml-auto" onClick={() => setOpen(o => !o)} aria-expanded={open}>
           {open ? 'Hide permissions' : 'Permissions'}
         </Button>
       </Row>
@@ -228,7 +233,7 @@ function Body({ roles }: { roles: Roles }) {
       {s.orderNotice && (
         <Surface data-order-notice pad="md" inset="bar" tone="secondary" radius="lg">
           <Row gap="sm" wrap>
-            <span className="min-w-0 flex-1 text-sm">
+            <span className="min-w-0 grow basis-48 text-sm">
               Role order now decides who can moderate whom. Check the order, then confirm it.
             </span>
             <Button type="button" onClick={roles.confirmOrder}>
@@ -258,13 +263,15 @@ function Body({ roles }: { roles: Roles }) {
           {s.fixed.map(r => (
             <RoleRow key={r.key} roles={roles} r={r} own={s.own} />
           ))}
-          <div ref={dragScope}>
-            <Stack data-drop-zone={ZONE} gap="sm">
-              {s.movable.map(r => (
-                <RoleRow key={r.key} roles={roles} r={r} own={s.own} />
-              ))}
-            </Stack>
-          </div>
+          {s.movable.length > 0 && (
+            <div ref={dragScope}>
+              <Stack data-drop-zone={ZONE} gap="sm">
+                {s.movable.map(r => (
+                  <RoleRow key={r.key} roles={roles} r={r} own={s.own} />
+                ))}
+              </Stack>
+            </div>
+          )}
           {s.everyone && <Everyone roles={roles} everyone={s.everyone} />}
           {s.canCreate && <RoleCreateForm maxLength={s.nameMax} onCreate={roles.create} />}
           {s.note && <Line>{s.note}</Line>}

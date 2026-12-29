@@ -124,10 +124,17 @@ function OfflineLibrary({ username }: { username: string }) {
   const row = selected?.row
   const copy = row && displayed(row)
   return (
-    <Surface tone="plain" gap="md" place="h-app overflow-auto" pad="md" look="wrap-anywhere">
-      <Row gap="sm" wrap>
-        <HardDrive aria-hidden />
-        <h1 className="text-lg font-medium text-on-surface">Offline copies</h1>
+    <Surface
+      tone="plain"
+      gap="md"
+      place="h-app overflow-auto"
+      pad="md"
+      safe="all"
+      look="wrap-anywhere"
+    >
+      <Row gap="sm">
+        <HardDrive aria-hidden className="shrink-0" />
+        <h1 className="min-w-0 text-lg font-medium text-on-surface">Offline copies</h1>
       </Row>
       <p role="status" className="text-sm text-on-surface-variant">
         The instance is unavailable. Copies on this device may be out of date.
@@ -201,7 +208,11 @@ function OfflineLibrary({ username }: { username: string }) {
                       key={download.scope}
                       icon={HardDrive}
                       label={copyName(say, download)}
-                      description={downloadSummary(download, null)}
+                      description={
+                        <span className="whitespace-pre-line tabular-nums">
+                          {downloadSummary(download, null)}
+                        </span>
+                      }
                       onClick={() => setSelected({ row: download })}
                       chevron
                       wrap
@@ -226,6 +237,8 @@ function OfflineFailure({ message, retry }: { message: string; retry?: () => voi
       justify="center"
       align="center"
       pad="md"
+      safe="all"
+      look="wrap-anywhere"
     >
       <HardDrive aria-hidden />
       <p role="alert" className="text-center text-on-surface-variant">

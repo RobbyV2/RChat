@@ -144,7 +144,7 @@ export function FileDownload({
 }) {
   const { label, title } = primaryText(primary.label, shown, primary.hint)
   const look = compact
-    ? ({ size: 'sm' } as const)
+    ? ({ size: 'lg' } as const)
     : ({ tone: 'filled', size: 'xl', shape: 'square' } as const)
   return primary.href !== undefined ? (
     <IconLink
@@ -193,6 +193,7 @@ export function FileCardBody({
   const percent = progress ? pct(progress) : null
   const sizeLine = [size !== null ? fmtSize(size) : '', detail ?? ''].join('')
   const moving = leaving ?? 'Downloading'
+  const actions = progress ? undefined : extra
   const button =
     onCancel && (progress || leaving) ? (
       <IconButton
@@ -214,53 +215,61 @@ export function FileCardBody({
       className={dim ? `${cardBox} opacity-60` : cardBox}
     >
       <Surface
-        pad="md"
+        pad="sm"
         tone="base"
         look={`border ${dashed ? 'border-dashed border-tertiary/60' : 'border-outline-variant'}`}
         place="min-w-0"
       >
         {preview}
-        <Row gap="md">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-surface-container-highest text-on-surface-variant">
-            <Icon size={24} aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <MaskedTogether word={`file:${name}`}>
-              <OverflowTip content={shown}>
-                <div className="flex min-w-0 text-sm leading-5">
-                  <span data-tip-text="" className="truncate font-semibold text-on-surface">
-                    <MaskedText text={base} shown={shownBase} />
-                  </span>
-                  {ext && (
-                    <span data-file-ext="" className="shrink-0 text-on-surface-variant">
-                      <MaskedText text={ext} shown={shownExt} />
+        <Row gap="sm" lineGap="2xs" wrap>
+          <Row gap="sm" place="grow basis-36">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface-container-highest text-on-surface-variant">
+              <Icon size={24} aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <MaskedTogether word={`file:${name}`}>
+                <OverflowTip content={shown}>
+                  <div className="flex min-w-0 text-sm leading-5">
+                    <span data-tip-text="" className="truncate font-semibold text-on-surface">
+                      <MaskedText text={base} shown={shownBase} />
                     </span>
-                  )}
+                    {ext && (
+                      <span
+                        data-file-ext=""
+                        className="max-w-full shrink-0 truncate text-on-surface-variant"
+                      >
+                        <MaskedText text={ext} shown={shownExt} />
+                      </span>
+                    )}
+                  </div>
+                </OverflowTip>
+              </MaskedTogether>
+              {(percent !== null || sizeLine) && (
+                <div className="text-xs wrap-anywhere text-on-surface-variant tabular-nums">
+                  {percent !== null ? `${moving} ${percent}%` : sizeLine}
                 </div>
-              </OverflowTip>
-            </MaskedTogether>
-            {(percent !== null || sizeLine) && (
-              <div className="text-xs text-on-surface-variant tabular-nums">
-                {percent !== null ? `${moving} ${percent}%` : sizeLine}
-              </div>
-            )}
-          </div>
-          {!progress &&
-            extra?.map(x => {
-              const { label: extraLabel, icon: ExtraIcon } = EXTRAS[x.kind]
-              return (
-                <IconButton
-                  icon={ExtraIcon}
-                  label={notAName(extraLabel)}
-                  tooltip={notAName(x.hint ? `${extraLabel} ${x.hint}` : extraLabel)}
-                  aria-haspopup={x.kind === 'transcript' ? 'dialog' : undefined}
-                  key={x.kind}
-                  onClick={x.run}
-                  size="sm"
-                />
-              )
-            })}
-          {button}
+              )}
+            </div>
+          </Row>
+          {(actions?.length || button) && (
+            <Row gap="2xs" justify="end" wrap place="ml-auto">
+              {actions?.map(x => {
+                const { label: extraLabel, icon: ExtraIcon } = EXTRAS[x.kind]
+                return (
+                  <IconButton
+                    icon={ExtraIcon}
+                    label={notAName(extraLabel)}
+                    tooltip={notAName(x.hint ? `${extraLabel} ${x.hint}` : extraLabel)}
+                    aria-haspopup={x.kind === 'transcript' ? 'dialog' : undefined}
+                    key={x.kind}
+                    onClick={x.run}
+                    size="md"
+                  />
+                )
+              })}
+              {button}
+            </Row>
+          )}
         </Row>
         {percent !== null && (
           <div

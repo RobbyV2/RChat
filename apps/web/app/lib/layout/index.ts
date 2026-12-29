@@ -239,7 +239,16 @@ export const rowLook = (
   } ${ITEMS[align]} ${JUSTIFY[justify]}`
 
 export type SurfaceTone =
-  'plain' | 'lowest' | 'low' | 'base' | 'high' | 'highest' | 'primary' | 'secondary' | 'error'
+  | 'plain'
+  | 'lowest'
+  | 'low'
+  | 'base'
+  | 'high'
+  | 'highest'
+  | 'primary'
+  | 'secondary'
+  | 'tertiary'
+  | 'error'
 export type SurfaceRadius = 'none' | 'md' | 'lg' | 'xl' | 'group' | 'hero' | 'full'
 export type Elevation = 0 | 1 | 2 | 3
 // A line along every side, or only along the top or bottom (a header or footer of a panel), or a
@@ -263,6 +272,7 @@ const TONE: Record<SurfaceTone, string> = {
   highest: 'bg-surface-container-highest text-on-surface',
   primary: 'bg-primary-container text-on-primary-container',
   secondary: 'bg-secondary-container text-on-secondary-container',
+  tertiary: 'bg-tertiary-container text-on-tertiary-container',
   error: 'bg-error-container text-on-error-container',
 }
 

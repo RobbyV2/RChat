@@ -109,11 +109,13 @@ export function AttachedFiles({
       {files.map((file, index) => (
         <Surface as="li" key={index} row pad="sm" inset="bar" gap="sm" tone="low" radius="lg">
           <FileText aria-hidden size={18} className="shrink-0 text-on-surface-variant" />
-          <Row gap="xs" wrap place="min-w-0 flex-1">
+          <Row gap="xs" lineGap="3xs" align="baseline" wrap place="flex-1">
             <span className="min-w-0 text-sm wrap-anywhere">
               <Masked text={file.name} />
             </span>
-            <span className="text-xs text-on-surface-variant">{fmtSize(file.size)}</span>
+            <span className="ml-auto text-xs tabular-nums text-on-surface-variant">
+              {fmtSize(file.size)}
+            </span>
           </Row>
           <IconButton
             icon={X}

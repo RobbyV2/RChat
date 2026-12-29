@@ -12,7 +12,7 @@ import {
 } from '../lib/voice_volume'
 import { Button, Slider } from './controls'
 import { Surface } from './layout'
-import { SettingSwitch } from './settings_fields'
+import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Anchored } from './ui'
 
 export function VolumeOptions({
@@ -40,25 +40,33 @@ export function VolumeOptions({
   if (!key) return null
   return (
     <Anchored anchor={anchor} label={label} size="list" onClose={onClose}>
-      <Surface tone="plain" pad="lg" gap="sm">
-        <Slider
-          label={label}
-          shown={`${volume}%`}
-          min={0}
-          max={maximum}
-          step={1}
-          value={volume}
-          onChange={volume => change({ volume })}
-        />
+      <Surface tone="plain" pad="2xs">
+        <SettingNotes>
+          <Slider
+            label={label}
+            shown={`${volume}%`}
+            min={0}
+            max={maximum}
+            step={1}
+            value={volume}
+            onChange={volume => change({ volume })}
+          />
+        </SettingNotes>
         <SettingSwitch
           label="Mute for me"
           value={level.muted}
           onChange={muted => change({ muted })}
         />
-        {failed && <p role="alert">Couldn't save the volume on this device.</p>}
-        <Button variant="tonal" place="self-end" onClick={onClose}>
-          Done
-        </Button>
+        <SettingNotes>
+          {failed && (
+            <p role="alert" className="text-xs text-error">
+              Couldn't save the volume on this device.
+            </p>
+          )}
+          <Button variant="tonal" place="self-end" onClick={onClose}>
+            Done
+          </Button>
+        </SettingNotes>
       </Surface>
     </Anchored>
   )

@@ -162,6 +162,8 @@ placeContract(thread, (kind, world) => {
       </AccountProvider>
     )
     expect(html).toContain('data-thread-panel')
+    expect(html).toContain('data-message-scroll')
+    expect(html).toContain('data-message-list')
     expect(html).toContain('who brings the map')
     expect(html).toContain('2 replies')
     expect(html.match(/data-row=/g)).toHaveLength(2)

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { endOfList, shortSearch } from '../search'
 import { SearchView } from '../../components/search_panel'
 import type { SearchHit } from '../place/search'
+import { user } from './fixtures'
 
 const OLDER = 'Search older messages'
 
@@ -28,12 +29,18 @@ const view = (
     loading = false,
     hasMore = true,
     hits = [],
-  }: { loading?: boolean; hasMore?: boolean; hits?: SearchHit[] } = {},
+    channels,
+  }: {
+    loading?: boolean
+    hasMore?: boolean
+    hits?: SearchHit[]
+    channels?: { id: string; name: string }[]
+  } = {},
   scrollForMore: ((q: string) => boolean) | null = shortSearch
 ) =>
   renderToStaticMarkup(
     <SearchView
-      channels={undefined}
+      channels={channels}
       results={searchResults({ hits, loading, hasMore, pageKey: '0:a' })}
       seed={{ q, n: 0 }}
       scrollForMore={scrollForMore ?? undefined}
@@ -42,7 +49,74 @@ const view = (
     />
   )
 
+describe('search filters and results', () => {
+  test('author and channel have stable labels and aligned dates can wrap', () => {
+    const name = 'garden'.repeat(30)
+    const html = view('', { channels: [{ id: '1', name }] })
+    expect(html).toMatch(/<input[^>]*aria-label="Filter by author"[^>]*min-w-0 flex-1 basis-28/)
+    expect(html).toMatch(/<select[^>]*aria-label="Filter by channel"[^>]*min-w-0 flex-1 basis-28/)
+    expect(html).toContain(`in: #${name}`)
+    expect(
+      html.match(
+        /<label[^>]*><span[^>]*flex-wrap[^>]*><span class="w-10">(?:before|after)<\/span><input type="date"[^>]*max-w-full/g
+      )
+    ).toHaveLength(2)
+    expect(view('')).not.toContain('Filter by channel')
+    expect(view('')).not.toContain('aria-label="Search results"')
+  })
+
+  test('a result keeps the avatar with its name and lets metadata wrap before the preview', () => {
+    const display = 'Display'.repeat(20)
+    const file = 'file'.repeat(40) + '.txt'
+    const hit: SearchHit = {
+      ...HIT,
+      author: { kind: 'account', user: user('alice', { display_name: display }), server: 'club' },
+      forwarded: true,
+      file,
+    }
+    const html = view('noon', { hits: [hit] })
+    const rows = html.slice(html.indexOf('<ul aria-label="Search results"'))
+    expect(rows).toContain('<li>')
+    expect(rows).toMatch(/<button[^>]*aria-labelledby="[^"]+"[^>]*focus-visible:outline-2/)
+    expect(rows).toMatch(
+      /flex-wrap[^>]*><div[^>]*flex-nowrap[^>]*max-w-full"><button[^>]*tabindex="-1"/
+    )
+    expect(rows).toContain(`data-tooltip="${display} (alice)"`)
+    expect(rows).toMatch(
+      /<time[^>]*max-w-full[^>]*wrap-anywhere[^>]*tabular-nums[^]*data-forwarded-tag/
+    )
+    expect(rows).toMatch(/h-lh shrink-0 items-center"><svg[^>]*lucide-file-text/)
+    expect(rows).toContain(`class="min-w-0 wrap-anywhere">${file}</span>`)
+    const hidden = view('noon', { hits: [{ ...hit, fileSpoiler: true }] })
+    expect(hidden).toContain('Reveal spoiler attachment')
+    expect(hidden).not.toContain(file)
+  })
+
+  test('partial locations never show an orphan divider or an incorrect channel marker', () => {
+    const row = (channel: string, server: string) =>
+      view('noon', { hits: [{ ...HIT, channel, server, file: '' }] }).split(
+        'preview-row-content'
+      )[1]
+    expect(row('general', 'club')).toContain('>·</span>')
+    expect(row('general', '')).toContain('lucide-hash')
+    expect(row('general', '')).not.toContain('>·</span>')
+    expect(row('', 'club')).toContain('lucide-server')
+    expect(row('', 'club')).not.toContain('lucide-hash')
+    expect(row('', 'club')).not.toContain('>·</span>')
+    expect(row('', '')).toContain('Open message')
+    expect(row('', '')).toContain('>Attachment</span>')
+  })
+})
+
 describe('search panel paging', () => {
+  test('enlarged filters can scroll without pushing the results off screen', () => {
+    const html = view('meeting notes', { hits: [HIT] })
+    expect(html).toMatch(
+      /<div class="[^"]*max-h-dvh-50[^"]*overflow-y-auto"><input[^>]*data-message-search/
+    )
+    expect(html).toMatch(/anchor-none flex-1 overflow-y-auto[^]*we meet at noon/)
+  })
+
   test('a first page that fails says so with a way to ask again, and a later one under the hits', () => {
     const failure = new ApiError('Busy', 503)
     const draw = (hits: SearchHit[]) =>

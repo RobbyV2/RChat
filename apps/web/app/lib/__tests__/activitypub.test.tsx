@@ -284,8 +284,10 @@ test('account lookup can wrap Find before squeezing the address field', () => {
   const { client, show } = setup({ post_follows: false })
   const html = show(<FederatedSections client={client} />)
   expect(html).toMatch(
-    /flex-wrap[^>]*><label[^>]*max-w-full grow basis-\d+[^>]*>ActivityPub address/
+    /flex-wrap[^>]*><label[^>]*max-w-full grow basis-\d+[^>]*><span[^>]*>ActivityPub address/
   )
+  expect(html).toMatch(/<input[^>]*dir="ltr"/)
+  expect(html.match(/role="tab"[^>]*max-w-full grow/g)).toHaveLength(2)
   expect(html).toContain('placeholder="@name@server.example"')
   expect(html).toContain('>Find</button>')
 })
@@ -302,6 +304,9 @@ test('untrusted posts remain inert, with original author and booster identities 
   expect(markup).not.toMatch(/<script|<img|<iframe|href=|src="https:/)
   expect(markup).toContain('Open original post')
   expect(markup).toContain('Report post')
+  expect(markup).toMatch(/<footer[^>]*flex-wrap/)
+  expect(markup.match(/>Reply</g)).toHaveLength(1)
+  expect(markup).toContain('In reply to another post')
   expect(markup).toContain('Manage author')
   for (const url of [
     'javascript:void(0)',
@@ -314,6 +319,10 @@ test('untrusted posts remain inert, with original author and booster identities 
   const composer = show(<Write client={client} action={{ reply: post }} close={() => {}} />)
   expect(composer).toContain('Reply publicly')
   expect(composer).toContain('Anyone can read')
+  expect(composer).toContain('0 / 500 characters')
+  expect(composer).toMatch(
+    /<textarea[^>]*dir="auto"[^>]*aria-describedby="([^"]+)"[^>]*><\/textarea><\/label><p id="\1"/
+  )
   const report = show(<Write client={client} action={{ report: post }} close={() => {}} />)
   expect(report).toContain('Only moderators')
   expect(report).not.toContain('Reply publicly')
@@ -328,6 +337,7 @@ test('disabled and read-only views retain undo controls without offering new pub
   )
   expect(actions).toContain('Cancel request')
   expect(actions).toContain('Request pending')
+  expect(actions).toContain('class="action-grid" role="group" aria-label="Account actions"')
   const card = show(
     <FederatedPost
       client={client}

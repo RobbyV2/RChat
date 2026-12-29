@@ -1,4 +1,4 @@
-import { badgeLook, placed } from '../lib/controls'
+import { badgeLabelLook, badgeLook, placed } from '../lib/controls'
 import { badgeText } from '../lib/pings'
 import { labelWith, type Label } from '../lib/names'
 
@@ -13,7 +13,9 @@ export function PingBadge({ count, className = '' }: { count: number; className?
       title={pingLabel(count)}
       className={placed('flex', badgeLook('danger'), className)}
     >
-      <span aria-hidden>{badgeText(count)}</span>
+      <span aria-hidden className={`whitespace-nowrap ${badgeLabelLook}`}>
+        {badgeText(count)}
+      </span>
       <span className="sr-only">{pingLabel(count)}</span>
     </span>
   )

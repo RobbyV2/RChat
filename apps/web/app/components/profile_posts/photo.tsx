@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AudioLines, EyeOff, ImagePlus, Image as ImageIcon, Video } from 'lucide-react'
 import { altText } from '../../lib/alt_text'
 import { useAccount, useStore } from '../../lib/client/react'
@@ -171,6 +171,7 @@ export function PostPhoto({ source, post }: PhotoProps) {
 
 export function PhotoPicker(props: {
   source: PostSource
+  children?: ReactNode
   original?: Post
   value: PhotoChange
   choose: (value: PhotoChange, recorded?: boolean) => void

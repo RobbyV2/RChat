@@ -8,7 +8,7 @@ import { P2pProvider } from '../../lib/client/p2p_react'
 import type { PeerLinkRequest } from '../../lib/client/peer_links'
 import { AddContactDialog } from './add_contact'
 import { ServerNewDialog } from './p2p_invite_dialog'
-import { Button } from '../controls'
+import { Button, ListRow } from '../controls'
 import { Stack } from '../layout'
 import { Dialog, Masked } from '../ui'
 
@@ -64,30 +64,34 @@ export function PeerCodeDialog({ request }: { request: PeerLinkRequest }) {
   }
   return (
     <Dialog title="Choose a P2P identity" onClose={close} compact>
-      <Stack gap="sm" align="start">
+      <Stack gap="sm">
         {chosen || !available.includes('1') ? (
           <p role="status">This P2P identity is no longer available.</p>
         ) : (
           choices.map(
             (app, i) =>
               available[i] === '1' && (
-                <Button
+                <ListRow
                   key={request.owner(app).renderKey + ':' + app.localId}
+                  wrap
+                  label={<Masked text={app.useP2p.getState().name || app.localId} />}
+                  description={
+                    choices.some(other => request.owner(other) !== request.owner(app)) && (
+                      <Masked
+                        text={`${request.owner(app).store.getState().me?.username}@${new URL(request.owner(app).conn.origin).host}`}
+                      />
+                    )
+                  }
                   onClick={() => {
                     if (current() && request.valid(app)) choose(app)
                   }}
-                >
-                  <Masked text={app.useP2p.getState().name || app.localId} />
-                  {choices.some(other => request.owner(other) !== request.owner(app)) && (
-                    <Masked
-                      text={` · ${request.owner(app).store.getState().me?.username}@${new URL(request.owner(app).conn.origin).host}`}
-                    />
-                  )}
-                </Button>
+                />
               )
           )
         )}
-        <Button onClick={close}>Cancel</Button>
+        <Button place="self-end" onClick={close}>
+          Cancel
+        </Button>
       </Stack>
     </Dialog>
   )

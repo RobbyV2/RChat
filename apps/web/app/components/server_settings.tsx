@@ -13,6 +13,7 @@ import { canRemoveRequirement } from '../lib/selectors'
 import { ServerSafety } from './server_safety'
 import { ServerStorage } from './server_storage'
 import { useAccount } from '../lib/client/react'
+import { fieldLabelLook } from '../lib/controls'
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { openChoiceMenu } from '../lib/actions/menu'
@@ -519,18 +520,27 @@ function Settings({ server, section }: { server: string; section: ServerSettings
 
   const memberRow = (m: Member, action: ReactNode, extra?: ReactNode) => (
     <Surface key={m.username} pad="sm" gap="xs" tone="plain" radius="lg">
-      <Row gap="sm">
-        <UserAvatar person={shownOf(m)} size={28} />
-        <span className="min-w-0 flex-1">
-          <Name of={personName(shownOf(m))} withUsername look="block truncate text-sm" />
-          {m.joined_via && (
-            <span className="block truncate text-xs text-on-surface-variant">
-              {joinedWithText(m.joined_via)}
-            </span>
-          )}
-        </span>
-        {rolesButton(m)}
-        {action}
+      <Row gap="sm" wrap lineGap="2xs">
+        <Row gap="sm" place="grow basis-40">
+          <UserAvatar person={shownOf(m)} size={28} />
+          <span className="min-w-0 flex-1">
+            <Name
+              of={personName(shownOf(m))}
+              withUsername
+              fit="line"
+              look="block truncate text-sm"
+            />
+            {m.joined_via && (
+              <span className="block truncate text-xs text-on-surface-variant">
+                {joinedWithText(m.joined_via)}
+              </span>
+            )}
+          </span>
+        </Row>
+        <Row gap="xs" wrap lineGap="none" justify="end" place="ml-auto" look="empty:hidden">
+          {rolesButton(m)}
+          {action}
+        </Row>
       </Row>
       {extra}
     </Surface>
@@ -553,104 +563,104 @@ function Settings({ server, section }: { server: string; section: ServerSettings
     members: () => (
       <>
         {canAdmin && (
-          <>
-            <p className={sectionCls}>Admins</p>
-            <Stack gap="sm">
-              <MemberSearchField
-                value={q}
-                onChange={setQ}
-                placeholder={canSearch ? 'Search admins' : undefined}
-              />
-              <Stack gap="none">
-                {admins.map(m =>
-                  memberRow(
-                    m,
-                    <>
+          <Stack gap="sm">
+            <p className={fieldLabelLook}>Admins</p>
+            <MemberSearchField
+              value={q}
+              onChange={setQ}
+              placeholder={canSearch ? 'Search admins' : undefined}
+            />
+            <Stack gap="none" look="empty:hidden">
+              {admins.map(m =>
+                memberRow(
+                  m,
+                  <>
+                    <Button
+                      onClick={() =>
+                        setEditingAdmin(editingAdmin === m.username ? null : m.username)
+                      }
+                    >
+                      Perms
+                    </Button>
+                    <span
+                      title={
+                        limit !== undefined &&
+                        !canRevoke(limit, false, m.perms, rolePerms(m, detail.roles))
+                          ? REVOKE_RAISES
+                          : undefined
+                      }
+                    >
                       <Button
-                        onClick={() =>
-                          setEditingAdmin(editingAdmin === m.username ? null : m.username)
-                        }
-                      >
-                        Perms
-                      </Button>
-                      <span
-                        title={
+                        variant="danger"
+                        onClick={() => revokeAdminFor(server, m.username, reloadBoth)}
+                        disabled={
                           limit !== undefined &&
                           !canRevoke(limit, false, m.perms, rolePerms(m, detail.roles))
-                            ? REVOKE_RAISES
-                            : undefined
                         }
                       >
-                        <Button
-                          variant="danger"
-                          onClick={() => revokeAdminFor(server, m.username, reloadBoth)}
-                          disabled={
-                            limit !== undefined &&
-                            !canRevoke(limit, false, m.perms, rolePerms(m, detail.roles))
-                          }
-                        >
-                          Remove
-                        </Button>
-                      </span>
-                    </>,
-                    editingAdmin === m.username && (
-                      <Inset pad="2xl" inset="sides">
-                        <AdminPermsEditor
-                          server={server}
-                          username={m.username}
-                          perms={m.perms}
-                          limit={limit}
-                        />
-                      </Inset>
-                    )
-                  )
-                )}
-                {adminList.hasMore && (
-                  <Sentinel key={`a${admins.length}`} onVisible={adminList.more} />
-                )}
-              </Stack>
-            </Stack>
-          </>
-        )}
-        {canSearch ? (
-          <>
-            <p className={sectionCls}>Members</p>
-            <MemberSearchSection place={HostedServer.open(acct, server)} />
-          </>
-        ) : (
-          canAdmin && (
-            <>
-              <p className={sectionCls}>Members</p>
-              {others.length ? (
-                others.map(m =>
-                  memberRow(
-                    m,
-                    promote && (
-                      <Button
-                        onClick={() =>
-                          void grantAdmin(server, m.username).then(inSession(reloadBoth))
-                        }
-                      >
-                        Make Admin
+                        Remove
                       </Button>
-                    )
+                    </span>
+                  </>,
+                  editingAdmin === m.username && (
+                    <AdminPermsEditor
+                      server={server}
+                      username={m.username}
+                      perms={m.perms}
+                      limit={limit}
+                    />
                   )
                 )
-              ) : (
-                <Surface pad="sm" inset="bar" tone="plain" radius="none">
-                  <p className="text-sm text-on-surface-variant">
-                    {found.active
-                      ? found.loading
-                        ? 'Searching…'
-                        : 'No matching members.'
-                      : 'Everyone here is an admin.'}
-                  </p>
-                </Surface>
               )}
-              {found.active
-                ? found.hasMore && <Sentinel key={`q${found.list.length}`} onVisible={found.more} />
-                : (cache?.hasMore ?? false) && <Sentinel key={loaded.length} onVisible={more} />}
-            </>
+              {adminList.hasMore && (
+                <Sentinel key={`a${admins.length}`} onVisible={adminList.more} />
+              )}
+            </Stack>
+          </Stack>
+        )}
+        {canSearch ? (
+          <Stack gap="sm">
+            <p className={fieldLabelLook}>Members</p>
+            <MemberSearchSection place={HostedServer.open(acct, server)} />
+          </Stack>
+        ) : (
+          canAdmin && (
+            <Stack gap="sm">
+              <p className={fieldLabelLook}>Members</p>
+              <Stack gap="none">
+                {others.length ? (
+                  others.map(m =>
+                    memberRow(
+                      m,
+                      promote && (
+                        <Button
+                          onClick={() =>
+                            void grantAdmin(server, m.username).then(inSession(reloadBoth))
+                          }
+                        >
+                          Make Admin
+                        </Button>
+                      )
+                    )
+                  )
+                ) : (
+                  <Surface pad="sm" inset="bar" tone="plain" radius="none">
+                    <p className="text-sm text-on-surface-variant">
+                      {found.active
+                        ? found.loading
+                          ? 'Searching…'
+                          : 'No matching members.'
+                        : 'Everyone here is an admin.'}
+                    </p>
+                  </Surface>
+                )}
+                {found.active
+                  ? found.hasMore && (
+                      <Sentinel key={`q${found.list.length}`} onVisible={found.more} />
+                    )
+                  : (cache?.hasMore ?? false) && <Sentinel key={loaded.length} onVisible={more} />}
+              </Stack>
+            </Stack>
           )
         )}
       </>

@@ -840,9 +840,11 @@ export function LightboxView({
               {[counter, detail].filter(Boolean).join(' · ')}
             </p>
           </div>
-          {outward}
-          {moreButton(false)}
-          <BarButton icon={X} label="Close" onClick={close} />
+          <Row data-icon-actions gap="3xs" place="shrink-0">
+            {outward}
+            {moreButton(false)}
+            <BarButton icon={X} label="Close" onClick={close} />
+          </Row>
         </Inset>
         <div
           ref={plays('lightbox', stageRef)}
@@ -958,8 +960,12 @@ export function LightboxView({
           place="shrink-0"
           {...beside('lightbox')}
         >
-          <Row gap="3xs" look="max-md:justify-center-safe" place="min-w-0 flex-1 overflow-x-auto">
-            <Row gap="3xs" place="max-md:hidden">
+          <Row
+            gap="3xs"
+            look="max-md:justify-center-safe"
+            place="min-w-0 flex-auto overflow-x-auto"
+          >
+            <Row gap="3xs" place="shrink-0 max-md:hidden">
               <BarButton icon={X} label="Close" onClick={close} />
               {outward}
             </Row>
@@ -967,9 +973,12 @@ export function LightboxView({
           </Row>
           <Row
             gap="sm"
+            lineGap="none"
+            justify="end"
+            wrap
             text="xs"
             ink="muted"
-            look="shrink tabular-nums"
+            look="tabular-nums"
             place="min-w-0 max-md:hidden"
           >
             <Row as="span" gap="sm" aria-live="polite">

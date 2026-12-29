@@ -42,19 +42,17 @@ const INVITE_CODE_NOTE =
 // A new link of a hosted server, with a button that copies it.
 function LinkBox({ url }: { url: string }) {
   return (
-    <Stack gap="xs">
-      <Row gap="2xs">
-        <NameInput
-          readOnly
-          value={url}
-          aria-label="Invite link"
-          data-invite-link
-          onFocus={e => e.currentTarget.select()}
-          className={`${fieldCls} w-full font-mono text-xs`}
-        />
-        <CopyButton text={url} label="Copy invite link" />
-      </Row>
-    </Stack>
+    <Row gap="2xs">
+      <NameInput
+        readOnly
+        value={url}
+        aria-label="Invite link"
+        data-invite-link
+        onFocus={e => e.currentTarget.select()}
+        className={`${fieldCls} w-full font-mono text-xs`}
+      />
+      <CopyButton text={url} label="Copy invite link" />
+    </Row>
   )
 }
 
@@ -84,13 +82,13 @@ function InviteLine({
     <Surface
       as="li"
       data-invite-row={row.label || row.id.slice(0, 6)}
-      pad="md"
-      gap="sm"
+      pad="sm"
+      gap="xs"
       tone="base"
       radius="lg"
     >
-      <Row gap="sm">
-        <div className="min-w-0 flex-1">
+      <Row gap="xs" lineGap="2xs" wrap justify="end">
+        <div className="min-w-0 grow basis-32">
           <p className="truncate text-sm font-medium">
             {row.label || 'Invite'}
             {hosted ? ` #${row.id}` : ''}
@@ -381,8 +379,8 @@ function InviteForm({
   }, [state.ready, state.blocked, shown === null])
   const targets = invites.targets()
   return (
-    <Stack gap="xl">
-      <Stack as="section" gap="md">
+    <Stack gap="lg">
+      <Stack as="section" gap="sm">
         <p className="text-sm text-on-surface-variant">
           To {name}. {state.line}
         </p>
@@ -444,7 +442,7 @@ function InviteForm({
                       ))}
                     </Select>
                   </Stack>
-                  <Stack as="label" gap="2xs" place="flex-1">
+                  <Stack as="label" gap="2xs" place="grow basis-40">
                     <span className="text-xs text-on-surface-variant">
                       Label (only for you and the server)
                     </span>

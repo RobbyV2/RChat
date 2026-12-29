@@ -153,22 +153,22 @@ export function ReplyPreview({
       title="Jump to message"
       onOpen={() => onJump(quote.id)}
       className="min-w-0 rounded-sm text-xs text-on-surface-variant hover:text-on-surface"
-      contentClassName={inlineRowLook}
+      contentClassName={`${inlineRowLook} flex-wrap`}
     >
       <FaceAvatar peer={!!local} person={author} size={16} />
-      {local ? (
-        <Name
-          of={p2pName(author.display_name, own)}
-          titled={say(p2pKey(author.username))}
-          color={color}
-          before={quote.mention ? '@' : ''}
-          look="min-w-0 truncate font-medium text-on-surface"
-        />
-      ) : (
-        <span
-          style={{ color }}
-          className="flex max-w-2/5 min-w-0 shrink-0 font-medium text-on-surface"
-        >
+      <span
+        style={{ color }}
+        className="flex max-w-2/5 min-w-0 shrink-0 font-medium text-on-surface"
+      >
+        {local ? (
+          <Name
+            of={p2pName(author.display_name, own)}
+            titled={say(p2pKey(author.username))}
+            color={color}
+            before={quote.mention ? '@' : ''}
+            look="min-w-0 truncate font-medium text-on-surface"
+          />
+        ) : (
           <Name
             of={personName(author, own)}
             withUsername
@@ -176,22 +176,24 @@ export function ReplyPreview({
             before={quote.mention ? '@' : null}
             place="flex min-w-0"
           />
-        </span>
-      )}
+        )}
+      </span>
       {isWebhookAuthor(author.username) && <WebhookBadge />}
       {quote.forwarded && <ForwardedTag />}
       {copy.access === 'open' ? (
-        <Snippet
-          key={authorKey}
-          quote={
-            opened !== null
-              ? { ...quote, content: opened }
-              : quote.content.startsWith(PLACEHOLDER)
-                ? { ...quote, content: 'Encrypted message' }
-                : quote
-          }
-          own={own && !quote.forwarded}
-        />
+        <span className="min-w-0 grow basis-14">
+          <Snippet
+            key={authorKey}
+            quote={
+              opened !== null
+                ? { ...quote, content: opened }
+                : quote.content.startsWith(PLACEHOLDER)
+                  ? { ...quote, content: 'Encrypted message' }
+                  : quote
+            }
+            own={own && !quote.forwarded}
+          />
+        </span>
       ) : (
         copy.target && <RevealChannelPreview target={copy.target} />
       )}

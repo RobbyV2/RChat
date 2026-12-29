@@ -6,7 +6,7 @@ import { Name, NameArea, NameInput } from '../name'
 import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { Button, Tab } from '../controls'
-import { Row, Stack, Surface } from '../layout'
+import { FirstLine, Grid, Row, Stack, Surface } from '../layout'
 import { client } from '../../lib/client/client'
 import { useAccount } from '../../lib/client/react'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -25,6 +25,7 @@ import { KeyAvatar, P2pBadge } from './p2p_badge'
 import { InviteSection } from '../invite_dialog'
 import { P2pRoom } from '../../lib/place/place'
 import { QrScan } from './qr_scan'
+import { RequestLine } from './request_line'
 import { CoOwnerAsks, CoOwnerPicker } from './p2p_server_flows'
 import { CODE_RETRY_TEXT, OWNER_TEXT } from '../../lib/p2p/flows'
 
@@ -74,20 +75,23 @@ function ServerInviteDialogBody({ room, ch = null }: { room: string; ch?: string
                   invited.has(c.ik) || v.members.some(m => m.ik === c.ik && m.m === 'invite')
                 return (
                   <Surface as="li" key={c.ik} pad="sm" tone="plain" radius="lg">
-                    <Row gap="md">
-                      <KeyAvatar person={identityPerson(c.ik, 'contact')} size={32} />
-                      <Name of={p2pName(displayName(c))} look="min-w-0 flex-1 truncate text-sm" />
-                      <Button
-                        disabled={pending}
-                        onClick={() =>
-                          void p2pServer.invite(room, c.ik).then(r => {
-                            if (r !== null) setInvited(s => new Set(s).add(c.ik))
-                          })
-                        }
-                      >
-                        {pending ? 'Invited' : 'Invite'}
-                      </Button>
-                    </Row>
+                    <RequestLine
+                      leading={<KeyAvatar person={identityPerson(c.ik, 'contact')} size={32} />}
+                      actions={
+                        <Button
+                          disabled={pending}
+                          onClick={() =>
+                            void p2pServer.invite(room, c.ik).then(r => {
+                              if (r !== null) setInvited(s => new Set(s).add(c.ik))
+                            })
+                          }
+                        >
+                          {pending ? 'Invited' : 'Invite'}
+                        </Button>
+                      }
+                    >
+                      <Name of={p2pName(displayName(c))} look="truncate text-sm" />
+                    </RequestLine>
                   </Surface>
                 )
               })}
@@ -175,8 +179,14 @@ function ServerNewDialogBody({
           </Button>
         </Stack>
       ) : (
-        <Stack gap="lg">
-          <Row role="tablist" aria-label="Server action" gap="2xs" align="stretch" wrap>
+        <Stack gap="lg" look="@container">
+          <Grid
+            role="tablist"
+            aria-label="Server action"
+            cols={1}
+            gap="2xs"
+            look={routed ? undefined : 'auto-rows-fr @3xs:grid-cols-2'}
+          >
             {(
               [
                 ['create', 'Create'],
@@ -196,22 +206,30 @@ function ServerNewDialogBody({
                   {label}
                 </Tab>
               ))}
-          </Row>
+          </Grid>
           <CoOwnerAsks />
           {tab === 'create' ? (
             <Stack gap="md">
-              <div className="rounded-xl border border-dashed border-tertiary text-sm text-on-surface-variant">
-                <Surface pad="md" tone="plain" radius="none">
-                  <Row gap="md" align="start">
-                    <Waypoints size={18} className="shrink-0 text-tertiary" />
-                    <p>
-                      A P2P server is stored only on its members&apos; devices: its channels,
-                      messages and who may do what. There is no copy on the instance, and the
-                      instance doesn&apos;t filter it.
-                    </p>
-                  </Row>
-                </Surface>
-              </div>
+              <Surface
+                pad="md"
+                tone="plain"
+                radius="lg"
+                row
+                align="start"
+                gap="md"
+                text="sm"
+                ink="muted"
+                look="border border-dashed border-tertiary"
+              >
+                <FirstLine>
+                  <Waypoints size={18} className="text-tertiary" aria-hidden />
+                </FirstLine>
+                <p>
+                  A P2P server is stored only on its members&apos; devices: its channels, messages
+                  and who may do what. There is no copy on the instance, and the instance
+                  doesn&apos;t filter it.
+                </p>
+              </Surface>
               <p className="text-xs text-on-surface-variant">{IP_NOTE}</p>
               <NameInput
                 autoFocus
@@ -294,11 +312,18 @@ function ServerNewDialogBody({
                     <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-tertiary font-semibold">
                       <Waypoints size={18} className="text-tertiary" />
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <Name as="p" of={roomName(peek.name)} look="truncate text-sm font-medium" />
+                    <Stack gap="3xs" place="flex-1" look="wrap-anywhere">
+                      <Row gap="xs" lineGap="3xs" wrap>
+                        <Name
+                          as="p"
+                          of={roomName(peek.name)}
+                          place="grow basis-32"
+                          look="text-sm font-medium"
+                        />
+                        <P2pBadge />
+                      </Row>
                       <p className="text-xs text-on-surface-variant">{NEEDS_INVITER}</p>
-                    </div>
-                    <P2pBadge />
+                    </Stack>
                   </Row>
                 </Surface>
               )}

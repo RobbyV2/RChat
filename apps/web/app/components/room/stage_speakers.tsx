@@ -78,10 +78,12 @@ export function StageSpeakers({
         const muted = stage.muted.includes(user)
         return (
           <Row key={user} gap="xs" wrap>
-            <Covered what="channel" look="break-words">
-              <Masked text={user} />
-            </Covered>
-            {muted && <span className="text-xs">Muted by a moderator</span>}
+            <Stack gap="3xs" place="grow basis-32" look="wrap-anywhere">
+              <Covered what="channel">
+                <Masked text={user} />
+              </Covered>
+              {muted && <span className="text-xs">Muted by a moderator</span>}
+            </Stack>
             <Button onClick={() => changeSpeaker(place, event, user, muted ? 'unmute' : 'mute')}>
               {muted ? 'Unmute' : 'Mute'}
             </Button>
