@@ -1,9 +1,12 @@
 // Run with bun scripts/local_transcription_browser.ts --download (44 MB from Hugging Face)
 // or set RCHAT_WHISPER_TINY to a directory containing the pinned files. Requires espeak-ng,
 // Playwright (BROWSER=chromium by default) and the web app's public transcription assets.
+// --shell exercises the packaged blob worker and an older WebView's abort APIs.
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import postcss from 'postcss'
+import tailwind from '@tailwindcss/postcss'
 import { chromium, firefox, webkit } from 'playwright-core'
 import { LOCAL_MODELS, localModel } from '../apps/web/app/lib/transcription/local_models'
 import { browserFixture } from './browser_fixture'
@@ -29,21 +32,20 @@ const wav = speech.stdout
 wav.writeUInt32LE(wav.length - 8, 4)
 wav.writeUInt32LE(wav.length - 44, 40)
 const js = await browserFixture('local_transcription')
-const worker = await Bun.build({
-  entrypoints: [
-    fileURLToPath(new URL('../apps/web/app/lib/transcription/local.worker.ts', import.meta.url)),
-  ],
-  target: 'browser',
-})
-assert(worker.success)
-const source = await worker.outputs[0].text()
+const base = fileURLToPath(new URL('../apps/web', import.meta.url))
+const from = join(base, 'app/globals.css')
+const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })
+const shell = process.argv.includes('--shell')
+const source = await Bun.file(
+  new URL('../apps/web/public/transcription/worker.js', import.meta.url)
+).text()
 // Playwright cannot intercept a dedicated worker's requests in WebKit. Serve the
 // seven pinned files from loopback in this fixture, preserving the request options.
 const modelHost = 'https://huggingface.co/'
 assert(source.includes(modelHost))
-const workerJs = source.replace(modelHost, '/models/')
 const requests: string[] = []
 let allowed = false
+const held = Promise.withResolvers<void>()
 const code = (src: string) =>
   new Response(src, {
     headers: {
@@ -51,22 +53,31 @@ const code = (src: string) =>
       'Content-Security-Policy': "connect-src 'self'",
     },
   })
-const runtime = ['transformers.js', 'ort.js', 'ort.wasm'].map(file => '/transcription/' + file)
+const runtime = ['/transcription/worker.js', '/transcription/ort.wasm']
 const loaded: string[] = []
 const unexpected: string[] = []
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
-  fetch(req) {
+  async fetch(req) {
     const { pathname: path, search } = new URL(req.url)
     if (req.method === 'GET' && !search) {
       if (path === '/')
         return new Response(
-          '<!doctype html><body><script type="module" src="/_next/static/fixture.js"></script>',
-          { headers: { 'Content-Type': 'text/html' } }
+          `<!doctype html><html data-theme="black"><meta name="viewport" content="width=device-width"><style>${css}</style><body><script type="module" src="/_next/static/fixture.js"></script></body></html>`,
+          {
+            headers: {
+              'Content-Type': 'text/html',
+              'Content-Security-Policy':
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:",
+            },
+          }
         )
       if (path === '/_next/static/fixture.js') return code(js)
-      if (path === '/_next/static/local.worker.ts') return code(workerJs)
+      if (path === '/transcription/worker.js') {
+        loaded.push(path)
+        return code(source.replaceAll(modelHost, new URL('/models/', req.url).href))
+      }
       const file = model.files.find(f => path === '/models/' + prefix + f.path)
       if (
         allowed &&
@@ -76,6 +87,7 @@ const server = Bun.serve({
         !req.headers.has('referer')
       ) {
         requests.push(file.path)
+        if (file === model.files[1]) await held.promise
         return files
           ? new Response(Bun.file(join(files, file.path)))
           : fetch(modelHost + prefix + file.path)
@@ -86,7 +98,12 @@ const server = Bun.serve({
         )
       if (path === '/sw.js' || runtime.includes(path)) {
         if (path !== '/sw.js') loaded.push(path)
-        return new Response(Bun.file(new URL('../apps/web/public' + path, import.meta.url)))
+        return new Response(
+          Bun.file(new URL('../apps/web/public' + path, import.meta.url)),
+          path.endsWith('.wasm')
+            ? { headers: { 'Content-Type': 'application/octet-stream' } }
+            : undefined
+        )
       }
       if (path === '/favicon.ico') return new Response(null, { status: 204 })
     }
@@ -97,11 +114,38 @@ const server = Bun.serve({
 const browser = await { chromium, firefox, webkit }[name].launch({
   executablePath: process.env.BROWSER_PATH ?? process.env[name.toUpperCase() + '_PATH'],
 })
-const page = await browser.newPage()
+const page = await browser.newPage(
+  shell ? { viewport: { width: 390, height: 700 }, hasTouch: true } : {}
+)
 try {
   const errors: Error[] = []
   const workers: string[] = []
-  page.on('worker', w => workers.push(new URL(w.url()).pathname))
+  if (shell)
+    await page.addInitScript(
+      os => {
+        Object.assign(window, {
+          __RCHAT_DESKTOP__: { os, version: 'fixture' },
+          __TAURI_INTERNALS__: {},
+        })
+        Object.defineProperty(AbortSignal, 'any', { value: undefined })
+        Object.defineProperty(AbortSignal, 'timeout', { value: undefined })
+      },
+      name === 'webkit' ? 'ios' : name === 'chromium' ? 'android' : 'linux'
+    )
+  // Firefox doesn't always report a worker event for a service-worker response.
+  // Count actual constructors, including those on the subsequent offline page.
+  await page.exposeFunction('recordLocalWorker', (url: string) => workers.push(url))
+  await page.addInitScript(() => {
+    const observe = (window as unknown as { recordLocalWorker(url: string): void })
+      .recordLocalWorker
+    window.Worker = class extends Worker {
+      constructor(url: URL | string, options?: WorkerOptions) {
+        super(url, options)
+        const path = new URL(url, location.href)
+        observe(path.protocol === 'blob:' ? 'blob:' : path.pathname)
+      }
+    }
+  })
   page.on('pageerror', e => errors.push(e))
   await page.context().route('**/*', async route => {
     const request = route.request()
@@ -165,14 +209,57 @@ try {
   await checkDownload()
   allowed = true
   await button('Download and transcribe').click()
+  const notification = page.locator('[data-model-download]')
+  const bar = notification.getByRole('progressbar', { name: 'Downloading Whisper' })
+  await dialog.waitFor({ state: 'detached' })
+  await bar.waitFor({ state: 'attached' })
+  await page.waitForFunction(
+    () =>
+      Number(
+        document
+          .querySelector('[data-model-download] [role=progressbar]')
+          ?.getAttribute('aria-valuenow')
+      ) > 0
+  )
+  const value = await bar.getAttribute('aria-valuenow')
+  assert(Number(value) < 100 && (await notification.innerText()).includes(value + '%'))
+  const geometry = await bar.evaluate(el => {
+    const track = el.getBoundingClientRect()
+    const fill = el.firstElementChild!.getBoundingClientRect()
+    const card = el.closest('[data-model-download]')!.getBoundingClientRect()
+    return {
+      percent: Math.round((100 * fill.width) / track.width),
+      inset: card.bottom - track.bottom,
+      visible:
+        track.width > 0 &&
+        track.height > 0 &&
+        card.left >= 0 &&
+        card.right <= innerWidth &&
+        card.bottom <= innerHeight,
+    }
+  })
+  assert(
+    geometry.visible && geometry.inset <= 2 && geometry.percent === Number(value),
+    JSON.stringify(geometry)
+  )
+  await button('Transcribe').click()
+  await page.locator('[data-model-download][data-highlighted]').waitFor()
+  await notification.getByRole('button', { name: 'Dismiss' }).click()
+  await notification.waitFor({ state: 'detached' })
+  await button('Transcribe').click()
+  await page.locator('[data-model-download][data-highlighted]').waitFor()
+  assert.equal(await dialog.count(), 0)
+  assert.equal(await notification.getByRole('button', { name: 'Cancel download' }).count(), 1)
+  held.resolve()
   const text = await result()
+  assert.equal(await notification.count(), 0)
   allowed = false
   assert.deepEqual(
     requests,
     model.files.map(f => f.path)
   )
   assert.deepEqual(loaded.slice().sort(), runtime.slice().sort())
-  assert.deepEqual(workers, ['/_next/static/local.worker.ts'])
+  assert.deepEqual(workers, [shell ? 'blob:' : '/transcription/worker.js'])
   assert.deepEqual(await cached(), model.files.map(file => [model.id, file.sha256]).sort())
   assert(
     !(await page.evaluate(
@@ -219,6 +306,7 @@ try {
   console.error({ loaded, unexpected, requests }, await page.locator('body').innerText())
   throw error
 } finally {
+  held.resolve()
   await browser.close()
   server.stop(true)
 }

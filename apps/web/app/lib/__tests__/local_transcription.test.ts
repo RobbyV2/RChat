@@ -13,6 +13,7 @@ import {
 import type { Job, Reply } from '../transcription/local.worker'
 import { cachedModel, ensureModel, modelReader } from '../transcription/local_cache'
 import { localModel, type LocalModel } from '../transcription/local_models'
+import { testClock } from './helpers/test_clock'
 
 const [tiny, base] = LOCAL_MODELS
 const globals = globalThis as unknown as Record<string, unknown>
@@ -146,6 +147,22 @@ test('a cache check, pre-cancelled work, an unknown model and empty PCM start no
   await expect(prepareLocalModel('other', options)).rejects.toThrow('Whisper')
   expect(await localTranscribe(new Float32Array(), tiny.id, options)).toBe('')
   expect(workers).toHaveLength(0)
+})
+
+test('a silent worker cannot keep Whisper starting forever, and download time is independent', async () => {
+  globals.Worker = TestWorker
+  const clock = testClock()
+  const signal = new AbortController().signal
+  const stalled = prepareLocalModel(tiny.id, { signal })
+  const retry = prepareLocalModel(tiny.id, { signal })
+  clock.advance(60_000)
+  await expect(stalled).rejects.toThrow('worker')
+  expect(workers[0].terminated).toBe(true)
+  workers[1].onmessage?.({ data: { progress: 0 } })
+  clock.advance(120_000)
+  expect(workers[1].terminated).toBe(false)
+  workers[1].onmessage?.({ data: { text: '' } })
+  await retry
 })
 
 test('a call reuses its prepared worker, transfers only the requested slice and cancels queued work independently', async () => {

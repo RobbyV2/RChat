@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Download, Trash2 } from 'lucide-react'
+import { combineSignals } from '../../lib/abort'
+import { modelDownloads } from '../../lib/transcription/download'
 import {
   downloadModel,
   LOCAL_MODELS,
@@ -16,7 +18,14 @@ import { Covered } from '../covered'
 import { Row } from '../layout'
 import { Choice, SettingNotes, SettingSwitch } from '../settings_fields'
 import { FieldError, Note, sectionCls } from '../ui'
-import { DownloadNote, languageName, modelName, Progress, useInstalled, useOptions } from './model'
+import {
+  DownloadNote,
+  languageName,
+  modelName,
+  useDownloading,
+  useInstalled,
+  useOptions,
+} from './model'
 
 const languages = spokenLanguages
   .map(code => ({ code, name: languageName(code) }))
@@ -30,9 +39,9 @@ interface Props {
 function LocalSettings({ options, plan }: Props) {
   const { model, automatic } = plan.prefs
   const ready = useInstalled(model)
+  const downloading = useDownloading(model)
   const current = useRef<AbortController | null>(null)
   const [busy, setBusy] = useState<'downloading' | 'removing' | null>(null)
-  const [progress, setProgress] = useState<number>()
   const [error, setError] = useState<string | null>(null)
   useLayoutEffect(() => {
     setError(null)
@@ -44,12 +53,12 @@ function LocalSettings({ options, plan }: Props) {
   }, [plan])
 
   const change = async () => {
+    if (modelDownloads.reveal(plan)) return
     if (current.current || ready === null || plan.signal.aborted) return
     const job = new AbortController()
+    const { signal, dispose } = combineSignals(plan.signal, job.signal)
     current.current = job
-    const signal = AbortSignal.any([plan.signal, job.signal])
     setError(null)
-    setProgress(undefined)
     setBusy(ready ? 'removing' : 'downloading')
     try {
       if (ready) {
@@ -58,12 +67,12 @@ function LocalSettings({ options, plan }: Props) {
         options.approvedModel = ''
         if (automatic) options.save({ automatic: false })
       } else {
-        await downloadModel(model, signal, n => !signal.aborted && setProgress(n))
-        if (!signal.aborted) options.approvedModel = model
+        if ((await downloadModel(plan)) && !signal.aborted) options.approvedModel = model
       }
     } catch (e) {
       if (!signal.aborted) setError(e instanceof Error ? e.message : 'Couldn’t update this model.')
     } finally {
+      dispose()
       if (current.current === job) {
         current.current = null
         setBusy(null)
@@ -77,7 +86,7 @@ function LocalSettings({ options, plan }: Props) {
         <Select
           label="Whisper model"
           value={model}
-          disabled={!!busy}
+          disabled={!!busy || downloading}
           onChange={e => options.save({ model: e.target.value })}
         >
           {LOCAL_MODELS.map(m => (
@@ -90,41 +99,34 @@ function LocalSettings({ options, plan }: Props) {
           Smaller models run faster. Larger ones may be more accurate and need more memory. Audio
           stays on this device.
         </Note>
-        {!ready && <DownloadNote />}
-        {busy === 'downloading' ? (
-          <>
-            <Progress label="Downloading Whisper…" fraction={progress} />
-            <Row gap="sm">
-              <Button onClick={() => current.current?.abort()}>Cancel download</Button>
-            </Row>
-          </>
-        ) : (
-          <Row gap="sm" wrap>
-            <span role="status" className="text-xs text-on-surface-variant">
-              {ready === null
+        {!ready && !downloading && <DownloadNote />}
+        <Row gap="sm" wrap>
+          <span role="status" className="text-xs text-on-surface-variant">
+            {downloading
+              ? 'Downloading Whisper…'
+              : ready === null
                 ? 'Checking storage…'
                 : ready
                   ? 'Ready on this device'
                   : 'Download before first use'}
-            </span>
-            <Button
-              icon={ready ? Trash2 : Download}
-              variant={ready ? 'text' : 'tonal'}
-              busy={!!busy}
-              disabled={ready === null}
-              onClick={change}
-            >
-              {ready ? 'Remove model' : 'Download model'}
-            </Button>
-          </Row>
-        )}
+          </span>
+          <Button
+            icon={ready && !downloading ? Trash2 : Download}
+            variant={ready || downloading ? 'text' : 'tonal'}
+            busy={busy === 'removing'}
+            disabled={!downloading && ready === null}
+            onClick={change}
+          >
+            {downloading ? 'Show download' : ready ? 'Remove model' : 'Download model'}
+          </Button>
+        </Row>
         <FieldError message={error} />
       </SettingNotes>
       <SettingSwitch
         label="Start live captions automatically"
         hint="Use the downloaded model for calls and stages. You can stop captions at any time."
         value={automatic}
-        disabled={!!busy || (!automatic && !ready)}
+        disabled={!!busy || downloading || (!automatic && !ready)}
         onChange={automatic => options.save({ automatic })}
       />
     </>

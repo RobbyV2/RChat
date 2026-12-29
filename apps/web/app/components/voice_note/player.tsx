@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
+import { combineSignals } from '../../lib/abort'
 import { fmtSize } from '../../lib/bytes'
 import { client } from '../../lib/client/client'
 import { useAccount, useStore } from '../../lib/client/react'
@@ -20,6 +21,8 @@ import { notAName } from '../../lib/names'
 import { isVoiceNote, PREVIEW_MAX } from '../../lib/sniff'
 import { useMask } from '../../lib/store'
 import { decodeMessage, wav } from '../../lib/transcription/audio'
+import { modelDownloads } from '../../lib/transcription/download'
+import { transcriptionOptions } from '../../lib/transcription/preferences'
 import { viewKey } from '../../lib/view'
 import {
   audioBlob,
@@ -184,8 +187,8 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
       const resume = replay || !element.paused
       element.pause()
       const controller = new AbortController()
+      const { signal, dispose } = combineSignals(session, controller.signal)
       request.current = controller
-      const signal = AbortSignal.any([session, controller.signal])
       setBusy(true)
       try {
         // Seek only the local PCM copy. Save and transcript actions keep
@@ -201,6 +204,7 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
           setError('This browser couldn’t seek in this recording.')
         }
       } finally {
+        dispose()
         if (request.current === controller) {
           request.current = null
           setBusy(false)
@@ -241,6 +245,8 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
   }
   const read = async (intent: 'play' | 'transcript') => {
     if (session.aborted || request.current || (offline && intent === 'transcript')) return
+    if (intent === 'transcript' && modelDownloads.reveal(transcriptionOptions(account).state.get()))
+      return
     if (url) {
       if (intent === 'play') play()
       else setOpen(true)
@@ -248,8 +254,8 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
     }
     if (!load) return
     const controller = new AbortController()
+    const { signal, dispose } = combineSignals(session, controller.signal)
     request.current = controller
-    const signal = AbortSignal.any([session, controller.signal])
     setError('')
     setBusy(true)
     try {
@@ -262,6 +268,7 @@ function Player({ card, src, load, durationMs, label, track, onError, offline }:
     } catch {
       if (!signal.aborted) setError('Couldn’t load the audio. Try again.')
     } finally {
+      dispose()
       if (request.current === controller) {
         request.current = null
         setBusy(false)

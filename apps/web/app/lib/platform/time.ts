@@ -20,7 +20,14 @@ export const deviceTime: Time = {
     const id = requestAnimationFrame(fn)
     return () => cancelAnimationFrame(id)
   },
-  deadline: ms => AbortSignal.timeout(ms),
+  deadline(ms) {
+    if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms)
+    const controller = new AbortController()
+    deviceTime.after(ms, () =>
+      controller.abort(new DOMException('The operation timed out.', 'TimeoutError'))
+    )
+    return controller.signal
+  },
 }
 
 let current: Time = deviceTime

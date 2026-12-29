@@ -27,8 +27,8 @@ import {
 import { UserAvatar } from './user_avatar'
 import { Masked } from './ui'
 import { Inset } from './layout'
-import { FUNCTIONAL } from '../lib/motion/functional'
-import { ToastRegion, useToastCard, useToastReader } from './toast_region'
+import { ToastBar, ToastRegion, useToastCard, useToastReader } from './toast_region'
+import { ModelDownloadNotices } from './transcription/download_notices'
 
 function Pieces({ pieces }: { pieces: Piece[] }) {
   return pieces.map((p, i) => {
@@ -55,21 +55,7 @@ function Pieces({ pieces }: { pieces: Piece[] }) {
 function TimeBar({ notice, paused }: { notice: Notice; paused: boolean }) {
   const clock = useClock()
   const [start] = useState(() => timeLeft(notice.timer, clock.now()))
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-on-surface/10"
-    >
-      <div
-        style={{
-          animationDuration: `${start}ms`,
-          animationPlayState: paused ? 'paused' : 'running',
-          ['--notice-from' as string]: start / NOTICE_MS,
-        }}
-        className={`h-full origin-left bg-primary ${FUNCTIONAL.countdown}`}
-      />
-    </div>
-  )
+  return <ToastBar remaining={start} duration={NOTICE_MS} paused={paused} />
 }
 
 function NoticeCard({ notice, paused }: { notice: Notice; paused: boolean }) {
@@ -149,6 +135,7 @@ function AccountNotices() {
 export function NoticeStack({ sessions }: { sessions: readonly AccountSession[] }) {
   return (
     <ToastRegion kind="notifications">
+      <ModelDownloadNotices />
       {sessions.map(session => (
         <AccountProvider key={session.renderKey} session={session}>
           <AccountNotices />

@@ -1,4 +1,6 @@
 import type { Cancel } from '../clock'
+import { transcriptionAsset } from '../api/local_model'
+import { inShell } from '../platform/desktop'
 import { time } from '../platform/time'
 import type { Job, Reply } from './local.worker'
 import { localModel } from './local_models'
@@ -12,6 +14,7 @@ interface Options {
 
 interface Task extends Options {
   job: Job
+  boot?: Cancel
   resolve: (text: string) => void
   reject: (reason: unknown) => void
   cancel: () => void
@@ -20,7 +23,7 @@ interface Task extends Options {
 // One inference at a time, including when a voice note and live captions overlap.
 // A queued cancellation never interrupts someone else's current request.
 const queue: Task[] = []
-let engine: { worker: Worker; model: string } | undefined
+let engine: { worker: Worker; model: string; url?: string } | undefined
 let idle: Cancel | undefined
 const removing = new Set<string>()
 
@@ -28,6 +31,7 @@ function stop() {
   idle?.()
   idle = undefined
   engine?.worker.terminate()
+  if (engine?.url) URL.revokeObjectURL(engine.url)
   engine = undefined
 }
 
@@ -35,6 +39,7 @@ function finish(task: Task, result: { text: string } | { error: unknown }) {
   const at = queue.indexOf(task)
   if (at < 0) return
   queue.splice(at, 1)
+  task.boot?.()
   task.signal.removeEventListener('abort', task.cancel)
   if ('error' in result) {
     if (at === 0) stop()
@@ -51,7 +56,7 @@ function finish(task: Task, result: { text: string } | { error: unknown }) {
   }
 }
 
-function start(task: Task) {
+async function start(task: Task) {
   // Several pending jobs can share one account or call lifetime. Its first abort
   // listener can reach the next job before that job's own listener has run.
   if (task.signal.aborted) return task.cancel()
@@ -62,17 +67,46 @@ function start(task: Task) {
     })
   try {
     idle?.()
+    let runtime: ArrayBuffer | undefined
     if (engine?.model !== job.model) {
       stop()
-      engine = {
-        model: job.model,
-        worker: new Worker(new URL('./local.worker.ts', import.meta.url), { type: 'module' }),
+      // Some WebViews neither boot a rejected worker nor deliver an error event.
+      // Bound only startup, never the model download or audio processing.
+      const boot = new AbortController()
+      const timeout = time().after(60_000, failed)
+      task.boot = () => {
+        timeout()
+        boot.abort()
+      }
+      if (inShell()) {
+        // WKWebView can load packaged assets in the page but decline to resolve
+        // a custom-scheme worker or a module imported by that worker.
+        const [script, binary] = await Promise.all([
+          transcriptionAsset('worker.js', boot.signal),
+          transcriptionAsset('ort.wasm', boot.signal),
+        ])
+        if (queue[0] !== task || task.signal.aborted) return
+        const url = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }))
+        try {
+          engine = { model: job.model, worker: new Worker(url, { type: 'module' }), url }
+        } catch (error) {
+          URL.revokeObjectURL(url)
+          throw error
+        }
+        runtime = binary
+      } else {
+        engine = {
+          model: job.model,
+          worker: new Worker('/transcription/worker.js', { type: 'module' }),
+        }
       }
     }
     const { worker } = engine
     worker.onerror = worker.onmessageerror = failed
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
       if (queue[0] !== task) return
+      task.boot?.()
+      task.boot = undefined
       if ('error' in data) return finish(task, { error: new Error(data.error) })
       if ('progress' in data) {
         task.onProgress?.(data.progress)
@@ -83,7 +117,9 @@ function start(task: Task) {
     }
     // Only copy the requested slice. The player may still need the original buffer.
     const samples = job.samples?.slice()
-    worker.postMessage({ ...job, samples }, samples ? [samples.buffer] : [])
+    const transfer: Transferable[] = samples ? [samples.buffer] : []
+    if (runtime) transfer.push(runtime)
+    worker.postMessage(runtime ? { ...job, samples, runtime } : { ...job, samples }, transfer)
   } catch {
     failed()
   }

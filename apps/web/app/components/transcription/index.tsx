@@ -6,9 +6,10 @@ import type { CallClaim } from '../../lib/client/calls'
 import { client } from '../../lib/client/client'
 import { useCallClaim } from '../../lib/client/react'
 import { approvedTranscriber, type Plan } from '../../lib/transcription'
+import { modelDownloads } from '../../lib/transcription/download'
 import { Button } from '../controls'
 import { TranscriptDialog } from './dialog'
-import { useInstalled, useOptions } from './model'
+import { useDownloading, useInstalled, useOptions } from './model'
 
 export { TranscriptionSettings } from './settings'
 
@@ -24,6 +25,7 @@ export function TranscriptAction(props: ActionProps) {
 }
 
 function Action({ source, name, open, onClose }: ActionProps) {
+  const { plan } = useOptions()
   const [shown, setShown] = useState(open === true)
   return (
     <>
@@ -33,7 +35,7 @@ function Action({ source, name, open, onClose }: ActionProps) {
           aria-haspopup="dialog"
           onClick={e => {
             e.stopPropagation()
-            setShown(true)
+            if (!modelDownloads.reveal(plan)) setShown(true)
           }}
         >
           Transcribe
@@ -70,12 +72,14 @@ export function useCaptionSession() {
   const { account, plan } = useOptions()
   const { prefs } = plan
   const local = prefs.provider === 'local'
+  const downloading = useDownloading(prefs.model)
   const installed = useInstalled(local && prefs.automatic ? prefs.model : null)
   const enabled =
     claim?.account === account &&
     local &&
     prefs.automatic &&
     installed === true &&
+    !downloading &&
     stopped.get(claim) !== plan.signal
   const [pending, setPending] = useState<Plan | null>(null)
   const [active, setActive] = useState<Active | null>(null)
@@ -93,6 +97,18 @@ export function useCaptionSession() {
     if (claim?.current() && local && prefs.automatic) stopped.set(claim, plan.signal)
     clear()
   }, [claim, clear, local, plan, prefs])
+
+  // An install in another account or view must not turn captions on mid-call.
+  // A manual grant for this call still clears the stop below.
+  useLayoutEffect(() => {
+    if (
+      claim?.account === account &&
+      local &&
+      prefs.automatic &&
+      (downloading || installed === false)
+    )
+      stopped.set(claim, plan.signal)
+  }, [account, claim, local, prefs.automatic, downloading, installed, plan])
 
   useLayoutEffect(() => {
     clear()
@@ -124,6 +140,7 @@ export function useCaptionSession() {
   const start = useCallback(() => {
     if (plan.signal.aborted || running.current || !claim?.current() || claim.account !== account)
       return
+    if (modelDownloads.reveal(plan)) return
     if (enabled) grant()
     else if (!local && !prefs.endpoint)
       setError('Set a transcription endpoint in Accessibility first.')
@@ -142,7 +159,7 @@ export function useCaptionSession() {
   return {
     active: active?.plan === plan && !active.controller.signal.aborted,
     enabled,
-    busy: pending === plan,
+    busy: pending === plan && !(local && downloading),
     error,
     start,
     stop,

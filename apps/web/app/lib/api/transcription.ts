@@ -1,3 +1,4 @@
+import { combineSignals } from '../abort'
 import { time } from '../platform/time'
 import { obj, parseJson, str } from '../schema'
 import { TO_REQUEST, type Secret } from '../secret'
@@ -63,8 +64,13 @@ export async function readAudioBytes(
       const url = new URL(source, globalThis.location?.href)
       if (!['blob:', 'https:', 'http:'].includes(url.protocol) || url.username || url.password)
         throw new Error()
-      const stop = AbortSignal.any([signal, time().deadline(90_000)])
-      bytes = await bounded(await fetch(url.href, { ...privacy, signal: stop }), maxBytes, stop)
+      const { signal: stop, dispose } = combineSignals(signal, time().deadline(90_000))
+      try {
+        bytes = await bounded(await fetch(url.href, { ...privacy, signal: stop }), maxBytes, stop)
+        stop.throwIfAborted()
+      } finally {
+        dispose()
+      }
     } else {
       if (!source.size || source.size > maxBytes) throw new Error()
       bytes = await source.arrayBuffer()
@@ -94,7 +100,6 @@ export async function sendAudio(target: TranscriptionTarget, audio: Blob, signal
   const endpoint = transcriptionEndpoint(target.endpoint)
   if (!endpoint || endpoint !== target.endpoint || !target.endpointModel.trim())
     throw new Error('Check the transcription endpoint and model in Accessibility.')
-  const stop = AbortSignal.any([signal, time().deadline(120_000)])
   const body = new FormData()
   body.set('model', target.endpointModel)
   body.set('file', audio, 'audio.wav')
@@ -102,6 +107,7 @@ export async function sendAudio(target: TranscriptionTarget, audio: Blob, signal
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (target.key) headers.Authorization = 'Bearer ' + target.key.reveal(TO_REQUEST)
   let response: Response | undefined
+  const { signal: stop, dispose } = combineSignals(signal, time().deadline(120_000))
   try {
     response = await fetch(endpoint, { ...privacy, method: 'POST', headers, body, signal: stop })
     const bytes = await bounded(response, 256 * 1024, stop)
@@ -118,6 +124,8 @@ export async function sendAudio(target: TranscriptionTarget, audio: Blob, signal
       throw new Error(
         `Transcription failed (HTTP ${response.status}). Check the model and API key.`
       )
+  } finally {
+    dispose()
   }
   throw new Error('Expected a JSON transcription response with a text field.')
 }

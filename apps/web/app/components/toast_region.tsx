@@ -13,6 +13,7 @@ import {
 } from 'react'
 import { restoreLayerFocus } from '../lib/layer_focus'
 import { visibleControl } from '../lib/focusable'
+import { FUNCTIONAL } from '../lib/motion/functional'
 import { plays } from '../lib/motion/play'
 import { Stack } from './layout'
 
@@ -123,6 +124,7 @@ export function useToastCard(dismiss: () => void) {
     dismiss()
   }
   return {
+    card,
     close,
     frame: {
       ref: plays('toast', card),
@@ -136,4 +138,35 @@ export function useToastCard(dismiss: () => void) {
       },
     },
   }
+}
+
+// Timed notifications count down. A task uses the same bottom edge but gets
+// its value from the operation, independent of hover, time and motion settings.
+export function ToastBar(
+  props:
+    { remaining: number; duration: number; paused: boolean } | { percent: number; label: string }
+) {
+  const progress = 'percent' in props
+  return (
+    <div
+      aria-hidden={progress ? undefined : true}
+      role={progress ? 'progressbar' : undefined}
+      aria-label={progress ? props.label : undefined}
+      aria-valuenow={progress ? props.percent : undefined}
+      className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-on-surface/10"
+    >
+      <div
+        style={
+          progress
+            ? { transform: `scaleX(${props.percent / 100})` }
+            : {
+                animationDuration: `${props.remaining}ms`,
+                animationPlayState: props.paused ? 'paused' : 'running',
+                ['--notice-from' as string]: props.remaining / props.duration,
+              }
+        }
+        className={`h-full origin-left bg-primary ${progress ? '' : FUNCTIONAL.countdown}`}
+      />
+    </div>
+  )
 }

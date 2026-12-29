@@ -13,6 +13,7 @@ import {
   type Plan,
 } from '../../lib/transcription'
 import { viewKey } from '../../lib/view'
+import { modelDownloads } from '../../lib/transcription/download'
 import { Button } from '../controls'
 import { Covered } from '../covered'
 import { Row, Stack } from '../layout'
@@ -26,6 +27,7 @@ type Props = { onClose(): void } & (
 )
 type Step =
   | { kind: 'ask'; download: boolean }
+  | { kind: 'downloading' }
   | { kind: 'busy'; label: string; fraction?: number }
   | { kind: 'error'; message: string }
   | { kind: 'done'; text: string }
@@ -97,10 +99,19 @@ export function TranscriptDialog({ source, name, onReady, onClose }: Props) {
     try {
       signal.throwIfAborted()
       if (download) {
-        const label = 'Downloading and preparing Whisper…'
-        working(label)
-        await downloadModel(prefs.model, signal, n => working(label, n))
+        const here = account.store.navigationMark()
+        const shown = client.shownVersion()
+        setStep({ kind: 'downloading' })
+        const ready = await downloadModel(plan)
         signal.throwIfAborted()
+        // A second navigation can start before a changed view reaches the store.
+        if (
+          !ready ||
+          plan.signal.aborted ||
+          here !== account.store.navigationMark() ||
+          shown !== client.shownVersion()
+        )
+          return close()
       }
       if (local) options.approvedModel = prefs.model
       if (onReady) return onReady()
@@ -126,9 +137,11 @@ export function TranscriptDialog({ source, name, onReady, onClose }: Props) {
       setStep({ kind: 'ask', download: false })
       return
     }
+    if (modelDownloads.reveal(plan)) return close()
     setStep({ kind: 'busy', label: 'Checking for a downloaded model…' })
     const installed = await hasLocalModel(prefs.model).catch(() => false)
     if (signal.aborted) return
+    if (modelDownloads.reveal(plan)) return close()
     if (installed && (options.approvedModel === prefs.model || prefs.automatic)) {
       void run(signal, false)
     } else setStep({ kind: 'ask', download: !installed })
@@ -197,6 +210,10 @@ export function TranscriptDialog({ source, name, onReady, onClose }: Props) {
   }
   const needsEndpoint = !local && !prefs.endpoint
   const live = !!onReady
+
+  // Keep only the original view's cancellation checks mounted while the
+  // notification owns progress. Leaving this view drops the continuation.
+  if (step.kind === 'downloading') return null
 
   return (
     <TopDialog

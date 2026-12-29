@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { thresholdOf } from '../../public/worklets/mic_gate.js'
 import { appAsset, type AppAsset } from './api/public'
 import { getBasePath } from './basePath'
+import { wasmSimd } from './capabilities'
 import type { Cancel } from './clock'
 import { mediaHardware } from './platform/media_devices'
 import type { VoiceDevices } from './voice_devices'
@@ -95,14 +96,8 @@ const NOISE_NODE: Record<NoiseModel, string> = {
   gtcrn: '@sapphi-red/web-noise-suppressor/gtcrn',
 }
 
-// A module that validates only where WebAssembly has SIMD.
-const SIMD_PROBE = new Uint8Array([
-  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15,
-  253, 98, 11,
-])
-
 const moduleOf = (model: NoiseModel): AppAsset =>
-  model === 'rnnoise' && WebAssembly.validate(SIMD_PROBE) ? 'rnnoiseSimd' : model
+  model === 'rnnoise' && wasmSimd() ? 'rnnoiseSimd' : model
 
 // The node of `model` in `context`: its worklet and its module, both from this instance.
 async function suppressor(context: AudioContext, model: NoiseModel, signal: AbortSignal) {

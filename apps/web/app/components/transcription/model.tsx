@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { fmtSize } from '../../lib/bytes'
 import { useAccount, useStore } from '../../lib/client/react'
 import { useLive } from '../../lib/place/react'
+import { modelDownloads } from '../../lib/transcription/download'
 import {
   LOCAL_MODELS,
   hasLocalModel,
@@ -32,6 +33,12 @@ export function useOptions() {
   useStore(s => s.me?.username)
   const options = transcriptionOptions(account)
   return { account, options, plan: useLive(options.state) }
+}
+
+// Progress ticks only redraw the notification.
+export function useDownloading(model: string) {
+  const active = () => modelDownloads.active(model)
+  return useSyncExternalStore(modelDownloads.jobs.subscribe, active, active)
 }
 
 export function useInstalled(model: string | null) {
