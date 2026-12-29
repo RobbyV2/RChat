@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { client } from '../client/client'
+import { watchCallCues } from '../call_sounds'
 import { remoteCallAction, RemoteVoiceSeat, relaySignal, voiceBlock } from '../remote/voice'
 import { defaultRelays } from '../relays'
 import { remoteEvent, sendRemote, watchRemote } from '../remote/stream'
@@ -169,6 +170,31 @@ test('voice moderation and call shortcuts respect forced mutes, stage changes an
   expect(seat.audible()).toHaveLength(0)
   press('disconnect')
   expect(client.calls.current()).toBeNull()
+})
+
+test('remote voice cues follow accepted seat controls, without echoing local state or moderation', async () => {
+  const { account, seat, join, heard } = call()
+  const cues: string[] = []
+  own(
+    watchCallCues(
+      client.calls,
+      (_, sound) => cues.push(sound),
+      () => {}
+    ),
+    stop => stop()
+  )
+  await join()
+  account.store.getState().toggleMute()
+  const press = remoteCallAction(client.calls.current()!)!
+  press('toggleMute')
+  seat.toggleMute()
+  seat.toggleDeafen()
+  press('toggleDeafen')
+  press('toggleMute')
+  heard({ type: 'voice_muted', username: me, server: 'club', channel_id: 12, muted: true })
+  press('toggleMute')
+  seat.leave()
+  expect(cues).toEqual(['join', 'unmute', 'mute', 'deafen', 'undeafen', 'unmute', 'leave'])
 })
 
 test('guests and disabled accounts cannot open voice, and disconnects invalidate pending capture', async () => {

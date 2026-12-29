@@ -8,6 +8,7 @@ import { RtcManager, JoinAborted } from './rtc'
 import { voiceStatus, voiceStatusText, type SeatAudio } from './voice_status'
 import type { MessageLocation, RoomVoiceMsg, VoiceMsg, WsEvent } from './types'
 import { RoomVoiceSeat } from './visit/room_voice'
+import { GuestMicSounds, watchPushMute } from './call_sounds'
 import {
   frameChannelKey,
   parentOrigin,
@@ -127,6 +128,8 @@ export class WidgetConnection {
   })
   private ice: RTCConfiguration = { iceServers: [] }
   readonly devices = new VoiceDevices(null)
+  private sounds = new GuestMicSounds()
+  private offPushMute?: Cancel
   private readonly mic = deviceMic(micGate, () => this.devices)
   readonly rtc = new RtcManager({
     send: msg => this.signal(msg),
@@ -547,6 +550,10 @@ export class WidgetConnection {
           if (this.joining && this.rtc.active() && event.users.includes(this.name)) {
             this.inVoice = true
             this.joining = false
+            this.offPushMute = watchPushMute(
+              () => this.userMuted || this.silenced.includes(this.name),
+              muted => this.sounds.change(this.devices, muted)
+            )
           }
           if (this.inVoice) this.rtc.sync(event.users)
           break
@@ -681,10 +688,14 @@ export class WidgetConnection {
     if (!this.inVoice || this.silenced.includes(this.name)) return
     this.userMuted = !this.userMuted
     this.rtc.setMuted(this.userMuted)
+    this.sounds.change(this.devices, this.userMuted)
     this.signal({ type: 'voice_audio', muted: this.userMuted, deafened: false })
     this.changed()
   }
   private release() {
+    this.offPushMute?.()
+    this.offPushMute = undefined
+    this.sounds.close()
     this.roomVoice.leave()
     this.inVoice = false
     this.joining = false

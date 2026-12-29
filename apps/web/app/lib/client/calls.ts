@@ -15,7 +15,11 @@ export interface CallSource {
   // Federated voice rosters and deafen state also live outside the account store.
   remoteVoice?: {
     me: string
-    view: Live<{ status: string; users: readonly string[]; audio: { deafened: boolean } }>
+    view: Live<{
+      status: string
+      users: readonly string[]
+      audio: { muted: boolean; deafened: boolean }
+    }>
   }
 }
 

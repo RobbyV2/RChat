@@ -1,4 +1,5 @@
 import { decode, type VoiceStageState } from '../api/gen'
+import { callControl } from '../call_sounds'
 import type { CallClaim } from '../client/calls'
 import { client } from '../client/client'
 import type { AccountSession } from '../client/session'
@@ -345,12 +346,14 @@ export class RemoteVoiceSeat {
     if (this.silenced(this.me) || this.view.get().status !== 'joined') return
     this.view.set(s => ({ ...s, audio: toggleMicAudio(s.audio) }))
     this.audio()
+    callControl(this.view, this.view.get().audio.muted ? 'mute' : 'unmute')
   }
 
   toggleDeafen() {
     if (this.view.get().status !== 'joined') return
     this.view.set(s => ({ ...s, audio: toggleDeafenAudio(s.audio) }))
     this.audio()
+    callControl(this.view, this.view.get().audio.deafened ? 'deafen' : 'undeafen')
   }
 
   async camera() {

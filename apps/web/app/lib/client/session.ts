@@ -156,6 +156,7 @@ export class AccountSession {
       post: (id, ch, content) => postRoomGuest(this, id, ch, { content }),
     })
     this.roomVoice = new RoomVoiceSeat({
+      account: this,
       mic: this.mic,
       send: msg => conn.ws.sendRoomVoice(msg),
       name: () => this.store.getState().guestVoiceName,

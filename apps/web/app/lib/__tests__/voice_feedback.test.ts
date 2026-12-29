@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { CallPlayer } from '../call_samples'
 import { DEVICE_TIMEOUT_MS, DeviceSurvey } from '../device_list'
 import { startMicTest, stopMicTest, useMicTest } from '../mic_test'
 import { mediaHardware } from '../platform/media_devices'
@@ -122,5 +123,19 @@ test('a failed speaker route releases the microphone test', async () => {
   expect(useMicTest.getState().running).toBe(false)
   expect(useMicTest.getState().error).toContain('speakers')
   expect(stopped()).toBe(true)
+  expect(clock.pending).toBe(0)
+})
+
+test('late speaker selection cannot replay an old mic or deafen change', async () => {
+  const { clock, sounds, waiting, devices } = setup()
+  await devices.choose('audiooutput', 'headphones')
+  const player = new CallPlayer(devices)
+  player.play('mute', 80)
+  player.play('deafen', 80)
+  await drain()
+  clock.advance(251)
+  waiting[0]()
+  await drain()
+  expect(sounds).toEqual([])
   expect(clock.pending).toBe(0)
 })

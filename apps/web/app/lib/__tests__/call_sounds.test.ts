@@ -1,10 +1,21 @@
 import { expect, test } from 'bun:test'
 import { CallPlayer } from '../call_samples'
-import { canRing, ringWhileShown, soundPrefs, watchCallCues, watchCallSounds } from '../call_sounds'
+import {
+  callControl,
+  canRing,
+  ringWhileShown,
+  saveSounds,
+  soundPrefs,
+  watchCallCues,
+  watchCallSounds,
+} from '../call_sounds'
 import { CallGuard } from '../client/calls'
+import { micGate } from '../mic_gate'
 import { EMPTY_NOTIFY } from '../notify'
 import { cell } from '../place/live'
 import type { CallSession } from '../store_types'
+import { DEFAULT_VOICE_INPUT } from '../voice_input'
+import { WidgetConnection } from '../widget_connection'
 import { drain } from './fixtures'
 import { callSource } from './helpers/call_source'
 import { own } from './helpers/fixture'
@@ -141,7 +152,7 @@ test('a P2P room follows the claimed identity even if media or the roster is loa
 test('federated stages use the holder roster and mute state', async () => {
   const { calls, account, heard } = watch()
   const me = 'alice@host'
-  const view = cell({ status: 'joining', users: [me], audio: { deafened: false } })
+  const view = cell({ status: 'joining', users: [me], audio: { muted: true, deafened: false } })
   const claim = await calls.request(
     {
       ...callSource(account, 'voice'),
@@ -151,10 +162,121 @@ test('federated stages use the holder roster and mute state', async () => {
   )
   view.set(s => ({ ...s, status: 'joined', users: [me, 'bob'] }))
   view.set(s => ({ ...s, users: [me] }))
-  view.set(s => ({ ...s, users: [me, 'bob'], audio: { deafened: true } }))
-  view.set({ status: 'idle', users: [], audio: { deafened: false } })
+  view.set(s => ({ ...s, users: [me, 'bob'], audio: { muted: true, deafened: true } }))
+  view.set({ status: 'idle', users: [], audio: { muted: true, deafened: false } })
   claim?.release()
   expect(heard).toEqual(['join', 'departure'])
+})
+
+test('one sound per accepted local control, with no extra mute on deafen or automatic stage changes', async () => {
+  testClock()
+  const { account, calls, heard } = watch()
+  const { store } = account
+  const { toggleMute, toggleDeafen } = store.getState()
+  const claim = await calls.request(callSource(account, 'voice'), () => {})
+  store.setState({ voice: { server: 'den', channelId: 3 }, voiceUsers: { 3: ['alice'] } })
+  toggleMute()
+  toggleDeafen()
+  callControl(account, 'playback-on')
+  toggleDeafen()
+  expect(store.getState().selfAudio.muted).toBe(true)
+  toggleMute()
+  callControl(account, 'playback-off')
+  callControl(account, 'playback-on')
+  toggleDeafen()
+  toggleMute()
+  store.getState().applyWsEvent({
+    type: 'voice_stage',
+    server: 'den',
+    channel_id: 3,
+    stage: {
+      live: true,
+      mode: 'stage',
+      topic: null,
+      event_id: null,
+      speakers: [],
+      hands: [],
+      muted: [],
+      spotlight: [],
+    },
+  })
+  expect(store.getState().selfAudio.muted).toBe(true)
+  toggleMute()
+  claim?.release()
+  toggleDeafen()
+  expect(heard).toEqual([
+    'join',
+    'mute',
+    'deafen',
+    'undeafen',
+    'unmute',
+    'playback-off',
+    'playback-on',
+    'deafen',
+    'unmute',
+    'leave',
+  ])
+})
+
+test('hosted and direct calls, P2P DMs and room controls follow only the current account', async () => {
+  const { account, calls, heard } = watch()
+  const other = testAccount('bob')
+  const app = createPeerFixture(account, 'alice')
+  app.callRtc.active = () => true
+  for (const kind of ['rtc', 'p2p', 'p2p-call', 'p2p-voice'] as const) {
+    const source = callSource(account, kind === 'rtc' || kind === 'p2p' ? 'dm' : kind, app.localId)
+    const claim = await calls.request(source, () => {})
+    if (kind === 'p2p-call') app.useP2p.setState({ call: { ...contact, state: 'active' } })
+    else if (kind === 'p2p-voice') {
+      const voice = { stage: [{ ik: 'me', video: false, muted: false, deafened: false }] }
+      app.useP2p.setState({
+        me: 'me',
+        voice: { room: 'room', ch: 'stage' },
+        servers: { room: peerServerView('room', 'me', { voice }) },
+      })
+    } else account.store.setState({ call: { ...incoming, kind, state: 'active' } })
+    other.store.getState().toggleDeafen()
+    const { toggleMute, toggleDeafen } = account.store.getState()
+    toggleMute()
+    toggleMute()
+    toggleDeafen()
+    toggleDeafen()
+    claim?.release()
+    account.store.setState({ call: null })
+    expect(heard.splice(0)).toEqual([
+      'join',
+      'mute',
+      'unmute',
+      'deafen',
+      'undeafen',
+      kind === 'p2p-voice' ? 'leave' : 'ended',
+    ])
+  }
+})
+
+test('push-to-mute follows the first and last key, ignores closed mics and never duplicates push-to-talk', async () => {
+  const { account, calls, heard } = watch()
+  own(micGate.settings(), previous => micGate.configure(previous))
+  micGate.configure(DEFAULT_VOICE_INPUT)
+  const claim = await calls.request(callSource(account, 'dm'), () => {})
+  account.store.setState({ call: { ...incoming, state: 'active' } })
+  micGate.press('mute', 'a')
+  micGate.press('mute', 'b')
+  micGate.release('mute', 'b')
+  micGate.release('mute', 'a')
+  account.store.getState().toggleMute()
+  micGate.press('mute', 'a')
+  micGate.releaseAll()
+  account.store.getState().toggleMute()
+  account.rtc.muted = true
+  micGate.press('mute', 'a')
+  micGate.release('mute', 'a')
+  account.rtc.muted = false
+  micGate.configure({ ...DEFAULT_VOICE_INPUT, mode: 'ptt', sounds: true })
+  micGate.press('talk', 'a')
+  micGate.releaseAll()
+  claim?.release()
+  expect(heard).toEqual(['join', 'mute', 'unmute', 'mute', 'unmute', 'ended'])
 })
 
 test('incoming sounds respect the recipient, alert tab, mute, quiet hours, P2P and acceptance', async () => {
@@ -268,6 +390,84 @@ test('a blocked ringtone resumes on gesture only while ringing, one-shot cues ne
   page.dispatchEvent(new Event('keydown'))
   expect(heard).toEqual(['/sounds/call/incoming.mp3'])
   page.dispatchEvent(new Event('pagehide'))
+  expect(playing.size).toBe(0)
+})
+
+test('mic and listening feedback follow the call preference, volume, quiet hours and place mute', async () => {
+  const { account, clock, heard, playing } = playback()
+  const calls = new CallGuard()
+  own(soundPrefs.get(), original => soundPrefs.set(original))
+  own(watchCallSounds(calls), stop => stop())
+  const claim = await calls.request(callSource(account, 'dm'), () => {})
+  account.store.setState({ call: { ...incoming, state: 'active' } })
+  soundPrefs.set(p => ({ ...p, volume: 37 }))
+  const { toggleMute, toggleDeafen } = account.store.getState()
+  toggleMute()
+  expect([...playing].map(p => [p.src, p.volume])).toEqual([['/sounds/call/mute.mp3', 0.37]])
+  toggleDeafen()
+  expect([...playing].map(p => p.src)).toEqual(['/sounds/call/deafen.mp3'])
+  toggleDeafen()
+  soundPrefs.set(p => ({ ...p, calls: false }))
+  expect(playing.size).toBe(0)
+  toggleMute()
+  soundPrefs.set(p => ({ ...p, calls: true, volume: 0 }))
+  toggleMute()
+  soundPrefs.set(p => ({ ...p, volume: 80 }))
+  account.store.setState({ notifyPrefs: { ...EMPTY_NOTIFY, dms: { 1: { muteUntil: 'forever' } } } })
+  toggleMute()
+  clock.set(Date.UTC(2026, 1, 1, 1, 30))
+  account.store.setState({
+    notifyPrefs: { ...EMPTY_NOTIFY, quietHours: { start: 60, end: 120, zone: 'UTC' } },
+  })
+  toggleDeafen()
+  toggleDeafen()
+  claim?.release()
+  expect(heard).toEqual(
+    ['join', 'mute', 'deafen', 'undeafen'].map(s => '/sounds/call/' + s + '.mp3')
+  )
+})
+
+test('published-room guest controls mute locally and stop playing when the seat closes', () => {
+  const { account, heard, playing } = playback()
+  own(soundPrefs.get(), original => soundPrefs.set(original))
+  const seat = account.roomVoice
+  seat.view.setState({ inVoice: true, at: { publication: 'park', ch: 'voice' } })
+  seat.toggleMute()
+  seat.toggleMute()
+  seat.view.setState({ hushed: true })
+  seat.toggleMute()
+  expect(heard).toEqual(['/sounds/call/mute.mp3', '/sounds/call/unmute.mp3'])
+  seat.lost()
+  expect(playing.size).toBe(0)
+})
+
+test('widget mic buttons and shortcuts respect the device volume and staff mutes', () => {
+  const { page, heard, playing } = playback()
+  const globals = globalThis as unknown as Record<string, unknown>
+  const location = new URL('https://frame.example/widget/')
+  own(globals.location, previous => {
+    globals.location = previous
+  })
+  Object.assign(page, { parent: page, location })
+  globals.location = location
+  const key = 'rchat_call_sounds'
+  own(localStorage.getItem(key), value =>
+    value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value)
+  )
+  own(soundPrefs.get(), old => soundPrefs.set(old))
+  const widget = own(new WidgetConnection('a'.repeat(32), () => {}), w => w.destroy())
+  widget.name = 'guest'
+  widget.inVoice = true
+  saveSounds({ calls: true, volume: 35 })
+  widget.mute()
+  expect([...playing].map(p => p.volume)).toEqual([0.35])
+  widget.voiceAction('toggleMute')
+  widget.silenced = ['guest']
+  widget.mute()
+  widget.silenced = []
+  saveSounds({ calls: false })
+  widget.mute()
+  expect(heard).toEqual(['/sounds/call/mute.mp3', '/sounds/call/unmute.mp3'])
   expect(playing.size).toBe(0)
 })
 

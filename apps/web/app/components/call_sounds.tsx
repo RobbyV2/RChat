@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CallPlayer, type CallSample } from '../lib/call_samples'
+import { CallPlayer, type CallCue, type CallSample } from '../lib/call_samples'
 import { saveSounds, soundPrefs, watchCallSounds, type CallSoundPrefs } from '../lib/call_sounds'
 import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
@@ -23,7 +23,13 @@ const samples = {
   arrival: 'Someone joined',
   departure: 'Someone left',
   ended: 'Call ended',
-} as const
+  mute: 'Microphone muted',
+  unmute: 'Microphone unmuted',
+  deafen: 'Deafened',
+  undeafen: 'Undeafened',
+  'playback-off': 'Person or stream muted',
+  'playback-on': 'Person or stream unmuted',
+} satisfies Record<CallCue | 'incoming', string>
 
 export function CallSoundSettings() {
   const account = useAccount()
@@ -55,7 +61,7 @@ export function CallSoundSettings() {
       />
       <SettingSwitch
         label="Your call sounds"
-        hint="When you join or leave voice, or a call ends."
+        hint="When you join or leave, a call ends, or you use mute, push to mute or deafen."
         value={prefs.calls}
         onChange={calls => change({ calls })}
       />

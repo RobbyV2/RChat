@@ -2,13 +2,18 @@
 // https://github.com/sgossner/VCSL/tree/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones
 // Struck Idiophones → Marimba (Outrigger, med, G2/C4/G4/B4) and
 // Vibraphone → Soft Mallets (v1, C3/G3/B3/D4/A4/C5).
-// Trimmed, equalized, arranged and level matched for RChat. No peer media enters this player.
+// The mic switches use the talk strikes at 75% speed. Deafen and playback use
+// short cuts of the first strikes of ended and leave. No peer media enters this player.
 import type { Cancel } from './clock'
 import { time } from './platform/time'
 import type { VoiceDevices } from './voice_devices'
 
-export type CallCue = 'join' | 'leave' | 'arrival' | 'departure' | 'ended'
+const controls = ['mute', 'unmute', 'deafen', 'undeafen', 'playback-off', 'playback-on'] as const
+export type ControlCue = (typeof controls)[number]
+export type CallCue = 'join' | 'leave' | 'arrival' | 'departure' | 'ended' | ControlCue
 export type CallSample = CallCue | 'incoming' | 'talk-on' | 'talk-off'
+
+const short = new Set<CallSample>(['talk-on', 'talk-off', ...controls])
 
 // Keep the route through rapid changes (e.g. a short press before the speaker
 // choice resolves). An earlier request can never play over a later one.
@@ -38,7 +43,7 @@ export class CallPlayer {
       audio.src = '/sounds/call/' + sample + '.mp3'
       if (!repeat) {
         // A hidden tab or a slow output switch must not queue stale feedback.
-        this.deadline = time().after(sample.startsWith('talk-') ? 250 : 500, this.close)
+        this.deadline = time().after(short.has(sample) ? 250 : 500, this.close)
         audio.onplaying = () => {
           this.deadline?.()
           this.deadline = undefined

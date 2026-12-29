@@ -1,14 +1,16 @@
-import { CallPlayer, type CallCue } from './call_samples'
+import { CallPlayer, type CallCue, type ControlCue } from './call_samples'
 import { claimApp, type CallClaim, type CallGuard } from './client/calls'
 import type { AccountSession } from './client/session'
 import type { Cancel } from './clock'
 import { voiceSelf } from './guest_voice'
+import { micGate } from './mic_gate'
 import { allowsAlert, pingToast, resolve, type NotifyScope } from './notify'
 import type { P2pApp } from './p2p/app/runtime'
 import { cell } from './place/live'
 import { desktopInfo, inShell, watchTray } from './platform/desktop'
 import { bool, int, obj } from './schema'
 import { defineSetting, versioned } from './settings'
+import type { VoiceDevices } from './voice_devices'
 
 const defaults = { incoming: true, calls: true, people: true, volume: 80 }
 export type CallSoundPrefs = typeof defaults
@@ -36,6 +38,47 @@ function audible(account: AccountSession, scope: NotifyScope | null, incoming = 
     allowsAlert(notifyPrefs, incoming ? 'calls' : null, now) &&
     (!scope || pingToast(resolve(notifyPrefs, scope, now)))
   )
+}
+
+// A local control reports the choice it accepted. Reading mute changes from the
+// roster would also play on stage moderation, reconnects and the reset on leave.
+type ControlSource = AccountSession | NonNullable<CallClaim['remoteVoice']>['view']
+const controls = new WeakMap<ControlSource, (sound: ControlCue) => void>()
+export const callControl = (source: ControlSource, sound: ControlCue) =>
+  controls.get(source)?.(sound)
+
+// Several keys can hold push-to-mute at once. The separate push-to-talk setting
+// owns its gate sounds, including the configurable delay on release.
+export function watchPushMute(muted: () => boolean, play: (muted: boolean) => void) {
+  let held = micGate.holding('mute')
+  return micGate.subscribe(() => {
+    const next = micGate.holding('mute')
+    if (next === held) return
+    held = next
+    if (micGate.settings().mode === 'activity' && !micGate.recordingKeys() && !muted()) play(next)
+  })
+}
+
+let trayMuted = inShell() && !!desktopInfo()
+
+// Guest seats in published rooms and embedded widgets own their media outside
+// the call guard. The widget has no settings host, so read the device preference.
+export class GuestMicSounds {
+  private player?: CallPlayer
+
+  change(devices: VoiceDevices, muted: boolean, account?: AccountSession) {
+    this.close()
+    const prefs = account ? soundPrefs.get() : setting.read()
+    if (trayMuted || !prefs.calls || !prefs.volume) return
+    if (account && (account.store.getState().selfAudio.deafened || !audible(account, null))) return
+    this.player = new CallPlayer(devices)
+    this.player.play(muted ? 'mute' : 'unmute', prefs.volume)
+  }
+
+  close() {
+    this.player?.close()
+    this.player = undefined
+  }
 }
 
 // One active tab delivers hosted alerts. P2P calls already run in one tab per identity.
@@ -104,7 +147,8 @@ export function watchCallCues(
     let roster: readonly unknown[] | undefined
     let people = new Set<string>()
     const play = (sample: CallCue) => {
-      if (!deafened && audible(account, scope)) cue(account, sample)
+      // Confirm deafen once, then silence everything until the listener returns.
+      if ((!deafened || sample === 'deafen') && audible(account, scope)) cue(account, sample)
     }
     let initial = true
     const join = () => {
@@ -170,12 +214,28 @@ export function watchCallCues(
         }
       }
     }
+    const source = remoteVoice?.view ?? account
+    const control = (sound: ControlCue) => {
+      if (claim.current() && (joined || outgoing)) play(sound)
+    }
+    controls.set(source, control)
     const stops = [
       account.store.subscribe(update),
       peer?.useP2p.subscribe(update),
       remoteVoice?.view.subscribe(update),
+      watchPushMute(
+        () => {
+          if (remoteVoice) return remoteVoice.view.get().audio.muted
+          const { selfAudio, call } = account.store.getState()
+          // A timeout or a moderator can keep the actual mic closed despite the local switch.
+          const media = peer?.callRtc ?? (call?.kind === 'p2p' ? account.files : account.rtc)
+          return selfAudio.muted || media.muted
+        },
+        muted => control(muted ? 'mute' : 'unmute')
+      ),
     ]
     detach = () => {
+      if (controls.get(source) === control) controls.delete(source)
       stops.forEach(stop => stop?.())
       if (claim.current() || (!joined && !outgoing)) return
       if (place.kind === 'hostedDm' || place.kind === 'p2pDm') play('ended')
@@ -195,7 +255,7 @@ export function watchCallCues(
 
 export function watchCallSounds(calls: CallGuard) {
   const desktop = inShell() && !!desktopInfo()
-  let muted = desktop
+  trayMuted = desktop
   let deafened = false
   let cue: { category: 'calls' | 'people'; player: CallPlayer } | undefined
   let lastCueAt = -Infinity
@@ -203,7 +263,7 @@ export function watchCallSounds(calls: CallGuard) {
   let unwatch: Cancel[] = []
   const refresh = () => {
     const prefs = soundPrefs.get()
-    const quiet = muted || deafened || !prefs.volume
+    const quiet = trayMuted || deafened || !prefs.volume
     if (cue) {
       if (quiet || !prefs[cue.category]) cue.player.close()
       else cue.player.volume(prefs.volume)
@@ -254,7 +314,7 @@ export function watchCallSounds(calls: CallGuard) {
       (account, sound) => {
         const prefs = soundPrefs.get()
         const category = sound === 'arrival' || sound === 'departure' ? 'people' : 'calls'
-        if (muted || !prefs.volume || !prefs[category]) return
+        if (trayMuted || !prefs.volume || !prefs[category]) return
         // A flurry of individual roster updates should sound like a single change.
         const now = account.time.elapsed()
         if (category === 'people' && now - lastCueAt < 350) return
@@ -276,7 +336,7 @@ export function watchCallSounds(calls: CallGuard) {
     off.push(
       watchTray(
         tray => {
-          muted = tray.muted
+          trayMuted = tray.muted
           refresh()
         },
         () => {}

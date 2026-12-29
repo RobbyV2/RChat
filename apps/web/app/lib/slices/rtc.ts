@@ -3,6 +3,7 @@ import type { AccountSession } from '../client/session'
 // Voice channels and calls: the media for them, self audio, and their events.
 
 import type { CallRoute } from '../call_choice'
+import { callControl } from '../call_sounds'
 import { accountPrompt } from '../features'
 import { callMediaChoices } from '../features/switches'
 import { hostedSwitches, offHere } from '../place/features'
@@ -484,7 +485,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     const forced = forcedMute()
     const peerVoice = peerMedia()?.p2pVoice
     const unheard = peerVoice !== undefined && peerVoice.active() && !peerVoice.speaks()
-    const muted = get().selfAudio.muted || forced || staffMuted() || unheard
+    const blocked = forced || staffMuted() || unheard
+    const muted = get().selfAudio.muted || blocked
     if (rtc.active() && rtc.muted !== muted) rtc.setMuted(muted)
     if (p2p.mediaActive() && p2p.muted !== muted) p2p.setMuted(muted)
     const callRtc = peerMedia()?.callRtc
@@ -497,6 +499,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       void callRtc.camera(false)
       void callRtc.share(false)
     }
+    return !blocked
   }
 
   // Our own mic and sound against what the room's roster says about our seat. While the server
@@ -568,9 +571,10 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
 
   const setSelfAudio = (selfAudio: SelfAudio) => {
     set({ selfAudio })
-    applyMic()
+    const canSpeak = applyMic()
     queueAudio()
     p2pVoiceAudio()
+    return canSpeak
   }
 
   const endRtc = () => {
@@ -784,10 +788,16 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     },
 
     toggleMute: () => {
-      if (!stageMuted(get())) setSelfAudio(toggleMicAudio(get().selfAudio))
+      if (stageMuted(get())) return
+      const next = toggleMicAudio(get().selfAudio)
+      if (setSelfAudio(next)) callControl(acct, next.muted ? 'mute' : 'unmute')
     },
 
-    toggleDeafen: () => setSelfAudio(toggleDeafenAudio(get().selfAudio)),
+    toggleDeafen: () => {
+      const next = toggleDeafenAudio(get().selfAudio)
+      setSelfAudio(next)
+      callControl(acct, next.deafened ? 'deafen' : 'undeafen')
+    },
     applyMic,
     toggleCamera: () =>
       act(async () => {

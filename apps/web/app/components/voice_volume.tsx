@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import { callControl } from '../lib/call_sounds'
 import type { Anchor } from './ui'
 import type { CallPlace } from '../lib/client/calls'
 import {
@@ -35,7 +36,11 @@ export function VolumeOptions({
   const maximum = typeof AudioContext === 'function' ? MAX_VOICE_VOLUME : 100
   const volume = Math.min(level.volume, maximum)
   const change = (patch: Partial<VoiceLevel>) => {
-    if (key && key === playbackKey(place, person, kind)) setFailed(!setLevel(key, patch))
+    if (!key || key !== playbackKey(place, person, kind)) return
+    const saved = setLevel(key, patch)
+    setFailed(!saved)
+    if (saved && patch.muted !== undefined && patch.muted !== level.muted)
+      callControl(place.account, patch.muted ? 'playback-off' : 'playback-on')
   }
   if (!key) return null
   return (

@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type { RoomVoiceUser, WsEvent } from '../api/gen'
+import { GuestMicSounds } from '../call_sounds'
+import type { AccountSession } from '../client/session'
 import { audibleStreams } from '../guest_voice'
 import type { MicSource } from '../mic'
 import { micGate } from '../mic_gate'
@@ -41,6 +43,7 @@ const IDLE: RoomVoiceView = {
 }
 
 export interface RoomVoiceDeps {
+  account?: AccountSession
   mic: Required<MicSource>
   send: (msg: RoomVoiceMsg) => boolean
   // The guest's name in voice, once the socket gave one.
@@ -52,6 +55,7 @@ export interface RoomVoiceDeps {
 export class RoomVoiceSeat {
   readonly view = create<RoomVoiceView>(() => IDLE)
   readonly rtc: RtcManager
+  private sounds = new GuestMicSounds()
   private config: RTCConfiguration = { iceServers: [] }
 
   constructor(private deps: RoomVoiceDeps) {
@@ -107,6 +111,7 @@ export class RoomVoiceSeat {
     if (!v.inVoice || v.hushed) return
     this.rtc.setMuted(!v.muted)
     this.view.setState({ muted: !v.muted })
+    this.sounds.change(this.devices, !v.muted, this.deps.account)
   }
 
   // The socket closed: the seat went with it.
@@ -144,11 +149,13 @@ export class RoomVoiceSeat {
   }
 
   private release(error: string | null) {
+    this.sounds.close()
     this.rtc.leave()
     this.view.setState({ ...IDLE, error })
   }
 
   dispose() {
+    this.sounds.close()
     this.rtc.dispose()
   }
 }
