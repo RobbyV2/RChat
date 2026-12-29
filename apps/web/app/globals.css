@@ -2360,28 +2360,28 @@ article[aria-labelledby] > footer {
 /* The hit boxes provide the space between tools. Use the same grid on either
    side of the field and spend the extra inset on the text alone. */
 :is([data-composer-input-row], [data-remote-controls]) {
-  --composer-tool: clamp(28px, 2rem, 44px);
-  --composer-icon: clamp(16px, 1.25rem, 22px);
+  --app-composer-tool: clamp(28px, 2rem, 44px);
+  --app-composer-icon: clamp(16px, 1.25rem, 22px);
 }
 
 @media (pointer: coarse) {
   :is([data-composer-input-row], [data-remote-controls]) {
-    --composer-tool: 44px;
-    --composer-icon: 22px;
+    --app-composer-tool: 44px;
+    --app-composer-icon: 22px;
   }
 }
 
 :is([data-composer-input-row], [data-remote-controls])
   :is(.app-icon-control, [data-dm-lock='always']) {
   --app-touch-size: 44px;
-  inline-size: var(--composer-tool);
-  block-size: var(--composer-tool);
+  inline-size: var(--app-composer-tool);
+  block-size: var(--app-composer-tool);
 }
 
 :is([data-composer-input-row], [data-remote-controls])
   :is(.app-icon-control, [data-dm-lock='always']) svg {
-  inline-size: var(--composer-icon);
-  block-size: var(--composer-icon);
+  inline-size: var(--app-composer-icon);
+  block-size: var(--app-composer-icon);
 }
 
 [data-composer-input-row] > textarea {
