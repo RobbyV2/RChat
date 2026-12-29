@@ -6,6 +6,9 @@ export const groupPadCls = (first: boolean, last: boolean) =>
 export const gutterCls =
   'relative flex min-w-(--app-message-gutter) shrink-0 items-start justify-center'
 
+export const rowFocusCls = '-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary'
+export const rowAccentCls = 'before:absolute before:inset-y-0 before:left-0 before:w-0.5'
+
 // Notices take the same column as the fixed-size avatar, including at app zoom.
 export const noticeIconCls =
   'flex h-lh w-[36px] min-w-(--app-message-gutter) shrink-0 items-center justify-center text-message'

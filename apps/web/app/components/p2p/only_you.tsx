@@ -2,27 +2,35 @@
 
 import { useMemo } from 'react'
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
+import { SHOWN } from '../../lib/only_you'
 import { OnlyYouRow } from '../only_you'
+import { Masked } from '../ui'
 
 const NONE: readonly never[] = []
 
-// The replies only you see at the end of a P2P channel, from the `notify` actions of its
-// server's automations on what you did, worked out on this device.
-export function RoomOnlyYou({ room, ch }: { room: string; ch: string }) {
+// Local automation replies and moderator warnings stay scoped to this room and channel.
+export function useRoomReplies(room: string, ch?: string) {
   const identity = useP2pApp()
-  const kept = useP2p(s => s.onlyYou[room] ?? NONE)
-  const rows = useMemo(() => kept.filter(n => n.channel === ch).slice(-20), [kept, ch])
-  if (!identity || !rows.length) return null
-  return (
-    <>
-      {rows.map(n => (
-        <OnlyYouRow
-          key={n.id}
-          text={n.text}
-          from={<span className="min-w-0 truncate">{n.from}</span>}
-          onDismiss={() => identity.p2pServer.dismissOnlyYou(room, n.id)}
-        />
-      ))}
-    </>
-  )
+  const kept = useP2p(s => (ch && s.onlyYou[room]) || NONE)
+  return useMemo(() => {
+    if (!identity || !ch) return []
+    return kept
+      .filter(n => n.channel === ch)
+      .sort((a, b) => a.at - b.at)
+      .slice(-SHOWN)
+      .map(n => ({
+        key: n.id,
+        ts: n.at / 1000,
+        body: (
+          <OnlyYouRow
+            channel
+            text={n.text}
+            ts={n.at / 1000}
+            kind={n.kind}
+            from={n.from ? <Masked text={n.from} /> : undefined}
+            onDismiss={() => identity.p2pServer.dismissOnlyYou(room, n.id)}
+          />
+        ),
+      }))
+  }, [identity, kept, room, ch])
 }

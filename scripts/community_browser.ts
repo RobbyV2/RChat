@@ -1076,6 +1076,65 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await close(owner)
   },
 
+  'private-replies': async () => {
+    const { n, general } = await server('replies', bob)
+    const text = 'This reply is for the sender alone'
+    await automation(n, {
+      name: 'Personal greeting',
+      trigger: { type: 'message_sent', channels: 'all' },
+      conditions: [{ type: 'keywords', list: ['greeting'] }],
+      actions: [{ aid: 'note', type: 'notify', text }],
+    })
+    const owner = await at(alice, 'desktop', 'dark', n, general)
+    const sender = await at(bob, 'phone', 'light', n, general)
+    const reply = sender.locator('[data-message-list] [data-only-you]').filter({ hasText: text })
+    const send = (content: string) =>
+      api('POST', `/channels/${general}/messages`, { content }, bob.token)
+    const before = await send('A greeting')
+    await reply.waitFor()
+    await reply.getByText('Only you can see this', { exact: true }).waitFor()
+    const created = Date.parse((await reply.locator('time').getAttribute('datetime'))!)
+    must(await until(async () => Date.now() >= created + 1000), 'next second')
+    const after = await send('Another post')
+    await owner.locator(`[data-mid="${after.id}"]`).waitFor()
+    await sender.locator(`[data-mid="${after.id}"]`).waitFor()
+    const ordered = await reply.evaluate(
+      (el, [first, last]) => {
+        const row = (id: number) => document.querySelector(`[data-mid="${id}"]`)!
+        return (
+          !!(row(first).compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+          !!(row(last).compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)
+        )
+      },
+      [before.id, after.id]
+    )
+    must(ordered, 'the private reply stays between its trigger and newer posts')
+    must(!(await owner.getByText(text).count()), 'the server owner cannot see the private reply')
+    await looked(sender, 'private-reply-phone-light')
+    const dismissed = () =>
+      sender.waitForResponse(
+        r => r.url().endsWith('/me/notices/seen') && r.request().method() === 'POST' && r.ok()
+      )
+    const saved = dismissed()
+    await reply.getByRole('button', { name: 'Dismiss', exact: true }).tap()
+    await saved
+    await reply.waitFor({ state: 'detached' })
+    await sender.reload({ waitUntil: 'domcontentloaded' })
+    await sender.locator(`[data-mid="${after.id}"]`).waitFor()
+    await send('Another greeting')
+    await reply.waitFor()
+    const removed = dismissed()
+    await reply.press('Delete')
+    await removed
+    await reply.waitFor({ state: 'detached' })
+    must(
+      (await messages(general, bob.token)).some(m => m.id === before.id),
+      'dismiss kept the post'
+    )
+    must(!(await owner.getByText(text).count()), 'the second reply stayed private')
+    await close(sender)
+    await close(owner)
+  },
   'role-panel': async () => {
     const { n, general } = await server('panel', bob)
     const fans = await role(n, 'Fans')

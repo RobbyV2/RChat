@@ -3,14 +3,13 @@
 import { Name } from './name'
 import { handleName, personCalled } from '../lib/names'
 import { asAccount } from '../lib/people'
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { UserX } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { blockedLabel, blockedRuns, type BlockedRun } from '../lib/blocks'
-import { dayLines } from '../lib/date_dividers'
 import type { Message } from '../lib/types'
 import { UserAvatar } from './user_avatar'
-import { DateDivider } from './date_divider'
+import { TimelineRows, type ReplyGaps } from './notice_timeline'
 import { Button, LinkButton, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { FieldError, Sentinel } from './ui'
@@ -24,9 +23,8 @@ export function useBlockedRuns(messages: Message[], focusId: number | null) {
   const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set())
   const focusRun = useMemo(() => {
     if (focusId === null) return null
-    for (const run of runs.values()) if (run.ids.includes(focusId)) return run
-    return null
-  }, [runs, focusId])
+    return runs.get(messages.findIndex(m => m.id === focusId)) ?? null
+  }, [messages, runs, focusId])
   const toggle = useCallback((run: BlockedRun, open: boolean) => {
     setShown(cur => {
       const next = new Set(cur)
@@ -98,6 +96,8 @@ export function BlockedQuote({ onShow }: { onShow: () => void }) {
   )
 }
 
+const messageTime = (m: Message) => m.created_at
+
 // Renders `messages` with blocked users' runs collapsed. `row(m, i)` draws one message;
 // `dividerAt` is the unread divider index, drawn on a collapsed row that hides it.
 // A line with the date goes above each shown row on another day than the last line (from
@@ -109,6 +109,7 @@ export function BlockedList({
   dividerAt = -1,
   divider,
   dayAbove = null,
+  replies,
   row,
   tail,
 }: {
@@ -117,41 +118,27 @@ export function BlockedList({
   dividerAt?: number
   divider?: ReactNode
   dayAbove?: number | null
+  replies?: ReplyGaps
   row: (m: Message, i: number) => ReactNode
   tail?: (lastShownAt: number | null) => ReactNode
 }) {
   const { runs, isOpen, toggle } = useBlockedRuns(messages, focusId)
-  const shown = useMemo(
-    () =>
-      messages.map((_, i) => {
-        const run = runs.get(i)
-        return !run || run.start === i || isOpen(run)
-      }),
-    [messages, runs, isOpen]
-  )
-  const lines = useMemo(
-    () =>
-      dayLines(
-        messages.map(m => m.created_at),
-        shown,
-        dayAbove
-      ),
-    [messages, shown, dayAbove]
-  )
-  const last = shown.lastIndexOf(true)
-  const dayLine = (i: number) => (lines.has(i) ? <DateDivider at={messages[i].created_at} /> : null)
-  const items = messages.map((m, i) => {
+  // Test the open state once per run, even when a reply falls inside it.
+  const shown = useMemo(() => {
+    const visible = Array<boolean>(messages.length).fill(true)
+    for (let i = 0; i < messages.length;) {
+      const run = runs.get(i)
+      if (run && !isOpen(run)) visible.fill(false, i + 1, i + run.ids.length)
+      i += run?.ids.length ?? 1
+    }
+    return visible
+  }, [messages.length, runs, isOpen])
+  const item = (m: Message, i: number) => {
     const run = runs.get(i)
-    if (!run)
-      return (
-        <Fragment key={m.id}>
-          {dayLine(i)}
-          {row(m, i)}
-        </Fragment>
-      )
+    if (!run || run.start !== i) return row(m, i)
     const open = isOpen(run)
-    const head =
-      run.start === i ? (
+    return (
+      <>
         <BlockedRow
           count={run.ids.length}
           open={open}
@@ -162,20 +149,21 @@ export function BlockedList({
           }
           onToggle={() => toggle(run, !open)}
         />
-      ) : null
-    return (
-      <Fragment key={m.id}>
-        {(open || run.start === i) && dayLine(i)}
-        {head}
         {open && row(m, i)}
-      </Fragment>
+      </>
     )
-  })
+  }
   return (
-    <>
-      {items}
-      {tail?.(last >= 0 ? messages[last].created_at : dayAbove)}
-    </>
+    <TimelineRows
+      messages={messages}
+      at={messageTime}
+      keyOf={m => m.id}
+      replies={replies}
+      shown={shown}
+      dayAbove={dayAbove}
+      row={item}
+      tail={tail}
+    />
   )
 }
 

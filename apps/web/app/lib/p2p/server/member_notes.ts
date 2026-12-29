@@ -181,6 +181,7 @@ export async function receivedReason(cx: ServerCtx, m: Message, s: Session) {
   dismissNotice(cx, room, 'warning-' + id)
   keepNotice(cx, room, {
     id: 'reason-' + id,
+    kind: 'warning',
     channel: r.chan!,
     text: 'You got a warning: ' + reason,
     from: cx.nameOf(by, room),
@@ -200,6 +201,7 @@ export async function receivedWarnings(cx: ServerCtx, room: string, recs: readon
     } else if (!noticesOf(cx, room).some(n => n.id === 'reason-' + r.id))
       keepNotice(cx, room, {
         id: 'warning-' + r.id,
+        kind: 'warning',
         channel: r.chan!,
         text: 'You got a warning. The reason arrives directly from the moderator.',
         from: cx.nameOf(r.sender, room),

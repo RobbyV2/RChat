@@ -61,7 +61,44 @@ describe('the only-you row', () => {
     expect(count(html, '<button type="button"')).toBe(1)
     expect(html).toContain('Dismiss')
     expect(html.indexOf('aria-label="Dismiss"')).toBeGreaterThan(-1)
-    expect(html.indexOf('aria-label="Dismiss"')).toBeLessThan(html.indexOf('You have the role'))
+    expect(html.indexOf('Only you can see this')).toBeGreaterThan(html.indexOf('You have the role'))
+    expect(html.indexOf('aria-label="Dismiss"')).toBeGreaterThan(
+      html.indexOf('Only you can see this')
+    )
+  })
+
+  test('channel replies share the message layout without becoming public messages', () => {
+    const html = renderToStaticMarkup(
+      <OnlyYouRow channel kind="automation" text="Hello there" ts={1735700400} onDismiss={noop} />
+    )
+    expect(html).toContain('data-row-focus')
+    expect(html).toContain('data-long-press')
+    expect(html).toContain('data-private-source')
+    expect(html).toContain('>Automation<')
+    expect(html).toContain('dateTime="2025-01-01T03:00:00.000Z"')
+    expect(html).toContain('before:bg-code-blue')
+    expect(html.indexOf('Hello there')).toBeLessThan(html.indexOf('Only you can see this'))
+    expect(html).not.toContain('data-mid=')
+    expect(html).not.toContain('data-toolbar')
+    expect(html).not.toContain('View profile')
+    expect(html).not.toContain('Add reaction')
+  })
+
+  test('attributes other kinds of notice and uses the supplied local source', () => {
+    const view = (from?: string) =>
+      renderToStaticMarkup(
+        <OnlyYouRow
+          channel
+          kind="reminder"
+          from={from}
+          text="Meet at noon"
+          ts={300}
+          onDismiss={noop}
+        />
+      )
+    expect(view()).toContain('>Reminder<')
+    expect(view('Lunch <group>')).toContain('Lunch &lt;group&gt;')
+    expect(view()).not.toContain('>Automation<')
   })
 
   test('Open is a real button when the row can take you there', () => {

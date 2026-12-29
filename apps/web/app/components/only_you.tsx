@@ -1,14 +1,24 @@
 'use client'
 
-import { useMemo, type ReactNode } from 'react'
-import { EyeOff, X } from 'lucide-react'
+import { useMemo, type KeyboardEvent, type ReactNode } from 'react'
+import { AlarmClock, Bot, Clock, EyeOff, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { actionPress, openActionMenu } from '../lib/actions/menu'
+import type { NoticeKind } from '../lib/api/gen'
+import { useAccount } from '../lib/client/react'
+import { useMessageLook } from '../lib/display_store'
+import { focusComposerOf, holdTabStop, moveRowFocus, releaseRowFocus } from '../lib/row_focus'
+import { rowKeyAct } from '../lib/row_keys'
 import { roomName, serverName } from '../lib/names'
 import { useP2p, useP2pApp } from '../lib/client/p2p_react'
 import { ownsP2pServer } from '../lib/p2p/server/types'
 import type { LocalNotice } from '../lib/p2p/server/notices'
-import { inChannel, unseenNotices } from '../lib/only_you'
+import { unseenNotices } from '../lib/only_you'
 import { useStore } from '../lib/store'
-import { Button, IconButton } from './controls'
+import { longPress } from './context_menu'
+import { Pressable } from './controls'
+import { groupPadCls, rowAccentCls, rowFocusCls } from './grouped_row'
+import { AuthorLayout, CompactLayout } from './message_layout'
+import { MessageTime } from './timestamp'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
 
@@ -17,60 +27,164 @@ export const DISMISS = 'Dismiss'
 export const OPEN = 'Open'
 export const NOTICES = 'Notices'
 
-// A reply only you see: what it says, where it came from when that isn't the place it shows,
-// and Dismiss; Open when it can take you there.
+// Hosted notices identify their source by kind. A local room can also name the
+// automation or moderator. Neither is a public account that can be messaged.
+const sources = {
+  automation: { title: 'Automation', Icon: Bot },
+  reminder: { title: 'Reminder', Icon: AlarmClock },
+  scheduled: { title: 'Scheduled message', Icon: Clock },
+  security: { title: 'Account security', Icon: ShieldCheck },
+  warning: { title: 'Warning', Icon: TriangleAlert },
+} satisfies Record<NoticeKind, { title: string; Icon: typeof Bot }>
+
+function NoticeAction({ label, run }: { label: string; run: () => void }) {
+  return (
+    <Pressable inline label={label} onClick={run}>
+      <Row
+        as="span"
+        gap="none"
+        look="min-h-6 font-medium text-code-blue underline-offset-2 hover:underline"
+      >
+        {label}
+      </Row>
+    </Pressable>
+  )
+}
+
 export function OnlyYouRow({
   text,
   from,
+  kind = 'automation',
+  ts,
+  channel = false,
   onDismiss,
   onOpen,
 }: {
   text: string
   from?: ReactNode
+  kind?: NoticeKind
+  ts?: number
+  channel?: boolean
   onDismiss: () => void
   onOpen?: () => void
 }) {
-  // A conversation opens at the bottom. Keep the message itself at that edge
-  // so a wrapped footer cannot displace the entire reply on a small screen.
-  const inline = !from && !onOpen
-  return (
-    <Surface tone="low" radius="none" pad="lg" inset="bar" role="note" data-only-you>
-      <Stack gap="xs">
-        <Row gap="sm" text="xs" ink="muted">
-          <EyeOff size={14} aria-hidden className="shrink-0" />
-          <span className="min-w-0 wrap-anywhere">{ONLY_YOU}</span>
-          {inline && <IconButton icon={X} label={DISMISS} onClick={onDismiss} place="ml-auto" />}
-          {from && <span aria-hidden>·</span>}
-          {from}
-        </Row>
-        <Row gap="md" justify="between" wrap>
-          <span className="min-w-0 grow basis-36 text-sm wrap-anywhere whitespace-pre-wrap">
-            {text}
-          </span>
-          {!inline && (
-            <Row gap="xs" wrap place="ml-auto max-w-full">
-              {onOpen && <Button onClick={onOpen}>{OPEN}</Button>}
-              <Button onClick={onDismiss}>{DISMISS}</Button>
-            </Row>
-          )}
-        </Row>
-      </Stack>
-    </Surface>
+  const acct = useAccount()
+  const look = useMessageLook()
+  const { title, Icon } = sources[kind]
+  const target = { kind: 'private_reply', text, dismiss: onDismiss } as const
+  const show = (x: number, y: number) => openActionMenu(x, y, target, {}, acct)
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    const row = e.currentTarget
+    if (row !== e.target) return
+    const act = rowKeyAct(e)
+    if (act?.kind === 'move') moveRowFocus(row, act.to)
+    else if (act?.kind === 'leave') focusComposerOf(row)
+    else if (act?.kind === 'delete') onDismiss()
+    else if (act?.kind === 'menu') {
+      const { left, top } = row.getBoundingClientRect()
+      show(left + 24, top + 24)
+    } else if (act?.kind === 'copy' && !window.getSelection()?.toString()) {
+      actionPress('private_reply_copy_text', target, acct)?.(0, 0)
+    } else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  const body = text && (
+    <p
+      data-private-text
+      className="md-p text-message wrap-anywhere whitespace-pre-wrap text-on-surface"
+    >
+      {text}
+    </p>
   )
-}
-
-// The unseen replies only you see at the end of channel `channelId`.
-export function ChannelOnlyYou({ channelId }: { channelId: number }) {
-  const onlyYou = useStore(s => s.onlyYou)
-  const dismiss = useStore(s => s.dismissNotices)
-  const rows = useMemo(() => inChannel(onlyYou, channelId), [onlyYou, channelId])
-  if (!rows.length) return null
+  const footer = (
+    <Row data-private-footer gap="sm" wrap lineGap="none" text="xs" ink="muted">
+      <Row as="span" gap="2xs" place="min-w-0">
+        <EyeOff size={13} aria-hidden className="shrink-0" />
+        <span className="min-w-0 wrap-anywhere">{ONLY_YOU}</span>
+      </Row>
+      {onOpen && <NoticeAction label={OPEN} run={onOpen} />}
+      <NoticeAction label={DISMISS} run={onDismiss} />
+    </Row>
+  )
+  const highlight =
+    `relative ${rowAccentCls} bg-code-blue/10 before:bg-code-blue hover:bg-code-blue/15` as const
+  const time = ts !== undefined && (
+    <MessageTime ts={ts} className="max-w-full text-xs text-on-surface-variant" />
+  )
+  const source = (
+    <span data-private-source className="min-w-0 truncate text-sm font-medium text-on-surface">
+      {from ?? title}
+    </span>
+  )
+  // The Inbox and a button's immediate answer already have their own containers.
+  if (!channel) {
+    return (
+      <Surface
+        role="note"
+        data-only-you
+        {...longPress(show)}
+        pad="sm"
+        inset="chip"
+        tone="plain"
+        radius="md"
+        look={highlight}
+      >
+        {(from || time) && (
+          <Row gap="sm" wrap lineGap="none">
+            {source}
+            {time}
+          </Row>
+        )}
+        {body}
+        {footer}
+      </Surface>
+    )
+  }
+  const picture = look.avatar !== null && (
+    <span
+      aria-hidden
+      className="inline-flex items-center justify-center rounded-full bg-code-blue/15 text-code-blue"
+      style={{ width: look.avatar, height: look.avatar }}
+    >
+      <Icon size={look.compact ? 14 : 20} />
+    </span>
+  )
   return (
-    <>
-      {rows.map(n => (
-        <OnlyYouRow key={n.id} text={n.text} onDismiss={() => void dismiss([n.id])} />
-      ))}
-    </>
+    <div
+      role="note"
+      data-only-you
+      data-row-focus=""
+      tabIndex={-1}
+      {...longPress(show)}
+      onKeyDown={onKey}
+      onFocus={e => {
+        if (e.target === e.currentTarget) holdTabStop(e.currentTarget)
+      }}
+      onBlur={e => {
+        if (e.target === e.currentTarget && e.relatedTarget) releaseRowFocus(e.currentTarget)
+      }}
+      className={`${highlight} ${rowFocusCls} ${groupPadCls(true, true)}`}
+    >
+      {look.compact && ts !== undefined ? (
+        <CompactLayout ts={ts} picture={picture} byline={source} footer={footer}>
+          {body}
+        </CompactLayout>
+      ) : (
+        <AuthorLayout
+          picture={picture}
+          byline={
+            <>
+              {source}
+              {time}
+            </>
+          }
+        >
+          {body}
+          {footer}
+        </AuthorLayout>
+      )}
+    </div>
   )
 }
 
@@ -114,6 +228,8 @@ export function InboxNotices({ onOpen }: { onOpen?: () => void }) {
           return (
             <OnlyYouRow
               key={n.id}
+              kind={n.kind}
+              ts={n.created_at}
               text={n.text}
               from={server ? <Name of={serverName(server)} look="truncate" /> : undefined}
               onDismiss={() => void dismiss([n.id])}
@@ -128,6 +244,8 @@ export function InboxNotices({ onOpen }: { onOpen?: () => void }) {
             return (
               <OnlyYouRow
                 key={`${room}/${n.id}`}
+                kind={n.kind}
+                ts={n.at / 1000}
                 text={n.text}
                 from={v ? <Name of={roomName(v.name, own)} look="truncate" /> : undefined}
                 onDismiss={() => identity.p2pServer.dismissOnlyYou(room, n.id)}

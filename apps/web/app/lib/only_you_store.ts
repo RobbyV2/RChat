@@ -39,11 +39,24 @@ export const onlyYouSlice = (d: OnlyYouDeps) => {
   const actions = {
     // Dismisses notices: they leave their channel and the inbox.
     dismissNotices: async (ids: number[]) => {
-      if (!ids.length) return
-      patch(o => markSeen(o, ids))
+      const before = get().onlyYou
+      const pending = ids.filter(id => before.items[id]?.seen === false)
+      if (!pending.length) return
+      const at = sessionMark()
+      const marked = markSeen(before, pending)
+      patch(() => marked)
       try {
-        await live(api.call(ops.mark_notices_seen, { body: { ids } }))
+        await live(api.call(ops.mark_notices_seen, { body: { ids: pending } }))
       } catch (e) {
+        if (at !== sessionMark()) return
+        // Restore only our optimistic change. A refresh can have confirmed a dismissal
+        // on another device while this request was in flight.
+        const items = { ...get().onlyYou.items }
+        const restore = pending.filter(id => items[id] === marked.items[id])
+        if (!restore.length) return
+        for (const id of restore) items[id] = before.items[id]
+        patch(o => ({ ...o, items }))
+        get().showToast("Couldn't dismiss. Try again.")
         background('dismissing notices failed')(e)
       }
     },

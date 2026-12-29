@@ -29,7 +29,15 @@ import type { Message } from '../lib/types'
 import { isAutomationAuthor, isWebhookAuthor } from '../lib/webhooks'
 import { longPress } from './context_menu'
 import { ForwardCard, FollowSourcePill, forwardAction } from './forwards'
-import { compactTimeCls, groupPadCls, gutterCls, gutterTimeCls, noticeIconCls } from './grouped_row'
+import {
+  groupPadCls,
+  gutterCls,
+  gutterTimeCls,
+  noticeIconCls,
+  rowAccentCls,
+  rowFocusCls,
+} from './grouped_row'
+import { AuthorLayout, CompactLayout } from './message_layout'
 import { Inset, Row } from './layout'
 import { MarkdownMessage } from './markdown_message'
 import { EncryptedBody, EncryptionMark } from './e2ee/dm_lock'
@@ -161,17 +169,12 @@ export function AuthorRow({
   children: ReactNode
 }) {
   return (
-    <Row gap="md" align="stretch">
-      <div className={gutterCls}>
-        <FacePicture face={face} size={size} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <Row gap="sm" wrap lineGap="3xs" place="min-w-0">
-          <FaceLine face={face} meta={meta} />
-        </Row>
-        {children}
-      </div>
-    </Row>
+    <AuthorLayout
+      picture={<FacePicture face={face} size={size} />}
+      byline={<FaceLine face={face} meta={meta} />}
+    >
+      {children}
+    </AuthorLayout>
   )
 }
 
@@ -199,30 +202,15 @@ export function CompactRow({
   const labelled =
     failed || face.followed || face.auto !== undefined || isWebhookAuthor(face.who.person.username)
   return (
-    <Row gap="sm" align="start" data-compact>
-      <ShortTime ts={ts} className={compactTimeCls} />
-      {avatar !== null && (
-        <span className="msg-first-line flex shrink-0 items-center">
-          <FacePicture face={face} size={avatar} />
-        </span>
-      )}
-      <div className="@container/compact min-w-0 flex-1">
-        <Row gap="sm" align="start" wrap lineGap="none">
-          <Row
-            gap="xs"
-            wrap
-            lineGap="3xs"
-            look="msg-first-line @max-[5rem]/compact:max-w-full"
-            place={labelled ? 'max-w-full' : 'max-w-1/2'}
-          >
-            <FaceLine face={face} meta={meta} />
-          </Row>
-          <div className="min-w-0 grow basis-8">{children}</div>
-        </Row>
-        {/* The text column alone can be narrower than a single tap target at high zoom. */}
-        {reactions}
-      </div>
-    </Row>
+    <CompactLayout
+      ts={ts}
+      picture={avatar !== null && <FacePicture face={face} size={avatar} />}
+      byline={<FaceLine face={face} meta={meta} />}
+      labelled={labelled}
+      footer={reactions}
+    >
+      {children}
+    </CompactLayout>
   )
 }
 
@@ -265,12 +253,8 @@ export const timeMeta = (ts: number) => (
   <MessageTime ts={ts} className="max-w-full text-xs text-on-surface-variant" />
 )
 
-// A message with the keyboard focus: a ring inside its row, so the rows around never cover it.
-const rowFocusCls = '-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary'
-
 // A message that mentions you: a warm wash and a bar on its left edge, in both themes.
-export const mentionRowCls =
-  'bg-mention before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-mention-bar hover:bg-mention-hover'
+export const mentionRowCls = `${rowAccentCls} bg-mention before:bg-mention-bar hover:bg-mention-hover`
 
 export const replyAction = (onClick: () => void): ToolbarAction => ({
   key: 'reply',

@@ -12,8 +12,9 @@ export interface LocalNotice {
   channel: string
   text: string
   spans?: FeedbackSpan[]
-  // The automation's name.
+  // The automation or moderator behind the reply.
   from: string
+  kind?: 'warning' | 'automation'
   at: number
 }
 

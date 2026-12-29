@@ -2,7 +2,8 @@
 
 import { ChatFoot } from './chat_foot'
 import { JoinBanner } from './onboarding_join'
-import { ChannelOnlyYou } from './only_you'
+import { OnlyYouRow } from './only_you'
+import { inChannel, noticeGaps } from '../lib/only_you'
 import { isNotice } from '../lib/system_messages'
 import { sealedDm } from '../lib/e2ee/search'
 import { Name } from './name'
@@ -355,6 +356,27 @@ function StaffShut({ channel }: { channel: number }) {
   )
 }
 
+function useChannelReplies(channelId: number | undefined) {
+  const kept = useStore(s => (channelId === undefined ? null : s.onlyYou))
+  const dismiss = useStore(s => s.dismissNotices)
+  return useMemo(() => {
+    if (!kept || channelId === undefined) return []
+    return inChannel(kept, channelId).map(n => ({
+      key: n.id,
+      ts: n.created_at,
+      body: (
+        <OnlyYouRow
+          channel
+          text={n.text}
+          ts={n.created_at}
+          kind={n.kind}
+          onDismiss={() => void dismiss([n.id])}
+        />
+      ),
+    }))
+  }, [kept, channelId, dismiss])
+}
+
 export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembers: () => void }) {
   const identity = useP2pApp()
   const p2pMarkAll = identity?.p2pMarkAll
@@ -395,21 +417,23 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   const snapEdge = useScrollAnchor(listRef, messages[0]?.id, older.loading || newer.loading)
   const { divider: dividerIndex, banner: unread } = useLive(list.unread)
   useEffect(() => list.watchUnread(), [list])
-  const places = useMemo(
-    () =>
-      messagePlaces(
-        messages,
-        new Set(detached ? [dividerIndex, messages.length] : [dividerIndex]),
-        outgoing
-      ),
-    [messages, dividerIndex, detached, outgoing]
+  const notices = useChannelReplies(view?.kind === 'channel' ? view.channelId : undefined)
+  const replies = useMemo(
+    () => noticeGaps(messages, m => m.created_at, notices, older.more, detached),
+    [messages, notices, older.more, detached]
   )
+  const places = useMemo(() => {
+    const breaks = new Set(replies.keys())
+    breaks.add(dividerIndex)
+    if (detached) breaks.add(messages.length)
+    return messagePlaces(messages, breaks, outgoing)
+  }, [messages, dividerIndex, detached, outgoing, replies])
 
   const scroll = useChatScroll({
     list: listRef,
     content: contentRef,
     scope,
-    count: messages.length,
+    count: messages.length || replies.size,
     lastId: messages[messages.length - 1]?.id,
     stale,
     focus: focus !== undefined,
@@ -614,7 +638,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
                   <MessagesSquare size={40} className="text-on-surface-variant" />
                   <span className="text-on-surface-variant">Select a conversation</span>
                 </Stack>
-              ) : messages.length > 0 ? null : dm?.is_self ? (
+              ) : messages.length || replies.size ? null : dm?.is_self ? (
                 <SelfDmEmpty />
               ) : (
                 <EmptyConversation />
@@ -624,6 +648,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           >
             <BlockedList
               messages={messages}
+              replies={replies}
               focusId={focus?.id ?? null}
               dividerAt={dividerIndex}
               divider={unreadDivider}
@@ -657,7 +682,6 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
                       dayAbove={lastShownAt}
                     />
                   )}
-                  {view?.kind === 'channel' && <ChannelOnlyYou channelId={view.channelId} />}
                 </>
               )}
             />

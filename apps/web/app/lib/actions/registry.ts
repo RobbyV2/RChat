@@ -129,8 +129,17 @@ export const guardAction = <T>(a: Action, f: () => T, fallback: T): T => {
   }
 }
 
-export const isAvailable = (a: Action, ctx: ActionCtx) =>
-  !a.egg && guardAction(a, () => (a.scope !== 'p2p' || !!ctx.identity) && a.available(ctx), false)
+export const isAvailable = (a: Action, ctx: ActionCtx) => {
+  // Never pass a private reply to another command, even to check its availability.
+  if (
+    ctx.target.kind === 'private_reply' &&
+    (ctx.via !== 'menu' || a.id.includes('.') || !a.targets?.includes('private_reply'))
+  )
+    return false
+  return (
+    !a.egg && guardAction(a, () => (a.scope !== 'p2p' || !!ctx.identity) && a.available(ctx), false)
+  )
+}
 
 const orderOf = (a: Action, ctx: ActionCtx) =>
   a.orderFor ? guardAction(a, () => a.orderFor!(ctx), a.order ?? 500) : (a.order ?? 500)

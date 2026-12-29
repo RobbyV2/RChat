@@ -14,15 +14,7 @@ import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
 import { useAccount, useStore } from '../../lib/client/react'
 
-import {
-  Fragment,
-  useState,
-  useEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from 'react'
+import { useState, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
 import { CircleAlert, History, X } from 'lucide-react'
 import { noticeOpen } from '../../lib/home'
 import { useHome } from '../../lib/home_store'
@@ -31,7 +23,7 @@ import { STORAGE_FULL_TEXT, PEER_FULL_TEXT } from '../../lib/p2p/dm'
 import { newSince } from '../../lib/lists'
 import type { Message } from '../../lib/types'
 import { P2pDm, P2pRoom } from '../../lib/place/place'
-import { shownOf } from '../../lib/place/shown'
+import { shownOf, type ShownRow } from '../../lib/place/shown'
 import { PlaceProvider, useLive } from '../../lib/place/react'
 import { messagesAt } from '../../lib/place/use_messages'
 import { ChatEmpty, MessageList, listEnds, type NewestRow } from '../message_list'
@@ -48,15 +40,15 @@ import { rowsAt } from '../../lib/place/use_rows'
 import { ThreadsWindow } from '../threads'
 import { useChatScroll, useFocusMessage } from '../viewport_height'
 import { groupPlaces, p2pCue } from '../../lib/message_groups'
-import { dayStarts } from '../../lib/date_dividers'
-import { DateDivider } from '../date_divider'
+import { noticeGaps } from '../../lib/only_you'
+import { TimelineRows } from '../notice_timeline'
 import { P2pBadge } from './p2p_badge'
 import { Inset, Row, Surface } from '../layout'
 import { playsOn } from '../../lib/motion/play'
 import { SelectionBar, useChatEscape, useSelectionKeys } from '../selection'
 import { useMedia } from '../context_menu'
 import { threadScope } from '../../lib/p2p/app/store'
-import { RoomOnlyYou } from './only_you'
+import { useRoomReplies } from './only_you'
 import { RuleHiddenRow, RuleHideOffer, useRuleHidden, useSettled, useShown } from './rule_hide'
 
 // The message list and composer of a P2P conversation, shared by direct messages and P2P server
@@ -214,6 +206,9 @@ function ForumOrTimeline(props: ChatBodyProps) {
   )
 }
 
+// Keep millisecond ordering within a second, including ties with local replies.
+const rowTime = ({ p }: ShownRow) => p.ts / 1000
+
 function IdentityChatBody(props: ChatBodyProps) {
   const identity = useP2pApp()!
   const { chat } = props
@@ -231,6 +226,11 @@ function IdentityChatBody(props: ChatBodyProps) {
   const scope = identityScopeKey(identity.localId, chatScope(chat.room, chat.ch))
   const place = chat.ch ? P2pRoom.open(identity, chat.room) : P2pDm.open(identity, chat.room)
   const { messages, rows, num } = useLive(shownOf(place))
+  const notices = useRoomReplies(chat.room, chat.ch)
+  const replies = useMemo(
+    () => noticeGaps(rows, rowTime, notices, listState.older.more, listState.newer.more),
+    [rows, notices, listState.older.more, listState.newer.more]
+  )
   const shared = useMemo(
     () => rows.filter(r => !r.p.system && !r.p.removed && !r.p.slowHidden).map(r => r.m),
     [rows]
@@ -279,13 +279,16 @@ function IdentityChatBody(props: ChatBodyProps) {
     list: listRef,
     content: contentRef,
     scope,
-    count: shared.length,
+    count: shared.length || replies.size,
     lastId: lastNum,
     stale: first,
     focus: focus !== null,
     detached: false,
     outCount: ownCount,
-    onBottom: () => list.markRead(messages[messages.length - 1]?.id ?? ''),
+    onBottom: () => {
+      const last = messages.at(-1)
+      if (last) list.markRead(last.id)
+    },
   })
   const fresh = newSince(shared, scroll.leftAt, me ?? undefined)
   const flash = useP2pFlash(listRef, scope, focus, num, shared, scroll.settle)
@@ -293,10 +296,9 @@ function IdentityChatBody(props: ChatBodyProps) {
   const { divider, banner } = useLive(list.unread)
   useEffect(() => list.watchUnread(), [list])
   const places = useMemo(
-    () => groupPlaces(messages.map(p2pCue), new Set([divider])),
-    [messages, divider]
+    () => groupPlaces(messages.map(p2pCue), new Set([divider, ...replies.keys()])),
+    [messages, divider, replies]
   )
-  const days = useMemo(() => dayStarts(rows.map(r => r.m.created_at)), [rows])
   const { shut } = useGate(composeAt(place, 'main'))
   const gapNote = props.gap && !chat.more && <OlderHistory {...props} />
 
@@ -328,17 +330,24 @@ function IdentityChatBody(props: ChatBodyProps) {
           fresh={fresh}
           toBottom={scroll.toBottom}
           intro={props.intro}
-          empty={!chat.loading && messages.length === 0 && <ChatEmpty {...props.empty} />}
+          empty={
+            !chat.loading &&
+            messages.length === 0 &&
+            !replies.size && <ChatEmpty {...props.empty} />
+          }
           lightbox={{
             rows: () => ({ ids: messages.map(p => p.id), places }),
             forward: forwardShown,
           }}
           head={gapNote}
         >
-          {rows.map(({ p, m }, i) => (
-            <Fragment key={p.id}>
-              {days.has(i) && <DateDivider at={m.created_at} />}
-              {ruleHidden.has(p.id) && !ruleShown.has(p.id) ? (
+          <TimelineRows
+            messages={rows}
+            at={rowTime}
+            keyOf={r => r.p.id}
+            replies={replies}
+            row={({ p, m }, i) =>
+              ruleHidden.has(p.id) && !ruleShown.has(p.id) ? (
                 <RuleHiddenRow onShow={() => ruleShown.show(p.id)} />
               ) : (
                 <ChatRow
@@ -351,10 +360,9 @@ function IdentityChatBody(props: ChatBodyProps) {
                   {...flags.of(m)}
                   on={on}
                 />
-              )}
-            </Fragment>
-          ))}
-          {chat.ch && <RoomOnlyYou room={chat.room} ch={chat.ch} />}
+              )
+            }
+          />
         </MessageList>
         {!shut && <PeerMesh key={scope} chat={chat} />}
         <ChatFoot scope={scope} sheet={selecting && !wide}>
