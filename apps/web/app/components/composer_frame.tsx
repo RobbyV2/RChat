@@ -1,11 +1,37 @@
-import type { HTMLAttributes, ReactNode } from 'react'
+import type { ComponentPropsWithRef, HTMLAttributes, ReactNode } from 'react'
 import { Plus } from 'lucide-react'
+import { composerTextLook } from '../lib/controls'
 import { IconButton } from './controls'
 import { Dock, Inset, Row, Surface } from './layout'
 
 type FrameProps = Pick<HTMLAttributes<HTMLElement>, 'role' | 'onMouseDown'> & {
   children: ReactNode
   [data: `data-${string}`]: string | boolean | undefined
+}
+
+// Textareas clip a long placeholder mid-letter in some browsers. Keep the full
+// destination as the accessible name and let an ordinary text line ellipsize.
+export function ComposerInput({
+  placeholder,
+  ...props
+}: Omit<ComponentPropsWithRef<'textarea'>, 'className'> & { placeholder: string }) {
+  return (
+    <div data-composer-entry className="relative min-w-0 flex-1 self-center">
+      <textarea
+        {...props}
+        aria-label={placeholder}
+        placeholder={placeholder}
+        className={composerTextLook}
+      />
+      <span
+        aria-hidden
+        data-composer-hint
+        className="pointer-events-none absolute inset-x-0 top-1/2 hidden -translate-y-1/2 truncate text-base text-on-surface-variant select-none peer-placeholder-shown:block md:text-sm"
+      >
+        {placeholder}
+      </span>
+    </div>
+  )
 }
 
 export function ComposerFrame({ children, ...props }: FrameProps) {

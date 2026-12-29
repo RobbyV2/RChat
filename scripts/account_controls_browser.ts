@@ -76,6 +76,48 @@ async function checkBadges(page: Page, width: number, zoom: number) {
   }
 }
 
+async function remoteComposer(page: Page, css: string) {
+  await page.goto('https://shown.test/?remote')
+  await page.addStyleTag({ content: css })
+  const row = page.locator('[data-remote-controls]')
+  const field = row.getByRole('textbox', { name: 'Message' })
+  await field.fill('Remote draft')
+  await row.getByRole('button', { name: 'Create poll' }).waitFor()
+  const send = row.getByRole('button', { name: 'Send', exact: true })
+  for (const [width, zoom] of [
+    [390, 1],
+    [320, 2],
+    [1280, 1],
+  ]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.evaluate(
+      zoom => document.documentElement.style.setProperty('--app-zoom', String(zoom)),
+      zoom
+    )
+    await send.scrollIntoViewIfNeeded()
+    const metrics = await row.evaluate(el => {
+      const input = el.querySelector('textarea')!.getBoundingClientRect()
+      const buttons = [...el.querySelectorAll('button')].map(b => b.getBoundingClientRect())
+      return {
+        width: el.clientWidth,
+        overflow: el.scrollWidth - el.clientWidth,
+        field: input.width,
+        gap: buttons[0].top - input.bottom,
+        controls: buttons.map(b => [b.width, b.height, b.top - buttons[0].top]),
+      }
+    })
+    const detail = JSON.stringify({ width, zoom, metrics })
+    assert.equal(await field.inputValue(), 'Remote draft')
+    assert(await send.isEnabled())
+    assert(metrics.overflow <= 1 && metrics.controls.length >= 3, detail)
+    for (const [w, h, offset] of metrics.controls)
+      assert(w === h && w <= 44 && Math.abs(offset) <= 1, detail)
+    if (width <= 390) {
+      assert(metrics.field >= metrics.width - 1 && metrics.gap >= 0, detail)
+    } else assert(metrics.field > metrics.width / 2 && metrics.gap < 0, detail)
+  }
+}
+
 async function homeAccounts(page: Page) {
   const base = fileURLToPath(new URL('../apps/web', import.meta.url))
   const from = base + '/app/globals.css'
@@ -153,6 +195,7 @@ async function homeAccounts(page: Page) {
   }
   await add.click()
   assert.equal(await page.evaluate(() => window.accountControls.dialog()), 'add_instance')
+  await remoteComposer(page, css)
 }
 
 const js = await browserFixture('account_controls')
@@ -416,7 +459,7 @@ try {
   await homeAccounts(page)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed two-account palette, Home strip, badge alignment, poll lifetime, shortcut guards, selection controls and reaction headers'
+    'Passed two-account palette, Home strip, badge alignment, remote composer, poll lifetime, shortcut guards, selection controls and reaction headers'
   )
 } finally {
   await browser.close()

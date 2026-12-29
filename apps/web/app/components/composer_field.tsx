@@ -1,6 +1,5 @@
 'use client'
 
-import { composerTextLook } from '../lib/controls'
 import {
   useEffect,
   useRef,
@@ -41,7 +40,7 @@ import { EmojiPicker, SHEET_QUERY } from './emoji_picker'
 import { FormatToolbar, useFormatting } from './format_toolbar'
 import { useTextAssist } from './text_assist'
 import { Inset, Row } from './layout'
-import { ComposerFrame } from './composer_frame'
+import { ComposerFrame, ComposerInput } from './composer_frame'
 import { ComposerEmbeds, EmbedButton } from './embed_builder'
 import { EmbedsPreview } from './markdown_message'
 import { EMBEDS_MAX } from '../lib/rich_embeds'
@@ -492,7 +491,7 @@ export function ComposerField({
                 })}
               </Row>
             )}
-            <textarea
+            <ComposerInput
               ref={setInput}
               rows={1}
               {...inputProps}
@@ -539,7 +538,6 @@ export function ComposerField({
                 }
               }}
               placeholder={placeholder}
-              className={`${composerTextLook} self-center`}
             />
             {!offerFile && counter}
             {cards.can && (

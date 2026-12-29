@@ -838,11 +838,11 @@ function Composer({
     )
   }
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" look="@container">
       {file && <RemotePendingFile selected={file} remove={() => setFile(null)} disabled={busy} />}
       {file && !enabled && <Note>Attachments are unavailable here. Remove the file to send.</Note>}
       {file && file.file.size > max && <Note>Choose a file no larger than {fmtSize(max)}.</Note>}
-      <Row data-remote-controls="" gap="2xs" align="end">
+      <Row data-remote-controls="" gap="2xs" align="end" wrap>
         <Row gap="none" place="shrink-0" look="empty:hidden">
           {enabled && !file && (
             <FileAndVoiceButton
@@ -875,26 +875,33 @@ function Composer({
             />
           )}
         </Row>
-        <TextArea
-          label={thread === null ? 'Message' : 'Reply'}
-          value={text}
-          rows={2}
-          disabled={busy}
-          onBlur={() => typing(false)}
-          onChange={e => {
-            setText(e.target.value)
-            typing(!!e.target.value.trim())
-          }}
-          onKeyDown={e => {
-            if (enterKey(e) && !e.shiftKey) {
-              e.preventDefault()
-              send()
-            }
-          }}
+        <Stack gap="none" place="@max-sm:order-first @max-sm:w-full @sm:flex-1">
+          <TextArea
+            label={thread === null ? 'Message' : 'Reply'}
+            value={text}
+            rows={2}
+            disabled={busy}
+            onBlur={() => typing(false)}
+            onChange={e => {
+              setText(e.target.value)
+              typing(!!e.target.value.trim())
+            }}
+            onKeyDown={e => {
+              if (enterKey(e) && !e.shiftKey) {
+                e.preventDefault()
+                send()
+              }
+            }}
+          />
+        </Stack>
+        <IconButton
+          tone="filled"
+          icon={Send}
+          label="Send"
+          place="ml-auto"
+          disabled={!ready}
+          onClick={send}
         />
-        <Button variant="filled" icon={Send} disabled={!ready} onClick={send}>
-          Send
-        </Button>
       </Row>
       {polls && creatingPoll && (
         <PollForm

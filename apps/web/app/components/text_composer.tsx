@@ -6,14 +6,13 @@ import { errorText } from '../lib/store'
 import { refusalOf } from '../lib/api_errors'
 import { blockedText } from '../lib/guard_text'
 import { Button, LinkButton } from './controls'
-import { ComposerFrame } from './composer_frame'
+import { ComposerFrame, ComposerInput } from './composer_frame'
 import { LinkClipBar } from './forwards'
 import { bindDraftLinks, insertPlace } from '../lib/insert_place'
 import { useAccount } from '../lib/client/react'
 import type { LinkClip } from '../lib/forward'
 import { Inset } from './layout'
 import { useTextAssist } from './text_assist'
-import { composerTextLook } from '../lib/controls'
 import { useCountdown } from '../lib/countdown'
 import { clock, slowRefusalWait } from '../lib/slowmode'
 import { SlowNotice } from './slow_notice'
@@ -53,15 +52,13 @@ function GuestDraftField({
   return (
     <>
       {assist.popups}
-      <textarea
+      <ComposerInput
         ref={field}
         data-composer="text"
-        aria-label={label}
         rows={1}
         disabled={busy}
         {...assist.textarea}
         placeholder={label}
-        className={`${composerTextLook} self-center`}
         onKeyDown={e => {
           if (!assist.popupKey(e)) onKeyDown(e)
         }}
@@ -175,17 +172,15 @@ export function TextComposer({
               onKeyDown={sendKey}
             />
           ) : (
-            <textarea
+            <ComposerInput
               ref={field}
               data-composer="text"
-              aria-label={label}
               placeholder={label}
               rows={1}
               value={text}
               disabled={busy}
               onChange={e => change(e.target.value)}
               onKeyDown={sendKey}
-              className={`${composerTextLook} self-center`}
             />
           )}
           <Button

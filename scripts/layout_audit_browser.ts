@@ -348,7 +348,7 @@ const SCENES: Record<string, Scene> = {
       const label = await topic.locator('[data-topic-text]').first().boundingBox()
       if (!label || label.width < 1 || label.height < 16)
         throw new Error(`The channel topic text is clipped (${JSON.stringify(label)})`)
-      if (f.phone) {
+      if (f.width < 1024) {
         const delta = await topic.evaluate(el => {
           const title = el.querySelector('[data-channel-title]')!.getBoundingClientRect()
           const text = el.querySelector('[data-topic-text]')!.getBoundingClientRect()

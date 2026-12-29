@@ -445,7 +445,7 @@ const sideRowLook = 'app-target mx-2 min-w-0 items-center gap-1.5 rounded-lg px-
 // The text field of a composer: it grows with its lines up to a height, inside the composer's
 // own frame.
 export const composerTextLook =
-  'max-h-40 min-w-0 flex-1 resize-none bg-transparent py-(--space-xs) text-base outline-none placeholder:whitespace-nowrap placeholder:text-on-surface-variant md:text-sm'
+  'peer block max-h-40 w-full min-w-0 resize-none bg-transparent py-(--space-xs) text-base outline-none placeholder:whitespace-nowrap placeholder:text-transparent md:text-sm'
 
 // A button inside a line of text (with an icon before its words, if any): it reads as a link and
 // reserves the height of its touch target so wrapped links never steal each other's taps.

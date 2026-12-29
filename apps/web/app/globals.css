@@ -2384,8 +2384,18 @@ article[aria-labelledby] > footer {
   block-size: var(--app-composer-icon);
 }
 
-[data-composer-input-row] > textarea {
+[data-composer-input-row] [data-composer-entry] > :is(textarea, [data-composer-hint]) {
   padding-inline: min(4px, var(--space-2xs));
+}
+
+/* Prefer the native hint if the system forces its own placeholder color. */
+@media (forced-colors: active) {
+  [data-composer-entry] textarea::placeholder {
+    color: GrayText;
+  }
+  [data-composer-hint] {
+    display: none;
+  }
 }
 
 /* Narrow panes can put actions below a pressable topic. Separate their

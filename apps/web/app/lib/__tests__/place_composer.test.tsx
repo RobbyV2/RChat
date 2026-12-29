@@ -1066,7 +1066,9 @@ placeContract(composer, (kind, world) => {
     expect(row).toContain('flex-nowrap')
     expect(row).toContain('items-center')
     const input = html.match(/<textarea[^>]*data-composer=[^>]*>/)?.[0]
-    expect(input).toContain('self-center')
+    expect(html.match(/<div[^>]*data-composer-entry[^>]*>/)?.[0]).toContain('self-center')
+    expect(input).toContain('aria-label=')
+    expect(html.match(/<span[^>]*data-composer-hint[^>]*>/)?.[0]).toContain('truncate')
     expect(input).toContain('field-sizing:content')
     expect(input).not.toContain('basis-full')
     expect(html).not.toContain('pointer-coarse:-mx-')

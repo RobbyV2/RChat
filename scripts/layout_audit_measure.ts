@@ -80,7 +80,15 @@ export const measure = (page: Page) =>
       let placeholder
       if (el.matches('input[placeholder], textarea[placeholder]')) {
         pixel.putImageData(pixels, 0, 0)
-        placeholder = inkOnPaper(getComputedStyle(el, '::placeholder'))
+        // The composer paints the hint in a separate line so it can ellipsize.
+        // If an empty editor loses that line, check the native placeholder instead.
+        const hint = el.parentElement?.querySelector(':scope > [data-composer-hint]')
+        const visible = hint?.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        placeholder = inkOnPaper(
+          hint && (visible || !el.matches(':placeholder-shown'))
+            ? getComputedStyle(hint)
+            : getComputedStyle(el, '::placeholder')
+        )
       }
       return { ink, paper, placeholder, opaque }
     }

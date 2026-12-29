@@ -174,6 +174,10 @@ try {
     assert.equal(await picker.count(), 1)
     assert.equal(await picker.getAttribute('data-expression-picker'), 'gifs')
     await checkTools()
+    const hint = page.locator('[data-composer-hint]')
+    await hint.waitFor()
+    assert.equal(await hint.textContent(), await field.getAttribute('aria-label'))
+    assert.equal(await hint.getAttribute('aria-hidden'), 'true')
     if (hasTouch) {
       await add.waitFor()
       const line = () =>
@@ -202,6 +206,7 @@ try {
       assert(before.buttons.includes('Record voice message'))
       assert(!before.buttons.includes('Send later') && !before.buttons.includes('Create poll'))
       await field.fill('A short message')
+      await hint.waitFor({ state: 'hidden' })
       assert.deepEqual(await line(), before)
       await field.fill('Two lines\nfor the same draft')
       await page.locator('[data-composer-input-row][data-multiline]').waitFor()
@@ -224,6 +229,22 @@ try {
       await settlePanels(page)
       const zoom = await line()
       assert(zoom.width >= 96 && zoom.overflow <= 1 && zoom.offset <= 1, JSON.stringify(zoom))
+      await field.fill('')
+      await hint.waitFor()
+      const narrow = await hint.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        const send = document.querySelector('[data-send-button]')!.getBoundingClientRect()
+        return {
+          clipped: el.scrollWidth > el.clientWidth,
+          overflow: getComputedStyle(el).textOverflow,
+          clear: rect.right <= send.left && rect.left >= 0,
+        }
+      })
+      assert(
+        narrow.clipped && narrow.overflow === 'ellipsis' && narrow.clear,
+        JSON.stringify(narrow)
+      )
+      await field.fill('Hi')
       await add.tap()
       await choices.getByRole('button', { name: 'Record voice message' }).waitFor()
       await exit(choices)

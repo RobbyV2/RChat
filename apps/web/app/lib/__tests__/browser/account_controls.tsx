@@ -5,6 +5,7 @@ import { Badge, Pill } from '../../../components/controls'
 import { HomePage } from '../../../components/home'
 import { MessagePane } from '../../../components/message_pane'
 import { PollCard } from '../../../components/poll_card'
+import { RemoteServers } from '../../../components/remote/servers'
 import { WordGrid } from '../../../components/word_grid'
 import ThreadPanel from '../../../components/thread_panel'
 import { ContextMenu } from '../../../components/context_menu'
@@ -19,7 +20,7 @@ import { endpointsFrom, InstanceConnection } from '../../instances'
 import { Secret } from '../../secret'
 import { channelTarget } from '../../viewing'
 import { openPollFromPalette } from '../../palette_store'
-import { Perm, type BulkJob, type Me, type Message } from '../../types'
+import { ChannelPermBit, Perm, type BulkJob, type Me, type Message } from '../../types'
 import { ops } from '../../api/gen'
 import { answerOp } from '../helpers/api_stub'
 
@@ -270,6 +271,38 @@ declare global {
 window.accountControls = controls
 
 const accounts = location.search === '?accounts'
+const remote = location.search === '?remote'
+const place = { host: 'owner.test', server: 'garden' }
+if (remote) {
+  const garden = owner.store.getState().servers.garden
+  const my_perms =
+    ChannelPermBit.ViewChannels |
+    ChannelPermBit.SendMessages |
+    ChannelPermBit.AttachFiles |
+    ChannelPermBit.CreatePolls
+  shown.store.setState(s => ({
+    settings: { ...s.settings, fed: true, fed_servers_out: 'any', asset_uploads: true },
+  }))
+  answerOp(shown.api, ops.remote_servers, () => ({
+    items: [
+      {
+        ...place,
+        state: 'active',
+        reason: null,
+        joined_at: 1,
+        channels: null,
+        mentions: null,
+        unread: null,
+      },
+    ],
+    next: null,
+  }))
+  answerOp(shown.api, ops.remote_server, () => ({
+    ...garden,
+    channels: [{ ...garden.channels[0], my_perms }],
+  }))
+  answerOp(shown.api, ops.remote_messages, () => [])
+}
 const ranking: Message = {
   ...root,
   kind: 'poll',
@@ -356,7 +389,11 @@ function Fixture() {
 }
 createRoot(document.body.appendChild(document.createElement('main'))).render(
   <AppRouterContext.Provider value={router}>
-    {accounts ? (
+    {remote ? (
+      <AccountProvider session={shown}>
+        <RemoteServers request={{ kind: 'remote_servers', place }} />
+      </AccountProvider>
+    ) : accounts ? (
       <AccountProvider session={shown}>
         <HomePage onMenu={() => {}} />
         <div data-sample-badges className="flex h-10 items-center gap-1">

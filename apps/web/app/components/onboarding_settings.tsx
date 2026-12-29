@@ -228,7 +228,7 @@ function Editor({
           disabled={locked}
           onChange={e => set({ pending_view: e.target.value as OnboardingConfig['pending_view'] })}
         >
-          <option value="read_only">Everything everyone can read, read only</option>
+          <option value="read_only">Public channels (read only)</option>
           <option value="waiting_room">Only the waiting room</option>
         </Select>
         {draft.pending_view === 'waiting_room' && (
