@@ -96,8 +96,7 @@ import type { P2pPic } from '../lib/p2p/pictures'
 import { useStableSelector } from '../lib/stable_key'
 import type { P2pState } from '../lib/p2p/app/store'
 import { Row, Stack, Surface } from './layout'
-import { sourcePillLook } from '../lib/controls'
-import { sourcePlaceLook } from '../lib/controls'
+import { sourcePillLook, sourcePlaceLook, sourceServerLook } from '../lib/controls'
 
 const DELETED_USER = 'Deleted user'
 
@@ -601,7 +600,7 @@ export function ForwardSourcePill({
   const label = useNameLabels()
   const original = notAName(`Open the original message, sent ${when}`)
   if (pill.kind === 'none') return null
-  const head = <span className="shrink-0">{lead}</span>
+  const head = <span className="min-w-0 truncate">{lead}</span>
   const stop = (run?: () => void) => (e: { stopPropagation(): void }) => {
     e.stopPropagation()
     run?.()
@@ -628,7 +627,7 @@ export function ForwardSourcePill({
         {frame || !openServer ? (
           <span className={`${PLACE} max-w-9/20`}>{serverName}</span>
         ) : (
-          <span className="flex max-w-9/20 min-w-0">
+          <span className={sourceServerLook}>
             <LinkButton
               title={label.line(
                 'Open server',

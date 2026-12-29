@@ -76,6 +76,57 @@ async function checkBadges(page: Page, width: number, zoom: number) {
   }
 }
 
+async function avatarAlignment(page: Page, css: string) {
+  await page.route('**/avatars/**', route =>
+    route.fulfill({
+      path: fileURLToPath(new URL('../apps/web/public/rchat_logo.png', import.meta.url)),
+      contentType: 'image/png',
+    })
+  )
+  await page.goto('https://shown.test/?avatars')
+  await page.addStyleTag({ content: css })
+  const ring = page.locator('[data-self-dm-empty] .ring-4')
+  await ring.locator('[data-avatar-picture="shown"]').waitFor()
+  await page.locator('[data-avatar-samples] [data-avatar-picture="shown"]').waitFor()
+  for (const [width, zoom, builtin] of [
+    [390, 1],
+    [320, 2],
+    [1280, 0.75],
+    [390, 2, true],
+  ] as const) {
+    if (builtin) {
+      await page.evaluate(() => window.accountControls.hidePictures())
+      await page.locator('[data-avatar-picture]').first().waitFor({ state: 'detached' })
+    }
+    await page.setViewportSize({ width, height: 844 })
+    const metrics = await ring.evaluate((ring, zoom) => {
+      document.documentElement.style.setProperty('--app-zoom', String(zoom))
+      // A line box around an inline picture adds space under the image and turns
+      // the personal-space ring into an oval, even when the photo itself is square.
+      const slots = [ring, ...document.querySelectorAll('[data-avatar-samples] > span')]
+      return slots.map(slot => {
+        const box = slot.getBoundingClientRect()
+        const face = (
+          slot.querySelector('[data-avatar-picture] > img:last-child') ?? slot.firstElementChild!
+        ).getBoundingClientRect()
+        return [
+          box.width,
+          box.height,
+          face.width,
+          face.height,
+          box.left - face.left,
+          box.top - face.top,
+        ]
+      })
+    }, zoom)
+    assert.deepEqual(
+      metrics,
+      [64, 28, 28, 28].map(n => [n, n, n, n, 0, 0]),
+      JSON.stringify({ width, zoom, metrics })
+    )
+  }
+}
+
 async function remoteComposer(page: Page, css: string) {
   await page.goto('https://shown.test/?remote')
   await page.addStyleTag({ content: css })
@@ -115,6 +166,50 @@ async function remoteComposer(page: Page, css: string) {
     if (width <= 390) {
       assert(metrics.field >= metrics.width - 1 && metrics.gap >= 0, detail)
     } else assert(metrics.field > metrics.width / 2 && metrics.gap < 0, detail)
+  }
+}
+
+async function forwardStability(page: Page, css: string) {
+  await page.goto('https://shown.test/?forward')
+  await page.addStyleTag({ content: css })
+  const pill = page.locator('[data-forward-pill="open"]')
+  await pill.waitFor()
+  for (const [width, zoom] of [
+    [950, 1],
+    [390, 1],
+    [244, 1],
+    [244, 2],
+  ]) {
+    await page.setViewportSize({ width, height: 650 })
+    const observed = await pill.evaluate(async (el, zoom) => {
+      document.documentElement.style.fontSize = zoom * 100 + '%'
+      const top = el.getBoundingClientRect().top
+      const body = document.querySelector('[data-forward] .md-p')!
+      let swapped = false
+      for (let i = 0; i < 5; i++) {
+        window.accountControls.refreshSource()
+        await new Promise(requestAnimationFrame)
+        if (!el.isConnected || !body.isConnected || el.getBoundingClientRect().top !== top)
+          swapped = true
+      }
+      const links = [...el.querySelectorAll('button')].map(b => b.getBoundingClientRect())
+      return {
+        swapped,
+        count: document.body.dataset.lookups,
+        borderHeight: parseFloat(getComputedStyle(el, '::before').height),
+        height: el.getBoundingClientRect().height,
+        links: links.length,
+        separate: links[0].right <= links[1].left && links[1].right <= innerWidth + 1,
+        touch: matchMedia('(pointer: coarse)').matches,
+        overflow: el.scrollWidth - el.clientWidth,
+      }
+    }, zoom)
+    const detail = JSON.stringify({ width, zoom, observed })
+    assert.equal(observed.links, 2, detail)
+    assert(!observed.swapped && observed.count === '1', detail)
+    assert(observed.overflow <= 1 && observed.separate, detail)
+    assert.equal(observed.borderHeight, 28 * zoom, detail)
+    if (zoom === 1) assert.equal(observed.height, observed.touch ? 44 : 28, detail)
   }
 }
 
@@ -196,24 +291,20 @@ async function homeAccounts(page: Page) {
   await add.click()
   assert.equal(await page.evaluate(() => window.accountControls.dialog()), 'add_instance')
   await remoteComposer(page, css)
+  await avatarAlignment(page, css)
+  await forwardStability(page, css)
+  const touch = await browser.newPage({ hasTouch: true })
+  try {
+    await installRoutes(touch)
+    await forwardStability(touch, css)
+  } finally {
+    await touch.close()
+  }
 }
 
 const js = await browserFixture('account_controls')
-const engine =
-  process.env.BROWSER === 'webkit' ? webkit : process.env.BROWSER === 'firefox' ? firefox : chromium
-const browser = await engine.launch({
-  executablePath: process.env[engine.name().toUpperCase() + '_PATH'],
-})
-try {
-  const context = await browser.newContext()
-  const page = await context.newPage()
-  page.setDefaultTimeout(5000)
-  const errors: Error[] = []
-  page.on('pageerror', error => {
-    errors.push(error)
-    console.error(error)
-  })
-  await page.route('**/*', async route => {
+function installRoutes(page: Page) {
+  return page.route('**/*', async route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/bundle.js')
       return route.fulfill({ contentType: 'application/javascript', body: js })
@@ -228,6 +319,22 @@ try {
       body: '<!doctype html><html lang="en" data-theme="dark"><meta name="viewport" content="width=device-width"><body><script type="module" src="/bundle.js"></script></body></html>',
     })
   })
+}
+const engine =
+  process.env.BROWSER === 'webkit' ? webkit : process.env.BROWSER === 'firefox' ? firefox : chromium
+const browser = await engine.launch({
+  executablePath: process.env[engine.name().toUpperCase() + '_PATH'],
+})
+try {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  page.setDefaultTimeout(5000)
+  const errors: Error[] = []
+  page.on('pageerror', error => {
+    errors.push(error)
+    console.error(error)
+  })
+  await installRoutes(page)
   await page.goto('https://shown.test/')
   const home = page.getByRole('region', { name: 'Home', exact: true })
   const messages = page.getByRole('region', { name: 'Messages', exact: true })
@@ -459,7 +566,7 @@ try {
   await homeAccounts(page)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed two-account palette, Home strip, badge alignment, remote composer, poll lifetime, shortcut guards, selection controls and reaction headers'
+    'Passed two-account palette, Home strip, badge and avatar alignment, remote composer, poll lifetime, shortcut guards, selection controls and reaction headers'
   )
 } finally {
   await browser.close()

@@ -36,7 +36,7 @@ export function PictureOver({
       className={
         size === 'fill'
           ? 'relative flex h-full w-full overflow-hidden rounded-inherit'
-          : 'relative inline-flex shrink-0 overflow-hidden rounded-full'
+          : 'relative flex shrink-0 overflow-hidden rounded-full'
       }
     >
       {children}

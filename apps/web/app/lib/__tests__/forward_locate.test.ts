@@ -129,6 +129,41 @@ describe('located originals', () => {
     }
   })
 
+  test('fresh lists, topic edits and follower counts do not blank a visible copy', async () => {
+    const acct = account()
+    answer = place('club', 1)
+    await locateOnce(acct, 40)
+    const first = locatedNow(acct, 40)
+    const store = acct.store
+    const club = store.getState().servers.club
+    for (const change of [{}, { topic: 'News' }, { followers: 3 }]) {
+      const channels = [
+        { ...general, id: 2, name: 'other' },
+        { ...general, ...change },
+      ]
+      store.setState({ servers: { club: { ...club, channels } } })
+      expect(locatedNow(acct, 40)).toBe(first)
+      await locateOnce(acct, 40)
+    }
+    expect(asked).toHaveLength(1)
+  })
+
+  test('changing the source label, sensitivity or access still invalidates the location', async () => {
+    for (const change of [
+      { name: 'news' },
+      { sensitive: true },
+      { restrict_view: true },
+      { my_perms: 0n },
+    ]) {
+      const acct = account()
+      answer = place('club', 1)
+      await locateOnce(acct, 40)
+      const club = acct.store.getState().servers.club
+      acct.store.setState({ servers: { club: { ...club, channels: [{ ...general, ...change }] } } })
+      expect(locatedNow(acct, 40)).toBeUndefined()
+    }
+  })
+
   test('a lookup begun under other servers is not reused', async () => {
     const acct = account()
     const gates: (() => void)[] = []

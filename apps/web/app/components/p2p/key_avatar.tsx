@@ -55,7 +55,7 @@ export function KeyAvatar({
     <PictureOver src={picture} moving={animation} boxRef={box} size={size}>
       {disc ? (
         <span
-          className={`${mark}relative inline-block shrink-0 rounded-full`}
+          className={`${mark}relative block shrink-0 rounded-full`}
           style={{ width: size, height: size, backgroundColor: shade }}
         >
           <img
@@ -74,7 +74,7 @@ export function KeyAvatar({
           width={size}
           height={size}
           draggable={false}
-          className={`${mark}shrink-0 rounded-full bg-surface-container-highest`}
+          className={`${mark}block shrink-0 rounded-full bg-surface-container-highest`}
           style={shade ? { backgroundColor: shade } : undefined}
         />
       )}

@@ -321,7 +321,7 @@ function SelfDmEmpty() {
     <Surface tone="plain" radius="none" pad="xl" place="h-full" data-self-dm-empty>
       <Stack gap="md" align="center" justify="center" place="flex-1">
         {me ? (
-          <span className="rounded-full ring-4 ring-secondary-container">
+          <span className="flex shrink-0 rounded-full ring-4 ring-secondary-container">
             <UserAvatar person={asAccount(me, 'own')} size={64} />
           </span>
         ) : (

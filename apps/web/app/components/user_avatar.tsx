@@ -46,7 +46,7 @@ export function UserAvatar({ person, size = 32, covered = false, animate = false
           width={size}
           height={size}
           style={background ? { background } : undefined}
-          className={`${covered ? 'streamer ' : ''}shrink-0 rounded-full bg-surface-container-highest`}
+          className={`${covered ? 'streamer ' : ''}block shrink-0 rounded-full bg-surface-container-highest`}
         />
       ) : (
         <span

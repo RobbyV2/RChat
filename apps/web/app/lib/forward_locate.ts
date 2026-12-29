@@ -3,7 +3,7 @@ import { ask, sendTo } from './asks'
 import { type Api } from './api'
 import type { AccountSession } from './client/session'
 import type { RChatState } from './store_types'
-import type { WsEvent } from './types'
+import type { Channel, ServerDetail, WsEvent } from './types'
 import { time } from './platform/time'
 import { statusOf } from './api_errors'
 import { ops } from './api/gen'
@@ -43,15 +43,16 @@ export const locateSource = async (
 }
 
 // One answer per message and account session, shared by every view of its copies (card, pill,
-// menu, the forward bar). An answer holds while the account's servers keep their names; a channel
-// answer while its server keeps the name and channel list it had (a reload of the server
-// replaces the list); "nowhere you can read" for a minute, so access gained shows.
+// menu, the forward bar). Keep a channel answer across a routine refresh of the same
+// source. A failed access check lasts a minute so newly granted access can show.
 interface Lookup {
   id: number
   members: string
   at: number
-  channels?: object
+  channels?: Channel[]
   display?: string
+  perms?: bigint
+  roles?: number
   value?: Located
   failed?: true
   pending?: Promise<void>
@@ -71,6 +72,13 @@ export const membersOf = (s: State) =>
     .sort()
     .join('\n')
 
+const rememberServer = (entry: Lookup, detail: ServerDetail | undefined) => {
+  entry.channels = detail?.channels
+  entry.display = detail?.display_name
+  entry.perms = detail?.my_perms
+  entry.roles = detail?.roles_version
+}
+
 const holds = (entry: Lookup, s: State) => {
   if (entry.members !== membersOf(s)) return false
   const value = entry.value
@@ -78,11 +86,35 @@ const holds = (entry: Lookup, s: State) => {
   if (value?.kind !== 'channel') return true
   const detail = s.servers[value.server]
   if (!entry.channels) {
-    entry.channels = detail?.channels
-    entry.display = detail?.display_name
+    rememberServer(entry, detail)
     return true
   }
-  return entry.channels === detail?.channels && entry.display === detail?.display_name
+  if (
+    !detail ||
+    entry.display !== detail.display_name ||
+    entry.perms !== detail.my_perms ||
+    entry.roles !== detail.roles_version
+  )
+    return false
+  if (entry.channels === detail.channels) return true
+  // Even follower counts and topic edits replace the channel list. Dropping the
+  // location on each new array makes the entire quote switch to "Open original".
+  const before = entry.channels.find(c => c.id === value.id)
+  const now = detail.channels.find(c => c.id === value.id)
+  if (
+    !before ||
+    !now ||
+    before.name !== now.name ||
+    before.kind !== now.kind ||
+    before.restrict_view !== now.restrict_view ||
+    before.sensitive !== now.sensitive ||
+    before.my_perms !== now.my_perms ||
+    before.category_id !== now.category_id ||
+    before.perm_sync !== now.perm_sync
+  )
+    return false
+  entry.channels = detail.channels
+  return true
 }
 
 const tableOf = (owner: AccountSession, create: boolean) => {
@@ -136,9 +168,7 @@ export const locateOnce = (owner: AccountSession, id: number): Promise<void> => 
     fresh.value = found
     fresh.at = time().now()
     if (found.kind !== 'channel') return
-    const detail = owner.store.getState().servers[found.server]
-    fresh.channels = detail?.channels
-    fresh.display = detail?.display_name
+    rememberServer(fresh, owner.store.getState().servers[found.server])
   })
   return fresh.pending
 }

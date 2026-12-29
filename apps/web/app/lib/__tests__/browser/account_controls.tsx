@@ -4,6 +4,9 @@ import { InstanceTag } from '../../../components/account_tag'
 import { Badge, Pill } from '../../../components/controls'
 import { HomePage } from '../../../components/home'
 import { MessagePane } from '../../../components/message_pane'
+import { ForwardCard } from '../../../components/forwards'
+import { KeyAvatar } from '../../../components/p2p/key_avatar'
+import { UserAvatar } from '../../../components/user_avatar'
 import { PollCard } from '../../../components/poll_card'
 import { RemoteServers } from '../../../components/remote/servers'
 import { WordGrid } from '../../../components/word_grid'
@@ -17,6 +20,7 @@ import { client } from '../../client/client'
 import { AccountProvider, useLiveSessions } from '../../client/react'
 import { AccountSession } from '../../client/session'
 import { endpointsFrom, InstanceConnection } from '../../instances'
+import { pictured } from '../../people'
 import { Secret } from '../../secret'
 import { channelTarget } from '../../viewing'
 import { openPollFromPalette } from '../../palette_store'
@@ -175,6 +179,12 @@ const router = {
   bfcacheId: 'test',
 }
 const controls = {
+  refreshSource: () => {
+    const garden = shown.store.getState().servers.garden
+    const channels = garden.channels.map(c => ({ ...c, followers: (c.followers ?? 0) + 1 }))
+    shown.store.setState({ servers: { garden: { ...garden, channels } } })
+  },
+  hidePictures: () => shown.store.setState({ avatarMode: 'builtin' }),
   finishPost: () => finishPost(),
   disposeOwner: () => owner.store.dispose(),
   replacePoll: () => openPollFromPalette({ kind: 'channel', id: 1 }, shown),
@@ -271,7 +281,39 @@ declare global {
 window.accountControls = controls
 
 const accounts = location.search === '?accounts'
+const forwarded = location.search === '?forward'
+if (forwarded) {
+  let count = 0
+  answerOp(shown.api, ops.message_lookup, () => {
+    document.body.dataset.lookups = String(++count)
+    return { channel_id: 1, server: 'garden', dm_id: null, shown: null, thread_root_id: null }
+  })
+}
 const remote = location.search === '?remote'
+const avatars = location.search === '?avatars'
+const upload = '0123456789abcdef'.repeat(2)
+if (avatars) {
+  const self = { ...me, avatar_image: upload }
+  shown.store.setState(s => ({
+    me: self,
+    view: { kind: 'dm', dmId: 1 },
+    messages: { d1: [] },
+    panel: null,
+    settings: { ...s.settings, profile_pictures: true },
+    dms: [
+      {
+        id: 1,
+        other: self,
+        is_self: true,
+        closed: false,
+        friend: false,
+        last_message_at: null,
+        last_message_id: null,
+        seal: { forced: false, on: false },
+      },
+    ],
+  }))
+}
 const place = { host: 'owner.test', server: 'garden' }
 if (remote) {
   const garden = owner.store.getState().servers.garden
@@ -389,7 +431,50 @@ function Fixture() {
 }
 createRoot(document.body.appendChild(document.createElement('main'))).render(
   <AppRouterContext.Provider value={router}>
-    {remote ? (
+    {forwarded ? (
+      <AccountProvider session={shown}>
+        <ForwardCard
+          canDelete={false}
+          m={{
+            ...root,
+            channel_id: null,
+            dm_id: 3,
+            forward: {
+              source_id: 17,
+              created_at: 1,
+              author: me,
+              dropped: null,
+              origin: null,
+              origin_channel_id: null,
+              origin_channel: null,
+              origin_server: null,
+              origin_server_channel: null,
+            },
+          }}
+        />
+      </AccountProvider>
+    ) : avatars ? (
+      <AccountProvider session={shown}>
+        <div className="flex items-center" data-avatar-samples>
+          <span>
+            <UserAvatar
+              person={pictured('reader', { kind: 'color', color: '#123456', image: upload }, 'own')}
+              size={28}
+            />
+          </span>
+          <span>
+            <KeyAvatar
+              person={pictured('peer', { kind: 'color', color: '#123456' }, 'contact')}
+              size={28}
+            />
+          </span>
+          <span>
+            <KeyAvatar person={pictured('peer', null, 'contact')} size={28} />
+          </span>
+        </div>
+        <MessagePane onMenu={() => {}} onMembers={() => {}} />
+      </AccountProvider>
+    ) : remote ? (
       <AccountProvider session={shown}>
         <RemoteServers request={{ kind: 'remote_servers', place }} />
       </AccountProvider>
