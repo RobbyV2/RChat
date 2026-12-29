@@ -119,8 +119,8 @@ describe('the bar color of a card', () => {
     expect(previewAccent({ url: 'https://example.com', color: null }, 'dark')).toBeNull()
   })
 
-  test('a bar always stands out from the card in both themes', () => {
-    for (const theme of ['dark', 'light'] as const)
+  test('a bar always stands out from the card in all three themes', () => {
+    for (const theme of ['dark', 'light', 'black'] as const)
       for (const color of ['#ffffff', '#000000', '#211f26', '#f3edf7', '#ff0000'])
         expect(contrast(legibleAccent(color, theme), CARD_SURFACE[theme])).toBeGreaterThanOrEqual(
           MIN_NON_TEXT

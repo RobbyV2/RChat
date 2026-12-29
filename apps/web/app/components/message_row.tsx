@@ -616,7 +616,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         }
         data-flash={flash ? '' : undefined}
         data-mentioned={mentioned ? '' : undefined}
-        className={`group relative ${rowFocusCls} ${groupPadCls(first, last)} ${mentioned ? mentionRowCls : inThread ? 'hover:bg-surface-container' : 'hover:bg-surface-container-low'}`}
+        className={`group relative ${rowFocusCls} ${groupPadCls(first, last)} ${mentioned ? mentionRowCls : inThread ? 'hover:bg-surface-raised' : 'hover:bg-surface-raised-low'}`}
       >
         {m.reply_to && (
           <ReplyPreview

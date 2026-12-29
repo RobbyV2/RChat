@@ -51,8 +51,8 @@ describe('contrast helpers', () => {
     }
   })
 
-  test('the gear chip keeps the icon readable on any banner in both themes', () => {
-    for (const theme of ['dark', 'light'] as const)
+  test('the gear chip keeps the icon readable on any banner in all three themes', () => {
+    for (const theme of ['dark', 'light', 'black'] as const)
       for (let i = 0; i < 4096; i++) {
         const bg = `#${[i >> 8, (i >> 4) & 15, i & 15].map(c => (c * 17).toString(16).padStart(2, '0')).join('')}`
         expect(contrast(gearChip(theme, bg), THEME_ON_SURFACE[theme]) >= MIN_CONTRAST).toBe(true)

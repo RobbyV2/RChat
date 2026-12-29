@@ -226,18 +226,17 @@ describe('the accent presets', () => {
 })
 
 describe('black', () => {
-  test('surfaces are black and elevation steps stay apart', () => {
-    const t = tokens(TODAY_SEED, 'black')
-    expect(t.surface).toBe('#000000')
-    expect(t['surface-container-lowest']).toBe('#000000')
-    const steps = [
-      'surface-container-low',
-      'surface-container',
-      'surface-container-high',
-      'surface-container-highest',
-    ].map(k => lstar(hex(t[k])))
-    for (let i = 1; i < steps.length; i++)
-      expect(steps[i] - steps[i - 1]).toBeGreaterThanOrEqual(3.5)
+  test('the canvas, navigation, lists and content panels are pure black for every accent', () => {
+    for (const seed of SEEDS) {
+      const t = sweep(seed, 'black')
+      expect(t).toMatchObject({
+        surface: '#000000',
+        'surface-dim': '#000000',
+        'surface-container-lowest': '#000000',
+        'surface-container-low': '#000000',
+        'surface-container': '#000000',
+      })
+    }
     expect(ROLES.black.primary).toEqual(ROLES.dark.primary)
   })
 })
@@ -295,12 +294,9 @@ describe('Black as the high-contrast mode', () => {
     expect(got).toMatchObject({ text: 7.16, outline: 5.33, focus: 7.18 })
   })
 
-  test('surfaces are black and elevation steps stay apart', () => {
+  test('hover, elevated panels and fields keep separate tones above the black canvas', () => {
     const t = tokens(TODAY_SEED, 'black')
-    expect(t.surface).toBe('#000000')
-    expect(t['surface-dim']).toBe('#000000')
-    expect(t['surface-container-lowest']).toBe('#000000')
-    const steps = BLACK_SURFACES.slice(1).map(k => lstar(hex(t[k])))
+    const steps = BLACK_SURFACES.map(k => lstar(hex(t[k])))
     for (let i = 1; i < steps.length; i++)
       expect(steps[i] - steps[i - 1]).toBeGreaterThanOrEqual(3.5)
   })

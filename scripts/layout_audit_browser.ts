@@ -147,7 +147,7 @@ interface Frame {
   name: string
   width: number
   height: number
-  theme: 'dark' | 'light'
+  theme: 'dark' | 'light' | 'black'
   phone: boolean
   zoom?: number
   touch?: boolean
@@ -165,6 +165,15 @@ const FRAMES: Frame[] = [
   { name: 'small-zoom', width: 320, height: 568, theme: 'dark', phone: true, zoom: 2 },
   { name: 'zfold-cover-dark', width: 344, height: 882, theme: 'dark', phone: true },
   { name: 'duo-folded-dark', width: 390, height: 700, theme: 'dark', phone: true },
+  { name: 'duo-folded-black', width: 390, height: 700, theme: 'black', phone: true },
+  {
+    name: 'duo-expanded-black',
+    width: 952,
+    height: 669,
+    theme: 'black',
+    phone: false,
+    touch: true,
+  },
   { name: 'zfold-unfolded-dark', width: 717, height: 829, theme: 'dark', phone: true },
   { name: 'zfold-wide-dark', width: 768, height: 829, theme: 'dark', phone: false, touch: true },
   { name: 'duo-unfolded-dark', width: 820, height: 1080, theme: 'dark', phone: false, touch: true },
@@ -343,6 +352,16 @@ const SCENES: Record<string, Scene> = {
   },
   channel: async (page, s, f) => {
     await channel(page, s, f)
+    const shell = await page.locator('[data-phone-shell]').evaluate(el => {
+      const root = document.documentElement
+      return {
+        theme: root.dataset.theme,
+        overflow: root.scrollHeight - root.clientHeight,
+        bottom: el.getBoundingClientRect().bottom - innerHeight,
+      }
+    })
+    if (shell.overflow > 1 || shell.bottom > 1 || (f.theme === 'black' && shell.theme !== 'black'))
+      throw new Error(`Unexpected page geometry or theme (${JSON.stringify(shell)})`)
     const topic = page.locator('header [data-topic]:visible').first()
     if (await topic.count()) {
       const label = await topic.locator('[data-topic-text]').first().boundingBox()

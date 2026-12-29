@@ -79,7 +79,7 @@ export function LettersPage() {
       pad="none"
       safe="all"
       place="min-h-0 min-w-0 w-full max-w-full flex-1"
-      look="wrap-anywhere"
+      look="@container/letters wrap-anywhere"
     >
       <Surface
         as="header"
@@ -89,12 +89,13 @@ export function LettersPage() {
         radius="none"
         border="bottom"
         pad="sm"
-        inset="bar"
+        inset="sides"
+        look="min-h-12"
         place="min-w-0 max-w-full shrink-0"
       >
         <IconButton icon={ArrowLeft} label="Back to Home" onClick={() => goHome()} />
-        <Row gap="sm" lineGap="none" align="baseline" wrap place="flex-1">
-          <h1 ref={heading} tabIndex={-1} className="min-w-0 text-lg font-semibold">
+        <Row gap="sm" align="baseline" place="flex-1">
+          <h1 ref={heading} tabIndex={-1} className="shrink-0 text-lg font-semibold">
             Letters
           </h1>
           {username && (

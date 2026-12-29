@@ -63,7 +63,7 @@ export function LinkSafetySection() {
                 gap="sm"
                 tone="plain"
                 radius="lg"
-                look="hover:bg-surface-container"
+                look="hover:bg-surface-raised"
               >
                 <span className="min-w-0 flex-1 font-mono text-sm wrap-anywhere text-on-surface">
                   {host}

@@ -343,8 +343,8 @@ const SHEET_HEIGHT: Record<SheetHeight, string> = {
 }
 
 const SURFACE: Record<SheetSurface, string> = {
-  low: 'bg-surface-container-low',
-  base: 'bg-surface-container',
+  low: 'bg-surface-raised-low',
+  base: 'bg-surface-raised',
   high: 'bg-surface-container-high',
 }
 

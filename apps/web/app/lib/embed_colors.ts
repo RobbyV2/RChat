@@ -1,4 +1,5 @@
 import { contrast, mix, MIN_NON_TEXT, THEME_ON_SURFACE } from './server_colors'
+import { THEME_COLORS } from './theme/defaults'
 import type { Theme } from './types'
 import { embedColor } from './webhooks'
 
@@ -10,7 +11,7 @@ import { embedColor } from './webhooks'
 export const CARD_SURFACE: Record<Theme, string> = {
   dark: '#211f26',
   light: '#f3edf7',
-  black: '#19171c',
+  black: THEME_COLORS.black,
 }
 
 interface Site {

@@ -174,14 +174,14 @@ export function Row<const S extends string = never, const L extends string = nev
 export function Surface<const S extends string = never, const L extends string = never>({
   pad,
   gap = 'none',
-  tone = 'high',
+  elevation = 0,
+  tone = elevation ? 'high' : 'panel',
   radius = 'xl',
   border = false,
   inset = 'even',
   fit = false,
   row = false,
   align = row ? 'center' : 'stretch',
-  elevation = 0,
   justify,
   safe = false,
   ...box

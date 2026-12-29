@@ -59,6 +59,9 @@
   --color-surface-container-lowest: #000000;
   --color-surface-container-low: #0b0b18;
   --color-surface-container: #10102a;
+  --color-surface-raised-low: #0b0b18;
+  --color-surface-raised: #10102a;
+  --color-surface-panel: #1a1a3a;
   --color-surface-container-high: #1a1a3a;
   --color-surface-container-highest: #24244a;
   --color-surface-dim: #000000;
@@ -157,6 +160,9 @@
   --color-surface-container-lowest: #ffffff;
   --color-surface-container-low: #c0c0c0;
   --color-surface-container: #c0c0c0;
+  --color-surface-raised-low: #c0c0c0;
+  --color-surface-raised: #c0c0c0;
+  --color-surface-panel: #d4d0c8;
   --color-surface-container-high: #d4d0c8;
   --color-surface-container-highest: #dfdfdf;
   --color-surface-dim: #a0a0a0;

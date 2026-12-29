@@ -76,7 +76,7 @@ export function LineInset({
       pad="md"
       inset="sides"
       gap="md"
-      look="group hover:bg-surface-container-low -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
+      look="group hover:bg-surface-raised-low -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
     >
       {/* The shortcut shares the line's padding. Touch uses the row's long-press menu. */}
       <Inset row pad="2xs" inset="ends" gap="md" align="start" place="min-w-0 flex-1">

@@ -134,7 +134,7 @@ export function CodePreviewLoading({ filename }: { filename: string }) {
   return (
     <div
       aria-label={`Loading ${filename}`}
-      className={`msg-part h-40 w-2xl max-w-full rounded-xl bg-surface-container ${FUNCTIONAL.pulseSafe}`}
+      className={`msg-part h-40 w-2xl max-w-full rounded-xl bg-surface-raised ${FUNCTIONAL.pulseSafe}`}
     />
   )
 }

@@ -39,11 +39,16 @@ test('a surface is a padded card around a column of its children', () => {
     'flex',
     'p-(--space-lg)',
     'gap-(--space-md)',
-    'bg-surface-container-high',
+    'bg-surface-panel',
     'rounded-2xl',
     'edge-outline-variant',
     'w-fit'
   )
+})
+
+test('elevated surfaces and explicit high tones keep their fill above the page', () => {
+  has(renderToStaticMarkup(<Surface pad="sm" elevation={2} />), 'bg-surface-container-high')
+  has(renderToStaticMarkup(<Surface pad="sm" tone="high" />), 'bg-surface-container-high')
 })
 
 test('a grid is a grid', () => {

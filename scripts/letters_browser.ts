@@ -92,6 +92,8 @@ try {
     ['mailbox', { viewport: { width: 1280, height: 800 }, hasTouch: false }, 1, true],
   ] as const) {
     const hasTouch = device.hasTouch
+    const sources = name === 'iphone'
+    const theme = sources ? 'black' : hasTouch ? 'light' : 'dark'
     const page = await browser.newPage(device)
     page.setDefaultTimeout(5000)
     const errors: Error[] = []
@@ -112,7 +114,7 @@ try {
       if (url.origin === 'https://shown.test' && url.pathname === '/')
         return route.fulfill({
           contentType: 'text/html',
-          body: `<!doctype html><html data-theme="${hasTouch ? 'light' : 'dark'}"><meta name="viewport" content="width=device-width"><style>${css}html{--app-zoom:${scale}}main{height:100dvh;display:flex;flex-direction:column;${expanded ? '' : 'max-width:26rem'}}</style><body><script type="module" src="/bundle.js"></script></body></html>`,
+          body: `<!doctype html><html data-theme="${theme}"><meta name="viewport" content="width=device-width"><style>${css}html{--app-zoom:${scale}}main{height:100dvh;display:flex;flex-direction:column;${expanded ? '' : 'max-width:26rem'}}</style><body><script type="module" src="/bundle.js"></script></body></html>`,
         })
       if (url.origin === 'https://shown.test' && url.pathname === '/bundle.js')
         return route.fulfill({ contentType: 'application/javascript', body: js })
@@ -122,6 +124,7 @@ try {
         return route.fulfill({
           json: { items: [], next: null, until: { friends: 0, groups: 0, pings: 0 } },
         })
+      if (path === '/letters/counts') return route.fulfill({ json: { inbox: 1, requests: 2 } })
       if (path === '/letters' && req.method() === 'GET') {
         const folder = url.searchParams.get('folder') ?? 'inbox'
         if (folder === 'inbox') await inbox.promise
@@ -197,7 +200,9 @@ try {
       return route.abort()
     })
     const pending = page.waitForRequest(req => req.url().includes('folder=inbox'))
-    await page.goto('https://shown.test/' + (expanded ? '#letters' : ''))
+    await page.goto(
+      'https://shown.test/' + (sources ? '?sources#letters' : expanded ? '#letters' : '')
+    )
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const field = (name: string) => page.getByRole('textbox', { name, exact: true })
     const recipient = (name: string) => page.getByRole('combobox', { name, exact: true })
@@ -236,6 +241,52 @@ try {
     // Finish the inbox request last. It must not displace the selected archive.
     if (!expanded) await page.getByRole('tab', { name: 'Letters' }).click()
     await pending
+    if (sources) {
+      const picker = page.getByRole('group', { name: 'Letter mailbox' })
+      await picker.getByRole('button', { name: /1 unread letter/ }).waitFor()
+      await picker.getByRole('button', { name: /P2P.*Travel/ }).waitFor()
+      // Keep the source picker, folder and search on a single surface when
+      // folding or unfolding. At high zoom the source strip scrolls separately.
+      for (const [width, height, zoom] of [
+        [320, 568, 1],
+        [390, 700, 1],
+        [820, 1080, 1],
+        [320, 568, 2],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await page.evaluate(
+          z => document.documentElement.style.setProperty('--app-zoom', String(z)),
+          zoom
+        )
+        const strip = await box(picker)
+        const folder = await box(page.locator('[data-letter-folders]'))
+        const compose = await box(button('New letter'))
+        const search = await box(page.locator('[data-letter-search]'))
+        aligned(strip.x + 8 * zoom, folder.x, 'source and folder inset')
+        aligned(folder.x, search.x, 'folder and search inset')
+        aligned(
+          folder.y + folder.height / 2,
+          compose.y + compose.height / 2,
+          'folder and compose row'
+        )
+        assert.ok(folder.y - strip.y - strip.height <= 4 * zoom + 1)
+        assert.ok(search.y - folder.y - folder.height <= 10 * zoom + 1)
+        if (zoom === 1) assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+        for (const target of [picker, page.locator('[data-letter-pane="list"]')]) {
+          const fill = await target.evaluate(el => {
+            for (let node: Element | null = el; node; node = node.parentElement) {
+              const color = getComputedStyle(node).backgroundColor
+              if (color !== 'rgba(0, 0, 0, 0)') return color
+            }
+          })
+          assert.equal(fill, 'rgb(0, 0, 0)', `Black mailbox at ${width}px, zoom ${zoom}`)
+        }
+        await noOverflow()
+        await screenshot(`sources-${width}-${zoom}`)
+      }
+      await page.setViewportSize(device.viewport)
+      await page.evaluate(() => document.documentElement.style.removeProperty('--app-zoom'))
+    }
     await chooseFolder('Archive')
     const letters = page.getByRole('list', { name: 'Letters' })
     const row = letters.getByText(archive.subject, { exact: true })

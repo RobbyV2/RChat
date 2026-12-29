@@ -1,6 +1,7 @@
 import { isRecord } from './bytes'
 import { validColor } from './hex_color'
 import { sharedRules } from './perms'
+import { THEME_COLORS } from './theme/defaults'
 
 // A color as a server keeps it: `#` and six hex digits, lowercase; null for anything else. The
 // same rule as `rchat_place::colors::clean`, checked by `assets/color_cases.json`.
@@ -38,7 +39,11 @@ export const ON_LIGHT = '#000000'
 export const MIN_CONTRAST = 4.5
 // Focus rings and other non-text parts (WCAG 1.4.11).
 export const MIN_NON_TEXT = 3
-export const THEME_SURFACES = { dark: '#1d1b20', light: '#f7f2fa', black: '#0f0d13' } as const
+export const THEME_SURFACES = {
+  dark: '#1d1b20',
+  light: '#f7f2fa',
+  black: THEME_COLORS.black,
+} as const
 export const THEME_ON_SURFACE = { dark: '#e6e0e9', light: '#1d1b20', black: '#f5eff7' } as const
 // The gear on a banner sits on a chip of the theme's surface-container-high, mostly opaque.
 export const THEME_CHIP = { dark: '#2b2930', light: '#ece6f0', black: '#211f24' } as const

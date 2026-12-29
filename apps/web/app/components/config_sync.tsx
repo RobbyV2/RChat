@@ -1086,7 +1086,7 @@ function LinkCard({ id }: { id: string }) {
   const title = <h1 className="text-xl font-medium text-on-surface">Shared config</h1>
 
   return (
-    <div className="w-full max-w-md rounded-3xl bg-surface-container shadow-elevation-2">
+    <div className="w-full max-w-md rounded-3xl bg-surface-raised shadow-elevation-2">
       <Surface pad="lg" gap="md" tone="plain" look="wrap-anywhere">
         <Loaded
           load={load}

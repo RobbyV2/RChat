@@ -47,6 +47,19 @@ for (const account of [owner, shown])
     settings: { ...state.settings, scheduled_messages: true },
   }))
 
+if (location.search === '?sources' && location.hash === '#letters') {
+  client.show(owner, 'none')
+  owner.store.setState(s => ({ settings: { ...s.settings, p2p: true } }))
+  owner.identities.setAccount(reader.username)
+  owner.identities.get()!.useP2p.setState({
+    enabled: true,
+    account: reader.username,
+    name: 'Travel',
+    me: 'travel-identity',
+    reader: true,
+  })
+}
+
 if (withNotices)
   owner.store.setState({
     onlyYou: {

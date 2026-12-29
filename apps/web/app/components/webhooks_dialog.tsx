@@ -440,7 +440,7 @@ function IncomingList({ hooks, restricted }: { hooks: PlaceWebhooks; restricted:
                 <li
                   key={h.key}
                   data-webhook={h.name}
-                  className="rounded-xl hover:bg-surface-container"
+                  className="rounded-xl hover:bg-surface-raised"
                   {...(editable && hooks.menu ? longPress((x, y) => hooks.menu?.(h, x, y)) : {})}
                 >
                   <Surface pad="sm" gap="sm" tone="plain">
@@ -976,7 +976,7 @@ function OutgoingList({ hooks, restricted }: { hooks: PlaceOutgoing; restricted:
                 <li
                   key={h.key}
                   data-out-webhook={h.key}
-                  className="rounded-xl hover:bg-surface-container"
+                  className="rounded-xl hover:bg-surface-raised"
                   {...(hooks.menu && facts.editable
                     ? longPress((x, y) => hooks.menu?.(h, x, y))
                     : {})}

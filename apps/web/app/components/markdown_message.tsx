@@ -256,7 +256,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   if (shown === undefined)
     return (
       <span
-        className={`msg-block block h-40 w-60 max-w-full rounded-xl bg-surface-container ${FUNCTIONAL.pulseSafe}`}
+        className={`msg-block block h-40 w-60 max-w-full rounded-xl bg-surface-raised ${FUNCTIONAL.pulseSafe}`}
       />
     )
   if (shown)
@@ -1062,7 +1062,7 @@ export function MediaAttachment({
   if (image && src === undefined)
     return (
       <div
-        className={`msg-part h-40 w-60 max-w-full rounded-xl bg-surface-container ${FUNCTIONAL.pulseSafe}`}
+        className={`msg-part h-40 w-60 max-w-full rounded-xl bg-surface-raised ${FUNCTIONAL.pulseSafe}`}
       />
     )
   if (image && typeof src === 'string') {

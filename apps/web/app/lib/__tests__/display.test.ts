@@ -291,6 +291,25 @@ describe('theme controls', () => {
     expect(black['--color-focus']).toBe(black['--color-primary'])
   })
 
+  test('a custom Black accent and reduced saturation keep panels seamless and controls visible', () => {
+    const colors = themeVars('black', {
+      accent: '#008577',
+      outline: { kind: 'preset', id: 'accent' },
+      saturation: 0.5,
+    })
+    for (const name of [
+      'surface',
+      'surface-container-lowest',
+      'surface-container-low',
+      'surface-container',
+    ])
+      expect(colors[`--color-${name}`]).toBe('#000000')
+    for (const name of ['surface-raised-low', 'surface-raised', 'surface-container-high']) {
+      expect(colors[`--color-${name}`]).toBeDefined()
+      expect(colors[`--color-${name}`]).not.toBe('#000000')
+    }
+  })
+
   test('custom accents honor saturation', () => {
     const full = themeVars('dark', {
       accent: '#008577',

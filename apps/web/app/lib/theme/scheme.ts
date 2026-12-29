@@ -90,15 +90,17 @@ const LIGHT: Record<string, Role> = {
   'inverse-primary': ['p', 80],
   spoiler: ['n', 17],
 }
-// Black is the high-contrast look: black surfaces with each step at least 3.5 L* apart, and
-// stronger text and outlines than Dark.
+// Pages, panels and lists share one black background. Reserve the first two
+// steps above black for hover feedback, loading placeholders and floating panels.
 const BLACK: Record<string, Role> = {
   ...DARK,
   surface: ['n', 0],
   'surface-dim': ['n', 0],
   'surface-container-lowest': ['n', 0],
-  'surface-container-low': ['n', 4],
-  'surface-container': ['n', 8],
+  'surface-container-low': ['n', 0],
+  'surface-container': ['n', 0],
+  'surface-raised-low': ['n', 4],
+  'surface-raised': ['n', 8],
   'surface-container-high': ['n', 12],
   'surface-container-highest': ['n', 17],
   'surface-bright': ['n', 22],
@@ -482,8 +484,8 @@ export const UI_PAIRS: [string, string][] = [
 export const BLACK_TEXT_MIN = 7
 export const BLACK_SURFACES = [
   'surface',
-  'surface-container-low',
-  'surface-container',
+  'surface-raised-low',
+  'surface-raised',
   'surface-container-high',
   'surface-container-highest',
   'surface-bright',

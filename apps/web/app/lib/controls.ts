@@ -520,12 +520,17 @@ export const pillLook = (tone: BadgeTone) =>
 export const consoleFieldLook =
   'w-full min-w-0 rounded-lg bg-transparent px-3 py-1.5 text-base outline-none placeholder:text-on-surface-variant/70 focus-visible:edge-primary md:text-sm'
 
-// The pill under a forwarded message that says where it came from.
+// The border hugs the source names. On touch the links keep their own hit
+// areas above and below the visible frame without adding more padding.
 export const sourcePillLook =
-  'mt-2 flex w-fit max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-outline-variant/70 bg-surface-container-high px-2 py-1 text-xs text-on-surface-variant'
+  'relative isolate mt-0.5 flex min-h-7 w-fit max-w-full min-w-0 items-center gap-1 px-2 text-xs text-on-surface-variant [--app-touch-size:44px] before:pointer-events-none before:absolute before:inset-x-0 before:top-1/2 before:-z-10 before:h-7 before:min-h-5 before:-translate-y-1/2 before:rounded-lg before:border before:border-outline-variant/70 before:bg-surface-container-high'
 
 // A destination within a line of message text.
 export const placeLinkLook = `inline-flex max-w-full min-w-0 items-center gap-0.5 rounded-md bg-primary-container px-1.5 align-middle text-sm leading-5 font-semibold text-on-primary-container hover-idle:underline ${FOCUS} app-target`
+
+// The server link and the channel link must keep separate tap targets even at
+// double zoom, when a long name is wider than the available column.
+export const sourceServerLook = 'flex max-w-9/20 min-w-0 pointer-coarse:min-w-(--app-touch-size)'
 
 // A place named in that pill.
 export const sourcePlaceLook =
@@ -537,14 +542,14 @@ export const embedNoteLook =
 
 // The quick actions floating over the top edge of a message row.
 export const messageToolbarLook =
-  'group/bar pointer-events-none absolute -top-5 right-3 z-raised flex items-center gap-0.5 rounded-lg edge-outline-variant bg-surface-container p-0.5 opacity-0 shadow-elevation-1 group-hover:pointer-events-auto group-hover:opacity-100 data-open:pointer-events-auto data-open:opacity-100 pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100'
+  'group/bar pointer-events-none absolute -top-5 right-3 z-raised flex items-center gap-0.5 rounded-lg edge-outline-variant bg-surface-raised p-0.5 opacity-0 shadow-elevation-1 group-hover:pointer-events-auto group-hover:opacity-100 data-open:pointer-events-auto data-open:opacity-100 pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100'
 
 // A field of the sign-in form: its border color says whether its value is valid.
 export const signInFieldLook = 'w-full min-w-0 rounded-lg bg-transparent px-3 py-1.5 outline-none'
 
 // Someone in a voice channel, under its row in the sidebar.
 export const sideSeatLook =
-  'mr-2 ml-7 flex items-center gap-2 rounded-md px-2 py-1 text-sm text-on-surface-variant [&>button]:justify-center [&>button:hover]:bg-surface-container [&>button:hover]:text-on-surface [&>button:active]:bg-surface-container-high pointer-coarse:[&>button]:min-h-11 pointer-coarse:[&>button]:min-w-11'
+  'mr-2 ml-7 flex items-center gap-2 rounded-md px-2 py-1 text-sm text-on-surface-variant [&>button]:justify-center [&>button:hover]:bg-surface-raised [&>button:hover]:text-on-surface [&>button:active]:bg-surface-container-high pointer-coarse:[&>button]:min-h-11 pointer-coarse:[&>button]:min-w-11'
 
 // The mark of a member muted by a moderator, on their tile.
 export const muteBadgeLook = 'rounded-full bg-mute p-0.5 text-on-mute'

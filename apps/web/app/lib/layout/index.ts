@@ -240,6 +240,7 @@ export const rowLook = (
 
 export type SurfaceTone =
   | 'plain'
+  | 'panel'
   | 'lowest'
   | 'low'
   | 'base'
@@ -265,6 +266,7 @@ const BORDER: Record<'true' | 'false' | 'top' | 'bottom' | 'dashed', string> = {
 
 const TONE: Record<SurfaceTone, string> = {
   plain: '',
+  panel: 'bg-surface-panel text-on-surface',
   lowest: 'bg-surface-container-lowest text-on-surface',
   low: 'bg-surface-container-low text-on-surface',
   base: 'bg-surface-container text-on-surface',

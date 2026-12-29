@@ -250,7 +250,7 @@ export function VideoPlaceholder({
       role={loading ? 'status' : 'group'}
       aria-label={loading ? `Loading ${shown}` : shown}
       style={style ?? undefined}
-      className={`msg-part max-w-full rounded-xl bg-surface-container ${loading ? FUNCTIONAL.pulseSafe : ''} ${style ? '' : 'aspect-video w-80'}`}
+      className={`msg-part max-w-full rounded-xl bg-surface-raised ${loading ? FUNCTIONAL.pulseSafe : ''} ${style ? '' : 'aspect-video w-80'}`}
     />
   )
 }

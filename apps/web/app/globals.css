@@ -25,6 +25,9 @@
   --color-surface-container-lowest: #0f0d13;
   --color-surface-container-low: #1d1b20;
   --color-surface-container: #211f26;
+  --color-surface-raised-low: var(--color-surface-container-low);
+  --color-surface-raised: var(--color-surface-container);
+  --color-surface-panel: var(--color-surface-container-high);
   --color-surface-container-high: #2b2930;
   --color-surface-container-highest: #36343b;
   --color-surface-dim: #141218;
@@ -271,8 +274,9 @@
   background: var(--color-surface-container-lowest);
 }
 
-/* Black is the high-contrast dark mode. Keep the call stage in the same scheme because it
-   declares its own dark surface tokens for use inside a light page. */
+/* Keep pages, lists and navigation on one black background. Only temporary
+   states and floating panels use the two raised tones. The stage sets its own
+   colors so calls can stay dark on a light page. */
 :root[data-theme='black'],
 :root[data-theme='black'] .stage,
 .stage[data-theme='black'] {
@@ -303,8 +307,11 @@
   --color-surface-variant: #36333c;
   --color-on-surface-variant: #cac4cf;
   --color-surface-container-lowest: #000000;
-  --color-surface-container-low: #0f0d13;
-  --color-surface-container: #19171c;
+  --color-surface-container-low: #000000;
+  --color-surface-container: #000000;
+  --color-surface-raised-low: #0f0d13;
+  --color-surface-raised: #19171c;
+  --color-surface-panel: var(--color-surface);
   --color-surface-container-high: #211f24;
   --color-surface-container-highest: #2b292f;
   --color-surface-dim: #000000;
@@ -330,6 +337,15 @@
   --shadow-elevation-3: 0 4px 8px 3px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.65);
   color: var(--color-on-surface);
   background: var(--color-surface-container-lowest);
+}
+
+/* Calls on a light page and imported themes use their own container colors. */
+.stage,
+:root[data-theme='black'][data-rchat-custom-theme],
+:root[data-rchat-custom-theme] .stage {
+  --color-surface-raised-low: var(--color-surface-container-low);
+  --color-surface-raised: var(--color-surface-container);
+  --color-surface-panel: var(--color-surface-container-high);
 }
 
 /* The app's zoom (Display settings): every rem size follows the root font size. */
@@ -1380,6 +1396,31 @@ body {
   padding-top: var(--safe-top);
 }
 
+/* The chat panes own vertical scrolling. Keep the document behind them still
+   when the keyboard opens or a fold changes the size of the web view. */
+html:has([data-phone-shell].h-app),
+body:has([data-phone-shell].h-app) {
+  overflow: hidden;
+  overscroll-behavior-y: none;
+}
+
+/* Carry the two sidebar surfaces up behind the status bar without moving
+   their controls into it. The light standalone status backdrop stays above. */
+[data-shell-nav] > :is([data-server-rail], aside)::before {
+  content: '';
+  position: fixed;
+  top: var(--titlebar-h);
+  height: env(safe-area-inset-top, 0px);
+  width: inherit;
+  background-color: inherit;
+  pointer-events: none;
+}
+
+/* The phone tabs or the expanded call dialog already clear the home indicator. */
+:is([data-phone-shell]:has([data-phone-nav]), [role='dialog']) [data-voice-footer] {
+  padding-block: var(--space-sm);
+}
+
 /* The home screen app's status bar text is white: give it a dark backing in the light theme. */
 @media (display-mode: standalone) {
   :root[data-theme='light'] body::before {
@@ -1407,11 +1448,11 @@ body {
 }
 
 @utility h-app {
-  height: calc(var(--app-height) - var(--safe-top));
+  height: calc(min(100dvh, var(--app-height)) - var(--safe-top));
 }
 
 @utility min-h-app {
-  min-height: calc(var(--app-height) - var(--safe-top));
+  min-height: calc(min(100dvh, var(--app-height)) - var(--safe-top));
 }
 
 @utility inset-visible-viewport {
@@ -1450,7 +1491,11 @@ body {
    paragraph's trailing margin without moving any target over links or media. */
 .text-message:has(+ [data-reactions]) > .md-p:last-child,
 [data-compact] :has(+ [data-reactions]) > .msg-first-line,
-[data-compact] :has(+ [data-reactions]) > :last-child > .text-message:last-child > .md-p:last-child {
+[data-compact]
+  :has(+ [data-reactions])
+  > :last-child
+  > .text-message:last-child
+  > .md-p:last-child {
   margin-block-end: 0;
 }
 
@@ -2379,7 +2424,8 @@ article[aria-labelledby] > footer {
 }
 
 :is([data-composer-input-row], [data-remote-controls])
-  :is(.app-icon-control, [data-dm-lock='always']) svg {
+  :is(.app-icon-control, [data-dm-lock='always'])
+  svg {
   inline-size: var(--app-composer-icon);
   block-size: var(--app-composer-icon);
 }
@@ -2429,7 +2475,6 @@ article[aria-labelledby] > footer {
   [data-composer-controls] {
     padding: min(4px, var(--space-2xs)) min(8px, var(--space-sm));
   }
-
 }
 
 :is([data-composer-box], [data-pending-file]) .app-control:focus-visible {

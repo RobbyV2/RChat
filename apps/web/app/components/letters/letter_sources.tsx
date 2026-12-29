@@ -7,7 +7,7 @@ import { useStore } from '../../lib/store'
 import type { P2pApp } from '../../lib/p2p/app/runtime'
 import { p2pName, personCalled } from '../../lib/names'
 import { Badge, Chip } from '../controls'
-import { Surface } from '../layout'
+import { Inset } from '../layout'
 import { Name, useNameLabels } from '../name'
 
 const PeerLetters = lazy(() => import('../p2p/p2p_letters'))
@@ -125,12 +125,11 @@ export function LetterSources({
   return (
     <>
       {!!live.length && (
-        <Surface
-          tone={expanded ? 'lowest' : 'plain'}
+        <Inset
           row
           gap="xs"
           pad="sm"
-          radius="none"
+          inset="chip"
           place="min-w-0 shrink-0 overflow-x-auto overscroll-x-contain"
           role="group"
           aria-label="Letter mailbox"
@@ -139,10 +138,10 @@ export function LetterSources({
             <span className="min-w-0 truncate">
               Account
               {expanded && username && (
-                <>
+                <span className="@max-sm/letters:sr-only">
                   {' '}
                   · <Name of={personCalled(username, null, true)} />
-                </>
+                </span>
               )}
             </span>
             <Unread count={accountUnread} />
@@ -156,7 +155,7 @@ export function LetterSources({
               pick={() => select({ app: item, owner: item.useP2p.getState().me })}
             />
           ))}
-        </Surface>
+        </Inset>
       )}
       {app ? (
         <P2pProvider key={app.localId} identity={app}>

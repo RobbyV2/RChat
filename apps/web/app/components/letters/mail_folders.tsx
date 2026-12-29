@@ -100,7 +100,9 @@ function Compose({ onCompose, resume }: { onCompose(): void; resume?: boolean })
       data-letter-compose=""
       onClick={onCompose}
     >
-      <span className="min-w-0 wrap-anywhere">{resume ? 'Resume draft' : 'New letter'}</span>
+      <span className="min-w-0 wrap-anywhere @max-[18rem]/letters:sr-only">
+        {resume ? 'Resume draft' : 'New letter'}
+      </span>
     </Button>
   )
 }
@@ -198,8 +200,8 @@ export function MailFolders({
     )
   const selected = folders[current]
   return (
-    <Inset pad="sm" inset="bar" place="min-w-0 max-w-full">
-      <Row gap="sm" wrap justify="end">
+    <Inset pad="sm" inset="chip" place="min-w-0 max-w-full">
+      <Row gap="xs" wrap justify="end">
         <Stack gap="none" place="max-w-full flex-auto">
           <ListRow
             ref={trigger}
@@ -207,7 +209,13 @@ export function MailFolders({
             wrap
             aria-expanded={open}
             aria-haspopup="dialog"
-            icon={selected.icon}
+            leading={
+              <selected.icon
+                aria-hidden
+                size={18}
+                className="shrink-0 @max-[18rem]/letters:hidden"
+              />
+            }
             label={
               <span className="font-semibold">
                 {selected.label}
@@ -215,7 +223,7 @@ export function MailFolders({
               </span>
             }
             trailing={
-              <Row as="span" gap="2xs" place="shrink-0">
+              <Row as="span" gap="3xs" place="shrink-0">
                 <FolderBadge id={current} count={numbers[current]} />
                 <ChevronDown aria-hidden size={16} className="shrink-0" />
               </Row>

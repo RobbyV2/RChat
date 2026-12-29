@@ -177,7 +177,7 @@ function OverrideName({ o }: { o: Override }) {
 function OverrideRow({ o, now }: { o: Override; now: number }) {
   const reset = useStore(s => s.resetNotify)
   return (
-    <li className="rounded-xl hover:bg-surface-container">
+    <li className="rounded-xl hover:bg-surface-raised">
       <Inset {...ROW_INSET}>
         <Row gap="sm" lineGap="2xs" wrap>
           <RowText

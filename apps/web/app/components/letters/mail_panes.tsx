@@ -56,8 +56,8 @@ export function MailPanes({
           }
           look={
             expanded && !section
-              ? 'bg-surface-container-low @2xl/letters:flex @2xl/letters:flex-none @2xl/letters:w-72 @4xl/letters:w-80 @6xl/letters:w-96 @2xl/letters:border-e border-outline-variant'
-              : 'bg-surface-container-low'
+              ? '@2xl/letters:flex @2xl/letters:flex-none @2xl/letters:w-72 @4xl/letters:w-80 @6xl/letters:w-96 @2xl/letters:border-e border-outline-variant @5xl/letters:bg-surface-container-low'
+              : ''
           }
         >
           <Stack
@@ -68,7 +68,7 @@ export function MailPanes({
             {compact}
           </Stack>
           {toolbar}
-          <Inset pad="sm" gap="xs" place="max-w-full shrink-0">
+          <Inset pad="sm" inset="chip" gap="xs" place="max-w-full shrink-0">
             {list}
           </Inset>
         </Stack>
