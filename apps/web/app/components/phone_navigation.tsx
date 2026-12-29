@@ -217,9 +217,9 @@ export function PhoneYou() {
   const open = useStore(s => s.openDialog)
   const setOffline = useStore(s => s.setAppearOffline)
   const profile = (
-    <Row gap="md">
+    <Row gap="md" look="app-target">
       {row && <ActorAvatar row={row} size={48} />}
-      <Stack gap="2xs" align="start">
+      <Stack gap="2xs" align="start" look="wrap-anywhere">
         <Name of={accountLabel(row?.display || me?.display_name || 'Guest')} look="font-semibold" />
         {row && <span className="text-sm text-on-surface-variant">{row.status}</span>}
       </Stack>

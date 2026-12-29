@@ -15,6 +15,12 @@ import { afterRegister, onboardingKey, parseOnboarding } from '../../onboarding'
 import { readLocal } from '../../instances'
 import { accountStorage } from '../../client/keys'
 import { MotionHost } from '../../../components/motion_host'
+import { ContextMenu } from '../../../components/context_menu'
+import { PlaceHeader } from '../../../components/server_header'
+import { registerAppActions } from '../../actions'
+import { channels } from '../../place/channels'
+import { featureAt, isUnsupported } from '../../place/feature'
+import { HostedServer, P2pRoom } from '../../place/place'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
 import { Anchored, Dialog, Sheet, TopDialog, smallFieldCls } from '../../../components/ui'
 import { Button, RadioRow, SwitchRow } from '../../../components/controls'
@@ -259,6 +265,21 @@ const openP2p = () => {
   )
 }
 if (scene === 'p2p') openP2p()
+if (scene === 'menus') {
+  registerAppActions()
+  const server = {
+    ...shown.store.getState().servers.garden,
+    name: 'rchat',
+    banner_color: '#64a1e5',
+  }
+  shown.store.setState({
+    token: Secret.of('reader-token'),
+    me: { ...me, servers: [{ ...me.servers[0], name: 'rchat' }] },
+    servers: { rchat: server },
+    view: { kind: 'channel', server: 'rchat', channelId: 1 },
+  })
+  identity.useP2p.setState({ enabled: true, me: view.owner, servers: { [room]: view } })
+}
 if (scene === 'enroll') identity.p2p.openDialog({ kind: 'enable' })
 Object.assign(window, { fixture: { shown, identity, openP2p } })
 
@@ -412,6 +433,19 @@ function Nested() {
   )
 }
 
+function ServerMenus() {
+  const hosted = featureAt(channels, HostedServer.open(shown, 'rchat'))
+  const peer = featureAt(channels, P2pRoom.open(identity, room))
+  if (isUnsupported(hosted) || isUnsupported(peer)) throw new Error('Missing channels')
+  return (
+    <div className="w-60">
+      <PlaceHeader channels={hosted} />
+      <PlaceHeader channels={peer} />
+      <ContextMenu />
+    </div>
+  )
+}
+
 function Opener() {
   return (
     <Button
@@ -428,6 +462,7 @@ root.render(
   <AccountProvider session={shown}>
     <MotionHost />
     <div className="fixed inset-x-0 top-app bottom-0 overflow-hidden bg-surface text-on-surface">
+      {scene === 'menus' && <ServerMenus />}
       <div className="grid grid-cols-3 gap-4 p-6">
         {scene === 'tour' && <TourCard />}
         {scene === 'tour' && (

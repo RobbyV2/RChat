@@ -85,7 +85,7 @@ export function RailInstance({ open, onClick }: { open: boolean; onClick: () => 
       : labelWith`Account menu and settings for ${say(instanceAddress(host))}`
   )
   return (
-    <div className="w-15 shrink-0">
+    <div className="flex w-15 shrink-0 justify-center">
       <CardButton
         aria-haspopup="dialog"
         data-switcher-tile

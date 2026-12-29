@@ -43,10 +43,17 @@ export function UnreadEdges({
     if (!(scroller instanceof HTMLElement)) return
     let scheduled: Cancel | null = null
     let dirty = true
+    let room = true
     let index = indexUnread<HTMLElement>([])
     const measure = () => {
       scheduled = null
       if (dirty) {
+        // On the rail each arrow has a row of its own. Keep a tile reachable even
+        // with both directions showing. Measure the frame before the arrows take space.
+        if (rail) {
+          const tile = scroller.querySelector<HTMLElement>('[data-home-button]')
+          room = (frame.current?.clientHeight ?? 0) >= 3 * Math.max(44, tile?.offsetHeight ?? 0)
+        }
         const origin =
           scroller.getBoundingClientRect().top + scroller.clientTop - scroller.scrollTop
         const rows: UnreadBounds<HTMLElement>[] = []
@@ -65,7 +72,7 @@ export function UnreadEdges({
         index = indexUnread(rows)
         dirty = false
       }
-      const edges = unreadEdges(index, scroller.scrollTop, scroller.clientHeight)
+      const edges = room ? unreadEdges(index, scroller.scrollTop, scroller.clientHeight) : empty
       const previous = current.current
       current.current = edges
       const top = edges.top?.kind ?? null
@@ -110,7 +117,7 @@ export function UnreadEdges({
       scroller.removeEventListener('scroll', schedule)
       scheduled?.()
     }
-  }, [enabled])
+  }, [enabled, rail])
   useEffect(() => {
     const pending = restoreFocus.current
     if (pending && !pending.button.isConnected) {
@@ -148,14 +155,18 @@ export function UnreadEdges({
         return (
           <div
             key={direction}
-            className={`@container/unread-notice pointer-events-none absolute inset-x-0 z-raised flex justify-center ${direction === 'top' ? 'top-1' : 'bottom-1'}`}
+            className={
+              rail
+                ? `flex shrink-0 justify-center ${direction === 'top' ? 'order-first' : ''}`
+                : `@container/unread-notice pointer-events-none absolute inset-x-0 z-raised flex justify-center ${direction === 'top' ? 'top-1' : 'bottom-1'}`
+            }
           >
             <Button
               data-unread-edge={direction}
               {...(rail ? tooltipText(label) : {})}
               variant={kind === 'mention' ? 'filled-danger' : 'filled'}
               icon={direction === 'top' ? ArrowUp : ArrowDown}
-              raised
+              raised={!rail}
               label={label}
               onClick={event => jump(direction, event.currentTarget)}
               place="pointer-events-auto"

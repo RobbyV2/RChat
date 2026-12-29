@@ -271,6 +271,68 @@ async function navigation(page: Page) {
       assert.deepEqual(layoutIssues(layout, frame).map(describeIssue), [], detail)
     }
   }
+  await page.goto('https://garden.test/?rail', { timeout: 20000 })
+  const rail = page.locator('[data-server-rail]')
+  const list = rail.locator('[data-rail-scroll]')
+  const profile = page.getByRole('button', { name: 'Your profile' })
+  await profile.waitFor()
+  // Populate the real rail with enough unread tiles to exercise both directions.
+  await list.evaluate(el => {
+    const first = el.querySelector<HTMLElement>('[data-home-button]')!
+    first.dataset.unreadTarget = 'message'
+    for (let i = 0; i < 30; ++i) {
+      const tile = first.cloneNode(true) as HTMLElement
+      tile.removeAttribute('data-home-button')
+      first.parentElement!.append(tile)
+    }
+  })
+  for (const [width, height, rem] of [
+    [320, 568, 8],
+    [390, 700, 16],
+    [952, 669, 32],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(rem => {
+      document.documentElement.style.fontSize = rem + 'px'
+    }, rem)
+    await settle(page)
+    await list.evaluate(el => {
+      el.scrollTop = el.scrollHeight / 2
+    })
+    await rail.locator('[data-unread-edge=top]').waitFor()
+    await rail.locator('[data-unread-edge=bottom]').waitFor()
+    const layout = await rail.evaluate(el => {
+      const box = (s: string) => el.querySelector(s)!.getBoundingClientRect()
+      const list = box('[data-rail-scroll]')
+      const switcher = box('[data-switcher-tile]')
+      const you = document.querySelector('main')!
+      return {
+        profileOverflow: you.scrollWidth - you.clientWidth,
+        profileHeight: you.querySelector('[aria-label="Your profile"]')!.getBoundingClientRect()
+          .height,
+        railOverflow: el.scrollWidth - el.clientWidth,
+        centered: Math.abs(switcher.left + switcher.width / 2 - (list.left + list.width / 2)),
+        above: list.top - box('[data-unread-edge=top]').bottom,
+        below: box('[data-unread-edge=bottom]').top - list.bottom,
+      }
+    })
+    const detail = JSON.stringify({ width, height, rem, ...layout })
+    assert(
+      layout.profileHeight >= 44 &&
+        layout.profileOverflow <= 1 &&
+        layout.railOverflow <= 1 &&
+        layout.centered <= 0.5,
+      detail
+    )
+    assert(layout.above >= 0 && layout.below >= 0, detail)
+    const before = await list.evaluate(el => el.scrollTop)
+    await rail.locator('[data-unread-edge=bottom]').tap()
+    assert((await list.evaluate(el => el.scrollTop)) > before, detail)
+  }
+  // At high zoom in landscape, leave the space for scrolling when arrows cannot fit.
+  await page.setViewportSize({ width: 952, height: 330 })
+  await rail.locator('[data-unread-edge]').first().waitFor({ state: 'detached' })
+  assert(await list.evaluate(el => el.clientHeight >= 44 && el.scrollHeight > el.clientHeight))
 }
 try {
   for (const [width, height, scale] of [

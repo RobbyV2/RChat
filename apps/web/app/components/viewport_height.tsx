@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowDown, LoaderCircle } from 'lucide-react'
+import type { Cancel } from '../lib/clock'
 import { useStore, type Focus } from '../lib/store'
 import {
   EDITABLE,
@@ -30,22 +31,48 @@ export default function ViewportHeight() {
     if (!vv) return
     const root = document.documentElement
     let last = 0
+    let frame: Cancel | undefined
     const sync = () => {
-      const h = Math.round(vv.height * vv.scale)
-      root.toggleAttribute('data-keyboard', window.innerHeight - h > KEYBOARD_MIN)
+      frame = undefined
+      const width = root.clientWidth
+      const height = root.clientHeight
+      if (!width || !height) return
+      // On rotation or unfolding the scale can lag behind the visual dimensions.
+      // Undo only the zoom visible in the width so it cannot enlarge the app.
+      const visible =
+        vv.width > 0 && vv.height > 0 && vv.width <= width + 1
+          ? Math.round((vv.height * width) / vv.width)
+          : height
+      const keyboard = height - visible > KEYBOARD_MIN
+      const h = keyboard ? visible : height
+      root.toggleAttribute('data-keyboard', keyboard)
+      // CSS tracks the browser bars and rotation even between resize events.
+      if (keyboard) root.style.setProperty('--app-height', `min(100dvh, ${h}px)`)
+      else root.style.removeProperty('--app-height')
       if (h === last) return
       const grew = last > 0 && h > last
       const shrank = last > 0 && h < last
       last = h
-      root.style.setProperty('--app-height', `${h}px`)
-      if (grew && root.scrollHeight <= window.innerHeight + 1) window.scrollTo(0, 0)
+      if (grew && root.scrollHeight <= height + 1) window.scrollTo(0, 0)
       const active = document.activeElement
-      if (shrank && active instanceof HTMLElement && active.matches(EDITABLE))
+      if (keyboard && shrank && active instanceof HTMLElement && active.matches(EDITABLE))
         active.scrollIntoView({ block: 'nearest' })
     }
+    const resize = () => {
+      frame ??= time().frame(sync)
+    }
     sync()
-    vv.addEventListener('resize', sync)
-    return () => vv.removeEventListener('resize', sync)
+    vv.addEventListener('resize', resize)
+    window.addEventListener('resize', resize)
+    window.addEventListener('pageshow', resize)
+    return () => {
+      frame?.()
+      vv.removeEventListener('resize', resize)
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('pageshow', resize)
+      root.removeAttribute('data-keyboard')
+      root.style.removeProperty('--app-height')
+    }
   }, [])
   return null
 }

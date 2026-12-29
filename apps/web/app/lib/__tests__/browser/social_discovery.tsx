@@ -1,11 +1,16 @@
 import { createRoot } from 'react-dom/client'
+import {
+  AppRouterContext,
+  type AppRouterInstance,
+} from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import { ProfileButton, ProfileCard } from '../../../components/profile_card'
 import { ProfileLinkPage } from '../../../components/profile_posts/linked_profile'
 import { ContextMenu } from '../../../components/context_menu'
 import { MediaLightbox } from '../../../components/media_lightbox'
 import { PaletteHost } from '../../../components/palette'
 import { MotionHost } from '../../../components/motion_host'
-import { PhoneNavigation } from '../../../components/phone_navigation'
+import { PhoneNavigation, PhoneYou } from '../../../components/phone_navigation'
+import { ServerRail } from '../../../components/server_rail'
 import { InboxButton } from '../../../components/inbox'
 import { callSource } from '../helpers/call_source'
 import SettingsMenu from '../../../components/settings_menu'
@@ -140,6 +145,8 @@ account.api.call = (async (op: unknown) => {
 }) as typeof account.api.call
 
 const navigation = location.search === '?navigation'
+const rail = location.search === '?rail'
+if (rail) account.store.setState({ me: { ...viewer, display_name: 'FieldRecordings'.repeat(3) } })
 if (navigation) {
   account.store.setState({
     pings: { d2: { scope: 'd2', server: null, bulk: 3, bulkUntil: 10, ids: [] } },
@@ -147,10 +154,17 @@ if (navigation) {
   await client.calls.request(callSource(account, 'dm'), () => {})
 }
 createRoot(
-  document.body.appendChild(document.createElement(navigation || linked ? 'div' : 'main'))
+  document.body.appendChild(document.createElement(navigation || linked || rail ? 'div' : 'main'))
 ).render(
   <AccountProvider session={account}>
-    {navigation ? (
+    {rail ? (
+      <AppRouterContext.Provider value={{} as AppRouterInstance}>
+        <div style={{ display: 'flex', height: '100dvh' }}>
+          <ServerRail />
+          <PhoneYou />
+        </div>
+      </AppRouterContext.Provider>
+    ) : navigation ? (
       <div data-phone-shell>
         <PhoneNavigation id="phone" page="letters" show={() => {}} />
         <InboxButton />

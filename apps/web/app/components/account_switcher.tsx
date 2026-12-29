@@ -83,7 +83,7 @@ export function AccountSwitcherTile() {
   )
   const title = otherBadge ? labelWith`${acting}. ${otherBadge} mentions on other accounts` : acting
   return (
-    <div className="w-16">
+    <div className="flex w-16 justify-center">
       <CardButton
         aria-haspopup="dialog"
         data-switcher-tile

@@ -1,4 +1,11 @@
 import { createRoot } from 'react-dom/client'
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
+import { ChannelSidebar } from '../../../components/channel_sidebar'
+import { MessagePane } from '../../../components/message_pane'
+import { PhoneNavigation } from '../../../components/phone_navigation'
+import { ServerRail } from '../../../components/server_rail'
+import { Overlay } from '../../../components/ui'
+import ViewportHeight from '../../../components/viewport_height'
 import { callCaptions } from '../../../components/transcription/live'
 import { ExpandedCallPane, VoiceGrid } from '../../../components/voice_grid'
 import { VoiceInputSetting } from '../../../components/voice_input'
@@ -9,6 +16,7 @@ import { loadPermissionRules } from '../../perms_load'
 import { HostedDm, HostedServer } from '../../place/place'
 import { Secret } from '../../secret'
 import { ChannelPermBit as B, type ServerDetail, type ServerSummary } from '../../types'
+import { useMedia } from '../../use_media'
 import { reader } from './reader'
 
 await loadPermissionRules()
@@ -25,16 +33,19 @@ if (mode === 'settings') {
   })
 }
 const dm = mode === 'dm'
+const shell = mode === 'empty' || mode === 'joined' || mode === 'text'
 const place = dm ? HostedDm.open(account, 1) : HostedServer.open(account, 'club')
 const channel = {
   id: 1,
   name: 'Watch room',
   kind: 'voice' as const,
-  my_perms: B.ViewChannels | B.Connect | B.Speak | B.Video,
+  category_id: null,
+  slowmode_seconds: 0,
+  my_perms: B.ViewChannels | B.Connect | B.Speak | B.Video | B.SendMessages,
   user_limit: mode === 'large' ? 10_000 : 1,
 }
 const club = { name: 'club', display_name: 'Club', is_admin: false } as ServerSummary
-const joined = mode === 'stage' || mode === 'expanded' || mode === 'audience'
+const joined = mode === 'stage' || mode === 'expanded' || mode === 'audience' || mode === 'joined'
 const leave = () => client.calls.current()?.release()
 account.api.setToken(Secret.of('fixture-token'))
 account.rtc.active = () => joined || dm
@@ -42,16 +53,55 @@ account.store.setState(s => ({
   me: { ...reader, servers: [club] },
   view: dm ? { kind: 'dm', dmId: 1 } : { kind: 'channel', server: club.name, channelId: 1 },
   servers: {
-    club: { ...club, channels: [channel], roles: [], my_perms: 0n } as unknown as ServerDetail,
+    club: {
+      ...club,
+      channels: [mode === 'text' ? { ...channel, kind: 'text', name: 'General' } : channel],
+      roles: [],
+      my_perms: 0n,
+      categories: [],
+      separators: [],
+      read_only: [],
+      layout_version: 0,
+      everyone_perms: 0n,
+    } as unknown as ServerDetail,
   },
   settings: { ...s.settings, room_events: true, video: true },
   discoverChannels: async () => {},
   voice: joined ? { server: club.name, channelId: 1 } : null,
-  voiceUsers: { 1: joined ? [reader.username] : ['audit-owner'] },
+  voiceUsers: { 1: joined ? [reader.username] : shell ? [] : ['audit-owner'] },
   voiceAudio: { 1: { 'audit-owner': { muted: true, deafened: true, camera: true, screen: true } } },
   leaveVoice: leave,
   hangupCall: leave,
 }))
+if (mode === 'text')
+  account.store.setState({
+    messages: {
+      c1: [
+        {
+          id: 1,
+          channel_id: 1,
+          dm_id: null,
+          thread_root_id: null,
+          author: reader,
+          content: 'A long conversation should scroll inside the message list.\n'.repeat(45),
+          created_at: 1,
+          reply_count: 0,
+          media: null,
+          embeds: [],
+          kind: 'user',
+          call: null,
+          edited_at: null,
+          expires_at: null,
+          forward: null,
+          pin_message_id: null,
+          pinned_at: null,
+          poll: null,
+          reply_to: null,
+          webhook: null,
+        },
+      ],
+    },
+  })
 if (dm)
   account.store.setState({
     dms: [
@@ -97,9 +147,41 @@ if (joined || dm) {
     callCaptions(claim!).view.setState({ active: true, paused: true })
   }
 }
-createRoot(document.body.appendChild(document.createElement('main'))).render(
+const router = {
+  back() {},
+  forward() {},
+  refresh() {},
+  push() {},
+  replace() {},
+  prefetch() {},
+  bfcacheId: 'test',
+}
+function Shell() {
+  const narrow = useMedia('(width < 48rem)')
+  return (
+    <AppRouterContext.Provider value={router}>
+      <ViewportHeight />
+      <div data-phone-shell className="flex h-app flex-col overflow-hidden safe-x">
+        {narrow && <PhoneNavigation id="phone" page="home" show={() => {}} />}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div data-shell-nav className="relative hidden h-full md:flex">
+            <ServerRail />
+            <ChannelSidebar />
+          </div>
+          <MessagePane onMenu={() => {}} onMembers={() => {}} />
+        </div>
+      </div>
+      <Overlay data-test-layer="" backdrop="none" onClose={() => {}}>
+        {null}
+      </Overlay>
+    </AppRouterContext.Provider>
+  )
+}
+createRoot(document.body.appendChild(document.createElement(shell ? 'div' : 'main'))).render(
   <AccountProvider session={account}>
-    {mode === 'settings' ? (
+    {shell ? (
+      <Shell />
+    ) : mode === 'settings' ? (
       <VoiceInputSetting recordingTalk={false} onRecord={() => {}} />
     ) : mode === 'expanded' || dm ? (
       <ExpandedCallPane />

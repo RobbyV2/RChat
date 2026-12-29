@@ -285,8 +285,7 @@ const useCoarse = () => useMedia(COARSE_QUERY)
 
 type MenuItem = ContextMenuItem
 
-// Submenus: on desktop, a flyout beside the parent row. On touch, the sheet shows only the
-// deepest submenu with a Back row.
+// A pointer can hover into a flyout. On touch, show one level with a Back row.
 interface Level {
   items: MenuItem[]
   label: string
@@ -445,6 +444,7 @@ function MenuRow({
 
 function Panel({
   id,
+  label = 'Actions',
   labelledBy,
   place,
   level,
@@ -454,6 +454,7 @@ function Panel({
   onScroll,
 }: {
   id: string
+  label?: string
   labelledBy?: string
   place: Point
   level: number
@@ -483,7 +484,7 @@ function Panel({
       ref={plays('menu', ref)}
       role="menu"
       id={id}
-      aria-label={labelledBy ? undefined : 'Actions'}
+      aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
       data-menu-level={level}
       className="app-menu absolute w-max overflow-y-auto overscroll-contain rounded-xl bg-surface-container-high text-on-surface shadow-elevation-2 edge-outline-variant"
@@ -504,6 +505,7 @@ function Panel({
 
 function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean }) {
   const close = useStore(s => s.closeContextMenu)
+  const narrow = useMedia('(width < 48rem)')
   const ref = useRef<HTMLDivElement>(null)
   const [stack, setStack] = useState<Level[]>([])
   const id = useId()
@@ -627,7 +629,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
     }
   })
 
-  // Enter or Space moves focus into the submenu. The sheet always does this, because the parent
+  // Enter or Space moves focus into the submenu. Touch always does this, because the parent
   // row is gone.
   const pick = (level: number, index: number, keyboard: boolean) => {
     const it = levels[level]?.[index]
@@ -681,10 +683,20 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
     ))
   }
 
-  if (coarse) {
-    const depth = stack.length
-    const top = stack[depth - 1]
-    const items = levels[depth]
+  const depth = stack.length
+  const top = stack[depth - 1]
+  const touchHeader = top ? (
+    <Row gap="2xs">
+      <IconButton icon={ChevronLeft} label="Back" size="lg" onClick={back} />
+      <span id={id} className="min-w-0 truncate text-base font-medium text-on-surface">
+        {top.label}
+      </span>
+    </Row>
+  ) : (
+    menu.header
+  )
+
+  if (coarse && narrow) {
     return (
       <Sheet
         role="menu"
@@ -707,23 +719,12 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
           e.stopPropagation()
         }}
       >
-        {top ? (
-          <Surface pad="sm" inset="bar" tone="plain" radius="none" border="bottom">
-            <Row gap="2xs">
-              <IconButton icon={ChevronLeft} label="Back" size="lg" onClick={back} />
-              <span id={id} className="min-w-0 truncate text-base font-medium text-on-surface">
-                {top.label}
-              </span>
-            </Row>
+        {touchHeader && (
+          <Surface pad={top ? 'sm' : 'lg'} inset="bar" tone="plain" radius="none" border="bottom">
+            {touchHeader}
           </Surface>
-        ) : (
-          menu.header && (
-            <Surface pad="lg" inset="bar" tone="plain" radius="none" border="bottom">
-              {menu.header}
-            </Surface>
-          )
         )}
-        {rowsOf(items, depth)}
+        {rowsOf(levels[depth], depth)}
       </Sheet>
     )
   }
@@ -736,23 +737,42 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
       onContextMenu={e => {
         if (e.defaultPrevented) return
         e.preventDefault()
-        close()
+        if (!coarse || press.phase !== 'held') close()
       }}
     >
-      {levels.map((items, level) => (
+      {/* A tablet with the sidebar open needs the menu by its trigger, inside
+          the visible viewport. Keep the larger targets and one level at a time. */}
+      {coarse ? (
         <Panel
-          key={level === 0 ? 'root' : `${level}:${stack[level - 1]?.from}`}
-          id={`${id}-${level}`}
-          labelledBy={level === 0 ? undefined : `${id}-${level - 1}-item-${stack[level - 1].from}`}
-          level={level}
+          key={depth}
+          id={`${id}-${depth}`}
+          label={top?.label}
+          level={depth}
           place={root}
-          header={level === 0 ? menu.header : undefined}
+          header={touchHeader}
           onEnter={cancelHover}
-          onScroll={() => trim(level)}
+          onScroll={cancelHover}
         >
-          {rowsOf(items, level)}
+          {rowsOf(levels[depth], depth)}
         </Panel>
-      ))}
+      ) : (
+        levels.map((items, level) => (
+          <Panel
+            key={level === 0 ? 'root' : `${level}:${stack[level - 1]?.from}`}
+            id={`${id}-${level}`}
+            labelledBy={
+              level === 0 ? undefined : `${id}-${level - 1}-item-${stack[level - 1].from}`
+            }
+            level={level}
+            place={root}
+            header={level === 0 ? menu.header : undefined}
+            onEnter={cancelHover}
+            onScroll={() => trim(level)}
+          >
+            {rowsOf(items, level)}
+          </Panel>
+        ))
+      )}
     </Overlay>
   )
 }

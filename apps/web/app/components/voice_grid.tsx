@@ -1832,11 +1832,12 @@ function Stage({
       {content}
       {joined && <StageCaptions stage={stage} />}
       <Inset
+        data-voice-footer=""
         row
         pad={coarse ? 'sm' : 'md'}
         align="start"
         justify="center"
-        safe
+        safe={channel !== null}
         look={`bg-linear-to-t from-surface-container-lowest/90 to-transparent transition-opacity duration-300 ${idle ? 'opacity-0' : 'opacity-100'}`}
         place={st.clear ? 'max-h-2/3 shrink-0 overflow-y-auto' : 'hidden'}
       >

@@ -561,6 +561,8 @@ export function ServerRail() {
   return (
     <nav
       data-server-rail
+      // Even at minimum zoom, leave 6px for the unread mark beside a 44px touch tile.
+      style={{ minWidth: 56 }}
       className="vt-desktop flex h-full w-18 shrink-0 flex-col bg-surface-container-lowest"
     >
       <Surface
