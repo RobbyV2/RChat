@@ -148,7 +148,7 @@ describe('located originals', () => {
     expect(asked).toHaveLength(1)
   })
 
-  test('changing the source label, sensitivity or access still invalidates the location', async () => {
+  test('changing the source label, sensitivity or access invalidates the location', async () => {
     for (const change of [
       { name: 'news' },
       { sensitive: true },

@@ -36,7 +36,7 @@ test('the first cancellation wins and releases all other signals on older WebVie
   expect(combineSignals(session.signal, job.signal).signal.reason).toBe(session.signal.reason)
 })
 
-test('the device deadline still gives TimeoutError without AbortSignal.timeout', async () => {
+test('the device deadline reports TimeoutError without AbortSignal.timeout', async () => {
   Object.assign(AbortSignal, { timeout: undefined })
   const signal = deviceTime.deadline(0)
   expect(signal.aborted).toBe(false)
