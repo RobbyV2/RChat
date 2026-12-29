@@ -26,9 +26,15 @@ function reply(text = '  Private reply\nfor the recipient only  ') {
   own(toasts.getState(), state => toasts.setState(state, true))
   toasts.setState([], true)
   let dismissed = 0
-  const target = { kind: 'private_reply', text, dismiss: () => void dismissed++ } satisfies Target
+  const row = new AbortController()
+  const target = {
+    kind: 'private_reply',
+    text,
+    dismiss: () => void dismissed++,
+    lifetime: row.signal,
+  } satisfies Target
   const ctx = (via: Via = 'menu') => ctxFor(acct.store.getState(), target, via, acct)
-  return { acct, target, ctx, copied, toasts, dismissed: () => dismissed }
+  return { acct, target, row, ctx, copied, toasts, dismissed: () => dismissed }
 }
 
 test('the private menu copies the exact text or dismisses the row for its recipient', async () => {
@@ -112,4 +118,39 @@ test('blank replies only offer dismissal and a previous session cannot copy or d
   for (const item of items) item.action?.()
   expect(copied).toEqual([])
   expect(dismissed()).toBe(0)
+})
+
+test('removing a private reply closes its menu and revokes both actions before logging', async () => {
+  const { acct, target, row, ctx, copied, dismissed } = reply()
+  const log = own(await CommandLog.open(acct, memoryRecords()), log => log.remove())
+  openActionMenu(10, 20, target, {}, acct)
+  const items = acct.store.getState().contextMenu!.items
+  row.abort()
+  expect(acct.store.getState().contextMenu).toBeNull()
+  expect(menuItems(ctx())).toEqual([])
+  for (const item of items) item.action?.()
+  await drain()
+  expect(copied).toEqual([])
+  expect(dismissed()).toBe(0)
+  expect((await log.read()).entries).toEqual([])
+})
+
+test('a replaced answer cannot act on the next reply or close its menu', async () => {
+  const { acct, target, row, copied, dismissed } = reply()
+  openActionMenu(10, 20, target, {}, acct)
+  const stale = acct.store.getState().contextMenu!.items
+  const next = new AbortController()
+  const replacement = { ...target, text: 'Replacement', lifetime: next.signal }
+  openActionMenu(10, 20, replacement, {}, acct)
+  const menu = acct.store.getState().contextMenu!
+  row.abort()
+  for (const item of stale) item.action?.()
+  expect(acct.store.getState().contextMenu).toBe(menu)
+  expect(copied).toEqual([])
+  expect(dismissed()).toBe(0)
+  menu.items[0].action?.()
+  await drain()
+  expect(copied).toEqual(['Replacement'])
+  next.abort()
+  expect(acct.store.getState().contextMenu).toBeNull()
 })

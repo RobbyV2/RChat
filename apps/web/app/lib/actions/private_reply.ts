@@ -3,7 +3,7 @@ import { copyText } from '../clipboard'
 import type { Action, ActionCtx } from './types'
 
 const replyOf = ({ target, via }: ActionCtx) =>
-  via === 'menu' && target.kind === 'private_reply' ? target : null
+  via === 'menu' && target.kind === 'private_reply' && !target.lifetime.aborted ? target : null
 
 const reply = { scope: 'message', targets: ['private_reply'], secret: true } as const
 

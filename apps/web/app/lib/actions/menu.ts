@@ -241,6 +241,8 @@ export const openActionMenu = (
   })
   const room = target.kind === 'p2p_channel' && target.ch.kind === 'voice' ? target.v.id : null
   const offFeed = watchChannelFeed(ctx)
+  const reply = target.kind === 'private_reply' ? target.lifetime : null
+  reply?.addEventListener('abort', refreshOpenMenu)
   const offVoice =
     room === null
       ? undefined
@@ -253,6 +255,7 @@ export const openActionMenu = (
     offClient()
     offFeed?.()
     offVoice?.()
+    reply?.removeEventListener('abort', refreshOpenMenu)
   }
 }
 

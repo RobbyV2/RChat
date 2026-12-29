@@ -1,8 +1,9 @@
 'use client'
 
-import { useMemo, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { AlarmClock, Bot, Clock, EyeOff, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { actionPress, openActionMenu } from '../lib/actions/menu'
+import type { Target } from '../lib/actions/types'
 import type { NoticeKind } from '../lib/api/gen'
 import { useAccount } from '../lib/client/react'
 import { useMessageLook } from '../lib/display_store'
@@ -71,8 +72,21 @@ export function OnlyYouRow({
   const acct = useAccount()
   const look = useMessageLook()
   const { title, Icon } = sources[kind]
-  const target = { kind: 'private_reply', text, dismiss: onDismiss } as const
-  const show = (x: number, y: number) => openActionMenu(x, y, target, {}, acct)
+  // A sync can dismiss the row while its menu is open. An automation button
+  // can also replace its answer in place, without unmounting the row.
+  const live = useRef<Extract<Target, { kind: 'private_reply' }> | null>(null)
+  useLayoutEffect(() => {
+    const row = new AbortController()
+    live.current = { kind: 'private_reply', text, dismiss: onDismiss, lifetime: row.signal }
+    return () => {
+      live.current = null
+      row.abort()
+    }
+  }, [acct, kind, text, ts, onDismiss])
+  const show = (x: number, y: number) => {
+    const target = live.current
+    if (target && target.text === text) openActionMenu(x, y, target, {}, acct)
+  }
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     const row = e.currentTarget
     if (row !== e.target) return
@@ -83,8 +97,8 @@ export function OnlyYouRow({
     else if (act?.kind === 'menu') {
       const { left, top } = row.getBoundingClientRect()
       show(left + 24, top + 24)
-    } else if (act?.kind === 'copy' && !window.getSelection()?.toString()) {
-      actionPress('private_reply_copy_text', target, acct)?.(0, 0)
+    } else if (act?.kind === 'copy' && !window.getSelection()?.toString() && live.current) {
+      actionPress('private_reply_copy_text', live.current, acct)?.(0, 0)
     } else return
     e.preventDefault()
     e.stopPropagation()

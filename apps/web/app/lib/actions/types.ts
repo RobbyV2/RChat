@@ -62,7 +62,8 @@ export interface ChatFacts {
 export type Target =
   | { kind: 'none' }
   | { kind: 'message'; message: Message; list: string }
-  | { kind: 'private_reply'; text: string; dismiss(): void }
+  // A reply visible to its recipient. Its menu expires with this rendering of the reply.
+  | { kind: 'private_reply'; text: string; dismiss(): void; lifetime: AbortSignal }
   | { kind: 'widget_message'; canReply(): boolean; reply(): void }
   // `author`: the picked row's or the bar's anchor's; `more`: the bar's More menu, without what
   // the bar shows.
