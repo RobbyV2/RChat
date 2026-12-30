@@ -22,7 +22,13 @@ import type { Timeout } from '../lib/timeouts'
 import { visibleRange } from '../lib/window'
 import { longPress } from './context_menu'
 import { Inset, Row, Stack, Surface } from './layout'
-import { MEMBER_HEIGHT, memberLines, memberOffsets } from './member_window'
+import {
+  MEMBER_HEIGHT,
+  MEMBER_OVERSCAN,
+  memberLines,
+  memberOffsets,
+  memberViewport,
+} from './member_window'
 import { AccountChip, ContactShield, MemberAvatar, PresenceDot } from './p2p/p2p_badge'
 import { MemberCard } from './p2p/p2p_server_roles'
 import { Badge, ProfileButton } from './profile_card'
@@ -35,8 +41,6 @@ import { UserAvatar } from './user_avatar'
 import { PeerActorTag, ViewActorTag } from './view_actor'
 import { time } from '../lib/platform/time'
 
-const OVERSCAN = 400
-
 function useWindowed(items: MemberItem[]) {
   const [el, ref] = useState<HTMLElement | null>(null)
   const unit = useRef<HTMLSpanElement>(null)
@@ -47,11 +51,8 @@ function useWindowed(items: MemberItem[]) {
     let frame: Cancel | null = null
     const read = () => {
       frame = null
-      setPort(p =>
-        p.top === el.scrollTop && p.height === el.clientHeight
-          ? p
-          : { top: el.scrollTop, height: el.clientHeight }
-      )
+      const { scrollTop, clientHeight } = el
+      setPort(p => memberViewport(p, scrollTop, clientHeight))
     }
     const onScroll = () => {
       if (!frame) frame = time().frame(read)
@@ -75,7 +76,7 @@ function useWindowed(items: MemberItem[]) {
     }
   }, [el])
   const prefix = useMemo(() => memberOffsets(items, line), [items, line])
-  const range = visibleRange(prefix, port.top, port.height, OVERSCAN)
+  const range = visibleRange(prefix, port.top, port.height, MEMBER_OVERSCAN)
   return { ref, unit, range }
 }
 

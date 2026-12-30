@@ -79,8 +79,10 @@ export function CardGrid({
     }
     if (items.length <= 48) return
     let cancel: (() => void) | undefined
-    const read = () => {
-      cancel = undefined
+    // The mounted cards, columns and gaps don't change on every scroll.
+    // Rebuild offsets only when this window changes or an observed box resizes.
+    let rows: ReturnType<typeof cardRows> | undefined
+    const measureRows = () => {
       const { cols, gap } = measure(list)
       const { heights } = cache.current
       if (cols !== cache.current.cols || list.clientWidth !== cache.current.width) {
@@ -94,8 +96,13 @@ export function CardGrid({
         for (let i = 0; i < children.length; i += cols)
           heights.set((start + i) / cols, children[i].offsetHeight)
       }
+      return cardRows(items.length, cols, heights, gap)
+    }
+    const read = () => {
+      cancel = undefined
+      rows ??= measureRows()
       const top = port.getBoundingClientRect().top - list.getBoundingClientRect().top
-      const next = cardRows(items.length, cols, heights, gap).range(top, port.clientHeight)
+      const next = rows.range(top, port.clientHeight)
       setRange(old =>
         old.start === next.start &&
         old.end === next.end &&
@@ -110,7 +117,10 @@ export function CardGrid({
     }
     read()
     port.addEventListener('scroll', schedule, { passive: true })
-    const resize = new ResizeObserver(schedule)
+    const resize = new ResizeObserver(() => {
+      rows = undefined
+      schedule()
+    })
     resize.observe(port)
     resize.observe(list)
     for (const child of list.children) resize.observe(child)

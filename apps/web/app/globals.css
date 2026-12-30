@@ -2146,6 +2146,27 @@ body:has([data-drawer-panel]) .banner-stack {
   overscroll-behavior-y: contain;
 }
 
+/* Let the browser skip painting distant messages. The action bar straddles
+   the top edge and may move below a short row while the list scrolls. */
+@supports (overflow-clip-margin: 1px) {
+  [data-message-scroll] [data-row] {
+    position: relative;
+    contain: paint;
+    overflow-clip-margin: 80px;
+  }
+
+  /* A toolbar clamped below the top edge can extend into the next message. */
+  [data-message-scroll] [data-row]:is(:hover, :focus-within, :has([data-toolbar][data-open])) {
+    z-index: 1;
+  }
+}
+
+/* Only an active action bar needs a horizontal scroll area. Keep the hidden
+   buttons in the focus order, including on devices with a hardware keyboard. */
+[data-row-focus]:not(:hover, :focus-within) [data-toolbar]:not([data-open]) {
+  overflow: clip;
+}
+
 /* A hardware keyboard may be attached to a touch device. The toolbar
    still needs to appear when one of its actions takes focus. */
 [data-row-focus] [data-toolbar]:focus-within {

@@ -79,6 +79,8 @@ const servers = [
   summary('reading', 'Reading room', { creator: 'someone', is_admin: false }),
   summary('quiet', 'Quiet'),
 ]
+if (location.search === '?large')
+  for (let i = servers.length; i < 500; i++) servers.push(summary('club-' + i, 'Club ' + i))
 const me: Me = {
   username: 'reader',
   display_name: 'Reader',

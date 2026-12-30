@@ -51,14 +51,18 @@ function useClampedToolbar(ref: RefObject<HTMLDivElement | null>, shown: boolean
     if (!bar || !row) return
     let scroller: HTMLElement | null = null
     const place = () => {
-      scroller ??= scrollParent(row)
+      scroller ??= row.closest<HTMLElement>('[data-message-scroll]') ?? scrollParent(row)
       const top = scroller ? scroller.getBoundingClientRect().top : 0
       const box = row.getBoundingClientRect()
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-      bar.dataset.fit = toolbarFit(box.width, rem)
+      const fit = toolbarFit(box.width, rem)
       const room = box.top - top
       const shift = Math.min(GAP - bar.offsetTop - room, row.offsetHeight)
-      bar.style.transform = shift > 0 ? `translateY(${Math.ceil(shift)}px)` : ''
+      // Read all geometry before changing styles. Most scroll events leave both
+      // the set of visible actions and the toolbar position untouched.
+      const transform = shift > 0 ? `translateY(${Math.ceil(shift)}px)` : ''
+      if (bar.dataset.fit !== fit) bar.dataset.fit = fit
+      if (bar.style.transform !== transform) bar.style.transform = transform
     }
     const enter = () => {
       place()

@@ -9,7 +9,7 @@ import tailwind from '@tailwindcss/postcss'
 import { chromium } from 'playwright-core'
 import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
-import { measure } from './layout_audit_measure'
+import { measure, settlePanels } from './layout_audit_measure'
 
 const local = (path: string) => fileURLToPath(new URL('../' + path, import.meta.url))
 const bundle = await Bun.build({
@@ -97,6 +97,7 @@ try {
       ]
       for (const [name, open] of scenes) {
         await open()
+        await settlePanels(page)
         const m = await measure(page)
         const found = [
           ...layoutIssues(m.layout, m.frame).map(describeIssue),
@@ -112,6 +113,48 @@ try {
             fullPage: name !== 'card menu',
           })
         await page.keyboard.press('Escape')
+      }
+      if (!touch && theme === 'dark') {
+        // Exercise the windowed path across column changes, including the
+        // jump to an unmounted last row and a return to the first row.
+        await page.goto('https://shown.test/?large')
+        const port = page.locator('[data-browser-scroll]')
+        await port.evaluate(el => {
+          el.style.height = '600px'
+        })
+        const card = (i: number) => port.locator(`button[data-server-card="${i}"]`)
+        await card(0).waitFor()
+        await card(0).press('End')
+        await card(499).waitFor()
+        assert((await cards.count()) < 60)
+        await page.setViewportSize({ width: 390, height: 844 })
+        const middle = async () => {
+          await port.evaluate(async el => {
+            // Wait for ResizeObserver and the following frame to set spacer heights.
+            await new Promise<void>(r =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => requestAnimationFrame(() => r()))
+              )
+            )
+            el.scrollTop = el.scrollHeight / 2
+          })
+          await page.waitForFunction(
+            () =>
+              Array.from(document.querySelectorAll('[data-server-card]')).some(el => {
+                const i = Number(el.getAttribute('data-server-card'))
+                return i > 200 && i < 300
+              }),
+            undefined,
+            { timeout: 5000 }
+          )
+        }
+        await middle()
+        await page.setViewportSize(viewport)
+        await middle()
+        await cards.first().press('Home')
+        await card(0).waitFor()
+        assert((await cards.count()) < 60)
+        console.log('Windowed grid of 500 servers passed resize, scroll and keyboard checks')
       }
       assert.deepEqual(errors, [])
       await page.close()

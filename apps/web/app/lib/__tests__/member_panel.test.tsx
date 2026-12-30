@@ -2,7 +2,13 @@ import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemberSearchSection } from '../../components/member_search_section'
 import MemberSidebar from '../../components/member_sidebar'
-import { MEMBER_HEIGHT, memberLines, memberOffsets } from '../../components/member_window'
+import {
+  MEMBER_HEIGHT,
+  MEMBER_OVERSCAN,
+  memberLines,
+  memberOffsets,
+  memberViewport,
+} from '../../components/member_window'
 import { AccountProvider } from '../client/react'
 import { P2pProvider } from '../client/p2p_react'
 import { fromLive, type Pages } from '../load'
@@ -201,4 +207,19 @@ test('the responsive pane leaves room for a truncated identity at phone and desk
       expect(inner).toBeGreaterThanOrEqual(2 * rem)
     }
   }
+})
+
+test('a smooth scroll reuses the member window while retaining room on either edge', () => {
+  let port = { top: 0, height: 800 }
+  let changes = 0
+  for (let step = 1; step <= 240; step++) {
+    const top = Math.min(step, 240 - step) * 12.5
+    const next = memberViewport(port, top, 800)
+    if (next !== port) changes++
+    expect(Math.abs(next.top - top)).toBeLessThan(MEMBER_OVERSCAN / 2)
+    port = next
+  }
+  expect(changes).toBeLessThan(20)
+  expect(memberViewport(port, 12, 1200)).toEqual({ top: 12, height: 1200 })
+  expect(memberViewport(port, 9000, 800)).toEqual({ top: 9000, height: 800 })
 })

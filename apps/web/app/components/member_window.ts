@@ -14,3 +14,17 @@ export function memberOffsets(items: MemberItem[], line: number) {
     })
   )
 }
+
+// Keep at least half the overscan on the approaching edge. Scrolling within
+// the other half needs no React update, even at high refresh rates.
+export const MEMBER_OVERSCAN = 400
+
+export function memberViewport(
+  previous: { top: number; height: number },
+  top: number,
+  height: number
+) {
+  return previous.height === height && Math.abs(previous.top - top) < MEMBER_OVERSCAN / 2
+    ? previous
+    : { top, height }
+}

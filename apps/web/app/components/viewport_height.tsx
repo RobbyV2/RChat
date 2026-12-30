@@ -79,6 +79,30 @@ export default function ViewportHeight() {
 
 export const ROW = '[data-row]'
 
+// Paging and resize anchoring share the same message order. Keep the nodes, never
+// their dimensions: an image can change a row's height without changing the list.
+const rowLists = new WeakMap<HTMLElement, () => NodeListOf<HTMLElement>>()
+
+function watchRows(el: HTMLElement) {
+  if (typeof MutationObserver !== 'function') return
+  let rows: NodeListOf<HTMLElement> | undefined
+  const changes = new MutationObserver(() => {
+    rows = undefined
+  })
+  changes.observe(el, { childList: true, subtree: true, attributeFilter: ['data-row'] })
+  rowLists.set(el, () => {
+    // A layout effect may read the list before the observer callback runs.
+    if (changes.takeRecords().length) rows = undefined
+    return (rows ??= el.querySelectorAll<HTMLElement>(ROW))
+  })
+  return () => {
+    changes.disconnect()
+    rowLists.delete(el)
+  }
+}
+
+const rowsOf = (el: HTMLElement) => rowLists.get(el)?.() ?? el.querySelectorAll<HTMLElement>(ROW)
+
 const offsetIn = (el: HTMLElement, id: number) => {
   const node = el.querySelector(`[data-row][data-mid="${id}"]`)
   return node ? node.getBoundingClientRect().top - el.getBoundingClientRect().top : null
@@ -86,7 +110,7 @@ const offsetIn = (el: HTMLElement, id: number) => {
 
 const firstVisible = (el: HTMLElement) => {
   const box = el.getBoundingClientRect()
-  const rows = el.querySelectorAll<HTMLElement>(ROW)
+  const rows = rowsOf(el)
   let lo = 0
   let hi = rows.length
   while (lo < hi) {
@@ -198,6 +222,7 @@ export function useChatScroll(opts: {
     const el = list.current
     const inner = content.current
     if (!el || !inner) return
+    const stopWatching = watchRows(el)
     const ro = new ResizeObserver(() => {
       const cur = live.current
       if (!cur.positioned) return
@@ -242,6 +267,7 @@ export function useChatScroll(opts: {
     for (const t of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const)
       el.addEventListener(t, onTouch, { passive: true })
     return () => {
+      stopWatching?.()
       ro.disconnect()
       window.removeEventListener('focus', resume)
       document.removeEventListener('visibilitychange', resume)
@@ -366,7 +392,7 @@ const scrollToMessage = (list: HTMLElement, id: number | null) => {
     list.scrollTop = list.scrollHeight
     return true
   }
-  const rows = [...list.querySelectorAll<HTMLElement>(ROW)]
+  const rows = [...rowsOf(list)]
   const node = rows.find(r => Number(r.dataset.mid) >= id) ?? rows[rows.length - 1]
   if (!node) return false
   const box = list.getBoundingClientRect()
