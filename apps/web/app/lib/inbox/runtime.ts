@@ -19,6 +19,7 @@ import { classify, compile, type Letter } from './mailbox'
 import {
   defaults,
   inboxPreferences,
+  isolatedFolder,
   policy,
   putRule,
   samePolicy,
@@ -187,13 +188,15 @@ export function createMailbox(account: AccountSession) {
   const install = (next: Settings) => {
     const previous = settings.prefs
     const rulesChanged = !sameRules(previous.rules, next.prefs.rules)
-    // A spam decision must immediately stop a pending or already authorized action, including
+    // Moving to spam or trash must immediately stop a pending or already authorized action, including
     // an approval in another tab. Stars and ordinary filing leave reviews alone.
-    const quarantined = new Set(previous.marks.filter(m => m.folder === 'spam').map(m => m.key))
+    const quarantined = new Set(
+      previous.marks.filter(m => isolatedFolder(m.folder)).map(m => m.key)
+    )
     if (
       rulesChanged ||
       previous.antispam !== next.prefs.antispam ||
-      next.prefs.marks.some(m => m.folder === 'spam' && !quarantined.has(m.key))
+      next.prefs.marks.some(m => isolatedFolder(m.folder) && !quarantined.has(m.key))
     )
       reset()
     settings = Object.freeze({ ...next, prefs: policy(next.prefs) })
@@ -390,7 +393,10 @@ export function createMailbox(account: AccountSession) {
       if (
         !entries.length ||
         entries.length > LIMITS.selection ||
-        !entries.every(e => inbox.adapterOf(e.adapter)?.canPreview?.(e) === true)
+        !entries.every(e => {
+          const source = inbox.adapterOf(e.adapter)
+          return source?.canList?.(e) !== false && source?.canPreview?.(e) === true
+        })
       )
         return false
       return save(p =>

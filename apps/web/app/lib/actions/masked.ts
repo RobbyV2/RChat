@@ -20,6 +20,7 @@ const ROWS: Record<Target['kind'], boolean> = {
   none: false,
   message: true,
   private_reply: false,
+  mail_rows: false,
   widget_message: false,
   selection: false,
   member: true,

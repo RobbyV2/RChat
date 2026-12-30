@@ -17,7 +17,7 @@ export interface Rule {
   code: string
 }
 
-export type Folder = 'inbox' | 'archive' | 'spam' | `folder:${string}`
+export type Folder = 'inbox' | 'archive' | 'spam' | 'trash' | `folder:${string}`
 
 export interface Mark {
   key: string
@@ -39,13 +39,23 @@ export const defaults = (): Preferences => ({
   marks: [],
 })
 
-export const folderName = (id: Folder) =>
-  id === 'inbox' ? 'Inbox' : id === 'archive' ? 'Archive' : id === 'spam' ? 'Spam' : id.slice(7)
+export const isolatedFolder = (id: Folder | null) => id === 'spam' || id === 'trash'
+
+export const folderName = (id: Folder) => {
+  if (id === 'inbox') return 'Inbox'
+  if (id === 'archive') return 'Archive'
+  if (id === 'spam') return 'Spam'
+  if (id === 'trash') return 'Trash'
+  // Older rules and saved marks can refer to a custom folder called Trash.
+  const name = id.slice(7)
+  return name.toLowerCase() === 'trash' ? name + ' (custom)' : name
+}
 
 export const validDestination = (id: string): id is Folder =>
   id === 'inbox' ||
   id === 'archive' ||
   id === 'spam' ||
+  id === 'trash' ||
   (id.startsWith('folder:') && validFolder(id.slice(7)))
 
 const rule = obj({

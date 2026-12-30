@@ -74,6 +74,11 @@ test('a wide mailbox exposes enabled folders, named draft counts and one primary
     />
   )
   expect(html).toContain('aria-label="Letter folders"')
+  expect(html.match(/data-mail-drop="[^"]+"/g)).toEqual([
+    'data-mail-drop="inbox"',
+    'data-mail-drop="archive"',
+    'data-mail-drop="trash"',
+  ])
   expect(html.match(/data-letter-compose=/g)).toHaveLength(1)
   expect(html).toContain('New letter')
   for (const key of [...Object.keys(FOLDERS), 'offline', 'drafts', 'scheduled', 'rules'])
@@ -142,6 +147,16 @@ test('the reader selection identifies a single list tab stop and a separate usab
     '<time',
   ])
     expect(html).toContain(word)
+})
+
+test('Sent keeps each copy’s actual folder and pending requests and trash cannot be pinned', () => {
+  const rows = ['requests', 'trash', 'inbox'].map(folder =>
+    rowFromSummary({ ...summary, folder, cid: folder })
+  )
+  expect(rows.map(row => row.folder)).toEqual(['requests', 'trash', 'inbox'])
+  expect(rows.map(row => row.request)).toEqual([true, false, false])
+  const html = draw(<LetterList rows={rows} onOpen={skip} onPin={skip} />)
+  expect(html.match(/aria-label="Pin letter"/g)).toHaveLength(1)
 })
 
 test('row navigation respects boundaries, modifiers, native activation and the rendered page height', () => {

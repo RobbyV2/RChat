@@ -103,9 +103,15 @@ test('the expanded mailbox names each identity, labels counts and keeps peer con
     expect(full).toContain(label)
   expect(full).toContain('@3xl:flex')
   expect(full).toContain('@5xl:flex')
+  expect(full.match(/data-mail-drop="[^"]+"/g)).toEqual([
+    'data-mail-drop="inbox"',
+    'data-mail-drop="archive"',
+    'data-mail-drop="trash"',
+  ])
   expect(full).not.toContain('discreet')
   expect(full).not.toContain('Private text')
   expect(peer(false)).not.toContain('@5xl:flex')
+  expect(peer(false)).not.toContain('data-mail-drop')
   seedPeer(app, { reader: true })
   expect(peer(true)).toContain('Use here')
   expect(peer(true)).not.toContain('New letter')

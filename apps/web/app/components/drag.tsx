@@ -21,6 +21,9 @@ import { time } from '../lib/platform/time'
 export interface DragSpec {
   group: string
   key: string
+  // A filing drag hits a specific folder in two dimensions. Never snap to
+  // the nearest row or put message contents in a floating clone.
+  filing?: { count: number; accepts(zone: string): boolean }
   zones?: (zone: string) => boolean
   onto?: (key: string) => boolean
   onDrop: (target: DropTarget) => void
@@ -66,10 +69,15 @@ const STRIP = [
   'title',
 ]
 
-const ghostOf = (el: HTMLElement, rect: DOMRect) => {
+const ghostOf = (el: HTMLElement, rect: DOMRect, count?: number) => {
   const ghost = document.createElement('div')
   ghost.className = 'drag-ghost'
   ghost.setAttribute('aria-hidden', 'true')
+  if (count !== undefined) {
+    ghost.dataset.filing = ''
+    ghost.textContent = count === 1 ? 'Move 1 item' : `Move ${count} items`
+    return ghost
+  }
   ghost.style.width = `${rect.width}px`
   ghost.style.height = `${rect.height}px`
   ghost.style.borderRadius = getComputedStyle(el).borderRadius
@@ -116,6 +124,25 @@ interface Resolved {
 const none: Resolved = { target: null, zone: null, onto: null }
 
 const resolve = (a: Active, rect: DOMRect): Resolved => {
+  if (a.spec.filing) {
+    const folder = document
+      .elementFromPoint(a.x, a.y)
+      ?.closest<HTMLElement>('[data-mail-drop], [data-mail-tray-drop]')
+    const zone = folder?.dataset.mailDrop ?? folder?.dataset.mailTrayDrop
+    if (
+      !folder ||
+      !zone ||
+      folder.closest('[data-drag-scope]') !== a.scope ||
+      folder.matches(':disabled,[aria-disabled="true"]') ||
+      !a.spec.filing.accepts(zone)
+    )
+      return none
+    return {
+      target: { zone, index: 0, line: null, onto: null, noop: false },
+      zone: folder,
+      onto: folder,
+    }
+  }
   if (offSide(a.x, rect.left, rect.right)) return none
   if (a.scope.hasAttribute('data-contained-drop') && (a.y < rect.top || a.y > rect.bottom))
     return none
@@ -154,10 +181,11 @@ const resolve = (a: Active, rect: DOMRect): Resolved => {
 const highlight = (a: Active, el: HTMLElement | null) => {
   const next = el && boxOf(el)
   if (next === a.merge) return
-  a.merge?.removeAttribute('data-drop-target')
-  next?.setAttribute('data-drop-target', '')
+  const attr = a.spec.filing ? 'data-mail-over' : 'data-drop-target'
+  a.merge?.removeAttribute(attr)
+  next?.setAttribute(attr, '')
   a.merge = next
-  a.ghost.toggleAttribute('data-merge', next !== null)
+  if (!a.spec.filing) a.ghost.toggleAttribute('data-merge', next !== null)
 }
 
 const placeLine = (a: Active, rect: DOMRect, zone: HTMLElement | null) => {
@@ -185,7 +213,8 @@ const tick = () => {
   a.ghost.style.transform = `translate(${a.x - a.dx}px, ${a.y - a.dy}px)`
   const rect = a.scope.getBoundingClientRect()
   const step = autoScrollStep(a.y, rect.top, rect.bottom)
-  if (step !== 0 && !offSide(a.x, rect.left, rect.right)) a.scope.scrollTop += step
+  if (!a.spec.filing && step !== 0 && !offSide(a.x, rect.left, rect.right))
+    a.scope.scrollTop += step
   const { target: next, zone: zoneEl, onto } = resolve(a, rect)
   const was = a.target
   a.target = next
@@ -228,7 +257,7 @@ export const dnd = {
     const scope = el.closest<HTMLElement>('[data-drag-scope]')
     if (!scope) return
     const rect = el.getBoundingClientRect()
-    const ghost = ghostOf(el, rect)
+    const ghost = ghostOf(el, rect, spec.filing?.count)
     ghost.dataset.group = spec.group
     const chip = document.createElement('span')
     chip.className = 'drag-chip'
@@ -254,8 +283,8 @@ export const dnd = {
       chip,
       line,
       from: zoneOf(el)?.dataset.dropZone ?? null,
-      dx: ox - rect.left,
-      dy: oy - rect.top,
+      dx: spec.filing ? ghost.offsetWidth / 2 : ox - rect.left,
+      dy: spec.filing ? ghost.offsetHeight + 10 : oy - rect.top,
       x: ox,
       y: oy,
       target: null,
@@ -281,11 +310,14 @@ export const dnd = {
     a.ghost.remove()
     a.line.remove()
     a.source.removeAttribute('data-drag-source')
-    a.merge?.removeAttribute('data-drop-target')
+    a.merge?.removeAttribute(a.spec.filing ? 'data-mail-over' : 'data-drop-target')
+    // The pointer can cross the last few pixels and release within one frame.
+    const t =
+      a.spec.filing && commit ? resolve(a, a.scope.getBoundingClientRect()).target : a.target
     document.documentElement.removeAttribute('data-dragging')
     useDrag.setState({ group: null, key: null, zone: null })
-    const t = a.target
-    if (commit && t && !t.noop) a.spec.onDrop({ zone: t.zone, index: t.index, onto: t.onto })
+    if (commit && a.el.isConnected && t && !t.noop)
+      a.spec.onDrop({ zone: t.zone, index: t.index, onto: t.onto })
   },
 }
 

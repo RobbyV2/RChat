@@ -1469,9 +1469,10 @@ export function Tick<const L extends string = never>({
   checked,
   label,
   row = false,
+  compact = false,
   type = 'button',
   ...rest
-}: NativeButton & { checked: boolean; label: Said<L>; row?: boolean }) {
+}: NativeButton & { checked: boolean; label: Said<L>; row?: boolean; compact?: boolean }) {
   return (
     <button
       type={type}
@@ -1480,7 +1481,7 @@ export function Tick<const L extends string = never>({
       aria-checked={checked}
       aria-label={label}
       {...tooltipText(label)}
-      className={`flex ${tickLook(row)}`}
+      className={`flex ${tickLook(row, compact)}`}
     >
       <span className={`flex ${tickBoxLook}`}>
         {checked && <Check size={14} strokeWidth={3} aria-hidden />}

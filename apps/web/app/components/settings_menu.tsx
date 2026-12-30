@@ -1485,6 +1485,7 @@ const WHERE: Record<Shortcut['where'], string> = {
   messages: 'On a message',
   focused: 'On a message with the keyboard focus',
   selection: 'While selecting',
+  mailbox: 'In Inbox and Letters lists',
 }
 
 const KEY_SECTIONS: { section: AppSection; title: string }[] = [

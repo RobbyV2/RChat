@@ -51,6 +51,7 @@ const openPlace = (s: RChatState): Place => {
 const placeOf = (s: RChatState, t: Target): Place => {
   switch (t.kind) {
     case 'private_reply':
+    case 'mail_rows':
       return { server: null, channel: null, dm: null }
     case 'message':
     case 'embed': {
@@ -176,6 +177,7 @@ const memberOf = (s: RChatState, t: Target) => {
     case 'e2ee_device':
     case 'e2ee_peer_device':
     case 'private_reply':
+    case 'mail_rows':
     case 'widget_message':
     case 'p2p_message':
     case 'p2p_pin_line':
@@ -195,6 +197,7 @@ const memberOf = (s: RChatState, t: Target) => {
 const listOf = (s: RChatState, t: Target) => {
   switch (t.kind) {
     case 'private_reply':
+    case 'mail_rows':
       return null
     case 'message':
     case 'selection':
@@ -384,6 +387,7 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
     case 'e2ee_device':
     case 'e2ee_peer_device':
     case 'private_reply':
+    case 'mail_rows':
     case 'widget_message':
     case 'p2p_message':
     case 'p2p_pin_line':

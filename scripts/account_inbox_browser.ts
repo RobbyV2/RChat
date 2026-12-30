@@ -306,6 +306,121 @@ for (const engine of engines) {
           scheme,
           'account reads and filters passed'
         )
+
+        // Filing a notification is local, even for an undismissed friend request.
+        // Exercise the account that owns this panel while a different one is shown.
+        await page.goto('https://shown.test/?bulk')
+        await row.waitFor()
+        const other = page.locator('[data-inbox-item="instance:friend:1"]')
+        const checks = page.getByRole('checkbox', { name: 'Select notification' })
+        const picked = () => page.locator('[data-mail-selected]').count()
+        const folder = async (label: RegExp) => {
+          await button('Choose folder').click()
+          await folders.getByRole('button', { name: label }).click()
+        }
+        const hit = (item: Locator) => item.getByRole('button').first()
+        assert.equal(await checks.count(), 2)
+        await search.press('Control+a')
+        assert.equal(await picked(), 0)
+        if (hasTouch) await checks.first().tap()
+        else await checks.first().click()
+        await hit(other).click({ modifiers: ['Shift'] })
+        assert.equal(await picked(), 2)
+        assert.equal(await checks.first().getAttribute('aria-checked'), 'true')
+        assert.equal(await button('Notification actions').count(), 0)
+        await screenshot('selected')
+        await noOverflow()
+        await hit(row).press('Control+Shift+a')
+        assert.equal(await picked(), 0)
+        await hit(row).press('Shift+ArrowDown')
+        assert.equal(await picked(), 2)
+        await hit(other).press('Escape')
+        await hit(row).press('Space')
+        await hit(other).click({ modifiers: ['Control'] })
+        assert.equal(await picked(), 2)
+        await button('Archive selected').click()
+        await row.waitFor({ state: 'detached' })
+        await folder(/^Archive/)
+        await row.waitFor()
+        await hit(row).press('Meta+a')
+        await hit(row).press('Shift+F10')
+        await page.getByRole('menuitem', { name: 'Move to trash', exact: true }).click()
+        await row.waitFor({ state: 'detached' })
+        await folder(/^Trash/)
+        await row.waitFor()
+        await hit(row).press('Control+a')
+        await button('Return selected to inbox').click()
+        await row.waitFor({ state: 'detached' })
+        await folder(/^Inbox/)
+        await row.waitFor()
+        await hit(other).click({ button: 'right' })
+        await page.getByRole('menuitem', { name: 'Move to folder', exact: true }).click()
+        await page.getByLabel('New folder').fill('Projects')
+        await button('Create and move').click()
+        await other.waitFor({ state: 'detached' })
+        if (!hasTouch) {
+          const at = await row.boundingBox()
+          assert.ok(at)
+          await page.mouse.move(at.x + 20, at.y + 20)
+          await page.mouse.down()
+          try {
+            await page.mouse.move(at.x + 40, at.y + 25, { steps: 5 })
+            const dest = page.locator('[data-mail-tray-drop="folder:Projects"]')
+            await dest.waitFor()
+            const box = await dest.boundingBox()
+            assert.ok(box)
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 })
+            await page.locator('[data-mail-tray-drop][data-mail-over]').waitFor()
+          } finally {
+            await page.mouse.up()
+          }
+        } else if (engine === chromium) {
+          // Use the real touch recognizer. A stationary hold can open the
+          // menu, but a hold followed by movement must file the row once.
+          const at = await row.boundingBox()
+          assert.ok(at)
+          const cdp = await page.context().newCDPSession(page)
+          const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+            cdp.send('Input.dispatchTouchEvent', {
+              type,
+              touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+            })
+          const y = at.y + at.height / 2
+          await send('touchStart', at.x + 25, y)
+          try {
+            await page.locator('[data-mail-open][data-lifted]').waitFor()
+            await send('touchMove', at.x + 55, y)
+            const dest = page.locator('[data-mail-tray-drop="folder:Projects"]')
+            await dest.waitFor()
+            const box = await dest.boundingBox()
+            assert.ok(box)
+            await send('touchMove', box.x + box.width / 2, box.y + box.height / 2)
+            await page.locator('[data-mail-tray-drop][data-mail-over]').waitFor()
+          } finally {
+            await send('touchEnd')
+            await cdp.detach()
+          }
+        } else {
+          await hit(row).press('v')
+          await button('Projects').click()
+        }
+        await row.waitFor({ state: 'detached' })
+        await folder(/^Projects/)
+        await row.waitFor()
+        await other.waitFor()
+        await hit(row).press('Delete')
+        await row.waitFor({ state: 'detached' })
+        await other.waitFor()
+        await folder(/^Trash/)
+        await row.waitFor()
+        await hit(row).press('e')
+        await row.waitFor({ state: 'detached' })
+        await folder(/^Inbox/)
+        await row.waitFor()
+        assert.equal(await other.count(), 0)
+        assert.deepEqual(calls.slice(4), [['owner.test', '/inbox', null]])
+        assert.deepEqual(errors, [])
+        console.log(engine.name(), 'notification selection, filing, shortcuts and restore passed')
         empty = true
         await page.goto('https://shown.test/?empty')
         await page.locator('[data-inbox-button]').click()

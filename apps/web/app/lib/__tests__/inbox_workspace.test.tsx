@@ -4,6 +4,7 @@ import { AccountProvider } from '../client/react'
 import { InboxPanel } from '../../components/inbox'
 import { CodeEditor, ListEditor, move } from '../../components/inbox/editor'
 import { FilterPicker, FilterSummary, FolderPicker } from '../../components/inbox/filters'
+import { useSelection } from '../../components/inbox/selection'
 import { InboxRows } from '../../components/inbox/rows'
 import { freshRule, Rules } from '../../components/inbox/rules'
 import { ReviewQueue } from '../../components/inbox/queue'
@@ -85,6 +86,7 @@ describe('Inbox controls', () => {
       'Work',
       'Archive',
       'Spam',
+      'Trash',
       'Starred first',
       'Direct messages',
       'P2P',
@@ -107,23 +109,29 @@ describe('Inbox controls', () => {
       open: noChange,
     }
     const inbox = inboxLoads(account.time, [adapter], DEFAULT_VIEW, () => true)
-    const draw = (spam: boolean, selecting = false) => {
+    const draw = (spam: boolean, editable = true) => {
       const letters = classify(
         [{ ...entry, content: spam ? 'https://example.com '.repeat(5) : entry.content }],
         { ...defaults(), antispam: true },
         () => true
       )
-      return renderToStaticMarkup(
-        <AccountProvider session={account}>
+      function Rows() {
+        const selection = useSelection(letters, inbox, editable, [], 'test', false)
+        return (
           <InboxRows
             inbox={inbox}
             letters={letters}
             shown={letters}
             label="Test notifications"
-            selection={selecting ? { keys: new Set([entry.key]), toggle: noChange } : undefined}
+            selection={selection.tools}
             onOpen={noChange}
             empty={null}
           />
+        )
+      }
+      return renderToStaticMarkup(
+        <AccountProvider session={account}>
+          <Rows />
         </AccountProvider>
       )
     }
@@ -136,10 +144,9 @@ describe('Inbox controls', () => {
     expect(html).not.toContain(key)
     expect(draw(true)).not.toContain('https://example.com')
     expect(draw(true)).toContain('Many links')
-    const picking = draw(false, true)
-    expect(picking).toContain('aria-label="Select notification"')
-    expect(picking).toContain('aria-pressed="true"')
-    expect(picking).not.toContain('aria-label="Notification actions"')
+    expect(html).toContain('aria-label="Select notification"')
+    expect(html).toContain('aria-checked="false"')
+    expect(draw(false, false)).not.toContain('aria-label="Select notification"')
   })
 
   test('picking a peer distinguishes identical names, including across identities', () => {

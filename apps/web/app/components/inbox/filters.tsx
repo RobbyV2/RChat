@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useMemo, useState } from 'react'
-import { Archive, Check, Folder, Inbox, Mail, ShieldAlert, Star } from 'lucide-react'
+import { Archive, Check, Folder, Inbox, Mail, ShieldAlert, Star, Trash2 } from 'lucide-react'
 import { KIND_FILTERS, type InboxEntry } from '../../lib/inbox'
 import {
   clearFilter,
@@ -36,6 +36,8 @@ export const boxIcon = (box: Box) => {
       return Star
     case 'spam':
       return ShieldAlert
+    case 'trash':
+      return Trash2
     case 'archive':
       return Archive
     default:
@@ -84,7 +86,7 @@ export function FolderPicker({
   pick(box: Box): void
   close(): void
 }) {
-  const options: Box[] = ['inbox', 'starred', ...custom, 'archive', 'spam', 'all']
+  const options: Box[] = ['inbox', 'starred', ...custom, 'archive', 'spam', 'trash', 'all']
   return (
     <InboxDialog title="Folders" close={close}>
       <Stack gap="2xs">
@@ -139,7 +141,7 @@ export function MovePicker({
     else setError(true)
   }
   const current = letters.every(l => l.folder === letters[0]?.folder) ? letters[0]?.folder : null
-  const options: Destination[] = ['inbox', ...custom, 'archive', 'spam']
+  const options: Destination[] = ['inbox', ...custom, 'archive', 'spam', 'trash']
   return (
     <InboxDialog title="Move to folder" close={close}>
       {letters.length > 1 && (

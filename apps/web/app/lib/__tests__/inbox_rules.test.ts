@@ -143,6 +143,29 @@ describe('Local mailboxes', () => {
     expect(withMark(moved, e.key, { folder: null, star: null })).toEqual(p)
   })
 
+  test('trash is local, reversible, isolated from starred and all, and suppresses jobs', () => {
+    const first = entry(1)
+    const secondary = entry(2)
+    const prefs = withMark({ ...defaults(), rules: [rule()] }, secondary.key, {
+      folder: 'folder:Trash',
+    })
+    const marked = withMark(prefs, first.key, { folder: 'trash', star: true })
+    const mail = classify([first, secondary], marked, visible)
+    const filter = clearFilter()
+    expect(select(mail, 'trash', filter, 'recent')).toMatchObject([
+      { star: true, entry: { unread: true }, effects: [] },
+    ])
+    expect(select(mail, 'all', filter, 'recent').map(l => l.entry.id)).toEqual([2])
+    expect(select(mail, 'starred', filter, 'recent').map(l => l.entry.id)).toEqual([2])
+    const back = withMark(marked, first.key, { folder: 'inbox' })
+    expect(classify([first], back, visible)[0]).toMatchObject({
+      star: true,
+      folder: 'inbox',
+      entry: { unread: true },
+    })
+    expect(inboxPreferences.decode(inboxPreferences.encode(marked))).toEqual(marked)
+  })
+
   test('bulk filing is a single immutable update, preserving stars and deduplicating rows', () => {
     const original = withMark(defaults(), 'a', { star: true })
     const moved = withMark(original, ['a', 'b', 'a'], { folder: 'folder:Work' })

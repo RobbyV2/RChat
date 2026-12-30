@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Archive,
   ArchiveRestore,
@@ -38,12 +38,16 @@ import { authorAddress, isAccount, peerIdOf } from '../../lib/p2p/letters/object
 import { withheld as isWithheld, type Change } from '../../lib/p2p/letters/store'
 import { canReplyAll, type ReplyDraft, type ReplyMode } from '../../lib/letters/compose'
 import { canForward, selectForward, type ForwardSelection } from '../../lib/letters/forward'
+import { nextLetter } from '../../lib/letters/mail_folders'
+import { canOpenLetters } from '../../lib/letters/navigation'
 import type { LetterNode } from '../../lib/letters/types'
 import { Badge, Button, Chip, IconButton, ListRow, Select, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
+import { dragScope } from '../drag'
 import { LetterTimeline } from '../letters/letter_timeline'
 import { ForwardedMessages } from '../letters/forward'
 import { LetterRulesEditor } from '../letters/letter_rules'
+import { ThreadActions, type ThreadTools } from '../letters/thread_actions'
 import { Loaded, Refreshed, useAction, useRefreshWhen, useRequest, useSource } from '../loaded'
 import { Name } from '../name'
 import { MessageTime } from '../timestamp'
@@ -67,6 +71,7 @@ const folders = {
 } as const
 type Folder = keyof typeof folders
 type ThreadRow = Awaited<ReturnType<PeerLetters['list']>>[number]
+type Filing = Exclude<Change, 'accept' | 'ignore' | 'purge'>
 type FilterBy = 'all' | 'unread' | 'pinned'
 type Editor = {
   id: string
@@ -325,26 +330,34 @@ export function PeerLetterMessage({
 
 function Reader({
   letters,
+  revision,
+  filing,
   cid,
   back,
   answer,
   forward,
 }: {
   letters: PeerLetters
+  revision: number
+  filing: boolean
   cid: string
   back: () => void
   answer?: Answer
   forward?: ForwardSelected
 }) {
   const [load, source] = useSource(() => letters.get(cid), [letters, cid])
-  const rev = useSyncExternalStore(letters.subscribe, letters.revision, letters.revision)
-  useRefreshWhen(source, rev)
-  const { busy, run, error } = useAction()
+  useRefreshWhen(source, revision)
+  const { busy: changing, run, error } = useAction()
+  const busy = changing || filing
   const contacts = useP2p(s => s.contacts)
   const blocked = (author: string) => isWithheld(contacts.find(c => c.ik === peerIdOf(author)))
   const [finding, find] = useState(false)
   const [query, setQuery] = useState('')
+  const backButton = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    backButton.current?.focus({ preventScroll: true })
+  }, [cid])
   useEffect(() => {
     if (finding) input.current?.focus()
   }, [finding])
@@ -361,6 +374,7 @@ function Reader({
   return (
     <Surface
       as="section"
+      data-letter-pane="reader"
       aria-label="P2P conversation"
       pad="md"
       gap="md"
@@ -369,7 +383,13 @@ function Reader({
       place="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
     >
       <Row gap="xs" justify="between" wrap>
-        <Button icon={ArrowLeft} onClick={back} disabled={busy}>
+        <Button
+          ref={backButton}
+          data-letter-back=""
+          icon={ArrowLeft}
+          onClick={back}
+          disabled={busy}
+        >
           Back to letters
         </Button>
         <IconButton
@@ -486,8 +506,8 @@ function Reader({
                     view={view}
                     node={node}
                     parent={parent}
-                    answer={!request && folder !== 'trash' ? answer : undefined}
-                    forward={!request && folder !== 'trash' ? forward : undefined}
+                    answer={!busy && !request && folder !== 'trash' ? answer : undefined}
+                    forward={!busy && !request && folder !== 'trash' ? forward : undefined}
                   />
                 )}
               </LetterTimeline>
@@ -567,67 +587,118 @@ function Empty({
 
 function ThreadList({
   rows,
+  tools,
   selected,
   open,
   remember,
 }: {
   rows: ThreadRow[]
+  tools: ThreadTools
   selected: string | null
   open: (cid: string) => void
   remember: (cid: string, button: HTMLButtonElement | null) => void
 }) {
+  const [focused, focusRow] = useState<string | null>(null)
+  const chosen =
+    rows.find(row => row.cid === focused) ?? rows.find(row => row.cid === selected) ?? rows[0]
   return (
-    <Stack as="ul" gap="none" aria-label="P2P letters" place="min-w-0">
-      {rows.map(t => (
-        <li key={t.cid}>
-          <ListRow
-            ref={button => remember(t.cid, button)}
-            current={selected === t.cid ? 'page' : false}
-            leading={
-              t.unread ? (
-                <Mail size={18} aria-label="Unread" className="shrink-0 text-primary" />
-              ) : (
-                <MailOpen size={18} aria-hidden className="shrink-0 text-on-surface-variant" />
-              )
-            }
-            onClick={() => open(t.cid)}
-            label={
-              <Row as="span" gap="xs" justify="between" place="min-w-0">
-                <span className={t.unread ? 'min-w-0 truncate font-semibold' : 'min-w-0 truncate'}>
-                  <PeerName addr={authorAddress(t.author)} />
-                </span>
-                <MessageTime ts={t.at} className="shrink-0 text-xs text-on-surface-variant" />
-              </Row>
-            }
-            description={
-              <Stack as="span" gap="3xs" place="min-w-0">
-                <Row gap="2xs" as="span" place="min-w-0" look="text-sm text-on-surface">
-                  {t.pinned && (
-                    <Pin size={14} className="shrink-0 text-primary" aria-label="Pinned" />
-                  )}
-                  {t.muted && <VolumeX size={14} className="shrink-0" aria-label="Muted" />}
+    <Stack
+      as="ul"
+      gap="none"
+      aria-label="P2P letters"
+      place="min-w-0"
+      onKeyDown={event => {
+        // The picker handles selection gestures first. Requests still need
+        // row navigation, and Page Up/Down use the height of this pane.
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return
+        const list = event.currentTarget
+        const focus = event.target
+        if (!(focus instanceof HTMLElement)) return
+        const item = focus.closest<HTMLElement>('[data-mail-item]')
+        if (!item) return
+        const buttons = list.querySelectorAll<HTMLButtonElement>('[data-mail-open]')
+        const height = list.closest('[data-letter-pane="list"]')?.clientHeight ?? 0
+        const index = rows.findIndex(row => row.cid === item.dataset.mailItem)
+        const page = Math.floor(height / Math.max(1, item.offsetHeight)) - 1
+        const next = nextLetter(event, index, rows.length, page)
+        if (index < 0 || next === null) return
+        event.preventDefault()
+        event.stopPropagation()
+        buttons[next]?.focus()
+      }}
+    >
+      {rows.map(t => {
+        const stop = t === chosen ? 0 : -1
+        const check = tools.check(t.cid, stop)
+        const show = () => open(t.cid)
+        return (
+          <Row
+            as="li"
+            key={t.cid}
+            gap="none"
+            onFocus={() => focusRow(t.cid)}
+            {...tools.item(t.cid)}
+          >
+            {check}
+            <ListRow
+              ref={button => remember(t.cid, button)}
+              current={selected === t.cid ? 'page' : false}
+              place="min-w-0 flex-1"
+              tabIndex={stop}
+              aria-keyshortcuts="ArrowUp ArrowDown Home End PageUp PageDown J K"
+              wrap
+              leading={
+                check ? undefined : t.unread ? (
+                  <Mail size={18} aria-label="Unread" className="shrink-0 text-primary" />
+                ) : (
+                  <MailOpen size={18} aria-hidden className="shrink-0 text-on-surface-variant" />
+                )
+              }
+              {...tools.row(t.cid, show)}
+              label={
+                <Row as="span" gap="xs" lineGap="none" justify="between" wrap place="min-w-0">
+                  {check && <span className="sr-only">{t.unread ? 'Unread' : 'Read'}</span>}
                   <span
                     className={t.unread ? 'min-w-0 truncate font-semibold' : 'min-w-0 truncate'}
                   >
-                    <Masked text={t.subject || '(No subject)'} />
+                    <PeerName addr={authorAddress(t.author)} />
                   </span>
-                  {t.count > 1 && (
-                    <span className="shrink-0 text-xs text-on-surface-variant">
-                      {t.count}
-                      <span className="sr-only"> messages</span>
+                  <MessageTime
+                    ts={t.at}
+                    className="ml-auto min-w-0 truncate text-xs text-on-surface-variant tabular-nums"
+                  />
+                </Row>
+              }
+              description={
+                <Stack as="span" gap="3xs" place="min-w-0">
+                  <Row gap="2xs" as="span" place="min-w-0" look="text-sm text-on-surface">
+                    {t.pinned && (
+                      <Pin size={14} className="shrink-0 text-primary" aria-label="Pinned" />
+                    )}
+                    {t.muted && <VolumeX size={14} className="shrink-0" aria-label="Muted" />}
+                    <span
+                      className={t.unread ? 'min-w-0 truncate font-semibold' : 'min-w-0 truncate'}
+                    >
+                      <Masked text={t.subject || '(No subject)'} />
+                    </span>
+                    {t.count > 1 && (
+                      <span className="shrink-0 text-xs text-on-surface-variant">
+                        {t.count}
+                        <span className="sr-only"> messages</span>
+                      </span>
+                    )}
+                  </Row>
+                  {t.snippet && (
+                    <span className="truncate">
+                      <Masked text={t.snippet} />
                     </span>
                   )}
-                </Row>
-                {t.snippet && (
-                  <span className="truncate">
-                    <Masked text={t.snippet} />
-                  </span>
-                )}
-              </Stack>
-            }
-          />
-        </li>
-      ))}
+                </Stack>
+              }
+            />
+          </Row>
+        )
+      })}
     </Stack>
   )
 }
@@ -651,7 +722,7 @@ function Mailbox({
   const [rules, setRules] = useState(false)
   const [deleting, confirmDelete] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
-  const { busy, run, error, fail } = useAction()
+  const { busy: acting, run, error, fail } = useAction()
   const rows = useRef(new Map<string, HTMLButtonElement>())
   const restore = useRef<string | null>(null)
   const search = useRef<HTMLInputElement>(null)
@@ -669,8 +740,46 @@ function Mailbox({
   const queue = deviceQueue(account, owner)
   const scheduled = useSyncExternalStore(queue.subscribe, queue.get, queue.get)
   const [load, source] = useSource(() => letters.list(), [letters, hidden])
-  const rev = useSyncExternalStore(letters.subscribe, letters.revision, letters.revision)
-  useRefreshWhen(source, rev)
+  // Each local write publishes a revision. Keep the list and reader on the
+  // same snapshot until the whole selection has finished, including partial failures.
+  const [revision, setRevision] = useState(letters.revision)
+  const [filing, setFiling] = useState(false)
+  const busy = acting || filing
+  const writing = useRef(false)
+  const batch = useCallback(
+    (active: boolean) => {
+      writing.current = active
+      setFiling(active)
+      if (!active) setRevision(letters.revision())
+    },
+    [letters]
+  )
+  useEffect(() => {
+    const changed = () => {
+      if (!writing.current) setRevision(letters.revision())
+    }
+    const stop = letters.subscribe(changed)
+    changed()
+    return stop
+  }, [letters])
+  useRefreshWhen(source, revision)
+  const update = (operation: Filing) => async (id: string) => {
+    const current = app.useP2p.getState()
+    const site = account.store.getState()
+    if (
+      !canOpenLetters(site) ||
+      !site.settings.p2p ||
+      !app.isCurrent() ||
+      app.p2p.letters() !== letters ||
+      current.account !== site.me?.username ||
+      current.me !== owner ||
+      !current.enabled ||
+      current.reader ||
+      current.elsewhere
+    )
+      throw new Error('Reopen Letters with this P2P identity.')
+    await letters.update(id, operation)
+  }
   const clear = () => {
     setQuery('')
     setFilter('all')
@@ -692,7 +801,7 @@ function Mailbox({
     select(null)
   }
   useEffect(() => {
-    if (!cid && restore.current) {
+    if (!cid && restore.current !== null) {
       const target = rows.current.get(restore.current) ?? search.current
       restore.current = null
       target?.focus()
@@ -772,6 +881,7 @@ function Mailbox({
       size="md"
       ref={composeButton}
       variant="filled"
+      aria-keyshortcuts="C"
       disabled={moved || busy}
       onClick={create}
     >
@@ -792,10 +902,34 @@ function Mailbox({
   )
   return (
     <div
+      ref={dragScope}
       className={
         expanded ? '@container flex min-h-0 min-w-0 flex-1' : 'flex min-h-0 min-w-0 flex-1'
       }
       data-drawer={cid ? '' : undefined}
+      onKeyDown={event => {
+        if (
+          event.key !== 'c' ||
+          event.repeat ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.altKey ||
+          event.shiftKey ||
+          busy ||
+          moved ||
+          !(event.target instanceof HTMLElement) ||
+          !event.currentTarget.contains(event.target) ||
+          event.target.closest(
+            'input, textarea, select, [contenteditable], [role="textbox"], [role="dialog"], [role="menu"], [role="listbox"]'
+          )
+        )
+          return
+        event.preventDefault()
+        event.stopPropagation()
+        create()
+      }}
     >
       <Refreshed load={load} known={[]} what="P2P letters">
         {(all, problem) => {
@@ -826,6 +960,11 @@ function Mailbox({
                       {entries.map(key => (
                         <ListRow
                           key={key}
+                          data-mail-drop={
+                            key === 'inbox' || key === 'archive' || key === 'trash'
+                              ? key
+                              : undefined
+                          }
                           icon={folders[key][1]}
                           current={folder === key ? 'page' : false}
                           tone={folder === key ? 'primary' : 'plain'}
@@ -861,6 +1000,7 @@ function Mailbox({
                 }
               >
                 <Surface
+                  data-letter-pane="list"
                   tone="plain"
                   pad="sm"
                   gap="sm"
@@ -907,7 +1047,7 @@ function Mailbox({
                       <IconButton
                         icon={RefreshCw}
                         label="Refresh P2P letters"
-                        disabled={loading}
+                        disabled={loading || busy}
                         onClick={() => source.refresh()}
                       />
                     )}
@@ -916,6 +1056,8 @@ function Mailbox({
                     <Row gap="2xs">
                       <TextField
                         ref={search}
+                        data-letter-search=""
+                        disabled={busy}
                         type="search"
                         label="Search P2P letters"
                         labelShown={false}
@@ -927,6 +1069,7 @@ function Mailbox({
                         <IconButton
                           icon={X}
                           label="Clear search"
+                          disabled={busy}
                           onClick={() => {
                             setQuery('')
                             search.current?.focus()
@@ -939,6 +1082,7 @@ function Mailbox({
                     <Row gap="xs" wrap role="group" aria-label="Filter P2P letters">
                       <Chip
                         icon={Mail}
+                        disabled={busy}
                         on={filter === 'unread'}
                         onClick={() => setFilter(filter === 'unread' ? 'all' : 'unread')}
                       >
@@ -947,6 +1091,7 @@ function Mailbox({
                       {folder !== 'requests' && (
                         <Chip
                           icon={Pin}
+                          disabled={busy}
                           on={filter === 'pinned'}
                           onClick={() => setFilter(filter === 'pinned' ? 'all' : 'pinned')}
                         >
@@ -969,15 +1114,51 @@ function Mailbox({
                           Loading P2P letters…
                         </p>
                       ) : visible.length ? (
-                        <ThreadList
-                          rows={visible}
-                          selected={cid}
-                          open={open}
-                          remember={(key, button) => {
-                            if (button) rows.current.set(key, button)
-                            else rows.current.delete(key)
+                        <ThreadActions
+                          scope={JSON.stringify([owner, folder, query, filter])}
+                          folder={folder}
+                          items={visible}
+                          actions={{
+                            read: update('read'),
+                            archive: update('archive'),
+                            restore: update('restore'),
+                            trash: update('trash'),
+                            pin: update('pin'),
+                            unpin: update('unpin'),
+                            mute: update('mute'),
+                            unmute: update('unmute'),
                           }}
-                        />
+                          onBusy={batch}
+                          changed={(operation, ids) => {
+                            if (
+                              !cid ||
+                              !ids.includes(cid) ||
+                              !['archive', 'restore', 'trash'].includes(operation)
+                            )
+                              return
+                            // Sent keeps a copy when filed. In a physical folder,
+                            // return focus to a row that will survive the refresh.
+                            const moved = new Set(ids)
+                            restore.current =
+                              folder === 'sent' && operation !== 'trash'
+                                ? cid
+                                : (visible.find(row => !moved.has(row.cid))?.cid ?? '')
+                            select(null)
+                          }}
+                        >
+                          {tools => (
+                            <ThreadList
+                              tools={tools}
+                              rows={visible}
+                              selected={cid}
+                              open={open}
+                              remember={(key, button) => {
+                                if (button) rows.current.set(key, button)
+                                else rows.current.delete(key)
+                              }}
+                            />
+                          )}
+                        </ThreadActions>
                       ) : (
                         !problem && (
                           <Empty
@@ -1060,6 +1241,8 @@ function Mailbox({
                 <Reader
                   key={cid}
                   letters={letters}
+                  revision={revision}
+                  filing={filing}
                   cid={cid}
                   back={back}
                   answer={
@@ -1118,7 +1301,11 @@ export default function P2pLetters({ expanded = false }: { expanded?: boolean } 
   const app = useP2pApp()
   const owner = useP2p(s => s.me)
   const elsewhere = useP2p(s => s.elsewhere || s.reader)
-  const letters = app?.p2p.letters()
+  const letters = useP2p(() => app?.p2p.letters())
+  // A node may be replaced under the same key after a writer handoff.
+  const slot = useRef({ letters, version: 0 })
+  if (slot.current.letters !== letters)
+    slot.current = { letters, version: slot.current.version + 1 }
   if (elsewhere)
     return (
       <Surface pad="md" gap="sm" tone="plain">
@@ -1128,5 +1315,12 @@ export default function P2pLetters({ expanded = false }: { expanded?: boolean } 
     )
   if (!owner || !letters)
     return <p role="status">Open this identity in Peer-to-peer to use its letters.</p>
-  return <Mailbox key={owner} owner={owner} letters={letters} expanded={expanded} />
+  return (
+    <Mailbox
+      key={owner + ':' + slot.current.version}
+      owner={owner}
+      letters={letters}
+      expanded={expanded}
+    />
+  )
 }

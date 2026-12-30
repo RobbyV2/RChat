@@ -6,12 +6,13 @@ import { localLetterRecipient } from '../../lib/letters/navigation'
 import { useAccount, useStore } from '../../lib/client/react'
 import { draftCount, draftKey, draftStorage, type StoredDraft } from '../../lib/letters/drafts'
 import { LETTER_PAGE_SIZE } from '../../lib/letters/remote'
-import { Stack, Surface } from '../layout'
+import { Inset, Stack, Surface } from '../layout'
 import { Loaded, More, useAction, usePages } from '../loaded'
 import { FieldError } from '../ui'
 import { LetterRules } from './letter_rules'
 import { ScheduledLetters } from './scheduled_letters'
 import { LetterList, rowFromSummary } from './letter_list'
+import { ThreadActions } from './thread_actions'
 import { OfflineLetters } from './offline'
 import { MailPanes } from './mail_panes'
 import { MailReader } from './mail_reader'
@@ -94,6 +95,7 @@ function AccountLetters({
   )
   const [revision, bump] = useState(0)
   const [refreshReader, reload] = useState(0)
+  const [filing, setFiling] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [drafts, setDrafts] = useState(() => draftCount(storage, home, account))
   const countDrafts = () => setDrafts(draftCount(storage, home, account))
@@ -112,6 +114,7 @@ function AccountLetters({
   useEffect(() => {
     if (
       selected ||
+      filing ||
       compose ||
       section ||
       query ||
@@ -120,7 +123,7 @@ function AccountLetters({
     )
       return
     return clock.every(60_000, () => source.refresh())
-  }, [clock, selected, compose, section, query, filter, folder, source])
+  }, [clock, selected, filing, compose, section, query, filter, folder, source])
   useEffect(() => () => pending.current?.abort(), [session])
   const read = useCallback(
     (cid: string) => {
@@ -282,7 +285,7 @@ function AccountLetters({
       }
     })
   }
-  const pin = service.pin
+  const { pin, mute } = service
   const folders = {
     folder,
     active: section,
@@ -417,41 +420,83 @@ function AccountLetters({
             <Loaded
               load={list}
               what="letters"
-              empty={<LetterList rows={[]} onOpen={setSelected} empty={FOLDERS[folder].empty} />}
+              empty={
+                <LetterList
+                  rows={[]}
+                  restoreFocus={restore}
+                  onOpen={setSelected}
+                  empty={FOLDERS[folder].empty}
+                />
+              }
             >
               {pages => {
                 const rows = filterRows(pages.items.map(rowFromSummary), query, filter)
                 return (
-                  <>
-                    <LetterList
-                      rows={rows}
-                      selected={selected}
-                      restoreFocus={restore}
-                      onOpen={cid => {
-                        setNotice(null)
-                        setRestore(null)
-                        if (cid === selected)
-                          focus('[data-letter-pane="reader"] h2, [data-letter-back]')
-                        setSelected(cid)
+                  <Inset pad={rows.length ? 'sm' : 'none'} inset="chip" gap="xs">
+                    <ThreadActions
+                      scope={JSON.stringify([folder, query, filter, section, !!compose])}
+                      folder={folder}
+                      items={rows}
+                      onBusy={setFiling}
+                      actions={{
+                        read: service.markRead,
+                        archive: service.archive,
+                        restore: service.restore,
+                        trash: service.trash,
+                        pin: pin && (cid => pin(cid, true)),
+                        unpin: pin && (cid => pin(cid, false)),
+                        mute: mute && (cid => mute(cid, true)),
+                        unmute: mute && (cid => mute(cid, false)),
                       }}
-                      onPin={
-                        pin && folder !== 'trash' && folder !== 'requests'
-                          ? (cid, value) =>
-                              void pinAction.run(async () => {
-                                await pin(cid, value)
-                                changed()
-                                if (selected === cid) reload(n => n + 1)
-                              })
-                          : undefined
-                      }
-                      empty={
-                        pages.more
-                          ? 'No matches in the loaded letters. Load older letters to search more.'
-                          : 'No letters match this search or filter.'
-                      }
-                    />
+                      changed={(op, cids) => {
+                        if (session.aborted || !cids.length) return
+                        const moved = op === 'archive' || op === 'trash' || op === 'restore'
+                        // Sent remains a view across folders. In a physical folder
+                        // drop successful moves before restoring the reader's focus.
+                        if (moved && folder !== 'sent') {
+                          const done = new Set(cids)
+                          source.change(items => items.filter(item => !done.has(item.cid)))
+                        }
+                        if (selected && cids.includes(selected)) {
+                          if (moved) closeReader(selected)
+                          else reload(n => n + 1)
+                        }
+                        changed()
+                      }}
+                    >
+                      {tools => (
+                        <LetterList
+                          tools={tools}
+                          rows={rows}
+                          selected={selected}
+                          restoreFocus={restore}
+                          onOpen={cid => {
+                            setNotice(null)
+                            setRestore(null)
+                            if (cid === selected)
+                              focus('[data-letter-pane="reader"] h2, [data-letter-back]')
+                            setSelected(cid)
+                          }}
+                          onPin={
+                            pin && folder !== 'trash' && folder !== 'requests'
+                              ? (cid, value) =>
+                                  void pinAction.run(async () => {
+                                    await pin(cid, value)
+                                    changed()
+                                    if (selected === cid) reload(n => n + 1)
+                                  })
+                              : undefined
+                          }
+                          empty={
+                            pages.more
+                              ? 'No matches in the loaded letters. Load older letters to search more.'
+                              : 'No letters match this search or filter.'
+                          }
+                        />
+                      )}
+                    </ThreadActions>
                     <More pages={pages} label="Load older letters" />
-                  </>
+                  </Inset>
                 )
               }}
             </Loaded>

@@ -248,20 +248,24 @@ describe('Account inbox automation', () => {
     expect(mailbox.get().prefs.marks[0].folder).toBe('archive')
   })
 
-  test('manual spam revokes permissions while stars and sort changes leave reviews alone', async () => {
-    const { mailbox, clock, queue, adapter } = hosted()
-    mailbox.hosted('ping', 1)
-    await clock.pass(1000)
-    const [entry] = (await adapter.load(DEFAULT_VIEW, null)).entries
-    expect(mailbox.mark(entry, { star: true })).toBe(true)
-    expect(mailbox.setOrder('sender')).toBe(true)
-    expect(queue.get().pending).toHaveLength(1)
-    await queue.approve(1, { repeat: true })
-    expect(queue.get().grants).toHaveLength(1)
-    expect(mailbox.mark(entry, { folder: 'spam' })).toBe(true)
-    expect(queue.get().grants).toHaveLength(0)
-    expect(mailbox.get().prefs.marks[0]).toMatchObject({ star: true, folder: 'spam' })
-  })
+  for (const folder of ['spam', 'trash'] as const)
+    test(
+      'filing in ' + folder + ' revokes permissions while stars and sort leave reviews alone',
+      async () => {
+        const { mailbox, clock, queue, adapter } = hosted()
+        mailbox.hosted('ping', 1)
+        await clock.pass(1000)
+        const [entry] = (await adapter.load(DEFAULT_VIEW, null)).entries
+        expect(mailbox.mark(entry, { star: true })).toBe(true)
+        expect(mailbox.setOrder('sender')).toBe(true)
+        expect(queue.get().pending).toHaveLength(1)
+        await queue.approve(1, { repeat: true })
+        expect(queue.get().grants).toHaveLength(1)
+        expect(mailbox.mark(entry, { folder })).toBe(true)
+        expect(queue.get().grants).toHaveLength(0)
+        expect(mailbox.get().prefs.marks[0]).toMatchObject({ star: true, folder })
+      }
+    )
 
   test('saved policies detach from an editor and invalid replacements preserve the previous policy', () => {
     const { mailbox } = hosted()

@@ -11,7 +11,7 @@ export interface Shortcut {
   keys: string
   action: string
   // Where it works.
-  where: 'anywhere' | 'composer' | 'messages' | 'focused' | 'selection'
+  where: 'anywhere' | 'composer' | 'messages' | 'focused' | 'selection' | 'mailbox'
   // The menu and palette actions it runs, which show its keys.
   acts?: readonly string[]
 }
@@ -90,6 +90,19 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Shift+Click', action: 'Select a range of messages', where: 'selection' },
   { keys: 'Mod+A', action: 'Select all messages here', where: 'selection' },
   { keys: 'Escape', action: 'Stop selecting', where: 'selection' },
+  { keys: 'J / K', action: 'Next or previous row', where: 'mailbox' },
+  { keys: 'Space / Mod+Click', action: 'Toggle a row', where: 'mailbox' },
+  { keys: 'Shift+Click / Shift+Up / Shift+Down', action: 'Select a range', where: 'mailbox' },
+  { keys: 'Mod+A', action: 'Select shown rows', where: 'mailbox' },
+  { keys: 'Escape / Mod+Shift+A', action: 'Clear selection', where: 'mailbox' },
+  { keys: 'Shift+F10', action: 'Open row actions', where: 'mailbox' },
+  { keys: 'E', action: 'Archive or return to inbox', where: 'mailbox' },
+  { keys: 'Delete', action: 'Move to trash', where: 'mailbox' },
+  { keys: 'R', action: 'Mark as read', where: 'mailbox' },
+  { keys: 'V', action: 'Move notifications to a folder', where: 'mailbox' },
+  { keys: 'S', action: 'Star or unstar notifications', where: 'mailbox' },
+  { keys: 'P', action: 'Pin or unpin letters', where: 'mailbox' },
+  { keys: 'M', action: 'Mute or unmute letters', where: 'mailbox' },
 ]
 
 export { isApple }
@@ -141,7 +154,7 @@ export const shortcutLabel = (keys: string, apple = isApple()) => keysLabel(keys
 // Places that take their keys before the rest of the app: selection mode replaces what plain
 // clicks and Escape do in the message list, and a message with the keyboard focus takes its keys
 // itself.
-const OWN_PLACES: readonly Shortcut['where'][] = ['selection', 'focused']
+const OWN_PLACES: readonly Shortcut['where'][] = ['selection', 'focused', 'mailbox']
 
 // Shortcuts that share keys in the same place (`anywhere` counts everywhere but in the places
 // that take their keys first).

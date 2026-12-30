@@ -128,6 +128,7 @@ const onMouseMove = (e: PointerEvent) => {
 
 const onMouseUp = (e: PointerEvent) => {
   if (e.pointerId !== pointerId) return
+  if (press.phase === 'dragging') dnd.move(e.clientX, e.clientY)
   unwatchMouse()
   drive({ kind: e.type === 'pointerup' ? 'end' : 'cancel', now: time().now() })
 }
@@ -235,7 +236,10 @@ export function longPress(open: (x: number, y: number) => void, drag?: DragSpec)
       else drive({ kind: 'move', x: t.clientX, y: t.clientY })
     },
     onTouchEnd: e => {
-      if (!claim(e) || !primary(e.changedTouches)) return
+      if (!claim(e)) return
+      const t = primary(e.changedTouches)
+      if (!t) return
+      if (press.phase === 'dragging') dnd.move(t.clientX, t.clientY)
       if (drive({ kind: 'end', now: time().now() }).swallow && e.cancelable) e.preventDefault()
     },
     onTouchCancel: e => {

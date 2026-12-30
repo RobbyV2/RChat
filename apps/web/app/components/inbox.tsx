@@ -255,7 +255,14 @@ function Panel({ onClose, afterJump }: PanelProps) {
     () => select(letters, selected, filter, prefs.order),
     [letters, selected, filter, prefs.order]
   )
-  const selection = useSelection(shown)
+  const selection = useSelection(
+    shown,
+    inbox,
+    canEdit && !lettersTab && !reminders,
+    custom,
+    JSON.stringify([tab, selected, filter, prefs.order]),
+    marking
+  )
   const selectButton = useRef<HTMLButtonElement>(null)
   const wasSelecting = useRef(false)
   const selecting = !!selection.active
@@ -270,7 +277,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const complete =
     !hasFilters(localFilter) &&
     !filter.search.trim() &&
-    (selected === 'all' ||
+    ((selected === 'all' && !prefs.marks.some(mark => mark.folder === 'trash')) ||
       (selected === 'inbox' &&
         !prefs.antispam &&
         !prefs.rules.some(r => r.enabled) &&
@@ -465,15 +472,8 @@ function Panel({ onClose, afterJump }: PanelProps) {
               </span>
             </Surface>
           )}
-          {!reminders && canEdit && selection.active && (
-            <SelectionBar
-              selection={selection}
-              inbox={inbox}
-              marking={marking}
-              custom={custom}
-              error={error}
-            />
-          )}
+          <SelectionBar selection={selection} error={error} />
+          {selection.dialog}
           {!reminders && canEdit && !selection.active && (
             <Surface
               tone="plain"
@@ -580,7 +580,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
                       inbox={inbox}
                       letters={letters}
                       shown={shown}
-                      selection={selection.active}
+                      selection={selection.tools}
                       from={entry => {
                         selection.close()
                         setFilter({ ...clearFilter(), sender: senderKey(entry) })
@@ -664,13 +664,24 @@ export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen
   const inbox = useInbox(DEFAULT_VIEW)
   const list = useLoad(inbox.list)
   const setOpen = useStore(s => s.setInboxOpen)
-  const { letters, prefs, error } = useLetters(inbox)
+  const { letters, prefs, canEdit, error } = useLetters(inbox)
   const shown = useMemo(
     () => select(letters, 'inbox', clearFilter(), prefs.order).slice(0, max),
     [letters, prefs.order, max]
   )
+  const custom = useMemo(() => foldersOf(prefs), [prefs])
+  const selection = useSelection(
+    shown,
+    inbox,
+    canEdit,
+    custom,
+    JSON.stringify([useAccount().renderKey, canEdit, prefs.order]),
+    useLive(inbox.marking)
+  )
   return (
     <Stack gap="none">
+      <SelectionBar selection={selection} error={false} />
+      {selection.dialog}
       <Loaded
         load={list}
         what="notifications"
@@ -680,6 +691,7 @@ export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen
         {found => (
           <>
             <InboxRows
+              selection={selection.tools}
               inbox={inbox}
               letters={letters}
               shown={shown}

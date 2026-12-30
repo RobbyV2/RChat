@@ -2610,6 +2610,25 @@ article[aria-labelledby] > footer {
   opacity: 0.45;
 }
 
+.drag-ghost[data-filing] {
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+[data-mail-over] {
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+[data-mail-selected] {
+  background-color: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  border-radius: var(--radius-lg);
+}
+
 :root[data-motion-slots~='drag'] .drag-ghost > :first-child {
   transition:
     scale var(--motion-short) var(--motion-standard),

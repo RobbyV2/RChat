@@ -19,11 +19,13 @@ import { FirstLine, Row, Stack } from '../layout'
 import { EmptyState, PanelRows } from '../layout/panel_list'
 import { Name } from '../name'
 import { Masked } from '../ui'
+import type { ThreadTools } from './thread_actions'
 
 export type { LetterRow } from '../../lib/letters/mail_folders'
 
 export const rowFromSummary = (summary: RemoteLetterSummary): LetterRow => ({
   cid: summary.cid,
+  folder: summary.folder,
   subject: summary.subject,
   snippet: summary.snippet,
   people: summary.author ? [summary.author] : [],
@@ -57,6 +59,7 @@ export const rowFromConversation = (conversation: ConversationView): LetterRow =
   const sealed = last?.opened !== undefined
   return {
     cid: conversation.cid,
+    left: conversation.youLeft,
     subject: sealed ? 'Sealed letter' : last && !last.removed ? last.subject : '',
     snippet: last && !last.removed && !sealed ? last.body.slice(0, 140) : '',
     people: last ? [last.author] : [],
@@ -206,6 +209,7 @@ function Summary({
 
 interface ListProps {
   rows: readonly LetterRow[]
+  tools?: ThreadTools
   onOpen(cid: string): void
   onPin?(cid: string, value: boolean): void
   selected?: string | null
@@ -215,6 +219,7 @@ interface ListProps {
 
 export function LetterList({
   rows,
+  tools,
   onOpen,
   onPin,
   selected,
@@ -268,7 +273,7 @@ export function LetterList({
 
   if (!rows.length)
     return (
-      <EmptyState contained ref={list} icon={MailOpen}>
+      <EmptyState ref={list} icon={MailOpen}>
         {empty}
       </EmptyState>
     )
@@ -277,11 +282,15 @@ export function LetterList({
       {rows.map((row, index) => {
         const Status = row.unread ? Mail : MailOpen
         const stop = chosen === row ? 0 : -1
+        const check = tools?.check(row.cid, stop)
+        const pin = !tools?.picking && !row.request && row.folder !== 'trash' ? onPin : undefined
+        const open = () => onOpen(row.cid)
         const remember = () => {
           if (focused?.cid !== row.cid || focused.index !== index) focus({ cid: row.cid, index })
         }
         return (
-          <Row as="li" gap="2xs" key={row.cid}>
+          <Row as="li" gap="2xs" key={row.cid} onFocus={remember} {...tools?.item(row.cid)}>
+            {check}
             <ListRow
               current={selected === row.cid}
               data-letter-id={row.cid}
@@ -290,28 +299,29 @@ export function LetterList({
               wrap
               aria-keyshortcuts="ArrowUp ArrowDown Home End PageUp PageDown J K"
               leading={
-                <Status
-                  size={18}
-                  aria-hidden
-                  className={
-                    row.unread ? 'shrink-0 text-primary' : 'shrink-0 text-on-surface-variant'
-                  }
-                />
+                !check && (
+                  <Status
+                    size={18}
+                    aria-hidden
+                    className={
+                      row.unread ? 'shrink-0 text-primary' : 'shrink-0 text-on-surface-variant'
+                    }
+                  />
+                )
               }
-              label={<Summary row={row} now={now} carriers={carriers} pinButton={!!onPin} />}
-              onClick={() => onOpen(row.cid)}
-              onFocus={remember}
+              label={<Summary row={row} now={now} carriers={carriers} pinButton={!!pin} />}
+              onClick={open}
+              {...tools?.row(row.cid, open)}
               onKeyDown={event => move(event, index)}
             />
-            {onPin && (
+            {pin && (
               <IconButton
                 icon={row.pinned ? PinOff : Pin}
                 pressed={!!row.pinned}
                 label={row.pinned ? 'Unpin letter' : 'Pin letter'}
                 tabIndex={stop}
-                onFocus={remember}
                 onKeyDown={event => move(event, index)}
-                onClick={() => onPin(row.cid, !row.pinned)}
+                onClick={() => pin(row.cid, !row.pinned)}
               />
             )}
           </Row>

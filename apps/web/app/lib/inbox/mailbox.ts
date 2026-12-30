@@ -1,7 +1,7 @@
 import { FOLLOWS_INBOX, INSTANCE_INBOX, P2P_INBOX, compareEntries, type InboxEntry } from '../inbox'
 import { previewParts } from '../invite'
 import type { InboxFilter } from '../types'
-import type { Folder, Order, Preferences, Rule } from './prefs'
+import { isolatedFolder, type Folder, type Order, type Preferences, type Rule } from './prefs'
 import { fold, isJob, parseRule, type Condition, type JobAction, type Program } from './program'
 
 export type Compiled = Rule & { program: Program }
@@ -189,7 +189,8 @@ export function classify(
         manual: !!mark?.folder,
         reason,
         applied,
-        effects: quarantined || folder === 'spam' || entry.expiresAtMs !== undefined ? [] : effects,
+        effects:
+          quarantined || isolatedFolder(folder) || entry.expiresAtMs !== undefined ? [] : effects,
       }
     })
     .reverse()
@@ -208,8 +209,8 @@ export function foldersOf(prefs: Preferences) {
 }
 
 export function inBox(letter: Letter, box: Box) {
-  if (box === 'all') return true
-  if (box === 'starred') return letter.star && letter.folder !== 'spam'
+  if (box === 'all') return letter.folder !== 'trash'
+  if (box === 'starred') return letter.star && !isolatedFolder(letter.folder)
   return letter.folder === box
 }
 

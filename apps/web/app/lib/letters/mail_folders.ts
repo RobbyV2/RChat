@@ -13,6 +13,9 @@ export type Folder = keyof typeof FOLDERS
 
 export interface LetterRow {
   cid: string
+  // Sent spans several folders. The recipient's own copy determines its actions.
+  folder?: string
+  left?: boolean
   subject: string
   snippet: string
   people: string[]

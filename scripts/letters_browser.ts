@@ -108,6 +108,15 @@ try {
     const timers: Record<string, number | null>[] = []
     const conversation = structuredClone(thread)
     let marked = 0
+    const copies = [1, 2, 3, 4].map(i => ({
+      ...letter('inbox'),
+      cid: 'copy-' + i,
+      subject: (i === 2 ? 'Family' : 'Travel') + ' ' + i,
+    }))
+    const updates: string[] = []
+    let opens = 0
+    let inboxReads = 0
+    let refused = false
     await page.route('**/*', async route => {
       const req = route.request()
       const url = new URL(req.url())
@@ -127,8 +136,39 @@ try {
       if (path === '/letters/counts') return route.fulfill({ json: { inbox: 1, requests: 2 } })
       if (path === '/letters' && req.method() === 'GET') {
         const folder = url.searchParams.get('folder') ?? 'inbox'
-        if (folder === 'inbox') await inbox.promise
-        return route.fulfill({ json: [letter(folder)] })
+        if (folder === 'inbox') {
+          inboxReads++
+          await inbox.promise
+        }
+        const items = copies.filter(item => item.folder === folder)
+        if (folder !== 'inbox' && folder !== 'trash') items.unshift(letter(folder))
+        return route.fulfill({ json: items })
+      }
+      const copy = path?.match(/^\/letters\/(copy-\d+)(?:\/(archive|restore|trash|read))?$/)
+      if (copy) {
+        const [, cid, action] = copy
+        const item = copies.find(row => row.cid === cid)!
+        if (!action) {
+          opens++
+          return route.fulfill({
+            json: {
+              ...thread,
+              cid,
+              folder: item.folder,
+              unread: 0,
+              messages: thread.messages.map(m => ({ ...m, cid, read: true })),
+            },
+          })
+        }
+        assert.equal(req.method(), 'POST')
+        updates.push(cid + '/' + action)
+        if (action === 'trash' && cid === 'copy-2' && !refused) {
+          refused = true
+          return route.fulfill({ status: 400, json: { error: 'Could not move this letter.' } })
+        }
+        if (action === 'read') item.unread = false
+        else item.folder = action === 'restore' ? 'inbox' : action
+        return route.fulfill({ json: { ok: true } })
       }
       if (path === '/letters/rules') {
         if (req.method() === 'PUT') rules = req.postDataJSON().rules
@@ -299,12 +339,32 @@ try {
     const search = await box(page.locator('[data-letter-search]'))
     const refresh = await box(button('Refresh letters'))
     const pin = await box(button('Pin letter'))
-    aligned(search.x, (await box(page.locator('[data-letter-id]'))).x, 'search and list gutter')
+    const item = letters.getByRole('listitem').first()
+    const checkbox = item.getByRole('checkbox')
+    aligned(search.x, (await box(item)).x, 'search and list gutter')
+    aligned(search.x, (await box(checkbox)).x, 'search and checkbox gutter')
     aligned(refresh.x + refresh.width / 2, pin.x + pin.width / 2, 'refresh and pin column')
     const subject = await box(row)
     aligned(subject.x, (await box(letters.getByText('alex', { exact: true }))).x, 'sender column')
     aligned(subject.x, (await box(letters.getByText(archive.snippet))).x, 'preview column')
     await screenshot('list')
+    if (hasTouch) {
+      await checkbox.tap()
+      assert(await checkbox.isChecked())
+      const bar = page.getByRole('group', { name: 'Selected letters' })
+      const metrics = await bar.evaluate(el => ({
+        overflow: el.scrollWidth - el.clientWidth,
+        controls: [...el.querySelectorAll('button')].map(button => [
+          button.offsetWidth,
+          button.offsetHeight,
+        ]),
+      }))
+      assert(metrics.overflow <= 1 && metrics.controls.length >= 3, JSON.stringify(metrics))
+      for (const [w, h] of metrics.controls) assert(w >= 44 && h >= 44, JSON.stringify(metrics))
+      await noOverflow()
+      await button('Clear selection').tap()
+      assert(!(await checkbox.isChecked()))
+    }
 
     // Back should abandon the selected letter without marking it read.
     const opening = page.waitForRequest(req => req.url().endsWith('/letters/archive'))
@@ -511,10 +571,109 @@ try {
       await row.click()
     }
     await noOverflow()
+    if (name === 'mailbox') {
+      await button('Back to Archive').click()
+      await chooseFolder('Inbox')
+      const entry = (i: number) => letters.locator(`[data-letter-id="copy-${i}"]`)
+      const check = (i: number) =>
+        letters.locator(`[data-mail-item="copy-${i}"]`).getByRole('checkbox')
+      const picked = async () =>
+        letters
+          .locator('[data-mail-selected]')
+          .evaluateAll(items => items.map(el => el.getAttribute('data-mail-item')))
+      await check(1).click()
+      await entry(3).click({ modifiers: ['Shift'] })
+      assert.deepEqual(await picked(), ['copy-1', 'copy-2', 'copy-3'])
+      await entry(2).click({ modifiers: ['Control'] })
+      await entry(4).click({ modifiers: ['Meta'] })
+      assert.deepEqual(await picked(), ['copy-1', 'copy-3', 'copy-4'])
+      await entry(4).press('Control+a')
+      assert.equal((await picked()).length, 4)
+      await entry(4).press('Escape')
+      assert.deepEqual(await picked(), [])
+      await entry(1).press('Shift+ArrowDown')
+      assert.deepEqual(await picked(), ['copy-1', 'copy-2'])
+      await entry(2).press('Escape')
+      const searchLetters = page.locator('[data-letter-search]')
+      await searchLetters.fill('Travel')
+      await searchLetters.press('Control+a')
+      assert.deepEqual(await picked(), [])
+      await entry(3).press('Meta+a')
+      assert.deepEqual(await picked(), ['copy-1', 'copy-3', 'copy-4'])
+      const before = inboxReads
+      const refreshed = page.waitForResponse(r => r.url().includes('folder=inbox'))
+      await button('Archive selected').click()
+      await refreshed
+      await entry(4).waitFor({ state: 'hidden' })
+      await page.getByText('No letters match this search or filter.').waitFor()
+      assert.deepEqual(updates, ['copy-1/archive', 'copy-3/archive', 'copy-4/archive'])
+      assert.equal(inboxReads, before + 1)
+      await searchLetters.fill('')
+      await entry(2).waitFor()
+      await chooseFolder('Archive')
+      await check(1).click()
+      await entry(3).click({ modifiers: ['Control'] })
+      // Sent is a view, not a destination. A failed drop must not select
+      // a neighbouring folder or leak the subject into the drag preview.
+      await entry(1).dragTo(page.locator('[data-letter-folder="sent"]'))
+      assert.equal(updates.length, 3)
+      assert.deepEqual(await picked(), ['copy-1', 'copy-3'])
+      const target = page.locator('[data-mail-drop="trash"]')
+      const from = await box(entry(1))
+      const to = await box(target)
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+      await page.mouse.down()
+      try {
+        await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 })
+        await page.locator('[data-mail-drop="trash"][data-mail-over]').waitFor()
+        assert.equal(await page.locator('.drag-ghost[data-filing]').textContent(), 'Move 2 items')
+      } finally {
+        await page.mouse.up()
+      }
+      await entry(3).waitFor({ state: 'hidden' })
+      assert.deepEqual(updates.slice(3), ['copy-1/trash', 'copy-3/trash'])
+      assert.equal(opens, 0)
+      await chooseFolder('Trash')
+      await entry(1).click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Move to inbox' }).click()
+      await entry(1).waitFor({ state: 'hidden' })
+      assert.equal(updates.at(-1), 'copy-1/restore')
+      assert.equal(opens, 0)
+      await entry(3).click()
+      const reading = page.locator('[data-letter-pane="reader"]')
+      await reading.getByText('This letter is in Trash.').waitFor()
+      await check(3).click()
+      await button('Move selected to inbox').click()
+      await reading.waitFor({ state: 'hidden' })
+      assert.equal(updates.at(-1), 'copy-3/restore')
+      assert.equal(opens, 1)
+      await page.waitForFunction(() => document.activeElement?.hasAttribute('data-letter-search'))
+      await chooseFolder('Inbox')
+      await entry(2).press('Control+a')
+      await button('Move selected to trash').click()
+      await entry(1).waitFor({ state: 'hidden' })
+      await entry(3).waitFor({ state: 'hidden' })
+      assert.deepEqual(updates.slice(-3), ['copy-1/trash', 'copy-2/trash', 'copy-3/trash'])
+      // A failed move leaves only the refused copy checked. Retrying must
+      // not repeat successful requests or open any of the letters.
+      const warning = page.locator('[data-letter-pane="list"]').getByRole('alert')
+      await warning.waitFor()
+      assert.match(await warning.innerText(), /1/)
+      assert.deepEqual(await picked(), ['copy-2'])
+      const retryAt = updates.length
+      await button('Move selected to trash').click()
+      await entry(2).waitFor({ state: 'hidden' })
+      assert.deepEqual(updates.slice(retryAt), ['copy-2/trash'])
+      assert.equal(opens, 1)
+      await chooseFolder('Requests')
+      await letters.locator('[data-letter-id="requests"]').waitFor()
+      assert.equal(await letters.getByRole('checkbox').count(), 0)
+      assert.equal(await letters.getByRole('button', { name: 'Pin letter' }).count(), 0)
+    }
     assert.deepEqual(errors, [])
     console.log(
       name,
-      'Letters folders, drafts, scheduled replies, rules, reminders and reply branches passed'
+      'Letters folders, selection, drafts, scheduled replies, rules, reminders and reply branches passed'
     )
     await page.close()
   }

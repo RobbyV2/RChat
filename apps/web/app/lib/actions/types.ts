@@ -64,6 +64,12 @@ export type Target =
   | { kind: 'message'; message: Message; list: string }
   // A reply visible to its recipient. Its menu expires with this rendering of the reply.
   | { kind: 'private_reply'; text: string; dismiss(): void; lifetime: AbortSignal }
+  | {
+      kind: 'mail_rows'
+      noun: 'letter' | 'notification'
+      commands: import('./mail_rows').MailCommands
+      lifetime: AbortSignal
+    }
   | { kind: 'widget_message'; canReply(): boolean; reply(): void }
   // `author`: the picked row's or the bar's anchor's; `more`: the bar's More menu, without what
   // the bar shows.
@@ -139,6 +145,7 @@ export type Target =
         file(): void
         archive(): void
         quarantine(): void
+        trash?(): void
         from?(): void
         rule?(): void
       }

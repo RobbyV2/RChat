@@ -1628,10 +1628,11 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
     'inbox_rule',
     'inbox_sender',
     'inbox_star',
+    'inbox_trash',
   ])
   expect(added).toContain('message_edit_automation')
   expect(added).toContain('message_snippet')
-  expect(added.length).toBe(42)
+  expect(added.length).toBe(43)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

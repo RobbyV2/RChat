@@ -130,10 +130,10 @@ export const guardAction = <T>(a: Action, f: () => T, fallback: T): T => {
 }
 
 export const isAvailable = (a: Action, ctx: ActionCtx) => {
-  // Never pass a private reply to another command, even to check its availability.
+  // Private rows are only available to their own built-in menu actions.
   if (
-    ctx.target.kind === 'private_reply' &&
-    (ctx.via !== 'menu' || a.id.includes('.') || !a.targets?.includes('private_reply'))
+    (ctx.target.kind === 'private_reply' || ctx.target.kind === 'mail_rows') &&
+    (ctx.via !== 'menu' || a.id.includes('.') || !a.targets?.includes(ctx.target.kind))
   )
     return false
   return (

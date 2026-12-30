@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
-import { Ellipsis, ExternalLink, Square, SquareCheck, Star } from 'lucide-react'
+import { Ellipsis, ExternalLink, Star } from 'lucide-react'
 import { useAccount } from '../../lib/client/react'
 import { openActionMenu } from '../../lib/actions/menu'
 import {
@@ -14,8 +14,7 @@ import {
 } from '../../lib/inbox'
 import type { InboxLoads } from '../../lib/inbox_list'
 import { foldersOf, isPeer, type Letter } from '../../lib/inbox/mailbox'
-import { LIMITS } from '../../lib/inbox/program'
-import { folderName } from '../../lib/inbox/prefs'
+import { folderName, isolatedFolder } from '../../lib/inbox/prefs'
 import { useStable } from '../../lib/stable_key'
 import { Covered } from '../covered'
 import { Masked } from '../ui'
@@ -37,7 +36,9 @@ import { UserAvatar } from '../user_avatar'
 import { AutomationBadge, WebhookBadge } from '../webhooks'
 import { MovePicker } from './filters'
 import { Rules } from './rules'
-import type { Selection } from './selection'
+import { dragScope } from '../drag'
+import { FilingTargets, type useMailRows } from '../mail_rows'
+type Selection = ReturnType<typeof useMailRows>
 import { Identity, LocalText, PeerMark, Place } from './shared'
 
 // The words after the actor's name; a role name is blurred in streamer mode like other names.
@@ -68,7 +69,7 @@ function EntryLooks({ letters }: { letters: readonly Letter[] }) {
     const by = new Map<string, Set<string>>()
     // Local searches should never determine which profiles are requested.
     for (const { entry: e, facts, folder } of letters) {
-      if (!facts || folder === 'spam') continue
+      if (!facts || isolatedFolder(folder)) continue
       const server = entryServer(e)
       if (server === null || isKeyedAuthor(e.actor.username)) continue
       by.set(server, (by.get(server) ?? new Set()).add(e.actor.username))
@@ -106,8 +107,6 @@ function EntryRow({
   const streamer = useStore(s => s.streamer)
   const description = useId()
   const { entry, star, folder, reason } = letter
-  const picked = selection?.keys.has(entry.key) === true
-  const full = !!selection && selection.keys.size >= LIMITS.selection
   const visible = adapter.canPreview?.(entry) !== false
   const name =
     adapter.actorName?.(entry) ?? (isPeer(entry) ? p2pName(entry.actor.display_name) : null)
@@ -129,7 +128,7 @@ function EntryRow({
       </Row>
     )
   }
-  const archived = folder === 'archive'
+  const archived = folder === 'archive' || folder === 'trash'
   const spam = folder === 'spam'
   const snippet = inboxPreview(entry, streamer || spam)
   const identity = adapter.identityLabel?.()
@@ -144,6 +143,12 @@ function EntryRow({
     archive: () => {
       acct.mailbox.mark(entry, { folder: archived ? 'inbox' : 'archive' })
     },
+    trash:
+      folder === 'trash'
+        ? undefined
+        : () => {
+            acct.mailbox.mark(entry, { folder: 'trash' })
+          },
     quarantine: () => {
       acct.mailbox.mark(entry, { folder: spam ? 'inbox' : 'spam' })
     },
@@ -162,16 +167,17 @@ function EntryRow({
       {},
       acct
     )
+  const handle = selection?.row(entry.key, open, show)
   const actor = shown ?? asAccount(entry.actor, 'notice')
   return (
-    <Row as="li" gap="none" align="start" wrap place="min-w-0">
+    <Row as="li" gap="none" align="center" place="min-w-0" {...selection?.item(entry.key)}>
+      {selection?.check(entry.key)}
       <PreviewRow
-        {...longPress(show)}
+        {...(handle ?? longPress(show))}
         data-inbox-item={entry.key}
         data-unread={entry.unread ? 'true' : undefined}
-        onOpen={selection ? () => selection.toggle(entry) : open}
-        tabIndex={selection ? -1 : undefined}
-        className="min-w-0 max-w-full grow basis-44 rounded-xl text-left hover:bg-surface-container-high"
+        onOpen={handle?.onClick ?? open}
+        className="min-w-0 max-w-full flex-1 rounded-xl text-left hover:bg-surface-container-high"
         onKeyDown={e => {
           if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
           e.preventDefault()
@@ -179,7 +185,7 @@ function EntryRow({
           show(pos.left, pos.bottom)
         }}
       >
-        <Inset row pad="md" gap="sm" align="start">
+        <Inset row pad="sm" gap="sm" align="start">
           <span aria-hidden className="shrink-0 @max-2xs:hidden">
             {name ? (
               <PeerMark actor={entry.actor} size={32} />
@@ -253,21 +259,12 @@ function EntryRow({
           </Stack>
         </Inset>
       </PreviewRow>
-      {selection ? (
-        <IconButton
-          label="Select notification"
-          pressed={picked}
-          aria-describedby={description}
-          icon={picked ? SquareCheck : Square}
-          tone={picked ? 'primary' : 'plain'}
-          disabled={!picked && full}
-          onClick={() => selection.toggle(entry)}
-        />
-      ) : (
-        <Row gap="none" place="ml-auto shrink-0">
+      {!selection?.picking && (
+        <Row gap="none" place="ml-auto shrink-0" justify="end">
           {organize && (
             <IconButton
               icon={Star}
+              place="@max-sm:hidden"
               size="sm"
               label={star ? 'Remove star' : 'Star'}
               pressed={star}
@@ -324,25 +321,35 @@ export function InboxRows({
     <>
       <EntryLooks letters={letters} />
       {shown.length ? (
-        <PanelRows label={label} contained={contained} divided>
-          {shown.map(letter => {
-            const adapter = inbox.adapterOf(letter.entry.adapter)
-            return (
-              adapter && (
-                <EntryRow
-                  key={letter.entry.key}
-                  letter={letter}
-                  adapter={adapter}
-                  onRead={inbox.read}
-                  onOpen={onOpen}
-                  from={from}
-                  selection={selection}
-                  edit={editable ? (l, mode) => setEditing({ key: l.entry.key, mode }) : undefined}
-                />
+        <Stack
+          ref={selection ? dragScope : undefined}
+          gap="none"
+          place="min-w-0"
+          onKeyDownCapture={selection?.keyDown}
+        >
+          {selection && <FilingTargets group={selection.group} operations={selection.forRow} />}
+          <PanelRows label={label} contained={contained} divided>
+            {shown.map(letter => {
+              const adapter = inbox.adapterOf(letter.entry.adapter)
+              return (
+                adapter && (
+                  <EntryRow
+                    key={letter.entry.key}
+                    letter={letter}
+                    adapter={adapter}
+                    onRead={inbox.read}
+                    onOpen={onOpen}
+                    from={from}
+                    selection={selection}
+                    edit={
+                      editable ? (l, mode) => setEditing({ key: l.entry.key, mode }) : undefined
+                    }
+                  />
+                )
               )
-            )
-          })}
-        </PanelRows>
+            })}
+          </PanelRows>
+        </Stack>
       ) : (
         empty
       )}

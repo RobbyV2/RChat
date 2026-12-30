@@ -12,6 +12,7 @@ import { reminderActions } from './reminders'
 import { fileActions } from './file'
 import { pictureActions } from './picture'
 import { privateReplyActions } from './private_reply'
+import { mailRowActions } from './mail_rows'
 import { folderActions } from './folder'
 import { friendActions } from './friends'
 import { railAccountActions } from './rail_account'
@@ -62,6 +63,7 @@ export const registerAppActions = () => {
     dmListActions,
     messageActions,
     privateReplyActions,
+    mailRowActions,
     embedActions,
     fileActions,
     pictureActions,

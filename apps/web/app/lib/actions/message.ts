@@ -836,6 +836,18 @@ export const embedActions: Action[] = [
     },
   },
   {
+    id: 'inbox_trash',
+    title: 'Move to trash',
+    icon: Trash2,
+    scope: 'message',
+    targets: ['inbox'],
+    order: 152,
+    available: ({ target }) => target.kind === 'inbox' && !!target.organize?.trash,
+    run: ({ target }) => {
+      if (target.kind === 'inbox') target.organize?.trash?.()
+    },
+  },
+  {
     id: 'inbox_sender',
     title: 'Filter by sender',
     icon: AtSign,

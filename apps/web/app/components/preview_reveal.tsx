@@ -1,7 +1,15 @@
 'use client'
 
 import { useAccount } from '../lib/client/react'
-import { useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+  type MouseEvent,
+} from 'react'
 import type { ViewingTarget } from '../lib/viewing'
 import { Masked } from './ui'
 import { Inset } from './layout'
@@ -17,7 +25,10 @@ export function PreviewRow({
   title,
   tabIndex,
   ...props
-}: HTMLAttributes<HTMLDivElement> & { onOpen: () => void; contentClassName?: string }) {
+}: HTMLAttributes<HTMLDivElement> & {
+  onOpen: (event: MouseEvent<HTMLDivElement>) => void
+  contentClassName?: string
+}) {
   const label = useId()
   return (
     <div
@@ -25,7 +36,7 @@ export function PreviewRow({
       className={'relative cursor-pointer ' + className}
       onClick={e => {
         e.stopPropagation()
-        if (!e.defaultPrevented) onOpen()
+        if (!e.defaultPrevented) onOpen(e)
       }}
     >
       <Hotspot

@@ -155,6 +155,7 @@ export function MailFolders({
       <ListRow
         key={key}
         data-letter-folder={key}
+        data-mail-drop={key === 'inbox' || key === 'archive' || key === 'trash' ? key : undefined}
         wrap
         current={key === current ? 'page' : false}
         tone={key === current ? 'primary' : 'plain'}

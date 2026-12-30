@@ -2,7 +2,8 @@
 
 import type { ReactNode } from 'react'
 import { MailOpen } from 'lucide-react'
-import { Inset, Row, Stack, Surface } from '../layout'
+import { dragScope } from '../drag'
+import { Row, Stack, Surface } from '../layout'
 
 interface Panes {
   expanded: boolean
@@ -30,7 +31,12 @@ export function MailPanes({
 }: Panes) {
   const inList = !reader && !section
   return (
-    <Stack gap="none" look="@container-size/letters" place="min-h-0 min-w-0 max-w-full flex-1">
+    <Stack
+      ref={dragScope}
+      gap="none"
+      look="@container-size/letters"
+      place="min-h-0 min-w-0 max-w-full flex-1"
+    >
       <Row gap="none" align="stretch" place={editor ? 'hidden' : 'min-h-0 min-w-0 flex-1'}>
         {expanded && (
           <Surface
@@ -68,9 +74,9 @@ export function MailPanes({
             {compact}
           </Stack>
           {toolbar}
-          <Inset pad="sm" inset="chip" gap="xs" place="max-w-full shrink-0">
+          <Stack gap="xs" place="max-w-full shrink-0">
             {list}
-          </Inset>
+          </Stack>
         </Stack>
         {section ? (
           <Stack
