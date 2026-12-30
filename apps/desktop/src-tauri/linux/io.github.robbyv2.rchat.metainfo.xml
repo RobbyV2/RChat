@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.robbyv2.rchat</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>RChat</name>
+  <summary>Chat, make calls and share files</summary>
+  <developer id="io.github.robbyv2">
+    <name>RobbyV2</name>
+  </developer>
+  <description>
+    <p>Connect to your own RChat server or join a community. Send direct messages,
+    follow conversations in channels and threads, and make voice and video calls.</p>
+  </description>
+  <launchable type="desktop-id">io.github.robbyv2.rchat.desktop</launchable>
+  <icon type="stock">io.github.robbyv2.rchat</icon>
+  <provides>
+    <binary>rchat</binary>
+    <mediatype>application/x-rchat</mediatype>
+    <mediatype>x-scheme-handler/rchat</mediatype>
+  </provides>
+  <categories>
+    <category>Network</category>
+    <category>InstantMessaging</category>
+    <category>Chat</category>
+  </categories>
+  <url type="homepage">https://github.com/RobbyV2/RChat</url>
+  <url type="bugtracker">https://github.com/RobbyV2/RChat/issues</url>
+  <url type="vcs-browser">https://github.com/RobbyV2/RChat</url>
+</component>

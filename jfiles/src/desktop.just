@@ -18,7 +18,12 @@ desktop-build *args: deps
     echo "  Arch: sudo pacman -S webkit2gtk-4.1 libsoup3 librsvg gst-plugins-good gst-plugins-bad libnice"
     exit 1
   fi
-  cd "{{DESKTOP}}" && bun run tauri build {{args}}
+  cd "{{DESKTOP}}"
+  if [ "$(uname -s)" = Linux ]; then
+    bash ../scripts/bundle-linux.sh build {{args}}
+  else
+    bun run tauri build {{args}}
+  fi
 
 # Debug build of the desktop app without bundles, for quick checks
 desktop-debug: deps

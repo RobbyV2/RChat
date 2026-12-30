@@ -2,9 +2,12 @@
 # Inspect the package payload in the runner's temporary directory without installing it.
 set -euo pipefail
 package=$(realpath "$1")
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
 root=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rchat-package.XXXXXXXX")
 trap 'rm -rf -- "$root"' EXIT
 trap 'echo "linux-package.sh failed at line $LINENO on $package" >&2' ERR
+payload="$root"
+id=io.github.robbyv2.rchat
 case "$package" in
   *.deb) dpkg-deb --extract "$package" "$root" ;;
   *.rpm)
@@ -40,29 +43,36 @@ PY
     ;;
   *.AppImage)
     (cd "$root" && APPIMAGE_EXTRACT_AND_RUN=1 "$package" --appimage-extract >/dev/null)
-    appdir="$root/squashfs-root"
-    test -x "$appdir/usr/bin/rchat"
-    id=io.github.robbyv2.rchat
-    desktop_file="$appdir/usr/share/applications/$id.desktop"
-    test -s "$desktop_file"
-    desktop-file-validate "$desktop_file"
-    grep -Fx "Icon=$id" "$desktop_file"
-    grep -Fx "StartupWMClass=$id" "$desktop_file"
-    for size in 32 64 128; do
-      test -s "$appdir/usr/share/icons/hicolor/${size}x${size}/apps/$id.png"
-    done
-    test -s "$appdir/usr/share/icons/hicolor/256x256/apps/$id.png"
-    (cd "$root" && "$appdir/usr/bin/rchat" --server-smoke >"$root/appimage-smoke.log")
+    payload="$root/squashfs-root"
+    test -x "$payload/AppRun"
+    launchers=("$payload"/*.desktop)
+    test "${#launchers[@]}" = 1
+    test "${launchers[0]}" = "$payload/$id.desktop"
+    test ! -L "$payload/$id.desktop"
+    desktop-file-validate "$payload/$id.desktop"
+    # appimagetool writes its version to the root launcher only.
+    version=${package##*/rchat_}
+    grep -Fx "X-AppImage-Version=${version%_*.AppImage}" "$payload/$id.desktop"
+    sed '/^X-AppImage-Version=/d' "$payload/$id.desktop" |
+      cmp - "$payload/usr/share/applications/$id.desktop"
+    if grep -Eq '^(NoDisplay=true|Hidden=true|TryExec=)' "$payload/$id.desktop"; then exit 1; fi
+    test ! -L "$payload/$id.png"
+    cmp "$payload/$id.png" "$payload/usr/share/icons/hicolor/256x256/apps/$id.png"
+    test "$(readlink "$payload/.DirIcon")" = "$id.png"
+    # Exercise AppRun as well as the built binary, including argument forwarding.
+    (cd "$root" && APPDIR="$payload" APPIMAGE="$package" "$payload/AppRun" --server-smoke > "$root/appimage-smoke.log")
     grep -q '^SERVER SMOKE PASS' "$root/appimage-smoke.log"
-    exit 0
     ;;
   *) exit 1 ;;
 esac
 
-id=io.github.robbyv2.rchat
-share="$root/usr/share"
+share="$payload/usr/share"
 entry="$share/applications/$id.desktop"
-test -x "$root/usr/bin/rchat"
+test -x "$payload/usr/bin/rchat"
+cmp "$share/doc/rchat/copyright" "$repo/LICENSE"
+cmp "$share/metainfo/$id.appdata.xml" "$repo/apps/desktop/src-tauri/linux/$id.metainfo.xml"
+appstreamcli validate --no-net "$share/metainfo/$id.appdata.xml"
+cmp "$share/mime/packages/$id.xml" "$repo/apps/desktop/src-tauri/linux/$id.xml"
 desktop-file-validate "$entry"
 grep -Fx "StartupWMClass=$id" "$entry"
 grep -Fx "Icon=$id" "$entry"
@@ -72,7 +82,9 @@ for size in 32 64 128 256; do
   test -s "$share/icons/hicolor/${size}x${size}/apps/$id.png"
 done
 # The compatibility launcher cannot compete in menus or the handler selection dialog.
+desktop-file-validate "$share/applications/rchat.desktop"
 grep -Fx 'NoDisplay=true' "$share/applications/rchat.desktop"
+if grep -q '^MimeType=' "$share/applications/rchat.desktop"; then exit 1; fi
 update-desktop-database "$share/applications"
 grep -F "x-scheme-handler/rchat=$id.desktop;" "$share/applications/mimeinfo.cache"
 grep -F "application/x-rchat=$id.desktop;" "$share/applications/mimeinfo.cache"

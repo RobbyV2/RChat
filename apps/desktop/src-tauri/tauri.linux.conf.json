@@ -15,6 +15,9 @@
         "bundleMediaFramework": true,
         "files": {
           "/usr/share/applications/io.github.robbyv2.rchat.desktop": "linux/io.github.robbyv2.rchat.desktop",
+          "/usr/share/doc/rchat/copyright": "../../../LICENSE",
+          "/usr/share/metainfo/io.github.robbyv2.rchat.appdata.xml": "linux/io.github.robbyv2.rchat.metainfo.xml",
+          "/usr/share/mime/packages/io.github.robbyv2.rchat.xml": "linux/io.github.robbyv2.rchat.xml",
           "/usr/share/icons/hicolor/32x32/apps/io.github.robbyv2.rchat.png": "icons/32x32.png",
           "/usr/share/icons/hicolor/64x64/apps/io.github.robbyv2.rchat.png": "icons/64x64.png",
           "/usr/share/icons/hicolor/128x128/apps/io.github.robbyv2.rchat.png": "icons/128x128.png",
@@ -35,6 +38,8 @@
         "recommends": ["desktop-file-utils", "xdg-desktop-portal"],
         "files": {
           "/usr/share/applications/io.github.robbyv2.rchat.desktop": "linux/io.github.robbyv2.rchat.desktop",
+          "/usr/share/doc/rchat/copyright": "../../../LICENSE",
+          "/usr/share/metainfo/io.github.robbyv2.rchat.appdata.xml": "linux/io.github.robbyv2.rchat.metainfo.xml",
           "/usr/share/mime/packages/io.github.robbyv2.rchat.xml": "linux/io.github.robbyv2.rchat.xml",
           "/usr/share/icons/hicolor/32x32/apps/io.github.robbyv2.rchat.png": "icons/32x32.png",
           "/usr/share/icons/hicolor/64x64/apps/io.github.robbyv2.rchat.png": "icons/64x64.png",
@@ -54,6 +59,8 @@
         "recommends": ["desktop-file-utils", "xdg-desktop-portal"],
         "files": {
           "/usr/share/applications/io.github.robbyv2.rchat.desktop": "linux/io.github.robbyv2.rchat.desktop",
+          "/usr/share/doc/rchat/copyright": "../../../LICENSE",
+          "/usr/share/metainfo/io.github.robbyv2.rchat.appdata.xml": "linux/io.github.robbyv2.rchat.metainfo.xml",
           "/usr/share/mime/packages/io.github.robbyv2.rchat.xml": "linux/io.github.robbyv2.rchat.xml",
           "/usr/share/icons/hicolor/32x32/apps/io.github.robbyv2.rchat.png": "icons/32x32.png",
           "/usr/share/icons/hicolor/64x64/apps/io.github.robbyv2.rchat.png": "icons/64x64.png",

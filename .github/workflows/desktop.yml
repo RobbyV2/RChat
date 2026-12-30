@@ -136,7 +136,7 @@ jobs:
       - if: matrix.os == 'linux'
         uses: ./.github/actions/apt-install
         with:
-          packages: libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info cpio rpm2cpio lld
+          packages: libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info appstream cpio rpm2cpio lld
       - if: matrix.os == 'linux'
         name: Cache Tauri bundler tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -288,7 +288,7 @@ jobs:
         run: |
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           # Reuse the binary and web assets already exercised by the tray smoke test.
-          bun run tauri bundle --ci --verbose --config "$RUNNER_TEMP/tauri.ci.json" --bundles appimage
+          bash ../scripts/bundle-linux.sh bundle --ci --verbose --config "$RUNNER_TEMP/tauri.ci.json" --bundles appimage
       - name: Inspect AppImage package
         if: matrix.os == 'linux'
         run: bash apps/desktop/scripts/linux-package.sh target/release/bundle/appimage/*.AppImage

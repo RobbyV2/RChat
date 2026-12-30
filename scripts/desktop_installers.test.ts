@@ -1,6 +1,21 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { DEFAULT_THEME_COLOR } from '../apps/web/app/lib/theme/defaults'
 
 const native = join(import.meta.dir, '..', 'apps/desktop/src-tauri')
@@ -22,9 +37,7 @@ describe('Linux desktop identity', () => {
     const id = base.identifier
     expect(linux.app.enableGTKAppId).toBe(true)
     const { appimage, deb, rpm } = linux.bundle.linux
-    expect(appimage.files).toEqual(
-      Object.fromEntries(Object.entries(deb.files).filter(([path]) => !path.includes('/mime/')))
-    )
+    expect(appimage.files).toEqual(deb.files)
     expect(deb.files).toEqual(rpm.files)
     const launcher = read(deb.files[`/usr/share/applications/${id}.desktop`])
     expect(launcher).toContain(`StartupWMClass=${id}\n`)
@@ -49,6 +62,192 @@ describe('Linux desktop identity', () => {
     expect(read(files[`/usr/share/applications/${id}.desktop`])).toContain(
       'MimeType=x-scheme-handler/rchat;application/x-rchat;\n'
     )
+  })
+
+  test('AppStream and the packaged license describe the same application as Tauri', () => {
+    const { identifier: id, bundle } = base
+    const files = linux.bundle.linux.appimage.files
+    const info = read(files[`/usr/share/metainfo/${id}.appdata.xml`])
+    expect(info).toContain(`<id>${id}</id>`)
+    expect(info).toContain(`<name>${base.productName}</name>`)
+    expect(info).toContain(`<launchable type="desktop-id">${id}.desktop</launchable>`)
+    expect(info).toContain(`<icon type="stock">${id}</icon>`)
+    expect(info).toContain(`<binary>${base.mainBinaryName}</binary>`)
+    expect(info).toContain(`<project_license>${bundle.license}</project_license>`)
+    expect(info).toContain(`<url type="homepage">${bundle.homepage}</url>`)
+    expect(read(files['/usr/share/doc/rchat/copyright'])).toBe(read(bundle.licenseFile))
+  })
+})
+
+describe.skipIf(process.platform !== 'linux')('AppImage staging', () => {
+  const id = base.identifier
+  const plugin = join(native, '../scripts/appimage-output.sh')
+  const legacy = 'usr/share/applications/rchat.desktop'
+  const launcher = `usr/share/applications/${id}.desktop`
+  const icon = `usr/share/icons/hicolor/256x256/apps/${id}.png`
+  const build = 'librsvg-2.so.2.48.0'
+  const soname = 'librsvg-2.so.2'
+
+  function fixture(check: (app: string, run: () => number | null) => void) {
+    const root = mkdtempSync(join(tmpdir(), 'rchat appimage '))
+    try {
+      const app = join(root, 'rchat.AppDir')
+      for (const [path, source] of Object.entries<string>(linux.bundle.linux.appimage.files)) {
+        const file = join(app, path)
+        mkdirSync(dirname(file), { recursive: true })
+        copyFileSync(join(native, source), file)
+      }
+      copyFileSync(join(native, 'linux/rchat.desktop'), join(app, legacy))
+      symlinkSync(legacy, join(app, 'rchat.desktop'))
+      symlinkSync(launcher, join(app, id + '.desktop'))
+      symlinkSync(icon.replace('256x256', '32x32'), join(app, id + '.png'))
+      symlinkSync('rchat.png', join(app, '.DirIcon'))
+      for (const file of ['AppRun', 'usr/bin/rchat']) {
+        mkdirSync(dirname(join(app, file)), { recursive: true })
+        writeFileSync(join(app, file), 'fixture', { mode: 0o755 })
+      }
+      mkdirSync(join(app, 'usr/lib'))
+      // The built-in output plugin receives the normalized AppDir before compression.
+      mkdirSync(join(root, 'usr/bin'), { recursive: true })
+      writeFileSync(
+        join(root, 'usr/bin/linuxdeploy-plugin-appimage'),
+        `#!/bin/bash
+set -eu
+test "$1" = --appdir
+test "$2" = "$APPDIR/rchat.AppDir"
+test "$LINUXDEPLOY_OUTPUT_VERSION" = 0.9.2-weekly.20261229
+test "$LDAI_OUTPUT" = "$OUTPUT"
+test ! -v UPDATE_INFORMATION
+test -f "$2/${id}.desktop"
+test ! -e "$2/rchat.desktop"
+`,
+        { mode: 0o755 }
+      )
+      check(
+        app,
+        () =>
+          spawnSync('bash', [plugin, '--appdir', app], {
+            env: {
+              PATH: '/usr/bin:/bin',
+              APPDIR: root,
+              OUTPUT: join(root, 'rchat_0.9.2-weekly.20261229_amd64.AppImage'),
+              LDAI_OUTPUT: 'unused',
+              UPDATE_INFORMATION: 'unused',
+            },
+          }).status
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  test('one visible launcher and a full-size icon survive root-only extraction and a second pass', () => {
+    fixture((app, run) => {
+      for (let i = 0; i < 2; i++) {
+        expect(run()).toBe(0)
+        expect(readdirSync(app).filter(f => f.endsWith('.desktop'))).toEqual([id + '.desktop'])
+        const root = join(app, id + '.desktop')
+        expect(lstatSync(root).isFile()).toBe(true)
+        const visible = read('linux/' + id + '.desktop').replace('TryExec=rchat\n', '')
+        expect(readFileSync(root, 'utf8')).toBe(visible)
+        expect(readFileSync(join(app, launcher), 'utf8')).toBe(visible)
+        expect(readFileSync(join(app, legacy), 'utf8')).toBe(read('linux/rchat.desktop'))
+        expect(readFileSync(join(app, 'AppRun'), 'utf8')).toBe('fixture')
+        expect(readlinkSync(join(app, '.DirIcon'))).toBe(id + '.png')
+        expect(lstatSync(join(app, id + '.png')).isFile()).toBe(true)
+        expect(readFileSync(join(app, '.DirIcon'))).toEqual(readFileSync(join(app, icon)))
+      }
+    })
+  })
+
+  test('only matching regular aliases of one librsvg build become relative symlinks', () => {
+    fixture((app, run) => {
+      const dirs = ['usr/lib', 'usr/lib64', 'usr/lib/x86_64-linux-gnu'].map(dir => join(app, dir))
+      for (const dir of dirs) {
+        mkdirSync(dir, { recursive: true })
+        for (const lib of [build, soname, 'librsvg-2.so']) writeFileSync(join(dir, lib), 'library')
+      }
+      writeFileSync(join(dirs[1], build + '.1'), 'other build')
+      writeFileSync(join(dirs[2], soname), 'different')
+      expect(run()).toBe(0)
+      for (const lib of [soname, 'librsvg-2.so']) {
+        expect(readlinkSync(join(dirs[0], lib))).toBe(build)
+        expect(lstatSync(join(dirs[1], lib)).isFile()).toBe(true)
+      }
+      expect(readFileSync(join(dirs[2], soname), 'utf8')).toBe('different')
+      expect(readlinkSync(join(dirs[2], 'librsvg-2.so'))).toBe(build)
+    })
+  })
+
+  test('external paths and existing library links are never rewritten', () => {
+    fixture((app, run) => {
+      const outside = dirname(app)
+      const lib = join(app, 'usr/lib')
+      for (const dir of [outside, lib]) writeFileSync(join(dir, build), 'library')
+      writeFileSync(join(outside, soname), 'library')
+      symlinkSync(outside, join(app, 'usr/lib64'))
+      symlinkSync(join(outside, soname), join(lib, soname))
+      rmSync(join(app, id + '.png'))
+      symlinkSync(join(outside, soname), join(app, id + '.png'))
+      expect(run()).toBe(0)
+      expect(lstatSync(join(outside, soname)).isFile()).toBe(true)
+      expect(readFileSync(join(outside, soname), 'utf8')).toBe('library')
+      expect(readlinkSync(join(lib, soname))).toBe(join(outside, soname))
+      const apps = join(app, 'usr/share/applications')
+      renameSync(apps, join(outside, 'apps'))
+      symlinkSync(join(outside, 'apps'), apps)
+      writeFileSync(join(app, launcher), read('linux/' + id + '.desktop'))
+      expect(run()).not.toBe(0)
+      expect(readFileSync(join(app, launcher), 'utf8')).toContain('TryExec=rchat')
+    })
+  })
+
+  test('missing or ambiguous metadata stops the output plugin', () => {
+    fixture((app, run) => {
+      writeFileSync(join(app, 'other.desktop'), 'other')
+      expect(run()).not.toBe(0)
+      rmSync(join(app, 'other.desktop'))
+      rmSync(join(app, icon))
+      expect(run()).not.toBe(0)
+      expect(existsSync(join(app, 'rchat.desktop'))).toBe(true)
+    })
+  })
+
+  test('the wrapper installs only in a private cache and propagates a failed build', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rchat tools '))
+    try {
+      const tool = 'linuxdeploy-07333c6-x86_64.AppImage'
+      const output = 'linuxdeploy-plugin-appimage.AppImage'
+      const cache = join(root, 'tauri')
+      mkdirSync(cache)
+      for (const file of [tool, output, 'AppRun-x86_64']) writeFileSync(join(cache, file), 'shared')
+      writeFileSync(
+        join(root, 'bun'),
+        `#!/bin/bash
+set -eu
+test "$*" = "run tauri bundle --bundles appimage"
+cd "$XDG_CACHE_HOME/tauri"
+test "$(./${output} --plugin-api-version)" = 0
+test "$(./${output} --plugin-type)" = output
+test "$(cat AppRun-x86_64)" = shared
+test "$(cat ${tool})" = shared
+echo patched > "${tool}"
+exit 17
+`,
+        { mode: 0o755 }
+      )
+      const result = spawnSync(
+        'bash',
+        [join(native, '../scripts/bundle-linux.sh'), 'bundle', '--bundles', 'appimage'],
+        { env: { PATH: root + ':/usr/bin:/bin', XDG_CACHE_HOME: root, RUNNER_TEMP: root } }
+      )
+      expect(result.status).toBe(17)
+      expect(readFileSync(join(cache, tool), 'utf8')).toBe('shared')
+      expect(readFileSync(join(cache, output), 'utf8')).toBe('shared')
+      expect(readdirSync(root).sort()).toEqual(['bun', 'tauri'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
