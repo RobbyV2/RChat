@@ -296,6 +296,21 @@ async function navigation(page: Page) {
       document.documentElement.style.fontSize = rem + 'px'
     }, rem)
     await settle(page)
+    // The first and last tile need room for their outside keyboard focus rings.
+    const edges = await list.evaluate(el => {
+      const home = el.querySelector<HTMLElement>('[data-home-button]')!
+      const frame = el.getBoundingClientRect()
+      el.scrollTop = 0
+      const first = home.getBoundingClientRect().top - frame.top
+      el.scrollTop = el.scrollHeight
+      const last =
+        frame.bottom - home.parentElement!.lastElementChild!.getBoundingClientRect().bottom
+      return [first, last]
+    })
+    assert(
+      edges.every(gap => Math.abs(gap - rem / 2) <= 1),
+      JSON.stringify({ rem, edges })
+    )
     await list.evaluate(el => {
       el.scrollTop = el.scrollHeight / 2
     })

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
-import { chromium, firefox, webkit, type Locator } from 'playwright-core'
+import { chromium, firefox, webkit, type Locator, type Page } from 'playwright-core'
 import { browserFixture } from './browser_fixture'
 import { serveBrowserCrypto } from './browser_crypto'
 
@@ -11,6 +11,73 @@ const js = await browserFixture('settings_dialogs')
 const base = fileURLToPath(new URL('../apps/web', import.meta.url))
 const from = base + '/app/globals.css'
 const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })
+
+async function checkSidebars(page: Page, touch: boolean, zoom = 1) {
+  for (const part of ['events', 'none', 'peer', 'dm']) {
+    await page.goto(`https://shown.test/?${part}#sidebar/${part}`)
+    const sidebar = page.locator('aside').first()
+    const first = sidebar.locator('button:not(header *)').first()
+    await first.waitFor()
+    if (zoom !== 1)
+      await page.evaluate(scale => {
+        document.documentElement.style.fontSize = 16 * scale + 'px'
+      }, zoom)
+    if (!touch) {
+      await first.hover()
+      // A tall P2P title fills the entire header. Its focus ring must stay inside.
+      await page.keyboard.press('Tab')
+      const opener = sidebar.getByRole('button').first()
+      await opener.focus()
+      assert(
+        await opener.evaluate(node => {
+          const style = getComputedStyle(node)
+          return (
+            node.matches(':focus-visible') &&
+            parseFloat(style.outlineWidth) > 0 &&
+            parseFloat(style.outlineOffset) < 0
+          )
+        }),
+        part
+      )
+    }
+    const edges = await sidebar.evaluate(el => {
+      const box = (node: Element) => node.getBoundingClientRect()
+      const header = el.querySelector('header')
+      const rows = el.querySelectorAll('button:not(header *)')
+      const first = box(rows[0])
+      // At double text size the create buttons can wrap below the Channels heading.
+      const toolbar = el.querySelector('[aria-label="Create channel"]')?.closest('div')
+      const list = el.querySelector<HTMLElement>('[data-drag-scope]')!
+      const top = header ? box(header).bottom : box(el).top
+      const gaps = []
+      const events = rows[0].hasAttribute('data-server-events')
+      if (events || !toolbar) gaps.push(first.top - top)
+      if (toolbar) {
+        const actions = box(toolbar)
+        gaps.push(actions.top - (events ? first.bottom : top))
+        gaps.push(box(list.querySelector('button')!).top - actions.bottom)
+      }
+      list.scrollTop = list.scrollHeight
+      return {
+        gaps,
+        events,
+        bottom: box(el).bottom - box(rows[rows.length - 1]).bottom,
+        overflow: Math.max(el.scrollWidth - el.clientWidth, list.scrollWidth - list.clientWidth),
+        scrolled: list.scrollTop > 0,
+        height: first.height,
+      }
+    })
+    const detail = part + ' ' + JSON.stringify(edges)
+    assert.equal(edges.events, part === 'events', detail)
+    assert.equal(edges.gaps.length, part === 'dm' ? 1 : part === 'events' ? 3 : 2, detail)
+    assert(
+      edges.gaps.every(gap => Math.abs(gap - 8 * zoom) <= 1),
+      detail
+    )
+    assert(edges.scrolled && edges.bottom >= 8 * zoom - 1 && edges.overflow <= 1, detail)
+    if (touch) assert(edges.height >= 44, detail)
+  }
+}
 
 // An offscreen sheet still passes Playwright's visibility test. Check the first
 // row before any action can scroll it into view and hide a placement fault.
@@ -72,6 +139,12 @@ try {
       return route.abort()
     })
     await serveBrowserCrypto(page)
+    await checkSidebars(page, touch)
+    if (width === 390) {
+      await page.setViewportSize({ width: 320, height: 568 })
+      await checkSidebars(page, touch, 2)
+      await page.setViewportSize({ width, height })
+    }
     await page.goto('https://shown.test/?anim#menus')
     const press = (el: Locator) => (touch ? el.tap() : el.click())
     const menu = page.getByRole('menu', { name: 'Actions' })

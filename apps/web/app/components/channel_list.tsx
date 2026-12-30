@@ -20,7 +20,7 @@ import {
 } from '../lib/place/channels'
 import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
 import { categoryStyleOf, CATEGORIES_ZONE, NO_CATEGORY, fullIndex, zoneOf } from '../lib/categories'
-import { Button, IconButton, SideRow, CheckRow } from './controls'
+import { IconButton, SideRow, CheckRow } from './controls'
 import { OverflowTip, Tooltip } from './tooltip'
 import { channelHint } from './channel_hint'
 import { Covered } from './covered'
@@ -420,7 +420,7 @@ export function ChannelList({
   const loose = NO_CATEGORY
   return (
     <>
-      <Surface pad="md" inset="line" tone="plain" radius="none" look="@container">
+      <Surface pad="md" inset="sides" tone="plain" radius="none" look="@container">
         <Row gap="xs" wrap justify="between">
           <span className="max-w-full truncate text-xs font-medium text-on-surface-variant @min-[6rem]:tracking-wider @min-[6rem]:uppercase">
             Channels
@@ -447,15 +447,15 @@ export function ChannelList({
         <div ref={dragScope} className="min-h-0 flex-1 overflow-y-auto">
           <Stack gap="2xs">
             {at && progress && (
-              <Button
-                align="start"
+              <SideRow
+                tone="primary"
                 onClick={() => {
                   closeDrawer()
                   at.guide.open('browse')
                 }}
               >
-                Browse channels
-              </Button>
+                <span className="min-w-0 wrap-anywhere">Browse channels</span>
+              </SideRow>
             )}
             <NavigationList
               data-drop-zone={loose}

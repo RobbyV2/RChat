@@ -2,6 +2,16 @@ import type { ReactNode, Ref } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { Inset, Stack } from './index'
 
+// Sidebar rows already carry their side margins. Keep their highlights clear of
+// the banner and the call dock, even when the first optional action is absent.
+export function SidebarRows({ children }: { children: ReactNode }) {
+  return (
+    <Inset pad="sm" inset="ends" gap="sm" place="min-h-0 flex-1" look="safe-end">
+      {children}
+    </Inset>
+  )
+}
+
 // Put the row gutter on the list itself. Its empty state, loading notice and
 // siblings should never have to compensate for a padded scrolling container.
 export function PanelRows({

@@ -16,11 +16,15 @@ import { readLocal } from '../../instances'
 import { accountStorage } from '../../client/keys'
 import { MotionHost } from '../../../components/motion_host'
 import { ContextMenu } from '../../../components/context_menu'
+import { ChannelSidebar } from '../../../components/channel_sidebar'
+import { P2pServerSidebar } from '../../../components/p2p/p2p_server_view'
 import { PlaceHeader } from '../../../components/server_header'
 import { registerAppActions } from '../../actions'
 import { channels } from '../../place/channels'
 import { featureAt, isUnsupported } from '../../place/feature'
 import { HostedServer, P2pRoom } from '../../place/place'
+import { roomEvents } from '../../place/room_events'
+import { constant } from '../../place/live'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
 import { Anchored, Dialog, Sheet, TopDialog, smallFieldCls } from '../../../components/ui'
 import { Button, RadioRow, SwitchRow } from '../../../components/controls'
@@ -265,6 +269,55 @@ const openP2p = () => {
   )
 }
 if (scene === 'p2p') openP2p()
+if (scene === 'sidebar') {
+  const rows = Array.from({ length: 32 }, (_, i) => i + 1)
+  const server = shown.store.getState().servers.garden
+  shown.store.setState(s => ({
+    settings: { ...s.settings, room_events: true },
+    view:
+      part === 'dm' ? { kind: 'dm', dmId: 1 } : { kind: 'channel', server: 'garden', channelId: 1 },
+    servers: {
+      garden: {
+        ...server,
+        banner_color: '#287c52',
+        channels: rows.map(id => ({ ...server.channels[0], id, name: 'channel-' + id })),
+      },
+    },
+    dms: rows.map(id => ({
+      id,
+      is_self: false,
+      closed: false,
+      friend: true,
+      other: { ...me, username: 'reader' + id, display_name: 'Reader ' + id },
+      last_message_at: id,
+      last_message_id: id,
+      seal: { forced: false, on: false },
+    })),
+  }))
+  roomEvents(HostedServer.open(shown, 'garden')).state = constant({
+    events: [],
+    manageable: part === 'events' ? ['1'] : [],
+    busy: false,
+  })
+  if (part === 'peer') {
+    identity.useP2p.setState({
+      enabled: true,
+      me: view.owner,
+      server: { room, ch: 'channel-1' },
+      servers: {
+        [room]: {
+          ...view,
+          channels: rows.map(i => ({
+            ...view.channels[0],
+            id: 'channel-' + i,
+            name: 'channel-' + i,
+            pos: i,
+          })),
+        },
+      },
+    })
+  }
+}
 if (scene === 'menus') {
   registerAppActions()
   const server = {
@@ -462,6 +515,7 @@ root.render(
   <AccountProvider session={shown}>
     <MotionHost />
     <div className="fixed inset-x-0 top-app bottom-0 overflow-hidden bg-surface text-on-surface">
+      {scene === 'sidebar' && (part === 'peer' ? <P2pServerSidebar /> : <ChannelSidebar />)}
       {scene === 'menus' && <ServerMenus />}
       <div className="grid grid-cols-3 gap-4 p-6">
         {scene === 'tour' && <TourCard />}

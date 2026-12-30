@@ -592,7 +592,7 @@ export function ServerRail() {
           data-rail-scroll
           className="min-h-0 flex-1 overflow-y-auto"
         >
-          <Stack gap="sm" align="center">
+          <Inset pad="sm" inset="ends" gap="sm" align="center">
             <Tile
               aria-current={atHome ? 'page' : undefined}
               data-home-button
@@ -863,7 +863,7 @@ export function ServerRail() {
                     <P2pServerRail />
                   </Stack>
                 )}
-          </Stack>
+          </Inset>
         </div>
       </UnreadEdges>
       <Inset pad="2xs" align="center" border="top" safe place="shrink-0">

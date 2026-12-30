@@ -107,7 +107,13 @@ export function ServerHeader({
   )
   return (
     <header style={style} className="shrink-0">
-      <Inset pad="sm" inset="sides" justify="center" border="bottom" look="min-h-12">
+      <Inset
+        pad="sm"
+        inset="sides"
+        justify="center"
+        border="bottom"
+        look="min-h-12 **:focus-visible:-outline-offset-2"
+      >
         <Row gap="2xs" wrap>
           <h2 style={ink} className="min-w-0 grow basis-28">
             {menu ? (

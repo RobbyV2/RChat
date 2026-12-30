@@ -22,6 +22,7 @@ import { featureAt, isUnsupported } from '../../lib/place/feature'
 import { channels as channelsFeature, noChannels } from '../../lib/place/channels'
 import { PlaceHeader } from '../server_header'
 import { ChannelList } from '../channel_list'
+import { SidebarRows } from '../layout/panel_list'
 import { Button, IconButton, LinkButton, Tile } from '../controls'
 import MemberSidebar from '../member_sidebar'
 
@@ -363,12 +364,14 @@ function P2pServerSidebarBody() {
     >
       <PlaceHeader channels={listed} />
       <PlaceProvider place={place ?? P2pRoom.open(identity, v.id)}>
-        <ChannelList
-          channels={listed}
-          state={listState}
-          rowProps={c => ({ 'data-p2p-channel': c.name })}
-          categoryProps={category => ({ 'data-p2p-category': category.name })}
-        />
+        <SidebarRows>
+          <ChannelList
+            channels={listed}
+            state={listState}
+            rowProps={c => ({ 'data-p2p-channel': c.name })}
+            categoryProps={category => ({ 'data-p2p-category': category.name })}
+          />
+        </SidebarRows>
       </PlaceProvider>
       <VoiceDock />
     </aside>

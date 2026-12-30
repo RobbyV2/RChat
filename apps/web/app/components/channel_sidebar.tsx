@@ -40,6 +40,7 @@ import { VoiceDock } from './voice_grid'
 import { TrustChip } from './trust/status_chip'
 import { Button, IconButton, LinkButton, SideRow } from './controls'
 import { NavigationList, Row, Surface, Stack } from './layout'
+import { SidebarRows } from './layout/panel_list'
 import { Sentinel, smallFieldCls } from './ui'
 import { PingBadge } from './ping_badge'
 import { scopePings } from '../lib/pings'
@@ -352,7 +353,6 @@ export function DmBlock({
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setKeyFocus(false)
         }}
         gap="none"
-        look="safe-end"
         place="min-h-0 flex-1"
       >
         <UnreadEdges enabled={!peers}>
@@ -596,7 +596,7 @@ export function DmBlock({
   )
 }
 
-function DmSidebar({ dmId }: { dmId: number }) {
+function DmRows({ dmId }: { dmId: number }) {
   const acct = useAccount()
   const allowed = useAddingAllowed()
   const [source] = useState(createSwitcherSource)
@@ -615,7 +615,7 @@ function DmSidebar({ dmId }: { dmId: number }) {
     () => accounts.reduce((n, a) => n + a.store.getInitialState().friendCounts.incoming, 0)
   )
   return (
-    <aside aria-label="Direct messages" className={base}>
+    <SidebarRows>
       {grouped && <FriendsEntry incomingTotal={accounts.length > 1 ? incoming : undefined} />}
       {grouped ? (
         <UnreadEdges fill>
@@ -663,6 +663,14 @@ function DmSidebar({ dmId }: { dmId: number }) {
       ) : (
         <DmBlock dmId={dmId} accounts={[acct]} />
       )}
+    </SidebarRows>
+  )
+}
+
+function DmSidebar({ dmId }: { dmId: number }) {
+  return (
+    <aside aria-label="Direct messages" className={base}>
+      <DmRows dmId={dmId} />
       <TrustChip />
       <VoiceDock />
     </aside>
@@ -733,8 +741,10 @@ export function ChannelSidebar() {
   return (
     <aside aria-label="Server channels" className={base}>
       <PlaceHeader channels={listed} />
-      {place && <ServerEventsButton place={place} />}
-      <ChannelList channels={listed} state={listState} categoryProps={categoryProps} />
+      <SidebarRows>
+        {place && <ServerEventsButton place={place} />}
+        <ChannelList channels={listed} state={listState} categoryProps={categoryProps} />
+      </SidebarRows>
       <TrustChip />
       <VoiceDock />
     </aside>
