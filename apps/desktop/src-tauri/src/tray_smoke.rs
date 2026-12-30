@@ -20,7 +20,9 @@ fn start(app: &AppHandle) -> Result<(), String> {
         muted: false,
         server: None,
     };
-    let built = tray::start(app, snapshot, 0)
+    // This hidden harness has no network stack or page. Verify that the tray
+    // dispatches the open command without launching a real webview.
+    let built = tray::start(app, snapshot, 0, |_| println!("TRAY SMOKE OPEN"))
         .map_err(|e| format!("no tray: {e}"))?
         .ok_or("no tray host")?;
     *lock(&app.state::<Shell>().tray) = Some(built);

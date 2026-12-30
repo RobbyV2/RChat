@@ -85,5 +85,10 @@ SERVICE
 XDG_DATA_HOME="$data" RCHAT_TRAY_SMOKE_HOLD=30 timeout 60 xvfb-run -a dbus-run-session -- "$app" --tray-smoke > "$work/activated.log" 2>&1 || fail "the app could not activate the tray host"
 cat "$work/activated.log"
 grep -qx 'TRAY SMOKE MENU tray-quit' "$work/activated.log" || fail "the activated host could not use the tray"
+# A panic on an async worker does not affect the process exit code.
+for log in app late-app activated; do
+  grep -qx 'TRAY SMOKE OPEN' "$work/$log.log" || fail "$log did not dispatch Open"
+  if grep -q 'panicked at' "$work/$log.log"; then fail "$log reported a panic"; fi
+done
 echo "Tray smoke exit code: $code"
 exit "$code"

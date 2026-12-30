@@ -123,6 +123,7 @@ describe('desktop tray', () => {
         'TRAY SMOKE FAIL',
         'TRAY SMOKE CLICK left',
         'TRAY SMOKE MENU',
+        'TRAY SMOKE OPEN',
       ])
         expect(smoke).toContain(line)
       expect(smoke).toContain('seconds("RCHAT_TRAY_SMOKE_HOLD")')
@@ -135,6 +136,8 @@ describe('desktop tray', () => {
       )
       const script = read('apps/desktop/scripts/tray-smoke.sh')
       expect(script).toContain('export RCHAT_TRAY_SMOKE_HOLD=30')
+      expect(script).toContain("grep -qx 'TRAY SMOKE OPEN'")
+      expect(script).toContain("grep -q 'panicked at'")
       expect(script).toContain('"$APP" --tray-smoke > "$WORK/app.log"')
       expect(script).toContain('xvfb-run -a dbus-run-session -- "$inner"')
       const model = read('apps/desktop/core/src/tray_menu.rs')

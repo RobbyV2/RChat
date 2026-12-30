@@ -814,7 +814,7 @@ mod desktop {
             muted: shell.settings().mute_notifications,
             server: server::tray_block(app),
         };
-        match tray::start(app, snapshot, unread) {
+        match tray::start(app, snapshot, unread, crate::show_main) {
             Ok(Some(tray)) => {
                 *lock(&shell.tray) = Some(tray);
                 let _ = app.emit_to(MAIN, "shell-settings", ());

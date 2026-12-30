@@ -75,6 +75,8 @@ describe('Linux desktop identity', () => {
     expect(info).toContain(`<binary>${base.mainBinaryName}</binary>`)
     expect(info).toContain(`<project_license>${bundle.license}</project_license>`)
     expect(info).toContain(`<url type="homepage">${bundle.homepage}</url>`)
+    // Ubuntu 22.04's AppStream rejects newer URL types. The homepage already links to the repo.
+    expect(info).not.toContain('type="vcs-browser"')
     expect(read(files['/usr/share/doc/rchat/copyright'])).toBe(read(bundle.licenseFile))
   })
 })

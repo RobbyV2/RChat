@@ -1,6 +1,6 @@
 // The tray, rendered from the core menu model with Tauri's tray on every desktop OS. On Linux it
 // is a StatusNotifierItem (tray-icon's ksni backend), so it needs no libayatana-appindicator.
-use crate::{Shell, desktop, lock, show_main};
+use crate::{Shell, desktop, lock};
 use rchat_desktop_core::badge;
 use rchat_desktop_core::pixmap::{self, Icon, Os, Pixmap};
 use rchat_desktop_core::tray_menu::{self, Action, Effect, Item, Redraw, Snapshot, TrayAction};
@@ -176,7 +176,12 @@ fn host_present() -> zbus::Result<bool> {
         .any(|name| name.as_str() == HOST))
 }
 
-pub fn start(app: &AppHandle, snapshot: Snapshot, unread: u32) -> tauri::Result<Option<Tray>> {
+pub fn start(
+    app: &AppHandle,
+    snapshot: Snapshot,
+    unread: u32,
+    open: fn(&AppHandle),
+) -> tauri::Result<Option<Tray>> {
     #[cfg(target_os = "linux")]
     if !host_present().map_err(std::io::Error::other)? {
         return Ok(None);
@@ -196,13 +201,13 @@ pub fn start(app: &AppHandle, snapshot: Snapshot, unread: u32) -> tauri::Result<
         .menu(&menu)
         // A click opens the menu in the macOS menu bar, and the window on Windows and Linux.
         .show_menu_on_left_click(cfg!(target_os = "macos"))
-        .on_menu_event(|app, event| {
+        .on_menu_event(move |app, event| {
             let id = event.id().as_ref().strip_prefix(PREFIX);
             if let Some(action) = id.and_then(Action::from_id) {
-                pick(app, action);
+                pick(app, action, open);
             }
         })
-        .on_tray_icon_event(|tray, event| click(tray.app_handle(), event))
+        .on_tray_icon_event(move |tray, event| click(tray.app_handle(), event, open))
         .build(app)?;
     Ok(Some(Tray {
         icon,
@@ -342,7 +347,7 @@ pub fn checks(app: &AppHandle) -> tauri::Result<Vec<(Action, bool)>> {
     Ok(found)
 }
 
-fn click(app: &AppHandle, event: TrayIconEvent) {
+fn click(app: &AppHandle, event: TrayIconEvent, open: fn(&AppHandle)) {
     if cfg!(target_os = "macos") {
         return;
     }
@@ -355,12 +360,12 @@ fn click(app: &AppHandle, event: TrayIconEvent) {
         | TrayIconEvent::DoubleClick {
             button: MouseButton::Left,
             ..
-        } => show_main(app),
+        } => open(app),
         _ => {}
     }
 }
 
-fn pick(app: &AppHandle, action: Action) {
+fn pick(app: &AppHandle, action: Action, open: fn(&AppHandle)) {
     let snapshot = lock(&app.state::<Shell>().tray)
         .as_ref()
         .map(Tray::snapshot);
@@ -370,10 +375,10 @@ fn pick(app: &AppHandle, action: Action) {
         eprintln!("tray menu: {e}");
     }
     match effect {
-        Some(Effect::Open) => show_main(app),
+        Some(Effect::Open) => open(app),
         Some(Effect::Page(action)) => {
             match action {
-                TrayAction::Settings { .. } => show_main(app),
+                TrayAction::Settings { .. } => open(app),
                 TrayAction::Status { .. } => {}
             }
             let _ = app.emit_to(crate::MAIN, "tray-action", action);
