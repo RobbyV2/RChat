@@ -100,6 +100,28 @@ test('downloads use the carrying message and preserve the session cancellation s
   expect(await blob.text()).toBe('data')
 })
 
+test('previews keep the content type and enforce the actual byte count across chunks', async () => {
+  const account = testAccount('alice')
+  const signal = account.lifetime.sessionMark()
+  account.api.call = (async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(Uint8Array.of(0, 1))
+          c.enqueue(Uint8Array.of(2, 255))
+          c.close()
+        },
+      }),
+      { headers: { 'Content-Type': 'audio/ogg', 'Content-Length': '2' } }
+    )) as typeof account.api.call
+  const preview = await sendTo(account, downloadFile(host, 42, signal, 4))
+  expect(preview.type).toBe('audio/ogg')
+  expect(new Uint8Array(await preview.arrayBuffer())).toEqual(Uint8Array.of(0, 1, 2, 255))
+  await expect(sendTo(account, downloadFile(host, 42, signal, 3))).rejects.toThrow(
+    'Attachment too large to preview'
+  )
+})
+
 test('remote attachments keep opaque ids and unsafe file names out of the page', () => {
   const account = testAccount('alice')
   const filename = '../folder/hello.txt'

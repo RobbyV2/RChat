@@ -12,7 +12,7 @@ import { HomePage } from '../../components/home'
 
 import type { Contact } from '../p2p/contacts'
 import type { Channel, DmSummary } from '../types'
-import { me, memoryStorage, serverDetail, user } from './fixtures'
+import { me, memoryStorage, serverDetail, summary, textChannel, user } from './fixtures'
 import { peerServerView } from './peer_fixture'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
@@ -246,6 +246,38 @@ describe('recent visits', () => {
 })
 
 describe('unread summary', () => {
+  test('scans a channel list only as far as needed and follows replacements', () => {
+    let visits = 0
+    const channels = Array.from({ length: 100 }, (_, i) => ({
+      ...textChannel(i + 1),
+      get id() {
+        visits++
+        return i + 1
+      },
+    }))
+    const reads = Object.fromEntries(
+      channels.map((_, i) => [`c${i + 1}`, { lastRead: 0, latest: 1, server: 'a' }])
+    )
+    const state = {
+      ...st(),
+      me: me('alice', { servers: [summary('a')] }),
+      servers: { a: serverDetail('a', { channels }) },
+      reads,
+    }
+    const count = (s: ReturnType<typeof st>) =>
+      parseSummary(unreadSummaryKey(s)).servers[0]?.channels
+    expect(count({ ...state, reads: { c2: reads.c2, c1: reads.c1 } })).toBe(2)
+    expect(visits).toBeLessThan(10)
+    expect(count(state)).toBe(100)
+    expect(visits).toBeLessThanOrEqual(channels.length * 2)
+    visits = 0
+    expect(count({ ...state, reads: { ...reads, c1: { ...reads.c1, lastRead: 1 } } })).toBe(99)
+    expect(visits).toBeLessThan(10)
+    const changed = serverDetail('a', { channels: [textChannel(2), textChannel(3)] })
+    expect(count({ ...state, servers: { a: changed } })).toBe(2)
+    expect(count({ ...state, servers: {} })).toBe(100)
+  })
+
   test('lists servers with unread channels or pings and the DMs', () => {
     useStore.setState({
       me: me('alice', {

@@ -239,7 +239,8 @@ const unmark = (node: MdNode) => {
 
 // Hides the spoilers of `tree`, parsed from `source` (the text `markSpoilers` returned).
 export const hideSpoilers = (tree: MdNode, source: string) => {
-  const spoilers = Array.from(source).filter(c => c === START).length
+  let spoilers = 0
+  for (let i = source.indexOf(START); i >= 0; i = source.indexOf(START, i + 1)) spoilers++
   if (!spoilers) return
   const st: Walk = { open: false, id: -1, seen: [], refs: markedDefinitions(tree, source) }
   hideIn(tree, st)

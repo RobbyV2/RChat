@@ -355,7 +355,7 @@ export const measure = (page: Page) =>
       let line: DOMRect | null = null
       for (let t = walker.nextNode(); t && !line; t = walker.nextNode()) {
         if (!t.textContent?.trim() || el.contains(t) || !t.parentElement) continue
-        if (!t.parentElement.checkVisibility({ opacityProperty: true })) continue
+        if (unseen.has(t.parentElement) || !visible(t.parentElement)) continue
         const range = document.createRange()
         range.selectNodeContents(t)
         line = range.getClientRects()[0] ?? null

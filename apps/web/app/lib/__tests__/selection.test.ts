@@ -131,11 +131,17 @@ describe('selection reducer', () => {
     expect(ids(selectedIn(sel, list))).toEqual([2, 3, 4])
   })
 
-  test('calls and system rows only when they can be deleted', () => {
-    expect(selectable({ kind: 'user' }, false)).toBe(true)
-    expect(selectable({ kind: 'poll' }, false)).toBe(true)
-    expect(selectable({ kind: 'call' }, false)).toBe(false)
-    expect(selectable({ kind: 'pin' }, true)).toBe(true)
+  test('only calls and system rows consult deletion rights for selection', () => {
+    const checked: number[] = []
+    const canDelete = (m: Message) => {
+      checked.push(m.id)
+      return m.id === 4
+    }
+    expect(selectable(by(1, 'bob'), canDelete)).toBe(true)
+    expect(selectable(by(2, 'bob', { kind: 'poll' }), canDelete)).toBe(true)
+    expect(selectable(by(3, 'bob', { kind: 'call' }), canDelete)).toBe(false)
+    expect(selectable(by(4, 'bob', { kind: 'pin' }), canDelete)).toBe(true)
+    expect(checked).toEqual([3, 4])
   })
 })
 
@@ -432,6 +438,56 @@ describe('selection store', () => {
       'Delete 2 messages? You can delete 1 of them. 1 belongs to the other person.'
     )
     expect(selectionActions(st()).some(a => a.id === 'select_author')).toBe(false)
+  })
+
+  test('a delete count expires with the selection and its open list', async () => {
+    routes.push([
+      /bulk_delete$/,
+      () => ({
+        total: 4,
+        deletable: 2,
+        others: 2,
+        upto: 4,
+        missing: 0,
+        deleted: 0,
+        ids: [],
+        job: null,
+      }),
+    ])
+    st().startSelection('c1')
+    st().selectAllMessages()
+    st().askDeleteSelection()
+    st().exitSelection()
+    st().startSelection('c1')
+    st().selectAllMessages()
+    await tick()
+    expect(st().confirm).toBeNull()
+    st().askDeleteSelection()
+    st().toggleSelect('c1', general[0])
+    await tick()
+    expect(st().confirm).toBeNull()
+    st().askDeleteSelection()
+    st().askConfirm({ title: 'Other', body: 'Proceed?', confirm: 'Yes', action: () => {} })
+    await tick()
+    expect(st().confirm?.title).toBe('Other')
+    st().closeConfirm()
+    st().askDeleteSelection()
+    useStore.setState({ view: { kind: 'dm', dmId: 9 } })
+    await tick()
+    expect(st().confirm).toBeNull()
+    expect(st().selectionBusy).toBeNull()
+  })
+
+  test('confirming an abandoned delete cannot remove rows or clear a new selection', async () => {
+    st().startSelection('c1', general[0])
+    st().askDeleteSelection()
+    const confirm = st().confirm!
+    st().exitSelection()
+    st().startSelection('c1', general[2])
+    confirm.action('')
+    await tick()
+    expect(calls).toEqual([])
+    expect(ids(selectedIn(st().selection, general))).toEqual([3])
   })
 
   test('deleting everything starts a job that reports progress', async () => {

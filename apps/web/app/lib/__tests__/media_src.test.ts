@@ -26,6 +26,41 @@ const setup = (keep: number, bytes = Infinity) => {
 }
 
 describe('guest media cache', () => {
+  test('one release admits the waiting videos that fit, on-screen ones first', async () => {
+    const { cache, load, signals, finish } = setup(10, 100)
+    const full = cache.acquire('full', load, 'video', 100)
+    const first = cache.acquire('first', load, 'video', 70)
+    const second = cache.acquire('second', load, 'video', 40)
+    const visible = cache.acquire('visible', load, 'video', 60)
+    cache.urge('visible', true)
+    await finish('full', 100, MP4)
+    full.release()
+    expect([...signals.keys()]).toEqual(['full', 'visible', 'second'])
+    await finish('visible', 20, MP4)
+    expect(signals.has('first')).toBe(false)
+    await finish('second', 20, MP4)
+    expect(signals.has('first')).toBe(false)
+    second.release()
+    expect(signals.has('first')).toBe(true)
+    visible.release()
+    first.release()
+    cache.clear()
+  })
+
+  test('a late result after release makes no object URL and leaves a fresh load alone', async () => {
+    const { cache, load, signals, revoked } = setup(10)
+    const late = Promise.withResolvers<Blob>()
+    const old = cache.acquire('a', () => late.promise)
+    old.release()
+    const fresh = cache.acquire('a', load)
+    late.resolve(new Blob([PNG]))
+    expect(await old.url).toBeNull()
+    expect(revoked).toEqual([])
+    expect(cache.peek('a')).toBeUndefined()
+    expect(signals.get('a')?.aborted).toBe(false)
+    fresh.release()
+  })
+
   test('mounted entries are never revoked past the cap', async () => {
     const { cache, load, revoked, finish } = setup(1)
     const a = cache.acquire('a', load)

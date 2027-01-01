@@ -1,5 +1,6 @@
 'use client'
 import { Button, IconButton } from './controls'
+import { FollowLevel } from './forum/follow_level'
 import { PeerActorTag, ViewActorTag } from './view_actor'
 import { useAccount } from '../lib/client/react'
 
@@ -182,17 +183,7 @@ function HostedThreadFollow({ server, scope }: { server: string; scope: string }
   }
   return (
     <Row gap="xs">
-      <select
-        aria-label="Follow thread"
-        className="rounded-lg bg-surface-container-high text-sm"
-        value={level ?? ''}
-        disabled={busy}
-        onChange={e => void update(e.currentTarget.value)}
-      >
-        <option value="">Follow thread</option>
-        <option value="all">All replies</option>
-        <option value="mentions">Mentions only</option>
-      </select>
+      <FollowLevel thread level={level} busy={busy} update={update} />
       {error && (
         <span role="alert" className="text-xs text-error">
           Couldn’t update follow.

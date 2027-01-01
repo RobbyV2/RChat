@@ -4,13 +4,19 @@
 
 use futures_util::StreamExt;
 use sqlx::{AnyConnection, Row};
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio_util::io::StreamReader;
 
 use super::{MEDIA_CHUNK, SWEEP_BATCH, s3_key};
 use crate::api::access::{Proof, resolve_channel, resolve_dm};
 use crate::api::seal::rotate::Outcome;
 use crate::api::seal::{NEEDS_KEY, channel_place, dm_place};
 use crate::api::{ApiError, MediaRef};
-use crate::crypt::media::{Facts, MediaKey, ObjectReader, chunks};
+use crate::crypt::media::{
+    CHUNK, FRAME_OVERHEAD, Facts, MediaKey, OBJECT_HEADER, ObjectReader, chunk_len, chunks,
+    object_header, object_len,
+};
+use crate::crypt::{HEADER_LEN, MAGIC, SERVER_RECORD};
 use crate::db::media as files;
 use crate::db::{Db, MediaKind, User, is_sqlite};
 use crate::outbound::storage::Storage as _;
@@ -583,8 +589,86 @@ pub(crate) fn chunk_stream(
     })
 }
 
-/// The plain bytes of a sealed S3 object as they arrive, under the key the object names (the
-/// row's key, or the one a key rotation wrote it under before marking the row).
+/// The same frame has a per-record header in SQL and one shared header in S3.
+pub(super) async fn read_record(
+    reader: &mut (impl AsyncRead + Unpin),
+    key: &MediaKey,
+    len: usize,
+) -> std::io::Result<Vec<u8>> {
+    let mut record = Vec::with_capacity(HEADER_LEN + len + FRAME_OVERHEAD);
+    record.extend_from_slice(&[MAGIC, SERVER_RECORD]);
+    record.extend_from_slice(&key.id().to_be_bytes());
+    record.resize(HEADER_LEN + len + FRAME_OVERHEAD, 0);
+    reader.read_exact(&mut record[HEADER_LEN..]).await?;
+    Ok(record)
+}
+
+/// The row's key, or the one a key rotation wrote the object under before marking the row.
+async fn object_key(db: &Db, key: Option<MediaKey>, named: u32) -> Option<MediaKey> {
+    match key {
+        Some(key) if key.id() == named => Some(key),
+        Some(_) | None => MediaKey::named(db, named).await.ok().flatten(),
+    }
+}
+
+/// Read the object header and just the complete frames covering the requested bytes.
+pub(super) async fn object_range(
+    bucket: std::sync::Arc<s3::Bucket>,
+    db: Db,
+    id: String,
+    size: u64,
+    key: MediaKey,
+    start: u64,
+    end: u64,
+) -> Result<impl futures_util::Stream<Item = Result<Vec<u8>, std::io::Error>>, ApiError> {
+    let first = start / CHUNK as u64;
+    let last = end / CHUNK as u64;
+    let at = first * CHUNK as u64;
+    let from = if first == 0 { 0 } else { object_len(at) };
+    let through = object_len(size.min((last + 1) * CHUNK as u64)) - 1;
+    let path = sealed_key(&id);
+    let parts = super::s3_range_stream(bucket.clone(), path.clone(), from, through);
+    let mut reader = StreamReader::new(Box::pin(parts));
+    let mut prefix = [0; OBJECT_HEADER];
+    if first == 0 {
+        reader
+            .read_exact(&mut prefix)
+            .await
+            .map_err(ApiError::internal)?;
+    } else {
+        let mut writer = std::io::Cursor::new(prefix.as_mut_slice());
+        let status = bucket
+            .stream_range(path, 0, OBJECT_HEADER as u64 - 1, &mut writer)
+            .await
+            .map_err(ApiError::internal)?;
+        if status != 206 || writer.position() != OBJECT_HEADER as u64 {
+            return Err(unreadable());
+        }
+    }
+    let (named, total) = object_header(&prefix).map_err(|_| unreadable())?;
+    if total != chunks(size) {
+        return Err(unreadable());
+    }
+    let key = object_key(&db, Some(key), named)
+        .await
+        .ok_or_else(unreadable)?;
+    let opened = futures_util::stream::try_unfold(
+        (first, reader, id, key),
+        move |(seq, mut reader, id, key)| async move {
+            if seq > last {
+                return Ok(None);
+            }
+            let record = read_record(&mut reader, &key, chunk_len(size, seq)).await?;
+            let bytes = key
+                .open_chunk(&id, seq, total, &record)
+                .map_err(|_| std::io::Error::other("a stored chunk can't be opened"))?;
+            Ok(Some((bytes, (seq + 1, reader, id, key))))
+        },
+    );
+    Ok(super::cut_stream(Box::pin(opened), at, start, end))
+}
+
+/// The plain bytes of a sealed S3 object as they arrive, under the key the object names.
 pub(crate) fn object_stream<S, E>(
     bytes: S,
     db: Db,
@@ -643,14 +727,10 @@ where
                 true => part,
                 false => {
                     r.head.extend_from_slice(&part);
-                    let Ok((named, _)) = crate::crypt::media::object_header(&r.head) else {
+                    let Ok((named, _)) = object_header(&r.head) else {
                         continue;
                     };
-                    let key = match r.key.take() {
-                        Some(key) if key.id() == named => Some(key),
-                        Some(_) | None => MediaKey::named(&r.db, named).await.ok().flatten(),
-                    };
-                    let Some(key) = key else {
+                    let Some(key) = object_key(&r.db, r.key.take(), named).await else {
                         r.ended = true;
                         return Some((Err(fail("a stored object can't be opened")), r));
                     };

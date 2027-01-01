@@ -236,7 +236,11 @@ export const fitting = <T>(value: Schema<T>): Schema<Record<string, T>> =>
     return good(Object.fromEntries(out))
   })
 
-export const lazy = <T>(get: () => Schema<T>): Schema<T> => new Schema(made, x => get()[run](x))
+// Recursive shapes resolve on first use. Only the decoder is shared across inputs.
+export const lazy = <T>(get: () => Schema<T>): Schema<T> => {
+  let schema: Schema<T> | undefined
+  return new Schema(made, x => (schema ??= get())[run](x))
+}
 
 // A field a server may leave out where it means null: a missing one reads as null.
 export const orNull = <T>(inner: Schema<T>): Schema<T | null> =>

@@ -2,7 +2,7 @@ import { flush, testClock, type ManualTime } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import type { SearchArgs } from '../search'
 import { useStore } from '../store'
-import { memoryStorage, result, serverDetail, textChannel } from './fixtures'
+import { memoryStorage, result, serverDetail, textChannel, user } from './fixtures'
 import { writeJson } from '../api/masks'
 
 let clock: ManualTime
@@ -115,6 +115,41 @@ afterEach(() => {
 })
 
 describe('search requests', () => {
+  for (const fails of [false, true]) {
+    test(`a ${fails ? 'failed' : 'successful'} next page keeps live updates to previous hits`, async () => {
+      const page = Array.from({ length: 25 }, (_, i) => 100 - i)
+      ask('chatter')
+      await settle()
+      asked[0].answer(found(page, 'c1'))
+      await settle()
+      ask('chatter', false)
+      await settle()
+      st().applyWsEvent({
+        type: 'message_deleted',
+        server: 's',
+        channel_id: 1,
+        dm_id: null,
+        dm_users: null,
+        thread_root_id: null,
+        id: 100,
+      })
+      st().applyWsEvent({ type: 'user_updated', user: user('alice', { display_name: 'Alice' }) })
+      const kept = page.slice(1)
+      expect(shown().ids).toEqual(kept)
+      const more = page.map(id => id - page.length)
+      asked[1].answer(fails ? refused(500, 'Search failed', 'internal') : found(more, 'c2'))
+      await settle()
+      expect(shown()).toEqual({
+        ids: fails ? kept : [...kept, ...more],
+        loading: false,
+        error: fails ? 'Search failed' : null,
+      })
+      expect(st().search.results[0].message.author.display_name).toBe('Alice')
+      expect(st().search.cursor).toBe(fails ? 'c1' : 'c2')
+      expect(asked).toHaveLength(2)
+    })
+  }
+
   test('a closed channel clears old hits and invalidates a delayed page across re-enabling', async () => {
     endsOnAbort = false
     const before = st().servers

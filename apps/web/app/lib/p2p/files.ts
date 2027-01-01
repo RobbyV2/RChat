@@ -72,11 +72,31 @@ export interface Preview {
 // largest side a thumbnail may say it has.
 export type FileLimits = Pick<Local, 'files' | 'bulk'>
 
-const withTimeout = <T>(p: Promise<T>, ms: number) =>
-  Promise.race([
-    p,
-    new Promise<T>((_, reject) => time().after(ms, () => reject(new Error('slow')))),
-  ])
+const withTimeout = async <T>(pending: Promise<T>, ms: number) => {
+  const timeout = Promise.withResolvers<never>()
+  const cancel = time().after(ms, () => timeout.reject(new Error('slow')))
+  try {
+    return await Promise.race([pending, timeout.promise])
+  } finally {
+    cancel()
+  }
+}
+
+const withBitmap = async <T>(
+  decoding: Promise<ImageBitmap>,
+  ms: number,
+  use: (image: ImageBitmap) => T | Promise<T>
+) => {
+  try {
+    return await use(await withTimeout(decoding, ms))
+  } finally {
+    // The browser may finish decoding after the deadline.
+    void decoding.then(
+      image => image.close(),
+      () => {}
+    )
+  }
+}
 
 const jpegOf = async (
   src: CanvasImageSource,
@@ -109,37 +129,42 @@ const jpegOf = async (
   return undefined
 }
 
-const mediaMeta = (file: Blob, kind: 'video' | 'audio', lim: Local['files']) =>
-  new Promise<Preview>((resolve, reject) => {
-    const url = URL.createObjectURL(file)
-    const el = document.createElement(kind)
+const mediaMeta = async (file: Blob, kind: 'video' | 'audio', lim: Local['files']) => {
+  const el = document.createElement(kind)
+  const url = URL.createObjectURL(file)
+  try {
+    const { promise, resolve, reject } = Promise.withResolvers<Preview>()
     el.preload = 'metadata'
     el.muted = true
-    const done = (p: Preview) => {
-      URL.revokeObjectURL(url)
-      el.removeAttribute('src')
-      el.load()
-      resolve(p)
-    }
-    el.onerror = () => {
-      URL.revokeObjectURL(url)
-      reject(new Error('no media'))
-    }
+    el.onerror = () => reject(new Error('no media'))
     el.onloadedmetadata = () => {
+      el.onloadedmetadata = null
       const dur = Number.isFinite(el.duration) ? Math.round(el.duration * 1000) : undefined
-      if (kind === 'audio' || !(el instanceof HTMLVideoElement)) return done({ dur })
-      const v = el
-      v.onseeked = () => {
-        void jpegOf(v, v.videoWidth, v.videoHeight, lim)
+      if (kind === 'audio' || !(el instanceof HTMLVideoElement)) return resolve({ dur })
+      el.onseeked = () => {
+        el.onseeked = null
+        const { videoWidth: w, videoHeight: h } = el
+        void jpegOf(el, w, h, lim)
           .catch(() => undefined)
-          .then(thumb =>
-            done({ thumb, w: v.videoWidth || undefined, h_px: v.videoHeight || undefined, dur })
-          )
+          .then(thumb => resolve({ thumb, w: w || undefined, h_px: h || undefined, dur }))
       }
-      v.currentTime = Math.min(0.5, (v.duration || 1) / 2)
+      try {
+        el.currentTime = Math.min(0.5, (el.duration || 1) / 2)
+      } catch (error) {
+        reject(error)
+      }
     }
     el.src = url
-  })
+    return await withTimeout(promise, lim.timeoutMs)
+  } finally {
+    el.onerror = null
+    el.onloadedmetadata = null
+    el.onseeked = null
+    URL.revokeObjectURL(url)
+    el.removeAttribute('src')
+    el.load()
+  }
+}
 
 const dim = (n: number | undefined) =>
   n !== undefined && Number.isSafeInteger(n) && n >= 1 && n <= EV.dims ? n : undefined
@@ -154,22 +179,20 @@ export const previewOf = async (file: File, lim: Local['files']): Promise<Previe
       const size = imageSize(new Uint8Array(await file.slice(0, lim.headBytes).arrayBuffer()))
       if (!size || size.w < 1 || size.h < 1 || size.w * size.h > lim.previewPixels) return {}
       const scale = Math.min(1, lim.side / Math.max(size.w, size.h))
-      const bmp = await withTimeout(
+      const thumb = await withBitmap(
         createImageBitmap(file, {
           resizeWidth: Math.max(1, Math.round(size.w * scale)),
           resizeHeight: Math.max(1, Math.round(size.h * scale)),
           resizeQuality: 'medium',
         }),
-        lim.timeoutMs
+        lim.timeoutMs,
+        bmp => jpegOf(bmp, bmp.width, bmp.height, lim).catch(() => undefined)
       )
-      const thumb = await jpegOf(bmp, bmp.width, bmp.height, lim).catch(() => undefined)
       const th = await placeholderOf(file)
-      const out = { thumb, w: dim(size.w), h_px: dim(size.h), ...(th ? { th } : {}) }
-      bmp.close()
-      return out
+      return { thumb, w: dim(size.w), h_px: dim(size.h), ...(th ? { th } : {}) }
     }
     if (kind === 'video' || kind === 'audio') {
-      const p = await withTimeout(mediaMeta(file, kind, lim), lim.timeoutMs)
+      const p = await mediaMeta(file, kind, lim)
       return { ...p, w: dim(p.w), h_px: dim(p.h_px) }
     }
   } catch {
@@ -196,16 +219,15 @@ export const checkedThumb = (
     const blob = new Blob([t.bytes as BlobPart], { type: 'image/jpeg' })
     try {
       const scale = Math.min(1, lim.files.side / Math.max(t.w, t.h))
-      const bmp = await withTimeout(
+      const ok = await withBitmap(
         createImageBitmap(blob, {
           resizeWidth: Math.max(1, Math.round(t.w * scale)),
           resizeHeight: Math.max(1, Math.round(t.h * scale)),
           resizeQuality: 'low',
         }),
-        3000
+        3000,
+        bmp => bmp.width > 0 && bmp.height > 0
       )
-      const ok = bmp.width > 0 && bmp.height > 0
-      bmp.close()
       return ok ? URL.createObjectURL(blob) : null
     } catch {
       return null

@@ -87,7 +87,7 @@ interface Incoming {
   part: string
   what: PartKind
   size: number
-  chunks: Uint8Array[]
+  bytes: Uint8Array | null
   got: number
   // A files part goes straight into the import as it arrives.
   feed: ReadableStreamDefaultController<Uint8Array> | null
@@ -128,7 +128,7 @@ export class Receiver {
     }
   }
 
-  private say(f: Frame) {
+  private async say(f: Frame) {
     return this.port.send(encodeFrame(f, this.port.protobuf))
   }
 
@@ -223,7 +223,7 @@ export class Receiver {
           part: f.part,
           what: f.what,
           size: f.size,
-          chunks: [],
+          bytes: null,
           got: 0,
           feed: null,
           applying: null,
@@ -330,7 +330,7 @@ export class Receiver {
       part: f.part,
       what: 'files',
       size: f.size,
-      chunks: [],
+      bytes: null,
       got: 0,
       feed: null,
       applying: null,
@@ -389,9 +389,12 @@ export class Receiver {
         cur.pulled = go
       })
     }
+    if (!bytes.length) return
+    if (cur.got + bytes.length > cur.size)
+      return this.fail('The other device sent more than it said')
+    cur.bytes ??= new Uint8Array(cur.size)
+    cur.bytes.set(bytes, cur.got)
     cur.got += bytes.length
-    if (cur.got > cur.size) return this.fail('The other device sent more than it said')
-    cur.chunks.push(bytes.slice())
     this.meter.add(bytes.length)
     this.set(cur.part, { done: cur.got })
   }
@@ -411,12 +414,7 @@ export class Receiver {
     }
     if (cur.got !== cur.size)
       return this.finish(part, { state: 'refused', reason: 'It arrived incomplete' })
-    const whole = new Uint8Array(cur.size)
-    let at = 0
-    for (const c of cur.chunks) {
-      whole.set(c, at)
-      at += c.length
-    }
+    const whole = cur.bytes ?? new Uint8Array()
     const [tag, origin, username, local] = part.split('\n')
     const p = origin && username ? this.planned(origin, username) : undefined
     const signedIn =
@@ -462,7 +460,7 @@ export class Receiver {
 
   async cancel(reason?: string) {
     if (this.stopped) return
-    await this.say({ kind: 'abort', reason }).catch(() => {})
+    void this.say({ kind: 'abort', reason }).catch(() => {})
     this.stop('cancelled', reason ?? null)
   }
 

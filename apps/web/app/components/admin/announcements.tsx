@@ -11,8 +11,10 @@ import { ROW_INSET } from '../../lib/layout'
 import { Grid, Inset, Row, Stack } from '../layout'
 import { Loaded, useAccountSource, useRefreshOn } from '../loaded'
 import { ops } from '../../lib/asks'
+import { useAdminDraft } from './config_state'
 
 const REFRESH = ['rchat-announcements', 'online']
+const EMPTY = { message: '', start: '', end: '' }
 
 function AnnouncementEditor() {
   const conn = useConn()
@@ -24,9 +26,8 @@ export const ANNOUNCEMENTS: PageGroupOf = { label: 'Announcements', body: <Annou
 
 function Editor() {
   const ownerSession = useAccount()
-  const [message, setMessage] = useState('')
-  const [start, setStart] = useState('')
-  const [end, setEnd] = useState('')
+  const { draft, setDraft, clearDraft } = useAdminDraft<typeof EMPTY>()
+  const { message, start, end } = draft ?? EMPTY
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const brand = useStore(s => s.brand)
@@ -60,11 +61,7 @@ function Editor() {
           ownerSession,
           ask.call(ops.admin_schedule_announcement, { body: { message, starts_at, ends_at } })
         )
-        if (current()) {
-          setMessage('')
-          setStart('')
-          setEnd('')
-        }
+        if (current()) clearDraft()
       }
       if (current()) window.dispatchEvent(new Event('rchat-announcements'))
     } catch (e) {
@@ -90,7 +87,7 @@ function Editor() {
               required
               maxLength={500}
               value={message}
-              onChange={e => setMessage(e.target.value)}
+              onChange={e => setDraft({ message: e.target.value, start, end })}
               named="outside"
             />
           </Stack>
@@ -102,7 +99,7 @@ function Editor() {
               <TextField
                 type="datetime-local"
                 value={start}
-                onChange={e => setStart(e.target.value)}
+                onChange={e => setDraft({ message, start: e.target.value, end })}
                 named="outside"
               />
             </Stack>
@@ -114,7 +111,7 @@ function Editor() {
                 type="datetime-local"
                 required
                 value={end}
-                onChange={e => setEnd(e.target.value)}
+                onChange={e => setDraft({ message, start, end: e.target.value })}
                 named="outside"
               />
             </Stack>

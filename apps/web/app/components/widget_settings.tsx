@@ -43,8 +43,16 @@ function WidgetBody({ feature }: { feature: PlaceFrames }) {
   return <WidgetPicker feature={feature} facts={facts} />
 }
 
+export function useWidgetSelection() {
+  const [selection, setSelection] = useState({ key: '' })
+  const select = (key: string) => setSelection({ key })
+  const finish = (key: string) =>
+    setSelection(current => (current === selection ? { key } : current))
+  return { selected: selection.key, select, finish }
+}
+
 function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFacts }) {
-  const [selected, setSelected] = useState('')
+  const { selected, select, finish } = useWidgetSelection()
   const names = new Map(facts.channels.map(c => [c.key, c.name]))
   const [load, source] = usePages(feature.page, (row: FrameRow) => row.key, [feature], {
     showEmpty: false,
@@ -55,7 +63,7 @@ function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFa
       {pages => {
         const put = (row: FrameRow) => {
           source.change(rows => [...rows.filter(r => r.key !== row.key), row])
-          setSelected(row.key)
+          finish(row.key)
         }
         const full = facts.max !== null && pages.items.length >= facts.max
         return (
@@ -67,7 +75,7 @@ function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFa
                 labelShown={false}
                 fill
                 value={selected}
-                onChange={e => setSelected(e.target.value)}
+                onChange={e => select(e.target.value)}
               >
                 <option value="">New widget</option>
                 {pages.items.map(w => (
@@ -95,7 +103,7 @@ function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFa
                 (async row => {
                   await feature.remove!(row)
                   source.change(rows => rows.filter(r => r.key !== row.key))
-                  setSelected('')
+                  finish('')
                 })
               }
             />

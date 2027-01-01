@@ -37,7 +37,7 @@ function filesUnder(root: string, prefix: string, skip: Set<string>) {
       else if (stat.isFile()) {
         // The CLI omits source maps and precompressed copies. Requiring any
         // one of them would prevent the entire offline shell from installing.
-        if (/\.(?:map|br|gz)$/.test(name)) continue
+        if (/\.(?:map|br|gz|d\.ts)$/.test(name)) continue
         const relativePath = relative(root, path).split('\\').join('/')
         const url = prefix + relativePath
         // The speech worker stores its runtime only after the user enables transcription.

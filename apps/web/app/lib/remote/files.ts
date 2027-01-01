@@ -1,4 +1,5 @@
 import type { MediaRef } from '../api/gen'
+import { byteLimit } from '../api/read_start'
 import { ask, asked, ops } from '../asks'
 
 // Shared rooms use a fixed notice until this instance has a copy. Other
@@ -36,14 +37,8 @@ export function downloadFile(host: string, message: number, signal: AbortSignal,
       void response.body?.cancel().catch(() => {})
       throw new Error('Attachment unavailable')
     }
-    let received = 0
-    const limit = new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, out) {
-        received += chunk.byteLength
-        if (received > max) throw new Error('Attachment too large to preview')
-        out.enqueue(chunk)
-      },
-    })
-    return new Response(response.body.pipeThrough(limit, { signal })).blob()
+    const limit = byteLimit(max, () => new Error('Attachment too large to preview'))
+    const bounded = response.body.pipeThrough(limit, { signal })
+    return new Response(bounded, { headers: response.headers }).blob()
   })
 }

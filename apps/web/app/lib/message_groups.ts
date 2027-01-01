@@ -22,9 +22,15 @@ export interface GroupCue {
 
 // Where a row sits in its group: the first one shows the avatar, name and time.
 export interface GroupPlace {
-  first: boolean
-  last: boolean
+  readonly first: boolean
+  readonly last: boolean
 }
+
+// Unchanged rows keep their place across edits and new pages.
+const alone = Object.freeze({ first: true, last: true })
+const start = Object.freeze({ first: true, last: false })
+const middle = Object.freeze({ first: false, last: false })
+const end = Object.freeze({ first: false, last: true })
 
 export const continues = (prev: GroupCue | undefined, cur: GroupCue) =>
   prev !== undefined &&
@@ -32,16 +38,31 @@ export const continues = (prev: GroupCue | undefined, cur: GroupCue) =>
   !cur.head &&
   prev.who === cur.who &&
   Math.abs(cur.at - prev.at) <= GROUP_WINDOW &&
-  sameDay(prev.at, cur.at)
+  (prev.at === cur.at || sameDay(prev.at, cur.at))
+
+// The next cue tells whether the previous row was last in its group.
+function grouped(
+  count: number,
+  breaks: ReadonlySet<number> | undefined,
+  at: (i: number) => GroupCue
+) {
+  const places = new Array<GroupPlace>(count)
+  let previous: GroupCue | undefined
+  let first = true
+  for (let i = 0; i < count; i++) {
+    const current = at(i)
+    const last = !!breaks?.has(i) || !continues(previous, current)
+    if (previous) places[i - 1] = first ? (last ? alone : start) : last ? end : middle
+    first = last
+    previous = current
+  }
+  if (count) places[count - 1] = first ? alone : end
+  return places
+}
 
 // `breaks` holds the rows with a separator above them (the new messages line, a gap).
-export function groupPlaces(
-  cues: readonly GroupCue[],
-  breaks: ReadonlySet<number> = new Set()
-): GroupPlace[] {
-  const joins = cues.map((cue, i) => i > 0 && !breaks.has(i) && continues(cues[i - 1], cue))
-  return cues.map((_, i) => ({ first: !joins[i], last: !joins[i + 1] }))
-}
+export const groupPlaces = (cues: readonly GroupCue[], breaks?: ReadonlySet<number>) =>
+  grouped(cues.length, breaks, i => cues[i])
 
 const identity = (m: Message) => {
   const { username, display_name, avatar_kind, avatar_color } = m.author
@@ -50,8 +71,8 @@ const identity = (m: Message) => {
     : username
 }
 
-export const messageCue = (m: Message): GroupCue => {
-  const alone = isNotice(m) || m.kind === 'call'
+export const messageCue = (m: Message, status?: Outgoing['status']): GroupCue => {
+  const alone = status === 'failed' || isNotice(m) || m.kind === 'call'
   return {
     who: identity(m),
     at: m.created_at,
@@ -60,19 +81,17 @@ export const messageCue = (m: Message): GroupCue => {
   }
 }
 
-// A send on its way groups as the sent message will; a failed one stands alone with its status.
-export const outgoingCue = (o: Pick<Outgoing, 'msg' | 'status'>): GroupCue => {
-  const cue = messageCue(o.msg)
-  const failed = o.status === 'failed'
-  return { ...cue, head: cue.head || failed, end: cue.end || failed }
-}
-
 // The places of a list's messages, then of the sends on their way below them.
 export const messagePlaces = (
   messages: readonly Message[],
   breaks?: ReadonlySet<number>,
   outgoing: readonly Pick<Outgoing, 'msg' | 'status'>[] = []
-) => groupPlaces([...messages.map(messageCue), ...outgoing.map(outgoingCue)], breaks)
+) =>
+  grouped(messages.length + outgoing.length, breaks, i => {
+    if (i < messages.length) return messageCue(messages[i])
+    const send = outgoing[i - messages.length]
+    return messageCue(send.msg, send.status)
+  })
 
 export const p2pCue = (p: P2pMessage): GroupCue => {
   const alone = !!p.system || !!p.call || !!p.removed || !!p.slowHidden || p.failed

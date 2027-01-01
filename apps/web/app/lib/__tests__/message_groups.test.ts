@@ -181,6 +181,17 @@ describe('separators', () => {
 })
 
 describe('a changing list', () => {
+  test('a new page keeps every unchanged group position stable', () => {
+    const messages = [at(1, 0), at(2, 1), at(3, 2), at(4, 3, { author: bob })]
+    const before = messagePlaces(messages)
+    const after = messagePlaces([at(0, -1), ...messages])
+    expect(after[1]).not.toBe(before[0])
+    for (let i = 1; i < before.length; i++) {
+      expect(after[i + 1]).toBe(before[i])
+      expect(Object.isFrozen(before[i])).toBe(true)
+    }
+  })
+
   test('edits and reactions change no header', () => {
     const plain = [at(1, 0), at(2, 1 * MIN), at(3, 2 * MIN)]
     const touched = [

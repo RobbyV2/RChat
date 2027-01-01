@@ -491,6 +491,27 @@ test('the worker can only request scoped reads, click-authorized writes and conf
   live.stop()
 })
 
+test('an action receives its eighth workspace result and can draw a view, but cannot send a ninth request', async () => {
+  const { host, requests, replies, calls, writes } = fixture()
+  const live = await connectRequiredPlugin(host, local())
+  live.controls.allow()
+  const read = { request: { op: 'get', record: 'card' } }
+  const create = { op: 'create', collection: 'cards', values: { title: 'Card' } }
+  replies.push(...Array(7).fill(read), { request: create })
+  expect(await live.action('save')).toEqual(display.view)
+  expect(requests.at(-1)).toEqual([
+    'service.invoke',
+    { service: 'app', input: { event: 'response', result: { ok: true, data: null } } },
+  ])
+  expect(calls).toHaveLength(7)
+  expect(writes).toEqual([[42, [create]]])
+  replies.push(...Array(8).fill(read), { request: create })
+  await expect(live.action('save')).rejects.toThrow()
+  expect(calls).toHaveLength(15)
+  expect(writes).toHaveLength(1)
+  expect(live.controls.snapshot().status).toBe('closed')
+})
+
 test('switching accounts, revocation or losing viewing stops active dispatch', async () => {
   for (const stage of ['switch', 'disable', 'revoke', 'view', 'policy']) {
     const { host, log, lifetime, clock, viewing } = fixture()

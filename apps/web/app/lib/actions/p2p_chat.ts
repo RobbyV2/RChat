@@ -354,7 +354,7 @@ export const peerChat = identityActions(identity => {
           : null,
       pin: on => void app.p2pDm.pin(p.id, on),
       select:
-        !ctx.s.guest && picking.key(m) !== null && selectable(m, picking.canDelete(m))
+        !ctx.s.guest && picking.key(m) !== null && selectable(m, picking.canDelete)
           ? () => ctx.acct.store.getState().startSelection(listScope(chat.draftKey), m)
           : null,
       remove: () => confirmDelete(p.id, undefined, ctx.acct),

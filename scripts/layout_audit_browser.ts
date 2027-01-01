@@ -594,6 +594,19 @@ const SCENES: Record<string, Scene> = {
       page.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
     const tip = page.getByRole('tooltip')
     const described = row(topicName)
+    if (isTouch(f)) {
+      await described.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await tip.getByText(info, { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
+      await tip.filter({ hasText: info }).waitFor({ state: 'detached' })
+      if (f.phone) {
+        // Escape closes the drawer and returns keyboard focus to its trigger.
+        await page.locator('[aria-label="Menu"]:focus').waitFor()
+        await openMenu(page)
+      }
+    }
     // Hover cards open only where a fine pointer can hover.
     if (!isTouch(f)) {
       await described.hover()

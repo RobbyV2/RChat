@@ -112,21 +112,21 @@ export class AccountSession {
     // each pending value until it is consumed, even if the username has changed.
     const pending = new Map<string, string>()
     const pendingKey = (key: string) => JSON.stringify([conn.origin, key])
-    const handoffKey = (key: string) =>
-      this.isHome
-        ? conn.scoped(key)
-        : `${key}@${conn.origin}/${this.username ?? `~guest/${this.renderKey}`}`
-    const readKey = (key: string) => pending.get(pendingKey(key)) ?? handoffKey(key)
+    const slotFor = (key: string) => {
+      if (this.isHome) return conn.scoped(key)
+      const slot = pending.size ? pending.get(pendingKey(key)) : undefined
+      return slot ?? `${key}@${conn.origin}/${this.username ?? `~guest/${this.renderKey}`}`
+    }
     this.handoff = {
-      getItem: key => sessionStore.getItem(readKey(key)),
+      getItem: key => sessionStore.getItem(slotFor(key)),
       setItem: (key, value) => {
-        const slot = handoffKey(key)
+        const slot = slotFor(key)
         if (!this.isHome && !this.username) pending.set(pendingKey(key), slot)
         sessionStore.setItem(slot, value)
       },
       removeItem: key => {
-        sessionStore.removeItem(readKey(key))
-        pending.delete(pendingKey(key))
+        sessionStore.removeItem(slotFor(key))
+        if (pending.size) pending.delete(pendingKey(key))
       },
     }
     this.keys = new KeyScope(conn, () => this.username)

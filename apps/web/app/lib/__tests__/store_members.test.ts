@@ -2,7 +2,7 @@ import { flush, testClock, type ManualTime } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { memberOf, serverAdminPerms, useStore, resetSessionCaches } from '../store'
 import { Perm, type Member, type WsEvent } from '../types'
-import { PRESENCE_LOG_MAX, byCodePoint, onlineRows, onlineSection, onlineTotals } from '../presence'
+import { PRESENCE_LOG_MAX, byCodePoint, onlineSection } from '../presence'
 import {
   accountBackground,
   advance,
@@ -78,6 +78,27 @@ afterEach(() => {
 })
 
 describe('member lookups for authors', () => {
+  test('a failed next page keeps departures and updates received while loading', async () => {
+    const held = Promise.withResolvers<Response>()
+    globalThis.fetch = (() => held.promise) as typeof fetch
+    useStore.setState({
+      members: {
+        s: { ...paged([member('bob'), member('dave')]), hasMore: true, cursor: 'f:dave' },
+      },
+    })
+    const loading = st().loadMembers('s')
+    expect(st().members.s.loading).toBe(true)
+    dispatch({ type: 'member_left', server: 's', username: 'bob' })
+    dispatch({ type: 'admin_changed', server: 's', username: 'dave', is_admin: true, perms: 4n })
+    held.resolve(new Response(writeJson({ error: 'Unavailable' }), { status: 400 }))
+    await loading
+    expect(st().members.s).toEqual({
+      ...paged([member('dave', { is_admin: true, perms: 4n })]),
+      hasMore: true,
+      cursor: 'f:dave',
+    })
+  })
+
   test('fetches only unknown names, records non-members, and dedupes in flight', async () => {
     const first = st().ensureMembers('s', ['bob', 'dave', 'zed', 'bob', ''])
     const second = st().ensureMembers('s', ['bob', 'zed'])
@@ -215,7 +236,11 @@ describe('the online section', () => {
       online: on,
     }) as WsEvent
   const frame = () => clock.pass(20)
-  const shown = () => onlineRows(st().members.s.list, st().memberInfo.s).map(m => m.username)
+  const section = () => {
+    const { online_count, member_count } = st().servers.s
+    return onlineSection(online_count, member_count, st().members.s, st().memberInfo.s)
+  }
+  const shown = () => section().online.map(m => m.username)
   const json = (body: unknown, next?: string) =>
     new Response(writeJson(body), {
       status: 200,
@@ -250,9 +275,8 @@ describe('the online section', () => {
   const lists = () => requests.filter(r => r.includes('/servers/s/members?limit='))
   const restarts = () => lists().filter(r => new URL(r).searchParams.get('cursor') === null)
   const sidebar = () => {
-    const { online_count, member_count } = st().servers.s
-    const section = onlineSection(online_count, member_count, st().members.s, st().memberInfo.s)
-    return { ...section.totals, rows: section.online.length, more: section.more }
+    const { totals, online, more } = section()
+    return { ...totals, rows: online.length, more }
   }
   const named = (prefix: string, n: number, width: number) =>
     Array.from({ length: n }, (_, i) => `${prefix}${String(i).padStart(width, '0')}`)
@@ -440,10 +464,7 @@ describe('the online section', () => {
       expect(lists()).toHaveLength(1)
       expect(shown().filter(n => !directory[n].online)).toEqual([])
       expect(shown()).toEqual(on)
-      const { list } = st().members.s
-      const rows = [...onlineRows(list, st().memberInfo.s), ...list.filter(m => !m.online)]
-      const { online_count, member_count } = st().servers.s
-      expect(onlineTotals(online_count, member_count, rows, false).online).toBe(on.length)
+      expect(section().totals.online).toBe(on.length)
     })
 
     test('looked-up authors are refreshed too while the member list is closed', async () => {

@@ -15,6 +15,7 @@ export function moderate<T>(
   what: { act: string; who?: string },
   run: () => Promise<T>
 ): Promise<T | null> {
+  if (cx.stopped || !cx.rooms.has(room)) return Promise.resolve(null)
   const rt = cx.ensureRt(room)
   return new Promise<T | null>((done, fail) => {
     rt.mods.push({
@@ -49,9 +50,14 @@ export function cancelMod(cx: ServerCtx, room: string, id: number) {
   cx.changed(room)
 }
 
+export function stopMods(rt: Rt) {
+  for (const m of rt.mods.splice(0)) m.done(null)
+  rt.reports.clear()
+}
+
 // A peer's heads: what a waiting moderation action checks.
 export function heard(cx: ServerCtx, link: Link) {
-  if (!cx.rooms.has(link.room)) return
+  if (cx.stopped || !cx.rooms.has(link.room)) return
   const rt = cx.ensureRt(link.room)
   rt.reports.set(link.ik, { at: cx.clock.now(), state: link.peerState })
   if (rt.mods.length) void runMods(cx, link.room)
@@ -66,7 +72,10 @@ export async function runMods(cx: ServerCtx, room: string) {
       // One applied anyway goes at once, wherever it waits; the others in order, once synced.
       let i = rt.mods.findIndex(x => x.force)
       if (i < 0) {
-        if (!(await syncedSince(cx, room, rt.mods[0].at))) break
+        const head = rt.mods[0]
+        const synced = await syncedSince(cx, room, head.at)
+        if (rt.mods[0] !== head || rt.mods.some(x => x.force)) continue
+        if (!synced) break
         i = 0
       }
       const [m] = rt.mods.splice(i, 1)
@@ -90,8 +99,11 @@ export async function syncedSince(cx: ServerCtx, room: string, since: number) {
     if (r.at < since) continue
     const held = new Set((await getEvents(cx.db, room, r.state)).map(x => x.id))
     let missing = 0
-    for (const id of r.state)
-      if (!held.has(id) && !rt.queue.rejected(id) && !(await cx.db.get('dropped', id))) missing++
+    for (const id of r.state) {
+      if (held.has(id)) continue
+      if (cx.stopped || cx.rt(room) !== rt) return false
+      if (!rt.queue.rejected(id) && !(await cx.db.get('dropped', id))) missing++
+    }
     reports.push({ ik, at: r.at, missing })
   }
   return syncedIn(since, reports, ik => ik !== cx.me && membershipOf(s, ik) === 'join')

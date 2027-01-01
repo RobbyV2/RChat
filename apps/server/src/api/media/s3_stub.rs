@@ -19,6 +19,7 @@ pub(crate) type Object = (String, Vec<u8>);
 #[derive(Clone, Default)]
 pub(crate) struct Stub {
     objects: Arc<Mutex<BTreeMap<String, Object>>>,
+    reads: Arc<Mutex<Vec<super::Wanted>>>,
 }
 
 impl Stub {
@@ -50,6 +51,10 @@ impl Stub {
         self.objects.lock().expect("objects").get(key).cloned()
     }
 
+    pub(crate) fn take_reads(&self) -> Vec<super::Wanted> {
+        std::mem::take(&mut *self.reads.lock().expect("reads"))
+    }
+
     pub(crate) fn put(&self, key: &str, object: Object) {
         self.objects
             .lock()
@@ -78,11 +83,29 @@ async fn handle(
         }
         Method::GET | Method::HEAD => match objects.get(&key) {
             Some((kind, data)) => {
-                let body = match method {
-                    Method::HEAD => Vec::new(),
-                    _ => data.clone(),
-                };
-                (StatusCode::OK, [(header::CONTENT_TYPE, kind.clone())], body).into_response()
+                let mime = [(header::CONTENT_TYPE, kind.clone())];
+                if method == Method::HEAD {
+                    return (StatusCode::OK, mime).into_response();
+                }
+                let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+                let wanted = super::wanted_range(range, data.len() as u64);
+                stub.reads.lock().expect("reads").push(wanted);
+                match wanted {
+                    super::Wanted::Whole => (StatusCode::OK, mime, data.clone()).into_response(),
+                    super::Wanted::Unsatisfiable => {
+                        StatusCode::RANGE_NOT_SATISFIABLE.into_response()
+                    }
+                    super::Wanted::Part { start, end } => (
+                        StatusCode::PARTIAL_CONTENT,
+                        mime,
+                        [(
+                            header::CONTENT_RANGE,
+                            format!("bytes {start}-{end}/{}", data.len()),
+                        )],
+                        data[start as usize..=end as usize].to_vec(),
+                    )
+                        .into_response(),
+                }
             }
             None => StatusCode::NOT_FOUND.into_response(),
         },

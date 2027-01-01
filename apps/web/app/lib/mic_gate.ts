@@ -5,7 +5,7 @@
 
 import type { Cancel, Scheduler } from './clock'
 import type { HoldAction, VoiceInput } from './voice_input'
-import { DEFAULT_VOICE_INPUT } from './voice_input'
+import { DEFAULT_VOICE_INPUT, KEY_ACTIONS, sameBind } from './voice_input'
 import { time } from './platform/time'
 
 // What a call reads: whether its microphone may send now, and when that changes.
@@ -36,6 +36,23 @@ export class MicGate implements MicGateView {
   }
 
   configure(input: VoiceInput) {
+    const prior = this.input
+    if (prior === input) return
+    if (
+      prior.mode === input.mode &&
+      prior.release === input.release &&
+      prior.sounds === input.sounds &&
+      prior.direct === input.direct &&
+      prior.noise === input.noise &&
+      prior.sensitivity.mode === input.sensitivity.mode &&
+      prior.sensitivity.level === input.sensitivity.level &&
+      KEY_ACTIONS.every(action => {
+        const a = prior.binds[action]
+        const b = input.binds[action]
+        return a.length === b.length && a.every((bind, i) => sameBind(bind, b[i]))
+      })
+    )
+      return
     this.input = input
     this.clearHolds()
     this.changed()

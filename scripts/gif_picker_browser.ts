@@ -363,6 +363,39 @@ try {
     assert.equal(result.scheduled!.includes('Hello'), false)
     assert.equal(await file.count(), 0)
     assert.equal(await field.inputValue(), '')
+    await field.fill('Second message')
+    await field.press('Control+Shift+Enter')
+    await menu.getByText('In 1 hour', { exact: true }).click()
+    await page.locator('[data-scheduled-chip]').click()
+    const rows = page.locator('[data-scheduled-row]')
+    const edit = (index: number) => rows.nth(index).getByLabel('Edit', { exact: true }).click()
+    const editor = page.getByLabel('Edit message', { exact: true })
+    await edit(0)
+    for (const next of ['switch', 'type', 'reopen', 'stale error']) {
+      await editor.fill('Submitted')
+      await editor.press('Enter')
+      if (next === 'switch') await edit(1)
+      if (next === 'reopen') {
+        await editor.press('Escape')
+        await edit(1)
+      }
+      await editor.fill('Still editing')
+      await page.evaluate(
+        error => window.composerFixture.finishEdit(error),
+        next === 'stale error' ? 'Outdated response' : null
+      )
+      await settlePanels(page)
+      assert.equal(await editor.count(), 1, next)
+      assert.equal(await editor.inputValue(), 'Still editing')
+      assert.equal(await page.getByText('Outdated response').count(), 0)
+    }
+    await editor.press('Enter')
+    await page.evaluate(() => window.composerFixture.finishEdit('Please retry'))
+    await page.getByText('Please retry', { exact: true }).waitFor()
+    await editor.press('Enter')
+    await page.evaluate(() => window.composerFixture.finishEdit(null))
+    await editor.waitFor({ state: 'detached' })
+    await exit(rows.first())
     await page.evaluate(() => window.composerFixture.scheduling(false))
     await calendar.waitFor({ state: 'detached' })
     await page.locator('[data-scheduled-chip]').waitFor()
@@ -428,6 +461,16 @@ try {
     await click('Clear My GIFs')
     await page.getByText('Keep your GIFs on this device').waitFor()
     assert.equal(await afterSave.evaluate(el => el === document.activeElement), true)
+    await page.goto('https://picker.test/?online&admin&missing')
+    await tool('GIFs')
+    await click('Online')
+    await click('Configure GIF provider')
+    assert.equal(await queries(), '[""]')
+    assert.deepEqual(await page.evaluate(() => window.composerFixture.adminPage()), {
+      section: 'features',
+      item: null,
+      row: 'gifs',
+    })
     assert.deepEqual(requests, [])
     assert.deepEqual(errors, [])
     await page.close()

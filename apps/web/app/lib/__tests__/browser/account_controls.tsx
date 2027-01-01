@@ -341,9 +341,14 @@ if (remote) {
   }))
   answerOp(shown.api, ops.remote_server, () => ({
     ...garden,
-    channels: [{ ...garden.channels[0], my_perms }],
+    channels: [
+      { ...garden.channels[0], my_perms },
+      { ...garden.channels[0], my_perms, id: 2, name: 'news' },
+    ],
   }))
   answerOp(shown.api, ops.remote_messages, () => [])
+  answerOp(shown.api, ops.remote_pins, () => [{ ...root, pinned_at: 1 }])
+  answerOp(shown.api, ops.remote_thread, () => [reply])
 }
 const ranking: Message = {
   ...root,

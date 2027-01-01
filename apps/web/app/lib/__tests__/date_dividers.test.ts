@@ -46,6 +46,19 @@ describe('which rows start a day', () => {
     expect([...dayStarts([])]).toEqual([])
   })
 
+  test('the repeated hour on a long day stays together until local midnight', () => {
+    const first = Date.parse('2026-11-01T01:30:00-04:00') / 1000
+    const second = Date.parse('2026-11-01T01:30:00-05:00') / 1000
+    const midnight = at(2026, 11, 2, 0)
+    expect(sameDay(first, second)).toBe(true)
+    expect([...dayStarts([first, second, midnight - 0.001, midnight])]).toEqual([0, 3])
+  })
+
+  test('the same day of the month in different months and years starts a line', () => {
+    const times = [at(2025, 12, 1), at(2026, 12, 1), at(2026, 11, 1)]
+    expect([...dayStarts(times)]).toEqual([0, 1, 2])
+  })
+
   test('folded rows are skipped, and the next shown row compares with the last line', () => {
     const times = [at(2026, 11, 23), at(2026, 11, 24), at(2026, 11, 25), at(2026, 11, 25, 18)]
     expect([...dayLines(times, [true, true, false, true])]).toEqual([0, 1, 3])

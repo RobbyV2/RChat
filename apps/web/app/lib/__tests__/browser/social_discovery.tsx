@@ -4,6 +4,7 @@ import {
   type AppRouterInstance,
 } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import { ProfileButton, ProfileCard } from '../../../components/profile_card'
+import { ActivityPubFeed } from '../../../components/activitypub/feed'
 import { ProfileLinkPage } from '../../../components/profile_posts/linked_profile'
 import { ContextMenu } from '../../../components/context_menu'
 import { MediaLightbox } from '../../../components/media_lightbox'
@@ -13,10 +14,12 @@ import { PhoneNavigation, PhoneYou } from '../../../components/phone_navigation'
 import { ServerRail } from '../../../components/server_rail'
 import { InboxButton } from '../../../components/inbox'
 import { callSource } from '../helpers/call_source'
+import { answerOp } from '../helpers/api_stub'
 import SettingsMenu from '../../../components/settings_menu'
 import { AccountProvider } from '../../client/react'
 import { client } from '../../client/client'
 import { ops } from '../../asks'
+import type { ApPost } from '../../api/gen'
 import { Button } from '../../../components/controls'
 import { Row } from '../../../components/layout'
 import { openPalette } from '../../palette_store'
@@ -32,6 +35,7 @@ import type { Me, Profile, UserRef } from '../../types'
 await loadPermissionRules()
 
 const account = client.shown()
+const federated = location.search === '?activitypub'
 const guest = location.search === '?guest'
 const linked = guest || location.search === '?public'
 const owner = location.search === '?owner'
@@ -83,6 +87,12 @@ const policy = {
   post_replies: true,
   social_ranking: true,
   recommendations: true,
+  ...(federated && {
+    activitypub: true,
+    activitypub_receive: true,
+    activitypub_publish: true,
+    post_boosts: true,
+  }),
 }
 const profile: Profile = {
   user: reader,
@@ -144,6 +154,41 @@ account.api.call = (async (op: unknown) => {
   throw new Error('Unavailable in this offline fixture.')
 }) as typeof account.api.call
 
+if (federated) {
+  let post: ApPost = {
+    activity: 'https://hill.test/activities/7',
+    announced: false,
+    announced_by: null,
+    author: {
+      id: 'https://hill.test/users/fern',
+      host: 'hill.test',
+      name: 'Fern',
+      username: 'fern',
+      following: 'accepted',
+      blocked: false,
+      muted: false,
+    },
+    body: 'An early recording',
+    id: 'https://hill.test/posts/7',
+    liked: false,
+    published_at: 1700000000,
+    reply_to: null,
+    url: 'https://hill.test/@fern/7',
+  }
+  answerOp(account.api, ops.activitypub_feed, () => ({ posts: [post], next: null }))
+  answerOp(account.api, ops.activitypub_reaction, ({ body }) => {
+    if (body.post !== post.id) return { ok: false }
+    post = { ...post, [body.kind === 'like' ? 'liked' : 'announced']: body.active }
+    return { ok: true }
+  })
+  answerOp(account.api, ops.activitypub_report, ({ body }) => ({
+    ok: body.post === post.id && body.actor === post.author.id,
+  }))
+  answerOp(account.api, ops.activitypub_reply, ({ body }) => ({
+    ok: body.post === post.id && body.publish,
+  }))
+}
+
 const navigation = location.search === '?navigation'
 const rail = location.search === '?rail'
 if (rail) account.store.setState({ me: { ...viewer, display_name: 'FieldRecordings'.repeat(3) } })
@@ -157,7 +202,9 @@ createRoot(
   document.body.appendChild(document.createElement(navigation || linked || rail ? 'div' : 'main'))
 ).render(
   <AccountProvider session={account}>
-    {rail ? (
+    {federated ? (
+      <ActivityPubFeed />
+    ) : rail ? (
       <AppRouterContext.Provider value={{} as AppRouterInstance}>
         <div style={{ display: 'flex', height: '100dvh' }}>
           <ServerRail />

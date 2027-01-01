@@ -698,6 +698,7 @@ export class Servers {
     for (const t of this.lockTimers.values()) this.clock.clear(t)
     this.lockTimers.clear()
     for (const rt of this.rts.values()) {
+      moderation.stopMods(rt)
       stopTimers(ctx(this), rt)
       stopSeals(ctx(this), rt)
       rt.queue.clear()
@@ -950,8 +951,12 @@ export class Servers {
     await tx.done
     if (r?.kind === 'server') {
       this.rooms.delete(room)
-      this.rt(room)?.queue.clear()
-      this.rt(room)?.routes?.links.free()
+      const rt = this.rt(room)
+      if (rt) {
+        moderation.stopMods(rt)
+        rt.queue.clear()
+        rt.routes?.links.free()
+      }
       this.rts.delete(room)
       this.host.drop(room)
     }

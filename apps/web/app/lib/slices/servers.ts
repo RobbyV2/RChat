@@ -71,6 +71,7 @@ import { type Lru, dropWhere, mapWhere } from '../window'
 import {
   BANNED,
   Banned,
+  Ended,
   LIST_MAX,
   PAGE,
   emptyPage,
@@ -1924,15 +1925,15 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     banUser: username =>
       act(async () => void (await api.call(ops.admin_ban_user, { body: { username } }))),
 
-    updateSettings: patch =>
+    updateSettings: (patch, checked = false) =>
       act(async () => {
         const mark = sessionMark()
         const origin = home.origin
         const settings = siteSettings(await api.call(ops.admin_patch_settings, { body: patch }))
-        if (mark !== sessionMark() || origin !== home.origin) return
+        if (mark !== sessionMark() || origin !== home.origin) throw new Ended('The session ended')
         set(s => withSiteSettings(s, settings))
         acceptHostedPolicy(home.origin, settings.client_other_instances)
-      }),
+      }, checked),
   }
 
   const handlers = {

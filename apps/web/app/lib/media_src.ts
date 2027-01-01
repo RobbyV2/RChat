@@ -93,26 +93,25 @@ export const blobCache = (
     }
   }
 
-  // Bytes held by videos in use, loaded or loading, but `except`.
-  const videoBytes = (except: Entry) => {
-    let held = 0
-    for (const e of entries.values())
-      if (e !== except && e.kind === 'video' && e.users > 0 && !e.start)
-        held += e.done ? e.size : e.hint
-    return held
+  const begin = (e: Entry) => {
+    const start = e.start
+    e.start = null
+    start?.()
   }
 
-  // Starts the waiting loads that have users, those on screen and then the oldest first, while
-  // videos keep within `bytes`.
-  const admit = () => {
-    const waiting = [...entries.values()].filter(e => e.start && e.users > 0)
-    for (const e of [...waiting.filter(e => e.urgent), ...waiting.filter(e => !e.urgent)]) {
-      if (!e.start) continue
-      const held = e.kind === 'video' ? videoBytes(e) : 0
-      if (held > 0 && held + e.hint > bytes) continue
-      const start = e.start
-      e.start = null
-      start()
+  // Reserve each video's expected bytes as it starts, so the rest of the queue
+  // can use the same count even while the files are still loading.
+  const admitVideos = () => {
+    let held = 0
+    for (const e of entries.values())
+      if (e.kind === 'video' && e.users > 0 && !e.start) held += e.done ? e.size : e.hint
+    for (const urgent of [true, false]) {
+      for (const e of entries.values()) {
+        if (!e.start || !e.users || e.urgent !== urgent) continue
+        if (held > 0 && held + e.hint > bytes) continue
+        held += e.hint
+        begin(e)
+      }
     }
   }
 
@@ -149,16 +148,14 @@ export const blobCache = (
       made.start = () =>
         void load(id, ctrl.signal)
           .then(async blob => {
+            if (ctrl.signal.aborted) return null
             const seen = sniff(await headOf(blob))
+            if (ctrl.signal.aborted) return null
             const url =
               seen?.kind === kind
                 ? URL.createObjectURL(new Blob([blob], { type: seen.mime }))
                 : null
             made.done = true
-            if (ctrl.signal.aborted) {
-              if (url) revoke(url)
-              return null
-            }
             made.value = url
             if (url) {
               made.size = blob.size
@@ -170,12 +167,12 @@ export const blobCache = (
           .then(
             url => {
               settle(url)
-              admit()
+              if (kind === 'video') admitVideos()
             },
             (err: unknown) => {
               if (entries.get(id) === made) entries.delete(id)
               fail(err)
-              admit()
+              if (kind === 'video') admitVideos()
             }
           )
       made.url.catch(() => {})
@@ -183,7 +180,10 @@ export const blobCache = (
     }
     e.users++
     entries.set(id, e)
-    admit()
+    if (e.start) {
+      if (e.kind === 'video') admitVideos()
+      else begin(e)
+    }
     trim()
     const held = e
     let live = true
@@ -196,7 +196,7 @@ export const blobCache = (
         if (held.users > 0 || entries.get(id) !== held) return
         if (!held.done) drop(id, held)
         else trim()
-        admit()
+        if (held.kind === 'video') admitVideos()
       },
     }
   }
@@ -213,7 +213,7 @@ export const blobCache = (
     const e = entries.get(id)
     if (!e || e.urgent === on) return
     e.urgent = on
-    if (on) admit()
+    if (on && e.start) admitVideos()
   }
 
   const clear = () => {
@@ -222,7 +222,7 @@ export const blobCache = (
 
   const forget = (upload: string) => {
     for (const [id, e] of entries) if (e.upload === upload) drop(id, e)
-    admit()
+    admitVideos()
   }
 
   return { acquire, peek, urge, clear, forget, size: () => entries.size, bytes: () => total }

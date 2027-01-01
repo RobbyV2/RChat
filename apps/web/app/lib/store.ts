@@ -10,26 +10,17 @@ import { defaultViewing, channelTarget, cleanupRemoval, eventRoom } from './view
 import { clearHiddenForward } from './forward_viewing'
 import { forgetLocated } from './forward_locate'
 import { forgetPlaceLocations } from './place_locations'
-import { NO_PINGS } from './pings'
-import { NO_GROUP_PINGS } from './group_pings'
-import { EMPTY_NOTIFY, allowsAlert, pingToast, resolve as resolveNotify } from './notify'
+import { allowsAlert, pingToast, resolve as resolveNotify } from './notify'
 import { stageNotice } from './room_events'
 import { hostedEventChannel, openHostedEventRoom } from './room_event_navigation'
 import { maskOf } from './profanity'
-import { EMPTY_PREFS } from './emoji'
-import { DEFAULT_ROUTE } from './call_choice'
-import { emptyLayout } from './nav_layout'
-import { NO_DM_EDGE } from './dm_list'
 import { DEFAULT_FEATURES } from './features'
-import { SELF_AUDIO_IDLE } from './voice_layout'
 import { DEFAULT_LINK_PREFS } from './link_safety'
 import { NO_TIMERS } from './disappearing'
 import { DEFAULT_PREVIEW_MODE } from './link_previews'
 import type { RChatState } from './store_types'
 import {
   Ended,
-  emptyPage,
-  emptySearch,
   errorText,
   inSession,
   pageLoader,
@@ -42,18 +33,16 @@ import { readsSlice } from './slices/reads'
 import { messagesSlice } from './slices/messages'
 import { serversSlice } from './slices/servers'
 import { rtcSlice, withoutVoiceRooms } from './slices/rtc'
-import { BOOT_RETRY_MS, sessionSlice } from './slices/session'
+import { BOOT_RETRY_MS, emptyWindows, sessionInitial, sessionSlice } from './slices/session'
 import { menuActions, uiSlice } from './slices/ui'
 import { E2EE_EMPTY, e2eeSlice } from './slices/e2ee'
 
-import { friendsInitial, friendsSlice } from './friends_store'
+import { friendsSlice } from './friends_store'
 import { pollsSlice } from './polls_store'
-import { onlyYouInitial, onlyYouSlice } from './only_you_store'
-import { scheduledInitial, scheduledSlice } from './scheduled_store'
-import { ownLoadsInitial } from './own_loads'
-import { selectionInitial, selectionSlice } from './selection_store'
-import { ANIM_DEFAULT } from './motion/setting'
-import type { BlockedUser, ServerSummaryLite, WsEvent } from './types'
+import { onlyYouSlice } from './only_you_store'
+import { scheduledSlice } from './scheduled_store'
+import { selectionSlice } from './selection_store'
+import type { WsEvent } from './types'
 
 export * from './attachments'
 export { siteSettings } from './features'
@@ -429,99 +418,14 @@ export function createChatStore(acct: AccountSession) {
 
     return {
       e2ee: E2EE_EMPTY,
-      token: null,
-      me: null,
-      tour: null,
-      guest: false,
-      guestPosting: {},
+      ...sessionInitial(),
       guestServers: ['rchat'],
-      guestGrants: {},
-      guestNames: {},
-      guestVoiceName: null,
-      channelLabelEpoch: 0,
-      channelLabelEpochs: {},
-      servers: {},
-      onboardingUpdates: {},
-      members: {},
-      hoisted: {},
-      memberInfo: {},
-      memberInfoTrim: {},
-      adminChanges: {},
-      interacted: {},
-      bans: {},
-      adminServers: emptyPage<ServerSummaryLite>(),
-      blocked: {},
-      presenceChoices: {},
-      blockList: emptyPage<BlockedUser>(),
-      ...friendsInitial(),
-      ...selectionInitial(),
-      ...scheduledInitial(),
-      ...onlyYouInitial(),
-      ...ownLoadsInitial(),
-      sealJobs: {},
-      roomEventsRev: {},
-      eventInboxRev: 0,
-      reportsRev: {},
-      automationsRev: {},
-      commandsRev: {},
-      grantsRevision: 0,
-      applicationsRevision: 0,
-      sessionsRevision: 0,
-      recoveryReminder: null,
-      p2pHooksRev: 0,
-      dms: [],
-      dmsMore: false,
-      dmsEdge: NO_DM_EDGE,
-      serversMore: false,
-      layout: emptyLayout,
-      emoji: EMPTY_PREFS,
-      notifyPrefs: EMPTY_NOTIFY,
-      typingOn: true,
-      typing: {},
-      anim: ANIM_DEFAULT,
-      showSpoilers: 'click',
       profanityOn: false,
       profanityReady: false,
       profanityFailed: false,
-      voice: null,
-      call: null,
-      callRoute: DEFAULT_ROUTE,
-      p2pCallFailed: {},
-      voiceUsers: {},
-      voiceServers: {},
-      voiceMuted: {},
-      voiceHushed: {},
-      voiceAudio: {},
-      voiceStage: {},
-      timeouts: {},
-      profileLocks: {},
-      p2pAvailability: {},
       rtcTick: 0,
-      selfAudio: SELF_AUDIO_IDLE,
-      view: null,
-      home: false,
-      invite: null,
-      configLink: null,
-      profilePostLink: null,
-      messages: {},
-      older: {},
-      newer: {},
-      stale: {},
-      focus: {},
-      outbox: {},
-      slowPosts: {},
-      reads: {},
-      readsReady: false,
-      unreadsCut: false,
-      pings: NO_PINGS,
-      groupPings: NO_GROUP_PINGS,
-      unreadAnchor: {},
-      atBottom: {},
       signedOut: false,
       authExpired: false,
-      providerConfirmation: undefined,
-      bootError: null,
-      wsStatus: 'red',
       theme: client.device.theme,
       streamer: client.device.streamer,
       avatarMode: client.device.avatarMode,
@@ -533,34 +437,11 @@ export function createChatStore(acct: AccountSession) {
       iceRelay: false,
       relayPrefs: relayBook.prefs,
       relayPrompt: null,
-      contextMenu: null,
-      reactPicker: null,
-      profile: null,
-      activeDialog: null,
-      confirm: null,
       confirmSeq: 0,
-      panel: null,
-      inboxOpen: false,
-      pending: {},
-      notices: [],
-      noticesPaused: false,
-      drafts: {},
-      replying: {},
-      forwardClip: null,
-      forwardShowSource: null,
-      linkCards: {},
-      toast: null,
       staffAsk: null,
       staffShut: null,
       staffOpen: [],
-      pins: null,
-      threads: null,
-      composerFocus: null,
-      editing: null,
-      search: emptySearch(),
       error: null,
-      adminOverview: null,
-      adminPage: null,
       brand: null,
       settingsLoaded: false,
       madeAt: null,
@@ -814,22 +695,7 @@ export function createChatStore(acct: AccountSession) {
   const unsubscribeViewing = useViewing.subscribe((s, prev) => {
     if (s.revision !== prev.revision) hideClosedRoom(chatStore.getState())
   })
-  const trimWindows = () => {
-    chatStore.setState({
-      messages: {},
-      older: {},
-      newer: {},
-      stale: {},
-      focus: {},
-      members: {},
-      hoisted: {},
-      memberInfo: {},
-      memberInfoTrim: {},
-      typing: {},
-      linkCards: {},
-      search: emptySearch(),
-    })
-  }
+  const trimWindows = () => chatStore.setState(emptyWindows())
   const unsubscribeStore = chatStore.subscribe((s, prev) => {
     if (s.servers !== prev.servers) hideClosedRoom(s)
     followVoiceRights(s, prev)

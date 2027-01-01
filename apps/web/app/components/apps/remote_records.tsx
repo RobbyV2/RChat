@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useState } from 'react'
 import { useStore as useSnapshot } from 'zustand'
 import type { AppRecord, AppWrite } from '../../lib/apps/installed'
 import { recordPager } from '../../lib/apps/records_page'
+import { currentRemoteRecord, selectRemoteRecord } from '../../lib/apps/remote_drafts'
 import { nameOf, remoteFields } from '../../lib/apps/remote_protocol'
 import type { RemoteSession } from '../../lib/apps/remote'
 import { handleName } from '../../lib/names'
@@ -22,9 +23,16 @@ export function RemoteRecords({
   remote: RemoteSession
   invalidated: number
 }) {
+  const [session, reset] = useState(remote)
   const [name, enter] = useState('')
   const [collection, select] = useState('')
   const [error, fail] = useState<string | null>(null)
+  if (session !== remote) {
+    reset(remote)
+    enter('')
+    select('')
+    fail(null)
+  }
   return (
     <Stack gap="sm">
       <Row
@@ -64,8 +72,6 @@ export function RemoteRecords({
 
 type Form = { op: 'create' } | { op: 'update' | 'delete'; row: Pick<AppRecord, 'id' | 'version'> }
 type Save = (op: AppWrite) => Promise<boolean>
-const currentKey = (row: AppRecord | undefined) =>
-  row && [row.id, row.created_at, Object.keys(row.values).sort()]
 
 function Collection({
   remote,
@@ -95,21 +101,19 @@ function Collection({
   )
   const page = useSnapshot(pager.store)
   const [search, enter] = useState('')
-  const [selected, select] = useState<string>()
+  const [selection, select] = useState<ReturnType<typeof selectRemoteRecord>>()
   const [form, show] = useState<Form>()
-  const row = page.records.find(item => item.id === selected)
+  const { row, selected } = currentRemoteRecord(page.records, selection)
+  if (selection !== selected) {
+    select(selected)
+    if (!row) show(undefined)
+  }
   const busy = page.saving || page.loading
   const reload = () => void pager.reload()
   useLayoutEffect(() => pager.connect(), [pager])
   useLayoutEffect(() => {
     if (invalidated) void pager.reload()
   }, [pager, invalidated])
-  useLayoutEffect(() => {
-    if (selected && !row && !page.loading) {
-      select(undefined)
-      show(undefined)
-    }
-  }, [selected, row, page.loading])
   return (
     <Surface pad="sm" gap="sm" border look="wrap-anywhere">
       <Row gap="xs" wrap>
@@ -131,7 +135,7 @@ function Collection({
       {page.notice && <p role="status">{page.notice}</p>}
       {form && (form.op === 'create' || row) ? (
         <Edit
-          key={JSON.stringify([currentKey(row), form.op])}
+          key={JSON.stringify([row?.id, row?.created_at, selected?.generation, form.op])}
           collection={name}
           form={form}
           current={row}
@@ -139,7 +143,7 @@ function Collection({
           close={() => show(undefined)}
         />
       ) : row ? (
-        <Stack gap="sm" key={JSON.stringify(currentKey(row))}>
+        <Stack gap="sm" key={JSON.stringify([row.id, row.created_at])}>
           <Row gap="xs" wrap>
             <Button disabled={busy} onClick={() => select(undefined)}>
               Back to records
@@ -162,7 +166,7 @@ function Collection({
           <RemoteData value={row.values} />
           <RemoteDocument row={row} remote={remote} reload={reload} />
           <RemoteAction
-            key={row.version + '-' + invalidated}
+            key={JSON.stringify([selected?.generation, row.version, invalidated])}
             row={row}
             remote={remote}
             reload={reload}
@@ -205,7 +209,7 @@ function Collection({
                   )}
                   <RecordInfo row={row} />
                 </Stack>
-                <Button disabled={busy} onClick={() => select(row.id)}>
+                <Button disabled={busy} onClick={() => select(selectRemoteRecord(row))}>
                   View
                 </Button>
               </Row>

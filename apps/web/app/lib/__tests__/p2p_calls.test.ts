@@ -1,12 +1,14 @@
 import { callSource, identityOf } from './helpers/call_source'
-import { waitUntil } from './helpers/test_clock'
+import { testClock, waitUntil } from './helpers/test_clock'
+import { own } from './helpers/fixture'
 import { CallGuard, type ClaimMedia } from '../client/calls'
 import { testAccount } from './test_account'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Hub, makeNode, ManualClock, settle, waitFor } from './p2p_net'
 import { P2pNode, victimFor, type Visibility } from '../p2p/node'
 import { LOCAL } from '../p2p/limits'
-import { P2pStore, type SelfRecord } from '../p2p/db'
+import { P2pStore, removeP2pDb, type SelfRecord } from '../p2p/db'
+import { createP2pApp } from '../p2p/app/runtime'
 import { Dms, dmRoomId, loadMessages, withMissed, type MissedCall } from '../p2p/dm'
 import { BUSY_TEXT, Calls, type CallMedia, type CallPlan, type PendingCall } from '../p2p/calls'
 import { P2pSignaler, readCallFrame, readRtcFrame, type RtcFrame } from '../p2p/signal'
@@ -28,6 +30,27 @@ const ROOM_X = 'r'.repeat(42) + 'A'
 const ROOM_Y = 's'.repeat(42) + 'A'
 const CALL_X = 'c'.repeat(21) + 'A'
 const BOB = keyId(newKeyPair().pk)
+
+test('concurrent missed calls keep the latest entry per call within the room limit', async () => {
+  testClock()
+  const app = own(createP2pApp(testAccount('alice'), 'main'), a => a.dispose())
+  const store = own(await P2pStore.create('missed-calls'), s => {
+    s.close()
+    return removeP2pDb(s.name)
+  })
+  const calls = Array.from({ length: app.limits.dm.missedMax }, (_, at) => ({
+    id: String(at),
+    from: BOB,
+    video: false,
+    at,
+  }))
+  const key = app.missedKey(ROOM_X)
+  await store.setMeta(key, calls)
+  const first = { ...calls[0], id: 'new' }
+  const second = { ...calls[1], video: true }
+  await Promise.all([app.noteMissed(store, ROOM_X, first), app.noteMissed(store, ROOM_X, second)])
+  expect(await store.meta(key)).toEqual([...calls.slice(2), first, second])
+})
 
 // ----- The signaler contract -----
 

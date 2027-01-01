@@ -218,6 +218,10 @@ export const heldReminders = (
     if (changed) await alarm?.(scope, id, at)
     return changed
   }
+  const mark = ({ id, dueAt }: HeldReminder, delivered: boolean) =>
+    change(id, r =>
+      r && r.dueAt === dueAt && r.delivered !== delivered ? { ...r, delivered } : null
+    )
   return {
     list,
     sync: async (now: number) => {
@@ -242,8 +246,8 @@ export const heldReminders = (
       else save(local().filter(r => r.id !== id))
       await alarm?.(scope, id, null)
     },
-    delivered: ({ id, dueAt }: HeldReminder) =>
-      change(id, r => (r && !r.delivered && r.dueAt === dueAt ? { ...r, delivered: true } : null)),
+    delivered: (r: HeldReminder) => mark(r, true),
+    release: (r: HeldReminder) => mark(r, false),
   }
 }
 
@@ -268,7 +272,12 @@ export const runHeld = (
       const now = clock.now()
       for (const r of await book.list()) {
         if (!active) return
-        if (!r.delivered && r.dueAt <= now && (await book.delivered(r)) && active) tell(r, first)
+        if (r.delivered || r.dueAt > now || !(await book.delivered(r))) continue
+        if (!active) {
+          await book.release(r)
+          return
+        }
+        tell(r, first)
       }
       first = false
       reported = false

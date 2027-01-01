@@ -21,6 +21,7 @@ describe('enter handling', () => {
     expect(sendKey(ev('Enter', { composing: true, code: 229 }))).toBe(false)
     expect(sendKey(ev('Enter', { code: 229 }))).toBe(false)
     expect(enterKey(ev('Enter', { composing: true }))).toBe(false)
+    expect(enterKey(ev('Enter', { code: 229 }))).toBe(false)
     expect(enterKey(ev('Enter'))).toBe(true)
   })
 })

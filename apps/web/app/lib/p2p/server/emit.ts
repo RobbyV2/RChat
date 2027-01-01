@@ -66,6 +66,7 @@ import {
   SYNC_TEXT,
   VERIFYING_TEXT,
   ServerError,
+  RetryableServerError,
   ServerStorageFull,
   ServerAuthorityDenied,
   newShortId,
@@ -108,7 +109,8 @@ export async function emitNow(
   opts: EmitOpts = {}
 ): Promise<string> {
   const author = await readAuthor(cx)
-  if (cx.readOnly(room)) throw new ServerError(cx.readOnly(room) as string)
+  const readOnly = cx.readOnly(room)
+  if (readOnly) throw new RetryableServerError(readOnly)
   const rt = cx.ensureRt(room)
   await rt.loading
   const L = opts.L ?? 'a'
@@ -116,30 +118,31 @@ export async function emitNow(
     core().serverRefusal(t, L === 'a', rt.conflict, !!cx.sumOf(room).upgraded, verifying(cx, room))
   ) {
     case 'conflict':
-      throw new ServerError(CONFLICT_TEXT)
+      throw new RetryableServerError(CONFLICT_TEXT)
     case 'transferred':
       throw new ServerError(TRANSFERRED_TEXT)
     case 'verifying':
-      throw new ServerError(VERIFYING_TEXT)
+      throw new RetryableServerError(VERIFYING_TEXT)
   }
   const dev = keyId(author.dk.pk)
   const chainNow = async () =>
     ((await cx.db.get('meta', chainKey(room, dev))) as DevChain | undefined) ?? null
   const id = await cx.withDevice(dev, async () => {
     let chain = await chainNow()
-    if (opts.sealOf !== undefined && chain?.cprev !== opts.sealOf) throw new ServerError(SYNC_TEXT)
+    if (opts.sealOf !== undefined && chain?.cprev !== opts.sealOf)
+      throw new RetryableServerError(SYNC_TEXT)
     const req = { t, L, a: cx.me, dev, to: opts.to, ...(opts.ap ? { ap: opts.ap } : {}) }
     let plan = await cx.host.plan(room, req)
     // A missing last ACL event requires backfill or a stop on a conflicting copy.
     const action = core().serverAction(JSON.stringify(plan), JSON.stringify(chain), L === 'c')
-    if (action === 'unknown') throw new ServerError('Unknown server')
+    if (action === 'unknown') throw new RetryableServerError('Unknown server')
     if (action === 'conflict') {
       devices.conflicted(cx, room)
-      throw new ServerError(CONFLICT_TEXT)
+      throw new RetryableServerError(CONFLICT_TEXT)
     }
     if (action === 'sync') {
       if (chain?.aprev) rt.need.add(chain.aprev)
-      throw new ServerError(SYNC_TEXT)
+      throw new RetryableServerError(SYNC_TEXT)
     }
     if (action === 'mark') {
       const mp = await cx.host.plan(room, { t: 'mark', L: 'a', a: cx.me, dev })
@@ -211,11 +214,15 @@ export async function emitOne(
   if (L === 'a') ({ out, delta } = await cx.host.acl(room, id, sound, ts))
   else out = await cx.host.content(room, id, sound, ts)
   if (out.s === 'R') {
-    if (out.why === 'forked') devices.conflicted(cx, room)
+    if (out.why === 'forked') {
+      devices.conflicted(cx, room)
+      throw new RetryableServerError(CONFLICT_TEXT)
+    }
     if (out.why === 'auth') throw new ServerAuthorityDenied(CANT_TEXT)
     throw new ServerError(refusalText(out.why))
   }
-  if (out.s !== 'A' && out.s !== 'C') throw new ServerError(CANT_TEXT)
+  if (out.s === 'M') throw new ServerError(CANT_TEXT)
+  if (out.s !== 'A' && out.s !== 'C') throw new RetryableServerError(CANT_TEXT)
   let res
   try {
     res = await insertServer(cx.db, room, id, sound, now, {
@@ -235,7 +242,7 @@ export async function emitOne(
     // The evaluator took it but it isn't stored: start again from what is.
     await reload(cx, room)
     if (res.status === 'full') throw new ServerStorageFull(cx.deps.dms.fullText(res.why))
-    throw new ServerError("Couldn't save that")
+    throw new RetryableServerError("Couldn't save that")
   }
   cx.storageFull = false
   noteDeadline(cx, res)

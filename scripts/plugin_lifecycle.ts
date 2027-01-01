@@ -5,7 +5,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import binaryen from 'binaryen'
+import { moduleBytes } from './fixtures/plugin_module'
 import { writePluginPackage } from '@rchat/plugin/package_writer'
 import { ensureCrypto } from '../apps/web/app/lib/__tests__/helpers/crypto'
 import { inspection } from '../apps/web/app/lib/__tests__/helpers/plugin_package'
@@ -27,24 +27,6 @@ const plugin = 'orchard'
 const dep = 'orchard-base'
 const peer = 'orchard-peer'
 const encoder = new TextEncoder()
-
-// The same rchat-1 module and signed archive run in both clients. Change
-// the first ASCII byte of a non-empty input to the selected initial.
-function moduleBytes(initial: number) {
-  const module = binaryen.parseText(`(module
-    (memory (export "memory") 1 2)
-    (func (export "rchat_plugin_abi") (result i32) (i32.const 1))
-    (func (export "rchat_alloc") (param i32) (result i32) (i32.const 128))
-    (func (export "rchat_on_message") (param i32 i32) (result i64)
-      (i32.store8 (local.get 0) (i32.const ${initial}))
-      (i64.or (i64.shl (i64.extend_i32_u (local.get 0)) (i64.const 32)) (i64.extend_i32_u (local.get 1))))
-  )`)
-  try {
-    return module.emitBinary()
-  } finally {
-    module.dispose()
-  }
-}
 
 function pack(id: string, version: string, wasm?: number, dependency = false, changed = false) {
   const worker = encoder.encode(

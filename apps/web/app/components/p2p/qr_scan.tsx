@@ -2,108 +2,58 @@
 
 import { Button } from '../controls'
 import { ActionGrid, Stack } from '../layout'
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Camera, ImageUp } from 'lucide-react'
 import { scanner } from '../../lib/platform'
-import { time } from '../../lib/platform/time'
-
-const FRAME_MS = 250
-const MAX_SIDE = 1024
-
-const pixels = (source: CanvasImageSource, w: number, h: number) => {
-  const scale = Math.min(1, MAX_SIDE / Math.max(w, h))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(w * scale))
-  canvas.height = Math.max(1, Math.round(h * scale))
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) return null
-  ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
-  return ctx.getImageData(0, 0, canvas.width, canvas.height)
-}
+import { scanCamera, scanPicture } from '../../lib/qr_scan'
 
 // Scans a QR code with the camera, or from a picture. Pasting stays the fallback in the dialogs
 // that use this.
 export function QrScan({ onCode, label }: { onCode: (text: string) => void; label: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const file = useRef<HTMLInputElement>(null)
-  const [stream, setStream] = useState<MediaStream | null>(null)
+  const [camera, setCamera] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const done = useRef(onCode)
-  const mounted = useRef(true)
-  useEffect(() => {
+  const picture = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
     done.current = onCode
   })
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!stream) return
-    const el = video.current
-    if (el) {
-      el.srcObject = stream
-      void el.play().catch(() => {})
-    }
-    let busy = false
-    const timer = time().every(FRAME_MS, () => {
-      const v = video.current
-      if (busy || !v || v.readyState < 2) return
-      const image = pixels(v, v.videoWidth, v.videoHeight)
-      if (!image) return
-      busy = true
-      void scanner()
-        .decode(image)
-        .then(text => {
-          if (!text) return
-          setStream(null)
-          done.current(text)
-        })
-        .finally(() => {
-          busy = false
-        })
+  useLayoutEffect(() => () => picture.current?.abort(), [])
+  useLayoutEffect(() => {
+    if (!camera || !video.current) return
+    return scanCamera(video.current, code => {
+      setCamera(false)
+      if (code) done.current(code)
+      else setNote('Camera scan failed. Pick a picture or paste the code instead.')
     })
-    return () => {
-      timer()
-      stream.getTracks().forEach(t => t.stop())
-    }
-  }, [stream])
+  }, [camera])
 
-  const start = async () => {
+  const start = () => {
+    picture.current?.abort()
     setNote(null)
-    try {
-      const media = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-        audio: false,
-      })
-      // Closed while the browser asked for the camera: let it go at once.
-      if (!mounted.current) return media.getTracks().forEach(t => t.stop())
-      setStream(media)
-    } catch {
-      setNote('No camera available. Pick a picture or paste the code instead.')
-    }
+    setCamera(true)
   }
 
   const fromFile = async (f: File | undefined) => {
     if (!f) return
+    picture.current?.abort()
+    const next = new AbortController()
+    picture.current = next
     setNote(null)
     try {
-      const bmp = await createImageBitmap(f)
-      const image = pixels(bmp, bmp.width, bmp.height)
-      bmp.close()
-      const text = image ? await scanner().decode(image) : null
-      if (text) onCode(text)
+      const text = await scanPicture(f, next.signal)
+      if (next.signal.aborted) return
+      if (text) done.current(text)
       else setNote('No QR code found in that picture')
     } catch {
-      setNote("Couldn't read that picture")
+      if (!next.signal.aborted) setNote("Couldn't read that picture")
     }
   }
 
   return (
     <Stack gap="sm">
-      {stream ? (
+      {camera ? (
         <Stack gap="sm" align="center">
           <video
             ref={video}
@@ -112,13 +62,13 @@ export function QrScan({ onCode, label }: { onCode: (text: string) => void; labe
             aria-label={label}
             className="aspect-square w-full max-w-72 rounded-2xl bg-black object-cover"
           />
-          <Button onClick={() => setStream(null)}>Stop camera</Button>
+          <Button onClick={() => setCamera(false)}>Stop camera</Button>
         </Stack>
       ) : (
         <>
           <ActionGrid label="Scan a QR code">
             {scanner().canUseCamera() && (
-              <Button icon={Camera} onClick={() => void start()}>
+              <Button icon={Camera} onClick={start}>
                 Scan with camera
               </Button>
             )}

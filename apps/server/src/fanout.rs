@@ -147,6 +147,207 @@ fn users(list: &[String]) -> Vec<Target<'_>> {
     list.iter().map(|u| Target::User(u)).collect()
 }
 
+// Both routing and socket filtering match these events by the same single recipient.
+macro_rules! single_user_event {
+    ($user:ident) => {
+        WsEvent::Banned { username: $user }
+            | WsEvent::ServerBanned {
+                server: _,
+                username: $user,
+            }
+            | WsEvent::PresenceMode {
+                username: $user,
+                appear_offline: _,
+                seq: _,
+            }
+            | WsEvent::PresenceChoice {
+                username: $user,
+                server: _,
+                choice: _,
+            }
+            | WsEvent::ReadUpdated {
+                username: $user,
+                scope: _,
+                last_read: _,
+                pings_until: _,
+            }
+            | WsEvent::ReadMarkedUnread {
+                username: $user,
+                scope: _,
+                last_read: _,
+            }
+            | WsEvent::Ping {
+                username: $user,
+                ping: _,
+            }
+            | WsEvent::PingCount {
+                username: $user,
+                scope: _,
+                pings: _,
+                pings_until: _,
+                mention_until: _,
+                thread_pings: _,
+            }
+            | WsEvent::DmClosed {
+                username: $user,
+                dm_id: _,
+            }
+            | WsEvent::DmReopened {
+                username: $user,
+                dm_id: _,
+            }
+            | WsEvent::GroupPingsSeen {
+                username: $user,
+                scope: _,
+                message_ids: _,
+            }
+            | WsEvent::UserBlocked {
+                username: $user,
+                blocked: _,
+            }
+            | WsEvent::UserUnblocked {
+                username: $user,
+                blocked: _,
+            }
+            | WsEvent::PollVoted {
+                username: $user,
+                message_id: _,
+            }
+            | WsEvent::BulkDeleteProgress {
+                username: $user,
+                job: _,
+            }
+            | WsEvent::P2pHookQueued {
+                username: $user,
+                hook_id: _,
+                pending: _,
+            }
+            | WsEvent::Notice {
+                username: $user,
+                notice: _,
+            }
+            | WsEvent::SecurityNotice {
+                username: $user,
+                kind: _,
+            }
+            | WsEvent::ScheduledUpdated {
+                username: $user,
+                scheduled: _,
+            }
+            | WsEvent::ScheduledRemoved {
+                username: $user,
+                id: _,
+                sent_message_id: _,
+            }
+            | WsEvent::StaffViewOpened {
+                username: $user,
+                channel_id: _,
+            }
+            | WsEvent::SealJobProgress {
+                username: $user,
+                job: _,
+            }
+            | WsEvent::MemberGate {
+                server: _,
+                username: $user,
+                state: _,
+                missing: _,
+            }
+            | WsEvent::FriendRequestAdded {
+                username: $user,
+                request: _,
+            }
+            | WsEvent::FriendRequestRemoved {
+                username: $user,
+                other: _,
+            }
+            | WsEvent::FriendAdded {
+                username: $user,
+                friend: _,
+            }
+            | WsEvent::FriendRemoved {
+                username: $user,
+                friend: _,
+            }
+            | WsEvent::FriendPresence {
+                username: $user,
+                friend: _,
+                online: _,
+            }
+            | WsEvent::PrivacyChanged {
+                username: $user,
+                privacy: _,
+            }
+            | WsEvent::ApplicationChanged {
+                username: $user,
+                application: _,
+            }
+            | WsEvent::GrantsChanged { username: $user }
+            | WsEvent::SessionsChanged { username: $user }
+            | WsEvent::TwoFactorChanged {
+                username: $user,
+                on: _,
+            }
+            | WsEvent::ProtectionsChanged {
+                username: $user,
+                restricted: _,
+                next: _,
+            }
+            | WsEvent::E2eeKeypackagesLow {
+                device_id: _,
+                count: _,
+                username: $user,
+            }
+            | WsEvent::E2eeWelcome {
+                id: _,
+                group: _,
+                epoch: _,
+                device_id: _,
+                username: $user,
+            }
+            | WsEvent::E2eeCommitRequest {
+                group: _,
+                epoch: _,
+                after: _,
+                refs: _,
+                reason: _,
+                deadline: _,
+                device_id: _,
+                username: $user,
+            }
+            | WsEvent::E2eeCreateRequest {
+                space: _,
+                group: _,
+                audience: _,
+                compliance: _,
+                public: _,
+                deadline: _,
+                device_id: _,
+                username: $user,
+            }
+            | WsEvent::E2eeApproval {
+                device_id: _,
+                username: $user,
+            }
+            | WsEvent::E2eeVerify {
+                from: _,
+                device: _,
+                to_device: _,
+                txn: _,
+                payload: _,
+                username: $user,
+            }
+            | WsEvent::RtcSignal {
+                to: $user,
+                from: _,
+                channel_id: _,
+                dm_id: _,
+                payload: _,
+            }
+    };
+}
+pub(crate) use single_user_event;
+
 pub fn route(ev: &WsEvent) -> Route<'_> {
     let to = Route::To;
     match ev {
@@ -361,169 +562,9 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             online: _,
             online_count: _,
         } => to(Vec::new()),
-        WsEvent::ServerBanned {
-            server: _,
-            username,
+        single_user_event!(user) | WsEvent::TokensRevoked { username: user } => {
+            to(vec![Target::User(user)])
         }
-        | WsEvent::PresenceMode {
-            username,
-            appear_offline: _,
-            seq: _,
-        }
-        | WsEvent::PresenceChoice {
-            username,
-            server: _,
-            choice: _,
-        }
-        | WsEvent::ReadUpdated {
-            username,
-            scope: _,
-            last_read: _,
-            pings_until: _,
-        }
-        | WsEvent::ReadMarkedUnread {
-            username,
-            scope: _,
-            last_read: _,
-        }
-        | WsEvent::Ping { username, ping: _ }
-        | WsEvent::PingCount {
-            username,
-            scope: _,
-            pings: _,
-            pings_until: _,
-            mention_until: _,
-            thread_pings: _,
-        }
-        | WsEvent::DmClosed { username, dm_id: _ }
-        | WsEvent::DmReopened { username, dm_id: _ }
-        | WsEvent::GroupPingsSeen {
-            username,
-            scope: _,
-            message_ids: _,
-        }
-        | WsEvent::UserBlocked {
-            username,
-            blocked: _,
-        }
-        | WsEvent::UserUnblocked {
-            username,
-            blocked: _,
-        }
-        | WsEvent::PollVoted {
-            username,
-            message_id: _,
-        }
-        | WsEvent::BulkDeleteProgress { username, job: _ }
-        | WsEvent::P2pHookQueued {
-            username,
-            hook_id: _,
-            pending: _,
-        }
-        | WsEvent::Notice {
-            username,
-            notice: _,
-        }
-        | WsEvent::SecurityNotice { username, kind: _ }
-        | WsEvent::ScheduledUpdated {
-            username,
-            scheduled: _,
-        }
-        | WsEvent::ScheduledRemoved {
-            username,
-            id: _,
-            sent_message_id: _,
-        }
-        | WsEvent::StaffViewOpened {
-            username,
-            channel_id: _,
-        }
-        | WsEvent::SealJobProgress { username, job: _ }
-        | WsEvent::MemberGate {
-            server: _,
-            username,
-            state: _,
-            missing: _,
-        }
-        | WsEvent::FriendRequestAdded {
-            username,
-            request: _,
-        }
-        | WsEvent::FriendRequestRemoved { username, other: _ }
-        | WsEvent::FriendAdded {
-            username,
-            friend: _,
-        }
-        | WsEvent::FriendRemoved {
-            username,
-            friend: _,
-        }
-        | WsEvent::FriendPresence {
-            username,
-            friend: _,
-            online: _,
-        }
-        | WsEvent::PrivacyChanged {
-            username,
-            privacy: _,
-        }
-        | WsEvent::ApplicationChanged {
-            username,
-            application: _,
-        }
-        | WsEvent::GrantsChanged { username }
-        | WsEvent::SessionsChanged { username }
-        | WsEvent::TwoFactorChanged { username, on: _ }
-        | WsEvent::ProtectionsChanged {
-            username,
-            restricted: _,
-            next: _,
-        }
-        | WsEvent::TokensRevoked { username }
-        | WsEvent::E2eeKeypackagesLow {
-            device_id: _,
-            count: _,
-            username,
-        }
-        | WsEvent::E2eeWelcome {
-            id: _,
-            group: _,
-            epoch: _,
-            device_id: _,
-            username,
-        }
-        | WsEvent::E2eeCommitRequest {
-            group: _,
-            epoch: _,
-            after: _,
-            refs: _,
-            reason: _,
-            deadline: _,
-            device_id: _,
-            username,
-        }
-        | WsEvent::E2eeCreateRequest {
-            space: _,
-            group: _,
-            audience: _,
-            compliance: _,
-            public: _,
-            deadline: _,
-            device_id: _,
-            username,
-        }
-        | WsEvent::E2eeApproval {
-            device_id: _,
-            username,
-        }
-        | WsEvent::E2eeVerify {
-            from: _,
-            device: _,
-            to_device: _,
-            txn: _,
-            payload: _,
-            username,
-        } => to(vec![Target::User(username)]),
         WsEvent::E2eeCall {
             scope: _,
             from: _,
@@ -555,13 +596,6 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             data: _,
             users: list,
         } => to(users(list)),
-        WsEvent::RtcSignal {
-            to: user,
-            from: _,
-            channel_id: _,
-            dm_id: _,
-            payload: _,
-        } => to(vec![Target::User(user)]),
         WsEvent::RoomVoice {
             to: user,
             publication: _,
@@ -615,7 +649,6 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             targets.extend(users(partners));
             to(targets)
         }
-        WsEvent::Banned { username } => to(vec![Target::User(username)]),
         WsEvent::PolicyChanged {
             scope: rchat_wire::event::PolicyScope::Account,
             username,

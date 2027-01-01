@@ -1,4 +1,4 @@
-import { revokeOnLeaving } from '../own_loads'
+import { revokeOnLeaving, type RefusedLoads } from '../own_loads'
 import { time } from '../platform/time'
 import { readLocal, setMediaCookie, writeLocal } from '../instances'
 import {
@@ -158,6 +158,9 @@ function ownerName(account: AccountSession) {
   return state.me?.username ?? (state.guest ? null : account.credentialTarget)
 }
 
+const staleCounts = (loads: RefusedLoads) =>
+  loads.unread_counts !== undefined || loads.friend_summary !== undefined
+
 export function liveSwitcherRows() {
   const shown = client.shown()
   const book = client.book.getState()
@@ -232,11 +235,7 @@ export function liveSwitcherRows() {
               : 'Online',
         badge: counts?.instance ?? 0,
         unread: (counts?.unread ?? 0) > 0,
-        stale:
-          paused &&
-          !!st &&
-          (st.refusedLoads.unread_counts !== undefined ||
-            st.refusedLoads.friend_summary !== undefined),
+        stale: paused && !!st && staleCounts(st.refusedLoads),
       })
     }
     if (instance.guest && shown.conn.origin === instance.origin && shown.store.getState().guest)
@@ -284,6 +283,7 @@ export function createSwitcherSource() {
                 s.guest !== p.guest ||
                 s.token !== p.token ||
                 s.reads !== p.reads ||
+                staleCounts(s.refusedLoads) !== staleCounts(p.refusedLoads) ||
                 s.wsStatus !== p.wsStatus ||
                 s.notifyPrefs !== p.notifyPrefs
               )

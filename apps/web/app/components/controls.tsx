@@ -1298,10 +1298,11 @@ function fieldParts<P extends FieldShape & { place?: string }>(props: P, fillByD
     if ((FIELD_SHAPE_KEYS as readonly string[]).includes(key)) shape[key] = value
     else if (key !== 'place') rest[key] = value
   }
+  const invalid = rest['aria-invalid']
+  if (props.wrong && (!invalid || invalid === 'false')) rest['aria-invalid'] = true
   const look = fieldClassOf(shape as FieldShape, fillByDefault)
   return {
     className: props.place ? `${look} ${props.place}` : look,
-    wrong: props.wrong === true,
     rest: rest as Omit<P, keyof FieldShape | 'place'>,
   }
 }
@@ -1332,14 +1333,13 @@ export function TextField<const L extends string = never, const S extends string
   ref,
   ...props
 }: NativeField & FieldProps<L, S> & { ref?: Ref<HTMLInputElement> }) {
-  const { className, wrong, rest } = fieldParts(props, true)
+  const { className, rest } = fieldParts(props, true)
   return (
     <Labelled label={label} shown={named === undefined && labelShown}>
       <input
         {...rest}
         ref={ref}
         aria-label={labelShown ? undefined : label}
-        aria-invalid={wrong || undefined}
         className={className}
       />
     </Labelled>
@@ -1363,7 +1363,7 @@ export function TextArea<const L extends string = never, const S extends string 
     resize?: 'none' | 'y'
     ref?: Ref<HTMLTextAreaElement>
   }) {
-  const { className, wrong, rest } = fieldParts(props, true)
+  const { className, rest } = fieldParts(props, true)
   const sized = resize === 'none' ? ' resize-none' : resize === 'y' ? ' resize-y' : ''
   return (
     <Labelled label={label} shown={named === undefined && labelShown}>
@@ -1371,7 +1371,6 @@ export function TextArea<const L extends string = never, const S extends string 
         {...rest}
         ref={ref}
         aria-label={labelShown ? undefined : label}
-        aria-invalid={wrong || undefined}
         className={`${className}${sized}${code ? ` ${fieldCodeLook}` : ''}`}
       />
     </Labelled>
@@ -1387,14 +1386,13 @@ export function Select<const L extends string = never, const S extends string = 
   children,
   ...props
 }: NativeSelect & FieldProps<L, S> & { ref?: Ref<HTMLSelectElement>; children: ReactNode }) {
-  const { className, wrong, rest } = fieldParts(props, false)
+  const { className, rest } = fieldParts(props, false)
   return (
     <Labelled label={label} shown={named === undefined && labelShown}>
       <select
         {...rest}
         ref={ref}
         aria-label={labelShown ? undefined : label}
-        aria-invalid={wrong || undefined}
         className={`${className} cursor-pointer`}
       >
         {children}

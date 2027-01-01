@@ -17,6 +17,8 @@ import { client } from '../../lib/client/client'
 import { useAccount } from '../../lib/client/react'
 import { fmtSize } from '../../lib/bytes'
 import { limitsOf } from '../../lib/instance_limits'
+import { cell } from '../../lib/place/live'
+import { useLive } from '../../lib/place/react'
 import { uploadLimit } from '../../lib/policy'
 import { uploadFile, type RemoteFile } from '../../lib/remote/files'
 import { watchRemote } from '../../lib/remote/stream'
@@ -129,6 +131,7 @@ function RemoteServer({ place }: { place: CountedPlace }) {
 }
 
 export function ServerBody({ place, detail }: { place: CountedPlace; detail: ServerDetail }) {
+  const account = useAccount()
   const byChannel = channelsOf(place)
   const channels = detail.channels.filter(c => c.kind === 'text')
   const [selected, setSelected] = useState<number | null>(null)
@@ -189,7 +192,7 @@ export function ServerBody({ place, detail }: { place: CountedPlace; detail: Ser
         <Note>No text channels are visible here.</Note>
       ) : (
         <VisibleChannel
-          key={JSON.stringify([place.host, place.server, channel.id])}
+          key={JSON.stringify([account.renderKey, place.host, place.server, channel.id])}
           place={place}
           channel={channel}
           activity={current}
@@ -275,9 +278,13 @@ type ConversationProps = {
   can: ChannelCan
   activity?: ChannelSummary
 }
+
+const newDraft = () => cell<{ text: string; file: RemoteFile | null }>({ text: '', file: null })
+
 function Conversation(props: ConversationProps) {
   const [thread, setThread] = useState<Message | number | null>(null)
   const [pins, setPins] = useState(false)
+  const [draft] = useState(newDraft)
   const threads = unreadThreads(props.activity)
   if (thread !== null)
     return (
@@ -285,7 +292,12 @@ function Conversation(props: ConversationProps) {
         <Button icon={ArrowLeft} place="self-start" onClick={() => setThread(null)}>
           {pins ? 'Back to pinned messages' : 'Back to channel'}
         </Button>
-        <Thread {...props} root={thread} open={setThread} />
+        <Thread
+          key={typeof thread === 'number' ? thread : thread.id}
+          {...props}
+          root={thread}
+          open={setThread}
+        />
       </Stack>
     )
   return (
@@ -316,6 +328,7 @@ function Conversation(props: ConversationProps) {
       <Timeline
         key={pins ? 'pins' : 'channel'}
         {...props}
+        draft={draft}
         thread={null}
         pinned={pins}
         open={setThread}
@@ -329,6 +342,7 @@ function Thread({
   ...props
 }: ConversationProps & { root: Message | number; open: (m: Message) => void }) {
   const { host, channel } = props
+  const [draft] = useState(newDraft)
   const [load, source] = useAccountSource(
     signal => (typeof root === 'number' ? threadRoot(host, channel, root, signal) : known(root)),
     [host, channel, root]
@@ -341,7 +355,7 @@ function Thread({
           <Surface gap="xs" pad="sm" radius="lg">
             <MessageText host={host} message={post} />
           </Surface>
-          <Timeline {...props} thread={post.id} pinned={false} />
+          <Timeline {...props} draft={draft} thread={post.id} pinned={false} />
         </>
       )}
     </Loaded>
@@ -353,10 +367,16 @@ function Timeline({
   channel,
   can,
   activity,
+  draft,
   thread,
   open,
   pinned,
-}: ConversationProps & { thread: number | null; open: (m: Message) => void; pinned: boolean }) {
+}: ConversationProps & {
+  draft: ReturnType<typeof newDraft>
+  thread: number | null
+  open: (m: Message) => void
+  pinned: boolean
+}) {
   const [load, source] = useAccountPages(
     (cursor, signal) => messagePage(host, channel, thread, cursor, signal, pinned),
     m => m.id,
@@ -373,7 +393,11 @@ function Timeline({
       </Loaded>
       {!pinned && thread === null && <RemoteTyping host={host} channel={channel} />}
       {pinned ? null : can.send ? (
-        <Composer {...{ host, channel, thread, source }} attach={can.attach} polls={can.polls} />
+        <Composer
+          {...{ host, channel, thread, source, draft }}
+          attach={can.attach}
+          polls={can.polls}
+        />
       ) : (
         <Note>You can read this channel but cannot post here.</Note>
       )}
@@ -786,6 +810,7 @@ function Composer({
   channel,
   thread,
   source,
+  draft,
   attach,
   polls,
 }: {
@@ -793,6 +818,7 @@ function Composer({
   channel: number
   thread: number | null
   source: PagesSource<Message>
+  draft: ReturnType<typeof newDraft>
   attach: boolean
   polls: boolean
 }) {
@@ -800,8 +826,8 @@ function Composer({
   const current = useContext(CurrentMembership)
   const session = account.lifetime.sessionMark()
   const typing = useRemoteTyping(host, channel, thread)
-  const [text, setText] = useState('')
-  const [file, setFile] = useState<RemoteFile | null>(null)
+  const { text, file } = useLive(draft)
+  const setFile = (file: RemoteFile | null) => draft.set(now => ({ ...now, file }))
   const [creatingPoll, setCreatingPoll] = useState(false)
   const enabled = useStore(s => s.settings.asset_uploads) && attach
   const max = useStore(s => uploadLimit(s, limitsOf(s.instance).upload_bytes))
@@ -829,8 +855,7 @@ function Composer({
           sendMessage(host, channel, thread, content, signal, receipt)
         )
         if (signal.aborted) return
-        setText('')
-        setFile(null)
+        draft.set({ text: '', file: null })
         source.change(items => [sent, ...items.filter(m => m.id !== sent.id)])
         source.refresh()
       },
@@ -883,8 +908,9 @@ function Composer({
             disabled={busy}
             onBlur={() => typing(false)}
             onChange={e => {
-              setText(e.target.value)
-              typing(!!e.target.value.trim())
+              const text = e.target.value
+              draft.set(now => ({ ...now, text }))
+              typing(!!text.trim())
             }}
             onKeyDown={e => {
               if (enterKey(e) && !e.shiftKey) {

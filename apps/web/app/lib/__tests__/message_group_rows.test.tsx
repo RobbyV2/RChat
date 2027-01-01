@@ -6,7 +6,8 @@ import { createPeerFixture } from './peer_fixture'
 import { formatStamp, fullTime } from '../timestamps'
 import type { P2pMessage } from '../p2p/dm'
 import type { Outgoing } from '../store_types'
-import { OutgoingRow, groupPadCls } from '../../components/message_pane'
+import { OutboxRows, OutgoingRow, groupPadCls } from '../../components/message_pane'
+import { messagePlaces } from '../message_groups'
 import { GroupedRow } from '../../components/message_row'
 import { Name } from '../../components/name'
 import { personName } from '../names'
@@ -313,6 +314,23 @@ describe('a send whose file is on its way up', () => {
 })
 
 describe('a send on its way to the server', () => {
+  test('the outbox takes the last group positions, with or without the delivered rows', () => {
+    const session = testAccount('alice')
+    const sending = outgoing('sending')
+    const sends = [sending, { ...outgoing('failed'), tempId: -2 }]
+    const places = messagePlaces([msg(1, { created_at: AT })], undefined, sends)
+    const render = (group: typeof places) =>
+      renderToStaticMarkup(
+        <AccountProvider session={session}>
+          <OutboxRows msgKey="c1" outgoing={sends} places={group} dayAbove={AT} />
+        </AccountProvider>
+      )
+    const html = render(places)
+    expect(html).toBe(render(places.slice(1)))
+    expect(html).toContain('data-grouped')
+    expect(html).toContain('Failed to send')
+  })
+
   test('a send a server rule blocked keeps its text with Edit, Copy and Delete in place of Retry', () => {
     const html = outgoingRow('failed', true, { blocked: 'No links here.' })
     expect(html).toContain('>Blocked by a server rule</span>')

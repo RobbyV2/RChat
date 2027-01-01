@@ -361,11 +361,61 @@ async fn waiting_times_pass_on_the_sweep() {
             .gate
             .expect("waits");
         assert_eq!(kinds(&gate.missing), ["member_time"]);
-        assert_eq!(admit_due(&club.state).await.expect("sweep"), 0);
+        let mut sweep = AdmissionSweep::default();
+        assert_eq!(sweep.admit_due(&club.state).await.expect("sweep"), 0);
         clock.advance(11 * 60);
-        assert_eq!(admit_due(&club.state).await.expect("sweep"), 1);
+        assert_eq!(sweep.admit_due(&club.state).await.expect("sweep"), 1);
         assert_eq!((club.gate().await, club.notices().await), (0, 1));
-        assert_eq!(admit_due(&club.state).await.expect("sweep"), 0);
+        assert_eq!(sweep.admit_due(&club.state).await.expect("sweep"), 0);
+    }
+}
+
+#[tokio::test]
+async fn unanswered_questions_cannot_block_a_later_page_of_waiting_members() {
+    for (state, temp) in each_db("onb_sweep_pages").await {
+        let clock = crate::clock::Clock::fixed(crate::db::now());
+        let club = Club::new(state.with_clock(clock.clone())).await;
+        club.save(Requirements {
+            member_minutes: 10,
+            ..Requirements::default()
+        })
+        .await;
+        club.join(Some(
+            json!({ "rules_version": 1, "answers": { "why": ["art"] } }),
+        ))
+        .await
+        .expect("join");
+        let db = &club.state.db;
+        NewUser::plain("bob").at(1).add(db).await;
+        let Json(bob) = join_server(
+            State(club.state.clone()),
+            Authed(mem_user("bob", false)),
+            Path("club".to_string()),
+            None,
+        )
+        .await
+        .expect("join without answering");
+        assert_eq!(bob.gate.expect("waiting").state, GateState::Pending);
+        exec(
+            db,
+            "UPDATE members SET joined_at = (SELECT joined_at FROM members WHERE server = 'club' AND username = 'frank') WHERE server = 'club' AND username = 'bob'",
+        )
+        .await;
+        clock.advance(11 * 60);
+        let mut sweep = AdmissionSweep::default();
+        assert_eq!(sweep.page(&club.state, 1).await.expect("first"), 0);
+        assert_eq!(sweep.page(&club.state, 1).await.expect("second"), 1);
+        assert_eq!((club.gate().await, club.notices().await), (0, 1));
+        assert!(sweep.after.is_none());
+        assert_eq!(
+            one(
+                db,
+                "SELECT gate FROM members WHERE server = 'club' AND username = 'bob'"
+            )
+            .await,
+            1
+        );
+        temp.done(club.state).await;
     }
 }
 

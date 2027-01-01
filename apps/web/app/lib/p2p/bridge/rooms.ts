@@ -86,10 +86,11 @@ export class BridgeRooms {
 
   // Loads the published rooms, forgets every other room the node holds, and starts watching.
   async start() {
-    const read = KEPT.parse(await this.deps.kept.load().catch(() => null))
-    if (read.ok)
-      for (const r of read.value)
-        this.published.set(r.room, { since: r.since, listed: r.listed === true })
+    const kept = await this.deps.kept.load()
+    const read = KEPT.parse(kept === undefined ? [] : kept)
+    if (!read.ok) throw new Error('Cannot read the published bridge rooms')
+    for (const r of read.value)
+      this.published.set(r.room, { since: r.since, listed: r.listed === true })
     for (const r of this.deps.servers.serverRooms())
       if (!this.published.has(r.id)) await this.drop(r.id)
     this.stops.push(

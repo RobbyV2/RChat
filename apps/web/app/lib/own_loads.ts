@@ -68,6 +68,8 @@ export interface Persistence {
   firstMs?: number
   // Whether the work still matters (its session is the same, its screen is open).
   live?: () => boolean
+  // Stops retries immediately, including any wait between attempts.
+  signal?: AbortSignal
 }
 
 // Work nobody is waiting on, tried again on its own after a failure that can pass: quietly, a
@@ -76,16 +78,28 @@ export interface Persistence {
 export const persistently = async <T>(
   time: Time,
   run: () => Promise<T>,
-  { tries = 3, firstMs = 2000, live = () => true }: Persistence = {}
+  { tries = 3, firstMs = 2000, live = () => true, signal }: Persistence = {}
 ): Promise<T> => {
   for (let n = 1; ; n++) {
+    signal?.throwIfAborted()
     try {
       return await run()
     } catch (error) {
+      signal?.throwIfAborted()
       const refusal = refusalOf(error)
       if (n >= tries || !live() || !canRetry(refusal)) throw error
       const wait = Math.max(firstMs * 2 ** (n - 1), (refusal.retryAfter ?? 0) * 1000)
-      await new Promise<void>(done => time.after(wait, done))
+      await new Promise<void>(done => {
+        const abort = () => {
+          cancel()
+          done()
+        }
+        const cancel = time.after(wait, () => {
+          signal?.removeEventListener('abort', abort)
+          done()
+        })
+        signal?.addEventListener('abort', abort, { once: true })
+      })
       if (!live()) throw error
     }
   }

@@ -50,6 +50,28 @@ test('concurrent devices preserve unrelated edits to the same place rule and cle
   expect(next.threads).toEqual({ t11: true })
 })
 
+test('unmuting the last local setting keeps a level added on another device', () => {
+  const base = hostedRules({ ...EMPTY_NOTIFY, channels: { '7': { muteUntil: 'forever' } } })
+  const unmuted = hostedRules(EMPTY_NOTIFY)
+  const edited = hostedRules({
+    ...EMPTY_NOTIFY,
+    channels: { '7': { muteUntil: 'forever', level: 'mentions' } },
+  })
+  const expected = { '7': { level: 'mentions' } }
+  expect(reconcileRules(base, unmuted, edited).channels).toEqual(expected)
+  expect(reconcileRules(base, edited, unmuted).channels).toEqual(expected)
+})
+
+test('devices clearing separate fields leave no empty rule', () => {
+  const base = hostedRules({
+    ...EMPTY_NOTIFY,
+    servers: { club: { suppressRoles: true, level: 'all' } },
+  })
+  const mine = hostedRules({ ...EMPTY_NOTIFY, servers: { club: { suppressRoles: true } } })
+  const theirs = hostedRules({ ...EMPTY_NOTIFY, servers: { club: { level: 'all' } } })
+  expect(reconcileRules(base, mine, theirs).servers).toEqual({})
+})
+
 test('the account rule payload keeps peer rooms, peer follow keys and desktop settings local', () => {
   const room = 'X'.repeat(43),
     peer = 'p2p:' + room + '#' + 'Y'.repeat(43)

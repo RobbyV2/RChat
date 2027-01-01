@@ -1,11 +1,12 @@
 import { ask, sendTo, signedInTo } from '../asks'
 import type { AccountSession } from '../client/session'
 import { time } from '../platform/time'
+import { Refused } from '../refusal'
 import { readEmbeds } from '../rich_embeds'
 import type { P2pApp } from './app/runtime'
 import type { RoomHook } from './hooks'
-import { SlowModeError } from './server/types'
-import { ops } from '../api/gen'
+import { RetryableServerError, ServerError } from './server/types'
+import { ops, type P2pHook } from '../api/gen'
 
 // Signs the posts that wait on the account's instance for the webhooks this identity keeps.
 // A post is acknowledged once a message carrying it is in the room, so a device that goes away
@@ -15,13 +16,7 @@ const CHECK_MS = 300_000
 const SETTLE_MS = 3_000
 
 // One of the account's webhooks as its instance lists it.
-export interface KeptHook {
-  id: number
-  ik: string
-  room: string
-  hook: string
-  pending: number
-}
+export type KeptHook = Pick<P2pHook, 'id' | 'ik' | 'room' | 'hook' | 'pending'>
 
 // What the room says about a webhook the instance lists for this identity: `keep` while this
 // identity signs its posts, `drop` once the room removed it or gave it to someone else, `wait`
@@ -62,34 +57,28 @@ export const startP2pHooks = (account: AccountSession, app: P2pApp) => {
   const drain = async (kept: KeptHook) => {
     const posts = await sendTo(account, ask.call(ops.list_posts, { path: { id: kept.id } }))
     const done: number[] = []
-    try {
-      for (const post of posts) {
-        if (!on()) return
-        if (post.body === null) {
-          done.push(post.id)
-          continue
-        }
+    for (const post of posts) {
+      if (!on()) break
+      if (post.body) {
         try {
           const outcome = await app.p2pServer.signHookPost(kept.room, kept.hook, {
             hp: String(post.id),
             body: post.body.content,
             emb: readEmbeds(post.body.embeds ?? []),
           })
-          if (outcome === null || outcome === 'not_keeper') return
-          done.push(post.id)
+          if (outcome === null || outcome === 'not_keeper') break
         } catch (e) {
-          // Slow mode holds the rest for a later pass; a post the room refuses is dropped.
-          if (e instanceof SlowModeError) return
-          done.push(post.id)
+          if (
+            e instanceof RetryableServerError ||
+            !(e instanceof ServerError || e instanceof Refused)
+          )
+            break
         }
       }
-    } finally {
-      if (done.length)
-        await sendTo(
-          account,
-          ask.call(ops.ack_posts, { path: { id: kept.id }, body: { ids: done } })
-        ).catch(() => {})
+      done.push(post.id)
     }
+    if (done.length)
+      await sendTo(account, ask.call(ops.ack_posts, { path: { id: kept.id }, body: { ids: done } }))
   }
   const pass = async () => {
     const st = app.useP2p.getState()
@@ -126,7 +115,11 @@ export const startP2pHooks = (account: AccountSession, app: P2pApp) => {
   }
   later()
   const offView = app.useP2p.subscribe((now, before) => {
-    if (now.elsewhere !== before.elsewhere || read(now.servers) !== read(before.servers)) later()
+    if (
+      now.elsewhere !== before.elsewhere ||
+      (now.servers !== before.servers && read(now.servers) !== read(before.servers))
+    )
+      later()
   })
   const offStore = account.store.subscribe((now, before) => {
     if (now.p2pHooksRev !== before.p2pHooksRev) check()

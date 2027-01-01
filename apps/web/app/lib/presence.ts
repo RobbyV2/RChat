@@ -20,22 +20,6 @@ export const notePresence = (
   return oldest[1]
 }
 
-export const overlayPresence = <T extends Row>(
-  rows: T[],
-  log: PresenceLog | undefined,
-  since: number
-): T[] => {
-  if (!log?.size) return rows
-  let out: T[] | null = null
-  rows.forEach((row, i) => {
-    const note = log.get(row.username)
-    if (!note || note.seq <= since || note.online === row.online) return
-    out ??= [...rows]
-    out[i] = { ...row, online: note.online }
-  })
-  return out ?? rows
-}
-
 export type PresenceSnap = {
   online: Set<string>
   last: string | null
@@ -99,33 +83,6 @@ export const missingOnline = (
     .slice(0, limit)
 }
 
-export const onlineRows = <T extends Row & { display_name: string }>(
-  loaded: T[],
-  info: Record<string, T | null> | undefined
-): T[] => {
-  const listed = new Set(loaded.map(r => r.username))
-  const extra = Object.values(info ?? {}).filter(
-    (m): m is T => m !== null && m.online && !listed.has(m.username)
-  )
-  return [...loaded.filter(m => m.online), ...extra].sort((a, b) =>
-    a.display_name.localeCompare(b.display_name)
-  )
-}
-
-export const onlineMore = (
-  total: number,
-  rows: number,
-  cache: { loading: boolean } | undefined,
-  info: Record<string, unknown> | undefined
-): string | null =>
-  cache && !cache.loading && total > rows ? `omore${rows}:${Object.keys(info ?? {}).length}` : null
-
-export const listComplete = (
-  cache: { hasMore: boolean; loading: boolean } | undefined,
-  rows: number,
-  members: number
-) => !!cache && !cache.hasMore && !cache.loading && rows >= members
-
 // The member list's online section: its rows, counts and the key of its "more" sentinel.
 export const onlineSection = <T extends Row & { display_name: string }>(
   count: number,
@@ -133,12 +90,25 @@ export const onlineSection = <T extends Row & { display_name: string }>(
   cache: { list: T[]; hasMore: boolean; loading: boolean } | undefined,
   info: Record<string, T | null> | undefined
 ) => {
-  const loaded = cache?.list ?? []
-  const online = onlineRows(loaded, info)
-  const offline = loaded.filter(m => !m.online)
-  const rows = [...online, ...offline]
-  const totals = onlineTotals(count, members, rows, listComplete(cache, rows.length, members))
-  return { online, offline, totals, more: onlineMore(totals.online, online.length, cache, info) }
+  const online: T[] = []
+  const offline: T[] = []
+  const extra = Object.values(info ?? {})
+  const listed = extra.length ? new Set<string>() : null
+  for (const m of cache?.list ?? []) {
+    listed?.add(m.username)
+    if (m.online) online.push(m)
+    else offline.push(m)
+  }
+  for (const m of extra) if (m?.online && !listed?.has(m.username)) online.push(m)
+  online.sort((a, b) => a.display_name.localeCompare(b.display_name))
+
+  const on = online.length
+  const off = offline.length
+  // Loaded rows set both bounds. Once they cover the whole list, they decide both counts.
+  const total = Math.max(on, Math.min(count, members - off))
+  const totals = { online: total, offline: Math.max(off, members - total) }
+  const more = cache && !cache.loading && total > on ? `omore${on}:${extra.length}` : null
+  return { online, offline, totals, more }
 }
 
 export const freshPresence = <T extends Row>(
@@ -160,16 +130,3 @@ export const freshPresence = <T extends Row>(
 
 export const presenceDelta = (known: boolean | undefined, online: boolean) =>
   known === online ? 0 : online ? 1 : -1
-
-export const onlineTotals = (
-  count: number,
-  members: number,
-  rows: Row[] | undefined,
-  complete: boolean
-): { online: number; offline: number } => {
-  const on = rows?.filter(r => r.online).length ?? 0
-  const off = (rows?.length ?? 0) - on
-  if (rows && complete) return { online: on, offline: off }
-  const online = Math.min(Math.max(count, on), Math.max(on, members - off))
-  return { online, offline: Math.max(off, members - online) }
-}

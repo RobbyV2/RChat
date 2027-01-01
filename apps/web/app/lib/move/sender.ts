@@ -90,6 +90,7 @@ export class Sender {
   private gates: (() => void)[] = []
   private paused = false
   private stopped = false
+  private sending = new Set<() => void>()
   private grants = new Map<string, { origin: string; username: string; id: string }>()
   private run = 0
 
@@ -134,17 +135,21 @@ export class Sender {
     this.changed()
   }
 
-  private wait(key: string): Promise<Frame> {
-    if (this.stopped) return Promise.reject(new Error('stopped'))
-    return new Promise((resolve, reject) => {
-      this.waits.set(key, {
-        settle: value => {
-          this.waits.delete(key)
-          if (value === RESTART) reject(RESTART)
-          else resolve(value)
-        },
-      })
+  // A restart may arrive while the send is still blocked, before anyone awaits the reply.
+  private wait(key: string) {
+    if (this.stopped) throw new Error('stopped')
+    const reply = Promise.withResolvers<Frame | typeof RESTART>()
+    this.waits.set(key, {
+      settle: value => {
+        this.waits.delete(key)
+        reply.resolve(value)
+      },
     })
+    return async () => {
+      const value = await reply.promise
+      if (value === RESTART || this.stopped) throw RESTART
+      return value
+    }
   }
 
   private async gate() {
@@ -156,12 +161,26 @@ export class Sender {
     for (const go of this.gates.splice(0)) go()
   }
 
+  private async send(bytes: Uint8Array) {
+    if (this.stopped) throw RESTART
+    const sent = Promise.withResolvers<void>()
+    this.sending.add(sent.resolve)
+    try {
+      this.port.send(bytes).then(sent.resolve, sent.reject)
+      await sent.promise
+      if (this.stopped) throw RESTART
+    } finally {
+      this.sending.delete(sent.resolve)
+    }
+  }
+
   private say(f: Frame) {
-    return this.port.send(encodeFrame(f, this.port.protobuf))
+    return this.send(encodeFrame(f, this.port.protobuf))
   }
 
   // A message from the new device.
   message(bytes: Uint8Array) {
+    if (this.stopped) return
     const m = decodeMessage(bytes)
     if (m.is === 'malformed')
       return this.fail('The other device sent something this one cannot read')
@@ -206,13 +225,13 @@ export class Sender {
     if (this.paused || this.stopped) return
     this.paused = true
     if (this.phase === 'moving') this.phase = 'paused'
-    void this.say({ kind: 'pause' })
+    void this.say({ kind: 'pause' }).catch(() => {})
     this.changed()
   }
 
   resume() {
     if (!this.paused || this.stopped) return
-    void this.say({ kind: 'resume' })
+    void this.say({ kind: 'resume' }).catch(() => {})
     this.unpause()
   }
 
@@ -223,10 +242,10 @@ export class Sender {
     this.changed()
   }
 
-  // Ends the move from this device: the new device is told and unused grants are revoked.
+  // The other device may be offline. Never wait for it before revoking unused grants.
   async cancel(reason?: string) {
     if (this.stopped) return
-    await this.say({ kind: 'abort', reason }).catch(() => {})
+    void this.say({ kind: 'abort', reason }).catch(() => {})
     this.stop('cancelled', reason ?? null)
   }
 
@@ -246,6 +265,7 @@ export class Sender {
     this.stopped = true
     this.phase = phase
     this.error = error
+    for (const interrupt of this.sending) interrupt()
     for (const w of [...this.waits.values()]) w.settle(RESTART)
     this.open()
     void this.revokeLeft()
@@ -279,7 +299,7 @@ export class Sender {
     this.changed()
     const planned = this.wait('plan')
     await this.say(this.manifest)
-    const plan = (await planned) as Plan
+    const plan = (await planned()) as Plan
     if (plan.id !== this.manifest.id) throw new Error('The other device answered another move')
     const done = new Set(plan.done)
     this.phase = this.paused ? 'paused' : 'moving'
@@ -347,7 +367,7 @@ export class Sender {
       this.grants.set(part, { origin: a.origin, username: a.username, id: granted.id })
       const answered = this.wait(part)
       await this.say({ kind: 'account', part, id: granted.id, grant: granted.grant })
-      const r = (await answered) as Extract<Frame, { kind: 'result' }>
+      const r = (await answered()) as Extract<Frame, { kind: 'result' }>
       // A grant the new device did not sign in with is of no use: it is revoked now.
       this.grants.delete(part)
       // An approval belongs to this exact account result. A later, unrelated
@@ -422,14 +442,14 @@ export class Sender {
       for (let at = 0; at < piece.length; at += CHUNK) {
         await this.gate()
         const chunk = piece.subarray(at, at + CHUNK)
-        await this.port.send(encodeData(chunk))
+        await this.send(encodeData(chunk))
         this.meter.add(chunk.length)
         sent += chunk.length
         this.set(id, { done: Math.min(files.bytes, sent) })
       }
     })
     await this.say({ kind: 'end', part: id })
-    const r = (await answered) as Extract<Frame, { kind: 'result' }>
+    const r = (await answered()) as Extract<Frame, { kind: 'result' }>
     this.settle(id, r.state, r.reason)
   }
 
@@ -441,12 +461,12 @@ export class Sender {
     for (let at = 0; at < bytes.length; at += CHUNK) {
       await this.gate()
       const chunk = bytes.subarray(at, at + CHUNK)
-      await this.port.send(encodeData(chunk))
+      await this.send(encodeData(chunk))
       this.meter.add(chunk.length)
       this.set(id, { done: Math.min(bytes.length, at + chunk.length) })
     }
     await this.say({ kind: 'end', part: id })
-    const r = (await answered) as Extract<Frame, { kind: 'result' }>
+    const r = (await answered()) as Extract<Frame, { kind: 'result' }>
     this.settle(id, r.state, r.reason)
   }
 }

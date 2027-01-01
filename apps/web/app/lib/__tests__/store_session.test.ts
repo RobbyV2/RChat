@@ -8,6 +8,7 @@ import { loadApiHistory, useApiDoc } from '../api_console'
 import { historyKey } from '../openapi'
 import { useStore, resetSessionCaches } from '../store'
 import { logoutAnswer, me, serverAnswer, serverDetail } from './fixtures'
+import { testAccount } from './test_account'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -52,6 +53,30 @@ afterEach(() => {
 })
 
 describe('session', () => {
+  test('trimming keeps drafts until logout, which resets session data and keeps device options', async () => {
+    const { store } = testAccount('bob')
+    const initial = store.getState()
+    expect(initial).not.toHaveProperty('feedOpen')
+    const streamer = !initial.streamer
+    store.setState({
+      streamer,
+      feedOpen: true,
+      messages: { d5: [] },
+      drafts: { d5: 'unfinished' },
+      friendCounts: { incoming: 1, outgoing: 0 },
+    })
+    store.trimWindows()
+    expect(store.getState().messages).toEqual({})
+    expect(store.getState().drafts.d5).toBe('unfinished')
+    await store.getState().logout()
+    const next = store.getState()
+    expect(next).toMatchObject({ streamer, feedOpen: false, me: null })
+    expect(next.drafts).toEqual({})
+    expect(next.drafts).not.toBe(initial.drafts)
+    expect(next.friendCounts).toEqual({ incoming: 0, outgoing: 0 })
+    expect(next.friends.list).not.toBe(initial.friends.list)
+  })
+
   test('logout sends the last read marks, then revokes the token it used', async () => {
     reply = url =>
       Response.json(

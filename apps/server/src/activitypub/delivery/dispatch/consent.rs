@@ -15,7 +15,8 @@ impl Job {
                               WHERE m.local_uid=u.uid AND m.remote=a.id AND m.kind='block')
                AND (d.post IS NULL OR EXISTS(
                     SELECT 1 FROM ap_publications p JOIN ap_follows f ON f.local_uid=p.uid
-                    WHERE p.post=d.post AND p.kind=d.kind AND p.activity=d.activity
+                    WHERE p.post=d.post AND p.activity=d.activity
+                      AND (p.kind=d.kind OR (p.kind='Update' AND d.kind='Create'))
                       AND p.uid=u.uid AND p.username=u.username AND f.remote=a.id
                       AND f.direction='in' AND f.state='accepted' AND f.activity=d.follow_id
                       AND (p.kind='Delete' OR EXISTS(
@@ -56,16 +57,22 @@ impl Job {
         sender: &str,
     ) -> Result<Option<Value>, ApiError> {
         use time::{OffsetDateTime, format_description::well_known::Rfc3339};
-        let Some(at) = sqlx::query_scalar::<_, i64>(
-            "SELECT updated_at FROM ap_publications WHERE post=$1 AND uid=$2 AND activity=$3 AND kind=$4",
+        let Some((at, kind)) = sqlx::query_as::<_, (i64, String)>(
+            "SELECT updated_at,kind FROM ap_publications WHERE post=$1 AND uid=$2 AND activity=$3",
         )
         .bind(post)
         .bind(self.uid)
         .bind(&self.activity)
-        .bind(&self.kind)
         .fetch_optional(&state.db)
-        .await? else {
+        .await?
+        else {
             return Ok(None);
+        };
+        // One revision can reach different followers as different activities.
+        let suffix = match (kind.as_str(), self.kind.as_str()) {
+            ("Update", "Create") => queue::CREATE_SUFFIX,
+            (published, queued) if published == queued => "",
+            _ => return Ok(None),
         };
         let date = OffsetDateTime::from_unix_timestamp(at)
             .ok()
@@ -80,7 +87,7 @@ impl Job {
         };
         Ok(Some(json!({
             "@context":"https://www.w3.org/ns/activitystreams",
-            "type":self.kind, "id":format!("{sender}/activities/{}", self.activity),
+            "type":self.kind, "id":format!("{sender}/activities/{}{suffix}", self.activity),
             "actor":sender, "published":date, "to":[PUBLIC],
             "cc":[format!("{sender}/followers")], "object":target,
         })))

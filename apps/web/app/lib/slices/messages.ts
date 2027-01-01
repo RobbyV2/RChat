@@ -3065,11 +3065,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         searching?.abort()
         const request = new AbortController()
         searching = request
-        let results = reset ? [] : cur.results
+        const results = reset ? [] : cur.results
         let cursor = reset ? null : (cur.cursor ?? null)
         set({ search: { results, hasMore: true, loading: true, cursor } })
         const { guest, guestServers } = get()
-        const start = results.length
+        let added = 0
         const ask = async (params: SearchParams) => {
           try {
             return await api.search(params, request.signal)
@@ -3086,8 +3086,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           try {
             page = await ask(searchParams(args, cursor, guest ? guestServers : null))
           } catch (e) {
-            if (current())
-              set({ search: { results, hasMore: true, loading: false, cursor, failed: e } })
+            if (current()) set(s => ({ search: { ...s.search, loading: false, failed: e } }))
             return
           }
           if (!current()) return
@@ -3098,13 +3097,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           }
           const open = (r: SearchResult) =>
             hostedSwitches(state, r.server, r.message.channel_id).part('message_search') !== null
-          const next = addSearchPage(results.filter(open), page.items.filter(open), page.next)
-          results = next.results
+          const kept = state.search.results.filter(open)
+          const next = addSearchPage(kept, page.items.filter(open), page.next)
+          added += next.results.length - kept.length
           cursor = page.next
-          const done =
-            !next.hasMore ||
-            results.length - start >= SEARCH_PAGE ||
-            tries + 1 >= searchTries(args.q)
+          const done = !next.hasMore || added >= SEARCH_PAGE || tries + 1 >= searchTries(args.q)
           set({ search: { ...next, loading: !done, cursor } })
           if (done) return
         }

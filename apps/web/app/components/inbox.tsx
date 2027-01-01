@@ -791,7 +791,11 @@ export function InboxHost() {
       if (!(t instanceof Element)) return
       const s = store.getState()
       if (s.confirm || s.contextMenu || s.profile) return
-      if (ref.current?.contains(t) || t.closest('[data-inbox-button], [aria-modal="true"]')) return
+      if (
+        ref.current?.contains(t) ||
+        t.closest('[data-inbox-button], [aria-modal="true"], [data-popover]')
+      )
+        return
       setOpen(false)
     }
     document.addEventListener('pointerdown', onDown, true)

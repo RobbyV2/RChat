@@ -167,6 +167,37 @@ async function remoteComposer(page: Page, css: string) {
       assert(metrics.field >= metrics.width - 1 && metrics.gap >= 0, detail)
     } else assert(metrics.field > metrics.width / 2 && metrics.gap < 0, detail)
   }
+  await row.locator('[data-file-input]').setInputFiles({
+    name: 'draft.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Attached to the channel'),
+  })
+  const attachment = page.getByText('draft.txt')
+  await attachment.waitFor()
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+    const replies = page.getByRole('button', { name: 'Replies (1)' })
+    await replies.waitFor()
+    assert(!(await field.isVisible()))
+    assert(!(await attachment.isVisible()))
+    if (width === 1280) {
+      await replies.click()
+      const reply = row.getByRole('textbox', { name: 'Reply' })
+      assert.equal(await reply.inputValue(), '')
+      assert(!(await attachment.isVisible()))
+      await reply.fill('A separate reply')
+      await page.getByRole('button', { name: 'Back to pinned messages' }).click()
+    }
+    await page.getByRole('button', { name: 'Back to messages' }).click()
+    assert.equal(await field.inputValue(), 'Remote draft')
+    assert(await attachment.isVisible())
+    assert(await send.isEnabled())
+  }
+  await page.getByRole('combobox', { name: 'Channel', exact: true }).selectOption('2')
+  assert.equal(await field.inputValue(), '')
+  assert(!(await attachment.isVisible()))
+  assert(await send.isDisabled())
 }
 
 async function forwardStability(page: Page, css: string) {

@@ -1,4 +1,5 @@
 import type { BlobStore, BlobWriter } from './blobs'
+import { sharedDatabase } from './web_storage'
 
 const DB = 'rchat_blobs'
 const STORE = 'blobs'
@@ -6,24 +7,13 @@ const STORE = 'blobs'
 // record, so a large download costs few transactions and little memory.
 const PIECE_BYTES = 4 * 1024 * 1024
 
-let opening: Promise<IDBDatabase> | null = null
-
-const open = () => {
-  opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('No IndexedDB'))
-      return
-    }
-    const req = indexedDB.open(DB, 1)
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE)
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error ?? new Error('IndexedDB failed'))
-  }).catch((e: unknown) => {
-    opening = null
-    throw e
-  })
-  return opening
-}
+const open = sharedDatabase({
+  request: () => {
+    if (typeof indexedDB === 'undefined') throw new Error('No IndexedDB')
+    return indexedDB.open(DB, 1)
+  },
+  upgrade: db => db.createObjectStore(STORE),
+})
 
 const run = async <T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest) => {
   const db = await open()

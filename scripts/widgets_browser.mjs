@@ -562,8 +562,49 @@ try {
   }
   assert.equal(await a.f.getByText('Only in the other channel').count(), 0)
   await a.f.getByText(/only while it is open/).waitFor()
-  await editor(a).fill('From the external chat frame')
-  await editor(a).press('Enter')
+  async function sendDraft(page, field, path, draft) {
+    const target = '**' + path
+    const release = Promise.withResolvers()
+    const handled = []
+    let sends = 0
+    const hold = route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      sends++
+      const resumed = release.promise.then(() => route.continue())
+      handled.push(resumed)
+      return resumed
+    }
+    await page.route(target, hold)
+    try {
+      await field.fill(draft)
+      for (const input of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+        await field.dispatchEvent('keydown', { key: 'Enter', ...input })
+        assert.ok(await field.isEditable())
+      }
+      await Promise.all([
+        page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname.endsWith(path)),
+        field.press('Enter'),
+      ])
+      assert.ok(await field.evaluate(el => el === document.activeElement && el.readOnly))
+      await page.keyboard.press('x')
+      await page.keyboard.press('Enter')
+      assert.equal(await field.inputValue(), draft)
+    } finally {
+      release.resolve()
+      await Promise.all(handled)
+      await page.unroute(target, hold)
+    }
+    assert.equal(sends, 1)
+    await until(() => field.isEditable(), 'Guest composer did not finish sending')
+    assert.equal(await field.inputValue(), '')
+    assert.ok(await field.evaluate(el => el === document.activeElement))
+  }
+  await sendDraft(
+    a.p,
+    editor(a),
+    '/widgets/' + chat.id + '/messages',
+    'From the external chat frame'
+  )
   await b.f.getByText('From the external chat frame').waitFor()
   await editor(a).fill('Another message in memory')
   await editor(a).press('Enter')
@@ -1328,8 +1369,12 @@ try {
     }
     if (enabled) {
       const field = bar.getByRole('combobox', { name: 'Message as a guest' })
-      await field.fill('Guest main screen on a phone')
-      await field.press('Enter')
+      await sendDraft(
+        screen,
+        field,
+        '/channels/' + text + '/guest-messages',
+        'Guest main screen on a phone'
+      )
       await b.f.getByText('Guest main screen on a phone').waitFor()
     }
   }

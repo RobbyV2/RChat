@@ -209,13 +209,20 @@ describe('union, lazy and methods', () => {
     expect(newer(union(int(), choice('a')).parse('b'))).toBe(true)
   })
 
-  test('lazy allows a shape to contain itself', () => {
+  test('lazy builds a recursive shape once and parses each input independently', () => {
     interface Node {
       kids: Node[]
     }
-    const node: Schema<Node> = obj({ kids: lazy(() => node).array() })
+    let builds = 0
+    const node: Schema<Node> = lazy(() => {
+      builds++
+      return obj({ kids: node.array() })
+    })
+    expect(builds).toBe(0)
     expect(value(node.parse({ kids: [{ kids: [] }] }))).toEqual({ kids: [{ kids: [] }] })
     expect(issue(node.parse({ kids: [{ kids: 1 }] }))).toBe('kids[0].kids: expected a list')
+    expect(value(node.parse({ kids: [] }))).toEqual({ kids: [] })
+    expect(builds).toBe(1)
   })
 
   test('refine adds a check and map changes the value', () => {

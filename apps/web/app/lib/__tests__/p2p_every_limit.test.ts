@@ -69,6 +69,9 @@ class StepClock implements Clock {
   t = 1_700_000_000_000
   private timers = new Map<number, { at: number; fn: () => void }>()
   private next = 1
+  get pending() {
+    return this.timers.size
+  }
   now = () => this.t
   set = (fn: () => void, ms: number) => {
     this.timers.set(this.next, { at: this.t + ms, fn })
@@ -278,6 +281,91 @@ describe('limits that reach their readers', () => {
     await m.servers.messages.redact(room, id)
     await pump(clock, async () => (await tokens()).length === 0, 'rows gone', 1000)
   }, 60_000)
+
+  const gossipTimers = () => {
+    const clock = new StepClock()
+    let cleared = 0
+    const clear = clock.clear
+    clock.clear = h => {
+      cleared++
+      clear(h)
+    }
+    const left: string[] = []
+    const state = { ticks: 0, onTick: () => {} }
+    const gossip = new Gossip({
+      clock,
+      random: () => 0.5,
+      me: () => 'me',
+      rooms: () => [],
+      members: () => [],
+      may: () => false,
+      shared: () => 0,
+      moderator: () => false,
+      sessions: () => [],
+      certs: () => null,
+      link: () => null,
+      unlink: () => {},
+      links: room => {
+        left.push(room)
+        return []
+      },
+      linksOn: () => [],
+      onPresence: () => {},
+      onTyping: () => {},
+      onTick: () => {
+        state.ticks++
+        state.onTick()
+      },
+      limits: { tickMs: 10, presenceMs: 20, resampleMs: 50, leaveMs: 5 },
+    })
+    return { clock, gossip, left, state, cleared: () => cleared }
+  }
+
+  test('gossip retires completed ticks and leaves, and cancels the pending leave on stop', () => {
+    const { clock, gossip, left, state, cleared } = gossipTimers()
+    const room = 'R'.repeat(43)
+    gossip.start()
+    gossip.leave(room)
+    clock.to(clock.now() + 4)
+    expect(left).toEqual([])
+    clock.to(clock.now() + 1)
+    expect(left).toEqual([room])
+    clock.to(clock.now() + 995)
+    expect(left).toEqual([room])
+    expect(state.ticks).toBe(120)
+    gossip.leave(room)
+    gossip.stop()
+    gossip.stop()
+    expect(cleared()).toBe(4)
+    expect(clock.pending).toBe(0)
+    gossip.leave(room)
+    expect(clock.pending).toBe(0)
+    gossip.start()
+    gossip.start()
+    clock.to(clock.now() + 10)
+    expect(state.ticks).toBe(121)
+    expect(left).toEqual([room])
+    gossip.stop()
+  })
+
+  test('stopping or restarting from a gossip tick retires the old timer loop', () => {
+    const { clock, gossip, state } = gossipTimers()
+    gossip.start()
+    state.onTick = () => gossip.stop()
+    clock.to(clock.now() + 10)
+    expect(clock.pending).toBe(0)
+    gossip.start()
+    state.onTick = () => {
+      gossip.stop()
+      gossip.start()
+      state.onTick = () => {}
+    }
+    clock.to(clock.now() + 20)
+    expect(state.ticks).toBe(3)
+    expect(clock.pending).toBe(3)
+    gossip.stop()
+    expect(clock.pending).toBe(0)
+  })
 
   test('gossip asks at most `gossip.candidates` members for links a tick', () => {
     const asked = (candidates?: number) => {

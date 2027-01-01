@@ -135,7 +135,7 @@ export const pageLoader = (epochs: Record<string, number>, sessionMark: () => ob
     try {
       page = await fetchPage(base.cursor ?? null)
     } catch (e) {
-      if (current()) write({ ...base, loading: false })
+      if (current()) write({ ...read(), loading: false })
       throw e
     }
     if (!current()) return

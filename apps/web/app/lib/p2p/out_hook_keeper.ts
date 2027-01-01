@@ -118,11 +118,12 @@ export const startP2pOutHooks = (account: AccountSession, app: P2pApp) => {
     const queue = waiting.get(room) ?? []
     if (!queue.length) return true
     const view = roomOf(room)
-    const hooks = (kept ?? []).filter(
-      k => k.room === room && k.enabled && keepingOut(k, me, view) === 'keep'
-    )
     let sent = true
-    for (const hook of hooks) {
+    for (const hook of kept ?? []) {
+      if (hook.room !== room || hook.ik !== me || !hook.enabled) continue
+      const state = keepingOut(hook, me, view)
+      if (state === 'wait') return false
+      if (state === 'drop') continue
       const events = view?.outHooks.find(h => h.id === hook.hook)?.events ?? []
       for (const batch of batches(queue, events, hook.hook)) {
         if (!on()) return false

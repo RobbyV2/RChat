@@ -50,11 +50,21 @@ export const createReadQueue = (opts: {
   let timer: Cancel | null = null
   let troubled = false
 
-  const settled = (scope: string) => {
-    failures.delete(scope)
+  const settled = (scope?: string) => {
+    if (scope === undefined) failures.clear()
+    else failures.delete(scope)
     if (!troubled || failures.size > 0) return
     troubled = false
     opts.trouble?.(null)
+  }
+
+  const drop = (scope: string) => {
+    queue.delete(scope)
+    if (!queue.size) {
+      timer?.()
+      timer = null
+    }
+    settled(scope)
   }
 
   const send = (scope: string, id: number) => {
@@ -131,12 +141,10 @@ export const createReadQueue = (opts: {
       schedule()
     },
     seen: (scope, id) => {
-      if (id > (sent.get(scope) ?? 0)) sent.set(scope, id)
-      const cur = queue.get(scope)
-      if (cur && cur.id <= id) {
-        queue.delete(scope)
-        failures.delete(scope)
-      }
+      if (id < (sent.get(scope) ?? 0)) return
+      sent.set(scope, id)
+      active.delete(scope)
+      if (id >= (queue.get(scope)?.id ?? 0)) drop(scope)
     },
     flush,
     clear: () => {
@@ -145,15 +153,14 @@ export const createReadQueue = (opts: {
       timer = null
       queue.clear()
       sent.clear()
-      failures.clear()
+      settled()
     },
     queued: () => queue.size,
     pending: scope => Math.max(queue.get(scope)?.id ?? 0, sent.get(scope) ?? 0),
     rewind: (scope, id) => {
       active.delete(scope)
-      queue.delete(scope)
-      failures.delete(scope)
       if ((sent.get(scope) ?? 0) > id) sent.set(scope, id)
+      drop(scope)
     },
   }
 }

@@ -79,26 +79,23 @@ export const splitFile = async (
   max = FILE_MAX
 ): Promise<{ text: string; rest: Blob } | null> => {
   const reader = file.stream().getReader()
-  const parts: Uint8Array[] = []
+  const decoder = new TextDecoder()
+  let text = ''
   let size = 0
-  let end = -1
   try {
-    while (end < 0) {
+    for (;;) {
       const { done, value } = await reader.read()
-      if (done) break
+      if (done) return { text: text + decoder.decode(), rest: new Blob([]) }
       const nl = value.indexOf(0x0a)
-      if (nl >= 0) {
-        parts.push(value.subarray(0, nl))
-        end = size + nl
-      } else parts.push(value)
       size += nl >= 0 ? nl : value.length
       if (size > max) return null
+      if (nl >= 0)
+        return { text: text + decoder.decode(value.subarray(0, nl)), rest: file.slice(size + 1) }
+      text += decoder.decode(value, { stream: true })
     }
   } finally {
     void reader.cancel().catch(() => {})
   }
-  const text = new TextDecoder().decode(await new Blob(parts as BlobPart[]).arrayBuffer())
-  return { text, rest: end < 0 ? new Blob([]) : file.slice(end + 1) }
 }
 const SERVERS_MAX = 1000
 const DMS_MAX = 1000

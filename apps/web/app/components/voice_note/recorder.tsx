@@ -116,20 +116,16 @@ export function VoiceRecorder({ disabled, maxBytes, trigger, onRecorded }: Props
       { once: true }
     )
     window.addEventListener('pagehide', take.abort, { signal })
-    document.addEventListener(
-      'visibilitychange',
-      () => {
-        if (document.hidden) take.abort()
-      },
-      { signal }
-    )
     setStep({ kind: 'asking' })
     void recordVoice({
       signal,
       time: account.time,
       device: account.voiceDevices.current('audioinput'),
       maxBytes: limit,
-      update: next => !signal.aborted && setStep(next),
+      update: next => {
+        if (next.kind === 'finishing') take.finishCapture()
+        if (!signal.aborted) setStep(next)
+      },
     }).then(
       file => (take.valid() ? setStep({ kind: 'preview', file }) : take.abort()),
       error => {

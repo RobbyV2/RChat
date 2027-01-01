@@ -138,7 +138,12 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
       typeof document.addEventListener === 'function'
     )
       listen(window, document)
-    await sch.start()
+    try {
+      await sch.start()
+    } catch (error) {
+      if (state.scheduled === sch) await stopScheduled()
+      throw error
+    }
     if (!alive() && state.scheduled === sch) await stopScheduled()
   }
 

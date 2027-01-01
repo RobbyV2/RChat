@@ -1088,8 +1088,13 @@ const CHECKS: Record<string, () => Promise<void>> = {
     const owner = await at(alice, 'desktop', 'dark', n, general)
     const sender = await at(bob, 'phone', 'light', n, general)
     const reply = sender.locator('[data-message-list] [data-only-you]').filter({ hasText: text })
+    const ready = async (page: Page) => {
+      await composer(page).waitFor()
+      await page.locator('[title="Live"]:visible').first().waitFor()
+    }
     const send = (content: string) =>
       api('POST', `/channels/${general}/messages`, { content }, bob.token)
+    await Promise.all([ready(owner), ready(sender)])
     const before = await send('A greeting')
     await reply.waitFor()
     await reply.getByText('Only you can see this', { exact: true }).waitFor()
@@ -1121,6 +1126,7 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await reply.waitFor({ state: 'detached' })
     await sender.reload({ waitUntil: 'domcontentloaded' })
     await sender.locator(`[data-mid="${after.id}"]`).waitFor()
+    await ready(sender)
     await send('Another greeting')
     await reply.waitFor()
     const removed = dismissed()
@@ -1341,11 +1347,23 @@ const CHECKS: Record<string, () => Promise<void>> = {
       const panel = page.getByRole('dialog', { name: 'Inbox', exact: true })
       await panel.getByRole('tab', { name: 'Letters' }).click()
       const click = (name: string) => panel.getByRole('button', { name, exact: true }).click()
-      const field = (name: string) => panel.getByRole('textbox', { name, exact: true })
+      const field = (name: string) =>
+        panel.getByRole(name === 'To' ? 'combobox' : 'textbox', { name, exact: true })
+      const folder = async (name: string) => {
+        const rail = panel.getByRole('navigation', { name: 'Letter folders' })
+        if (await rail.isVisible()) {
+          await rail.getByText(name, { exact: true }).click()
+          return
+        }
+        await panel.getByRole('button', { name: /choose folder/i }).click()
+        const picker = page.getByRole('dialog', { name: 'Letter folders' })
+        await picker.getByText(name, { exact: true }).click()
+        await picker.waitFor({ state: 'hidden' })
+      }
       const row = panel.getByText(subject, { exact: true })
       const read = (text: string) =>
         panel.getByRole('article').getByText(text, { exact: true }).waitFor()
-      return { page, panel, click, field, row, read }
+      return { page, panel, click, field, row, read, folder }
     }
     const sender = await open(alice, 'desktop')
     await sender.click('New letter')
@@ -1354,7 +1372,7 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await sender.field('Message').fill(question)
     await sender.click('Send')
     await sender.panel.getByText('Letter sent.', { exact: true }).waitFor()
-    await sender.click('Sent')
+    await sender.folder('Sent')
     await sender.row.waitFor()
     await looked(sender.page, 'letters-sent-desktop')
 
@@ -1370,17 +1388,20 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await recipient.row.click()
     await recipient.read(answer)
     await recipient.click('More letter actions')
+    const actions = recipient.page.getByRole('dialog', { name: 'More letter actions' })
+    await actions.getByRole('button', { name: 'Close actions' }).click()
+    await actions.waitFor({ state: 'hidden' })
     await recipient.click('Archive')
     await recipient.panel.getByText('Letter archived.', { exact: true }).waitFor()
     await recipient.row.waitFor({ state: 'hidden' })
-    await recipient.click('Archive')
+    await recipient.folder('Archive')
     await recipient.row.click()
     await recipient.read(question)
     await recipient.read(answer)
     await looked(recipient.page, 'letters-archive-phone')
 
     // Archiving one copy leaves the other person's inbox intact.
-    await sender.click('Inbox')
+    await sender.folder('Inbox')
     await sender.row.click()
     await sender.read(answer)
     await looked(sender.page, 'letters-reply-desktop')

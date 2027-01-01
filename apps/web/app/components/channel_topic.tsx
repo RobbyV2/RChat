@@ -12,6 +12,7 @@ import { Anchored, CloseButton, FieldError, Masked, useOwnServer } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { Row, Surface, Stack, Inset } from './layout'
 import { Covered } from './covered'
+import { useSettingText } from './settings_fields'
 
 export function AnnouncementIcon({ size, className }: { size: number; className: string }) {
   return (
@@ -263,34 +264,12 @@ export function TopicEditor({
   max?: number
   save: (topic: string) => Promise<string | null>
 }) {
-  const [text, setText] = useState(saved)
-  const [seen, setSeen] = useState(saved)
-  if (seen !== saved) {
-    setSeen(saved)
-    if (text === seen) setText(saved)
-  }
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const { text, edit, save, error, done, busy } = useSettingText(saved)
   const id = useId()
 
   const count = charCount(cleanTopic(text))
   const over = count > max
   const changed = cleanTopic(text) !== saved
-
-  const save = async () => {
-    if (over) {
-      setError(`Topic must be at most ${max} characters`)
-      return
-    }
-    setBusy(true)
-    const err = await keep(text)
-    setBusy(false)
-    setError(err)
-    if (err) return
-    setDone(true)
-    setText(cleanTopic(text))
-  }
 
   return (
     <Stack gap="sm">
@@ -301,11 +280,7 @@ export function TopicEditor({
         id={id}
         rows={3}
         value={text}
-        onChange={e => {
-          setText(e.target.value)
-          setError(null)
-          setDone(false)
-        }}
+        onChange={e => edit(e.target.value)}
         placeholder="What is this channel about?"
         aria-invalid={over || error !== null}
         aria-describedby={error ? `${id}-count ${id}-error` : `${id}-count`}
@@ -327,21 +302,13 @@ export function TopicEditor({
         </span>
       </Row>
       <Row gap="sm" justify="end">
-        <Button
-          size="md"
-          onClick={() => {
-            setText(saved)
-            setError(null)
-            setDone(false)
-          }}
-          disabled={text === saved}
-        >
+        <Button size="md" onClick={() => edit(null)} disabled={text === saved}>
           Cancel
         </Button>
         <Button
           variant="filled"
           size="md"
-          onClick={() => void save()}
+          onClick={() => void save(keep, over ? `Topic must be at most ${max} characters` : null)}
           disabled={busy || over || !changed}
         >
           Save

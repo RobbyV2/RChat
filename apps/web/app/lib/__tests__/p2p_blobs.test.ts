@@ -1,5 +1,6 @@
 import { madeHere } from '../photo_details'
-import { flush, waitUntil } from './helpers/test_clock'
+import { flush, testClock, waitUntil } from './helpers/test_clock'
+import { own } from './helpers/fixture'
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { Hub, makeNode, ManualClock, settle, waitFor } from './p2p_net'
@@ -20,7 +21,7 @@ import {
   type BlobsDeps,
 } from '../p2p/blobs'
 import { gifFrames, GIF_FRAMES, imageSize, inlineImageOk } from '../sniff'
-import { imageFits, UrlCache } from '../p2p/files'
+import { imageFits, previewOf, UrlCache } from '../p2p/files'
 import { BLOCK, blobRoot, EMPTY_ROOT, hashBlob, hashBytes, TAG_BLOB } from '../p2p/hashing'
 import { buildEvent, validate } from '../p2p/event_v1'
 import { LIMITS as EV, type Attachment } from '../p2p/content'
@@ -1976,6 +1977,77 @@ describe('images, the gate, forwards, late chunks, auto-download limits', () => 
     await a.dms.send(await a.dms.room(a.dms.roomFor(b.node.ik)), { body: 'new day', att: [ae] })
     await eventually(async () => !!(await b.dms.blobs.record(ae.h))?.done, 'new day')
   }, 60_000)
+})
+
+describe('attachment preview resources', () => {
+  const replace = (target: object, key: string, value: unknown) => {
+    own(Object.getOwnPropertyDescriptor(target, key), old => {
+      if (old) Object.defineProperty(target, key, old)
+      else Reflect.deleteProperty(target, key)
+    })
+    Object.defineProperty(target, key, { configurable: true, value })
+  }
+
+  class Media {
+    src = ''
+    currentTime = 0
+    duration = 2.125
+    videoWidth = 500
+    videoHeight = 300
+    onerror: (() => void) | null = null
+    onloadedmetadata: (() => void) | null = null
+    onseeked: (() => void) | null = null
+    resets = 0
+    removeAttribute(key: string) {
+      if (key === 'src') this.src = ''
+    }
+    load() {
+      this.resets++
+    }
+  }
+
+  for (const outcome of ['metadata timeout', 'seek timeout', 'error', 'audio', 'video']) {
+    test(`the timer, media element and object URL are released after ${outcome}`, async () => {
+      const clock = testClock()
+      const media = new Media()
+      const revoked: string[] = []
+      replace(globalThis, 'HTMLVideoElement', Media)
+      replace(globalThis, 'document', { createElement: () => media })
+      replace(URL, 'createObjectURL', () => 'blob:preview')
+      replace(URL, 'revokeObjectURL', (url: string) => revoked.push(url))
+      const file = new File([], outcome === 'audio' ? 'sound.mp3' : 'clip.mp4')
+      const pending = previewOf(file, { ...LOCAL.files, qualities: [] })
+      expect(media.src).toBe('blob:preview')
+      if (outcome === 'error') media.onerror!()
+      else if (outcome !== 'metadata timeout') media.onloadedmetadata!()
+      if (outcome === 'video' || outcome === 'seek timeout') expect(media.currentTime).toBe(0.5)
+      if (outcome === 'video') media.onseeked!()
+      if (outcome.endsWith('timeout')) clock.advance(LOCAL.files.timeoutMs)
+      const preview = await pending
+      if (outcome === 'video') expect(preview).toMatchObject({ dur: 2125, w: 500, h_px: 300 })
+      else if (outcome === 'audio') expect(preview.dur).toBe(2125)
+      else expect(preview).toEqual({})
+      expect(clock.pending).toBe(0)
+      expect(revoked).toEqual(['blob:preview'])
+      expect([media.src, media.resets]).toEqual(['', 1])
+      expect([media.onerror, media.onloadedmetadata, media.onseeked]).toEqual([null, null, null])
+    })
+  }
+
+  test('an image decoded after the preview deadline is closed', async () => {
+    const clock = testClock()
+    const bitmap = Promise.withResolvers<{ close: () => void }>()
+    let closed = 0
+    replace(globalThis, 'createImageBitmap', () => bitmap.promise)
+    const pending = previewOf(new File([jpeg(100, 80)], 'image.jpg'), LOCAL.files)
+    await flush()
+    expect(clock.pending).toBe(1)
+    clock.advance(LOCAL.files.timeoutMs)
+    expect(await pending).toEqual({})
+    bitmap.resolve({ close: () => closed++ })
+    await flush()
+    expect(closed).toBe(1)
+  })
 })
 
 describe('object URLs of shown files', () => {

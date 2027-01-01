@@ -13,7 +13,13 @@ const isBoundary = (text: string, i: number) => {
   return /[\s#@/_\-.:>(·]/.test(prev) || (/[a-z]/.test(prev) && /[A-Z]/.test(text[i]))
 }
 
-const word = (q: string, text: string, lower: string): FuzzyHit | null => {
+const word = (
+  q: string,
+  text: string,
+  lower: string,
+  hits?: number[],
+  preferStarts = true
+): number | null => {
   const at = lower.indexOf(q)
   if (at !== -1) {
     let start = at
@@ -24,54 +30,77 @@ const word = (q: string, text: string, lower: string): FuzzyHit | null => {
         break
       }
     }
-    const hits = Array.from({ length: q.length }, (_, k) => start + k)
-    const score =
+    if (hits) for (let k = 0; k < q.length; k++) hits.push(start + k)
+    return (
       q.length * 4 + (start === 0 ? 30 : isBoundary(text, start) ? 18 : 6) - Math.min(start, 20) / 4
-    return { score, hits }
+    )
   }
-  const hits: number[] = []
+  const offset = hits?.length ?? 0
+  let skipped = false
+  let prev: number | undefined
   let score = 0
   let from = 0
   for (const ch of q) {
-    let found = -1
-    // A word start ahead wins over the next plain occurrence.
-    for (let i = lower.indexOf(ch, from); i !== -1; i = lower.indexOf(ch, i + 1)) {
-      if (found === -1) found = i
-      if (isBoundary(text, i)) {
-        found = i
-        break
-      }
-      if (hits.length && i === hits[hits.length - 1] + 1) break
+    let found = lower.indexOf(ch, from)
+    if (found === -1) {
+      // A preferred word start can leave too few letters. Retry this word at the earliest hits.
+      if (!skipped) return null
+      if (hits) hits.length = offset
+      return word(q, text, lower, hits, false)
     }
-    if (found === -1) return null
-    const prev = hits[hits.length - 1]
+    if (preferStarts && (prev === undefined || found !== from) && !isBoundary(text, found)) {
+      for (let i = lower.indexOf(ch, found + 1); i !== -1; i = lower.indexOf(ch, i + 1)) {
+        if (isBoundary(text, i)) {
+          skipped = true
+          found = i
+          break
+        }
+      }
+    }
     score += 1
     if (prev !== undefined && found === prev + 1) score += 3
     if (isBoundary(text, found)) score += 5
     if (prev !== undefined) score -= Math.min(found - prev - 1, 10) * 0.2
-    hits.push(found)
-    from = found + 1
+    hits?.push(found)
+    if (ch.length === 2) hits?.push(found + 1)
+    from = found + ch.length
+    prev = from - 1
   }
-  return { score, hits }
+  return score
 }
 
-export const fuzzy = (query: string, text: string): FuzzyHit | null => {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return { score: 0, hits: [] }
-  const lower = text.toLowerCase()
-  let score = 0
-  const hits = new Set<number>()
-  for (const w of words) {
-    const hit = word(w, text, lower)
-    if (!hit) return null
-    score += hit.score
-    for (const h of hit.hits) hits.add(h)
+// Prepare the query once per list. Only titles need highlight positions.
+export const fuzzyMatcher = (query: string) => {
+  const words = query.toLowerCase().split(/\s+/)
+  const phrase = words.join(' ')
+  const terms = words.filter(Boolean)
+  const exact = phrase.trim()
+  const score = (text: string, hits?: number[]) => {
+    if (!terms.length) return 0
+    const lower = text.toLowerCase()
+    let total = 0
+    for (const w of terms) {
+      const value = word(w, text, lower, hits)
+      if (value === null) return null
+      total += value
+    }
+    if (lower === exact) total += 40
+    // Shorter texts win ties.
+    return total - Math.min(text.length, 200) / 40
   }
-  if (lower === words.join(' ')) score += 40
-  // Shorter texts win ties.
-  score -= Math.min(text.length, 200) / 40
-  return { score, hits: [...hits].sort((a, b) => a - b) }
+  const match = (text: string): FuzzyHit | null => {
+    const hits: number[] = []
+    const value = score(text, hits)
+    if (value === null) return null
+    return {
+      score: value,
+      hits: terms.length > 1 ? [...new Set(hits)].sort((a, b) => a - b) : hits,
+    }
+  }
+  return { words, phrase, match, score }
 }
+
+export const fuzzy = (query: string, text: string) => fuzzyMatcher(query).match(text)
 
 // `text` split into runs that matched and runs that did not, for highlighting.
 export const fuzzyParts = (text: string, hits: number[]) => {

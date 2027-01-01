@@ -131,12 +131,11 @@ export const pressStep = (press: Press, input: PressInput): [Press, PressOutput]
       if (phase === 'held') return [{ ...press, phase: 'idle', guardUntil: 0 }, out()]
       return phase === 'idle' ? [{ ...press, guardUntil: 0 }, out()] : [press, out()]
     case 'touch':
-      if (input.touches === 1)
-        return [
-          { ...press, phase: 'idle', guardUntil: 0 },
-          out({ clear: phase === 'pending', drag: dropped(phase) }),
-        ]
-      return [busy(phase) ? press : { ...press, guardUntil: 0 }, out()]
+      if (input.touches !== 1 && busy(phase)) return [press, out()]
+      return [
+        { ...press, phase: 'idle', guardUntil: 0 },
+        out({ clear: phase === 'pending', drag: dropped(phase) }),
+      ]
   }
 }
 

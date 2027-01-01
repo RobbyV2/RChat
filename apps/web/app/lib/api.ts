@@ -1,4 +1,4 @@
-import { readStart } from './api/read_start'
+import { byteLimit, readStart } from './api/read_start'
 import { waitForNetwork } from './platform/network_status'
 import { shellInfo } from './platform/desktop'
 import type { WidgetConfig } from './widgets'
@@ -732,18 +732,8 @@ export class ApiClient {
       throw tooLarge()
     }
     if (!res.body) return res.blob()
-    let received = 0
-    const bounded = res.body.pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          received += chunk.byteLength
-          if (received > maxBytes) throw tooLarge()
-          controller.enqueue(chunk)
-        },
-      })
-    )
-    const blob = await new Response(bounded).blob()
-    return blob.slice(0, blob.size, res.headers.get('Content-Type') ?? '')
+    const bounded = res.body.pipeThrough(byteLimit(maxBytes, tooLarge))
+    return new Response(bounded, { headers: res.headers }).blob()
   }
 
   private async file(

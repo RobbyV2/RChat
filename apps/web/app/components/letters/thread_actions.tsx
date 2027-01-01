@@ -57,7 +57,10 @@ export function ThreadActions({ scope, folder, items, actions, changed, onBusy, 
       .map(item => [item.cid, item])
   )
   const picker = useRowSelection([...rows.keys()], LIMITS.selection, scope)
-  const [failed, setFailed] = useState(0)
+  const [failedIds, setFailedIds] = useState<readonly string[] | null>(null)
+  const failed = failedIds?.length ?? 0
+  if (failedIds?.some(id => !picker.keys.has(id)))
+    setFailedIds(failedIds.filter(id => picker.keys.has(id)))
   const [updating, setUpdating] = useState(0)
   const busy = updating > 0
   const callbacks = useRef({ onBusy, changed })
@@ -66,7 +69,7 @@ export function ThreadActions({ scope, folder, items, actions, changed, onBusy, 
   })
   const pending = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
-    setFailed(0)
+    setFailedIds(null)
     setUpdating(0)
     return () => {
       if (!pending.current) return
@@ -82,7 +85,7 @@ export function ThreadActions({ scope, folder, items, actions, changed, onBusy, 
     const job = new AbortController()
     pending.current = job
     callbacks.current.onBusy?.(true)
-    setFailed(0)
+    setFailedIds(null)
     setUpdating(ids.length)
     const done: string[] = []
     const retry: string[] = []
@@ -100,7 +103,7 @@ export function ThreadActions({ scope, folder, items, actions, changed, onBusy, 
       }
       if (job.signal.aborted || session.aborted) return
       picker.replace(retry)
-      setFailed(retry.length)
+      setFailedIds(retry.length ? retry : null)
       callbacks.current.changed(op, done)
     } finally {
       if (pending.current === job) {
@@ -194,7 +197,7 @@ export function ThreadActions({ scope, folder, items, actions, changed, onBusy, 
           />
         </Row>
       )}
-      {!!failed && count > 0 && (
+      {!!failed && (
         <FieldError
           message={
             failed === 1

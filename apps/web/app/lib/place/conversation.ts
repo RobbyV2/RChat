@@ -7,10 +7,10 @@ import { displayName, shieldOf, type Contact, type Shield } from '../p2p/contact
 import { dmRoomId } from '../p2p/dm'
 import type { Presence } from '../p2p/node'
 import { asAccount, type Person } from '../people'
-import { scopePings } from '../pings'
-import { badgePings, scopeMuted, scopeUnread, unreadMentions } from '../selectors'
+import { scopeMuted, scopePingCount, scopeUnread, unreadMentions } from '../selectors'
 import { listedMentions, listedStore } from '../p2p/inbox_source'
 import { rowTypers } from '../typing_rows'
+import type { DmSummary } from '../types'
 import { defineFeature, unsupported } from './feature'
 import { built, type Live } from './live'
 import type { HostedDm, P2pDm } from './place'
@@ -53,6 +53,42 @@ export interface Conversation {
 
 const NONE: readonly string[] = []
 
+const missing = (scope: NotifyScope): ConversationState => ({
+  ready: false,
+  face: { kind: 'key', ik: '' },
+  name: p2pName(''),
+  withUsername: false,
+  scope,
+  muted: false,
+  unread: false,
+  pings: 0,
+  typers: NONE,
+  self: false,
+  contact: null,
+})
+
+// Index only as far as the rows need. A peer room also depends on our identity.
+function lookup<T, K>(key: (item: T, me: string) => K) {
+  const lists = new WeakMap<T[], { me: string; rows: Map<K, T>; next: number }>()
+  return (list: T[], id: K, me = '') => {
+    let index = lists.get(list)
+    if (index?.me !== me) {
+      index = { me, rows: new Map(), next: 0 }
+      lists.set(list, index)
+    }
+    while (!index.rows.has(id) && index.next < list.length) {
+      const item = list[index.next]
+      const k = key(item, me)
+      if (!index.rows.has(k)) index.rows.set(k, item)
+      index.next++
+    }
+    return index.rows.get(id)
+  }
+}
+
+const byId = lookup((dm: DmSummary) => dm.id)
+const byRoom = lookup((c: Contact, me) => dmRoomId(me, c.ik))
+
 const keep = () => {
   let held: readonly string[] = NONE
   return (next: readonly string[]) => {
@@ -72,30 +108,19 @@ const hosted = ({ account, dmId }: HostedDm): Conversation => {
       () => {
         const s = initial ? store.getInitialState() : store.getState()
         return [
-          s.dms.find(d => d.id === dmId),
-          s.reads,
+          byId(s.dms, dmId),
+          s.reads[key],
           s.notifyPrefs,
-          s.pings,
+          scopePingCount(s, key),
+          unreadMentions(s).scopes.has(key),
           s.typing[key],
           s.typingOn,
+          s.blocked,
         ] as const
       },
-      ([dm]): ConversationState => {
+      ([dm, , , pings, mentioned]): ConversationState => {
         const s = initial ? store.getInitialState() : store.getState()
-        if (!dm)
-          return {
-            ready: false,
-            face: { kind: 'key', ik: '' },
-            name: p2pName(''),
-            withUsername: false,
-            scope,
-            muted: false,
-            unread: false,
-            pings: 0,
-            typers: NONE,
-            self: false,
-            contact: null,
-          }
+        if (!dm) return missing(scope)
         const user = asAccount(dm.other, 'dm')
         return {
           ready: true,
@@ -105,8 +130,8 @@ const hosted = ({ account, dmId }: HostedDm): Conversation => {
           scope,
           muted: scopeMuted(s, scope),
           unread: scopeUnread(s, key),
-          pings: scopePings(badgePings(s), key),
-          mentioned: unreadMentions(s).scopes.has(key),
+          pings,
+          mentioned,
           typers: typing(rowTypers(s, [key], null).names),
           self: dm.is_self,
           contact: null,
@@ -126,7 +151,7 @@ const hosted = ({ account, dmId }: HostedDm): Conversation => {
       void store.getState().openDm(dmId, switching ? 'replace' : 'push')
     },
     menu: (x, y, where = 'sidebar') => {
-      const dm = store.getState().dms.find(d => d.id === dmId)
+      const dm = byId(store.getState().dms, dmId)
       if (dm) openActionMenu(x, y, { kind: 'dm', dm, where }, undefined, account)
     },
   }
@@ -146,7 +171,7 @@ const peer = (place: P2pDm): Conversation => {
   const { store } = account
   const scope: NotifyScope = { kind: 'p2p', room }
   const contactOf = (p: ReturnType<typeof useP2p.getState>) =>
-    p.me ? p.contacts.find(c => dmRoomId(p.me!, c.ik) === room) : undefined
+    p.me ? byRoom(p.contacts, room, p.me) : undefined
   const state = (initial: boolean) =>
     built(
       () => {
@@ -160,27 +185,15 @@ const peer = (place: P2pDm): Conversation => {
           p.typing[room],
           s.typingOn,
           s.notifyPrefs,
-          listedMentions(app, p),
+          listedMentions(app, p).has(room),
         ] as const
       },
-      ([c, summary, presence, typing, typingOn, prefs, mentions]): ConversationState => {
-        if (!c)
-          return {
-            ready: false,
-            face: { kind: 'key', ik: '' },
-            name: p2pName(''),
-            withUsername: false,
-            scope,
-            muted: false,
-            unread: false,
-            pings: 0,
-            typers: NONE,
-            self: false,
-            contact: null,
-          }
+      ([c, summary, presence, typing, typingOn, prefs, mentioned]): ConversationState => {
+        if (!c) return missing(scope)
         const mutual = c.state === 'mutual'
         const now = account.time.now()
         const muted = mutedOf(prefs, scope, now)
+        const pings = mutual && summary && badgeOf(prefs, scope) ? summary.pings : 0
         return {
           ready: true,
           face: { kind: 'key', ik: c.ik },
@@ -189,8 +202,8 @@ const peer = (place: P2pDm): Conversation => {
           scope: mutual ? scope : null,
           muted,
           unread: mutual && !!summary && summary.unread > 0 && !muted,
-          pings: mutual && summary && badgeOf(prefs, scope) ? summary.pings : 0,
-          mentioned: mutual && !!summary?.pings && badgeOf(prefs, scope) && mentions.has(room),
+          pings,
+          mentioned: !!pings && mentioned,
           typers: mutual && typingOn && (typing ?? []).includes(c.ik) ? [displayName(c)] : NONE,
           self: false,
           contact: {

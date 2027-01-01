@@ -970,30 +970,56 @@ pub(crate) async fn mine(
     })
 }
 
-/// Lets in the pending members whose remaining requirements were only waiting times that have
-/// passed, at most `PER_SWEEP` a call. Answers how many it let in.
-pub async fn admit_due(state: &AppState) -> sqlx::Result<usize> {
-    const PER_SWEEP: i64 = 500;
-    if !Settings::cached(&state.db)
-        .await
-        .on(Feature::ServerOnboarding)
-    {
-        return Ok(0);
+/// Continue past members who still owe answers so they cannot block later arrivals.
+#[derive(Default)]
+pub struct AdmissionSweep {
+    after: Option<(i64, String, String)>,
+}
+
+impl AdmissionSweep {
+    pub async fn admit_due(&mut self, state: &AppState) -> sqlx::Result<usize> {
+        self.page(state, 500).await
     }
-    let rows = sqlx::query("SELECT m.server, m.username FROM members m JOIN server_onboarding so ON so.server = m.server WHERE m.gate = 1 AND so.enabled <> 0 ORDER BY m.joined_at LIMIT $1")
-        .bind(PER_SWEEP)
+
+    async fn page(&mut self, state: &AppState, limit: usize) -> sqlx::Result<usize> {
+        if !Settings::cached(&state.db)
+            .await
+            .on(Feature::ServerOnboarding)
+        {
+            self.after = None;
+            return Ok(0);
+        }
+        let (joined_at, server, username) = match &self.after {
+            Some((at, server, username)) => (*at, server.as_str(), username.as_str()),
+            None => (0, "", ""),
+        };
+        let mut rows: Vec<(i64, String, String)> = sqlx::query_as(
+            "SELECT m.joined_at, m.server, m.username
+             FROM members m JOIN server_onboarding so ON so.server = m.server
+             WHERE m.gate = 1 AND so.enabled <> 0
+               AND ($1 = 1 OR (m.joined_at, m.server, m.username) > ($2, $3, $4))
+             ORDER BY m.joined_at, m.server, m.username LIMIT $5",
+        )
+        .bind(i64::from(self.after.is_none()))
+        .bind(joined_at)
+        .bind(server)
+        .bind(username)
+        .bind(limit as i64 + 1)
         .fetch_all(&state.db)
         .await?;
-    let mut admitted = 0;
-    for r in &rows {
-        let (server, username): (String, String) = (r.try_get(0)?, r.try_get(1)?);
-        match admit_if_due(state, &server, &username).await {
-            Ok(true) => admitted += 1,
-            Ok(false) => {}
-            Err(e) => tracing::warn!("onboarding sweep for {server}: {e:?}"),
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        self.after = if more { rows.last().cloned() } else { None };
+        let mut admitted = 0;
+        for (_, server, username) in &rows {
+            match admit_if_due(state, server, username).await {
+                Ok(true) => admitted += 1,
+                Ok(false) => {}
+                Err(e) => tracing::warn!("onboarding sweep for {server}: {e:?}"),
+            }
         }
+        Ok(admitted)
     }
-    Ok(admitted)
 }
 
 async fn admit_if_due(state: &AppState, server: &str, username: &str) -> Result<bool, ApiError> {

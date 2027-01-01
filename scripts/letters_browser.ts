@@ -164,6 +164,7 @@ try {
         updates.push(cid + '/' + action)
         if (action === 'trash' && cid === 'copy-2' && !refused) {
           refused = true
+          copies.push({ ...letter('inbox'), cid: 'copy-5', subject: 'New arrival' })
           return route.fulfill({ status: 400, json: { error: 'Could not move this letter.' } })
         }
         if (action === 'read') item.unread = false
@@ -591,6 +592,23 @@ try {
       assert.equal((await picked()).length, 4)
       await entry(4).press('Escape')
       assert.deepEqual(await picked(), [])
+      await entry(1).press('Space')
+      assert.deepEqual(await picked(), ['copy-1'])
+      const handled = await entry(1).evaluate(
+        el =>
+          !el.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: ' ',
+              code: 'Space',
+              repeat: true,
+              bubbles: true,
+              cancelable: true,
+            })
+          )
+      )
+      assert(handled)
+      assert.deepEqual(await picked(), ['copy-1'])
+      await entry(1).press('Escape')
       await entry(1).press('Shift+ArrowDown')
       assert.deepEqual(await picked(), ['copy-1', 'copy-2'])
       await entry(2).press('Escape')
@@ -660,6 +678,19 @@ try {
       await warning.waitFor()
       assert.match(await warning.innerText(), /1/)
       assert.deepEqual(await picked(), ['copy-2'])
+      await check(5).click()
+      assert.deepEqual(await picked(), ['copy-2', 'copy-5'])
+      assert.match(await warning.innerText(), /1 letter could not be updated/)
+      await check(2).click()
+      assert.deepEqual(await picked(), ['copy-5'])
+      assert.equal(await warning.count(), 0)
+      await button('Clear selection').click()
+      await check(5).click()
+      assert.deepEqual(await picked(), ['copy-5'])
+      assert.equal(await warning.count(), 0)
+      await entry(5).press('Escape')
+      await check(2).click()
+      assert.equal(await warning.count(), 0)
       const retryAt = updates.length
       await button('Move selected to trash').click()
       await entry(2).waitFor({ state: 'hidden' })

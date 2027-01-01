@@ -1,5 +1,6 @@
 import { controlHasTip } from './helpers/control_markup'
 import { describe, expect, test } from 'bun:test'
+import type { AriaAttributes } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { notAName } from '../label'
 import { Download, MessageSquareText, Pin, SmilePlus, Trash2, X } from 'lucide-react'
@@ -22,10 +23,13 @@ import {
   Pill,
   RadioRow,
   SectionHeading,
+  Select,
   SideRow,
   Swatch,
   SwitchRow,
   Tab,
+  TextArea,
+  TextField,
   Tick,
   Tile,
   TriButton,
@@ -44,6 +48,48 @@ import {
 } from '../controls'
 
 const attr = (html: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(html)?.[1]
+
+describe('field validation', () => {
+  function fields(invalid?: AriaAttributes['aria-invalid'], wrong?: boolean) {
+    const props = { 'aria-invalid': invalid, 'aria-describedby': 'hint', wrong }
+    return [
+      renderToStaticMarkup(<TextField label="Topic" {...props} />),
+      renderToStaticMarkup(<TextArea label="Body" {...props} />),
+      renderToStaticMarkup(
+        <Select label="Channel" {...props}>
+          <option>News</option>
+        </Select>
+      ),
+    ]
+  }
+
+  test('fields preserve the supplied validity state and description', () => {
+    for (const state of [true, false, 'true', 'false', 'spelling', 'grammar'] as const) {
+      for (const html of fields(state)) {
+        expect(attr(html, 'aria-invalid')).toBe(String(state))
+        expect(attr(html, 'aria-describedby')).toBe('hint')
+      }
+    }
+  })
+
+  test('an error edge always announces an error, preserving a specific reason', () => {
+    for (const state of [undefined, false, 'false', 'spelling', 'grammar'] as const) {
+      for (const html of fields(state, true)) {
+        expect(attr(html, 'aria-invalid')).toBe(
+          state === 'spelling' || state === 'grammar' ? state : 'true'
+        )
+        expect(html).toContain('edge-error')
+      }
+    }
+  })
+
+  test('untouched fields have neither an error edge nor an invalid state', () => {
+    for (const html of [...fields(), ...fields(undefined, false)]) {
+      expect(html).not.toContain('aria-invalid')
+      expect(html).not.toContain('edge-error')
+    }
+  })
+})
 
 test('row hints use the shared tooltip and a wrapping tooltip takes precedence', () => {
   for (const row of [

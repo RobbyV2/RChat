@@ -2010,7 +2010,7 @@ fn s3_range_stream(
     key: String,
     start: u64,
     end: u64,
-) -> impl futures_util::Stream<Item = Result<Vec<u8>, std::io::Error>> {
+) -> impl futures_util::Stream<Item = Result<axum::body::Bytes, std::io::Error>> {
     use tokio::io::AsyncReadExt;
     let first = S3Range::Start {
         bucket,
@@ -2050,7 +2050,7 @@ fn s3_range_stream(
             }
             Ok(n) => {
                 buf.truncate(n);
-                Some((Ok(buf), S3Range::Reading { reader, task, key }))
+                Some((Ok(buf.into()), S3Range::Reading { reader, task, key }))
             }
             Err(e) => {
                 tracing::warn!(%key, "S3 range read failed: {e}");
@@ -2331,22 +2331,33 @@ async fn download_visible(
             let body = match wanted {
                 _ if method == axum::http::Method::HEAD => Body::empty(),
                 Wanted::Unsatisfiable => Body::empty(),
-                Wanted::Whole | Wanted::Part { .. } => {
+                Wanted::Whole => {
                     let mut open = (**bucket).clone();
                     open.set_request_timeout(None);
                     let stream = open
                         .stream_object(sealed::sealed_key(&id))
                         .await
                         .map_err(ApiError::internal)?;
-                    let opened =
-                        sealed::object_stream(stream.bytes, db.clone(), id.clone(), stored, key);
-                    match wanted {
-                        Wanted::Part { start, end } => {
-                            Body::from_stream(cut_stream(Box::pin(opened), 0, start, end))
-                        }
-                        Wanted::Whole | Wanted::Unsatisfiable => Body::from_stream(opened),
-                    }
+                    Body::from_stream(sealed::object_stream(
+                        stream.bytes,
+                        db.clone(),
+                        id.clone(),
+                        stored,
+                        key,
+                    ))
                 }
+                Wanted::Part { start, end } => Body::from_stream(
+                    sealed::object_range(
+                        bucket.clone(),
+                        db.clone(),
+                        id.clone(),
+                        stored,
+                        key,
+                        start,
+                        end,
+                    )
+                    .await?,
+                ),
             };
             (body, wanted, stored)
         }
@@ -2503,8 +2514,10 @@ const SWEEP_BATCH: i64 = 200;
 
 /// A message deadline takes precedence over the upload lifetime, even when unlimited.
 /// A scheduled file keeps its ordinary lifetime paused while waiting or sending.
-async fn sweep_batch(db: &Db, at: i64) -> sqlx::Result<(Vec<String>, Vec<WsEvent>)> {
-    let mut tx = db.begin().await?;
+async fn sweep_batch(db: &Db, at: i64, clamp: bool) -> sqlx::Result<(Vec<String>, Vec<WsEvent>)> {
+    let Some(mut tx) = crate::api::upload_expiry::sweep_transaction(db, clamp).await? else {
+        return Ok((Vec::new(), Vec::new()));
+    };
     let ids = files::expired(&mut tx, at, MEDIA_TTL_SECS, SWEEP_BATCH).await?;
     if ids.is_empty() {
         tx.commit().await?;
@@ -2542,15 +2555,12 @@ pub(crate) async fn sweep(db: &Db, s3: Option<&Bucket>) -> sqlx::Result<Vec<WsEv
 
 async fn sweep_stores(db: &Db, s3: Option<&Bucket>, named: &Stores) -> sqlx::Result<Vec<WsEvent>> {
     retry_deletes(db, named).await?;
-    let mut conn = db.acquire().await?;
-    if let Some(cap) = crate::api::upload_expiry::stored_cap(&mut conn).await {
-        crate::api::upload_expiry::clamp(&mut conn, cap).await?;
-    }
-    drop(conn);
+    let mut clamp = true;
     let at = now();
     let mut events = Vec::new();
     loop {
-        let (ids, batch) = sweep_batch(db, at).await?;
+        let (ids, batch) = sweep_batch(db, at, clamp).await?;
+        clamp = false;
         events.extend(batch);
         for id in &ids {
             delete_stored(db, s3, named, id).await?;

@@ -241,7 +241,13 @@ function Actions({ actions }: { actions: NonNullable<ReturnType<typeof messageAc
             Forward <ChevronDown size={14} aria-hidden />
           </Button>
           {open && (
-            <Anchored anchor={{ el: trigger }} label="Forward message" onClose={close} isolated>
+            <Anchored
+              anchor={{ el: trigger }}
+              label="Forward message"
+              onClose={close}
+              isolated
+              raised
+            >
               <PanelHeader
                 icon={Forward}
                 title="Forward message"

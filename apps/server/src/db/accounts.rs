@@ -759,6 +759,24 @@ pub(crate) async fn cancel_deletion(conn: &mut AnyConnection, key: &str) -> sqlx
     .map(|done| done.rows_affected() > 0)
 }
 
+/// Takes only the request the sweep saw, if its wait is over.
+pub(crate) async fn take_due_deletion(
+    conn: &mut AnyConnection,
+    key: &str,
+    asked: i64,
+    cutoff: i64,
+) -> sqlx::Result<bool> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM pending_purges WHERE {OWN_DELETION} AND created_at = $2 AND created_at <= $3"
+    )))
+    .bind(key)
+    .bind(asked)
+    .bind(cutoff)
+    .execute(&mut *conn)
+    .await
+    .map(|done| done.rows_affected() == 1)
+}
+
 /// When the account `key` asked to be deleted.
 pub(crate) async fn deletion_asked<'e, E>(ex: E, key: &str) -> sqlx::Result<Option<i64>>
 where

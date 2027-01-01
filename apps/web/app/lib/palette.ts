@@ -3,7 +3,7 @@ import { bindLabel, type Binds } from './voice_input'
 import type { AccountSession } from './client/session'
 import { create } from 'zustand'
 import type { LucideIcon } from 'lucide-react'
-import { fuzzy } from './fuzzy'
+import { fuzzyMatcher } from './fuzzy'
 import { defineSetting } from './settings'
 import { fitting, guarded, int, jsonOr, lit, num, obj, orElse } from './schema'
 
@@ -198,29 +198,28 @@ export const rank = <T extends SearchItem>(
   now: number
 ): Ranked<T>[] => {
   const out: (Ranked<T> & { match: number })[] = []
-  const words = q.toLowerCase().split(/\s+/)
-  const query = words.join(' ')
+  const search = fuzzyMatcher(q)
   items.forEach(item => {
     const used = frecency(Object.hasOwn(usage, item.id) ? usage[item.id] : undefined, now)
     if (!q) {
       out.push({ item, score: used, hits: [], match: 0 })
       return
     }
-    const title = fuzzy(q, item.title)
+    const title = search.match(item.title)
     let best = title ? title.score : -Infinity
     for (const a of item.aliases ?? []) {
-      const hit = fuzzy(q, a)
-      if (hit) best = Math.max(best, hit.score)
+      const score = search.score(a)
+      if (score !== null) best = Math.max(best, score)
     }
     for (const k of item.keywords ?? []) {
-      const hit = fuzzy(q, k)
-      if (hit) best = Math.max(best, hit.score * 0.7)
+      const score = search.score(k)
+      if (score !== null) best = Math.max(best, score * 0.7)
     }
     if (item.subtitle) {
-      const hit = fuzzy(q, item.subtitle)
-      if (hit) best = Math.max(best, hit.score * 0.7)
+      const score = search.score(item.subtitle)
+      if (score !== null) best = Math.max(best, score * 0.7)
     }
-    const match = commandMatch(item, query, words)
+    const match = commandMatch(item, search.phrase, search.words)
     if (match) best = Math.max(best, 0)
     if (best === -Infinity) return
     out.push({ item, score: best + used, hits: title?.hits ?? [], match })

@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { own } from './helpers/fixture'
+import { testClock } from './helpers/test_clock'
 import { FakeRelay } from './bridge_relay'
 import { bodies, general, Hub, joinWithCode, makeMember, ManualClock, pump } from './p2p_server_net'
 import { startBridge } from '../p2p/bridge/bridge'
 import { BRIDGE_NAME } from '../p2p/bridge/node'
-import { GRACE_MS } from '../p2p/bridge/rooms'
+import { BridgeRooms, GRACE_MS } from '../p2p/bridge/rooms'
+import { blankRoom } from '../p2p/dag'
+import { P2pStore } from '../p2p/db'
 import { can, P } from '../p2p/state'
 
 // The bridge as a member device, against real member nodes: it joins only with a code made by
@@ -43,6 +46,58 @@ const world = async (config = { on: true, servers_max: 5 }) => {
 }
 
 describe('the widget bridge', () => {
+  test('only reconciles memberships after reading the published rooms', async () => {
+    const clock = new ManualClock()
+    const changes: string[] = []
+    const rooms = (load: () => Promise<unknown>) =>
+      own(
+        new BridgeRooms({
+          clock,
+          kept: { load, save: async () => changes.push('save') },
+          max: () => 1,
+          report: () => changes.push('report'),
+          servers: {
+            me: 'bridge',
+            codes: { redeem: async () => 'room' },
+            roles: {
+              leave: async () => changes.push('leave'),
+              forget: async () => changes.push('forget'),
+            },
+            myMembership: () => 'join',
+            serverRooms: () => [{ ...blankRoom('room', '', clock.now()), kind: 'server' }],
+            onChange: () => () => {},
+            sumOf: () => {
+              throw new Error('unexpected room lookup')
+            },
+          },
+        }),
+        r => r.stop()
+      )
+    await expect(rooms(() => Promise.reject(new Error('disk busy'))).start()).rejects.toThrow(
+      'disk busy'
+    )
+    await expect(rooms(async () => [{ room: 'room' }]).start()).rejects.toThrow()
+    expect(changes).toEqual([])
+    await rooms(async () => []).start()
+    expect(changes).toEqual(['leave', 'forget', 'report'])
+  })
+
+  test('a bad publication list stops the node before the link opens', async () => {
+    const clock = testClock()
+    const db = `bridge-${seq++}-startup`
+    const store = own(await P2pStore.create(db), s => s.close())
+    const bad = [{ room: 'book', since: 'unknown' }]
+    await store.setMeta('bridge_rooms', bad)
+    const relay = new FakeRelay()
+    await expect(startBridge({ db, open: relay.open })).rejects.toThrow('bridge rooms')
+    expect(clock.pending).toBe(0)
+    expect(relay.hello).toBeNull()
+    expect(await store.meta('bridge_rooms')).toEqual(bad)
+    await store.setMeta('bridge_rooms', [])
+    const restarted = own(await startBridge({ db, open: relay.open }), b => b.stop())
+    expect(restarted.rooms.count()).toBe(0)
+  })
+
   test('joins with a code of someone who holds Manage server and syncs through pipes', async () => {
     const { clock, relay, bridge, owner, room, me, asked } = await world()
     expect(relay.hello).toEqual({ ik: me, peer: bridge.parts.node.peerId })

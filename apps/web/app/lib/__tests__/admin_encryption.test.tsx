@@ -373,6 +373,14 @@ test('a rotation and the key file kept beside ENCRYPTION_KEYS are said plainly',
   expect(keptLines({ ...kept, data_keys: [key('k2'), key('k1', 'destroyed')] })).toEqual([
     "The key file's key k1 is no longer needed. The key file can be deleted.",
   ])
+  const mixed = { ...kept, kept: ['k1:0a1b2c3d', 'k2:00abcdef'] }
+  expect(keptLines(mixed)).toEqual([
+    "The key file's key k1 still opens data keys until they move under the key in use.",
+    "The key file's key k2 is no longer needed.",
+  ])
+  expect(
+    keptLines({ ...mixed, data_keys: [key('k3')] }).filter(line => line.includes('can be deleted'))
+  ).toHaveLength(1)
   const parsed = parseAdminEncryption({
     source: 'operator',
     kept: ['k1:0a1b2c3d', 4],

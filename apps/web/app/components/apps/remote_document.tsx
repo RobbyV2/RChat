@@ -1,9 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { AppRecord } from '../../lib/apps/installed'
 import type { RemoteSession } from '../../lib/apps/remote'
-import { docKind } from '../../lib/apps/remote_protocol'
+import { remoteDocuments, type DocumentField } from '../../lib/apps/remote_drafts'
 import { documentValue, sameDocument, type LiveValue } from '../../lib/apps/structured'
 import { Button, Select } from '../controls'
 import { Row, Stack } from '../layout'
@@ -20,37 +20,55 @@ interface Snapshot {
   base: string | null
 }
 
-export function RemoteDocument({
-  remote,
-  row,
-  reload,
-}: {
+type Props = {
   remote: RemoteSession
   row: AppRecord
   reload: () => void
+}
+
+export function RemoteDocument(props: Props) {
+  const [field, choose] = useState<DocumentField>()
+  const { fields, hidden } = remoteDocuments(props.row, field)
+  useLayoutEffect(() => {
+    if (hidden) choose(undefined)
+  }, [hidden])
+  if (!fields.length || hidden) return null
+  return <Document {...props} fields={fields} field={field} choose={choose} />
+}
+
+function Document({
+  remote,
+  row,
+  reload,
+  fields,
+  field,
+  choose,
+}: Props & {
+  fields: DocumentField[]
+  field?: DocumentField
+  choose: (field?: DocumentField) => void
 }) {
-  const [field, choose] = useState('')
   const [original, setOriginal] = useState<Snapshot>()
   const [draft, edit] = useState<LiveValue>()
   const [review, confirm] = useState(false)
   const { send, error, busy, fail } = useRemoteAction()
-  const fields = Object.keys(row.values).filter(key => !!docKind(row.values[key]))
-  if (!fields.length) return null
-  const open = () =>
+  const open = () => {
+    if (!field) return
     send(
       async stop => {
-        const next = await remote.document(row.id, field, stop)
-        const kind = docKind(next.value)
-        const value = kind && documentValue(kind, next.value)
-        if (!kind || value === null || next.version !== row.version)
+        const { name, kind } = field
+        const next = await remote.document(row.id, name, stop)
+        const value = documentValue(kind, next.value)
+        if (value === null || next.version !== row.version)
           throw new Error('The record changed. Refresh the collection before opening the document.')
-        return { kind, field, value, base: next.base, version: next.version }
+        return { kind, field: name, value, base: next.base, version: next.version }
       },
       snapshot => {
         setOriginal(snapshot)
         edit(snapshot.value)
       }
     )
+  }
   const close = () => {
     setOriginal(undefined)
     edit(undefined)
@@ -64,17 +82,17 @@ export function RemoteDocument({
         <Row gap="xs" wrap>
           <Select
             label="Document field"
-            value={field}
+            value={field?.name ?? ''}
             disabled={busy}
             onChange={e => {
-              choose(e.currentTarget.value)
+              choose(fields.find(f => f.name === e.currentTarget.value))
               fail(null)
             }}
           >
             <option value="">Choose a field</option>
-            {fields.map(key => (
-              <option key={key} value={key}>
-                {key}
+            {fields.map(({ name }) => (
+              <option key={name} value={name}>
+                {name}
               </option>
             ))}
           </Select>
@@ -112,7 +130,7 @@ export function RemoteDocument({
   return (
     <Stack gap="sm" place="min-w-0">
       <strong>
-        Document · <Masked text={field} /> · Version {original.version}
+        Document · <Masked text={original.field} /> · Version {original.version}
       </strong>
       {stale && (
         <p role="alert">

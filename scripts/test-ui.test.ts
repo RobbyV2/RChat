@@ -18,6 +18,7 @@ afterAll(() => rmSync(bin, { recursive: true, force: true }))
 
 const run = (env: Record<string, string> = {}, args: string[] = []) => {
   const log = join(bin, 'call.log')
+  writeFileSync(log, '')
   const out = spawnSync('bash', [join(import.meta.dir, 'test-ui.sh'), ...args], {
     env: { PATH: `${bin}:${process.env.PATH ?? ''}`, CALL_LOG: log, ...env },
     encoding: 'utf8',
@@ -71,6 +72,12 @@ describe('web tests in a random order', () => {
     })
     const all = shards.flat()
     expect(new Set(all).size).toBe(all.length)
-    for (const file of all) expect(file).toMatch(/^app\/.*\.test\.tsx?$/)
+    for (const file of all) expect(file).toMatch(/^\.\/app\/.*\.test\.tsx?$/)
+  })
+
+  test('an empty shard does not start an unfiltered run', () => {
+    const runEmpty = run({ SHARD: '1000000/1000000' })
+    expect(runEmpty.status).toBe(0)
+    expect(runEmpty.call).toBeUndefined()
   })
 })

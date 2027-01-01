@@ -65,6 +65,33 @@ const instance = (answers: (() => Promise<AnnouncementFeed>)[]) => {
 const down = () => Promise.reject(new ApiError('Busy', 503))
 
 describe('the announcements feed', () => {
+  test('expiry keeps a refresh alive and dismissing during a refresh keeps the feed updating', async () => {
+    const late = Promise.withResolvers<AnnouncementFeed>()
+    const { clock, source, draw, asked } = instance([
+      () => Promise.resolve(feedOf({ server_time: 999 })),
+      () => Promise.resolve(feedOf()),
+      () => late.promise,
+      () => Promise.resolve(feedOf({ announcements: [] })),
+    ])
+    const stop = source.subscribe(() => {})
+    await settle()
+    source.refresh()
+    clock.advance(1000)
+    expect(draw()).toBe('')
+    await settle()
+    expect(draw()).toBe('<b>Maintenance at noon</b>')
+    source.refresh()
+    await source.dismiss(notice)
+    late.resolve(feedOf())
+    await settle()
+    expect(draw()).toBe('')
+    clock.advance(30_000)
+    await settle()
+    expect(asked()).toBe(4)
+    stop()
+    expect(clock.pending).toBe(0)
+  })
+
   test('shows what the instance announces and asks again when a change is due', async () => {
     const { clock, source, draw, asked } = instance([() => Promise.resolve(feedOf())])
     const stop = source.subscribe(() => {})
@@ -74,6 +101,79 @@ describe('the announcements feed', () => {
     await pass(clock, 30_000, 1_000)
     expect(asked()).toBe(2)
     stop()
+    expect(clock.pending).toBe(0)
+  })
+
+  test('a refresh that finishes after the last viewer leaves starts no timers', async () => {
+    for (const answer of [
+      () => Promise.resolve(feedOf()),
+      down,
+      () => Promise.reject(new ApiError('No', 403)),
+    ]) {
+      const { clock, source, asked } = instance([() => Promise.resolve(feedOf()), answer])
+      const first = source.subscribe(() => {})
+      const last = source.subscribe(() => {})
+      await settle()
+      first()
+      clock.advance(30_000)
+      expect(asked()).toBe(2)
+      last()
+      await settle()
+      expect(clock.pending).toBe(0)
+      clock.advance(FEED_RETRY_MS)
+      expect(asked()).toBe(2)
+    }
+  })
+
+  test('each subscription keeps the feed alive until it leaves', async () => {
+    const { clock, source, asked } = instance([() => Promise.resolve(feedOf())])
+    const changed = () => {}
+    const first = source.subscribe(changed)
+    const last = source.subscribe(changed)
+    await settle()
+    first()
+    first()
+    clock.advance(30_000)
+    expect(asked()).toBe(2)
+    await settle()
+    last()
+    expect(clock.pending).toBe(0)
+  })
+
+  test('an earlier request cannot replace a newer refresh or expiry timer', async () => {
+    const late = Promise.withResolvers<AnnouncementFeed>()
+    const { clock, source, asked, draw } = instance([
+      () => late.promise,
+      () => Promise.resolve(feedOf({ server_time: 998, next_change: 1001 })),
+    ])
+    const stop = source.subscribe(() => {})
+    source.refresh()
+    await settle()
+    late.resolve(feedOf())
+    await settle()
+    clock.advance(2000)
+    expect(draw()).toBe('')
+    clock.advance(1000)
+    expect(asked()).toBe(3)
+    stop()
+    await settle()
+    expect(clock.pending).toBe(0)
+  })
+
+  test('leaving during a quiet retry cancels it and returning asks immediately', async () => {
+    const { clock, source, asked, draw } = instance([down, () => Promise.resolve(feedOf())])
+    const stop = source.subscribe(() => {})
+    await settle()
+    expect(clock.pending).toBe(1)
+    stop()
+    expect(clock.pending).toBe(0)
+    const again = source.subscribe(() => {})
+    await settle()
+    expect(draw()).toBe('<b>Maintenance at noon</b>')
+    clock.advance(5000)
+    await settle()
+    expect(asked()).toBe(2)
+    again()
     expect(clock.pending).toBe(0)
   })
 

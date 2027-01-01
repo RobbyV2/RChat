@@ -1,10 +1,7 @@
 use super::{
     AppConfig, Destination, MediaKey, MediaStore, Ring, Upload, chunk_len, chunks, files, valid_id,
 };
-use crate::crypt::{
-    HEADER_LEN, MAGIC, SERVER_RECORD,
-    media::{FRAME_OVERHEAD, OBJECT_HEADER},
-};
+use crate::crypt::{HEADER_LEN, media::OBJECT_HEADER};
 use crate::db::offline::Offline;
 use anyhow::{Context, Result, ensure};
 use futures_util::TryStreamExt;
@@ -265,20 +262,21 @@ impl Item<'_> {
             hash.update(header);
         }
         for seq in 0..total {
-            let mut record = Vec::new();
-            let mut len = chunk_len(self.size, seq);
-            if let Some(key) = &self.key {
-                record.extend_from_slice(&[MAGIC, SERVER_RECORD]);
-                record.extend_from_slice(&key.id().to_be_bytes());
-                len += FRAME_OVERHEAD;
-            }
-            let start = record.len();
-            record.resize(start + len, 0);
-            reader.read_exact(&mut record[start..]).await?;
-            hash.update(&record[start..]);
-            if let Some(key) = &self.key {
-                self.authenticate(key, seq, &record)?;
-            }
+            let len = chunk_len(self.size, seq);
+            let record = match &self.key {
+                Some(key) => {
+                    let record = super::sealed::read_record(&mut reader, key, len).await?;
+                    hash.update(&record[HEADER_LEN..]);
+                    self.authenticate(key, seq, &record)?;
+                    record
+                }
+                None => {
+                    let mut bytes = vec![0; len];
+                    reader.read_exact(&mut bytes).await?;
+                    hash.update(&bytes);
+                    bytes
+                }
+            };
             if let Some(conn) = write.as_deref_mut() {
                 files::add_chunk(conn, &self.file.id, seq as i64, record).await?;
             }

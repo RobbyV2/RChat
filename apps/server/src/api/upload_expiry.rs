@@ -10,7 +10,7 @@ use crate::api::audit;
 use crate::api::{ApiError, ApiErrorBody, Authed, Settings};
 use crate::db::Db;
 use crate::db::kept::{self, kept_bytes, owner_bytes, owner_of};
-pub(crate) use crate::db::kept::{clamp, lock_kept, release};
+pub(crate) use crate::db::kept::{lock_kept, release};
 use crate::limits::Limits;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -317,43 +317,97 @@ pub(crate) async fn retime(
     Ok(extended)
 }
 
-/// After the operator changes the cap: every server with its own choice gets it again under
-/// the new cap, within the kept space of the server and of the account charged for its choice
-/// (`limits`).
-pub(crate) async fn retime_all(db: &Db, cap_days: i64, limits: KeptLimits) -> sqlx::Result<()> {
+const PENDING: &str = "pending:upload_expiry_max_days";
+pub(crate) const PENDING_WARNING: &str =
+    "Upload expiry times are pending. The server will retry before removing expired uploads.";
+
+/// Record the requested cap in the same transaction as the change. A later change can
+/// return to the same cap while a previous pass is still between servers.
+pub(crate) async fn queue_retime(conn: &mut sqlx::AnyConnection, to: &str) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(PENDING)
+        .bind(format!("{}:{to}", crate::identity::random_id()))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn pending(db: &Db) -> sqlx::Result<bool> {
+    Ok(crate::db::instance::setting(db, PENDING).await?.is_some())
+}
+
+async fn hold_setting(conn: &mut sqlx::AnyConnection, key: &str) -> sqlx::Result<Option<String>> {
+    let sql = match conn.backend_name() {
+        "PostgreSQL" => "SELECT value FROM settings WHERE key = $1 FOR SHARE",
+        _ => "SELECT value FROM settings WHERE key = $1",
+    };
+    sqlx::query_scalar(sql).bind(key).fetch_optional(conn).await
+}
+
+/// Each server commits separately. Only the pass that still owns the request can
+/// change a server or clear the request, together with the final clamp.
+pub(crate) async fn retime_pending(db: &Db, limits: &Limits) -> sqlx::Result<()> {
+    let Some(job) = crate::db::instance::setting(db, PENDING).await? else {
+        return Ok(());
+    };
+    let cap_days = job
+        .split_once(':')
+        .and_then(|(_, to)| crate::api::controls::number(CAP_KEY, Some(to)))
+        .ok_or_else(|| sqlx::Error::Protocol("invalid pending upload expiry cap".into()))?;
+    let limits = KeptLimits::of(limits);
     for name in kept::with_choice(db).await? {
-        let mut tx = db.begin().await?;
+        let mut tx = crate::db::begin_write(db).await?;
+        if hold_setting(&mut tx, PENDING).await?.as_ref() != Some(&job) {
+            return tx.rollback().await;
+        }
         lock_kept(&mut tx, &name).await?;
         let choice = choice_of(&mut tx, &name).await?;
         retime(&mut tx, &name, choice.ttl(cap_days), limits).await?;
         tx.commit().await?;
     }
-    let mut conn = db.acquire().await?;
-    clamp(&mut conn, cap_days).await?;
-    Ok(())
+    let mut tx = crate::db::begin_write(db).await?;
+    if sqlx::query("DELETE FROM settings WHERE key = $1 AND value = $2")
+        .bind(PENDING)
+        .bind(job)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+        != 0
+    {
+        kept::clamp(&mut tx, cap_days).await?;
+    }
+    tx.commit().await
 }
 
-/// After a start changed the stored cap from the server config: the files are re-timed under
-/// the cap the config asked for (`to`, as stored), the way a change in the admin page does it:
-/// through `retime_all`, within the kept space the same config gives a server and the account
-/// charged for its choice.
-/// A value that is no number is no cap read, and nothing is shortened.
-pub(crate) async fn retime_from_config(db: &Db, to: &str) -> sqlx::Result<()> {
-    match crate::api::controls::number(CAP_KEY, Some(to)) {
-        Some(days) => retime_all(db, days, KeptLimits::of(&crate::db::opened_limits(db))).await,
-        None => {
-            tracing::warn!(
-                "the upload expiry cap from the server config is not a number, the files wait"
-            );
-            Ok(())
+/// Hold the cap until the batch commits so a change cannot land between checking for
+/// outstanding work and removing files under their previous deadlines.
+pub(crate) async fn sweep_transaction(
+    db: &Db,
+    clamp: bool,
+) -> sqlx::Result<Option<sqlx::Transaction<'static, sqlx::Any>>> {
+    loop {
+        let mut tx = crate::db::begin_write(db).await?;
+        let Some(cap) = stored_cap(&mut tx).await else {
+            return Ok(None);
+        };
+        if crate::db::instance::setting(&mut *tx, PENDING)
+            .await?
+            .is_none()
+        {
+            if clamp {
+                kept::clamp(&mut tx, cap).await?;
+            }
+            return Ok(Some(tx));
         }
+        tx.rollback().await?;
+        retime_pending(db, &crate::db::opened_limits(db)).await?;
     }
 }
 
 /// The cap as stored (0 for none), or `None` when it can't be read or is not a number. Steps that
 /// shorten or delete files skip a cap they could not read rather than use a fail-closed one.
-pub(crate) async fn stored_cap(conn: &mut sqlx::AnyConnection) -> Option<i64> {
-    let value = match crate::db::instance::setting(&mut *conn, CAP_KEY).await {
+async fn stored_cap(conn: &mut sqlx::AnyConnection) -> Option<i64> {
+    let value = match hold_setting(conn, CAP_KEY).await {
         Ok(None) => return Some(0),
         Ok(Some(value)) => Some(value),
         Err(e) => {
@@ -1451,17 +1505,115 @@ mod tests {
             1,
             "one that can't be read is not taken for no cap either"
         );
-        super::retime_from_config(db, "x")
+        super::queue_retime(&mut db.acquire().await.unwrap(), "x")
             .await
             .expect("no cap read");
+        assert!(super::retime_pending(db, &state.limits).await.is_err());
         sweep(db, None).await.expect("sweep");
         assert_eq!(ttl(db, &file).await, Some(Some(0)), "nothing is shortened");
         assert_eq!(removed(db, msg).await, 0, "and nothing is deleted");
-        super::retime_from_config(db, "7")
+        super::queue_retime(&mut db.acquire().await.unwrap(), "7")
+            .await
+            .unwrap();
+        super::retime_pending(db, &state.limits)
             .await
             .expect("a cap the config asked for");
         assert_eq!(ttl(db, &file).await, Some(Some(7 * DAY)));
         Settings::forget(db);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn an_identical_reload_finishes_removing_the_cap_and_clears_the_warning() {
+        use crate::api::config_file::{admin_config_reload, view};
+        use crate::api::test_util::{site_sets, temp_state_config};
+        use crate::db;
+        use serde_json::json;
+
+        let source = db::temp_db_path("expiry_file");
+        std::fs::write(&source, "version=1").unwrap();
+        let (state, path) = temp_state_config(
+            "expiry_reload",
+            &[("RCHAT_CONFIG", source.to_str().unwrap())],
+        )
+        .await;
+        let db = &state.db;
+        db::NewUser::plain("owner")
+            .hash("x")
+            .admin(true)
+            .add(db)
+            .await;
+        let admin = db::get_user(db, "owner").await.unwrap().unwrap();
+        let reload = |check| {
+            admin_config_reload(
+                State(state.clone()),
+                Authed(admin.clone()),
+                Json(serde_json::from_value(json!({"check":check})).unwrap()),
+            )
+        };
+        let (file, original, copy) = kept_and_forwarded(&state).await;
+        age(db, &file, 3 * DAY).await;
+        site_sets(&state, json!({"upload_expiry_max_days":1})).await;
+        std::fs::write(&source, "version=1\n[settings]\nupload_expiry_max_days=0").unwrap();
+        exec(db, "CREATE TRIGGER block_expiry BEFORE UPDATE OF ttl ON media WHEN new.ttl=0 BEGIN SELECT RAISE(ABORT, 'blocked'); END").await;
+        let response = serde_json::to_value(reload(false).await.unwrap().0).unwrap();
+        assert_eq!(response["applied"], true);
+        assert_eq!(response["warnings"], json!([super::PENDING_WARNING]));
+        let status = serde_json::to_value(view(&state).await.unwrap()).unwrap();
+        assert_eq!(status["warnings"], response["warnings"]);
+        assert!(sweep(db, None).await.is_err());
+        assert_eq!(ttl(db, &file).await, Some(Some(DAY)));
+        assert_eq!(removed(db, original).await, 0);
+        exec(db, "DROP TRIGGER block_expiry").await;
+        let _ = reload(true).await.unwrap();
+        assert_eq!(ttl(db, &file).await, Some(Some(DAY)), "preview only");
+        let response = serde_json::to_value(reload(false).await.unwrap().0).unwrap();
+        assert_eq!(response["warnings"], json!([]));
+        let status = serde_json::to_value(view(&state).await.unwrap()).unwrap();
+        assert_eq!(status["warnings"], json!([]));
+        assert_eq!(ttl(db, &file).await, Some(Some(0)));
+        for id in [original, copy] {
+            assert_eq!(message_expiry(db, id).await, None);
+            assert_eq!(removed(db, id).await, 0);
+        }
+        std::fs::remove_file(source).unwrap();
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_sweep_completes_a_partial_cap_raise_before_removing_files() {
+        use crate::api::test_util::site_sets;
+        use serde_json::json;
+
+        let (state, path) = temp_state("expiry_partial").await;
+        let db = &state.db;
+        let club = club(&state).await;
+        let other = server_of(db, "other", Some("alice")).await;
+        let mut files = vec![];
+        for (name, cid) in [("club", club), ("other", other)] {
+            set(&state, "alice", name, NEVER).await.unwrap();
+            let (file, msg, _) = post_file(&state, cid).await;
+            age(db, &file, 3 * DAY).await;
+            files.push((file, msg));
+        }
+        site_sets(&state, json!({"upload_expiry_max_days":1})).await;
+        exec(db, "CREATE TRIGGER interrupt_raise BEFORE UPDATE OF ttl ON media WHEN new.ttl=604800 AND EXISTS(SELECT 1 FROM media WHERE ttl=604800) BEGIN SELECT RAISE(ABORT, 'blocked'); END").await;
+        let result = crate::api::admin::patch_settings(
+            State(state.clone()),
+            Authed(mem_user("root", true)),
+            Json(serde_json::from_value(json!({"upload_expiry_max_days":7})).unwrap()),
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(kept_in(db, &["club", "other"]).await.0, 1);
+        assert!(super::pending(db).await.unwrap());
+        exec(db, "DROP TRIGGER interrupt_raise").await;
+        sweep(db, None).await.unwrap();
+        assert!(!super::pending(db).await.unwrap());
+        for (file, msg) in files {
+            assert_eq!(ttl(db, &file).await, Some(Some(7 * DAY)));
+            assert_eq!(removed(db, msg).await, 0);
+        }
         done(state, path).await;
     }
 

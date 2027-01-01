@@ -18,9 +18,15 @@ export const visibleFields = (collection: Collection, rows: AppRecord[]) =>
     field => !masked(collection, field.name) || rows.some(row => valueOf(row, field) != null)
   )
 
+export function recordDate(value: unknown) {
+  if (typeof value !== 'number') return
+  const date = new Date(value)
+  if (Number.isFinite(date.getTime())) return date
+}
+
 export function displayValue(field: Field, value: unknown): string {
   if (value == null || value === '') return '—'
-  if (field.type === 'time' && typeof value === 'number') return new Date(value).toLocaleString()
+  if (field.type === 'time') return recordDate(value)?.toLocaleString() ?? '—'
   if (field.type === 'doc') return field.doc?.kind || 'Document'
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (field.type === 'choice' && Array.isArray(value)) return value.join(', ') || '—'
@@ -28,12 +34,17 @@ export function displayValue(field: Field, value: unknown): string {
   return String(value)
 }
 
-export function recordTitle(collection: Collection, row: AppRecord, name?: string) {
-  const field =
-    collection.fields.find(f => f.name === (name || collection.title)) ??
-    collection.fields.find(f => f.type === 'text')
+const titleField = (collection: Collection, name?: string) =>
+  collection.fields.find(f => f.name === (name || collection.title)) ??
+  collection.fields.find(f => f.type === 'text')
+
+function titleText(row: AppRecord, field?: Field) {
   const value = field && valueOf(row, field)
   return field && value != null && value !== '' ? displayValue(field, value) : row.id
+}
+
+export function recordTitle(collection: Collection, row: AppRecord, name?: string) {
+  return titleText(row, titleField(collection, name))
 }
 
 export function compareValues(a: unknown, b: unknown) {
@@ -56,6 +67,35 @@ interface Hints {
   columns?: { field: string; label?: string; hide: boolean }[]
   fields?: string[]
   submit?: string
+}
+
+export function tableLayout(
+  collection: Collection,
+  fields: Field[],
+  configured: Hints['columns'],
+  phone: boolean
+) {
+  const field = titleField(collection)
+  const title = (row: AppRecord) => titleText(row, field)
+  if (!configured?.length) return { columns: fields, title }
+  const byName = new Map(fields.map(f => [f.name, f]))
+  const columns: Field[] = []
+  let matched = false
+  let hideTitle = false
+  for (const column of configured) {
+    const current = byName.get(column.field)
+    if (!current) continue
+    matched = true
+    if (phone && column.hide) {
+      if (current.name === field?.name) hideTitle = true
+      continue
+    }
+    columns.push(column.label ? { ...current, label: column.label } : current)
+  }
+  return {
+    columns: matched ? columns : fields,
+    title: hideTitle ? (row: AppRecord) => row.id : title,
+  }
 }
 
 // An app can supply display preferences for the inspector. Match declared bindings

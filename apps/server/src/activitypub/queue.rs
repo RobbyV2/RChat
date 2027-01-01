@@ -9,6 +9,7 @@ use sqlx::AnyConnection;
 
 pub(super) const PER_ORIGIN: i64 = 4096;
 pub(super) const LIFETIME: i64 = 7 * 86400;
+pub(super) const CREATE_SUFFIX: &str = "-create";
 
 pub(super) fn token() -> Result<String, ApiError> {
     Ok(hex::encode(
@@ -28,14 +29,15 @@ pub(crate) async fn changed(
     if !matches!(change, "create" | "update" | "delete") {
         return Err(ApiError::invalid("Invalid ActivityPub change", "activity"));
     }
-    let previous: Option<i64> = sqlx::query_scalar(
-        "SELECT p.uid FROM ap_publications p JOIN users u ON u.uid=p.uid AND u.username=p.username
+    let (previous, revision) = sqlx::query_as::<_, (i64, String)>(
+        "SELECT p.uid,p.activity FROM ap_publications p JOIN users u ON u.uid=p.uid AND u.username=p.username
          WHERE p.post=$1 AND p.username=$2 AND p.kind<>'Delete'",
     )
     .bind(post)
     .bind(username)
     .fetch_optional(&mut *tx)
-    .await?;
+    .await?
+    .unzip();
     if change != "create" && previous.is_none() {
         return Ok(());
     }
@@ -102,14 +104,21 @@ pub(crate) async fn changed(
         .await?
     };
     if written.rows_affected() == 1 {
-        fanout(tx, uid, post, at).await?;
+        fanout(tx, uid, post, revision.as_deref(), &activity, at).await?;
     }
     Ok(())
 }
 
 /// All paths take the same transaction-scoped origin lock. Acquire multiple
 /// locks in host order. Insert all followers on one instance together.
-async fn fanout(tx: &mut AnyConnection, uid: i64, post: i64, at: i64) -> Result<(), ApiError> {
+async fn fanout(
+    tx: &mut AnyConnection,
+    uid: i64,
+    post: i64,
+    previous: Option<&str>,
+    activity: &str,
+    at: i64,
+) -> Result<(), ApiError> {
     let hosts: Vec<String> = sqlx::query_scalar(
         "SELECT a.host FROM ap_follows f JOIN ap_actors a ON a.id=f.remote
          WHERE f.local_uid=$1 AND f.direction='in' AND f.state='accepted'
@@ -119,31 +128,49 @@ async fn fanout(tx: &mut AnyConnection, uid: i64, post: i64, at: i64) -> Result<
     .bind(post)
     .fetch_all(&mut *tx)
     .await?;
-    for host in hosts {
-        db::accounts::hold_count(tx, "ap deliveries", &host).await?;
-        // An in-flight request keeps its host lease until it finishes. An
-        // edit cannot be overtaken by a late response to the previous job.
-        sqlx::query("DELETE FROM ap_deliveries WHERE host=$1 AND post=$2 AND lease_until<=$3")
-            .bind(&host)
-            .bind(post)
-            .bind(at)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query(
-            "INSERT INTO ap_deliveries(local_uid,username,remote,host,activity,kind,post,follow_id,next_at,expires_at)
-             SELECT p.uid,p.username,a.id,a.host,p.activity,p.kind,p.post,f.activity,$1,$2
+    // Only a Create that no worker has claimed can absorb an edit for this
+    // Follow. Lock it against claim until the replacement is committed.
+    let lock = match tx.backend_name() {
+        "PostgreSQL" => " FOR UPDATE",
+        _ => "",
+    };
+    let insert = format!(
+        "INSERT INTO ap_deliveries(local_uid,username,remote,host,activity,kind,post,follow_id,next_at,expires_at)
+             SELECT p.uid,p.username,a.id,a.host,p.activity,
+                    CASE WHEN pending.remote IS NULL THEN p.kind ELSE 'Create' END,
+                    p.post,f.activity,$1,$2
              FROM ap_publications p JOIN ap_follows f ON f.local_uid=p.uid
              JOIN ap_actors a ON a.id=f.remote
+             LEFT JOIN (
+                 SELECT local_uid,remote,follow_id FROM ap_deliveries
+                 WHERE post=$3 AND host=$4 AND activity=$5 AND kind='Create' AND attempts=0
+                   AND lease_until<=$1 AND expires_at>$1{lock}
+             ) pending ON p.kind='Update' AND pending.local_uid=p.uid
+                      AND pending.remote=f.remote AND pending.follow_id=f.activity
              WHERE p.post=$3 AND a.host=$4 AND f.direction='in' AND f.state='accepted'
                AND NOT EXISTS (SELECT 1 FROM ap_moderation m WHERE m.local_uid=p.uid
                                AND m.remote=f.remote AND m.kind='block')
-             ORDER BY f.remote LIMIT $5 ON CONFLICT(local_uid,remote,activity) DO NOTHING",
+             ORDER BY f.remote LIMIT $6 ON CONFLICT(local_uid,remote,activity) DO NOTHING"
+    );
+    for host in hosts {
+        db::accounts::hold_count(tx, "ap deliveries", &host).await?;
+        sqlx::query(sqlx::AssertSqlSafe(insert.as_str()))
+            .bind(at)
+            .bind(at.saturating_add(LIFETIME))
+            .bind(post)
+            .bind(&host)
+            .bind(previous)
+            .bind(PER_ORIGIN + 1)
+            .execute(&mut *tx)
+            .await?;
+        // An in-flight request keeps its host lease until it finishes.
+        sqlx::query(
+            "DELETE FROM ap_deliveries WHERE host=$1 AND post=$2 AND lease_until<=$3 AND activity<>$4",
         )
-        .bind(at)
-        .bind(at.saturating_add(LIFETIME))
-        .bind(post)
         .bind(&host)
-        .bind(PER_ORIGIN + 1)
+        .bind(post)
+        .bind(at)
+        .bind(activity)
         .execute(&mut *tx)
         .await?;
         trim(tx, &host, at).await?;

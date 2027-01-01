@@ -7,7 +7,7 @@ import { OPT_BASE } from '../slices/messages'
 import { client } from '../client/client'
 import type { AccountSession } from '../client/session'
 import type { RChatState } from '../store_types'
-import type { Channel, DmSummary, Message } from '../types'
+import type { Message } from '../types'
 import { threadKey, viewKey } from '../view'
 import { isWebhookMessage } from '../webhooks'
 import { bindActionHost } from './registry'
@@ -27,11 +27,7 @@ export const messageList = (m: Message): string | null =>
         ? `c${m.channel_id}`
         : null
 
-interface Place {
-  server: string | null
-  channel: Channel | null
-  dm: DmSummary | null
-}
+type TargetFields = Pick<ActionCtx, 'server' | 'channel' | 'dm' | 'list' | 'message' | 'member'>
 
 const channelIn = (s: RChatState, server: string | null, id: number | null) =>
   server === null || id === null
@@ -41,200 +37,91 @@ const channelIn = (s: RChatState, server: string | null, id: number | null) =>
 const dmById = (s: RChatState, id: number | null) =>
   id === null ? null : (s.dms.find(d => d.id === id) ?? null)
 
-const openPlace = (s: RChatState): Place => {
+const serverFields = (
+  s: RChatState,
+  server: string | null,
+  member: ActionCtx['member'],
+  list = currentList(s)
+): TargetFields => {
   const v = s.view
-  if (v?.kind === 'channel')
-    return { server: v.server, channel: channelIn(s, v.server, v.channelId), dm: null }
-  return { server: null, channel: null, dm: v?.kind === 'dm' ? dmById(s, v.dmId) : null }
+  const channel =
+    v?.kind === 'channel' && v.server === server ? channelIn(s, server, v.channelId) : null
+  return { server, channel, dm: null, list, message: null, member }
 }
 
-const placeOf = (s: RChatState, t: Target): Place => {
+const openFields = (
+  s: RChatState,
+  member: ActionCtx['member'],
+  list = currentList(s)
+): TargetFields => {
+  const v = s.view
+  if (v?.kind === 'channel') return serverFields(s, v.server, member, list)
+  const dm = v ? dmById(s, v.dmId) : null
+  return { server: null, channel: null, dm, list, message: null, member }
+}
+
+const targetFields = (s: RChatState, t: Target): TargetFields => {
+  const profile = s.profile?.user ?? null
   switch (t.kind) {
     case 'private_reply':
     case 'mail_rows':
-      return { server: null, channel: null, dm: null }
+      return { server: null, channel: null, dm: null, list: null, message: null, member: null }
     case 'message':
     case 'embed': {
-      const server = messageServer(s, t.message)
+      const { message } = t
+      const server = messageServer(s, message)
       return {
         server,
-        channel: channelIn(s, server, t.message.channel_id),
-        dm: dmById(s, t.message.dm_id),
+        channel: channelIn(s, server, message.channel_id),
+        dm: dmById(s, message.dm_id),
+        list: t.kind === 'message' ? t.list : (messageList(message) ?? currentList(s)),
+        message,
+        member: t.kind === 'embed' ? profile : isWebhookMessage(message) ? null : message.author,
       }
     }
-    case 'channel':
-      return { server: t.server, channel: t.channel, dm: null }
-    case 'dm':
-    case 'call':
-      return { server: null, channel: null, dm: t.dm }
-    case 'member':
-    case 'server':
-    case 'category':
-    case 'separator':
-    case 'role':
-    case 'voice_guest': {
-      const open = openPlace(s)
-      const same = open.server !== null && open.server === t.server
-      return { server: t.server, channel: same ? open.channel : null, dm: null }
+    case 'channel': {
+      const { server, channel } = t
+      const list = viewKey({ kind: 'channel', server, channelId: channel.id })
+      return { server, channel, dm: null, list, message: null, member: profile }
     }
-    case 'none':
-    case 'selection':
-    case 'folder':
-    case 'rail_account':
-    case 'visited_room':
-    case 'fed_host':
-    case 'trust':
-    case 'network':
-    case 'home':
-    case 'dm_list':
-    case 'timestamp':
-    case 'picture':
-    case 'file':
-    case 'composer':
-    case 'scheduled':
-    case 'link':
-    case 'rich_embed':
-    case 'inbox':
-    case 'thread':
-    case 'card':
-    case 'p2p_contact':
-    case 'p2p_server':
-    case 'p2p_channel':
-    case 'p2p_member':
-    case 'p2p_voice_guest':
-    case 'p2p_role':
-    case 'p2p_category':
-    case 'p2p_separator':
-    case 'webhook':
-    case 'out_webhook':
-    case 'e2ee_device':
-    case 'e2ee_peer_device':
-    case 'widget_message':
-    case 'p2p_message':
-    case 'p2p_pin_line':
-    case 'p2p_call':
-    case 'p2p_badge':
-    case 'p2p_home':
-    case 'header':
-    case 'linked_device':
-    case 'application_grant':
-    case 'personal_token':
-    case 'remembered_device':
-    case 'account_session':
-    case 'sign_in':
-      return openPlace(s)
-  }
-}
-
-const memberOf = (s: RChatState, t: Target) => {
-  switch (t.kind) {
-    case 'member':
-      return t.user
-    case 'message':
-      return isWebhookMessage(t.message) ? null : t.message.author
     case 'dm':
-    case 'call':
-      return t.dm.other
-    case 'none':
-    case 'selection':
+    case 'call': {
+      const { dm } = t
+      const list = viewKey({ kind: 'dm', dmId: dm.id })
+      return { server: null, channel: null, dm, list, message: null, member: dm.other }
+    }
+    case 'member':
+      return serverFields(s, t.server, t.user)
     case 'server':
-    case 'folder':
-    case 'channel':
     case 'category':
     case 'separator':
-    case 'rail_account':
-    case 'visited_room':
-    case 'trust':
-    case 'network':
-    case 'home':
-    case 'dm_list':
-    case 'embed':
-    case 'timestamp':
-    case 'link':
-    case 'rich_embed':
-    case 'inbox':
-    case 'thread':
-    case 'card':
-    case 'header':
-      return s.profile?.user ?? null
-    case 'fed_host':
-    case 'voice_guest':
-    case 'picture':
-    case 'file':
-    case 'composer':
-    case 'scheduled':
+      return serverFields(s, t.server, profile)
     case 'role':
-    case 'p2p_contact':
-    case 'p2p_server':
-    case 'p2p_channel':
-    case 'p2p_member':
-    case 'p2p_voice_guest':
-    case 'p2p_role':
-    case 'p2p_category':
-    case 'p2p_separator':
-    case 'webhook':
-    case 'out_webhook':
-    case 'e2ee_device':
-    case 'e2ee_peer_device':
-    case 'private_reply':
-    case 'mail_rows':
-    case 'widget_message':
-    case 'p2p_message':
-    case 'p2p_pin_line':
-    case 'p2p_call':
-    case 'p2p_badge':
-    case 'p2p_home':
-    case 'linked_device':
-    case 'application_grant':
-    case 'personal_token':
-    case 'remembered_device':
-    case 'account_session':
-    case 'sign_in':
-      return null
-  }
-}
-
-const listOf = (s: RChatState, t: Target) => {
-  switch (t.kind) {
-    case 'private_reply':
-    case 'mail_rows':
-      return null
-    case 'message':
+    case 'voice_guest':
+      return serverFields(s, t.server, null)
     case 'selection':
-      return t.list
-    case 'dm':
-    case 'call':
-      return viewKey({ kind: 'dm', dmId: t.dm.id })
-    case 'channel':
-      return viewKey({ kind: 'channel', server: t.server, channelId: t.channel.id })
-    case 'embed':
-      return messageList(t.message) ?? currentList(s)
     case 'header':
-      return t.list
+      return openFields(s, profile, t.list)
     case 'none':
-    case 'member':
-    case 'server':
     case 'folder':
-    case 'category':
-    case 'separator':
-    case 'role':
     case 'rail_account':
     case 'visited_room':
-    case 'fed_host':
     case 'trust':
     case 'network':
     case 'home':
     case 'dm_list':
     case 'timestamp':
-    case 'picture':
-    case 'file':
-    case 'composer':
-    case 'scheduled':
     case 'link':
     case 'rich_embed':
     case 'inbox':
     case 'thread':
     case 'card':
+      return openFields(s, profile)
+    case 'fed_host':
+    case 'picture':
+    case 'file':
+    case 'composer':
+    case 'scheduled':
     case 'p2p_contact':
     case 'p2p_server':
     case 'p2p_channel':
@@ -253,14 +140,13 @@ const listOf = (s: RChatState, t: Target) => {
     case 'p2p_call':
     case 'p2p_badge':
     case 'p2p_home':
-    case 'voice_guest':
     case 'linked_device':
     case 'application_grant':
     case 'personal_token':
     case 'remembered_device':
     case 'account_session':
     case 'sign_in':
-      return currentList(s)
+      return openFields(s, null)
   }
 }
 
@@ -278,10 +164,7 @@ const ctxWith = (
   s,
   via,
   target,
-  ...placeOf(s, target),
-  list: listOf(s, target),
-  message: target.kind === 'message' || target.kind === 'embed' ? target.message : null,
-  member: memberOf(s, target),
+  ...targetFields(s, target),
   ...(element ? { element } : {}),
 })
 
@@ -356,48 +239,6 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
       const e = held.message.embeds.find(x => x.ord === t.ord)
       return e ? { ...t, message: held.message, banner: t.banner && !e.banner_removed } : null
     }
-    case 'picture':
-    case 'none':
-    case 'selection':
-    case 'server':
-    case 'folder':
-    case 'rail_account':
-    case 'visited_room':
-    case 'fed_host':
-    case 'trust':
-    case 'network':
-    case 'home':
-    case 'dm_list':
-    case 'timestamp':
-    case 'link':
-    case 'rich_embed':
-    case 'inbox':
-    case 'thread':
-    case 'card':
-    case 'p2p_contact':
-    case 'p2p_server':
-    case 'p2p_channel':
-    case 'p2p_member':
-    case 'p2p_voice_guest':
-    case 'p2p_role':
-    case 'p2p_category':
-    case 'p2p_separator':
-    case 'webhook':
-    case 'out_webhook':
-    case 'e2ee_device':
-    case 'e2ee_peer_device':
-    case 'private_reply':
-    case 'mail_rows':
-    case 'widget_message':
-    case 'p2p_message':
-    case 'p2p_pin_line':
-    case 'p2p_call':
-    case 'p2p_badge':
-    case 'p2p_home':
-    case 'header':
-    case 'voice_guest':
-    case 'sign_in':
-      return t
     case 'linked_device':
     case 'application_grant':
     case 'personal_token':
@@ -407,6 +248,8 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
     case 'scheduled':
     case 'file':
       return t.now() ? t : null
+    default:
+      return t
   }
 }
 

@@ -1,6 +1,7 @@
 // The P2P core (`crates/p2p`), in its own module (`crates/p2p-wasm`) that a device loads when
 // an account first uses P2P. It has no JavaScript build: a device that cannot run WebAssembly
 // has no P2P.
+import { moduleLoader } from '../module_loader'
 import { probeWasm, unavailable } from '../capabilities'
 import { rulesBase } from '../perms_load'
 import { appModule } from '../api/assets'
@@ -89,7 +90,7 @@ type Built = P2pModule & {
 // Pages compile the core once. Each worker instantiates it in its own realm,
 // without sharing linear memory, keys or state. File-based hosts load by URL.
 let compiled: { base: string; module: WebAssembly.Module } | null = null
-const sent = new WeakSet<object>()
+let sent = new WeakSet<object>()
 export function postWithCore(
   worker: { postMessage(m: unknown, transfer?: Transferable[]): void },
   request: { base: string } & Record<string, unknown>,
@@ -113,6 +114,7 @@ export const p2pModule =
   (from: string, wasm = probeWasm, shared?: WebAssembly.Module) =>
   async (): Promise<P2pModule> => {
     if (!wasm()) throw new Error(NO_P2P)
+    const recipients = sent
     const path = from + '/' + P2P_MODULE
     const [built, module] = await Promise.all([
       import(/* webpackIgnore: true */ /* turbopackIgnore: true */ path + '.js') as Promise<Built>,
@@ -122,37 +124,18 @@ export const p2pModule =
           : undefined),
     ])
     await built.default({ module_or_path: module ?? path + '_bg.wasm' })
-    if (module) compiled = { base: from, module }
+    if (module && sent === recipients) compiled = { base: from, module }
     return built
   }
 
-let mod: P2pModule | null = null
-let loading: Promise<void> | null = null
-
-// Resolves once the core is loaded. A failed load rejects, and a later call tries again.
-export const ready = (load: () => Promise<P2pModule> = p2pModule(rulesBase())): Promise<void> =>
-  (loading ??= load().then(
-    loadedModule => {
-      mod = loadedModule
-    },
-    (e: unknown) => {
-      loading = null
-      throw e
-    }
-  ))
-
-export const loaded = () => mod !== null
-
+const peer = moduleLoader<P2pModule>(NO_P2P)
+const loadCore = () => p2pModule(rulesBase())()
+export const ready = (load = loadCore) => peer.ready(load)
+export const { loaded, get: core } = peer
 export const unload = () => {
   compiled = null
-  mod = null
-  loading = null
-}
-
-// The loaded module. Everything of the core needs it loaded first.
-export const core = (): P2pModule => {
-  if (!mod) throw new Error(NO_P2P)
-  return mod
+  sent = new WeakSet()
+  peer.unload()
 }
 
 // A JSON answer of the module: what its serializer wrote for the type the caller names.

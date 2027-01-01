@@ -98,25 +98,27 @@ const convert = async (source: string, tools: string, cacheProfile: boolean) => 
       entry,
       readFileSync(entry, 'utf8').replaceAll(`./${name}_bg.wasm"`, `./${converted}"`)
     )
-    // Bundle from the scratch directory so generated source comments use stable module paths.
-    const js = join(work, 'fallback.js')
-    await $`${process.execPath} build ${name + '.js'} --target=browser --format=esm --outfile ${js}`.cwd(
-      work
-    )
     // Converted memory grows into a new buffer and leaves the old one attached, so the glue's
-    // cached views are renewed whenever the buffer is another one.
+    // cached views must be fixed before the bundler shortens their names.
+    const glue = join(work, `${name}_bg.js`)
     const stale = (view: string) => `${view}.buffer !== wasm.memory.buffer`
-    const bundled = readFileSync(js, 'utf8')
+    const fixed = readFileSync(glue, 'utf8')
       .replace(/(cached\w+Memory0)\.byteLength === 0/g, (_, view: string) => stale(view))
       .replace(
         /(cachedDataViewMemory0)\.buffer\.detached === true \|\|[^{]*\) \{/g,
         (_, view: string) => `${stale(view)}) {`
       )
     if (
-      !bundled.includes(stale('cachedUint8ArrayMemory0')) ||
-      /\.detached|byteLength === 0/.test(bundled)
+      !fixed.includes(stale('cachedUint8ArrayMemory0')) ||
+      /\.detached|byteLength === 0/.test(fixed)
     )
       throw new Error('the glue caches memory views in a form this script does not know')
+    writeFileSync(glue, fixed)
+    const js = join(work, 'fallback.js')
+    await $`${process.execPath} build ${name + '.js'} --target=browser --format=esm --minify-whitespace --minify-identifiers --outfile ${js}`.cwd(
+      work
+    )
+    const bundled = readFileSync(js, 'utf8')
     const contents = `${stamp}${hash(bundled)}\n${bundled}`
     if (cache) await writeWasmOutput(cache, contents)
     await writeWasmOutput(file, contents)

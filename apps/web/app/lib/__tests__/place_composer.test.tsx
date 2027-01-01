@@ -487,6 +487,83 @@ placeContract(composer, (kind, world) => {
     expect(html).toContain('aria-label="Send"')
   })
 
+  function pendingSend(list: ComposerList) {
+    const { ann } = world()
+    const calls: unknown[][] = []
+    const here = seat(world(), calls, list)
+    const key = list === 'main' ? mainKey() : threadKey()
+    const sent = Promise.withResolvers<boolean>()
+    const send = (to: string) => {
+      calls.push(['send', to])
+      return sent.promise
+    }
+    if (ann.app) ann.app.p2pDm.send = send
+    else ann.account.store.setState({ drafts: { [key]: 's/noon/lunch/' }, sedEdit: send })
+    const text = here.getText()
+    here.send(() => {})
+    expect(calls.shift()).toEqual(['send', key])
+    return { ann, here, calls, key, text, sent }
+  }
+
+  test('a successful send or edit clears its own draft after leaving the conversation', async () => {
+    for (const list of ['main', 'thread'] as const) {
+      const { ann, calls, key, sent } = pendingSend(list)
+      if (ann.app) ann.app.useP2p.setState({ chat: null, thread: null })
+      else ann.account.store.setState({ view: null, panel: null })
+      sent.resolve(true)
+      await sent.promise
+      expect(calls).toEqual([['draft', key, '']])
+    }
+  })
+
+  test('a failed send leaves the draft alone', async () => {
+    const { calls, sent } = pendingSend('main')
+    sent.resolve(false)
+    await sent.promise
+    expect(calls).toEqual([])
+  })
+
+  test('a successful answer after sign-out leaves the draft alone', async () => {
+    const { ann, calls, sent } = pendingSend('main')
+    ann.account.lifetime.endSession()
+    sent.resolve(true)
+    await sent.promise
+    expect(calls).toEqual([])
+  })
+
+  test('matching text in another thread cannot clear a replacement draft', async () => {
+    const { ann, here, calls, key, text, sent } = pendingSend('thread')
+    if (ann.app)
+      ann.app.useP2p.setState(s => ({
+        thread: { ...s.thread!, root: 'e7' },
+        drafts: { [key]: 'new draft', [mainKey() + '#e7']: text },
+      }))
+    else
+      ann.account.store.setState({
+        panel: { kind: 'thread', root: msg(7) },
+        drafts: { [key]: 'new draft', t7: text },
+      })
+    expect(here.getText()).toBe(text)
+    sent.resolve(true)
+    await sent.promise
+    expect(calls).toEqual([])
+  })
+
+  if (!hosted)
+    test('a late send preserves the preview choice for a new link', async () => {
+      const { ann, here, key, sent } = pendingSend('main')
+      ann.account.store.setState(s => ({
+        previewMode: 'always',
+        settings: { ...s.settings, asset_previews: true },
+      }))
+      ann.app!.useP2p.setState({ drafts: { [key]: 'https://a.example/page' } })
+      expect(here.previews.get().chip).toBe('remove')
+      here.togglePreview()
+      sent.resolve(true)
+      await sent.promise
+      expect(here.previews.get().chip).toBe('add')
+    })
+
   test('a draft is sent on the side of the place, and held back while slow mode runs', async () => {
     for (const list of ['main', 'thread'] as const) {
       const calls: unknown[][] = []

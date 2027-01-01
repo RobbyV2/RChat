@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { readFileSync } from 'node:fs'
+import { ManualTime } from '../clock'
 import { scopeOf } from '../e2ee/mls_client'
 import { wipe } from '../e2ee/storage'
 import type { MeshLink, MeshNode } from '../mesh'
@@ -11,7 +12,6 @@ import type { P2pApp } from '../p2p/app/runtime'
 import { dmRoomId } from '../p2p/dm'
 import { keyId, newKeyPair, peerId, signCert, signHcert, upgradeStatement } from '../p2p/keys'
 import { Session, type Pipe } from '../p2p/session'
-import { deviceTime } from '../platform/time'
 import { own } from './helpers/fixture'
 import { built } from './helpers/perms'
 import { ManualClock, pipePair, waitFor } from './p2p_net'
@@ -68,6 +68,7 @@ export function scope(me: Device, session: Session) {
     rooms: { [room]: { peer: remote.ik } },
   }
   const mark = new AbortController()
+  const time = new ManualTime(epoch * 1000)
   const subscribe = () => () => {}
   const app = {
     node: {
@@ -90,10 +91,11 @@ export function scope(me: Device, session: Session) {
       conn: { origin: 'https://' + keyId(me.dk.pk) + '.test' },
       keys: { exactAccount: () => ik },
       lifetime: { sessionMark: () => mark.signal },
-      time: { ...deviceTime, now: () => epoch * 1000 },
+      time,
       store: {
         subscribe,
         getState: () => ({
+          instance: { id: 'local' },
           me: { username: 'local' },
           token: true,
           settings: { p2p: true },
@@ -106,7 +108,7 @@ export function scope(me: Device, session: Session) {
     useP2p: { subscribe, getState: () => state },
     isCurrent: () => true,
   } as unknown as P2pApp
-  return { bound: bindScope(app, chat, session), mark }
+  return { bound: bindScope(app, chat, session), mark, time }
 }
 
 // A real v2 session between two local devices. The connector test supplies
@@ -122,8 +124,10 @@ export async function startTestRoom(link: MeshLink, node: MeshNode, signal: Abor
   await waitFor(() => left.state === 'ready' && right.state === 'ready', 'room devices', 2000)
   const local = scope(a, left)
   const remote = scope(b, right)
-  own(scopeOf(local.bound.app.owner.conn.origin, 'local'), wipe)
+  const account = local.bound.app.owner
+  const storage = own(scopeOf(account.conn.origin, 'local'), wipe)
   const lines: PeerLine[] = []
+  const stopped: string[] = []
   const [room, keys] = await Promise.all([
     PeerRoom.start(
       local.bound,
@@ -132,12 +136,15 @@ export async function startTestRoom(link: MeshLink, node: MeshNode, signal: Abor
       node,
       signal,
       line => lines.push(line),
-      () => link.close()
+      reason => {
+        stopped.push(reason)
+        link.close()
+      }
     ),
     exchange(remote.bound, rules, AbortSignal.any([signal, AbortSignal.timeout(3000)])),
   ])
   own(room, r => r.close())
   own(keys, clearKeys)
   left.close('closed')
-  return { room, keys, lines, mark: local.mark }
+  return { room, keys, lines, mark: local.mark, time: local.time, account, storage, stopped }
 }

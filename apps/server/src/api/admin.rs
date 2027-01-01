@@ -1353,9 +1353,8 @@ async fn apply_settings(
     }
     tx.commit().await?;
     let settings = PublicSettings::load(&state.db).await;
-    if let Some(cap) = upload_expiry_max_days {
-        upload_expiry::retime_all(&state.db, cap, upload_expiry::KeptLimits::of(&state.limits))
-            .await?;
+    if upload_expiry_max_days.is_some() {
+        upload_expiry::retime_pending(&state.db, &state.limits).await?;
     }
     state.hub.broadcast(WsEvent::SettingsChanged {
         settings: settings.clone(),
@@ -1460,6 +1459,9 @@ impl<'a> SettingsEdit<'a> {
             .bind(&value)
             .execute(&mut *conn)
             .await?;
+            if key == upload_expiry::CAP_KEY {
+                upload_expiry::queue_retime(conn, &value).await?;
+            }
             after.insert(key.to_string(), value);
         }
         {
@@ -2695,7 +2697,7 @@ async fn clear_purge(
 
 async fn claim_purge(state: &AppState, kind: PurgeKind, key: &str, t: i64) -> sqlx::Result<bool> {
     Ok(sqlx::query(
-        "UPDATE pending_purges SET claimed_at = $1 WHERE kind = $2 AND key = $3 AND claimed_at < $4",
+        "UPDATE pending_purges SET claimed_at = $1 WHERE kind = $2 AND key = $3 AND claimed_at < $4 AND self_requested = 0",
     )
     .bind(t)
     .bind(kind.tag())
@@ -2733,7 +2735,7 @@ async fn release_purge(db: &Db, kind: PurgeKind, key: &str) {
 pub async fn resume_purges(state: &AppState) -> sqlx::Result<u64> {
     let t = state.clock.unix();
     let rows = sqlx::query(
-        "SELECT kind, key, self_requested FROM pending_purges WHERE claimed_at < $1 AND (self_requested = 0 OR created_at <= $2) ORDER BY created_at LIMIT 100",
+        "SELECT kind, key, self_requested, created_at FROM pending_purges WHERE claimed_at < $1 AND (self_requested = 0 OR created_at <= $2) ORDER BY created_at LIMIT 100",
     )
     .bind(t - PURGE_LEASE)
     .bind(t - account_deletion::GRACE_SECS)
@@ -2746,7 +2748,7 @@ pub async fn resume_purges(state: &AppState) -> sqlx::Result<u64> {
             continue;
         };
         let claimed = match own != 0 {
-            true => begin_own(state, &key)
+            true => begin_own(state, &key, r.try_get(3)?)
                 .await
                 .map_err(|e| e.error().to_string()),
             false => claim_purge(state, kind, &key, state.clock.unix())
@@ -2774,17 +2776,16 @@ pub async fn resume_purges(state: &AppState) -> sqlx::Result<u64> {
     Ok(done)
 }
 
-/// Starts the deletion the account `key` asked for once its wait is over: hides it, signs it
-/// out and tells its servers. `false` when the deletion was called off, or when the account may
-/// not delete itself by then, which calls it off.
-async fn begin_own(state: &AppState, key: &str) -> Result<bool, ApiError> {
+/// Starts the deletion requested at `asked` only if it is still due and allowed.
+async fn begin_own(state: &AppState, key: &str, asked: i64) -> Result<bool, ApiError> {
     let mut tx = state.db.begin().await?;
     super::two_factor::requirements::hold_site_admins(&mut tx).await?;
     sqlx::query("UPDATE users SET password_hash = password_hash WHERE username = $1")
         .bind(key)
         .execute(&mut *tx)
         .await?;
-    if !account_deletion::cancel_in(&mut tx, key).await? {
+    let cutoff = state.clock.unix() - account_deletion::GRACE_SECS;
+    if !crate::db::accounts::take_due_deletion(&mut tx, key, asked, cutoff).await? {
         return Ok(false);
     }
     let kept = match user_row(&mut *tx, key).await? {
@@ -4681,6 +4682,51 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert_eq!(count(db, stamp).await, 0);
         done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_purge_selected_before_rescheduling_leaves_the_new_request_alone() {
+        use crate::api::account_deletion::GRACE_SECS;
+        use crate::db::{NewUser, accounts};
+
+        for (state, temp) in crate::api::test_util::each_db("purge_reschedule").await {
+            let state = state.with_clock(crate::clock::Clock::fixed(1_800_000_000));
+            let db = &state.db;
+            NewUser::plain("bob").add(db).await;
+            let first = state.clock.unix();
+            let mut tx = db.begin().await.unwrap();
+            accounts::ask_deletion(&mut tx, "bob", first).await.unwrap();
+            tx.commit().await.unwrap();
+
+            state.clock.advance(GRACE_SECS);
+            let replacement = state.clock.unix();
+            let mut tx = db.begin().await.unwrap();
+            assert!(account_deletion::cancel_in(&mut tx, "bob").await.unwrap());
+            accounts::ask_deletion(&mut tx, "bob", replacement)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+
+            assert!(!begin_own(&state, "bob", first).await.unwrap());
+            assert!(
+                !claim_purge(&state, PurgeKind::User, "bob", replacement)
+                    .await
+                    .unwrap()
+            );
+            assert!(get_user(db, "bob").await.unwrap().is_some());
+            assert_eq!(
+                account_deletion::due(db, "bob").await.unwrap(),
+                Some(replacement + GRACE_SECS)
+            );
+
+            state.clock.advance(GRACE_SECS - 1);
+            assert!(!begin_own(&state, "bob", replacement).await.unwrap());
+            state.clock.advance(1);
+            assert!(!begin_own(&state, "bob", first).await.unwrap());
+            assert_eq!(resume_purges(&state).await.unwrap(), 1);
+            assert!(user_row(db, "bob").await.unwrap().is_none());
+            temp.done(state).await;
+        }
     }
 
     #[tokio::test]

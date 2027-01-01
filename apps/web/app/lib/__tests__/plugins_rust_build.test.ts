@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { writePluginPackage } from '@rchat/plugin/package_writer'
+import { id, library, plugin, plan, zip } from './helpers/rust_sources'
 import { parseManifest } from '@rchat/plugin/manifest'
 import { GET } from '../../plugin-builder/route'
 import { dependencyKey } from '../../../public/plugin-rust/compiler.js'
@@ -20,55 +20,11 @@ import vectors from './fixtures/plugins_vectors.json'
 import { archive, inspection, metadata, pluginFiles } from './helpers/plugin_package'
 
 const utf8 = (s: string) => new TextEncoder().encode(s)
-const id = 'test-compiler'
 test('release comparison covers the canonical manifest and built files only with matching source and builders', () => {
   for (const { local, release, want } of vectors.compares) {
     expect<unknown>(compareBuild(local, release, new Set(vectors.reproducible))).toEqual(want)
   }
 })
-const library = {
-  name: 'words',
-  crateName: 'words',
-  version: '1.2.3-beta.1',
-  edition: '2024',
-  manifestDir: 'vendor/words',
-  src: 'vendor/words/src/lib.rs',
-  crateType: 'lib',
-  features: ['std'],
-  deps: [],
-  buildScript: { cfgs: ['portable'], env: [['WORDS_VERSION', '1']], outDir: 'generated/words' },
-}
-const plugin = {
-  name: 'plugin',
-  crateName: 'plugin',
-  version: '0.1.0',
-  edition: '2024',
-  manifestDir: '',
-  src: 'src/lib.rs',
-  crateType: 'cdylib',
-  features: [],
-  deps: [{ externName: 'words', crate: 0 }],
-}
-const plan = {
-  format: 'rchat-build-v0',
-  toolchain: id,
-  target: 'wasm32-wasip1',
-  offline: true,
-  problems: [],
-  profile: { optLevel: 's', panic: 'abort', codegenUnits: 1, strip: 'symbols', lto: 'fat' },
-  crates: [library, plugin],
-}
-const zip = (overrides: Record<string, unknown> = {}, extra: Record<string, string> = {}) =>
-  writePluginPackage(
-    Object.entries({
-      'rchat-build.json': JSON.stringify({ ...plan, ...overrides }),
-      'src/lib.rs': 'pub fn main() {}',
-      'vendor/words/src/lib.rs': 'pub fn word() {}',
-      'generated/words/version.txt': '1',
-      ...extra,
-    }).map(([name, source]) => ({ name, body: utf8(source) }))
-  )
-
 describe('Rust browser planner', () => {
   test('derives a fixed command per crate and binds the exact source archive', async () => {
     const bytes = zip()

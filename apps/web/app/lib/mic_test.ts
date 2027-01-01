@@ -36,8 +36,11 @@ export async function startMicTest(from: MicSettings, devices: VoiceDevices) {
   const controller = new AbortController()
   devices.survey.refresh()
   const listen = devices.state.subscribe((next, prev) => {
-    if (next.selected.audioinput !== prev.selected.audioinput && mine === attempt)
-      void startMicTest(from, devices)
+    if (next.selected.audioinput === prev.selected.audioinput) return
+    // The store visits newly added listeners during the same dispatch.
+    queueMicrotask(() => {
+      if (mine === attempt) void startMicTest(from, devices)
+    })
   })
   const cancel = () => {
     listen()

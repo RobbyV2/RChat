@@ -15,12 +15,23 @@ import { Dialog, DialogActions, FieldError } from './ui'
 export default function MemberNotesHost() {
   const dialog = useStore(s => s.activeDialog)
   return dialog?.kind === 'member_notes' ? (
-    <MemberNotes key={JSON.stringify([dialog.place.id, dialog.who, dialog.warn])} {...dialog} />
+    <MemberNotes
+      key={JSON.stringify([dialog.place.id, dialog.who, dialog.warn])}
+      {...dialog}
+      onClose={() => {
+        const s = dialog.place.account.store.getState()
+        if (s.activeDialog === dialog) s.closeDialog()
+      }}
+    />
   ) : null
 }
 
-export function MemberNotes({ place, who, warn }: ModerationTarget & { warn: boolean }) {
-  const close = useStore(s => s.closeDialog)
+export function MemberNotes({
+  place,
+  who,
+  warn,
+  onClose,
+}: ModerationTarget & { warn: boolean; onClose: () => void }) {
   const { member } = moderationOf(place)
   const { name, user } = useWatch(() => member(who), [member, who])
   const notes = useMemo(() => notesOf(place, who), [place, who])
@@ -63,14 +74,7 @@ export function MemberNotes({ place, who, warn }: ModerationTarget & { warn: boo
     try {
       if (warn) {
         await notes.warn(text.trim())
-        const s = place.account.store.getState()
-        if (
-          s.activeDialog?.kind === 'member_notes' &&
-          s.activeDialog.place === place &&
-          s.activeDialog.who === who &&
-          s.activeDialog.warn
-        )
-          s.closeDialog()
+        onClose()
         return
       }
       if (remove === undefined) {
@@ -89,7 +93,7 @@ export function MemberNotes({ place, who, warn }: ModerationTarget & { warn: boo
     }
   }
   return (
-    <Dialog title={warn ? 'Warn member' : 'Staff notes'} onClose={close}>
+    <Dialog title={warn ? 'Warn member' : 'Staff notes'} onClose={onClose}>
       <Stack gap="lg">
         <Stack gap="xs">
           <Name
@@ -154,7 +158,7 @@ export function MemberNotes({ place, who, warn }: ModerationTarget & { warn: boo
           </Stack>
         )}
         <FieldError message={error} />
-        <DialogActions onCancel={close} size="md">
+        <DialogActions onCancel={onClose} size="md">
           <Button
             size="md"
             variant={warn ? 'filled-danger' : 'filled'}

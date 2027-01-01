@@ -62,7 +62,11 @@ pub(super) async fn refresh(
     let Some(user) = db::get_user(&state.db, name).await? else {
         return Ok(None);
     };
-    if user.uid.to_be_bytes() != expected_uid || member::account(state, &user).await.is_err() {
+    if user.uid.to_be_bytes() != expected_uid
+        || api::allowed(member::account(state, &user).await)
+            .map_err(|_| sqlx::Error::Protocol("Remote account lookup failed".into()))?
+            .is_none()
+    {
         return Ok(None);
     }
     if sqlx::query(

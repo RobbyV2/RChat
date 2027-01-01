@@ -238,27 +238,30 @@ export const isProtobuf = (response: Response) =>
 export async function readProtobuf(response: Response): Promise<unknown> {
   const reader = response.body?.getReader()
   if (!reader) return invalid()
-  let data = new Uint8Array(0)
+  let data: Uint8Array | undefined
   let length = 0
   try {
     for (;;) {
       const { done, value } = await reader.read()
-      if (done) break
+      if (done) return data ? decode(data.subarray(0, length), true) : invalid()
+      if (!value.length) continue
       const end = length + value.length
       if (end > MAX_BYTES) {
         void reader.cancel().catch(() => {})
         throw new OverLimit()
       }
-      if (end > data.length) {
-        const grown = new Uint8Array(Math.min(MAX_BYTES, Math.max(end, data.length * 2)))
-        grown.set(data)
-        data = grown
+      if (!data) data = value
+      else {
+        if (end > data.length) {
+          const grown = new Uint8Array(Math.min(MAX_BYTES, Math.max(end, data.length * 2)))
+          grown.set(data.subarray(0, length))
+          data = grown
+        }
+        data.set(value, length)
       }
-      data.set(value, length)
       length = end
     }
   } finally {
     reader.releaseLock()
   }
-  return decode(data.subarray(0, length), true)
 }

@@ -286,7 +286,7 @@ export async function send(
     if (msg.guest) Object.assign(content, { g: msg.guest })
     if (msg.auto) Object.assign(content, { ...viaField(msg.auto.via), slot: msg.auto.slot })
     const mentions =
-      msg.post || msg.guest || msg.auto
+      msg.post || msg.guest || msg.auto || !content.body.includes('@')
         ? []
         : mentionables(cx, room)
             .filter(m => mentionsIn(content.body, m.names))

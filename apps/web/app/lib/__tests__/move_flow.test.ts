@@ -14,7 +14,7 @@ import {
   type Plan,
 } from '../move/frames'
 import { Meter, fmtEta, item, pathText, totals } from '../move/items'
-import { Receiver, type ReceiverDeps, type Saved } from '../move/receiver'
+import { PART_MAX, Receiver, type ReceiverDeps, type Saved } from '../move/receiver'
 import { Sender, type SenderDeps } from '../move/sender'
 
 const A = 'https://a.example'
@@ -69,6 +69,8 @@ const world = (
     decide?: (m: Manifest) => Plan['accounts'] | null
     refuseGrant?: string
     signIn?: ReceiverDeps['signIn']
+    applyDump?: ReceiverDeps['applyDump']
+    send?: (message: Uint8Array) => Promise<void> | undefined
     saved?: Saved | null
     dumpSize?: number
     files?: boolean
@@ -133,10 +135,12 @@ const world = (
       calls.push(`config ${origin} ${username} ${text}`)
       return { state: 'done' }
     },
-    applyDump: async (_origin, _username, local, how, bytes) => {
-      calls.push(`apply ${local} ${how} ${bytes.length}`)
-      return { state: 'done' }
-    },
+    applyDump:
+      opts.applyDump ??
+      (async (_origin, _username, local, how, bytes) => {
+        calls.push(`apply ${local} ${how} ${bytes.length}`)
+        return { state: 'done' }
+      }),
     approval: async origin => (opts.asks?.includes(origin) ? `ask-${origin}` : null),
     applyFiles: async (_origin, _username, local, head, stream, progress) => {
       let got = 0
@@ -156,13 +160,13 @@ const world = (
     },
   }
   const sender = new Sender(
-    { protobuf, send: async m => void toNew.push(m) },
+    { protobuf, send: async m => opts.send?.(m) ?? void toNew.push(m) },
     manifest(opts.files),
     senderDeps,
     time
   )
   const receiver = new Receiver(
-    { protobuf, send: async m => void toOld.push(m) },
+    { protobuf, send: async m => opts.send?.(m) ?? void toOld.push(m) },
     receiverDeps,
     { load: () => saved.value, save: s => (saved.value = s) },
     async m => (opts.decide ?? takeAll)(m),
@@ -312,6 +316,91 @@ describe('a move between two devices', () => {
     release()
   })
 
+  test('the old device cancels and revokes a grant while both its sends are blocked', async () => {
+    const stalled = Promise.withResolvers<void>()
+    const sent: string[] = []
+    const w = world({
+      send: bytes => {
+        const m = decodeMessage(bytes)
+        if (m.is === 'frame' && (m.frame.kind === 'account' || m.frame.kind === 'abort')) {
+          sent.push(m.frame.kind)
+          return stalled.promise
+        }
+      },
+    })
+    let finished = false
+    const running = w.sender.start().then(phase => {
+      finished = true
+      return phase
+    })
+    await w.pump()
+    expect(sent).toEqual(['account'])
+    const cancelled = w.sender.cancel()
+    await w.pump()
+    expect(w.sender.phase).toBe('cancelled')
+    expect(w.revoked).toEqual(['g1'])
+    expect(finished).toBe(true)
+    await cancelled
+    await w.sender.cancel()
+    stalled.resolve()
+    await w.pump()
+    expect(await running).toBe('cancelled')
+    expect(sent).toEqual(['account', 'abort'])
+    expect(w.calls).toEqual([`grant ${A} ana`])
+  })
+
+  test('the new device interrupts a sign-in even when the abort cannot be sent', async () => {
+    const stalled = Promise.withResolvers<void>()
+    const signIn = Promise.withResolvers<{ state: 'done' }>()
+    let interrupted = false
+    const w = world({
+      send: bytes => {
+        const m = decodeMessage(bytes)
+        if (m.is === 'frame' && m.frame.kind === 'abort') return stalled.promise
+      },
+      signIn: (_origin, _username, _id, _grant, signal) => {
+        signal.addEventListener('abort', () => (interrupted = true))
+        return signIn.promise
+      },
+    })
+    const running = w.sender.start()
+    await w.pump()
+    const cancelled = w.receiver.cancel()
+    expect(interrupted).toBe(true)
+    expect(w.receiver.phase).toBe('cancelled')
+    await cancelled
+    signIn.resolve({ state: 'done' })
+    stalled.reject(new Error('disconnected'))
+    await w.pump()
+    expect(w.saved.value?.done).toEqual([])
+    w.sender.detach()
+    expect(await running).toBe('cancelled')
+  })
+
+  test('a late data send after cancellation cannot advance or finish a part', async () => {
+    const stalled = Promise.withResolvers<void>()
+    const sent: string[] = []
+    const w = world({
+      send: bytes => {
+        const m = decodeMessage(bytes)
+        sent.push(m.is === 'frame' ? m.frame.kind : m.is)
+        if (m.is === 'data') return stalled.promise
+      },
+    })
+    const running = w.sender.start()
+    await w.pump()
+    expect(sent.at(-1)).toBe('data')
+    await w.sender.cancel()
+    await w.pump()
+    expect(await running).toBe('cancelled')
+    stalled.resolve()
+    await w.pump()
+    expect(sent.slice(-2)).toEqual(['data', 'abort'])
+    expect(w.sender.items.find(i => i.kind === 'settings')?.done).toBe(0)
+    expect(w.receiver.phase).toBe('cancelled')
+    expect(w.saved.value?.done).toEqual([accountPart(A, 'ana')])
+  })
+
   test('every grant made before a cancel is either used or revoked', async () => {
     const w = world()
     const running = w.sender.start()
@@ -381,6 +470,56 @@ describe('a move between two devices', () => {
     expect(await running).toBe('done')
     expect(new Set(Object.values(states(w, 'sender')))).toEqual(new Set(['done']))
     expect(w.calls.filter(c => c.startsWith('apply main')).length).toBe(1)
+  })
+
+  test('only complete identities are applied, with chunks in order after a restart', async () => {
+    const applied: number[][] = []
+    const w = world({
+      applyDump: async (_origin, _username, _local, _how, bytes) => {
+        applied.push([...bytes])
+        return { state: 'done' }
+      },
+      decide: m => takeAll(m).map(a => ({ ...a, signIn: false })),
+    })
+    const part = dumpPart(A, 'ana', 'main')
+    const start = (size: number) =>
+      w.receiver.message(encodeFrame({ kind: 'part', part, what: 'dump', size }))
+    const data = (...bytes: number[]) => w.receiver.message(encodeData(new Uint8Array(bytes)))
+    const end = () => w.receiver.message(encodeFrame({ kind: 'end', part }))
+    w.receiver.message(encodeFrame(manifest()))
+    start(4)
+    data(1, 2)
+    end()
+    await w.pump()
+    expect(w.receiver.items.find(i => i.id === part)?.state).toBe('refused')
+    start(4)
+    data(3, 4)
+    await w.pump()
+    w.receiver.restarted()
+    w.receiver.message(encodeFrame(manifest()))
+    start(4)
+    data(8)
+    data(9, 10)
+    data(11)
+    end()
+    await w.pump()
+    expect(applied).toEqual([[8, 9, 10, 11]])
+    expect(w.saved.value?.done).toEqual([part])
+  })
+
+  test('an oversized or overfilled identity stops before import', async () => {
+    for (const size of [PART_MAX + 1, 2]) {
+      const w = world({ decide: m => takeAll(m).map(a => ({ ...a, signIn: false })) })
+      const part = dumpPart(A, 'ana', 'main')
+      w.receiver.message(encodeFrame(manifest()))
+      w.receiver.message(encodeFrame({ kind: 'part', part, what: 'dump', size }))
+      w.receiver.message(encodeData(new Uint8Array([1, 2])))
+      w.receiver.message(encodeData(new Uint8Array([3])))
+      w.receiver.message(encodeFrame({ kind: 'end', part }))
+      await w.pump()
+      expect(w.receiver.phase).toBe('failed')
+      expect(w.calls).toEqual([])
+    }
   })
 })
 

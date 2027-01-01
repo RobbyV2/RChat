@@ -1,10 +1,20 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { ops } from '../api/gen'
+import { createP2pApp } from '../p2p/app/runtime'
 import type { AclContent } from '../p2p/acl/rules'
 import type { Carried } from '../p2p/acl_room'
 import { emptySummary } from '../p2p/acl/summary'
 import { b64u } from '../p2p/canonical'
 import { actParts, effectHolds } from '../p2p/flows'
-import { BATCH, QUEUE_MAX, batches, keepingOut, queued, unlisted } from '../p2p/out_hook_keeper'
+import {
+  BATCH,
+  QUEUE_MAX,
+  batches,
+  keepingOut,
+  queued,
+  startP2pOutHooks,
+  unlisted,
+} from '../p2p/out_hook_keeper'
 import {
   OUT_HOOKS_PER_ROOM,
   keptOutHooks,
@@ -15,7 +25,13 @@ import {
 import { HOOKS_CANT_TEXT } from '../p2p/server/hooks'
 import { CARRY_REGISTERS } from '../p2p/server/transfer'
 import { RESIGN_ACL } from '../p2p/server/types'
+import { Secret } from '../secret'
+import { answerOp } from './helpers/api_stub'
 import { loadAutomation } from './helpers/automation'
+import { own } from './helpers/fixture'
+import { peerServerView } from './helpers/server_view'
+import { testClock } from './helpers/test_clock'
+import { testAccount } from './test_account'
 import { p2pAutomations } from '../automation_source'
 import { loadPerms, wasmBuild } from './helpers/perms'
 import { Hub, ManualClock } from './p2p_net'
@@ -106,6 +122,51 @@ describe('the outgoing webhook record of a room', () => {
     )
     expect(keepingOut(kept, 'me', { me: 'join', outHooks: [] })).toBe('drop')
     expect(keepingOut(kept, 'me', { me: 'leave', outHooks: [hook] })).toBe('drop')
+  })
+
+  test('events wait for the room and its ACL, then go once to the enabled keeper', async () => {
+    const clock = testClock()
+    const account = testAccount('alice')
+    account.api.setToken(Secret.of('session'))
+    account.store.setState(s => ({
+      settings: { ...s.settings, p2p: true, outgoing_webhooks: true },
+    }))
+    const app = own(createP2pApp(account, 'main'), a => a.dispose())
+    const events = ['message.created']
+    const hook = { id: 'h', name: 'Audit', events, keeper: KEY }
+    const kept = {
+      id: 1,
+      ik: KEY,
+      room: 'r',
+      hook: hook.id,
+      enabled: true,
+      events,
+      url: 'https://example.test',
+      disabled_at: null,
+      disabled_reason: null,
+      failures: 0,
+      created_at: 0,
+    }
+    answerOp(account.api, ops.list_out_hooks, () => ({
+      available: true,
+      webhooks: [{ ...kept, id: 2, ik: 'other' }, kept],
+    }))
+    const sent: string[] = []
+    answerOp(account.api, ops.push_out_events, ({ path, body }) => {
+      sent.push(...body.events.map(e => `${path.id}:${e.id}`))
+      return { queued: body.events.length }
+    })
+    app.useP2p.setState({ me: KEY })
+    own(startP2pOutHooks(account, app), stop => stop())
+    app.p2pHost.roomEvents('r', [{ id: 'first', type: events[0] }])
+    await clock.pass(1_000)
+    app.useP2p.setState({ servers: { r: peerServerView('r', KEY, { awaitingAcl: true }) } })
+    app.p2pHost.roomEvents('r', [{ id: 'second', type: events[0] }])
+    await clock.pass(3_000)
+    expect(sent).toEqual([])
+    app.useP2p.setState({ servers: { r: peerServerView('r', KEY, { outHooks: [hook] }) } })
+    await clock.pass(30_000)
+    expect(sent).toEqual(['1:first', '1:second'])
   })
 
   test('a webhook the room names and the list lacks means the list is read again', () => {

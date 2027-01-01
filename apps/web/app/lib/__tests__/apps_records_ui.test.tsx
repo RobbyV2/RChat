@@ -11,7 +11,7 @@ import {
 } from '../../components/apps/records_views'
 import type { AppClient, AppRecord, InstalledApp } from '../apps/installed'
 import { fromApp } from '../apps/reasons'
-import { viewHints } from '../apps/records'
+import { tableLayout, viewHints } from '../apps/records'
 import { appTemplates } from '../apps/templates'
 import { Refused } from '../refusal'
 
@@ -131,6 +131,41 @@ test('long field labels stay inside the focusable table and wrap in the chart da
   expect(chart).toMatch(/<table[^>]*table-fixed[^>]*wrap-anywhere/)
 })
 
+test('phone columns stay hidden even if none of the configured columns remain', () => {
+  const columns = [{ field: 'title', label: 'Custom title', hide: true }]
+  const phone = tableLayout(collection, collection.fields, columns, true)
+  expect(phone.columns).toEqual([])
+  expect(phone.title(record)).toBe(record.id)
+  const desktop = tableLayout(collection, collection.fields, columns, false)
+  expect(desktop.columns.map(f => f.label)).toEqual(['Custom title'])
+  expect(desktop.title(record)).toBe(record.values.title)
+  const mixed = [...columns, { field: 'status', hide: false }]
+  expect(tableLayout(collection, collection.fields, mixed, true).columns.map(f => f.name)).toEqual([
+    'status',
+  ])
+  const unknown = [{ field: 'missing', hide: true }]
+  expect(tableLayout(collection, collection.fields, unknown, true).columns).toBe(collection.fields)
+})
+
+test('out-of-range dates leave a record readable and its agenda entry unscheduled', () => {
+  const props = {
+    ...visible,
+    collection: {
+      ...collection,
+      fields: [...collection.fields, { name: 'until', type: 'time' }],
+    },
+    hints: { ...hints, start: 'due', end: 'until' },
+    records: [{ ...record, values: { ...record.values, due: 9e15, until: -9e15 } }],
+  }
+  const agenda = html(<RecordCalendar {...props} />)
+  expect(agenda).toContain('Unscheduled')
+  expect(agenda).toContain('Open record ca_1')
+  expect(agenda).not.toContain('<time')
+  const table = html(<RecordTable {...props} />)
+  expect(table).toContain('Open record ca_1')
+  expect(table).not.toMatch(/Invalid Date|<time/)
+})
+
 test('read-only details retain the focus target and wrap values without edit actions', () => {
   const collection = { ...inspector.collection, update: [], delete: 'false' }
   const markup = html(<RecordInspector {...inspector} collection={collection} record={record} />)
@@ -162,8 +197,9 @@ test('calendar titles have room alongside Open even when a time range needs its 
   expect(agenda).toContain('Open record ca_1')
 })
 
-test('record detail offers JSON and explicit actions, with no app markup or remote embeds', () => {
-  const detail = html(<RecordInspector {...inspector} record={record} />)
+test('record detail defers JSON until expanded and offers no app markup or remote embeds', () => {
+  const inspected = { ...record, toJSON: unexpected }
+  const detail = html(<RecordInspector {...inspector} record={inspected} />)
   expect(detail).toContain('Edit record')
   expect(detail).toContain('Delete record')
   expect(detail).not.toContain('Confirm delete')

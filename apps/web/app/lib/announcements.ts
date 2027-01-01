@@ -60,7 +60,7 @@ export interface AnnouncementSource extends Live<Load<ShownFeed>> {
   dismiss(announcement: Announcement): Promise<void>
 }
 
-const never = new Promise<never>(() => {})
+const never = () => new Promise<never>(() => {})
 
 // The announcements of the account's instance. The feed asks again when the instance says the
 // next change is due, drops each announcement when it ends, and after a failure tries again on
@@ -98,48 +98,62 @@ export const announcementSource = (
         const kept = { ...shown, announcements: active(shown) }
         watchEnds(kept)
         return kept
-      })
+      }, 'keep-refresh')
     )
   }
-  const fetchFeed = async (): Promise<ShownFeed> => {
+  const fetchFeed = async () => {
     const received = time.elapsed()
     const data = await sendTo(account, ask.announcements()).catch(orMissing(null))
-    if (!current()) return never
-    if (data === null) return { announcements: [], serverTime: 0, received }
-    const elapsed = time.elapsed() - received
-    serverTime = data.server_time
-    const hidden = guest ? guestDismissals(device().read(storageKey), data.server_time) : {}
-    later(refreshDelay(data, elapsed))
-    return {
-      announcements: activeOnArrival(data, elapsed).filter(a => !Object.hasOwn(hidden, a.id)),
-      serverTime: data.server_time,
-      received,
-    }
+    return { data, received }
   }
   const source = fromRequest<ShownFeed>(
     time,
-    () =>
-      persistently(time, fetchFeed, { firstMs: 5000, live: current }).then(
-        feed => {
+    signal => {
+      if (!current()) return never()
+      again?.()
+      again = null
+      return persistently(time, fetchFeed, { firstMs: 5000, live: current, signal }).then(
+        ({ data, received }) => {
+          signal.throwIfAborted()
+          if (!current()) return never()
+          const feed: ShownFeed = {
+            announcements: [],
+            serverTime: data?.server_time ?? 0,
+            received,
+          }
+          if (data) {
+            const elapsed = time.elapsed() - received
+            serverTime = data.server_time
+            const hidden = guest ? guestDismissals(device().read(storageKey), serverTime) : {}
+            feed.announcements = activeOnArrival(data, elapsed).filter(
+              a => !Object.hasOwn(hidden, a.id)
+            )
+            later(refreshDelay(data, elapsed))
+          }
           watchEnds(feed)
           return feed
         },
         (error: unknown) => {
-          if (!current()) return never
+          signal.throwIfAborted()
+          if (!current()) return never()
           later(FEED_RETRY_MS)
           throw error
         }
-      ),
+      )
+    },
     { empty: feed => feed.announcements.length === 0, deadlineMs: 60_000 }
   )
   return {
     get: source.get,
     subscribe: changed => {
-      const stop = source.subscribe(changed)
+      let watching = true
+      const stop = source.subscribe(() => changed())
       watchers += 1
       // A feed that is watched again after a pause holds what it had: ask for what changed.
       if (watchers === 1 && again === null && source.get().status !== 'loading') later(0)
       return () => {
+        if (!watching) return
+        watching = false
         stop()
         watchers -= 1
         if (watchers > 0) return
@@ -163,6 +177,7 @@ export const announcementSource = (
         ...shown,
         announcements: shown.announcements.filter(a => a.id !== announcement.id),
       }))
+      if (watchers && !again) later(0)
     },
   }
 }

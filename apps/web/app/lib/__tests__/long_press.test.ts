@@ -91,6 +91,15 @@ describe('long press gesture', () => {
     expect(held.press.phase).toBe('held')
   })
 
+  test('a second finger outside the row also cancels a pending menu or drag', () => {
+    for (const first of [start(), grab()]) {
+      const { press, outs, opens } = run([first, { kind: 'touch', touches: 2 }, { kind: 'timer' }])
+      expect(outs[1].clear).toBe(true)
+      expect(press.phase).toBe('idle')
+      expect(opens).toEqual([])
+    }
+  })
+
   test('a new single touch recovers if the release of an opened press was never seen', () => {
     const { press, opens } = run([start(), { kind: 'timer' }, start(5, 5)])
     expect(press.phase).toBe('pending')

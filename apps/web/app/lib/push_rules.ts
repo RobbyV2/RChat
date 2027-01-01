@@ -120,8 +120,9 @@ export function reconcileRules(
     const rules = { ...other }
     for (const key of new Set([...Object.keys(old), ...Object.keys(wanted)])) {
       if (same(old[key], wanted[key])) continue
-      if (!Object.hasOwn(wanted, key)) delete rules[key]
-      else rules[key] = changed(old[key] ?? {}, wanted[key], other[key] ?? {})
+      const merged = changed(old[key] ?? {}, wanted[key] ?? {}, other[key] ?? {})
+      if (Object.keys(merged).length) rules[key] = merged
+      else delete rules[key]
     }
     return rules
   }

@@ -7,6 +7,7 @@ import type { InstanceConnection } from '../instances'
 import { everything, type Held } from '../move/manifest'
 import { parseQr } from '../move/protocol'
 import { MoveRun, type RunDeps } from '../move/run'
+import { savedRole } from '../move/saved'
 import type { RelaySocket } from '../move/transport'
 import type { StorageLike } from '../settings'
 import { cryptoWasm } from './helpers/crypto'
@@ -265,5 +266,40 @@ describe('a move as the dialog drives it', () => {
     await settle(time)
     expect([n.view().failure, o.view().failure]).toEqual(['cancelled', 'cancelled'])
     expect(calls).toEqual([])
+  })
+
+  test('cancelling a blocked offer releases the connection and clears the saved move', async () => {
+    const site = new FakeSite()
+    const time = new ManualTime(0)
+    const calls: string[] = []
+    const old = deps(site, time, calls)
+    const n = new MoveRun('new', ORIGIN, deps(site, time, calls))
+    const o = new MoveRun('old', ORIGIN, old)
+    await n.showCode()
+    await o.join({ code: 'K7QM2XRD', origin: ORIGIN })
+    await settle(time)
+    n.matches()
+    o.matches()
+    await settle(time)
+    const seat = site.seats[1]!
+    seat.bufferedAmount = 2 * 1024 * 1024
+    o.move(everything(book, () => true))
+    await time.flush()
+    expect(savedRole(old.store, time.now())).toBe('old')
+    expect(time.pending).toBeGreaterThan(0)
+    const cancelling = o.cancel()
+    await time.flush()
+    expect(o.view().failure).toBe('cancelled')
+    expect(o.busy).toBe(false)
+    expect(seat.readyState).toBe(3)
+    expect(time.pending).toBe(0)
+    expect(savedRole(old.store, time.now())).toBeNull()
+    await cancelling
+    seat.bufferedAmount = 0
+    o.wake()
+    await settle(time)
+    expect(n.view().step).toBe('choose')
+    expect(calls).toEqual([])
+    await n.cancel()
   })
 })

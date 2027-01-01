@@ -438,23 +438,33 @@ try {
   }
 
   for (const viewport of [DESKTOP, PHONE]) {
-    const { page, errors } = await open(browser, 'enroll', { viewport })
-    const dialog = page.getByRole('dialog', { name: 'Add a P2P identity' })
-    const body = dialog.locator(':scope > div')
-    await dialog.getByRole('button', { name: 'I trust this app' }).waitFor()
-    // Catch a zero basis even on engines that size 0% from the content here.
-    assert.equal(await body.evaluate(el => getComputedStyle(el).flexBasis), 'auto')
-    assert.ok(
-      await body.evaluate(el => el.scrollHeight <= el.clientHeight + 1),
-      'The P2P trust prompt and actions should fit without scrolling'
-    )
-    // A keyboard leaves less room. The body should still scroll to the final action.
-    await page.evaluate(() => document.documentElement.style.setProperty('--app-height', '200px'))
-    assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight > 48))
-    await dialog.getByRole('button', { name: 'Cancel' }).click()
-    await dialog.waitFor({ state: 'detached' })
-    assert.deepEqual(errors, [])
-    await page.close()
+    for (const scheme of ['dark', 'light'] as const) {
+      const { page, errors } = await open(browser, 'enroll', { viewport, scheme })
+      const dialog = page.getByRole('dialog', { name: 'Add a P2P identity' })
+      const body = dialog.locator(':scope > div')
+      const trust = dialog.getByRole('button', { name: 'I trust this app' })
+      await trust.waitFor()
+      // Catch a zero basis even on engines that size 0% from the content here.
+      assert.equal(await body.evaluate(el => getComputedStyle(el).flexBasis), 'auto')
+      assert.ok(
+        await body.evaluate(el => el.scrollHeight <= el.clientHeight + 1),
+        'The P2P trust prompt and actions should fit without scrolling'
+      )
+      // Keep the prompt between the title bar and keyboard and scroll to the final action.
+      await page.evaluate(() => document.documentElement.style.setProperty('--app-height', '200px'))
+      assert.ok(
+        await body.evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight > 48)
+      )
+      const panel = await dialog.boundingBox()
+      assert(panel && panel.y >= 32 && panel.y + panel.height <= 200)
+      await trust.scrollIntoViewIfNeeded()
+      const action = await trust.boundingBox()
+      assert(action && action.y >= panel.y && action.y + action.height <= panel.y + panel.height)
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await dialog.waitFor({ state: 'detached' })
+      assert.deepEqual(errors, [])
+      await page.close()
+    }
   }
 
   {

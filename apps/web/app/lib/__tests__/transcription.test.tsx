@@ -316,6 +316,21 @@ test('media reads omit credentials and bound incoming chunks even without an hon
   expect(new TextDecoder().decode(bytes)).toBe('abcd')
 })
 
+test('a mono recording reuses the decoded samples after validation', async () => {
+  const samples = new Float32Array([0.25, -0.75])
+  globals.OfflineAudioContext = class {
+    async decodeAudioData() {
+      return {
+        length: samples.length,
+        sampleRate: 16000,
+        numberOfChannels: 1,
+        getChannelData: () => samples,
+      }
+    }
+  }
+  expect(await decodeMessage(wav(pcm), fresh())).toBe(samples)
+})
+
 test('message decoding checks the container, downmixes channels and refuses obsolete work', async () => {
   const controller = new AbortController()
   let attempts = 0

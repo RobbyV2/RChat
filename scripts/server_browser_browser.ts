@@ -112,8 +112,34 @@ try {
             path: `${shots}/${tag.replace(' ', '-')}-${name.replace(' ', '-')}.png`,
             fullPage: name !== 'card menu',
           })
-        await page.keyboard.press('Escape')
+        if (name === 'card menu') {
+          // The pointer can open a submenu as the card menu appears beneath it.
+          const levels = await page.getByRole('menu').all()
+          for (const level of levels.reverse()) {
+            await page.keyboard.press('Escape')
+            await level.waitFor({ state: 'detached' })
+          }
+        } else await page.keyboard.press('Escape')
       }
+      const toggleStreamer = () =>
+        page.evaluate(() => document.dispatchEvent(new Event('toggle-streamer-mode')))
+      const note = editor.getByRole('textbox', { name: 'Note', exact: true })
+      const save = editor.getByRole('button', { name: 'Save changes' })
+      const original = await note.inputValue()
+      const draft = 'Bring extra pots'
+      await note.fill(draft)
+      assert(await save.isEnabled())
+      await toggleStreamer()
+      await editor.getByText('Previews are hidden in streamer mode.').waitFor()
+      assert.equal(await editor.locator('input, select').count(), 0)
+      assert(!(await editor.textContent())?.includes(draft))
+      assert(await save.isDisabled())
+      await toggleStreamer()
+      assert.equal(await note.inputValue(), draft)
+      assert(await save.isEnabled())
+      await editor.getByRole('button', { name: 'Reset', exact: true }).click()
+      assert.equal(await note.inputValue(), original)
+      await save.waitFor({ state: 'detached' })
       if (!touch && theme === 'dark') {
         // Exercise the windowed path across column changes, including the
         // jump to an unmounted last row and a return to the first row.

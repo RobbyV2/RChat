@@ -225,7 +225,9 @@ export function createRoomVisits(deps: RoomVisitDeps) {
       const key = pageKey(id, ch)
       let source = pages.get(key)
       if (!source) {
-        const timer = deadlineList(time(), () => pages.get(key)?.change(page => live(key, page)))
+        const timer = deadlineList(time(), () =>
+          pages.get(key)?.change(page => live(key, page), 'keep-refresh')
+        )
         timers.set(key, timer)
         source = fromRequest(time(), async () => {
           const page = await deps.send(

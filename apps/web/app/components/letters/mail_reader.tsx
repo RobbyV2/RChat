@@ -297,6 +297,7 @@ export function MailReader({
                   label="More letter actions"
                   onClose={() => setMore(false)}
                   isolated
+                  raised
                 >
                   <PanelHeader
                     icon={Ellipsis}

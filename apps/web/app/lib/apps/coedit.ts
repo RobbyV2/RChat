@@ -283,6 +283,9 @@ export function coeditSession({
     request = current
     const { signal } = current
     const live = () => request === current && !signal.aborted && active()
+    function retryAfterRefresh() {
+      if (intent === 'save' && dirty() && !conflict && !held) resumeSave = true
+    }
     const before = edits
     let writing = false
     set({ busy: 'reading', ...(intent !== 'refresh' && { error: null }) })
@@ -290,7 +293,9 @@ export function coeditSession({
       const vector = known?.vector
       const since = vector && /^[A-Za-z0-9_-]{1,1024}$/.test(vector) ? vector : undefined
       const fresh = await source.read(signal, since)
-      if (!live() || !accept(fresh) || !live()) return
+      if (!live()) return
+      if (!accept(fresh)) return retryAfterRefresh()
+      if (!live()) return
       if (!dirty()) set({ error: null })
       if (intent === 'refresh' || held || !known || draft === null || !dirty() || before !== edits)
         return
@@ -349,14 +354,7 @@ export function coeditSession({
         if (writing && reason.status && reason.status < 500) sent = null
         // A poll or the online event must first read and merge the current
         // version. Never repeat an explicit replacement or a refused write.
-        if (
-          intent === 'save' &&
-          (reason.kind === 'offline' || reason.kind === 'unavailable') &&
-          dirty() &&
-          !conflict &&
-          !held
-        )
-          resumeSave = true
+        if (reason.kind === 'offline' || reason.kind === 'unavailable') retryAfterRefresh()
         publish()
         set({
           error: dirty()

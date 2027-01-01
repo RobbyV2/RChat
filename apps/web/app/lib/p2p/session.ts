@@ -256,7 +256,7 @@ export class LocalSession extends SessionView {
   private flushTo = 0
   private ending = false
   private rxChain: Promise<unknown> = Promise.resolve()
-  private timers: unknown[] = []
+  private timers = new Set<unknown>()
   private lastHeard = 0
   private heardFns = new Set<() => void>()
   private wake: (() => void) | null = null
@@ -296,13 +296,19 @@ export class LocalSession extends SessionView {
     })
   }
 
+  private schedule(fn: () => void, ms: number) {
+    const handle = this.clock.set(() => {
+      this.timers.delete(handle)
+      fn()
+    }, ms)
+    this.timers.add(handle)
+  }
+
   start() {
     this.lastHeard = this.clock.now()
-    this.timers.push(
-      this.clock.set(() => {
-        if (this.state === 'handshake' || this.state === 'open') this.close('handshake')
-      }, this.limits.handshakeMs)
-    )
+    this.schedule(() => {
+      if (this.state === 'handshake' || this.state === 'open') this.close('handshake')
+    }, this.limits.handshakeMs)
     const h1 = this.c.start()
     if (h1) this.raw(h1)
   }
@@ -452,16 +458,16 @@ export class LocalSession extends SessionView {
       if (this.state === 'closed') return
       void this.send({ t: 'ping' })
       if (this.opts.role === 'initiator' && this.needsRekey()) void this.rekey()
-      this.timers.push(this.clock.set(tick, this.limits.pingMs))
+      this.schedule(tick, this.limits.pingMs)
     }
     const watch = () => {
       if (this.state === 'closed') return
       const left = this.lastHeard + this.limits.deadMs - this.clock.now()
       if (left < 0) return this.close('timeout')
-      this.timers.push(this.clock.set(watch, left + 1))
+      this.schedule(watch, left + 1)
     }
-    this.timers.push(this.clock.set(tick, this.limits.pingMs))
-    this.timers.push(this.clock.set(watch, this.limits.deadMs + 1))
+    this.schedule(tick, this.limits.pingMs)
+    this.schedule(watch, this.limits.deadMs + 1)
   }
 
   private needsRekey() {
@@ -562,11 +568,9 @@ export class LocalSession extends SessionView {
   // session (without a ban) and let it reconnect.
   private rekeyDeadline() {
     const pending = this.c.rekeyGen()
-    this.timers.push(
-      this.clock.set(() => {
-        if (this.c.rekeying() && this.c.rekeyGen() === pending) this.close('timeout')
-      }, this.limits.handshakeMs)
-    )
+    this.schedule(() => {
+      if (this.c.rekeying() && this.c.rekeyGen() === pending) this.close('timeout')
+    }, this.limits.handshakeMs)
   }
 
   get epoch() {
@@ -593,7 +597,7 @@ export class LocalSession extends SessionView {
     this.state = 'closed'
     this.reason = reason
     for (const t of this.timers) this.clock.clear(t)
-    this.timers = []
+    this.timers.clear()
     this.wake?.()
     this.c.end()
     this.bulkChanged()

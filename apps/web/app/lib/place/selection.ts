@@ -121,9 +121,7 @@ const peer = (place: P2pRoom | P2pDm): PickingOf =>
       ([now, root]) => now.rows.filter(r => pickable(r.p) && r.p.id !== root).map(r => r.m)
     )
     const stored = (m: Message) => {
-      const now = shown.get()
-      const id = now.idOf(m.id)
-      const p = id === null ? undefined : now.message(id)
+      const p = shown.get().stored(m)
       return p && pickable(p) && p.id !== open()?.root ? p : null
     }
     const me = () => useP2p.getState().me
@@ -131,16 +129,22 @@ const peer = (place: P2pRoom | P2pDm): PickingOf =>
       const at = open()
       return place.kind === 'p2pRoom' && !!at?.ch && channelCanIn(place, at.ch).get().manage
     }
-    const asked = (rule: PickRule): PurgeReq => {
+    const asked = (rule: PickRule, to: number): PurgeReq => {
       // In a conversation a purge only ever deletes its sender's messages.
       const by = rule.author ?? (place.kind === 'p2pDm' ? me() : null)
       return {
-        range: { to: time().now(), ...(by ? { by } : {}) },
+        range: { to, ...(by ? { by } : {}) },
         except: ((rule.except ?? []) as string[]).slice(0, PURGE_IDS),
       }
     }
     return {
-      scope: () => open()?.scope ?? null,
+      scope: () =>
+        account.mode === 'shown' &&
+        account.identities.viewed() === app &&
+        account.identities.coversView() &&
+        (!inThread || useP2p.getState().panel === 'thread')
+          ? (open()?.scope ?? null)
+          : null,
       rows: { get: picks, subscribe: changed => useP2p.subscribe(changed) },
       key: m => stored(m)?.id ?? null,
       me,
@@ -166,8 +170,9 @@ const peer = (place: P2pRoom | P2pDm): PickingOf =>
       can: { pin: false, links: false, forward: false, pages: false },
       count: async rule => {
         const at = open()
-        const r = at ? await p2pDm.purgeCount(at.draft, asked(rule)) : null
-        return { total: r?.held ?? 0, deletable: r?.held ?? 0, atLeast: true }
+        const upto = account.time.now()
+        const r = at ? await p2pDm.purgeCount(at.draft, asked(rule, upto)) : null
+        return { total: r?.held ?? 0, deletable: r?.held ?? 0, atLeast: true, upto }
       },
       remove: async (keys: PickKey[]) => {
         const at = open()
@@ -181,8 +186,8 @@ const peer = (place: P2pRoom | P2pDm): PickingOf =>
       },
       removeAll: async (rule, counted) => {
         const at = open()
-        if (!at) return null
-        await p2pDm.purge(at.draft, asked(rule))
+        if (!at || counted.upto == null) return null
+        await p2pDm.purge(at.draft, asked(rule, counted.upto))
         return `Deleted at least ${plural(counted.deletable)}`
       },
     }

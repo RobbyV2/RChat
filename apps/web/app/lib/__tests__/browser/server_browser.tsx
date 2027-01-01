@@ -3,6 +3,7 @@ import { ServerBrowser } from '../../../components/server_browser'
 import { ServerPreviewEditor } from '../../../components/server_browser/editor'
 import { ContextMenu } from '../../../components/context_menu'
 import { Stack, Surface } from '../../../components/layout'
+import { UnsavedBar, UnsavedProvider, unsavedEdits } from '../../../components/unsaved'
 import { addAccount, addInstance } from '../../client/book'
 import { registerAppActions } from '../../actions'
 import { client } from '../../client/client'
@@ -142,6 +143,10 @@ await client.updateBook(book =>
   )
 )
 
+const edits = unsavedEdits()
+document.addEventListener('toggle-streamer-mode', () =>
+  client.device.applyAppearance({ streamer: !client.device.streamer })
+)
 const root = createRoot(document.body.appendChild(document.createElement('div')))
 root.render(
   <AccountProvider session={shown}>
@@ -151,7 +156,10 @@ root.render(
       </section>
       <section aria-label="Server preview editor">
         <Surface tone="low" pad="md">
-          <ServerPreviewEditor />
+          <UnsavedProvider value={edits}>
+            <ServerPreviewEditor />
+          </UnsavedProvider>
+          <UnsavedBar page={edits} />
         </Surface>
       </section>
     </Stack>

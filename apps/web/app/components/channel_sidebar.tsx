@@ -4,20 +4,13 @@ import { accountLabel, instanceName } from '../lib/names'
 import { Name, NameInput, NameSelect } from './name'
 import { useP2pApp, useP2p, P2pProvider } from '../lib/client/p2p_react'
 
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronDown, Inbox, Pin, Plus, UserPlus, X } from 'lucide-react'
-import { badgePings, railOrder, scopeUnread, useStore } from '../lib/store'
+import { badgePings, railOrder, scopePingCount, scopeUnread, useStore } from '../lib/store'
 import { DmListControl, useHeldOrder } from './dm_list_control'
 import { isGuestName } from '../lib/guest_voice'
 import { dmSections, type DmSections } from '../lib/nav_layout'
-import {
-  clearDmFilters,
-  dmListPrefs,
-  dmRows,
-  filtersOn,
-  unreadDmIds,
-  unreadListed,
-} from '../lib/dm_list'
+import { clearDmFilters, dmListPrefs, dmRows, filtersOn, unreadDms } from '../lib/dm_list'
 import { composing, enterKey } from '../lib/keys'
 import { dmBlocks } from '../lib/client/dm_blocks'
 import { routeName } from '../lib/client/route_name'
@@ -27,7 +20,7 @@ import { createSwitcherSource, type SwitcherRow } from '../lib/client/switcher_r
 import { switchActor, switcherSession } from '../lib/client/switch_actor'
 import type { AccountSession } from '../lib/client/session'
 import { useAddingAllowed } from './add_instance'
-import { AccountProvider, useAccount, useStoreApi } from '../lib/client/react'
+import { AccountProvider, useAccount } from '../lib/client/react'
 import { type DmSummary } from '../lib/types'
 import { PlaceHeader } from './server_header'
 import { ChannelList } from './channel_list'
@@ -43,7 +36,7 @@ import { NavigationList, Row, Surface, Stack } from './layout'
 import { SidebarRows } from './layout/panel_list'
 import { Sentinel, smallFieldCls } from './ui'
 import { PingBadge } from './ping_badge'
-import { scopePings } from '../lib/pings'
+import { Loaded, useAccountWork } from './loaded'
 import { ServerEventsButton } from './room/event_feed'
 import { useHostedServer, useLive } from '../lib/place/react'
 
@@ -194,6 +187,23 @@ function P2pDms({ peer, label }: { peer?: SwitcherRow; label?: string } = {}) {
   )
 }
 
+function UnreadDms({
+  ids,
+  skeleton,
+  children,
+}: {
+  ids: number[]
+  skeleton: ReactNode
+  children: ReactNode
+}) {
+  const [load] = useAccountWork(account => account.store.getState().ensureDms(ids), [ids.join(',')])
+  return (
+    <Loaded load={load} what="direct messages" skeleton={skeleton} hold={false}>
+      {() => children}
+    </Loaded>
+  )
+}
+
 // `connecting`: the account is starting, so its conversations may not be loaded yet.
 export function DmBlock({
   dmId,
@@ -218,7 +228,6 @@ export function DmBlock({
   )
   const [as, setAs] = useState(acct)
 
-  const store = useStoreApi()
   // While a P2P conversation is open beside the list, no instance DM is the current one.
   const beside = useP2p(s => s.home && s.dmList)
   const dms = useStore(s => s.dms)
@@ -227,46 +236,38 @@ export function DmBlock({
   const dmsMore = useStore(s => s.dmsMore)
   const dmsEdge = useStore(s => s.dmsEdge)
   const loadMoreDms = useStore(s => s.loadMoreDms)
-  const ensureDms = useStore(s => s.ensureDms)
   const setDmList = useStore(s => s.setDmList)
   const dmDrag = useDrag(s => s.group) === 'dm:' + acct.renderKey
   const dragKey = useDrag(s => s.key)
   const dropZone = useDrag(s => s.zone)
-  const reads = useStore(s => s.reads)
-  const readsReady = useStore(s => s.readsReady)
-  const unreadsCut = useStore(s => s.unreadsCut)
-  useStore(s => s.notifyPrefs)
-  const pings = useStore(badgePings)
-  const unread = (scope: string) => scopeUnread(store.getState(), scope)
-  const pingsOf = (scope: string) => scopePings(pings, scope)
   const [dmInput, setDmInput] = useState<string | null>(null)
   const newDmId = useId()
   const newDmButton = useRef<HTMLButtonElement>(null)
   const settled = useRef(false)
   const [pointerIn, setPointerIn] = useState(false)
   const [keyFocus, setKeyFocus] = useState(false)
-  const prefs = dmListPrefs(layout)
+  const prefs = useMemo(() => dmListPrefs(layout), [layout])
+  const wantUnread = prefs.unread || prefs.unreadTop
+  const reads = useStore(s => (wantUnread ? s.reads : null))
+  const notify = useStore(s => (wantUnread ? s.notifyPrefs : null))
+  const pings = useStore(s => (wantUnread ? badgePings(s) : null))
+  const listed = useStore(s => prefs.unread && s.readsReady && !s.unreadsCut)
+  const unread = useMemo(() => (reads ? unreadDms(reads) : null), [reads])
   const { pinned, recent: order } = useMemo(() => dmSections(dms, layout), [dms, layout])
-  const marked = (d: DmSummary) => unread(`d${d.id}`) || pingsOf(`d${d.id}`) > 0
-  const unreadAll = prefs.unread && readsReady && unreadListed(reads, unreadsCut)
-  const paging = dmsMore && !unreadAll
+  const paging = dmsMore && !(listed && unread?.complete)
   const edge = paging ? dmsEdge : null
-  const byId = new Map(order.map(d => [d.id, d]))
-  const next = dmRows(order, prefs, marked, dmId, edge)
-  const held = useHeldOrder(next, pointerIn || keyFocus, layout, new Set(byId.keys()))
+  const byId = useMemo(() => new Map(order.map(d => [d.id, d])), [order])
+  const alive = useMemo(() => new Set(byId.keys()), [byId])
+  const next = useMemo(() => {
+    const s = acct.store.getState()
+    const marked = (d: DmSummary) => scopeUnread(s, `d${d.id}`) || scopePingCount(s, `d${d.id}`) > 0
+    return dmRows(order, prefs, marked, dmId, edge)
+  }, [acct, order, prefs, dmId, edge, reads, notify, pings])
+  const held = useHeldOrder(next, pointerIn || keyFocus, layout, alive)
   const rest = held.flatMap(id => byId.get(id) ?? [])
   const shownRef = useRef<DmSections<number>>({ pinned: [], recent: [] })
   shownRef.current = { pinned: pinned.map(d => d.id), recent: held }
   const shown = () => shownRef.current
-  const wantUnread = prefs.unread || prefs.unreadTop
-  const unreadKey = useStore(s => (wantUnread ? unreadDmIds(s.reads).join(',') : ''))
-  const [looked, setLooked] = useState('')
-  useEffect(() => {
-    if (!unreadKey) return
-    void ensureDms(unreadKey.split(',').map(Number))
-      .catch(() => {})
-      .then(() => setLooked(unreadKey))
-  }, [unreadKey, ensureDms])
   const submitDm = async () => {
     const target = (dmInput ?? '').trim().toLowerCase()
     setDmInput(null)
@@ -313,6 +314,21 @@ export function DmBlock({
   const sorted = prefs.sort !== 'custom'
   const row = (dm: DmSummary) => (
     <DmRow key={dm.id} dm={dm} active={!beside && dmId === dm.id} shown={shown} />
+  )
+  const filtered = rest.length === 0 && filtersOn(prefs) > 0 && !paging
+  const skeleton =
+    rest.length === 0 && (starting || filtered) ? (
+      <Surface pad="sm" tone="plain" radius="none">
+        <DmListSkeleton seed={label ?? 'dms'} label="Loading direct messages" />
+      </Surface>
+    ) : null
+  const empty = filtered && (
+    <Surface pad="lg" tone="plain" radius="none">
+      <Row as="p" data-dm-none gap="sm" align="baseline" wrap text="sm" ink="muted">
+        <span>No conversations match</span>
+        <LinkButton onClick={() => setDmList(clearDmFilters(prefs))}>Clear filters</LinkButton>
+      </Row>
+    </Surface>
   )
   const foldedUnread = folded && unreadTarget(folded.unread, folded.mentioned)
   const writing = !collapsed && dmInput !== null
@@ -544,34 +560,15 @@ export function DmBlock({
                   place="shrink-0"
                 >
                   {rest.map(row)}
-                  {rest.length === 0 &&
-                    (starting ||
-                      (filtersOn(prefs) > 0 && !paging && !!unreadKey && looked !== unreadKey)) && (
-                      <Surface pad="sm" tone="plain" radius="none">
-                        <DmListSkeleton seed={label ?? 'dms'} label="Loading direct messages" />
-                      </Surface>
-                    )}
-                  {rest.length === 0 &&
-                    filtersOn(prefs) > 0 &&
-                    !paging &&
-                    (!unreadKey || looked === unreadKey) && (
-                      <Surface pad="lg" tone="plain" radius="none">
-                        <Row
-                          as="p"
-                          data-dm-none
-                          gap="sm"
-                          align="baseline"
-                          wrap
-                          text="sm"
-                          ink="muted"
-                        >
-                          <span>No conversations match</span>
-                          <LinkButton onClick={() => setDmList(clearDmFilters(prefs))}>
-                            Clear filters
-                          </LinkButton>
-                        </Row>
-                      </Surface>
-                    )}
+                  {starting ? (
+                    skeleton
+                  ) : unread?.ids.length ? (
+                    <UnreadDms ids={unread.ids} skeleton={skeleton}>
+                      {empty}
+                    </UnreadDms>
+                  ) : (
+                    empty
+                  )}
                   {paging && <Sentinel key={dms.length} onVisible={loadMoreDms} />}
                 </NavigationList>
               </>

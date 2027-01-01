@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { ops } from '../api/gen'
+import { memberPostsRefusal } from '../channel_follows'
 import { RULES_POLLS, SERVER, hookManagerBits, type AclContent } from '../p2p/acl/rules'
 import type { Carried } from '../p2p/acl_room'
 import { emptySummary } from '../p2p/acl/summary'
+import { createP2pApp } from '../p2p/app/runtime'
 import { checkContent } from '../p2p/content'
 import { actParts, effectHolds } from '../p2p/flows'
-import { keeping } from '../p2p/hook_keeper'
+import { keeping, startP2pHooks } from '../p2p/hook_keeper'
 import {
   HOOKS_PER_CHANNEL,
   HOOKS_PER_ROOM,
@@ -16,10 +19,22 @@ import {
 import { b64u } from '../p2p/canonical'
 import { HOOKS_CANT_TEXT } from '../p2p/server/hooks'
 import { CARRY_REGISTERS } from '../p2p/server/transfer'
-import { RESIGN_ACL } from '../p2p/server/types'
+import {
+  RESIGN_ACL,
+  RetryableServerError,
+  ServerError,
+  ServerStorageFull,
+  SlowModeError,
+} from '../p2p/server/types'
 import { asMessage } from '../p2p/shown_message'
+import { Secret } from '../secret'
 import { isWebhookMessage } from '../webhooks'
+import { answerOp } from './helpers/api_stub'
+import { own } from './helpers/fixture'
 import { loadPerms, wasmBuild } from './helpers/perms'
+import { peerServerView } from './helpers/server_view'
+import { testClock } from './helpers/test_clock'
+import { testAccount } from './test_account'
 import { Hub, ManualClock } from './p2p_net'
 import {
   deliver,
@@ -132,6 +147,65 @@ describe('the webhook record of a room', () => {
     expect(keeping(kept, 'me', { me: 'join', hooks: [] })).toBe('drop')
     expect(keeping(kept, 'me', { me: 'leave', hooks: [hook] })).toBe('drop')
   })
+
+  test('a signing interruption leaves the post and its successors queued in order', async () => {
+    const clock = testClock()
+    const account = testAccount('alice')
+    account.api.setToken(Secret.of('session'))
+    account.store.setState(s => ({
+      settings: { ...s.settings, p2p: true, incoming_webhooks: true },
+    }))
+    const app = own(createP2pApp(account, 'main'), a => a.dispose())
+    const hook = { id: 'h', name: 'Deploys', ch: 'c', keeper: KEY }
+    app.useP2p.setState({ me: KEY, servers: { r: peerServerView('r', KEY, { hooks: [hook] }) } })
+    const acked: number[] = []
+    const attempts: string[] = []
+    const pending = () => [1, 2, 3, 4, 5].filter(id => !acked.includes(id))
+    answerOp(account.api, ops.list_hooks, () => [
+      {
+        id: 1,
+        ik: KEY,
+        room: 'r',
+        hook: 'h',
+        created_at: 0,
+        last_used_at: null,
+        pending: pending().length,
+      },
+    ])
+    answerOp(account.api, ops.list_posts, () =>
+      pending().map(id => ({ id, created_at: 0, body: { content: 'Build ' + id } }))
+    )
+    answerOp(account.api, ops.ack_posts, ({ body }) => {
+      acked.push(...body.ids)
+      return { ok: true }
+    })
+    const failures = [
+      new DOMException('Read interrupted', 'AbortError'),
+      new ServerStorageFull('No space'),
+      new SlowModeError(5_000),
+      new RetryableServerError('Still syncing'),
+    ]
+    app.p2pServer.signHookPost = async (_, __, { hp }) => {
+      attempts.push(hp)
+      if (hp === '1') return 'held'
+      if (hp === '2' && failures.length) throw failures.shift()
+      if (hp === '3') throw new ServerError('Cannot send')
+      if (hp === '4') throw memberPostsRefusal()
+      return 'signed'
+    }
+    own(startP2pHooks(account, app), stop => stop())
+    const expected = ['1']
+    const delays = failures.map((_, i) => (i ? 300_000 : 3_000))
+    for (const delay of delays) {
+      await clock.pass(delay)
+      expected.push('2')
+      expect(attempts).toEqual(expected)
+      expect(acked).toEqual([1])
+    }
+    await clock.pass(300_000)
+    expect(attempts).toEqual([...expected, '2', '3', '4', '5'])
+    expect(acked).toEqual([1, 2, 3, 4, 5])
+  })
 })
 
 const world = async () => {
@@ -171,12 +245,14 @@ describe('webhooks between devices', () => {
     expect(hooksOf(a)[0].name).toBe('Deploys')
     for (const l of a.servers.sync.linksOf(room)) expect(l.session.strikes).toBe(0)
 
-    expect(
-      await a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })
-    ).toBe('signed')
-    expect(
-      await a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })
-    ).toBe('held')
+    const sign = () =>
+      a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })
+    await a.node.markExported()
+    const paused = await sign().catch((e: unknown) => e)
+    expect(paused instanceof RetryableServerError).toBe(true)
+    await a.node.resumeSending()
+    expect(await sign()).toBe('signed')
+    expect(await sign()).toBe('held')
     expect(await b.servers.hooks.signPost(room, id, { hp: '2', body: 'x', emb: [] })).toBe(
       'not_keeper'
     )

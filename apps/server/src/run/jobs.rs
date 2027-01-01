@@ -148,13 +148,18 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
             warn!("profile application failed: {}", e.error());
         }
     }));
-    held.spawn(MINUTE.run(state.clone(), "onboarding-sweep", async |job| {
-        match api::onboarding::members::admit_due(job.state()).await {
-            Ok(0) => {}
-            Ok(n) => info!("let in {n} members whose waiting time passed"),
-            Err(e) => warn!("onboarding sweep failed: {e}"),
-        }
-    }));
+    let mut admissions = api::onboarding::members::AdmissionSweep::default();
+    held.spawn(
+        MINUTE.run(
+            state.clone(),
+            "onboarding-sweep",
+            async move |job| match admissions.admit_due(job.state()).await {
+                Ok(0) => {}
+                Ok(n) => info!("let in {n} members whose waiting time passed"),
+                Err(e) => warn!("onboarding sweep failed: {e}"),
+            },
+        ),
+    );
     held.spawn(REQUESTS.run(state.clone(), "e2ee-requests", async |job| {
         if let Err(e) = e2ee::committer::check(job.state()).await {
             warn!("encryption requests could not be checked: {}", e.error());

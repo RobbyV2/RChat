@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { DeviceName, markOf } from '../../components/e2ee/e2ee_settings'
-import { DmLock, HoldSheet } from '../../components/e2ee/dm_lock'
+import { DmLock, HoldSheet, IntroDialog } from '../../components/e2ee/dm_lock'
 import type { Device, Directory } from '../api/gen'
 import { AccountProvider } from '../client/react'
 import { ManualTime } from '../clock'
@@ -56,6 +56,26 @@ function openDm() {
 }
 
 const page = (hidden = false) => Object.assign(new EventTarget(), { hidden })
+
+test('the send prompt names the archive only when it can read the conversation', () => {
+  const a = openDm()
+  a.store.getState().e2eeIntro({ dm: dm.id, send: () => {} })
+  const prompt = (key: string | null) => {
+    a.store.setState(s => ({ settings: { ...s.settings, e2ee_compliance_key: key } }))
+    Object.assign(a.store.getInitialState(), a.store.getState())
+    return renderToStaticMarkup(
+      <AccountProvider session={a}>
+        <IntroDialog />
+      </AccountProvider>
+    )
+  }
+  const personal = prompt(null)
+  const archived = prompt('archive')
+  expect(personal).toContain('Only you and the people')
+  expect(personal).not.toContain('compliance archive')
+  expect(archived).toContain('compliance archive')
+  expect(archived).not.toContain('Only you and the people')
+})
 
 test('the application mark and name come from the certificate, even after revocation', () => {
   const a = openDm()

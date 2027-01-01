@@ -45,7 +45,7 @@ export const ListedRow = memo(function ListedRow(
 
 // A row of a conversation's own list, hosted or P2P: selectable, and grouped with its
 // neighbours as `place` says (alone without one).
-export function ChatRow({
+export const ChatRow = memo(function ChatRow({
   scope,
   place,
   ...row
@@ -58,4 +58,4 @@ export function ChatRow({
       <ListedRow {...row} first={place?.first ?? true} last={place?.last ?? true} />
     </Selectable>
   )
-}
+})

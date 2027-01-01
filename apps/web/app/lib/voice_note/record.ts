@@ -11,6 +11,7 @@ export const recordingLimit = (bytes = PREVIEW_MAX) =>
   Number.isSafeInteger(bytes) && bytes > 0 ? Math.min(bytes, PREVIEW_MAX) : 0
 
 const types = ['audio/webm;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/webm', 'audio/mp4']
+const container = (label: string) => label.split(';')[0].trim().toLowerCase()
 const unsupported = 'Voice recording is unavailable here. Try attaching an audio file instead.'
 const interrupted = 'Recording stopped unexpectedly. Check your microphone and try again.'
 const tooBig = (bytes: number) =>
@@ -46,7 +47,7 @@ export async function recordingFile(parts: Blob[], type: string, started: number
   let file: File
   try {
     for (const label of [type, ...parts.map(part => part.type)]) {
-      if (label && label.split(';')[0].trim().toLowerCase() !== mime) throw new Error()
+      if (label && container(label) !== mime) throw new Error()
     }
     file = new File(mp4 ? recordedMp4(bytes) : recordedWebm(bytes), name, {
       type: mime,
@@ -106,7 +107,7 @@ export async function recordVoice({ time, device, signal, maxBytes, update }: Re
         timer?.()
         signal.removeEventListener('abort', abort)
         mic.input?.removeEventListener('ended', fail)
-        recorder.ondataavailable = recorder.onstop = recorder.onerror = null
+        recorder.onstart = recorder.ondataavailable = recorder.onstop = recorder.onerror = null
         try {
           if (recorder.state !== 'inactive') recorder.stop()
         } catch {
@@ -118,6 +119,16 @@ export async function recordVoice({ time, device, signal, maxBytes, update }: Re
       }
       const abort = () => finish(new DOMException('Recording cancelled', 'AbortError'))
       const fail = () => finish(new Error(interrupted))
+      const acceptType = (label: string) => {
+        if (!label) return true
+        const type = container(label)
+        if (!types.includes(type) || (mime && type !== mime)) {
+          finish(new Error(unsupported))
+          return false
+        }
+        mime = type
+        return true
+      }
       const stop = () => {
         if (stopping || done) return
         stopping = true
@@ -132,23 +143,24 @@ export async function recordVoice({ time, device, signal, maxBytes, update }: Re
         }
       }
       recorder.onerror = fail
+      recorder.onstart = () => acceptType(recorder.mimeType)
       recorder.onstop = () => (stopping ? finish() : fail())
       recorder.ondataavailable = ({ data }) => {
         if (done || !data.size) return
+        if (!acceptType(recorder.mimeType) || !acceptType(data.type)) return
         bytes += data.size
         if (bytes > max) return finish(tooBig(max))
         parts.push(data)
-        mime ||= recorder.mimeType
         // Leave space for the last packet and the finalized container.
         if (bytes + data.size + 1024 >= max) stop()
       }
       mic.input?.addEventListener('ended', fail)
       signal.addEventListener('abort', abort, { once: true })
       try {
+        if (!acceptType(recorder.mimeType)) return
         recorder.start(1000)
-        if (done || stopping) return
+        if (done || stopping || !acceptType(recorder.mimeType)) return
         started = time.now()
-        mime = recorder.mimeType
         timer = time.after(RECORD_SECONDS * 1000, stop)
         update({ kind: 'recording', started: time.elapsed(), stop })
       } catch {

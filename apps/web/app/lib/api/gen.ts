@@ -20,6 +20,7 @@ import {
   tagged,
   union,
   lazy as ref,
+  type Infer,
   type Schema,
 } from '../schema'
 import type { ForwardRefExtra, MemberLookExtra, MessageExtra, MessageFollowExtra, ReasonExtra, UserRefExtra } from './extend'
@@ -8994,1174 +8995,43 @@ export type WsEvent = {
   type: 'typing'
 }
 
-// Every schema by name.
-export interface Decoded {
-  AcceptWake: AcceptWake
-  AccessOption: AccessOption
-  AccessProfile: AccessProfile
-  AccessProfileEdit: AccessProfileEdit
-  AccessProfileJob: AccessProfileJob
-  AccessProfileMember: AccessProfileMember
-  AccessProfileMembers: AccessProfileMembers
-  AccessProfileMove: AccessProfileMove
-  AccessServer: AccessServer
-  AccessServers: AccessServers
-  Account: Account
-  AccountPassword: AccountPassword
-  AccountPolicy: AccountPolicy
-  AccountRecord: AccountRecord
-  AccountSession: AccountSession
-  AccountView: AccountView
-  ActionResult: ActionResult
-  AddOptionReq: AddOptionReq
-  AddToServerReq: AddToServerReq
-  AddressConfig: AddressConfig
-  AddressPolicy: AddressPolicy
-  AdminAccount: AdminAccount
-  AdminApplication: AdminApplication
-  AdminBanReq: AdminBanReq
-  AdminConfig: AdminConfig
-  AdminDataKey: AdminDataKey
-  AdminDomain: AdminDomain
-  AdminDomains: AdminDomains
-  AdminEncryption: AdminEncryption
-  AdminListedAccount: AdminListedAccount
-  AdminOverview: AdminOverview
-  AdminProtections: AdminProtections
-  AdminPublication: AdminPublication
-  AdminResetTwoFactor: AdminResetTwoFactor
-  AdminServerReq: AdminServerReq
-  AdminUserPolicy: AdminUserPolicy
-  AdmitAllReq: AdmitAllReq
-  AdmitAllResult: AdmitAllResult
-  AdmitReq: AdmitReq
-  AdoptMetadata: AdoptMetadata
-  AgreeReq: AgreeReq
-  Alert: Alert
-  AllowedMentions: AllowedMentions
-  AllowedSeasons: AllowedSeasons
-  Annotation: Annotation
-  AnnotationOut: AnnotationOut
-  AnnotationReq: AnnotationReq
-  Announcement: Announcement
-  Answer: Answer
-  AnswerApplicationInvitation: AnswerApplicationInvitation
-  AnswerReq: AnswerReq
-  AnswersReq: AnswersReq
-  ApAccount: ApAccount
-  ApAccounts: ApAccounts
-  ApDiscover: ApDiscover
-  ApFeed: ApFeed
-  ApFollow: ApFollow
-  ApFollowing: ApFollowing
-  ApInteraction: ApInteraction
-  ApInteractionKind: ApInteractionKind
-  ApInteractions: ApInteractions
-  ApModerate: ApModerate
-  ApModerationKind: ApModerationKind
-  ApPost: ApPost
-  ApReaction: ApReaction
-  ApReactionKind: ApReactionKind
-  ApRemoveReply: ApRemoveReply
-  ApReply: ApReply
-  ApReport: ApReport
-  ApiErrorBody: ApiErrorBody
-  AppActionRequest: AppActionRequest
-  AppActionResult: AppActionResult
-  AppCollectionSpace: AppCollectionSpace
-  AppDocEdit: AppDocEdit
-  AppDocRestore: AppDocRestore
-  AppDocSave: AppDocSave
-  AppDocSnapshot: AppDocSnapshot
-  AppDocState: AppDocState
-  AppDocVersion: AppDocVersion
-  AppExportPage: AppExportPage
-  AppGrant: AppGrant
-  AppGrantList: AppGrantList
-  AppImport: AppImport
-  AppImportResult: AppImportResult
-  AppImportRow: AppImportRow
-  AppKeep: AppKeep
-  AppLink: AppLink
-  AppLinkDecision: AppLinkDecision
-  AppLinkOffer: AppLinkOffer
-  AppLinkRemote: AppLinkRemote
-  AppLinkRoute: AppLinkRoute
-  AppLinks: AppLinks
-  AppMarks: AppMarks
-  AppMigrationPreview: AppMigrationPreview
-  AppMigrationRequest: AppMigrationRequest
-  AppRecord: AppRecord
-  AppRecordPage: AppRecordPage
-  AppRecordQuery: AppRecordQuery
-  AppRemoteAccess: AppRemoteAccess
-  AppRemoteManage: AppRemoteManage
-  AppRemoteMember: AppRemoteMember
-  AppReplies: AppReplies
-  AppReply: AppReply
-  AppRetention: AppRetention
-  AppRetentionResult: AppRetentionResult
-  AppShareLink: AppShareLink
-  AppShareLinks: AppShareLinks
-  AppSheetValues: AppSheetValues
-  AppSignal: AppSignal
-  AppUsage: AppUsage
-  AppWrite: AppWrite
-  AppWriteRequest: AppWriteRequest
-  AppWritten: AppWritten
-  ApplicationAdminRequest: ApplicationAdminRequest
-  ApplicationAuditEntry: ApplicationAuditEntry
-  ApplicationCard: ApplicationCard
-  ApplicationDetail: ApplicationDetail
-  ApplicationDevice: ApplicationDevice
-  ApplicationEdit: ApplicationEdit
-  ApplicationInvitation: ApplicationInvitation
-  ApplicationOutcome: ApplicationOutcome
-  ApplicationOwner: ApplicationOwner
-  ApplicationPerson: ApplicationPerson
-  ApplicationProposal: ApplicationProposal
-  ApplicationRemoval: ApplicationRemoval
-  ApplicationReview: ApplicationReview
-  ApplicationRole: ApplicationRole
-  ApplicationServer: ApplicationServer
-  ApplicationSettings: ApplicationSettings
-  ApplicationSummary: ApplicationSummary
-  Approval: Approval
-  ApproveReq: ApproveReq
-  ApprovedMember: ApprovedMember
-  ApprovedServer: ApprovedServer
-  Assertion: Assertion
-  AssertionRequest: AssertionRequest
-  At: At
-  AuditEntry: AuditEntry
-  AuditTarget: AuditTarget
-  AuthInfo: AuthInfo
-  AuthResp: AuthResp
-  AuthorizationDecision: AuthorizationDecision
-  AuthorizationRequest: AuthorizationRequest
-  AuthorizationResult: AuthorizationResult
-  AutomationChange: AutomationChange
-  AutomationRun: AutomationRun
-  AutomationRuns: AutomationRuns
-  AvatarKind: AvatarKind
-  BackedUpReq: BackedUpReq
-  BackedUpView: BackedUpView
-  BackupDelete: BackupDelete
-  BackupEntry: BackupEntry
-  BackupOut: BackupOut
-  BackupPut: BackupPut
-  BackupState: BackupState
-  BackupVersion: BackupVersion
-  BanReq: BanReq
-  BanResp: BanResp
-  Base: Base
-  BindChallenge: BindChallenge
-  BindReq: BindReq
-  Binding: Binding
-  BindingRequest: BindingRequest
-  BlockReq: BlockReq
-  BlockedUser: BlockedUser
-  Brand: Brand
-  BridgeCard: BridgeCard
-  BridgeJoin: BridgeJoin
-  BridgePublication: BridgePublication
-  Builtin: Builtin
-  BulkDeleteReq: BulkDeleteReq
-  BulkDeleteResp: BulkDeleteResp
-  BulkForum: BulkForum
-  BulkForumEntry: BulkForumEntry
-  BulkJob: BulkJob
-  BulkLimits: BulkLimits
-  BulkPage: BulkPage
-  BulkResolve: BulkResolve
-  CallKind: CallKind
-  CallLog: CallLog
-  CallPeer: CallPeer
-  CallPhase: CallPhase
-  CallRelays: CallRelays
-  CardInfo: CardInfo
-  Category: Category
-  CategoryOrder: CategoryOrder
-  CategoryPermSet: CategoryPermSet
-  CategoryReq: CategoryReq
-  CategoryStyle: CategoryStyle
-  Cert: Cert
-  Challenge: Challenge
-  ChallengeAnswer: ChallengeAnswer
-  ChallengeAsk: ChallengeAsk
-  ChallengeReq: ChallengeReq
-  Channel: Channel
-  ChannelKind: ChannelKind
-  ChannelLayout: ChannelLayout
-  ChannelLink: ChannelLink
-  ChannelLinkQuery: ChannelLinkQuery
-  ChannelMode: ChannelMode
-  ChannelPatch: ChannelPatch
-  ChannelPerm: ChannelPerm
-  ChannelPermSet: ChannelPermSet
-  ChannelPicks: ChannelPicks
-  CheckRegistrationCode: CheckRegistrationCode
-  Choice: Choice
-  ClaimAppShareLink: ClaimAppShareLink
-  ClearDmApps: ClearDmApps
-  ClientMsg: ClientMsg
-  CloseTicketReq: CloseTicketReq
-  CommandArg: CommandArg
-  CommandList: CommandList
-  CommitOut: CommitOut
-  CommitReq: CommitReq
-  ConfigBinding: ConfigBinding
-  ConfigControl: ConfigControl
-  ConfigFileLocks: ConfigFileLocks
-  ConfigFileView: ConfigFileView
-  ConfigLimit: ConfigLimit
-  ConfigProfileLimit: ConfigProfileLimit
-  ConfigReload: ConfigReload
-  ConfigReloadResult: ConfigReloadResult
-  ConfigShare: ConfigShare
-  ConfirmLogout: ConfirmLogout
-  ConfirmSecret: ConfirmSecret
-  Confirmation: Confirmation
-  ConnectedApplication: ConnectedApplication
-  ConnectionBudget: ConnectionBudget
-  ConsentAction: ConsentAction
-  ConsentRequest: ConsentRequest
-  ConsentResult: ConsentResult
-  CopiesReq: CopiesReq
-  CopyConfig: CopyConfig
-  CreateApplication: CreateApplication
-  CreateChannelReq: CreateChannelReq
-  CreatePost: CreatePost
-  CreateReport: CreateReport
-  CreateReq: CreateReq
-  CreateServerReq: CreateServerReq
-  CreateToken: CreateToken
-  Created: Created
-  CreatedAccount: CreatedAccount
-  CreatedAppShareLink: CreatedAppShareLink
-  CreatedLetter: CreatedLetter
-  CreatedPassword: CreatedPassword
-  CreatedServer: CreatedServer
-  CustomCode: CustomCode
-  DatabasePool: DatabasePool
-  DatabaseStatus: DatabaseStatus
-  DeleteAccount: DeleteAccount
-  DeletionPending: DeletionPending
-  Delivery: Delivery
-  Device: Device
-  DeviceAuthorization: DeviceAuthorization
-  DeviceCert: DeviceCert
-  DeviceCode: DeviceCode
-  DeviceDecision: DeviceDecision
-  DeviceLabel: DeviceLabel
-  DeviceNew: DeviceNew
-  DeviceOut: DeviceOut
-  DevicePinRequest: DevicePinRequest
-  DeviceProof: DeviceProof
-  DeviceReview: DeviceReview
-  DeviceSignIn: DeviceSignIn
-  DeviceState: DeviceState
-  Direction: Direction
-  Directory: Directory
-  DisconnectRequest: DisconnectRequest
-  DismissSessionNotice: DismissSessionNotice
-  DmCreation: DmCreation
-  DmGroup: DmGroup
-  DmGroupReq: DmGroupReq
-  DmLink: DmLink
-  DmLinkQuery: DmLinkQuery
-  DmPolicy: DmPolicy
-  DmSummary: DmSummary
-  DomainAdd: DomainAdd
-  DomainChange: DomainChange
-  DomainCheck: DomainCheck
-  DomainCheckRequest: DomainCheckRequest
-  DomainDisable: DomainDisable
-  DomainEdit: DomainEdit
-  DomainProvider: DomainProvider
-  DomainSso: DomainSso
-  DraftReq: DraftReq
-  DraftView: DraftView
-  DryAction: DryAction
-  DryCondition: DryCondition
-  DryRunBody: DryRunBody
-  E2eeLimits: E2eeLimits
-  E2eeMe: E2eeMe
-  E2eeSend: E2eeSend
-  EarlierPassword: EarlierPassword
-  EditAppReply: EditAppReply
-  EditProfilePost: EditProfilePost
-  EditReq: EditReq
-  EditRoomEvent: EditRoomEvent
-  EditStub: EditStub
-  Embed: Embed
-  EmbedAuthor: EmbedAuthor
-  EmbedField: EmbedField
-  EmbedFooter: EmbedFooter
-  EncryptionApplication: EncryptionApplication
-  EncryptionApplicationKeys: EncryptionApplicationKeys
-  EncryptionChat: EncryptionChat
-  EncryptionChatList: EncryptionChatList
-  EncryptionRegistration: EncryptionRegistration
-  EncryptionSignedChats: EncryptionSignedChats
-  EnsRecord: EnsRecord
-  EpochOut: EpochOut
-  EscalateBody: EscalateBody
-  Every: Every
-  EveryonePerms: EveryonePerms
-  EveryoneReq: EveryoneReq
-  Evidence: Evidence
-  EvidenceContext: EvidenceContext
-  ExchangeReq: ExchangeReq
-  ExchangeResp: ExchangeResp
-  ExecuteReq: ExecuteReq
-  ExpiryMode: ExpiryMode
-  Extended: Extended
-  ExternalOut: ExternalOut
-  ExternalReq: ExternalReq
-  FaqPatch: FaqPatch
-  FeatureChoice: FeatureChoice
-  Features: Features
-  FeaturesPatch: FeaturesPatch
-  FedAction: FedAction
-  FedDirectory: FedDirectory
-  FedDirectoryEntry: FedDirectoryEntry
-  FedDiscovery: FedDiscovery
-  FedHost: FedHost
-  FedHostKey: FedHostKey
-  FedHosts: FedHosts
-  FedInvite: FedInvite
-  FedProfile: FedProfile
-  FedReport: FedReport
-  FedReportItem: FedReportItem
-  FedReports: FedReports
-  FedServerMode: FedServerMode
-  FedStatus: FedStatus
-  FederationCounts: FederationCounts
-  Feed: Feed
-  FeedKind: FeedKind
-  FeedbackBody: FeedbackBody
-  FeedbackJump: FeedbackJump
-  FeedbackKind: FeedbackKind
-  FeedbackSpan: FeedbackSpan
-  Field: Field
-  FieldKind: FieldKind
-  FilePlaceholder: FilePlaceholder
-  FilecoinAvailability: FilecoinAvailability
-  FilecoinSchedule: FilecoinSchedule
-  FilecoinStage: FilecoinStage
-  FilecoinStageRequest: FilecoinStageRequest
-  FilecoinStatus: FilecoinStatus
-  FlagReq: FlagReq
-  Follow: Follow
-  FollowCounts: FollowCounts
-  FollowPage: FollowPage
-  FollowPatch: FollowPatch
-  FollowSource: FollowSource
-  FollowStateView: FollowStateView
-  FollowStatus: FollowStatus
-  FollowUnread: FollowUnread
-  FollowedAccounts: FollowedAccounts
-  Follower: Follower
-  FollowerLook: FollowerLook
-  FollowerPage: FollowerPage
-  FollowingPosts: FollowingPosts
-  Form: Form
-  Format: Format
-  ForumConfig: ForumConfig
-  ForumConfigPatch: ForumConfigPatch
-  ForumFollow: ForumFollow
-  ForumLayout: ForumLayout
-  ForumMove: ForumMove
-  ForumPostEdit: ForumPostEdit
-  ForumPosting: ForumPosting
-  ForumRevision: ForumRevision
-  ForumShare: ForumShare
-  ForumSort: ForumSort
-  ForumStatePatch: ForumStatePatch
-  ForumTag: ForumTag
-  ForumTally: ForumTally
-  ForumType: ForumType
-  ForumVoteReq: ForumVoteReq
-  ForumVotes: ForumVotes
-  ForumWikiEdit: ForumWikiEdit
-  ForumWikiPost: ForumWikiPost
-  ForwardItem: ForwardItem
-  ForwardPlain: ForwardPlain
-  ForwardReceipt: ForwardReceipt
-  ForwardRef: ForwardRef
-  ForwardReq: ForwardReq
-  ForwardResult: ForwardResult
-  ForwardScope: ForwardScope
-  ForwardSnapshot: ForwardSnapshot
-  FrameOnboarding: FrameOnboarding
-  Franked: Franked
-  Friend: Friend
-  FriendReq: FriendReq
-  FriendRequest: FriendRequest
-  FriendSummary: FriendSummary
-  Friendship: Friendship
-  GateState: GateState
-  GatedCounts: GatedCounts
-  Gif: Gif
-  GifPage: GifPage
-  GiveawayState: GiveawayState
-  GrantActivity: GrantActivity
-  GrantProfile: GrantProfile
-  GrantReadCount: GrantReadCount
-  GrantSiteAdmin: GrantSiteAdmin
-  GrantWrite: GrantWrite
-  GrantWriteCount: GrantWriteCount
-  GroupBy: GroupBy
-  GroupInfoOut: GroupInfoOut
-  GroupKind: GroupKind
-  GroupMember: GroupMember
-  GroupMembers: GroupMembers
-  GroupMention: GroupMention
-  GroupPing: GroupPing
-  GroupPut: GroupPut
-  GroupView: GroupView
-  GuestAccessReq: GuestAccessReq
-  GuestGrant: GuestGrant
-  GuestText: GuestText
-  HandoffCode: HandoffCode
-  HandoffExchange: HandoffExchange
-  HandoffMint: HandoffMint
-  HandoffPair: HandoffPair
-  HandoffProof: HandoffProof
-  HandoffSource: HandoffSource
-  Handshake: Handshake
-  Head: Head
-  Health: Health
-  HeldRoom: HeldRoom
-  HeldRoomPage: HeldRoomPage
-  HiddenApproval: HiddenApproval
-  HiddenMirror: HiddenMirror
-  HiddenStatus: HiddenStatus
-  HoldReq: HoldReq
-  HookFollow: HookFollow
-  HookKind: HookKind
-  Ice: Ice
-  IceServer: IceServer
-  IceServers: IceServers
-  IconKind: IconKind
-  IdentityDelete: IdentityDelete
-  IdentityOut: IdentityOut
-  IdentityPut: IdentityPut
-  IdentityRecord: IdentityRecord
-  IdentityRotation: IdentityRotation
-  IdpCode: IdpCode
-  InboxFilter: InboxFilter
-  InboxItem: InboxItem
-  InboxKind: InboxKind
-  InboxPage: InboxPage
-  InboxReadAll: InboxReadAll
-  InboxRef: InboxRef
-  InboxSource: InboxSource
-  InboxUntil: InboxUntil
-  IndexStatus: IndexStatus
-  Infrastructure: Infrastructure
-  InfrastructureEdit: InfrastructureEdit
-  InstallWorkspace: InstallWorkspace
-  InstanceAuditEntry: InstanceAuditEntry
-  InstanceFx: InstanceFx
-  InstanceInfo: InstanceInfo
-  Invite: Invite
-  InviteAnswer: InviteAnswer
-  InviteApplicationMember: InviteApplicationMember
-  InviteCard: InviteCard
-  InviteLinkInfo: InviteLinkInfo
-  InviteStatus: InviteStatus
-  IpfsPin: IpfsPin
-  IpfsPinRequest: IpfsPinRequest
-  IpfsRead: IpfsRead
-  IssuedApplicationSecret: IssuedApplicationSecret
-  IssuedPassword: IssuedPassword
-  IssuedRegistrationCode: IssuedRegistrationCode
-  IssuedToken: IssuedToken
-  IssuedWebhook: IssuedWebhook
-  ItemIn: ItemIn
-  ItemOut: ItemOut
-  ItemsOut: ItemsOut
-  ItemsPut: ItemsPut
-  JobState: JobState
-  JobStatus: JobStatus
-  JoinMode: JoinMode
-  JoinOnboarding: JoinOnboarding
-  JoinPause: JoinPause
-  JoinReq: JoinReq
-  JoinedVia: JoinedVia
-  KeptSpace: KeptSpace
-  KeyPackageCount: KeyPackageCount
-  KeyPackagesUp: KeyPackagesUp
-  Landing: Landing
-  LayoutCategory: LayoutCategory
-  LayoutReq: LayoutReq
-  Leaderboard: Leaderboard
-  LeaderboardEntry: LeaderboardEntry
-  LeaderboardHidden: LeaderboardHidden
-  LetterBackup: LetterBackup
-  LetterBlob: LetterBlob
-  LetterIssuerKey: LetterIssuerKey
-  LetterIssuerKeys: LetterIssuerKeys
-  LetterLookup: LetterLookup
-  LetterMessage: LetterMessage
-  LetterPublication: LetterPublication
-  LetterRecipient: LetterRecipient
-  LetterReportReq: LetterReportReq
-  LetterRule: LetterRule
-  LetterRuleAction: LetterRuleAction
-  LetterRuleField: LetterRuleField
-  LetterRules: LetterRules
-  LetterSummary: LetterSummary
-  LetterThread: LetterThread
-  LetterTimerReq: LetterTimerReq
-  Level: Level
-  Limits: Limits
-  Link: Link
-  LinkPreview: LinkPreview
-  LinkPreviewsReq: LinkPreviewsReq
-  LinkRoom: LinkRoom
-  LinkStop: LinkStop
-  LinkedProvider: LinkedProvider
-  LocalDelivery: LocalDelivery
-  LocateBatchReq: LocateBatchReq
-  LocatedRoom: LocatedRoom
-  LocatedServer: LocatedServer
-  LocationResult: LocationResult
-  LoginReq: LoginReq
-  LogoutDelivery: LogoutDelivery
-  LogoutForm: LogoutForm
-  LogoutResp: LogoutResp
-  LogoutResult: LogoutResult
-  LogoutReview: LogoutReview
-  Me: Me
-  MePatch: MePatch
-  MeUpdated: MeUpdated
-  MediaCookie: MediaCookie
-  MediaKind: MediaKind
-  MediaPlacement: MediaPlacement
-  MediaRef: MediaRef
-  Member: Member
-  MemberCounter: MemberCounter
-  MemberFacts: MemberFacts
-  MemberGate: MemberGate
-  MemberHit: MemberHit
-  MemberLook: MemberLook
-  MemberNote: MemberNote
-  MemberNoteReq: MemberNoteReq
-  MemberPreview: MemberPreview
-  MemberSort: MemberSort
-  MemberTimeout: MemberTimeout
-  MentionKind: MentionKind
-  MeshDevice: MeshDevice
-  MeshDevices: MeshDevices
-  MeshMember: MeshMember
-  MeshMembers: MeshMembers
-  MeshOptions: MeshOptions
-  MeshPair: MeshPair
-  MeshPaired: MeshPaired
-  MeshResult: MeshResult
-  MeshResults: MeshResults
-  MeshRoot: MeshRoot
-  MeshScope: MeshScope
-  MeshSetting: MeshSetting
-  MeshSettings: MeshSettings
-  MeshUpload: MeshUpload
-  Message: Message
-  MessageE2ee: MessageE2ee
-  MessageFollow: MessageFollow
-  MessageLocation: MessageLocation
-  MessagePlace: MessagePlace
-  MessageWebhook: MessageWebhook
-  MetadataPreview: MetadataPreview
-  MetadataRequest: MetadataRequest
-  Minute: Minute
-  MixedFile: MixedFile
-  MixedLetterBlob: MixedLetterBlob
-  MixedLetterReq: MixedLetterReq
-  MixedLetterResult: MixedLetterResult
-  MobileApplications: MobileApplications
-  MobileTransport: MobileTransport
-  ModAction: ModAction
-  Mode: Mode
-  ModerateApplication: ModerateApplication
-  ModeratorEntry: ModeratorEntry
-  MoreTime: MoreTime
-  MoveClaim: MoveClaim
-  MoveClaimReq: MoveClaimReq
-  MoveGrant: MoveGrant
-  MoveRedeem: MoveRedeem
-  MoveSlot: MoveSlot
-  MutedReporter: MutedReporter
-  MyOnboarding: MyOnboarding
-  NarrowGrant: NarrowGrant
-  NetworkAuth: NetworkAuth
-  NetworkCheck: NetworkCheck
-  NetworkSelf: NetworkSelf
-  NetworkTrust: NetworkTrust
-  NewAccountReq: NewAccountReq
-  NewAppGrant: NewAppGrant
-  NewAppReply: NewAppReply
-  NewAppShareLink: NewAppShareLink
-  NewAppSignal: NewAppSignal
-  NewAutomation: NewAutomation
-  NewConfigShare: NewConfigShare
-  NewFollow: NewFollow
-  NewMoveGrant: NewMoveGrant
-  NewOutgoing: NewOutgoing
-  NewP2pHook: NewP2pHook
-  NewP2pOut: NewP2pOut
-  NewPassword: NewPassword
-  NewProfilePost: NewProfilePost
-  NewReminderReq: NewReminderReq
-  NewRoomEvent: NewRoomEvent
-  NewSealJob: NewSealJob
-  NewSeparatorReq: NewSeparatorReq
-  NewTag: NewTag
-  NewWebhook: NewWebhook
-  NoteBody: NoteBody
-  Notice: Notice
-  NoticeKind: NoticeKind
-  NoticePage: NoticePage
-  NoticeResponse: NoticeResponse
-  NoticesSeenReq: NoticesSeenReq
-  NotifyLevel: NotifyLevel
-  NotifyMuteUntil: NotifyMuteUntil
-  NotifyRule: NotifyRule
-  OAuthInfo: OAuthInfo
-  OAuthProblem: OAuthProblem
-  OkResp: OkResp
-  OnboardingChoice: OnboardingChoice
-  OnboardingConfig: OnboardingConfig
-  OnboardingPendingView: OnboardingPendingView
-  OnboardingPick: OnboardingPick
-  OnboardingPrompt: OnboardingPrompt
-  OnboardingQuestion: OnboardingQuestion
-  OnboardingRecommended: OnboardingRecommended
-  OnboardingRequirements: OnboardingRequirements
-  OnboardingRule: OnboardingRule
-  OnboardingRules: OnboardingRules
-  OnboardingTodo: OnboardingTodo
-  OnboardingTodoKind: OnboardingTodoKind
-  OnboardingWelcome: OnboardingWelcome
-  OnboardingWhen: OnboardingWhen
-  Open: Open
-  OpenCount: OpenCount
-  OpenDmReq: OpenDmReq
-  OptionCount: OptionCount
-  OutgoingList: OutgoingList
-  OutgoingPatch: OutgoingPatch
-  OutgoingSecret: OutgoingSecret
-  OutgoingWebhook: OutgoingWebhook
-  OwnLetterKeys: OwnLetterKeys
-  OwnerKept: OwnerKept
-  P2pAttachment: P2pAttachment
-  P2pExecuteReq: P2pExecuteReq
-  P2pHook: P2pHook
-  P2pHookPost: P2pHookPost
-  P2pHookSecret: P2pHookSecret
-  P2pListing: P2pListing
-  P2pMatch: P2pMatch
-  P2pOutEvent: P2pOutEvent
-  P2pOutEvents: P2pOutEvents
-  P2pOutHook: P2pOutHook
-  P2pOutList: P2pOutList
-  P2pOutMessage: P2pOutMessage
-  P2pOutPatch: P2pOutPatch
-  P2pOutQueued: P2pOutQueued
-  P2pOutSecret: P2pOutSecret
-  P2pOutUser: P2pOutUser
-  P2pPostAck: P2pPostAck
-  P2pPostBody: P2pPostBody
-  P2pPostQueued: P2pPostQueued
-  Partner: Partner
-  Partners: Partners
-  PassBody: PassBody
-  PasswordChange: PasswordChange
-  PasswordKind: PasswordKind
-  PasswordMembers: PasswordMembers
-  PasswordStatus: PasswordStatus
-  PatchTag: PatchTag
-  PatchToken: PatchToken
-  PauseAutomations: PauseAutomations
-  PauseInvites: PauseInvites
-  PeerWake: PeerWake
-  PermMode: PermMode
-  PermSyncReq: PermSyncReq
-  PermsReq: PermsReq
-  PersonalToken: PersonalToken
-  PhotoDetails: PhotoDetails
-  PhraseProof: PhraseProof
-  PhraseRemoved: PhraseRemoved
-  Ping: Ping
-  PingKind: PingKind
-  PlaceAddress: PlaceAddress
-  PlaceFeatures: PlaceFeatures
-  PlaceId: PlaceId
-  PlaceLocation: PlaceLocation
-  PlacementCluster: PlacementCluster
-  PlacementCopies: PlacementCopies
-  PlacementCopy: PlacementCopy
-  PlacementEdit: PlacementEdit
-  PlacementEntry: PlacementEntry
-  PlacementGroup: PlacementGroup
-  PlacementGroups: PlacementGroups
-  PlacementMove: PlacementMove
-  PlacementRealtime: PlacementRealtime
-  PlacementServers: PlacementServers
-  PlacementStreamView: PlacementStreamView
-  PlacementWorkers: PlacementWorkers
-  PlainTarget: PlainTarget
-  PolicyChanges: PolicyChanges
-  PolicyScope: PolicyScope
-  Poll: Poll
-  PollKind: PollKind
-  PollOption: PollOption
-  PollOptionReq: PollOptionReq
-  PollReq: PollReq
-  PollResults: PollResults
-  PollVoter: PollVoter
-  PostPage: PostPage
-  PostSummary: PostSummary
-  Posted: Posted
-  PowAdmin: PowAdmin
-  PowKey: PowKey
-  PowStart: PowStart
-  PowStats: PowStats
-  PowWho: PowWho
-  PresenceChoice: PresenceChoice
-  PresenceChoices: PresenceChoices
-  PresencePatch: PresencePatch
-  PressReq: PressReq
-  PreviewAudience: PreviewAudience
-  PreviewBlock: PreviewBlock
-  PreviewChange: PreviewChange
-  PreviewKind: PreviewKind
-  PreviewLayout: PreviewLayout
-  PreviewMembers: PreviewMembers
-  PreviewSize: PreviewSize
-  PreviewVideo: PreviewVideo
-  Privacy: Privacy
-  PrivacyPatch: PrivacyPatch
-  Problem: Problem
-  ProblemCount: ProblemCount
-  ProblemReq: ProblemReq
-  ProfanityTargets: ProfanityTargets
-  ProfanityTargetsPatch: ProfanityTargetsPatch
-  Profile: Profile
-  ProfileAssignment: ProfileAssignment
-  ProfileChoices: ProfileChoices
-  ProfileFacts: ProfileFacts
-  ProfileField: ProfileField
-  ProfileMember: ProfileMember
-  ProfilePolicy: ProfilePolicy
-  ProfilePoll: ProfilePoll
-  ProfilePollInput: ProfilePollInput
-  ProfilePollVote: ProfilePollVote
-  ProfilePost: ProfilePost
-  ProfilePostAudience: ProfilePostAudience
-  ProfilePostImage: ProfilePostImage
-  ProfilePostMedia: ProfilePostMedia
-  ProfilePostNotice: ProfilePostNotice
-  ProfilePostNoticeKind: ProfilePostNoticeKind
-  ProfilePostNoticeRead: ProfilePostNoticeRead
-  ProfilePostNotices: ProfilePostNotices
-  ProfilePostStats: ProfilePostStats
-  ProfilePostThread: ProfilePostThread
-  ProfilePosts: ProfilePosts
-  ProfileReset: ProfileReset
-  ProfileTag: ProfileTag
-  ProfileTags: ProfileTags
-  ProfilesMode: ProfilesMode
-  ProofOptions: ProofOptions
-  ProtectionCounts: ProtectionCounts
-  ProtectionScope: ProtectionScope
-  ProtectionStatus: ProtectionStatus
-  ProtectionSummary: ProtectionSummary
-  ProviderInfo: ProviderInfo
-  ProxyAccount: ProxyAccount
-  ProxyApps: ProxyApps
-  ProxyDefinition: ProxyDefinition
-  ProxyEdit: ProxyEdit
-  ProxySite: ProxySite
-  ProxySites: ProxySites
-  PublicSettings: PublicSettings
-  Published: Published
-  PushConfig: PushConfig
-  PushDevice: PushDevice
-  PushDocument: PushDocument
-  PushKinds: PushKinds
-  PushedRequest: PushedRequest
-  PutListing: PutListing
-  QuietHours: QuietHours
-  ReAuthBody: ReAuthBody
-  Reaction: Reaction
-  ReadBatchReq: ReadBatchReq
-  ReadReq: ReadReq
-  ReadState: ReadState
-  Readiness: Readiness
-  Reason: Reason
-  ReasonKind: ReasonKind
-  RecoverReq: RecoverReq
-  RecoveryCodes: RecoveryCodes
-  RecoveryRemove: RecoveryRemove
-  RecoverySet: RecoverySet
-  RecoveryStatus: RecoveryStatus
-  RefusedRequest: RefusedRequest
-  RegisterDevice: RegisterDevice
-  RegisterMobile: RegisterMobile
-  RegisterReq: RegisterReq
-  RegisteredApplication: RegisteredApplication
-  Registration: Registration
-  RegistrationAccount: RegistrationAccount
-  RegistrationAccounts: RegistrationAccounts
-  RegistrationCode: RegistrationCode
-  RegistrationCodes: RegistrationCodes
-  RegistrationPreview: RegistrationPreview
-  RegistrationRequest: RegistrationRequest
-  RegistrationResponse: RegistrationResponse
-  RegistrationTerms: RegistrationTerms
-  Relation: Relation
-  RelaySet: RelaySet
-  RelayStatus: RelayStatus
-  RelayTicket: RelayTicket
-  Reminder: Reminder
-  ReminderPage: ReminderPage
-  RemoteAppCall: RemoteAppCall
-  RemoteAppPush: RemoteAppPush
-  RemoteAppReply: RemoteAppReply
-  RemoteChannelActivity: RemoteChannelActivity
-  RemoteDelivery: RemoteDelivery
-  RemoteFollowing: RemoteFollowing
-  RemoteInstance: RemoteInstance
-  RemoteJoin: RemoteJoin
-  RemoteMembership: RemoteMembership
-  RemoteProfileAddress: RemoteProfileAddress
-  RemoteProfileFollow: RemoteProfileFollow
-  RemoteProfilePolicy: RemoteProfilePolicy
-  RemoteProfilePost: RemoteProfilePost
-  RemoteProfilePosts: RemoteProfilePosts
-  RemoteRead: RemoteRead
-  RemoteSearchPage: RemoteSearchPage
-  RemoteServers: RemoteServers
-  RemoteThreadActivity: RemoteThreadActivity
-  RemoteUpload: RemoteUpload
-  RemoteVoters: RemoteVoters
-  RemovedSetting: RemovedSetting
-  Replaces: Replaces
-  ReplicaStatus: ReplicaStatus
-  ReplyPreference: ReplyPreference
-  ReplyRef: ReplyRef
-  ReplyReq: ReplyReq
-  ReportDetail: ReportDetail
-  ReportEvent: ReportEvent
-  ReportForms: ReportForms
-  ReportFormsReq: ReportFormsReq
-  ReportGroup: ReportGroup
-  ReportKind: ReportKind
-  ReportPatch: ReportPatch
-  ReportRow: ReportRow
-  RepromptReq: RepromptReq
-  RequestOutcome: RequestOutcome
-  RequestPolicy: RequestPolicy
-  RequestStatus: RequestStatus
-  RequireReq: RequireReq
-  RequiredProtection: RequiredProtection
-  RequiredView: RequiredView
-  Resolved: Resolved
-  ResolvedName: ResolvedName
-  RestoreApplication: RestoreApplication
-  RestoredApplication: RestoredApplication
-  RevokeLinks: RevokeLinks
-  RevokeRecord: RevokeRecord
-  RevokeReq: RevokeReq
-  RevokeSession: RevokeSession
-  RevokeSiteAdmin: RevokeSiteAdmin
-  RevokedLinks: RevokedLinks
-  RichEmbed: RichEmbed
-  RingStatus: RingStatus
-  Role: Role
-  RoleDisplayFollowReq: RoleDisplayFollowReq
-  RoleDisplayReq: RoleDisplayReq
-  RoleLimits: RoleLimits
-  RoleMemoryReq: RoleMemoryReq
-  RoleOrder: RoleOrder
-  RoleOrderConfirmReq: RoleOrderConfirmReq
-  RoleOrderConfirmed: RoleOrderConfirmed
-  RoleOrderReq: RoleOrderReq
-  RolePatch: RolePatch
-  RoleReq: RoleReq
-  RoomAction: RoomAction
-  RoomActionResult: RoomActionResult
-  RoomAuthor: RoomAuthor
-  RoomChannel: RoomChannel
-  RoomEvent: RoomEvent
-  RoomEventInterest: RoomEventInterest
-  RoomEventKind: RoomEventKind
-  RoomEventPage: RoomEventPage
-  RoomEventPeople: RoomEventPeople
-  RoomGuestText: RoomGuestText
-  RoomHide: RoomHide
-  RoomHidePage: RoomHidePage
-  RoomMessage: RoomMessage
-  RoomMetadata: RoomMetadata
-  RoomMuteRequest: RoomMuteRequest
-  RoomPage: RoomPage
-  RoomPosted: RoomPosted
-  RoomQuote: RoomQuote
-  RoomSilence: RoomSilence
-  RoomStatus: RoomStatus
-  RoomView: RoomView
-  RoomVoiceUser: RoomVoiceUser
-  RotateProviderKeys: RotateProviderKeys
-  RotateReq: RotateReq
-  RotateToken: RotateToken
-  Rotation: Rotation
-  RotationRecord: RotationRecord
-  RotationView: RotationView
-  RulesResponse: RulesResponse
-  RunCommandReq: RunCommandReq
-  RunoffRound: RunoffRound
-  Schedule: Schedule
-  ScheduleReq: ScheduleReq
-  ScheduledMedia: ScheduledMedia
-  ScheduledMessage: ScheduledMessage
-  ScheduledPage: ScheduledPage
-  ScheduledPatch: ScheduledPatch
-  ScheduledPlace: ScheduledPlace
-  ScheduledStatus: ScheduledStatus
-  ScreenShareLimits: ScreenShareLimits
-  SealJob: SealJob
-  SealReq: SealReq
-  SealView: SealView
-  SealedCopy: SealedCopy
-  SealedEdit: SealedEdit
-  SealedLetterReq: SealedLetterReq
-  SealedPlaces: SealedPlaces
-  SearchResult: SearchResult
-  Season: Season
-  SeatAudio: SeatAudio
-  SecondFactorReq: SecondFactorReq
-  SecondFactorStep: SecondFactorStep
-  SecretReset: SecretReset
-  SecretSummary: SecretSummary
-  SecretsReset: SecretsReset
-  SeenReq: SeenReq
-  SendReq: SendReq
-  Separator: Separator
-  SeparatorPatch: SeparatorPatch
-  SeparatorPlace: SeparatorPlace
-  SeparatorStyle: SeparatorStyle
-  ServerApplication: ServerApplication
-  ServerAutomation: ServerAutomation
-  ServerAutomations: ServerAutomations
-  ServerAvailable: ServerAvailable
-  ServerBan: ServerBan
-  ServerCommand: ServerCommand
-  ServerCreation: ServerCreation
-  ServerDetail: ServerDetail
-  ServerEntry: ServerEntry
-  ServerFederation: ServerFederation
-  ServerFederationPatch: ServerFederationPatch
-  ServerHost: ServerHost
-  ServerHostChange: ServerHostChange
-  ServerHostResult: ServerHostResult
-  ServerHosts: ServerHosts
-  ServerJoining: ServerJoining
-  ServerMatch: ServerMatch
-  ServerMesh: ServerMesh
-  ServerOnboarding: ServerOnboarding
-  ServerOptions: ServerOptions
-  ServerPassword: ServerPassword
-  ServerPasswords: ServerPasswords
-  ServerPatch: ServerPatch
-  ServerPlugin: ServerPlugin
-  ServerPluginStatus: ServerPluginStatus
-  ServerPluginSwitch: ServerPluginSwitch
-  ServerPolicy: ServerPolicy
-  ServerPolicyChange: ServerPolicyChange
-  ServerPolicyPage: ServerPolicyPage
-  ServerPresence: ServerPresence
-  ServerProfile: ServerProfile
-  ServerProfilePatch: ServerProfilePatch
-  ServerResult: ServerResult
-  ServerStorage: ServerStorage
-  ServerStorageRule: ServerStorageRule
-  ServerSummary: ServerSummary
-  ServerSummaryLite: ServerSummaryLite
-  ServerUpdated: ServerUpdated
-  Session: Session
-  SessionMethod: SessionMethod
-  SessionNotice: SessionNotice
-  SessionPage: SessionPage
-  Settings: Settings
-  SettingsPatch: SettingsPatch
-  Share: Share
-  ShareServer: ShareServer
-  SharedConfig: SharedConfig
-  ShowResults: ShowResults
-  ShownSource: ShownSource
-  SignOutOthers: SignOutOthers
-  Site: Site
-  SiteAdminAction: SiteAdminAction
-  SiteAdminEntry: SiteAdminEntry
-  SiteAdminOperation: SiteAdminOperation
-  SiteAdminResult: SiteAdminResult
-  SiteAdmins: SiteAdmins
-  SiteStorage: SiteStorage
-  SiteStorageRule: SiteStorageRule
-  Slot: Slot
-  SnapFile: SnapFile
-  SnapMessage: SnapMessage
-  SnapServer: SnapServer
-  SnapUser: SnapUser
-  Snapshot: Snapshot
-  SnoozeReq: SnoozeReq
-  SocialPolicy: SocialPolicy
-  SocialPolicyPatch: SocialPolicyPatch
-  SocialPreferences: SocialPreferences
-  SolutionBody: SolutionBody
-  SolveEstimate: SolveEstimate
-  Space: Space
-  SpaceGroup: SpaceGroup
-  SpeakerRequest: SpeakerRequest
-  SsoGroupProfile: SsoGroupProfile
-  SsoGroupWarning: SsoGroupWarning
-  SsoPinnedProfile: SsoPinnedProfile
-  SsoProfileChoice: SsoProfileChoice
-  SsoRules: SsoRules
-  SsoRulesEdit: SsoRulesEdit
-  StaffView: StaffView
-  StaffViewReq: StaffViewReq
-  StartChannels: StartChannels
-  StartRoomEvent: StartRoomEvent
-  StartStage: StartStage
-  Status: Status
-  StorageOffer: StorageOffer
-  StorageStatus: StorageStatus
-  StorageTiers: StorageTiers
-  StoreOption: StoreOption
-  StoredAnswer: StoredAnswer
-  Suggestion: Suggestion
-  SuggestionMode: SuggestionMode
-  Suggestions: Suggestions
-  SystemMessages: SystemMessages
-  SystemMessagesPatch: SystemMessagesPatch
-  Target: Target
-  TargetKind: TargetKind
-  TempChange: TempChange
-  TempView: TempView
-  TemporaryPassword: TemporaryPassword
-  ThreadFollow: ThreadFollow
-  ThreadItem: ThreadItem
-  ThreadPings: ThreadPings
-  Ticket: Ticket
-  TicketHere: TicketHere
-  TicketPage: TicketPage
-  TicketPurpose: TicketPurpose
-  TicketReq: TicketReq
-  TicketResp: TicketResp
-  TimeoutReq: TimeoutReq
-  TokenAnswer: TokenAnswer
-  TokenLevel: TokenLevel
-  TokenNeeds: TokenNeeds
-  TokenResponse: TokenResponse
-  TokenStatus: TokenStatus
-  TotpConfirm: TotpConfirm
-  TotpEnrolment: TotpEnrolment
-  TrustGrant: TrustGrant
-  TrustInfo: TrustInfo
-  TrustStatus: TrustStatus
-  TrustedDevice: TrustedDevice
-  TryReq: TryReq
-  TwoFactorReAuth: TwoFactorReAuth
-  TwoFactorStatus: TwoFactorStatus
-  UnlinkReq: UnlinkReq
-  UnmetProtection: UnmetProtection
-  Unread: Unread
-  UnreadCount: UnreadCount
-  UnreadReq: UnreadReq
-  Unreads: Unreads
-  UnshareServer: UnshareServer
-  UpdateRules: UpdateRules
-  Updated: Updated
-  UploadExpiry: UploadExpiry
-  UploadExpiryState: UploadExpiryState
-  UserCard: UserCard
-  UserRef: UserRef
-  UsernameReq: UsernameReq
-  View: View
-  VoiceStageAction: VoiceStageAction
-  VoiceStageState: VoiceStageState
-  VoteApplication: VoteApplication
-  VoteReq: VoteReq
-  WaitingMember: WaitingMember
-  WakeRoute: WakeRoute
-  WakuFrame: WakuFrame
-  WakuMeshRequest: WakuMeshRequest
-  WakuMeshResponse: WakuMeshResponse
-  WakuNodeInfo: WakuNodeInfo
-  WakuNodes: WakuNodes
-  WarnMemberReq: WarnMemberReq
-  Webhook: Webhook
-  WebhookEdit: WebhookEdit
-  WebhookInfo: WebhookInfo
-  WebhookPatch: WebhookPatch
-  WebhookPick: WebhookPick
-  WebhookSecret: WebhookSecret
-  Welcome: Welcome
-  Widget: Widget
-  WidgetConfig: WidgetConfig
-  WidgetForumMessage: WidgetForumMessage
-  WidgetForumPage: WidgetForumPage
-  WidgetForumPost: WidgetForumPost
-  WidgetOpen: WidgetOpen
-  WidgetPost: WidgetPost
-  WordsResp: WordsResp
-  WorkspaceApp: WorkspaceApp
-  WorkspaceEdit: WorkspaceEdit
-  WorkspaceList: WorkspaceList
-  WsEvent: WsEvent
-}
-
 // The decoder of every schema, by name.
-export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
+export const decode = {
   AcceptWake: ref((): Schema<AcceptWake> => obj({ account: str(), append_to: opt(nullable(int())), ik: str(), proof: str(), senders: arr(str()), site: str(), ts: int() }) as Schema<AcceptWake>),
   AccessOption: ref((): Schema<AccessOption> => obj({ choices: orNull(arr(str())), class: str(), default_value: anything, key: str(), kind: str(), label: str(), locked: bool, max: orNull(int()), min: orNull(int()), site_value: anything, zero_unlimited: bool }) as Schema<AccessOption>),
   AccessProfile: ref((): Schema<AccessProfile> => obj({ archived: bool, auto_join: arr(str()), id: int(), is_default: bool, label: orNull(str()), listed: arr(str()), members: int(), message: orNull(str()), name: str(), rev: int(), source: str(), values: record(anything) }) as Schema<AccessProfile>),
   AccessProfileEdit: ref((): Schema<AccessProfileEdit> => obj({ apply: opt(nullable(str())), auto_join: opt(nullable(arr(str()))), label: opt(nullable(str())), listed: opt(nullable(arr(str()))), message: opt(nullable(str())), name: opt(nullable(str())), remove_from_servers: opt(nullable(bool)), rev: opt(nullable(int())), values: opt(record(anything)) }) as Schema<AccessProfileEdit>),
   AccessProfileJob: ref((): Schema<AccessProfileJob> => obj({ done: int(), id: int(), note: orNull(str()), skipped: int(), status: str(), total: int() }) as Schema<AccessProfileJob>),
   AccessProfileMember: ref((): Schema<AccessProfileMember> => obj({ uid: int(), username: str() }) as Schema<AccessProfileMember>),
-  AccessProfileMembers: ref((): Schema<AccessProfileMembers> => obj({ items: arr(ref(() => decode.AccessProfileMember)), next: orNull(str()) }) as Schema<AccessProfileMembers>),
+  AccessProfileMembers: ref((): Schema<AccessProfileMembers> => obj({ items: arr(decode.AccessProfileMember), next: orNull(str()) }) as Schema<AccessProfileMembers>),
   AccessProfileMove: ref((): Schema<AccessProfileMove> => obj({ from_code: opt(nullable(int())), from_profile: opt(nullable(int())), keep_current: opt(bool), usernames: opt(nullable(arr(str()))) }) as Schema<AccessProfileMove>),
   AccessServer: ref((): Schema<AccessServer> => obj({ key: str(), name: str() }) as Schema<AccessServer>),
-  AccessServers: ref((): Schema<AccessServers> => obj({ count: int(), items: arr(ref(() => decode.AccessServer)), more: bool }) as Schema<AccessServers>),
+  AccessServers: ref((): Schema<AccessServers> => obj({ count: int(), items: arr(decode.AccessServer), more: bool }) as Schema<AccessServers>),
   Account: ref((): Schema<Account> => obj({ account_at: int(), account_sig: str(), approved_only: bool, identity_pub: str(), identity_seq: int() }) as Schema<Account>),
   AccountPassword: ref((): Schema<AccountPassword> => obj({ password: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<AccountPassword>),
-  AccountPolicy: ref((): Schema<AccountPolicy> => obj({ auto_join: ref(() => decode.AccessServers), label: orNull(str()), listed: ref(() => decode.AccessServers), message: orNull(str()), restricted: arr(str()), rev: int(), unenforceable: arr(str()), values: record(anything) }) as Schema<AccountPolicy>),
+  AccountPolicy: ref((): Schema<AccountPolicy> => obj({ auto_join: decode.AccessServers, label: orNull(str()), listed: decode.AccessServers, message: orNull(str()), restricted: arr(str()), rev: int(), unenforceable: arr(str()), values: record(anything) }) as Schema<AccountPolicy>),
   AccountRecord: ref((): Schema<AccountRecord> => obj({ approved_only: bool, at: int(), sig: str() }) as Schema<AccountRecord>),
-  AccountSession: ref((): Schema<AccountSession> => obj({ client: str(), created_at: int(), current: bool, first_address: orNull(str()), first_location: orNull(str()), id: str(), last_active_at: int(), last_address: orNull(str()), last_location: orNull(str()), method: ref(() => decode.SessionMethod), provider: orNull(str()), two_factor: opt(bool), two_factor_by: orNull(str()) }) as Schema<AccountSession>),
-  AccountView: ref((): Schema<AccountView> => union(ref(() => decode.Me), ref(() => decode.GrantProfile)) as Schema<AccountView>),
+  AccountSession: ref((): Schema<AccountSession> => obj({ client: str(), created_at: int(), current: bool, first_address: orNull(str()), first_location: orNull(str()), id: str(), last_active_at: int(), last_address: orNull(str()), last_location: orNull(str()), method: decode.SessionMethod, provider: orNull(str()), two_factor: opt(bool), two_factor_by: orNull(str()) }) as Schema<AccountSession>),
+  AccountView: ref((): Schema<AccountView> => union(decode.Me, decode.GrantProfile) as Schema<AccountView>),
   ActionResult: ref((): Schema<ActionResult> => obj({ ok: bool }) as Schema<ActionResult>),
   AddOptionReq: ref((): Schema<AddOptionReq> => obj({ emoji: opt(nullable(str())), text: str() }) as Schema<AddOptionReq>),
   AddToServerReq: ref((): Schema<AddToServerReq> => obj({ roles: opt(arr(int())), server: str() }) as Schema<AddToServerReq>),
   AddressConfig: ref((): Schema<AddressConfig> => obj({ arns: bool, enabled: bool, renew_days: int() }) as Schema<AddressConfig>),
   AddressPolicy: ref((): Schema<AddressPolicy> => choice('full', 'truncated', 'off') as Schema<AddressPolicy>),
-  AdminAccount: ref((): Schema<AdminAccount> => obj({ created_at: int(), devices: opt(int()), phrase: bool, phrase_at: orNull(int()), protections: opt(arr(ref(() => decode.RequiredProtection))), servers: int(), sessions: int(), sign_in: str(), temporary: orNull(ref(() => decode.TemporaryPassword)), two_factor: opt(str()), two_factor_at: orNull(int()), uid: opt(int()), user: ref(() => decode.UserRef) }) as Schema<AdminAccount>),
+  AdminAccount: ref((): Schema<AdminAccount> => obj({ created_at: int(), devices: opt(int()), phrase: bool, phrase_at: orNull(int()), protections: opt(arr(decode.RequiredProtection)), servers: int(), sessions: int(), sign_in: str(), temporary: orNull(decode.TemporaryPassword), two_factor: opt(str()), two_factor_at: orNull(int()), uid: opt(int()), user: decode.UserRef }) as Schema<AdminAccount>),
   AdminApplication: ref((): Schema<AdminApplication> => obj({ admin_requested: bool, grants: int(), id: str(), may_ask_admin: bool, name: str(), paused: bool, verified: bool }) as Schema<AdminApplication>),
   AdminBanReq: ref((): Schema<AdminBanReq> => obj({ username: str() }) as Schema<AdminBanReq>),
-  AdminConfig: ref((): Schema<AdminConfig> => obj({ controls: arr(ref(() => decode.ConfigControl)), database: ref(() => decode.DatabaseStatus), file: opt(ref(() => decode.ConfigFileView)), limits: arr(ref(() => decode.ConfigLimit)), mobile_push_applications: orNull(ref(() => decode.MobileApplications)), push_services_used: opt(arr(str())), sso_rules_enabled: opt(bool) }) as Schema<AdminConfig>),
+  AdminConfig: ref((): Schema<AdminConfig> => obj({ controls: arr(decode.ConfigControl), database: decode.DatabaseStatus, file: opt(decode.ConfigFileView), limits: arr(decode.ConfigLimit), mobile_push_applications: orNull(decode.MobileApplications), push_services_used: opt(arr(str())), sso_rules_enabled: opt(bool) }) as Schema<AdminConfig>),
   AdminDataKey: ref((): Schema<AdminDataKey> => obj({ generation: int(), held: bool, id: int(), kek: str(), mismatch: bool, purpose: str(), state: str() }) as Schema<AdminDataKey>),
   AdminDomain: ref((): Schema<AdminDomain> => obj({ accounts: int(), cap_profile: orNull(str()), cap_profile_id: orNull(int()), checked_at: orNull(int()), created_at: int(), forced: bool, host: str(), id: int(), label: orNull(str()), listed: bool, overrides: arr(str()), primary: bool, sessions: int(), signin_rule: str(), signup_profile: orNull(str()), source: str(), state: str(), verified_at: orNull(int()) }) as Schema<AdminDomain>),
-  AdminDomains: ref((): Schema<AdminDomains> => obj({ domains: arr(ref(() => decode.AdminDomain)), next: orNull(int()) }) as Schema<AdminDomains>),
-  AdminEncryption: ref((): Schema<AdminEncryption> => merged(ref(() => decode.RingStatus), obj({ copies_confirmed: orNull(bool), jobs: arr(ref(() => decode.SealJob)), needs_backup: bool, places: ref(() => decode.SealedPlaces), readiness: str(), required: ref(() => decode.RequiredView), rotation: orNull(ref(() => decode.RotationView)), unreadable: int() })) as Schema<AdminEncryption>),
-  AdminListedAccount: ref((): Schema<AdminListedAccount> => merged(ref(() => decode.UserRef), obj({ phrase: opt(bool), profile_id: orNull(int()), profile_name: orNull(str()), protections: opt(arr(ref(() => decode.RequiredProtection))), temporary: opt(bool), two_factor: opt(str()), uid: opt(int()) })) as Schema<AdminListedAccount>),
-  AdminOverview: ref((): Schema<AdminOverview> => obj({ relay: ref(() => decode.RelayStatus), server_count: int(), temporary_count: int(), user_count: int() }) as Schema<AdminOverview>),
-  AdminProtections: ref((): Schema<AdminProtections> => obj({ keys: arr(ref(() => decode.ProtectionCounts)), no_usable_admin: bool }) as Schema<AdminProtections>),
+  AdminDomains: ref((): Schema<AdminDomains> => obj({ domains: arr(decode.AdminDomain), next: orNull(int()) }) as Schema<AdminDomains>),
+  AdminEncryption: ref((): Schema<AdminEncryption> => merged(decode.RingStatus, obj({ copies_confirmed: orNull(bool), jobs: arr(decode.SealJob), needs_backup: bool, places: decode.SealedPlaces, readiness: str(), required: decode.RequiredView, rotation: orNull(decode.RotationView), unreadable: int() })) as Schema<AdminEncryption>),
+  AdminListedAccount: ref((): Schema<AdminListedAccount> => merged(decode.UserRef, obj({ phrase: opt(bool), profile_id: orNull(int()), profile_name: orNull(str()), protections: opt(arr(decode.RequiredProtection)), temporary: opt(bool), two_factor: opt(str()), uid: opt(int()) })) as Schema<AdminListedAccount>),
+  AdminOverview: ref((): Schema<AdminOverview> => obj({ relay: decode.RelayStatus, server_count: int(), temporary_count: int(), user_count: int() }) as Schema<AdminOverview>),
+  AdminProtections: ref((): Schema<AdminProtections> => obj({ keys: arr(decode.ProtectionCounts), no_usable_admin: bool }) as Schema<AdminProtections>),
   AdminPublication: ref((): Schema<AdminPublication> => obj({ chat: bool, created_at: int(), id: str(), name: str(), read: bool, updated_at: int(), voice: bool }) as Schema<AdminPublication>),
-  AdminResetTwoFactor: ref((): Schema<AdminResetTwoFactor> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<AdminResetTwoFactor>),
-  AdminServerReq: ref((): Schema<AdminServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), owner: str(), password: opt(nullable(str())) })) as Schema<AdminServerReq>),
+  AdminResetTwoFactor: ref((): Schema<AdminResetTwoFactor> => obj({ reauth: decode.ReAuthBody }) as Schema<AdminResetTwoFactor>),
+  AdminServerReq: ref((): Schema<AdminServerReq> => merged(decode.ServerOptions, obj({ name: str(), owner: str(), password: opt(nullable(str())) })) as Schema<AdminServerReq>),
   AdminUserPolicy: ref((): Schema<AdminUserPolicy> => obj({ capped: arr(str()), exceptions: record(anything), locked: bool, origins: record(str()), profile_id: orNull(int()), registered_with: orNull(int()), scim_profile: orNull(str()), source: orNull(str()), uid: int(), values: record(anything) }) as Schema<AdminUserPolicy>),
   AdmitAllReq: ref((): Schema<AdmitAllReq> => obj({ before: int() }) as Schema<AdmitAllReq>),
   AdmitAllResult: ref((): Schema<AdmitAllResult> => obj({ count: int() }) as Schema<AdmitAllResult>),
@@ -10169,118 +9039,118 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AdoptMetadata: ref((): Schema<AdoptMetadata> => obj({ fetched_at: int(), url: str() }) as Schema<AdoptMetadata>),
   AgreeReq: ref((): Schema<AgreeReq> => obj({ version: int() }) as Schema<AgreeReq>),
   Alert: ref((): Schema<Alert> => choice('phrase_sign_in', 'recovery_code_sign_in', 'admin_two_factor_reset') as Schema<Alert>),
-  AllowedMentions: ref((): Schema<AllowedMentions> => obj({ parse: opt(arr(ref(() => decode.MentionKind))), replied_user: opt(bool), roles: opt(arr(int())), users: opt(arr(str())) }) as Schema<AllowedMentions>),
-  AllowedSeasons: ref((): Schema<AllowedSeasons> => union(ref(() => decode.Every), arr(str())) as Schema<AllowedSeasons>),
+  AllowedMentions: ref((): Schema<AllowedMentions> => obj({ parse: opt(arr(decode.MentionKind)), replied_user: opt(bool), roles: opt(arr(int())), users: opt(arr(str())) }) as Schema<AllowedMentions>),
+  AllowedSeasons: ref((): Schema<AllowedSeasons> => union(decode.Every, arr(str())) as Schema<AllowedSeasons>),
   Annotation: ref((): Schema<Annotation> => obj({ author: str(), created_at: int(), device: str(), env: str(), epoch: int(), frank: str(), group: str(), id: int(), kind: str(), sender_leaf: int() }) as Schema<Annotation>),
-  AnnotationOut: ref((): Schema<AnnotationOut> => obj({ annotation: ref(() => decode.Annotation) }) as Schema<AnnotationOut>),
+  AnnotationOut: ref((): Schema<AnnotationOut> => obj({ annotation: decode.Annotation }) as Schema<AnnotationOut>),
   AnnotationReq: ref((): Schema<AnnotationReq> => obj({ env: str(), frank: str(), kind: str() }) as Schema<AnnotationReq>),
   Announcement: ref((): Schema<Announcement> => obj({ ends_at: int(), id: str(), message: str(), starts_at: int() }) as Schema<Announcement>),
   Answer: ref((): Schema<Answer> => obj({ id: str(), value: anything }) as Schema<Answer>),
   AnswerApplicationInvitation: ref((): Schema<AnswerApplicationInvitation> => obj({ accept: bool }) as Schema<AnswerApplicationInvitation>),
   AnswerReq: ref((): Schema<AnswerReq> => obj({ message_id: int() }) as Schema<AnswerReq>),
   AnswersReq: ref((): Schema<AnswersReq> => obj({ answers: record(arr(str())), application: opt(nullable(record(str()))) }) as Schema<AnswersReq>),
-  ApAccount: ref((): Schema<ApAccount> => obj({ blocked: bool, following: ref(() => decode.ApFollowing), host: str(), id: str(), muted: bool, name: str(), username: str() }) as Schema<ApAccount>),
-  ApAccounts: ref((): Schema<ApAccounts> => obj({ accounts: arr(ref(() => decode.ApAccount)), next: orNull(str()) }) as Schema<ApAccounts>),
+  ApAccount: ref((): Schema<ApAccount> => obj({ blocked: bool, following: decode.ApFollowing, host: str(), id: str(), muted: bool, name: str(), username: str() }) as Schema<ApAccount>),
+  ApAccounts: ref((): Schema<ApAccounts> => obj({ accounts: arr(decode.ApAccount), next: orNull(str()) }) as Schema<ApAccounts>),
   ApDiscover: ref((): Schema<ApDiscover> => obj({ handle: str() }) as Schema<ApDiscover>),
-  ApFeed: ref((): Schema<ApFeed> => obj({ next: orNull(str()), posts: arr(ref(() => decode.ApPost)) }) as Schema<ApFeed>),
+  ApFeed: ref((): Schema<ApFeed> => obj({ next: orNull(str()), posts: arr(decode.ApPost) }) as Schema<ApFeed>),
   ApFollow: ref((): Schema<ApFollow> => obj({ actor: str(), follow: bool }) as Schema<ApFollow>),
   ApFollowing: ref((): Schema<ApFollowing> => choice('none', 'pending', 'accepted') as Schema<ApFollowing>),
-  ApInteraction: ref((): Schema<ApInteraction> => obj({ actor: str(), created_at: int(), id: str(), kind: ref(() => decode.ApInteractionKind), post: str() }) as Schema<ApInteraction>),
+  ApInteraction: ref((): Schema<ApInteraction> => obj({ actor: str(), created_at: int(), id: str(), kind: decode.ApInteractionKind, post: str() }) as Schema<ApInteraction>),
   ApInteractionKind: ref((): Schema<ApInteractionKind> => choice('like', 'announce', 'reply') as Schema<ApInteractionKind>),
-  ApInteractions: ref((): Schema<ApInteractions> => obj({ interactions: arr(ref(() => decode.ApInteraction)), next: orNull(str()) }) as Schema<ApInteractions>),
-  ApModerate: ref((): Schema<ApModerate> => obj({ active: bool, actor: str(), kind: ref(() => decode.ApModerationKind) }) as Schema<ApModerate>),
+  ApInteractions: ref((): Schema<ApInteractions> => obj({ interactions: arr(decode.ApInteraction), next: orNull(str()) }) as Schema<ApInteractions>),
+  ApModerate: ref((): Schema<ApModerate> => obj({ active: bool, actor: str(), kind: decode.ApModerationKind }) as Schema<ApModerate>),
   ApModerationKind: ref((): Schema<ApModerationKind> => choice('mute', 'block') as Schema<ApModerationKind>),
-  ApPost: ref((): Schema<ApPost> => obj({ activity: str(), announced: bool, announced_by: orNull(ref(() => decode.ApAccount)), author: ref(() => decode.ApAccount), body: str(), id: str(), liked: bool, published_at: int(), reply_to: orNull(str()), url: str() }) as Schema<ApPost>),
-  ApReaction: ref((): Schema<ApReaction> => obj({ active: bool, kind: ref(() => decode.ApReactionKind), post: str() }) as Schema<ApReaction>),
+  ApPost: ref((): Schema<ApPost> => obj({ activity: str(), announced: bool, announced_by: orNull(decode.ApAccount), author: decode.ApAccount, body: str(), id: str(), liked: bool, published_at: int(), reply_to: orNull(str()), url: str() }) as Schema<ApPost>),
+  ApReaction: ref((): Schema<ApReaction> => obj({ active: bool, kind: decode.ApReactionKind, post: str() }) as Schema<ApReaction>),
   ApReactionKind: ref((): Schema<ApReactionKind> => choice('like', 'announce') as Schema<ApReactionKind>),
   ApRemoveReply: ref((): Schema<ApRemoveReply> => obj({ id: str() }) as Schema<ApRemoveReply>),
   ApReply: ref((): Schema<ApReply> => obj({ body: str(), post: str(), publish: bool }) as Schema<ApReply>),
   ApReport: ref((): Schema<ApReport> => obj({ actor: str(), note: str(), post: opt(nullable(str())) }) as Schema<ApReport>),
-  ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)), rule_message: orNull(str()), second_factor: orNull(ref(() => decode.SecondFactorStep)), setup: orNull(arr(str())) }) as Schema<ApiErrorBody>),
+  ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(decode.Reason), rule_message: orNull(str()), second_factor: orNull(decode.SecondFactorStep), setup: orNull(arr(str())) }) as Schema<ApiErrorBody>),
   AppActionRequest: ref((): Schema<AppActionRequest> => obj({ args: jsonObject, confirmed: opt(bool), dry_run: opt(bool), record: opt(nullable(str())), revision: opt(nullable(int())), version: opt(nullable(int())) }) as Schema<AppActionRequest>),
   AppActionResult: ref((): Schema<AppActionResult> => obj({ confirmed: bool, result: anything, revision: int(), writes: int() }) as Schema<AppActionResult>),
-  AppCollectionSpace: ref((): Schema<AppCollectionSpace> => obj({ collection: str(), prune: ref(() => decode.AppKeep), records: int(), text_bytes: int() }) as Schema<AppCollectionSpace>),
+  AppCollectionSpace: ref((): Schema<AppCollectionSpace> => obj({ collection: str(), prune: decode.AppKeep, records: int(), text_bytes: int() }) as Schema<AppCollectionSpace>),
   AppDocEdit: ref((): Schema<AppDocEdit> => obj({ base: opt(nullable(str())), update: opt(nullable(str())), value: opt(anything), version: int() }) as Schema<AppDocEdit>),
   AppDocRestore: ref((): Schema<AppDocRestore> => obj({ version: int() }) as Schema<AppDocRestore>),
   AppDocSave: ref((): Schema<AppDocSave> => obj({ name: opt(nullable(str())), version: int() }) as Schema<AppDocSave>),
   AppDocSnapshot: ref((): Schema<AppDocSnapshot> => obj({ n: int(), value: anything }) as Schema<AppDocSnapshot>),
   AppDocState: ref((): Schema<AppDocState> => obj({ base: nullable(str()), reset: bool, state: str(), update: str(), value: anything, vector: str(), version: int() }) as Schema<AppDocState>),
   AppDocVersion: ref((): Schema<AppDocVersion> => obj({ author: str(), created_at: int(), n: int(), name: str() }) as Schema<AppDocVersion>),
-  AppExportPage: ref((): Schema<AppExportPage> => obj({ cursor: nullable(str()), definition: jsonObject, more: bool, records: arr(ref(() => decode.AppRecord)), revision: int() }) as Schema<AppExportPage>),
+  AppExportPage: ref((): Schema<AppExportPage> => obj({ cursor: nullable(str()), definition: jsonObject, more: bool, records: arr(decode.AppRecord), revision: int() }) as Schema<AppExportPage>),
   AppGrant: ref((): Schema<AppGrant> => obj({ can_regrant: opt(bool), depth: opt(int()), expires: orNull(int()), id: int(), priv: str(), scope: str(), who: str() }) as Schema<AppGrant>),
-  AppGrantList: ref((): Schema<AppGrantList> => obj({ grants: arr(ref(() => decode.AppGrant)) }) as Schema<AppGrantList>),
-  AppImport: ref((): Schema<AppImport> => obj({ dry_run: opt(bool), revision: int(), rows: arr(ref(() => decode.AppImportRow)) }) as Schema<AppImport>),
+  AppGrantList: ref((): Schema<AppGrantList> => obj({ grants: arr(decode.AppGrant) }) as Schema<AppGrantList>),
+  AppImport: ref((): Schema<AppImport> => obj({ dry_run: opt(bool), revision: int(), rows: arr(decode.AppImportRow) }) as Schema<AppImport>),
   AppImportResult: ref((): Schema<AppImportResult> => obj({ dry_run: bool, ids: record(str()), imported: int() }) as Schema<AppImportResult>),
   AppImportRow: ref((): Schema<AppImportRow> => obj({ cid: opt(nullable(str())), collection: str(), values: jsonObject }) as Schema<AppImportRow>),
   AppKeep: ref((): Schema<AppKeep> => obj({ after_days: opt(nullable(int())), days: opt(nullable(int())), field: opt(nullable(str())), hours: opt(nullable(int())), keep: str(), n: opt(nullable(int())) }) as Schema<AppKeep>),
-  AppLink: ref((): Schema<AppLink> => obj({ approved: bool, generation: int(), id: int(), name: str(), origin: orNull(str()), peer: int(), peer_approved: bool, peer_revision: int(), receives: arr(ref(() => decode.AppLinkRoute)), revision: int(), sends: arr(ref(() => decode.AppLinkRoute)), server: str(), state: str(), title: str() }) as Schema<AppLink>),
+  AppLink: ref((): Schema<AppLink> => obj({ approved: bool, generation: int(), id: int(), name: str(), origin: orNull(str()), peer: int(), peer_approved: bool, peer_revision: int(), receives: arr(decode.AppLinkRoute), revision: int(), sends: arr(decode.AppLinkRoute), server: str(), state: str(), title: str() }) as Schema<AppLink>),
   AppLinkDecision: ref((): Schema<AppLinkDecision> => obj({ decision: str(), generation: int(), peer_revision: int(), revision: int() }) as Schema<AppLinkDecision>),
   AppLinkOffer: ref((): Schema<AppLinkOffer> => obj({ name: str(), peer: int() }) as Schema<AppLinkOffer>),
   AppLinkRemote: ref((): Schema<AppLinkRemote> => obj({ decision: str(), generation: int(), id: opt(nullable(int())), name: str(), origin: str(), peer: int(), peer_revision: int(), revision: int() }) as Schema<AppLinkRemote>),
   AppLinkRoute: ref((): Schema<AppLinkRoute> => obj({ collection: str(), fields: arr(str()), into: str(), members: nullable(int()), readers: str(), records: nullable(int()), see: str() }) as Schema<AppLinkRoute>),
-  AppLinks: ref((): Schema<AppLinks> => obj({ links: arr(ref(() => decode.AppLink)), owner: bool, remote: bool, remote_review: bool, shared_with: arr(str()) }) as Schema<AppLinks>),
-  AppMarks: ref((): Schema<AppMarks> => obj({ cursor: orNull(str()), more: bool, records: arr(ref(() => decode.AppRecord)) }) as Schema<AppMarks>),
+  AppLinks: ref((): Schema<AppLinks> => obj({ links: arr(decode.AppLink), owner: bool, remote: bool, remote_review: bool, shared_with: arr(str()) }) as Schema<AppLinks>),
+  AppMarks: ref((): Schema<AppMarks> => obj({ cursor: orNull(str()), more: bool, records: arr(decode.AppRecord) }) as Schema<AppMarks>),
   AppMigrationPreview: ref((): Schema<AppMigrationPreview> => obj({ changes: arr(str()), confirmation: orNull(str()), default_records: int(), new_indexes: int(), revision: int(), risks: arr(str()) }) as Schema<AppMigrationPreview>),
   AppMigrationRequest: ref((): Schema<AppMigrationRequest> => obj({ definition: jsonObject, revision: int() }) as Schema<AppMigrationRequest>),
   AppRecord: ref((): Schema<AppRecord> => obj({ author: str(), collection: str(), created_at: int(), id: str(), updated_at: int(), values: jsonObject, version: int() }) as Schema<AppRecord>),
-  AppRecordPage: ref((): Schema<AppRecordPage> => obj({ cursor: nullable(str()), more: bool, records: arr(ref(() => decode.AppRecord)) }) as Schema<AppRecordPage>),
+  AppRecordPage: ref((): Schema<AppRecordPage> => obj({ cursor: nullable(str()), more: bool, records: arr(decode.AppRecord) }) as Schema<AppRecordPage>),
   AppRecordQuery: ref((): Schema<AppRecordQuery> => obj({ collection: str(), cursor: opt(nullable(str())), limit: opt(nullable(int())), q: opt(nullable(str())) }) as Schema<AppRecordQuery>),
-  AppRemoteAccess: ref((): Schema<AppRemoteAccess> => obj({ app_revision: int(), enabled: bool, members: arr(ref(() => decode.AppRemoteMember)), pending: int(), revision: int() }) as Schema<AppRemoteAccess>),
-  AppRemoteManage: ref((): Schema<AppRemoteManage> => obj({ app_revision: int(), enabled: bool, members: arr(ref(() => decode.AppRemoteMember)), revision: int() }) as Schema<AppRemoteManage>),
+  AppRemoteAccess: ref((): Schema<AppRemoteAccess> => obj({ app_revision: int(), enabled: bool, members: arr(decode.AppRemoteMember), pending: int(), revision: int() }) as Schema<AppRemoteAccess>),
+  AppRemoteManage: ref((): Schema<AppRemoteManage> => obj({ app_revision: int(), enabled: bool, members: arr(decode.AppRemoteMember), revision: int() }) as Schema<AppRemoteManage>),
   AppRemoteMember: ref((): Schema<AppRemoteMember> => obj({ member: str(), roles: opt(arr(str())) }) as Schema<AppRemoteMember>),
-  AppReplies: ref((): Schema<AppReplies> => obj({ cursor: orNull(str()), more: bool, replies: arr(ref(() => decode.AppReply)) }) as Schema<AppReplies>),
+  AppReplies: ref((): Schema<AppReplies> => obj({ cursor: orNull(str()), more: bool, replies: arr(decode.AppReply) }) as Schema<AppReplies>),
   AppReply: ref((): Schema<AppReply> => obj({ author: str(), body: str(), created_at: int(), id: int(), version: int() }) as Schema<AppReply>),
-  AppRetention: ref((): Schema<AppRetention> => obj({ collection: str(), confirmation: opt(nullable(str())), dry_run: bool, prune: ref(() => decode.AppKeep), revision: int() }) as Schema<AppRetention>),
+  AppRetention: ref((): Schema<AppRetention> => obj({ collection: str(), confirmation: opt(nullable(str())), dry_run: bool, prune: decode.AppKeep, revision: int() }) as Schema<AppRetention>),
   AppRetentionResult: ref((): Schema<AppRetentionResult> => obj({ confirmation: orNull(str()), matched: int(), more: bool, removed: int(), revision: int() }) as Schema<AppRetentionResult>),
   AppShareLink: ref((): Schema<AppShareLink> => obj({ expires: orNull(int()), id: int(), maker: str(), max_uses: orNull(int()), priv: str(), scope: str(), uses: int() }) as Schema<AppShareLink>),
-  AppShareLinks: ref((): Schema<AppShareLinks> => obj({ links: arr(ref(() => decode.AppShareLink)) }) as Schema<AppShareLinks>),
+  AppShareLinks: ref((): Schema<AppShareLinks> => obj({ links: arr(decode.AppShareLink) }) as Schema<AppShareLinks>),
   AppSheetValues: ref((): Schema<AppSheetValues> => obj({ values: arr(arr(str())), version: int() }) as Schema<AppSheetValues>),
   AppSignal: ref((): Schema<AppSignal> => obj({ from: str(), id: str(), name: str(), values: jsonObject }) as Schema<AppSignal>),
-  AppUsage: ref((): Schema<AppUsage> => obj({ collections: arr(ref(() => decode.AppCollectionSpace)), revision: int(), versions: int() }) as Schema<AppUsage>),
+  AppUsage: ref((): Schema<AppUsage> => obj({ collections: arr(decode.AppCollectionSpace), revision: int(), versions: int() }) as Schema<AppUsage>),
   AppWrite: ref((): Schema<AppWrite> => union(obj({ cid: opt(nullable(str())), collection: str(), op: choice('create'), values: jsonObject }), obj({ id: str(), op: choice('update'), values: jsonObject, version: int() }), obj({ id: str(), op: choice('delete'), version: int() })) as Schema<AppWrite>),
-  AppWriteRequest: ref((): Schema<AppWriteRequest> => obj({ writes: arr(ref(() => decode.AppWrite)) }) as Schema<AppWriteRequest>),
-  AppWritten: ref((): Schema<AppWritten> => obj({ ids: record(str()), records: arr(ref(() => decode.AppRecord)) }) as Schema<AppWritten>),
+  AppWriteRequest: ref((): Schema<AppWriteRequest> => obj({ writes: arr(decode.AppWrite) }) as Schema<AppWriteRequest>),
+  AppWritten: ref((): Schema<AppWritten> => obj({ ids: record(str()), records: arr(decode.AppRecord) }) as Schema<AppWritten>),
   ApplicationAdminRequest: ref((): Schema<ApplicationAdminRequest> => obj({ status: str() }) as Schema<ApplicationAdminRequest>),
   ApplicationAuditEntry: ref((): Schema<ApplicationAuditEntry> => obj({ action: str(), actor: orNull(int()), at: int(), detail: anything, id: int() }) as Schema<ApplicationAuditEntry>),
   ApplicationCard: ref((): Schema<ApplicationCard> => obj({ created_at: int(), description: orNull(str()), endorsed_by: opt(arr(str())), homepage_url: orNull(str()), icon_color: orNull(str()), icon_kind: str(), id: str(), name: str(), owners: arr(str()), paused: bool, privacy_url: orNull(str()), rev: int(), run_by: opt(str()), run_with: orNull(str()), terms_url: orNull(str()), verified: bool }) as Schema<ApplicationCard>),
-  ApplicationDetail: ref((): Schema<ApplicationDetail> => obj({ application: ref(() => decode.ApplicationSummary), secrets: arr(ref(() => decode.SecretSummary)), settings: ref(() => decode.ApplicationSettings), subject_group: str() }) as Schema<ApplicationDetail>),
-  ApplicationDevice: ref((): Schema<ApplicationDevice> => obj({ application: ref(() => decode.EncryptionApplication), chat_list: orNull(ref(() => decode.EncryptionSignedChats)), keys: ref(() => decode.EncryptionApplicationKeys), review_until: orNull(int()), send: bool }) as Schema<ApplicationDevice>),
+  ApplicationDetail: ref((): Schema<ApplicationDetail> => obj({ application: decode.ApplicationSummary, secrets: arr(decode.SecretSummary), settings: decode.ApplicationSettings, subject_group: str() }) as Schema<ApplicationDetail>),
+  ApplicationDevice: ref((): Schema<ApplicationDevice> => obj({ application: decode.EncryptionApplication, chat_list: orNull(decode.EncryptionSignedChats), keys: decode.EncryptionApplicationKeys, review_until: orNull(int()), send: bool }) as Schema<ApplicationDevice>),
   ApplicationEdit: ref((): Schema<ApplicationEdit> => union(obj({ change: choice('description'), description: opt(nullable(str())) }), obj({ change: choice('name'), name: str() }), obj({ change: choice('icon_color'), icon_color: opt(nullable(str())) }), obj({ change: choice('links'), homepage_url: opt(nullable(str())), privacy_url: opt(nullable(str())), terms_url: opt(nullable(str())) }), obj({ change: choice('login_uri'), initiate_login_uri: opt(nullable(str())) }), obj({ change: choice('add_redirect'), uri: str() }), obj({ change: choice('remove_redirect'), uri: str() }), obj({ backchannel_session: bool, backchannel_uri: opt(nullable(str())), change: choice('logout'), post_logout_uris: arr(str()) }), obj({ change: choice('add_scope'), optional: bool, scope: str() }), obj({ change: choice('remove_scope'), scope: str() }), obj({ change: choice('sign_in'), client_type: str(), grant_types: arr(str()), id_token_alg: str(), require_par: bool }), obj({ application: str(), change: choice('subject_group') }), obj({ change: choice('pause') }), obj({ change: choice('resume') })) as Schema<ApplicationEdit>),
   ApplicationInvitation: ref((): Schema<ApplicationInvitation> => obj({ expires_at: int(), id: str(), name: str(), role: str() }) as Schema<ApplicationInvitation>),
   ApplicationOutcome: ref((): Schema<ApplicationOutcome> => obj({ proposal_id: orNull(int()), status: str() }) as Schema<ApplicationOutcome>),
   ApplicationOwner: ref((): Schema<ApplicationOwner> => obj({ seat: str(), state: str(), uid: int(), username: orNull(str()) }) as Schema<ApplicationOwner>),
   ApplicationPerson: ref((): Schema<ApplicationPerson> => obj({ added_at: int(), display_name: str(), expires_at: orNull(int()), inactive_since: orNull(int()), role: str(), state: str(), uid: int() }) as Schema<ApplicationPerson>),
   ApplicationProposal: ref((): Schema<ApplicationProposal> => obj({ change: str(), closed_at: orNull(int()), closes_at: int(), created_at: int(), detail: anything, id: int(), need: int(), no: arr(int()), proposer: int(), status: str(), time_locked: bool, voters: arr(int()), yes: arr(int()) }) as Schema<ApplicationProposal>),
-  ApplicationRemoval: ref((): Schema<ApplicationRemoval> => obj({ at: int(), by_uid: int(), expires_at: int(), id: int(), removed: ref(() => decode.RemovedSetting) }) as Schema<ApplicationRemoval>),
-  ApplicationReview: ref((): Schema<ApplicationReview> => obj({ application: ref(() => decode.AdminApplication), audit: arr(ref(() => decode.ApplicationAuditEntry)), kind: str(), last_used_at: orNull(int()), owners: arr(ref(() => decode.ApplicationOwner)), paused_by: orNull(str()), redirect_uris: arr(str()), reports: int(), scopes: arr(str()), scopes_off: arr(str()), source: str() }) as Schema<ApplicationReview>),
+  ApplicationRemoval: ref((): Schema<ApplicationRemoval> => obj({ at: int(), by_uid: int(), expires_at: int(), id: int(), removed: decode.RemovedSetting }) as Schema<ApplicationRemoval>),
+  ApplicationReview: ref((): Schema<ApplicationReview> => obj({ application: decode.AdminApplication, audit: arr(decode.ApplicationAuditEntry), kind: str(), last_used_at: orNull(int()), owners: arr(decode.ApplicationOwner), paused_by: orNull(str()), redirect_uris: arr(str()), reports: int(), scopes: arr(str()), scopes_off: arr(str()), source: str() }) as Schema<ApplicationReview>),
   ApplicationRole: ref((): Schema<ApplicationRole> => choice('owner', 'developer', 'viewer') as Schema<ApplicationRole>),
   ApplicationServer: ref((): Schema<ApplicationServer> => obj({ server: str() }) as Schema<ApplicationServer>),
   ApplicationSettings: ref((): Schema<ApplicationSettings> => obj({ backchannel_session: opt(bool), backchannel_uri: opt(nullable(str())), client_type: opt(str()), description: opt(nullable(str())), grant_types: opt(arr(str())), homepage_url: opt(nullable(str())), icon_color: opt(nullable(str())), id_token_alg: opt(str()), initiate_login_uri: opt(nullable(str())), name: str(), optional_scopes: opt(arr(str())), post_logout_uris: opt(arr(str())), privacy_url: opt(nullable(str())), redirect_uris: opt(arr(str())), require_par: opt(bool), scopes: opt(arr(str())), terms_url: opt(nullable(str())) }) as Schema<ApplicationSettings>),
   ApplicationSummary: ref((): Schema<ApplicationSummary> => obj({ created_at: int(), icon_color: orNull(str()), icon_kind: str(), id: str(), member_id: int(), name: str(), paused: bool, rev: int(), role: str(), verified: bool }) as Schema<ApplicationSummary>),
   Approval: ref((): Schema<Approval> => obj({ secrets: str() }) as Schema<Approval>),
-  ApproveReq: ref((): Schema<ApproveReq> => obj({ cert: ref(() => decode.Cert), reauth: opt(nullable(ref(() => decode.ReAuthBody))), secrets: opt(nullable(str())) }) as Schema<ApproveReq>),
+  ApproveReq: ref((): Schema<ApproveReq> => obj({ cert: decode.Cert, reauth: opt(nullable(decode.ReAuthBody)), secrets: opt(nullable(str())) }) as Schema<ApproveReq>),
   ApprovedMember: ref((): Schema<ApprovedMember> => obj({ is_admin: bool, joined: int(), roles: arr(str()) }) as Schema<ApprovedMember>),
   ApprovedServer: ref((): Schema<ApprovedServer> => obj({ icon_url: orNull(str()), key: str(), name: str(), owner: bool, permissions: int() }) as Schema<ApprovedServer>),
   Assertion: ref((): Schema<Assertion> => obj({ expires_at: int(), iss: str(), sub: str(), token: str() }) as Schema<Assertion>),
   AssertionRequest: ref((): Schema<AssertionRequest> => obj({ aud: str(), nonce: opt(nullable(str())) }) as Schema<AssertionRequest>),
   At: ref((): Schema<At> => obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), server: orNull(str()) }) as Schema<At>),
-  AuditEntry: ref((): Schema<AuditEntry> => obj({ action: str(), actor: orNull(ref(() => decode.UserRef)), created_at: int(), details: jsonObject, hidden: bool, id: int(), staff: bool, target: orNull(ref(() => decode.AuditTarget)) }) as Schema<AuditEntry>),
-  AuditTarget: ref((): Schema<AuditTarget> => obj({ deleted: bool, id: orNull(int()), kind: str(), name: orNull(str()), staff: bool, user: orNull(ref(() => decode.UserRef)) }) as Schema<AuditTarget>),
-  AuthInfo: ref((): Schema<AuthInfo> => obj({ client_return: orNull(bool), confirm_login: orNull(bool), password_login: bool, providers: arr(ref(() => decode.ProviderInfo)), registration: ref(() => decode.Registration) }) as Schema<AuthInfo>),
-  AuthResp: ref((): Schema<AuthResp> => obj({ confirmation: orNull(ref(() => decode.Confirmation)), device: orNull(str()), end_session: orNull(bool), token: str(), trust: orNull(ref(() => decode.TrustGrant)), user: ref(() => decode.Me) }) as Schema<AuthResp>),
-  AuthorizationDecision: ref((): Schema<AuthorizationDecision> => obj({ approve: bool, joins: opt(arr(str())), reauth: opt(nullable(ref(() => decode.ReAuthBody))), remember_account: opt(bool), scopes: opt(arr(str())), select_account: opt(bool), servers: opt(arr(str())), webhook: opt(nullable(ref(() => decode.WebhookPick))) }) as Schema<AuthorizationDecision>),
-  AuthorizationRequest: ref((): Schema<AuthorizationRequest> => obj({ application: ref(() => decode.ApplicationCard), covered: bool, e2ee_device: orNull(ref(() => decode.EncryptionApplicationKeys)), join_servers: arr(str()), login_hint: orNull(str()), optional_scopes: arr(str()), prompts: arr(str()), reauthenticate: bool, redirect_host: str(), scopes: arr(str()), selected_scopes: arr(str()), selected_servers: arr(str()) }) as Schema<AuthorizationRequest>),
+  AuditEntry: ref((): Schema<AuditEntry> => obj({ action: str(), actor: orNull(decode.UserRef), created_at: int(), details: jsonObject, hidden: bool, id: int(), staff: bool, target: orNull(decode.AuditTarget) }) as Schema<AuditEntry>),
+  AuditTarget: ref((): Schema<AuditTarget> => obj({ deleted: bool, id: orNull(int()), kind: str(), name: orNull(str()), staff: bool, user: orNull(decode.UserRef) }) as Schema<AuditTarget>),
+  AuthInfo: ref((): Schema<AuthInfo> => obj({ client_return: orNull(bool), confirm_login: orNull(bool), password_login: bool, providers: arr(decode.ProviderInfo), registration: decode.Registration }) as Schema<AuthInfo>),
+  AuthResp: ref((): Schema<AuthResp> => obj({ confirmation: orNull(decode.Confirmation), device: orNull(str()), end_session: orNull(bool), token: str(), trust: orNull(decode.TrustGrant), user: decode.Me }) as Schema<AuthResp>),
+  AuthorizationDecision: ref((): Schema<AuthorizationDecision> => obj({ approve: bool, joins: opt(arr(str())), reauth: opt(nullable(decode.ReAuthBody)), remember_account: opt(bool), scopes: opt(arr(str())), select_account: opt(bool), servers: opt(arr(str())), webhook: opt(nullable(decode.WebhookPick)) }) as Schema<AuthorizationDecision>),
+  AuthorizationRequest: ref((): Schema<AuthorizationRequest> => obj({ application: decode.ApplicationCard, covered: bool, e2ee_device: orNull(decode.EncryptionApplicationKeys), join_servers: arr(str()), login_hint: orNull(str()), optional_scopes: arr(str()), prompts: arr(str()), reauthenticate: bool, redirect_host: str(), scopes: arr(str()), selected_scopes: arr(str()), selected_servers: arr(str()) }) as Schema<AuthorizationRequest>),
   AuthorizationResult: ref((): Schema<AuthorizationResult> => obj({ encrypted_review: orNull(int()), redirect_to: str() }) as Schema<AuthorizationResult>),
   AutomationChange: ref((): Schema<AutomationChange> => obj({ body: opt(nullable(jsonObject)), enabled: opt(nullable(bool)) }) as Schema<AutomationChange>),
   AutomationRun: ref((): Schema<AutomationRun> => obj({ at: int(), detail: jsonObject, id: int(), outcome: str() }) as Schema<AutomationRun>),
-  AutomationRuns: ref((): Schema<AutomationRuns> => obj({ next: orNull(int()), runs: arr(ref(() => decode.AutomationRun)) }) as Schema<AutomationRuns>),
+  AutomationRuns: ref((): Schema<AutomationRuns> => obj({ next: orNull(int()), runs: arr(decode.AutomationRun) }) as Schema<AutomationRuns>),
   AvatarKind: ref((): Schema<AvatarKind> => choice('identicon', 'color') as Schema<AvatarKind>),
-  BackedUpReq: ref((): Schema<BackedUpReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<BackedUpReq>),
+  BackedUpReq: ref((): Schema<BackedUpReq> => obj({ reauth: decode.ReAuthBody }) as Schema<BackedUpReq>),
   BackedUpView: ref((): Schema<BackedUpView> => obj({ backed_up_at: int() }) as Schema<BackedUpView>),
-  BackupDelete: ref((): Schema<BackupDelete> => obj({ items: opt(bool), reauth: ref(() => decode.ReAuthBody) }) as Schema<BackupDelete>),
+  BackupDelete: ref((): Schema<BackupDelete> => obj({ items: opt(bool), reauth: decode.ReAuthBody }) as Schema<BackupDelete>),
   BackupEntry: ref((): Schema<BackupEntry> => obj({ ik: str(), size: int(), updated_at: int(), version: int() }) as Schema<BackupEntry>),
   BackupOut: ref((): Schema<BackupOut> => obj({ aek_sig: str(), bytes: int(), header: str(), phrase_pub: str(), pubs_sig: str(), updated_at: int(), version: int() }) as Schema<BackupOut>),
-  BackupPut: ref((): Schema<BackupPut> => obj({ aek_sig: str(), header: str(), phrase_pub: str(), pubs_sig: str(), reauth: opt(nullable(ref(() => decode.ReAuthBody))), version: int() }) as Schema<BackupPut>),
+  BackupPut: ref((): Schema<BackupPut> => obj({ aek_sig: str(), header: str(), phrase_pub: str(), pubs_sig: str(), reauth: opt(nullable(decode.ReAuthBody)), version: int() }) as Schema<BackupPut>),
   BackupState: ref((): Schema<BackupState> => obj({ bytes: int(), updated_at: int(), version: int() }) as Schema<BackupState>),
   BackupVersion: ref((): Schema<BackupVersion> => obj({ size: int(), updated_at: int(), version: int() }) as Schema<BackupVersion>),
   BanReq: ref((): Schema<BanReq> => obj({ duration_secs: opt(nullable(int())), purge_hours: opt(nullable(int())), reason: opt(nullable(str())), username: str() }) as Schema<BanReq>),
@@ -10288,49 +9158,49 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Base: ref((): Schema<Base> => choice('user', 'server', 'message', 'none') as Schema<Base>),
   BindChallenge: ref((): Schema<BindChallenge> => obj({ expires_at: int(), nonce: str() }) as Schema<BindChallenge>),
   BindReq: ref((): Schema<BindReq> => obj({ nonce: str(), sig: str() }) as Schema<BindReq>),
-  Binding: ref((): Schema<Binding> => obj({ expires_at: int(), head: orNull(ref(() => decode.Head)), ik: str(), iss: str(), sub: str(), token: str() }) as Schema<Binding>),
+  Binding: ref((): Schema<Binding> => obj({ expires_at: int(), head: orNull(decode.Head), ik: str(), iss: str(), sub: str(), token: str() }) as Schema<Binding>),
   BindingRequest: ref((): Schema<BindingRequest> => obj({ chain: opt(nullable(arr(jsonObject))), cr: opt(nullable(jsonObject)), ik: str(), proof: str(), ts: int() }) as Schema<BindingRequest>),
   BlockReq: ref((): Schema<BlockReq> => obj({ username: str() }) as Schema<BlockReq>),
-  BlockedUser: ref((): Schema<BlockedUser> => obj({ blocked_at: int(), user: ref(() => decode.UserRef) }) as Schema<BlockedUser>),
-  Brand: ref((): Schema<Brand> => obj({ about: str(), app_name: str(), assets: record(str()), instance_name: str(), links: arr(ref(() => decode.Link)), login_note: str(), short_name: str(), suggestions: ref(() => decode.Suggestions) }) as Schema<Brand>),
+  BlockedUser: ref((): Schema<BlockedUser> => obj({ blocked_at: int(), user: decode.UserRef }) as Schema<BlockedUser>),
+  Brand: ref((): Schema<Brand> => obj({ about: str(), app_name: str(), assets: record(str()), instance_name: str(), links: arr(decode.Link), login_note: str(), short_name: str(), suggestions: decode.Suggestions }) as Schema<Brand>),
   BridgeCard: ref((): Schema<BridgeCard> => obj({ full: bool, host: str(), ik: str(), peer: str(), proof: str(), servers: int() }) as Schema<BridgeCard>),
   BridgeJoin: ref((): Schema<BridgeJoin> => obj({ code: str() }) as Schema<BridgeJoin>),
   BridgePublication: ref((): Schema<BridgePublication> => obj({ chat: bool, id: str(), read: bool, room: str(), voice: bool }) as Schema<BridgePublication>),
   Builtin: ref((): Schema<Builtin> => choice('kept', 'removed') as Schema<Builtin>),
   BulkDeleteReq: ref((): Schema<BulkDeleteReq> => obj({ after: opt(nullable(int())), all: opt(bool), author: opt(nullable(str())), before: opt(nullable(int())), dry_run: opt(bool), except: opt(arr(int())), ids: opt(nullable(arr(int()))), scope: str() }) as Schema<BulkDeleteReq>),
-  BulkDeleteResp: ref((): Schema<BulkDeleteResp> => obj({ deletable: int(), deleted: int(), ids: arr(int()), job: orNull(ref(() => decode.BulkJob)), missing: int(), others: int(), total: int(), upto: orNull(int()) }) as Schema<BulkDeleteResp>),
-  BulkForum: ref((): Schema<BulkForum> => obj({ config: ref(() => decode.ForumConfig), entries: arr(ref(() => decode.BulkForumEntry)) }) as Schema<BulkForum>),
-  BulkForumEntry: ref((): Schema<BulkForumEntry> => obj({ faq_question: orNull(str()), follow: orNull(str()), id: int(), post: orNull(ref(() => decode.PostSummary)), vote: orNull(int()) }) as Schema<BulkForumEntry>),
-  BulkJob: ref((): Schema<BulkJob> => obj({ created_at: int(), deleted: int(), error: orNull(str()), estimate: int(), finished_at: orNull(int()), id: int(), scope: str(), skipped: int(), status: ref(() => decode.JobStatus) }) as Schema<BulkJob>),
+  BulkDeleteResp: ref((): Schema<BulkDeleteResp> => obj({ deletable: int(), deleted: int(), ids: arr(int()), job: orNull(decode.BulkJob), missing: int(), others: int(), total: int(), upto: orNull(int()) }) as Schema<BulkDeleteResp>),
+  BulkForum: ref((): Schema<BulkForum> => obj({ config: decode.ForumConfig, entries: arr(decode.BulkForumEntry) }) as Schema<BulkForum>),
+  BulkForumEntry: ref((): Schema<BulkForumEntry> => obj({ faq_question: orNull(str()), follow: orNull(str()), id: int(), post: orNull(decode.PostSummary), vote: orNull(int()) }) as Schema<BulkForumEntry>),
+  BulkJob: ref((): Schema<BulkJob> => obj({ created_at: int(), deleted: int(), error: orNull(str()), estimate: int(), finished_at: orNull(int()), id: int(), scope: str(), skipped: int(), status: decode.JobStatus }) as Schema<BulkJob>),
   BulkLimits: ref((): Schema<BulkLimits> => obj({ burst: int(), gap_ms: int(), page_kib: int(), page_messages: int() }) as Schema<BulkLimits>),
-  BulkPage: ref((): Schema<BulkPage> => obj({ forum: orNull(ref(() => decode.BulkForum)), messages: arr(ref(() => decode.Message)), next: nullable(int()), scope: str() }) as Schema<BulkPage>),
-  BulkResolve: ref((): Schema<BulkResolve> => obj({ action: opt(nullable(ref(() => decode.ModAction))), status: ref(() => decode.Status), target: str() }) as Schema<BulkResolve>),
+  BulkPage: ref((): Schema<BulkPage> => obj({ forum: orNull(decode.BulkForum), messages: arr(decode.Message), next: nullable(int()), scope: str() }) as Schema<BulkPage>),
+  BulkResolve: ref((): Schema<BulkResolve> => obj({ action: opt(nullable(decode.ModAction)), status: decode.Status, target: str() }) as Schema<BulkResolve>),
   CallKind: ref((): Schema<CallKind> => choice('rtc', 'p2p') as Schema<CallKind>),
   CallLog: ref((): Schema<CallLog> => obj({ answered_at: orNull(int()), ended_at: orNull(int()), from: str(), outcome: orNull(str()), p2p: orNull(bool), video: orNull(bool) }) as Schema<CallLog>),
   CallPeer: ref((): Schema<CallPeer> => obj({ peer_id: str(), user: str() }) as Schema<CallPeer>),
   CallPhase: ref((): Schema<CallPhase> => choice('ringing', 'active', 'ended') as Schema<CallPhase>),
   CallRelays: ref((): Schema<CallRelays> => obj({ hosts: arr(str()), user: str() }) as Schema<CallRelays>),
   CardInfo: ref((): Schema<CardInfo> => obj({ anchor: bool, cid: str(), client_cid: str(), expires: int(), issued: int(), kid: str(), self_built: bool, seq: int() }) as Schema<CardInfo>),
-  Category: ref((): Schema<Category> => obj({ id: int(), name: str(), position: int(), style: opt(ref(() => decode.CategoryStyle)) }) as Schema<Category>),
+  Category: ref((): Schema<Category> => obj({ id: int(), name: str(), position: int(), style: opt(decode.CategoryStyle) }) as Schema<Category>),
   CategoryOrder: ref((): Schema<CategoryOrder> => obj({ channels: arr(int()), id: int() }) as Schema<CategoryOrder>),
-  CategoryPermSet: ref((): Schema<CategoryPermSet> => obj({ allow: mask, deny: mask, mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<CategoryPermSet>),
-  CategoryReq: ref((): Schema<CategoryReq> => obj({ name: str(), style: opt(nullable(ref(() => decode.CategoryStyle))) }) as Schema<CategoryReq>),
+  CategoryPermSet: ref((): Schema<CategoryPermSet> => obj({ allow: mask, deny: mask, mode: opt(nullable(decode.PermMode)), subject: str() }) as Schema<CategoryPermSet>),
+  CategoryReq: ref((): Schema<CategoryReq> => obj({ name: str(), style: opt(nullable(decode.CategoryStyle)) }) as Schema<CategoryReq>),
   CategoryStyle: ref((): Schema<CategoryStyle> => choice('default', 'dots', 'line') as Schema<CategoryStyle>),
-  Cert: ref((): Schema<Cert> => obj({ app: opt(nullable(ref(() => decode.EncryptionApplication))), identity_seq: int(), issued_at: int(), sig: str(), v: opt(nullable(int())) }) as Schema<Cert>),
+  Cert: ref((): Schema<Cert> => obj({ app: opt(nullable(decode.EncryptionApplication)), identity_seq: int(), issued_at: int(), sig: str(), v: opt(nullable(int())) }) as Schema<Cert>),
   Challenge: ref((): Schema<Challenge> => obj({ expires_at: int(), nonce: str(), username: str() }) as Schema<Challenge>),
-  ChallengeAnswer: ref((): Schema<ChallengeAnswer> => obj({ alg: str(), challenge: str(), estimate: ref(() => decode.SolveEstimate), expires_at: int(), k: int(), target: str(), work: int() }) as Schema<ChallengeAnswer>),
+  ChallengeAnswer: ref((): Schema<ChallengeAnswer> => obj({ alg: str(), challenge: str(), estimate: decode.SolveEstimate, expires_at: int(), k: int(), target: str(), work: int() }) as Schema<ChallengeAnswer>),
   ChallengeAsk: ref((): Schema<ChallengeAsk> => obj({ algs: opt(nullable(arr(str()))), class: opt(nullable(str())), min_work: opt(int()), username: opt(nullable(str())) }) as Schema<ChallengeAsk>),
   ChallengeReq: ref((): Schema<ChallengeReq> => obj({ username: str() }) as Schema<ChallengeReq>),
-  Channel: ref((): Schema<Channel> => obj({ announcement: opt(bool), auto_publish: opt(bool), category_id: orNull(int()), disappear_seconds: opt(int()), features: opt(arr(ref(() => decode.FeatureChoice))), followers: opt(int()), follows: opt(ref(() => decode.FollowCounts)), follows_max: opt(int()), id: int(), kind: ref(() => decode.ChannelKind), member_posts: opt(bool), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
+  Channel: ref((): Schema<Channel> => obj({ announcement: opt(bool), auto_publish: opt(bool), category_id: orNull(int()), disappear_seconds: opt(int()), features: opt(arr(decode.FeatureChoice)), followers: opt(int()), follows: opt(decode.FollowCounts), follows_max: opt(int()), id: int(), kind: decode.ChannelKind, member_posts: opt(bool), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
   ChannelKind: ref((): Schema<ChannelKind> => choice('text', 'forum', 'voice') as Schema<ChannelKind>),
-  ChannelLayout: ref((): Schema<ChannelLayout> => obj({ categories: arr(ref(() => decode.LayoutCategory)), separators: opt(arr(ref(() => decode.Separator))), uncategorized: arr(int()), version: int() }) as Schema<ChannelLayout>),
+  ChannelLayout: ref((): Schema<ChannelLayout> => obj({ categories: arr(decode.LayoutCategory), separators: opt(arr(decode.Separator)), uncategorized: arr(int()), version: int() }) as Schema<ChannelLayout>),
   ChannelLink: ref((): Schema<ChannelLink> => obj({ channel_id: int(), kind: str(), name: str(), own: bool, sensitive: bool, server: str(), server_name: str() }) as Schema<ChannelLink>),
   ChannelLinkQuery: ref((): Schema<ChannelLinkQuery> => obj({ current: opt(nullable(str())), query: str(), servers: opt(arr(str())) }) as Schema<ChannelLinkQuery>),
   ChannelMode: ref((): Schema<ChannelMode> => choice('all', 'picked') as Schema<ChannelMode>),
   ChannelPatch: ref((): Schema<ChannelPatch> => obj({ announcement: opt(nullable(bool)), auto_publish: opt(nullable(bool)), disappear_seconds: opt(nullable(int())), follows_max: opt(nullable(int())), member_posts: opt(nullable(bool)), name: opt(nullable(str())), restrict_send: opt(nullable(bool)), restrict_view: opt(nullable(bool)), sensitive: opt(nullable(bool)), slowmode_seconds: opt(nullable(int())), text_only: opt(nullable(bool)), topic: opt(nullable(str())), user_limit: opt(nullable(int())) }) as Schema<ChannelPatch>),
-  ChannelPerm: ref((): Schema<ChannelPerm> => obj({ allow: mask, can_read_history: bool, can_send: bool, can_view: bool, deny: mask, mode: ref(() => decode.PermMode), subject: str() }) as Schema<ChannelPerm>),
-  ChannelPermSet: ref((): Schema<ChannelPermSet> => obj({ allow: opt(nullable(mask)), can_read_history: opt(nullable(bool)), can_send: opt(nullable(bool)), can_view: opt(nullable(bool)), deny: opt(nullable(mask)), mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<ChannelPermSet>),
-  ChannelPicks: ref((): Schema<ChannelPicks> => obj({ hide: opt(arr(int())), mode: ref(() => decode.ChannelMode), show: opt(arr(int())) }) as Schema<ChannelPicks>),
+  ChannelPerm: ref((): Schema<ChannelPerm> => obj({ allow: mask, can_read_history: bool, can_send: bool, can_view: bool, deny: mask, mode: decode.PermMode, subject: str() }) as Schema<ChannelPerm>),
+  ChannelPermSet: ref((): Schema<ChannelPermSet> => obj({ allow: opt(nullable(mask)), can_read_history: opt(nullable(bool)), can_send: opt(nullable(bool)), can_view: opt(nullable(bool)), deny: opt(nullable(mask)), mode: opt(nullable(decode.PermMode)), subject: str() }) as Schema<ChannelPermSet>),
+  ChannelPicks: ref((): Schema<ChannelPicks> => obj({ hide: opt(arr(int())), mode: decode.ChannelMode, show: opt(arr(int())) }) as Schema<ChannelPicks>),
   CheckRegistrationCode: ref((): Schema<CheckRegistrationCode> => obj({ code: str() }) as Schema<CheckRegistrationCode>),
   Choice: ref((): Schema<Choice> => obj({ id: str(), label: str() }) as Schema<Choice>),
   ClaimAppShareLink: ref((): Schema<ClaimAppShareLink> => obj({ code: str() }) as Schema<ClaimAppShareLink>),
@@ -10344,9 +9214,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     voice_join: obj({ channel_id: int(), deafened: opt(bool), muted: opt(bool), type: choice('voice_join') }),
     voice_leave: obj({ type: choice('voice_leave') }),
     voice_audio: obj({ camera: opt(bool), deafened: opt(bool), muted: opt(bool), screen: opt(bool), type: choice('voice_audio') }),
-    voice_stage: obj({ action: ref(() => decode.VoiceStageAction), channel_id: int(), type: choice('voice_stage') }),
+    voice_stage: obj({ action: decode.VoiceStageAction, channel_id: int(), type: choice('voice_stage') }),
     call_start: obj({ attempt_id: orNull(int()), dm_id: int(), p2p: opt(bool), peer_id: orNull(str()), relays: opt(arr(str())), type: choice('call_start'), video: opt(bool) }),
-    p2p_hosting: obj({ ids: arr(str()), peer_id: str(), relay_sets: opt(arr(ref(() => decode.RelaySet))), relays: opt(record(arr(str()))), type: choice('p2p_hosting') }),
+    p2p_hosting: obj({ ids: arr(str()), peer_id: str(), relay_sets: opt(arr(decode.RelaySet)), relays: opt(record(arr(str()))), type: choice('p2p_hosting') }),
     p2p_who: obj({ hosters: arr(str()), type: choice('p2p_who') }),
     p2p_peer: obj({ message_id: int(), peer_id: str(), type: choice('p2p_peer') }),
     call_accept: obj({ attempt_id: orNull(int()), dm_id: int(), peer_id: orNull(str()), relays: opt(arr(str())), type: choice('call_accept') }),
@@ -10364,114 +9234,114 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   }) as Schema<ClientMsg>),
   CloseTicketReq: ref((): Schema<CloseTicketReq> => obj({ reason: opt(nullable(str())) }) as Schema<CloseTicketReq>),
   CommandArg: ref((): Schema<CommandArg> => obj({ kind: str(), max: orNull(int()), min: orNull(int()), name: str(), options: arr(str()), required: bool }) as Schema<CommandArg>),
-  CommandList: ref((): Schema<CommandList> => obj({ commands: arr(ref(() => decode.ServerCommand)), version: int() }) as Schema<CommandList>),
+  CommandList: ref((): Schema<CommandList> => obj({ commands: arr(decode.ServerCommand), version: int() }) as Schema<CommandList>),
   CommitOut: ref((): Schema<CommitOut> => obj({ epoch: int(), id: int() }) as Schema<CommitOut>),
   CommitReq: ref((): Schema<CommitReq> => obj({ after: int(), commit: str(), epoch: int(), group_info: str(), refs: opt(arr(str())), welcome: opt(nullable(str())) }) as Schema<CommitReq>),
   ConfigBinding: ref((): Schema<ConfigBinding> => obj({ created_at: int(), uid: int(), username: str() }) as Schema<ConfigBinding>),
   ConfigControl: ref((): Schema<ConfigControl> => obj({ config: orNull(str()), env: str(), key: str(), pinned: bool, same: bool, source: opt(str()), value: str() }) as Schema<ConfigControl>),
   ConfigFileLocks: ref((): Schema<ConfigFileLocks> => obj({ accounts: int(), codes: int(), profiles: int(), settings: int() }) as Schema<ConfigFileLocks>),
-  ConfigFileView: ref((): Schema<ConfigFileView> => obj({ applied_at: orNull(int()), applied_by: orNull(str()), bindings: arr(ref(() => decode.ConfigBinding)), errors: arr(str()), locked: ref(() => decode.ConfigFileLocks), path: orNull(str()), warnings: arr(str()) }) as Schema<ConfigFileView>),
-  ConfigLimit: ref((): Schema<ConfigLimit> => obj({ default: orNull(int()), env: str(), profiles: opt(arr(ref(() => decode.ConfigProfileLimit))), range: str(), value: orNull(int()) }) as Schema<ConfigLimit>),
+  ConfigFileView: ref((): Schema<ConfigFileView> => obj({ applied_at: orNull(int()), applied_by: orNull(str()), bindings: arr(decode.ConfigBinding), errors: arr(str()), locked: decode.ConfigFileLocks, path: orNull(str()), warnings: arr(str()) }) as Schema<ConfigFileView>),
+  ConfigLimit: ref((): Schema<ConfigLimit> => obj({ default: orNull(int()), env: str(), profiles: opt(arr(decode.ConfigProfileLimit)), range: str(), value: orNull(int()) }) as Schema<ConfigLimit>),
   ConfigProfileLimit: ref((): Schema<ConfigProfileLimit> => obj({ profile: str(), value: int() }) as Schema<ConfigProfileLimit>),
-  ConfigReload: ref((): Schema<ConfigReload> => obj({ bindings: opt(arr(ref(() => decode.ConfigBinding))), check: opt(bool) }) as Schema<ConfigReload>),
-  ConfigReloadResult: ref((): Schema<ConfigReloadResult> => obj({ applied: bool, bindings: arr(ref(() => decode.ConfigBinding)), warnings: arr(str()) }) as Schema<ConfigReloadResult>),
+  ConfigReload: ref((): Schema<ConfigReload> => obj({ bindings: opt(arr(decode.ConfigBinding)), check: opt(bool) }) as Schema<ConfigReload>),
+  ConfigReloadResult: ref((): Schema<ConfigReloadResult> => obj({ applied: bool, bindings: arr(decode.ConfigBinding), warnings: arr(str()) }) as Schema<ConfigReloadResult>),
   ConfigShare: ref((): Schema<ConfigShare> => obj({ created_at: int(), expires_at: int(), id: str() }) as Schema<ConfigShare>),
   ConfirmLogout: ref((): Schema<ConfirmLogout> => obj({ also_site: bool }) as Schema<ConfirmLogout>),
-  ConfirmSecret: ref((): Schema<ConfirmSecret> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<ConfirmSecret>),
+  ConfirmSecret: ref((): Schema<ConfirmSecret> => obj({ reauth: decode.ReAuthBody }) as Schema<ConfirmSecret>),
   Confirmation: ref((): Schema<Confirmation> => obj({ code: str(), expires_at: int(), provider: str() }) as Schema<Confirmation>),
-  ConnectedApplication: ref((): Schema<ConnectedApplication> => obj({ application: ref(() => decode.ApplicationCard), devices: int(), e2ee_device_id: orNull(str()), encrypted_review_until: orNull(int()), granted_at: int(), id: int(), joins: arr(str()), last_used_at: orNull(int()), scopes: arr(str()), servers: arr(str()) }) as Schema<ConnectedApplication>),
+  ConnectedApplication: ref((): Schema<ConnectedApplication> => obj({ application: decode.ApplicationCard, devices: int(), e2ee_device_id: orNull(str()), encrypted_review_until: orNull(int()), granted_at: int(), id: int(), joins: arr(str()), last_used_at: orNull(int()), scopes: arr(str()), servers: arr(str()) }) as Schema<ConnectedApplication>),
   ConnectionBudget: ref((): Schema<ConnectionBudget> => obj({ allowed: int(), pool: int(), used: int() }) as Schema<ConnectionBudget>),
   ConsentAction: ref((): Schema<ConsentAction> => choice('describe', 'allow', 'cancel') as Schema<ConsentAction>),
-  ConsentRequest: ref((): Schema<ConsentRequest> => obj({ action: ref(() => decode.ConsentAction), receipt: str() }) as Schema<ConsentRequest>),
+  ConsentRequest: ref((): Schema<ConsentRequest> => obj({ action: decode.ConsentAction, receipt: str() }) as Schema<ConsentRequest>),
   ConsentResult: ref((): Schema<ConsentResult> => obj({ challenge: str(), code: orNull(str()), loopback_state: orNull(str()), origin: str() }) as Schema<ConsentResult>),
-  CopiesReq: ref((): Schema<CopiesReq> => obj({ confirmed: bool, reauth: ref(() => decode.ReAuthBody) }) as Schema<CopiesReq>),
+  CopiesReq: ref((): Schema<CopiesReq> => obj({ confirmed: bool, reauth: decode.ReAuthBody }) as Schema<CopiesReq>),
   CopyConfig: ref((): Schema<CopyConfig> => obj({ dedicated: bool, id: orNull(str()), tags: arr(str()) }) as Schema<CopyConfig>),
-  CreateApplication: ref((): Schema<CreateApplication> => merged(ref(() => decode.ApplicationSettings), obj({ kind: str() })) as Schema<CreateApplication>),
-  CreateChannelReq: ref((): Schema<CreateChannelReq> => obj({ category_id: opt(nullable(int())), kind: opt(nullable(ref(() => decode.ChannelKind))), name: str(), restrict_view: opt(bool), text_only: opt(bool), user_limit: opt(int()) }) as Schema<CreateChannelReq>),
-  CreatePost: ref((): Schema<CreatePost> => obj({ allow_replies: opt(nullable(bool)), content: str(), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), poll: opt(nullable(ref(() => decode.PollReq))), tags: opt(arr(int())), title: opt(nullable(str())), type: opt(nullable(str())) }) as Schema<CreatePost>),
-  CreateReport: ref((): Schema<CreateReport> => obj({ answers: opt(arr(ref(() => decode.Answer))), context: opt(int()), evidence: opt(nullable(ref(() => decode.Evidence))), form: opt(nullable(str())), forward: opt(bool), include_note: opt(bool), note: opt(nullable(str())), reason: opt(nullable(str())), scope: opt(ref(() => decode.ForwardScope)), target: ref(() => decode.Target), to: ref(() => decode.ReportKind) }) as Schema<CreateReport>),
+  CreateApplication: ref((): Schema<CreateApplication> => merged(decode.ApplicationSettings, obj({ kind: str() })) as Schema<CreateApplication>),
+  CreateChannelReq: ref((): Schema<CreateChannelReq> => obj({ category_id: opt(nullable(int())), kind: opt(nullable(decode.ChannelKind)), name: str(), restrict_view: opt(bool), text_only: opt(bool), user_limit: opt(int()) }) as Schema<CreateChannelReq>),
+  CreatePost: ref((): Schema<CreatePost> => obj({ allow_replies: opt(nullable(bool)), content: str(), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), poll: opt(nullable(decode.PollReq)), tags: opt(arr(int())), title: opt(nullable(str())), type: opt(nullable(str())) }) as Schema<CreatePost>),
+  CreateReport: ref((): Schema<CreateReport> => obj({ answers: opt(arr(decode.Answer)), context: opt(int()), evidence: opt(nullable(decode.Evidence)), form: opt(nullable(str())), forward: opt(bool), include_note: opt(bool), note: opt(nullable(str())), reason: opt(nullable(str())), scope: opt(decode.ForwardScope), target: decode.Target, to: decode.ReportKind }) as Schema<CreateReport>),
   CreateReq: ref((): Schema<CreateReq> => obj({ bcc: opt(arr(str())), body: str(), cc: opt(arr(str())), files: opt(arr(str())), subject: opt(str()), to: arr(str()) }) as Schema<CreateReq>),
-  CreateServerReq: ref((): Schema<CreateServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), password: opt(nullable(str())) })) as Schema<CreateServerReq>),
-  CreateToken: ref((): Schema<CreateToken> => obj({ days: opt(nullable(int())), expires_at: opt(nullable(int())), level: opt(ref(() => decode.TokenLevel)), name: str(), never: opt(bool), reauth: ref(() => decode.ReAuthBody), register_apps: opt(bool), scopes: opt(nullable(arr(str()))), servers: opt(nullable(arr(str()))) }) as Schema<CreateToken>),
+  CreateServerReq: ref((): Schema<CreateServerReq> => merged(decode.ServerOptions, obj({ name: str(), password: opt(nullable(str())) })) as Schema<CreateServerReq>),
+  CreateToken: ref((): Schema<CreateToken> => obj({ days: opt(nullable(int())), expires_at: opt(nullable(int())), level: opt(decode.TokenLevel), name: str(), never: opt(bool), reauth: decode.ReAuthBody, register_apps: opt(bool), scopes: opt(nullable(arr(str()))), servers: opt(nullable(arr(str()))) }) as Schema<CreateToken>),
   Created: ref((): Schema<Created> => obj({ id: int() }) as Schema<Created>),
-  CreatedAccount: ref((): Schema<CreatedAccount> => obj({ expires_at: orNull(int()), servers: arr(ref(() => decode.ServerResult)), temp_password: str(), user: ref(() => decode.UserRef) }) as Schema<CreatedAccount>),
-  CreatedAppShareLink: ref((): Schema<CreatedAppShareLink> => merged(ref(() => decode.AppShareLink), obj({ code: str() })) as Schema<CreatedAppShareLink>),
-  CreatedLetter: ref((): Schema<CreatedLetter> => obj({ cid: str(), id: str(), local: arr(ref(() => decode.LocalDelivery)), remote: arr(ref(() => decode.RemoteDelivery)) }) as Schema<CreatedLetter>),
-  CreatedPassword: ref((): Schema<CreatedPassword> => merged(ref(() => decode.ServerPassword), obj({ link: orNull(ref(() => decode.InviteLinkInfo)), password: str() })) as Schema<CreatedPassword>),
-  CreatedServer: ref((): Schema<CreatedServer> => merged(ref(() => decode.ServerDetail), obj({ invite: orNull(ref(() => decode.InviteLinkInfo)) })) as Schema<CreatedServer>),
+  CreatedAccount: ref((): Schema<CreatedAccount> => obj({ expires_at: orNull(int()), servers: arr(decode.ServerResult), temp_password: str(), user: decode.UserRef }) as Schema<CreatedAccount>),
+  CreatedAppShareLink: ref((): Schema<CreatedAppShareLink> => merged(decode.AppShareLink, obj({ code: str() })) as Schema<CreatedAppShareLink>),
+  CreatedLetter: ref((): Schema<CreatedLetter> => obj({ cid: str(), id: str(), local: arr(decode.LocalDelivery), remote: arr(decode.RemoteDelivery) }) as Schema<CreatedLetter>),
+  CreatedPassword: ref((): Schema<CreatedPassword> => merged(decode.ServerPassword, obj({ link: orNull(decode.InviteLinkInfo), password: str() })) as Schema<CreatedPassword>),
+  CreatedServer: ref((): Schema<CreatedServer> => merged(decode.ServerDetail, obj({ invite: orNull(decode.InviteLinkInfo) })) as Schema<CreatedServer>),
   CustomCode: ref((): Schema<CustomCode> => obj({ code: str(), reuse_id: opt(nullable(int())) }) as Schema<CustomCode>),
   DatabasePool: ref((): Schema<DatabasePool> => obj({ idle: int(), in_use: int(), max: int() }) as Schema<DatabasePool>),
-  DatabaseStatus: ref((): Schema<DatabaseStatus> => obj({ connections: orNull(ref(() => decode.ConnectionBudget)), kind: str(), light_commits: orNull(str()), online_indexes: arr(ref(() => decode.IndexStatus)), pool: ref(() => decode.DatabasePool), reader: orNull(ref(() => decode.DatabasePool)), replicas: arr(ref(() => decode.ReplicaStatus)), schema_version: int(), statement_timeout_secs: orNull(int()), version: str() }) as Schema<DatabaseStatus>),
-  DeleteAccount: ref((): Schema<DeleteAccount> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<DeleteAccount>),
+  DatabaseStatus: ref((): Schema<DatabaseStatus> => obj({ connections: orNull(decode.ConnectionBudget), kind: str(), light_commits: orNull(str()), online_indexes: arr(decode.IndexStatus), pool: decode.DatabasePool, reader: orNull(decode.DatabasePool), replicas: arr(decode.ReplicaStatus), schema_version: int(), statement_timeout_secs: orNull(int()), version: str() }) as Schema<DatabaseStatus>),
+  DeleteAccount: ref((): Schema<DeleteAccount> => obj({ reauth: decode.ReAuthBody }) as Schema<DeleteAccount>),
   DeletionPending: ref((): Schema<DeletionPending> => obj({ delete_at: int() }) as Schema<DeletionPending>),
   Delivery: ref((): Schema<Delivery> => obj({ attempts: int(), created_at: int(), event: str(), finished_at: orNull(int()), id: int(), last_code: orNull(int()), last_error: orNull(str()), last_ms: orNull(int()), next_at: orNull(int()), status: str() }) as Schema<Delivery>),
-  Device: ref((): Schema<Device> => obj({ approved_at: orNull(int()), cert: orNull(ref(() => decode.Cert)), chat_list: orNull(ref(() => decode.EncryptionSignedChats)), created_at: int(), history_pub: str(), id: str(), kind: str(), label: orNull(str()), revoked_at: orNull(int()), revoked_reason: orNull(str()), signature_pub: str(), state: str(), username: str() }) as Schema<Device>),
+  Device: ref((): Schema<Device> => obj({ approved_at: orNull(int()), cert: orNull(decode.Cert), chat_list: orNull(decode.EncryptionSignedChats), created_at: int(), history_pub: str(), id: str(), kind: str(), label: orNull(str()), revoked_at: orNull(int()), revoked_reason: orNull(str()), signature_pub: str(), state: str(), username: str() }) as Schema<Device>),
   DeviceAuthorization: ref((): Schema<DeviceAuthorization> => obj({ device_code: str(), expires_in: int(), interval: int(), user_code: str(), verification_uri: str() }) as Schema<DeviceAuthorization>),
-  DeviceCert: ref((): Schema<DeviceCert> => obj({ cert: ref(() => decode.Cert), chat_list: opt(nullable(ref(() => decode.EncryptionSignedChats))), device_id: str() }) as Schema<DeviceCert>),
+  DeviceCert: ref((): Schema<DeviceCert> => obj({ cert: decode.Cert, chat_list: opt(nullable(decode.EncryptionSignedChats)), device_id: str() }) as Schema<DeviceCert>),
   DeviceCode: ref((): Schema<DeviceCode> => obj({ user_code: str() }) as Schema<DeviceCode>),
-  DeviceDecision: ref((): Schema<DeviceDecision> => obj({ decision: ref(() => decode.AuthorizationDecision), user_code: str() }) as Schema<DeviceDecision>),
+  DeviceDecision: ref((): Schema<DeviceDecision> => obj({ decision: decode.AuthorizationDecision, user_code: str() }) as Schema<DeviceDecision>),
   DeviceLabel: ref((): Schema<DeviceLabel> => obj({ cert_versions: opt(nullable(int())), label: opt(nullable(str())) }) as Schema<DeviceLabel>),
-  DeviceNew: ref((): Schema<DeviceNew> => obj({ cert: opt(nullable(ref(() => decode.Cert))), device_id: str(), history_pub: str(), keypackages: arr(str()), label: str(), last_resort: str(), replaces: opt(nullable(ref(() => decode.Replaces))), share: opt(nullable(str())), shared: opt(bool), signature_pub: str() }) as Schema<DeviceNew>),
-  DeviceOut: ref((): Schema<DeviceOut> => obj({ device: ref(() => decode.Device) }) as Schema<DeviceOut>),
+  DeviceNew: ref((): Schema<DeviceNew> => obj({ cert: opt(nullable(decode.Cert)), device_id: str(), history_pub: str(), keypackages: arr(str()), label: str(), last_resort: str(), replaces: opt(nullable(decode.Replaces)), share: opt(nullable(str())), shared: opt(bool), signature_pub: str() }) as Schema<DeviceNew>),
+  DeviceOut: ref((): Schema<DeviceOut> => obj({ device: decode.Device }) as Schema<DeviceOut>),
   DevicePinRequest: ref((): Schema<DevicePinRequest> => obj({ consent: bool, message: int() }) as Schema<DevicePinRequest>),
   DeviceProof: ref((): Schema<DeviceProof> => obj({ challenge: opt(str()), nonces: opt(str()) }) as Schema<DeviceProof>),
-  DeviceReview: ref((): Schema<DeviceReview> => obj({ application: orNull(ref(() => decode.ApplicationCard)), device: str(), optional_scopes: arr(str()), other_network: bool, place: str(), reauthenticate: bool, scopes: arr(str()), selected_scopes: arr(str()), started: int(), user_code: str(), warning: str() }) as Schema<DeviceReview>),
+  DeviceReview: ref((): Schema<DeviceReview> => obj({ application: orNull(decode.ApplicationCard), device: str(), optional_scopes: arr(str()), other_network: bool, place: str(), reauthenticate: bool, scopes: arr(str()), selected_scopes: arr(str()), started: int(), user_code: str(), warning: str() }) as Schema<DeviceReview>),
   DeviceSignIn: ref((): Schema<DeviceSignIn> => choice('on', 'not_admins', 'off') as Schema<DeviceSignIn>),
   DeviceState: ref((): Schema<DeviceState> => obj({ id: str(), keypackages: int(), last_resort_at: orNull(int()), state: str() }) as Schema<DeviceState>),
   Direction: ref((): Schema<Direction> => choice('seal', 'unseal') as Schema<Direction>),
-  Directory: ref((): Schema<Directory> => obj({ account: orNull(ref(() => decode.AccountRecord)), devices: arr(ref(() => decode.Device)), identity_pub: orNull(str()), identity_seq: orNull(int()), rotations: arr(ref(() => decode.RotationRecord)) }) as Schema<Directory>),
+  Directory: ref((): Schema<Directory> => obj({ account: orNull(decode.AccountRecord), devices: arr(decode.Device), identity_pub: orNull(str()), identity_seq: orNull(int()), rotations: arr(decode.RotationRecord) }) as Schema<Directory>),
   DisconnectRequest: ref((): Schema<DisconnectRequest> => obj({ keep_out_minutes: opt(nullable(int())) }) as Schema<DisconnectRequest>),
   DismissSessionNotice: ref((): Schema<DismissSessionNotice> => obj({ id: str() }) as Schema<DismissSessionNotice>),
   DmCreation: ref((): Schema<DmCreation> => choice('everyone', 'friends', 'nobody') as Schema<DmCreation>),
-  DmGroup: ref((): Schema<DmGroup> => obj({ group: ref(() => decode.SpaceGroup), space: ref(() => decode.Space) }) as Schema<DmGroup>),
+  DmGroup: ref((): Schema<DmGroup> => obj({ group: decode.SpaceGroup, space: decode.Space }) as Schema<DmGroup>),
   DmGroupReq: ref((): Schema<DmGroupReq> => obj({ compliance_seen: opt(bool) }) as Schema<DmGroupReq>),
   DmLink: ref((): Schema<DmLink> => obj({ display_name: str(), dm_id: int(), username: str() }) as Schema<DmLink>),
   DmLinkQuery: ref((): Schema<DmLinkQuery> => obj({ query: str() }) as Schema<DmLinkQuery>),
   DmPolicy: ref((): Schema<DmPolicy> => choice('everyone', 'friends') as Schema<DmPolicy>),
-  DmSummary: ref((): Schema<DmSummary> => obj({ closed: bool, friend: bool, id: int(), is_self: bool, last_message_at: orNull(int()), last_message_id: orNull(int()), other: ref(() => decode.UserRef), seal: ref(() => decode.SealView) }) as Schema<DmSummary>),
-  DomainAdd: ref((): Schema<DomainAdd> => obj({ host: str(), label: opt(nullable(str())), listed: opt(nullable(bool)), reauth: ref(() => decode.ReAuthBody) }) as Schema<DomainAdd>),
+  DmSummary: ref((): Schema<DmSummary> => obj({ closed: bool, friend: bool, id: int(), is_self: bool, last_message_at: orNull(int()), last_message_id: orNull(int()), other: decode.UserRef, seal: decode.SealView }) as Schema<DmSummary>),
+  DomainAdd: ref((): Schema<DomainAdd> => obj({ host: str(), label: opt(nullable(str())), listed: opt(nullable(bool)), reauth: decode.ReAuthBody }) as Schema<DomainAdd>),
   DomainChange: ref((): Schema<DomainChange> => obj({ id: int(), signed_out: int(), state: str() }) as Schema<DomainChange>),
   DomainCheck: ref((): Schema<DomainCheck> => obj({ addresses_at: int(), id: int(), verified_at: int() }) as Schema<DomainCheck>),
-  DomainCheckRequest: ref((): Schema<DomainCheckRequest> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<DomainCheckRequest>),
-  DomainDisable: ref((): Schema<DomainDisable> => obj({ reauth: ref(() => decode.ReAuthBody), sessions: str() }) as Schema<DomainDisable>),
-  DomainEdit: ref((): Schema<DomainEdit> => obj({ cap_profile: opt(nullable(int())), label: opt(nullable(str())), listed: opt(nullable(bool)), reauth: ref(() => decode.ReAuthBody) }) as Schema<DomainEdit>),
+  DomainCheckRequest: ref((): Schema<DomainCheckRequest> => obj({ reauth: decode.ReAuthBody }) as Schema<DomainCheckRequest>),
+  DomainDisable: ref((): Schema<DomainDisable> => obj({ reauth: decode.ReAuthBody, sessions: str() }) as Schema<DomainDisable>),
+  DomainEdit: ref((): Schema<DomainEdit> => obj({ cap_profile: opt(nullable(int())), label: opt(nullable(str())), listed: opt(nullable(bool)), reauth: decode.ReAuthBody }) as Schema<DomainEdit>),
   DomainProvider: ref((): Schema<DomainProvider> => obj({ also_offered_on: arr(str()), backchannel_logout: str(), callback: str(), id: str(), name: str(), post_logout: str() }) as Schema<DomainProvider>),
-  DomainSso: ref((): Schema<DomainSso> => obj({ providers: arr(ref(() => decode.DomainProvider)) }) as Schema<DomainSso>),
+  DomainSso: ref((): Schema<DomainSso> => obj({ providers: arr(decode.DomainProvider) }) as Schema<DomainSso>),
   DraftReq: ref((): Schema<DraftReq> => obj({ bcc: opt(arr(str())), body: str(), cc: opt(arr(str())), id: str(), parent: opt(nullable(str())), send_at: opt(nullable(int())), subject: opt(str()), to: opt(arr(str())), updated_at: opt(nullable(int())) }) as Schema<DraftReq>),
   DraftView: ref((): Schema<DraftView> => obj({ bcc: arr(str()), body: str(), cc: arr(str()), id: str(), parent: orNull(str()), send_at: orNull(int()), subject: str(), to: arr(str()), updated_at: int() }) as Schema<DraftView>),
   DryAction: ref((): Schema<DryAction> => obj({ after: int(), aid: str(), lacking: arr(str()), type: str() }) as Schema<DryAction>),
   DryCondition: ref((): Schema<DryCondition> => obj({ met: str(), type: str() }) as Schema<DryCondition>),
-  DryRunBody: ref((): Schema<DryRunBody> => obj({ actions: arr(ref(() => decode.DryAction)), conditions: arr(ref(() => decode.DryCondition)), fires: bool, trigger: bool }) as Schema<DryRunBody>),
+  DryRunBody: ref((): Schema<DryRunBody> => obj({ actions: arr(decode.DryAction), conditions: arr(decode.DryCondition), fires: bool, trigger: bool }) as Schema<DryRunBody>),
   E2eeLimits: ref((): Schema<E2eeLimits> => obj({ backup_max_mib: int(), catchup_max_mib: int(), devices_per_account: int(), guests_per_group: int(), key_retention_days: int(), keypackage_days: int(), keypackages_per_device: int(), max_group_leaves: int(), message_chars: int(), rotations_per_day: int(), small_group_leaves: int() }) as Schema<E2eeLimits>),
-  E2eeMe: ref((): Schema<E2eeMe> => obj({ account: orNull(ref(() => decode.Account)), backup: orNull(ref(() => decode.BackupState)), device: orNull(ref(() => decode.DeviceState)) }) as Schema<E2eeMe>),
+  E2eeMe: ref((): Schema<E2eeMe> => obj({ account: orNull(decode.Account), backup: orNull(decode.BackupState), device: orNull(decode.DeviceState) }) as Schema<E2eeMe>),
   E2eeSend: ref((): Schema<E2eeSend> => obj({ env: str(), expires_in: opt(nullable(int())), frank: str() }) as Schema<E2eeSend>),
   EarlierPassword: ref((): Schema<EarlierPassword> => obj({ id: int(), revoked_at: int(), uses: int() }) as Schema<EarlierPassword>),
   EditAppReply: ref((): Schema<EditAppReply> => obj({ body: str(), version: int() }) as Schema<EditAppReply>),
-  EditProfilePost: ref((): Schema<EditProfilePost> => obj({ activitypub: opt(nullable(bool)), audience: opt(nullable(ref(() => decode.ProfilePostAudience))), body: opt(nullable(str())), content_warning: opt(nullable(str())), image_upload: opt(nullable(str())), media_alt: opt(nullable(str())), media_captions: opt(nullable(str())), media_upload: opt(nullable(str())), poster_upload: opt(nullable(str())), recommend: opt(nullable(bool)), remote: opt(nullable(bool)), remove_image: opt(bool), sensitive: opt(nullable(bool)) }) as Schema<EditProfilePost>),
-  EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), e2ee: opt(nullable(ref(() => decode.SealedEdit))), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
+  EditProfilePost: ref((): Schema<EditProfilePost> => obj({ activitypub: opt(nullable(bool)), audience: opt(nullable(decode.ProfilePostAudience)), body: opt(nullable(str())), content_warning: opt(nullable(str())), image_upload: opt(nullable(str())), media_alt: opt(nullable(str())), media_captions: opt(nullable(str())), media_upload: opt(nullable(str())), poster_upload: opt(nullable(str())), recommend: opt(nullable(bool)), remote: opt(nullable(bool)), remove_image: opt(bool), sensitive: opt(nullable(bool)) }) as Schema<EditProfilePost>),
+  EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), e2ee: opt(nullable(decode.SealedEdit)), embeds: opt(nullable(arr(decode.RichEmbed))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
   EditRoomEvent: ref((): Schema<EditRoomEvent> => obj({ description: opt(nullable(str())), ends_at: opt(nullable(int())), location: opt(nullable(str())), starts_at: opt(nullable(int())), status: opt(nullable(str())), title: opt(nullable(str())) }) as Schema<EditRoomEvent>),
   EditStub: ref((): Schema<EditStub> => obj({ edited_at: orNull(int()), id: int(), stub: bool, thread_root_id: orNull(int()) }) as Schema<EditStub>),
-  Embed: ref((): Schema<Embed> => obj({ banner_removed: bool, color: orNull(str()), description: orNull(str()), image_url: orNull(str()), media_kind: orNull(ref(() => decode.PreviewKind)), ord: int(), placeholder: orNull(ref(() => decode.FilePlaceholder)), site_name: orNull(str()), title: orNull(str()), url: str(), video: orNull(ref(() => decode.PreviewVideo)) }) as Schema<Embed>),
+  Embed: ref((): Schema<Embed> => obj({ banner_removed: bool, color: orNull(str()), description: orNull(str()), image_url: orNull(str()), media_kind: orNull(decode.PreviewKind), ord: int(), placeholder: orNull(decode.FilePlaceholder), site_name: orNull(str()), title: orNull(str()), url: str(), video: orNull(decode.PreviewVideo) }) as Schema<Embed>),
   EmbedAuthor: ref((): Schema<EmbedAuthor> => obj({ name: str(), url: opt(nullable(str())) }) as Schema<EmbedAuthor>),
   EmbedField: ref((): Schema<EmbedField> => obj({ inline: opt(bool), name: str(), value: str() }) as Schema<EmbedField>),
   EmbedFooter: ref((): Schema<EmbedFooter> => obj({ text: str() }) as Schema<EmbedFooter>),
   EncryptionApplication: ref((): Schema<EncryptionApplication> => obj({ id: str(), name: str() }) as Schema<EncryptionApplication>),
   EncryptionApplicationKeys: ref((): Schema<EncryptionApplicationKeys> => obj({ device_id: str(), history_pub: str(), signature_pub: str() }) as Schema<EncryptionApplicationKeys>),
   EncryptionChat: ref((): Schema<EncryptionChat> => obj({ channels: arr(int()), group_id: str() }) as Schema<EncryptionChat>),
-  EncryptionChatList: ref((): Schema<EncryptionChatList> => obj({ at: int(), groups: arr(ref(() => decode.EncryptionChat)), seq: int() }) as Schema<EncryptionChatList>),
-  EncryptionRegistration: ref((): Schema<EncryptionRegistration> => obj({ cert: ref(() => decode.Cert), chat_list: ref(() => decode.EncryptionSignedChats), grant: int(), keys: ref(() => decode.EncryptionApplicationKeys) }) as Schema<EncryptionRegistration>),
-  EncryptionSignedChats: ref((): Schema<EncryptionSignedChats> => obj({ list: ref(() => decode.EncryptionChatList), sig: str() }) as Schema<EncryptionSignedChats>),
+  EncryptionChatList: ref((): Schema<EncryptionChatList> => obj({ at: int(), groups: arr(decode.EncryptionChat), seq: int() }) as Schema<EncryptionChatList>),
+  EncryptionRegistration: ref((): Schema<EncryptionRegistration> => obj({ cert: decode.Cert, chat_list: decode.EncryptionSignedChats, grant: int(), keys: decode.EncryptionApplicationKeys }) as Schema<EncryptionRegistration>),
+  EncryptionSignedChats: ref((): Schema<EncryptionSignedChats> => obj({ list: decode.EncryptionChatList, sig: str() }) as Schema<EncryptionSignedChats>),
   EnsRecord: ref((): Schema<EnsRecord> => obj({ block: int(), card: str(), name: str(), source: str() }) as Schema<EnsRecord>),
   EpochOut: ref((): Schema<EpochOut> => obj({ epoch: int() }) as Schema<EpochOut>),
   EscalateBody: ref((): Schema<EscalateBody> => obj({ note: opt(nullable(str())) }) as Schema<EscalateBody>),
   Every: ref((): Schema<Every> => choice('all') as Schema<Every>),
   EveryonePerms: ref((): Schema<EveryonePerms> => obj({ everyone_perms: mask }) as Schema<EveryonePerms>),
   EveryoneReq: ref((): Schema<EveryoneReq> => obj({ mask: opt(nullable(mask)), perms: mask }) as Schema<EveryoneReq>),
-  Evidence: ref((): Schema<Evidence> => obj({ annotation_id: opt(nullable(int())), context: opt(arr(ref(() => decode.EvidenceContext))), fk: str(), inner: str(), message_id: int() }) as Schema<Evidence>),
+  Evidence: ref((): Schema<Evidence> => obj({ annotation_id: opt(nullable(int())), context: opt(arr(decode.EvidenceContext)), fk: str(), inner: str(), message_id: int() }) as Schema<Evidence>),
   EvidenceContext: ref((): Schema<EvidenceContext> => obj({ fk: str(), inner: str(), message_id: int() }) as Schema<EvidenceContext>),
   ExchangeReq: ref((): Schema<ExchangeReq> => obj({ code: str(), confirm_as: opt(nullable(str())), username: opt(nullable(str())), verifier: str() }) as Schema<ExchangeReq>),
-  ExchangeResp: ref((): Schema<ExchangeResp> => union(obj({ confirmation: orNull(ref(() => decode.Confirmation)), end_session: bool, kind: choice('session'), to: orNull(str()), token: str(), trust: orNull(ref(() => decode.TrustGrant)), user: ref(() => decode.Me) }), obj({ kind: choice('pick_username'), reason: str(), suggestion: orNull(str()) }), obj({ kind: choice('linked'), provider: str() })) as Schema<ExchangeResp>),
-  ExecuteReq: ref((): Schema<ExecuteReq> => obj({ allowed_mentions: opt(nullable(ref(() => decode.AllowedMentions))), avatar: opt(nullable(str())), content: opt(str()), embeds: opt(arr(ref(() => decode.RichEmbed))), media_spoiler: opt(nullable(bool)), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_id: opt(nullable(int())), username: opt(nullable(str())) }) as Schema<ExecuteReq>),
+  ExchangeResp: ref((): Schema<ExchangeResp> => union(obj({ confirmation: orNull(decode.Confirmation), end_session: bool, kind: choice('session'), to: orNull(str()), token: str(), trust: orNull(decode.TrustGrant), user: decode.Me }), obj({ kind: choice('pick_username'), reason: str(), suggestion: orNull(str()) }), obj({ kind: choice('linked'), provider: str() })) as Schema<ExchangeResp>),
+  ExecuteReq: ref((): Schema<ExecuteReq> => obj({ allowed_mentions: opt(nullable(decode.AllowedMentions)), avatar: opt(nullable(str())), content: opt(str()), embeds: opt(arr(decode.RichEmbed)), media_spoiler: opt(nullable(bool)), poll: opt(nullable(decode.PollReq)), reply_to: opt(nullable(int())), thread_id: opt(nullable(int())), username: opt(nullable(str())) }) as Schema<ExecuteReq>),
   ExpiryMode: ref((): Schema<ExpiryMode> => choice('default', 'custom', 'never') as Schema<ExpiryMode>),
   Extended: ref((): Schema<Extended> => obj({ bytes: int(), files: int(), left_bytes: int(), left_files: int() }) as Schema<Extended>),
   ExternalOut: ref((): Schema<ExternalOut> => obj({ epoch: int(), id: int(), leaf: int() }) as Schema<ExternalOut>),
@@ -10480,53 +9350,53 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   FeatureChoice: ref((): Schema<FeatureChoice> => obj({ key: str(), on: bool }) as Schema<FeatureChoice>),
   Features: ref((): Schema<Features> => obj({ backup_phrase: bool, bulk: opt(bool), forward_attachment_choice: opt(bool), guests: bool, identity_assertions: bool, lookups: bool, p2p_attachments: bool, p2p_backup: bool, peer_wakes: opt(bool), previews: bool, report_forms: bool, reports: bool, room_events: opt(bool), sessions: opt(bool), thread_follows: opt(bool), uploads: bool, web_push: opt(bool), workspace_apps: opt(bool) }) as Schema<Features>),
   FeaturesPatch: ref((): Schema<FeaturesPatch> => obj({ features: record(bool) }) as Schema<FeaturesPatch>),
-  FedAction: ref((): Schema<FedAction> => obj({ action: str(), kid: opt(nullable(str())), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<FedAction>),
-  FedDirectory: ref((): Schema<FedDirectory> => obj({ next: orNull(str()), servers: arr(ref(() => decode.FedDirectoryEntry)) }) as Schema<FedDirectory>),
+  FedAction: ref((): Schema<FedAction> => obj({ action: str(), kid: opt(nullable(str())), reauth: opt(nullable(decode.ReAuthBody)) }) as Schema<FedAction>),
+  FedDirectory: ref((): Schema<FedDirectory> => obj({ next: orNull(str()), servers: arr(decode.FedDirectoryEntry) }) as Schema<FedDirectory>),
   FedDirectoryEntry: ref((): Schema<FedDirectoryEntry> => obj({ description: str(), icon: bool, members: int(), name: str(), online: int(), server: str() }) as Schema<FedDirectoryEntry>),
   FedDiscovery: ref((): Schema<FedDiscovery> => obj({ endpoint: str(), features: arr(str()), majors: arr(int()) }) as Schema<FedDiscovery>),
-  FedHost: ref((): Schema<FedHost> => obj({ allowed: bool, calls_in: int(), calls_out: int(), host: str(), keys: arr(ref(() => decode.FedHostKey)), last_contact: orNull(int()), name: orNull(str()), notice: str(), ours_old: bool, services: arr(str()), state: str(), version: orNull(str()) }) as Schema<FedHost>),
+  FedHost: ref((): Schema<FedHost> => obj({ allowed: bool, calls_in: int(), calls_out: int(), host: str(), keys: arr(decode.FedHostKey), last_contact: orNull(int()), name: orNull(str()), notice: str(), ours_old: bool, services: arr(str()), state: str(), version: orNull(str()) }) as Schema<FedHost>),
   FedHostKey: ref((): Schema<FedHostKey> => obj({ call_key: bool, first_seen: int(), kid: str(), last_seen: int(), proven: bool, proven_hello_at: orNull(int()), retired_at: orNull(int()), state: str(), was: orNull(str()) }) as Schema<FedHostKey>),
-  FedHosts: ref((): Schema<FedHosts> => obj({ items: arr(ref(() => decode.FedHost)), key_notice: orNull(str()), next: orNull(str()) }) as Schema<FedHosts>),
-  FedInvite: ref((): Schema<FedInvite> => merged(ref(() => decode.Invite), obj({ host: str(), icon: bool })) as Schema<FedInvite>),
+  FedHosts: ref((): Schema<FedHosts> => obj({ items: arr(decode.FedHost), key_notice: orNull(str()), next: orNull(str()) }) as Schema<FedHosts>),
+  FedInvite: ref((): Schema<FedInvite> => merged(decode.Invite, obj({ host: str(), icon: bool })) as Schema<FedInvite>),
   FedProfile: ref((): Schema<FedProfile> => obj({ avatar: bool, display_name: str(), identicon_bg: orNull(str()), username: str() }) as Schema<FedProfile>),
-  FedReport: ref((): Schema<FedReport> => obj({ action: orNull(str()), assignee: orNull(str()), created_at: int(), evidence: arr(ref(() => decode.FedReportItem)), host: str(), id: int(), kind: str(), note: orNull(str()), reason: str(), reference: str(), resolved_at: orNull(int()), status: str(), subject: str(), updated_at: int(), username: str() }) as Schema<FedReport>),
+  FedReport: ref((): Schema<FedReport> => obj({ action: orNull(str()), assignee: orNull(str()), created_at: int(), evidence: arr(decode.FedReportItem), host: str(), id: int(), kind: str(), note: orNull(str()), reason: str(), reference: str(), resolved_at: orNull(int()), status: str(), subject: str(), updated_at: int(), username: str() }) as Schema<FedReport>),
   FedReportItem: ref((): Schema<FedReportItem> => obj({ content: orNull(str()), id: str(), kind: str(), state: str() }) as Schema<FedReportItem>),
-  FedReports: ref((): Schema<FedReports> => obj({ items: arr(ref(() => decode.FedReport)), next: orNull(int()) }) as Schema<FedReports>),
+  FedReports: ref((): Schema<FedReports> => obj({ items: arr(decode.FedReport), next: orNull(int()) }) as Schema<FedReports>),
   FedServerMode: ref((): Schema<FedServerMode> => choice('off', 'listed', 'any') as Schema<FedServerMode>),
   FedStatus: ref((): Schema<FedStatus> => obj({ host: str(), name: orNull(str()), reachable: orNull(bool), services: record(bool) }) as Schema<FedStatus>),
   FederationCounts: ref((): Schema<FederationCounts> => obj({ hosts: int(), remote_members: int() }) as Schema<FederationCounts>),
-  Feed: ref((): Schema<Feed> => obj({ announcements: arr(ref(() => decode.Announcement)), next_change: orNull(int()), server_time: int() }) as Schema<Feed>),
+  Feed: ref((): Schema<Feed> => obj({ announcements: arr(decode.Announcement), next_change: orNull(int()), server_time: int() }) as Schema<Feed>),
   FeedKind: ref((): Schema<FeedKind> => choice('local', 'for_you', 'media') as Schema<FeedKind>),
-  FeedbackBody: ref((): Schema<FeedbackBody> => obj({ jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.FeedbackKind), more: bool, only_you: bool, spans: arr(ref(() => decode.FeedbackSpan)), text: str() }) as Schema<FeedbackBody>),
+  FeedbackBody: ref((): Schema<FeedbackBody> => obj({ jump: orNull(decode.FeedbackJump), kind: decode.FeedbackKind, more: bool, only_you: bool, spans: arr(decode.FeedbackSpan), text: str() }) as Schema<FeedbackBody>),
   FeedbackJump: ref((): Schema<FeedbackJump> => obj({ channel_id: int(), message_id: orNull(int()) }) as Schema<FeedbackJump>),
   FeedbackKind: ref((): Schema<FeedbackKind> => choice('roles', 'run', 'command', 'moderation') as Schema<FeedbackKind>),
   FeedbackSpan: ref((): Schema<FeedbackSpan> => obj({ arg: str(), end: int(), start: int() }) as Schema<FeedbackSpan>),
-  Field: ref((): Schema<Field> => obj({ help: opt(nullable(str())), id: str(), kind: ref(() => decode.FieldKind), label: str(), max: opt(nullable(int())), min: opt(nullable(int())), options: opt(arr(ref(() => decode.Choice))), placeholder: opt(nullable(str())), reason: opt(bool), required: opt(bool), template: opt(nullable(str())) }) as Schema<Field>),
+  Field: ref((): Schema<Field> => obj({ help: opt(nullable(str())), id: str(), kind: decode.FieldKind, label: str(), max: opt(nullable(int())), min: opt(nullable(int())), options: opt(arr(decode.Choice)), placeholder: opt(nullable(str())), reason: opt(bool), required: opt(bool), template: opt(nullable(str())) }) as Schema<Field>),
   FieldKind: ref((): Schema<FieldKind> => choice('short_text', 'long_text', 'single_choice', 'multiple_choice', 'checkbox', 'user', 'server', 'message') as Schema<FieldKind>),
   FilePlaceholder: ref((): Schema<FilePlaceholder> => obj({ height: int(), thumbhash: str(), width: int() }) as Schema<FilePlaceholder>),
   FilecoinAvailability: ref((): Schema<FilecoinAvailability> => choice('off', 'wallet_required', 'unavailable') as Schema<FilecoinAvailability>),
   FilecoinSchedule: ref((): Schema<FilecoinSchedule> => obj({ class: str(), cold_read_by: orNull(int()), excluded_temporary_pins: int(), warm_read_by: int() }) as Schema<FilecoinSchedule>),
   FilecoinStage: ref((): Schema<FilecoinStage> => obj({ car_bytes: int(), piece_cid: str(), verified_at: int() }) as Schema<FilecoinStage>),
   FilecoinStageRequest: ref((): Schema<FilecoinStageRequest> => obj({ acknowledge_temporary: bool, consent: bool, receipt: str() }) as Schema<FilecoinStageRequest>),
-  FilecoinStatus: ref((): Schema<FilecoinStatus> => obj({ cold: ref(() => decode.FilecoinAvailability), committed_month: orNull(str()), enabled: bool, local_staging: bool, min_mib: int(), minimum_exceeds_upload_limit: bool, schedules: arr(ref(() => decode.FilecoinSchedule)), spend_cap_month: int(), warm: ref(() => decode.FilecoinAvailability) }) as Schema<FilecoinStatus>),
+  FilecoinStatus: ref((): Schema<FilecoinStatus> => obj({ cold: decode.FilecoinAvailability, committed_month: orNull(str()), enabled: bool, local_staging: bool, min_mib: int(), minimum_exceeds_upload_limit: bool, schedules: arr(decode.FilecoinSchedule), spend_cap_month: int(), warm: decode.FilecoinAvailability }) as Schema<FilecoinStatus>),
   FlagReq: ref((): Schema<FlagReq> => obj({ value: opt(bool) }) as Schema<FlagReq>),
-  Follow: ref((): Schema<Follow> => obj({ channel_id: int(), created_at: int(), id: int(), last_delivered_at: orNull(int()), last_error: orNull(str()), owner: orNull(ref(() => decode.UserRef)), source: ref(() => decode.FollowSource), state: ref(() => decode.FollowStateView) }) as Schema<Follow>),
+  Follow: ref((): Schema<Follow> => obj({ channel_id: int(), created_at: int(), id: int(), last_delivered_at: orNull(int()), last_error: orNull(str()), owner: orNull(decode.UserRef), source: decode.FollowSource, state: decode.FollowStateView }) as Schema<Follow>),
   FollowCounts: ref((): Schema<FollowCounts> => obj({ ended: int(), live: int(), paused: int() }) as Schema<FollowCounts>),
-  FollowPage: ref((): Schema<FollowPage> => obj({ items: arr(ref(() => decode.Follow)), next: orNull(int()) }) as Schema<FollowPage>),
+  FollowPage: ref((): Schema<FollowPage> => obj({ items: arr(decode.Follow), next: orNull(int()) }) as Schema<FollowPage>),
   FollowPatch: ref((): Schema<FollowPatch> => obj({ channel_id: opt(nullable(int())), take_over: opt(nullable(bool)) }) as Schema<FollowPatch>),
   FollowSource: ref((): Schema<FollowSource> => obj({ channel: str(), channel_id: opt(int()), server: str() }) as Schema<FollowSource>),
-  FollowStateView: ref((): Schema<FollowStateView> => obj({ reason: opt(ref(() => decode.Reason)), state: ref(() => decode.FollowStatus) }) as Schema<FollowStateView>),
+  FollowStateView: ref((): Schema<FollowStateView> => obj({ reason: opt(decode.Reason), state: decode.FollowStatus }) as Schema<FollowStateView>),
   FollowStatus: ref((): Schema<FollowStatus> => choice('live', 'paused', 'ended') as Schema<FollowStatus>),
   FollowUnread: ref((): Schema<FollowUnread> => obj({ count: int(), latest_at: orNull(int()) }) as Schema<FollowUnread>),
-  FollowedAccounts: ref((): Schema<FollowedAccounts> => obj({ accounts: arr(ref(() => decode.UserRef)), next_before: orNull(str()) }) as Schema<FollowedAccounts>),
-  Follower: ref((): Schema<Follower> => obj({ created_at: int(), icon: ref(() => decode.FollowerLook), id: int(), server: str(), state: ref(() => decode.FollowStateView) }) as Schema<Follower>),
-  FollowerLook: ref((): Schema<FollowerLook> => obj({ banner_color: orNull(str()), display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind) }) as Schema<FollowerLook>),
-  FollowerPage: ref((): Schema<FollowerPage> => obj({ count: int(), items: arr(ref(() => decode.Follower)), next: orNull(int()) }) as Schema<FollowerPage>),
-  FollowingPosts: ref((): Schema<FollowingPosts> => obj({ next_before: orNull(int()), posts: arr(ref(() => decode.ProfilePost)) }) as Schema<FollowingPosts>),
-  Form: ref((): Schema<Form> => obj({ base: ref(() => decode.Base), enabled: opt(bool), fields: opt(arr(ref(() => decode.Field))), id: str(), label: str(), line: opt(str()) }) as Schema<Form>),
+  FollowedAccounts: ref((): Schema<FollowedAccounts> => obj({ accounts: arr(decode.UserRef), next_before: orNull(str()) }) as Schema<FollowedAccounts>),
+  Follower: ref((): Schema<Follower> => obj({ created_at: int(), icon: decode.FollowerLook, id: int(), server: str(), state: decode.FollowStateView }) as Schema<Follower>),
+  FollowerLook: ref((): Schema<FollowerLook> => obj({ banner_color: orNull(str()), display_name: str(), icon_image: orNull(str()), icon_kind: decode.IconKind }) as Schema<FollowerLook>),
+  FollowerPage: ref((): Schema<FollowerPage> => obj({ count: int(), items: arr(decode.Follower), next: orNull(int()) }) as Schema<FollowerPage>),
+  FollowingPosts: ref((): Schema<FollowingPosts> => obj({ next_before: orNull(int()), posts: arr(decode.ProfilePost) }) as Schema<FollowingPosts>),
+  Form: ref((): Schema<Form> => obj({ base: decode.Base, enabled: opt(bool), fields: opt(arr(decode.Field)), id: str(), label: str(), line: opt(str()) }) as Schema<Form>),
   Format: ref((): Schema<Format> => choice('csv', 'json') as Schema<Format>),
-  ForumConfig: ref((): Schema<ForumConfig> => obj({ archive_after: opt(int()), auto_follow: opt(bool), close_solved_after: opt(int()), default_reaction: orNull(str()), default_type: opt(str()), guidelines: opt(str()), hide_downloads: opt(bool), layout: opt(ref(() => decode.ForumLayout)), post_roles: opt(arr(int())), posting: opt(ref(() => decode.ForumPosting)), reply_slowmode: opt(int()), require_tag: opt(bool), sort: opt(ref(() => decode.ForumSort)), tags: opt(arr(ref(() => decode.ForumTag))), types: opt(arr(ref(() => decode.ForumType))), version: int(), votes: opt(ref(() => decode.ForumVotes)) }) as Schema<ForumConfig>),
-  ForumConfigPatch: ref((): Schema<ForumConfigPatch> => obj({ archive_after: opt(nullable(int())), auto_follow: opt(nullable(bool)), close_solved_after: opt(nullable(int())), default_reaction: opt(nullable(str())), default_type: opt(nullable(str())), guidelines: opt(nullable(str())), hide_downloads: opt(nullable(bool)), layout: opt(nullable(ref(() => decode.ForumLayout))), post_roles: opt(nullable(arr(int()))), posting: opt(nullable(ref(() => decode.ForumPosting))), reply_slowmode: opt(nullable(int())), require_tag: opt(nullable(bool)), sort: opt(nullable(ref(() => decode.ForumSort))), types: opt(nullable(arr(ref(() => decode.ForumType)))), version: int(), votes: opt(nullable(ref(() => decode.ForumVotes))) }) as Schema<ForumConfigPatch>),
+  ForumConfig: ref((): Schema<ForumConfig> => obj({ archive_after: opt(int()), auto_follow: opt(bool), close_solved_after: opt(int()), default_reaction: orNull(str()), default_type: opt(str()), guidelines: opt(str()), hide_downloads: opt(bool), layout: opt(decode.ForumLayout), post_roles: opt(arr(int())), posting: opt(decode.ForumPosting), reply_slowmode: opt(int()), require_tag: opt(bool), sort: opt(decode.ForumSort), tags: opt(arr(decode.ForumTag)), types: opt(arr(decode.ForumType)), version: int(), votes: opt(decode.ForumVotes) }) as Schema<ForumConfig>),
+  ForumConfigPatch: ref((): Schema<ForumConfigPatch> => obj({ archive_after: opt(nullable(int())), auto_follow: opt(nullable(bool)), close_solved_after: opt(nullable(int())), default_reaction: opt(nullable(str())), default_type: opt(nullable(str())), guidelines: opt(nullable(str())), hide_downloads: opt(nullable(bool)), layout: opt(nullable(decode.ForumLayout)), post_roles: opt(nullable(arr(int()))), posting: opt(nullable(decode.ForumPosting)), reply_slowmode: opt(nullable(int())), require_tag: opt(nullable(bool)), sort: opt(nullable(decode.ForumSort)), types: opt(nullable(arr(decode.ForumType))), version: int(), votes: opt(nullable(decode.ForumVotes)) }) as Schema<ForumConfigPatch>),
   ForumFollow: ref((): Schema<ForumFollow> => obj({ level: str() }) as Schema<ForumFollow>),
   ForumLayout: ref((): Schema<ForumLayout> => choice('list', 'gallery') as Schema<ForumLayout>),
   ForumMove: ref((): Schema<ForumMove> => obj({ channel_id: int() }) as Schema<ForumMove>),
@@ -10535,47 +9405,47 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ForumRevision: ref((): Schema<ForumRevision> => obj({ content: str(), created_at: int(), current_editor: orNull(str()), editor: orNull(str()), hidden: bool, id: int(), title: orNull(str()) }) as Schema<ForumRevision>),
   ForumShare: ref((): Schema<ForumShare> => obj({ channel_id: int(), tags: opt(arr(int())), title: opt(nullable(str())), type: opt(nullable(str())) }) as Schema<ForumShare>),
   ForumSort: ref((): Schema<ForumSort> => choice('activity', 'new', 'replies', 'top', 'hot') as Schema<ForumSort>),
-  ForumStatePatch: ref((): Schema<ForumStatePatch> => obj({ archived: opt(nullable(bool)), closed: opt(nullable(bool)), faq: opt(nullable(ref(() => decode.FaqPatch))), locked: opt(nullable(bool)), pin_position: opt(nullable(int())) }) as Schema<ForumStatePatch>),
+  ForumStatePatch: ref((): Schema<ForumStatePatch> => obj({ archived: opt(nullable(bool)), closed: opt(nullable(bool)), faq: opt(nullable(decode.FaqPatch)), locked: opt(nullable(bool)), pin_position: opt(nullable(int())) }) as Schema<ForumStatePatch>),
   ForumTag: ref((): Schema<ForumTag> => obj({ color: orNull(str()), emoji: orNull(str()), id: int(), moderated: bool, name: str(), position: int() }) as Schema<ForumTag>),
   ForumTally: ref((): Schema<ForumTally> => obj({ downs: int(), id: int(), mine: int(), ups: int() }) as Schema<ForumTally>),
   ForumType: ref((): Schema<ForumType> => obj({ template: opt(nullable(str())), type: str() }) as Schema<ForumType>),
   ForumVoteReq: ref((): Schema<ForumVoteReq> => obj({ value: int() }) as Schema<ForumVoteReq>),
   ForumVotes: ref((): Schema<ForumVotes> => choice('off', 'up', 'updown') as Schema<ForumVotes>),
   ForumWikiEdit: ref((): Schema<ForumWikiEdit> => obj({ content: str(), previous: opt(nullable(str())) }) as Schema<ForumWikiEdit>),
-  ForumWikiPost: ref((): Schema<ForumWikiPost> => obj({ opening: ref(() => decode.Message), post: ref(() => decode.PostSummary) }) as Schema<ForumWikiPost>),
+  ForumWikiPost: ref((): Schema<ForumWikiPost> => obj({ opening: decode.Message, post: decode.PostSummary }) as Schema<ForumWikiPost>),
   ForwardItem: ref((): Schema<ForwardItem> => obj({ cid: str(), id: str() }) as Schema<ForwardItem>),
-  ForwardPlain: ref((): Schema<ForwardPlain> => obj({ fk: str(), inner: str(), media_id: opt(nullable(str())), target: ref(() => decode.PlainTarget) }) as Schema<ForwardPlain>),
+  ForwardPlain: ref((): Schema<ForwardPlain> => obj({ fk: str(), inner: str(), media_id: opt(nullable(str())), target: decode.PlainTarget }) as Schema<ForwardPlain>),
   ForwardReceipt: ref((): Schema<ForwardReceipt> => obj({ finished_at: orNull(int()), host: str(), reference: str(), state: str() }) as Schema<ForwardReceipt>),
-  ForwardRef: ref((): Schema<ForwardRef> => obj({ author: orNull(ref(() => decode.UserRef)), created_at: int(), dropped: orNull(str()), origin: orNull(str()), origin_channel: orNull(str()), origin_channel_id: orNull(int()), origin_dm: opt(bool), origin_sensitive: opt(bool), origin_server: orNull(str()), origin_server_channel: orNull(str()), post_title: orNull(str()), source_id: int() }) as Schema<ForwardRef>),
-  ForwardReq: ref((): Schema<ForwardReq> => obj({ bcc: opt(arr(str())), body: opt(str()), carrier: opt(nullable(str())), cc: opt(arr(str())), files: opt(bool), history: opt(bool), items: arr(ref(() => decode.ForwardItem)), salt: opt(nullable(str())), subject: opt(str()), to: arr(str()) }) as Schema<ForwardReq>),
-  ForwardResult: ref((): Schema<ForwardResult> => obj({ cid: str(), id: str(), local: arr(ref(() => decode.LocalDelivery)), object: opt(str()), remote: arr(ref(() => decode.RemoteDelivery)), snapshots: opt(arr(str())) }) as Schema<ForwardResult>),
+  ForwardRef: ref((): Schema<ForwardRef> => obj({ author: orNull(decode.UserRef), created_at: int(), dropped: orNull(str()), origin: orNull(str()), origin_channel: orNull(str()), origin_channel_id: orNull(int()), origin_dm: opt(bool), origin_sensitive: opt(bool), origin_server: orNull(str()), origin_server_channel: orNull(str()), post_title: orNull(str()), source_id: int() }) as Schema<ForwardRef>),
+  ForwardReq: ref((): Schema<ForwardReq> => obj({ bcc: opt(arr(str())), body: opt(str()), carrier: opt(nullable(str())), cc: opt(arr(str())), files: opt(bool), history: opt(bool), items: arr(decode.ForwardItem), salt: opt(nullable(str())), subject: opt(str()), to: arr(str()) }) as Schema<ForwardReq>),
+  ForwardResult: ref((): Schema<ForwardResult> => obj({ cid: str(), id: str(), local: arr(decode.LocalDelivery), object: opt(str()), remote: arr(decode.RemoteDelivery), snapshots: opt(arr(str())) }) as Schema<ForwardResult>),
   ForwardScope: ref((): Schema<ForwardScope> => choice('message', 'earlier') as Schema<ForwardScope>),
-  ForwardSnapshot: ref((): Schema<ForwardSnapshot> => obj({ author: str(), body: str(), file_start: int(), files: arr(ref(() => decode.MixedFile)), forwarder: str(), id: str(), source: str(), subject: str(), ts: int() }) as Schema<ForwardSnapshot>),
-  FrameOnboarding: ref((): Schema<FrameOnboarding> => obj({ questions: arr(ref(() => decode.OnboardingQuestion)), room: str(), rules: ref(() => decode.OnboardingRules) }) as Schema<FrameOnboarding>),
+  ForwardSnapshot: ref((): Schema<ForwardSnapshot> => obj({ author: str(), body: str(), file_start: int(), files: arr(decode.MixedFile), forwarder: str(), id: str(), source: str(), subject: str(), ts: int() }) as Schema<ForwardSnapshot>),
+  FrameOnboarding: ref((): Schema<FrameOnboarding> => obj({ questions: arr(decode.OnboardingQuestion), room: str(), rules: decode.OnboardingRules }) as Schema<FrameOnboarding>),
   Franked: ref((): Schema<Franked> => obj({ annotation_id: orNull(int()), author_mismatch: bool, ping_mismatch: bool, verified: bool }) as Schema<Franked>),
-  Friend: ref((): Schema<Friend> => obj({ online: bool, since: int(), user: ref(() => decode.UserRef) }) as Schema<Friend>),
+  Friend: ref((): Schema<Friend> => obj({ online: bool, since: int(), user: decode.UserRef }) as Schema<Friend>),
   FriendReq: ref((): Schema<FriendReq> => obj({ username: str() }) as Schema<FriendReq>),
-  FriendRequest: ref((): Schema<FriendRequest> => obj({ created_at: int(), incoming: bool, user: ref(() => decode.UserRef) }) as Schema<FriendRequest>),
+  FriendRequest: ref((): Schema<FriendRequest> => obj({ created_at: int(), incoming: bool, user: decode.UserRef }) as Schema<FriendRequest>),
   FriendSummary: ref((): Schema<FriendSummary> => obj({ incoming: int(), outgoing: int(), pings: int(), pings_until: int() }) as Schema<FriendSummary>),
-  Friendship: ref((): Schema<Friendship> => obj({ status: ref(() => decode.Relation) }) as Schema<Friendship>),
+  Friendship: ref((): Schema<Friendship> => obj({ status: decode.Relation }) as Schema<Friendship>),
   GateState: ref((): Schema<GateState> => choice('in', 'pending', 'held', 'rules') as Schema<GateState>),
   GatedCounts: ref((): Schema<GatedCounts> => obj({ held: int(), pending: int(), rules_locked: int() }) as Schema<GatedCounts>),
   Gif: ref((): Schema<Gif> => obj({ height: int(), id: str(), preview: str(), title: str(), url: str(), width: int() }) as Schema<Gif>),
-  GifPage: ref((): Schema<GifPage> => obj({ items: arr(ref(() => decode.Gif)), next: orNull(str()) }) as Schema<GifPage>),
+  GifPage: ref((): Schema<GifPage> => obj({ items: arr(decode.Gif), next: orNull(str()) }) as Schema<GifPage>),
   GiveawayState: ref((): Schema<GiveawayState> => obj({ closed: bool, count: int(), ends_at: int(), entered: bool, round: int(), seed: orNull(str()), winners: arr(str()) }) as Schema<GiveawayState>),
-  GrantActivity: ref((): Schema<GrantActivity> => obj({ before: orNull(int()), counts_only: bool, next_offset: orNull(int()), reads: arr(ref(() => decode.GrantReadCount)), write_counts: arr(ref(() => decode.GrantWriteCount)), writes: arr(ref(() => decode.GrantWrite)) }) as Schema<GrantActivity>),
-  GrantProfile: ref((): Schema<GrantProfile> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), display_name: str(), reply_preference: orNull(ref(() => decode.ReplyPreference)), username: str() }) as Schema<GrantProfile>),
+  GrantActivity: ref((): Schema<GrantActivity> => obj({ before: orNull(int()), counts_only: bool, next_offset: orNull(int()), reads: arr(decode.GrantReadCount), write_counts: arr(decode.GrantWriteCount), writes: arr(decode.GrantWrite) }) as Schema<GrantActivity>),
+  GrantProfile: ref((): Schema<GrantProfile> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: decode.AvatarKind, banner_color: orNull(str()), bio: orNull(str()), display_name: str(), reply_preference: orNull(decode.ReplyPreference), username: str() }) as Schema<GrantProfile>),
   GrantReadCount: ref((): Schema<GrantReadCount> => obj({ count: int(), day: int(), scope: str() }) as Schema<GrantReadCount>),
-  GrantSiteAdmin: ref((): Schema<GrantSiteAdmin> => obj({ reauth: ref(() => decode.ReAuthBody), username: str() }) as Schema<GrantSiteAdmin>),
+  GrantSiteAdmin: ref((): Schema<GrantSiteAdmin> => obj({ reauth: decode.ReAuthBody, username: str() }) as Schema<GrantSiteAdmin>),
   GrantWrite: ref((): Schema<GrantWrite> => obj({ action: str(), at: int(), id: int(), place: orNull(str()), target: orNull(str()) }) as Schema<GrantWrite>),
   GrantWriteCount: ref((): Schema<GrantWriteCount> => obj({ action: str(), count: int(), day: int(), place: str() }) as Schema<GrantWriteCount>),
   GroupBy: ref((): Schema<GroupBy> => choice('server', 'member', 'reporter', 'role', 'channel', 'reason', 'status', 'assignee', 'day', 'form') as Schema<GroupBy>),
   GroupInfoOut: ref((): Schema<GroupInfoOut> => obj({ epoch: int(), group_info: str(), tree: str() }) as Schema<GroupInfoOut>),
   GroupKind: ref((): Schema<GroupKind> => choice('everyone', 'here', 'role') as Schema<GroupKind>),
   GroupMember: ref((): Schema<GroupMember> => obj({ device_id: str(), kind: str(), leaf: int(), username: str() }) as Schema<GroupMember>),
-  GroupMembers: ref((): Schema<GroupMembers> => obj({ guests: int(), members: arr(ref(() => decode.GroupMember)) }) as Schema<GroupMembers>),
-  GroupMention: ref((): Schema<GroupMention> => obj({ kind: ref(() => decode.GroupKind), role_id: orNull(int()) }) as Schema<GroupMention>),
-  GroupPing: ref((): Schema<GroupPing> => obj({ kinds: arr(ref(() => decode.GroupKind)), message_id: int() }) as Schema<GroupPing>),
+  GroupMembers: ref((): Schema<GroupMembers> => obj({ guests: int(), members: arr(decode.GroupMember) }) as Schema<GroupMembers>),
+  GroupMention: ref((): Schema<GroupMention> => obj({ kind: decode.GroupKind, role_id: orNull(int()) }) as Schema<GroupMention>),
+  GroupPing: ref((): Schema<GroupPing> => obj({ kinds: arr(decode.GroupKind), message_id: int() }) as Schema<GroupPing>),
   GroupPut: ref((): Schema<GroupPut> => obj({ group_info: str(), tree: str() }) as Schema<GroupPut>),
   GroupView: ref((): Schema<GroupView> => obj({ audience: str(), compliance: bool, dm_id: orNull(int()), dm_users: arr(str()), epoch: int(), generation: int(), guests: int(), id: str(), leaves: int(), pending_for_me: bool, removal_pending: bool, space_id: str(), state: str() }) as Schema<GroupView>),
   GuestAccessReq: ref((): Schema<GuestAccessReq> => obj({ password: opt(nullable(str())) }) as Schema<GuestAccessReq>),
@@ -10591,42 +9461,42 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Head: ref((): Schema<Head> => obj({ d: str(), n: int() }) as Schema<Head>),
   Health: ref((): Schema<Health> => obj({ ok: bool }) as Schema<Health>),
   HeldRoom: ref((): Schema<HeldRoom> => obj({ hidden: int(), home: str(), original: str(), room: str(), server: str(), state: str() }) as Schema<HeldRoom>),
-  HeldRoomPage: ref((): Schema<HeldRoomPage> => obj({ items: arr(ref(() => decode.HeldRoom)), next: orNull(str()) }) as Schema<HeldRoomPage>),
+  HeldRoomPage: ref((): Schema<HeldRoomPage> => obj({ items: arr(decode.HeldRoom), next: orNull(str()) }) as Schema<HeldRoomPage>),
   HiddenApproval: ref((): Schema<HiddenApproval> => obj({ origin: str(), publish: bool }) as Schema<HiddenApproval>),
   HiddenMirror: ref((): Schema<HiddenMirror> => obj({ network: str(), origin: str(), verified_until: orNull(int()) }) as Schema<HiddenMirror>),
-  HiddenStatus: ref((): Schema<HiddenStatus> => obj({ mirrors: arr(ref(() => decode.HiddenMirror)) }) as Schema<HiddenStatus>),
+  HiddenStatus: ref((): Schema<HiddenStatus> => obj({ mirrors: arr(decode.HiddenMirror) }) as Schema<HiddenStatus>),
   HoldReq: ref((): Schema<HoldReq> => obj({ reason: opt(nullable(str())) }) as Schema<HoldReq>),
-  HookFollow: ref((): Schema<HookFollow> => obj({ channel: str(), server: str(), state: ref(() => decode.FollowStateView) }) as Schema<HookFollow>),
+  HookFollow: ref((): Schema<HookFollow> => obj({ channel: str(), server: str(), state: decode.FollowStateView }) as Schema<HookFollow>),
   HookKind: ref((): Schema<HookKind> => choice('incoming', 'follow') as Schema<HookKind>),
   Ice: ref((): Schema<Ice> => obj({ relay: bool, stream: opt(bool), stun: arr(str()), turn: bool, turns: opt(arr(str())) }) as Schema<Ice>),
   IceServer: ref((): Schema<IceServer> => obj({ credential: orNull(str()), urls: arr(str()), username: orNull(str()) }) as Schema<IceServer>),
-  IceServers: ref((): Schema<IceServers> => obj({ expires_at: int(), ice_servers: arr(ref(() => decode.IceServer)) }) as Schema<IceServers>),
+  IceServers: ref((): Schema<IceServers> => obj({ expires_at: int(), ice_servers: arr(decode.IceServer) }) as Schema<IceServers>),
   IconKind: ref((): Schema<IconKind> => choice('letter', 'identicon') as Schema<IconKind>),
-  IdentityDelete: ref((): Schema<IdentityDelete> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<IdentityDelete>),
+  IdentityDelete: ref((): Schema<IdentityDelete> => obj({ reauth: decode.ReAuthBody }) as Schema<IdentityDelete>),
   IdentityOut: ref((): Schema<IdentityOut> => obj({ identity_pub: str(), identity_seq: int() }) as Schema<IdentityOut>),
-  IdentityPut: ref((): Schema<IdentityPut> => obj({ account: ref(() => decode.AccountRecord), certs: opt(arr(ref(() => decode.DeviceCert))), identity_pub: str(), reauth: ref(() => decode.ReAuthBody), rotation: opt(nullable(ref(() => decode.IdentityRotation))) }) as Schema<IdentityPut>),
+  IdentityPut: ref((): Schema<IdentityPut> => obj({ account: decode.AccountRecord, certs: opt(arr(decode.DeviceCert)), identity_pub: str(), reauth: decode.ReAuthBody, rotation: opt(nullable(decode.IdentityRotation)) }) as Schema<IdentityPut>),
   IdentityRecord: ref((): Schema<IdentityRecord> => obj({ chain: arr(jsonObject), cr: jsonObject, ik: str(), updated_at: int() }) as Schema<IdentityRecord>),
   IdentityRotation: ref((): Schema<IdentityRotation> => obj({ old_pub: str(), sig: opt(nullable(str())) }) as Schema<IdentityRotation>),
   IdpCode: ref((): Schema<IdpCode> => obj({ code: str(), provider: str() }) as Schema<IdpCode>),
   InboxFilter: ref((): Schema<InboxFilter> => choice('mentions', 'replies', 'reactions', 'friends', 'events', 'following') as Schema<InboxFilter>),
-  InboxItem: ref((): Schema<InboxItem> => obj({ actor: ref(() => decode.UserRef), channel_name: orNull(str()), content: orNull(str()), created_at: int(), emoji: orNull(str()), expires_at: orNull(int()), group_kinds: opt(arr(ref(() => decode.GroupKind))), id: int(), kind: ref(() => decode.InboxKind), media_filename: orNull(str()), media_spoiler: opt(bool), message_id: orNull(int()), new_replies: orNull(int()), role: orNull(str()), scope: orNull(str()), server: orNull(str()), server_name: orNull(str()), source: ref(() => decode.InboxSource), thread_root_id: orNull(int()), unread: bool }) as Schema<InboxItem>),
+  InboxItem: ref((): Schema<InboxItem> => obj({ actor: decode.UserRef, channel_name: orNull(str()), content: orNull(str()), created_at: int(), emoji: orNull(str()), expires_at: orNull(int()), group_kinds: opt(arr(decode.GroupKind)), id: int(), kind: decode.InboxKind, media_filename: orNull(str()), media_spoiler: opt(bool), message_id: orNull(int()), new_replies: orNull(int()), role: orNull(str()), scope: orNull(str()), server: orNull(str()), server_name: orNull(str()), source: decode.InboxSource, thread_root_id: orNull(int()), unread: bool }) as Schema<InboxItem>),
   InboxKind: ref((): Schema<InboxKind> => choice('mention', 'reply', 'reaction', 'everyone', 'here', 'role', 'friend_request', 'friend_accept', 'event_due', 'event_moved', 'event_cancelled', 'event_started', 'following') as Schema<InboxKind>),
-  InboxPage: ref((): Schema<InboxPage> => obj({ items: arr(ref(() => decode.InboxItem)), next: orNull(str()), until: orNull(ref(() => decode.InboxUntil)) }) as Schema<InboxPage>),
-  InboxReadAll: ref((): Schema<InboxReadAll> => obj({ dms: opt(nullable(bool)), kind: opt(nullable(ref(() => decode.InboxFilter))), server: opt(nullable(str())), until: ref(() => decode.InboxUntil) }) as Schema<InboxReadAll>),
-  InboxRef: ref((): Schema<InboxRef> => obj({ id: int(), source: ref(() => decode.InboxSource) }) as Schema<InboxRef>),
+  InboxPage: ref((): Schema<InboxPage> => obj({ items: arr(decode.InboxItem), next: orNull(str()), until: orNull(decode.InboxUntil) }) as Schema<InboxPage>),
+  InboxReadAll: ref((): Schema<InboxReadAll> => obj({ dms: opt(nullable(bool)), kind: opt(nullable(decode.InboxFilter)), server: opt(nullable(str())), until: decode.InboxUntil }) as Schema<InboxReadAll>),
+  InboxRef: ref((): Schema<InboxRef> => obj({ id: int(), source: decode.InboxSource }) as Schema<InboxRef>),
   InboxSource: ref((): Schema<InboxSource> => choice('ping', 'group', 'friend', 'event', 'follow') as Schema<InboxSource>),
   InboxUntil: ref((): Schema<InboxUntil> => obj({ events: opt(int()), friends: int(), groups: int(), pings: int() }) as Schema<InboxUntil>),
   IndexStatus: ref((): Schema<IndexStatus> => obj({ name: str(), percent: orNull(int()), size_mib: int(), state: str() }) as Schema<IndexStatus>),
-  Infrastructure: ref((): Schema<Infrastructure> => obj({ addresses: ref(() => decode.AddressConfig), card: orNull(ref(() => decode.CardInfo)), copies: ref(() => decode.CopyConfig), domains: arr(str()), locked: arr(str()), mesh: ref(() => decode.MeshOptions), storage: ref(() => decode.StorageStatus) }) as Schema<Infrastructure>),
+  Infrastructure: ref((): Schema<Infrastructure> => obj({ addresses: decode.AddressConfig, card: orNull(decode.CardInfo), copies: decode.CopyConfig, domains: arr(str()), locked: arr(str()), mesh: decode.MeshOptions, storage: decode.StorageStatus }) as Schema<Infrastructure>),
   InfrastructureEdit: ref((): Schema<InfrastructureEdit> => obj({ filecoin: opt(nullable(bool)), filecoin_min_mib: opt(nullable(int())), filecoin_spend_cap_month: opt(nullable(int())), mesh: opt(nullable(bool)), mesh_days_ahead: opt(nullable(int())), mesh_days_kept: opt(nullable(int())), mesh_held_per_hour: opt(nullable(int())), mesh_rate_secs: opt(nullable(int())), mesh_uplink: opt(nullable(bool)), mesh_uplink_per_min: opt(nullable(int())), storage_placement: opt(nullable(str())) }) as Schema<InfrastructureEdit>),
   InstallWorkspace: ref((): Schema<InstallWorkspace> => obj({ definition: jsonObject }) as Schema<InstallWorkspace>),
   InstanceAuditEntry: ref((): Schema<InstanceAuditEntry> => obj({ action: str(), actor: orNull(str()), at: int(), detail: anything, id: int(), target: orNull(str()) }) as Schema<InstanceAuditEntry>),
-  InstanceFx: ref((): Schema<InstanceFx> => obj({ seasons: ref(() => decode.AllowedSeasons) }) as Schema<InstanceFx>),
-  InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: ref(() => decode.AuthInfo), card_uri: orNull(str()), e2ee: bool, e2ee_ds_key: orNull(str()), features: ref(() => decode.Features), fed: orNull(ref(() => decode.FedDiscovery)), fx: opt(ref(() => decode.InstanceFx)), host: str(), ice: ref(() => decode.Ice), id: str(), instance_url: str(), jwks_uri: str(), limits: ref(() => decode.Limits), mark_url: orNull(str()), name: str(), oauth: orNull(ref(() => decode.OAuthInfo)), peerjs_url: opt(str()), plugins: opt(arr(ref(() => decode.ServerPlugin))), public_url: str(), sfu: bool, site: orNull(ref(() => decode.Site)), software: str(), trust: opt(ref(() => decode.TrustInfo)), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
-  Invite: ref((): Schema<Invite> => obj({ card: opt(ref(() => decode.InviteCard)), channel: orNull(ref(() => decode.Landing)), guests_only: opt(bool), inviter: orNull(ref(() => decode.UserRef)), member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(ref(() => decode.Message)), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: ref(() => decode.ServerSummaryLite), status: ref(() => decode.InviteStatus) }) as Schema<Invite>),
+  InstanceFx: ref((): Schema<InstanceFx> => obj({ seasons: decode.AllowedSeasons }) as Schema<InstanceFx>),
+  InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: decode.AuthInfo, card_uri: orNull(str()), e2ee: bool, e2ee_ds_key: orNull(str()), features: decode.Features, fed: orNull(decode.FedDiscovery), fx: opt(decode.InstanceFx), host: str(), ice: decode.Ice, id: str(), instance_url: str(), jwks_uri: str(), limits: decode.Limits, mark_url: orNull(str()), name: str(), oauth: orNull(decode.OAuthInfo), peerjs_url: opt(str()), plugins: opt(arr(decode.ServerPlugin)), public_url: str(), sfu: bool, site: orNull(decode.Site), software: str(), trust: opt(decode.TrustInfo), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
+  Invite: ref((): Schema<Invite> => obj({ card: opt(decode.InviteCard), channel: orNull(decode.Landing), guests_only: opt(bool), inviter: orNull(decode.UserRef), member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(decode.Message), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: decode.ServerSummaryLite, status: decode.InviteStatus }) as Schema<Invite>),
   InviteAnswer: ref((): Schema<InviteAnswer> => obj({ accept: bool, by: opt(nullable(str())) }) as Schema<InviteAnswer>),
-  InviteApplicationMember: ref((): Schema<InviteApplicationMember> => obj({ role: ref(() => decode.ApplicationRole), username: str() }) as Schema<InviteApplicationMember>),
-  InviteCard: ref((): Schema<InviteCard> => ref(() => decode.PreviewLayout) as Schema<InviteCard>),
+  InviteApplicationMember: ref((): Schema<InviteApplicationMember> => obj({ role: decode.ApplicationRole, username: str() }) as Schema<InviteApplicationMember>),
+  InviteCard: ref((): Schema<InviteCard> => decode.PreviewLayout as Schema<InviteCard>),
   InviteLinkInfo: ref((): Schema<InviteLinkInfo> => obj({ code: str(), custom: opt(bool), id: orNull(int()), path: str() }) as Schema<InviteLinkInfo>),
   InviteStatus: ref((): Schema<InviteStatus> => choice('member', 'banned', 'joinable', 'readable') as Schema<InviteStatus>),
   IpfsPin: ref((): Schema<IpfsPin> => obj({ cid: str(), expires_at: int(), padded_size: int(), pin: str(), receipt: str() }) as Schema<IpfsPin>),
@@ -10634,47 +9504,47 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   IpfsRead: ref((): Schema<IpfsRead> => obj({ receipt: str() }) as Schema<IpfsRead>),
   IssuedApplicationSecret: ref((): Schema<IssuedApplicationSecret> => obj({ id: str(), secret: str() }) as Schema<IssuedApplicationSecret>),
   IssuedPassword: ref((): Schema<IssuedPassword> => obj({ expires_at: orNull(int()), temp_password: str() }) as Schema<IssuedPassword>),
-  IssuedRegistrationCode: ref((): Schema<IssuedRegistrationCode> => obj({ code: str(), registration: ref(() => decode.RegistrationCode) }) as Schema<IssuedRegistrationCode>),
-  IssuedToken: ref((): Schema<IssuedToken> => obj({ secret: str(), token: ref(() => decode.PersonalToken) }) as Schema<IssuedToken>),
+  IssuedRegistrationCode: ref((): Schema<IssuedRegistrationCode> => obj({ code: str(), registration: decode.RegistrationCode }) as Schema<IssuedRegistrationCode>),
+  IssuedToken: ref((): Schema<IssuedToken> => obj({ secret: str(), token: decode.PersonalToken }) as Schema<IssuedToken>),
   IssuedWebhook: ref((): Schema<IssuedWebhook> => obj({ channel: int(), id: int(), server: str(), url: str() }) as Schema<IssuedWebhook>),
   ItemIn: ref((): Schema<ItemIn> => obj({ data: str(), item: str(), kind: str(), version: int() }) as Schema<ItemIn>),
   ItemOut: ref((): Schema<ItemOut> => obj({ data: str(), item: str(), kind: str(), updated_at: int(), version: int() }) as Schema<ItemOut>),
   ItemsOut: ref((): Schema<ItemsOut> => obj({ bytes: int() }) as Schema<ItemsOut>),
-  ItemsPut: ref((): Schema<ItemsPut> => obj({ items: arr(ref(() => decode.ItemIn)) }) as Schema<ItemsPut>),
+  ItemsPut: ref((): Schema<ItemsPut> => obj({ items: arr(decode.ItemIn) }) as Schema<ItemsPut>),
   JobState: ref((): Schema<JobState> => choice('running', 'done', 'failed') as Schema<JobState>),
   JobStatus: ref((): Schema<JobStatus> => choice('running', 'done', 'cancelled', 'failed') as Schema<JobStatus>),
   JoinMode: ref((): Schema<JoinMode> => choice('name', 'invite', 'password', 'closed') as Schema<JoinMode>),
   JoinOnboarding: ref((): Schema<JoinOnboarding> => obj({ answers: opt(record(arr(str()))), application: opt(record(str())), rules_version: opt(nullable(int())) }) as Schema<JoinOnboarding>),
   JoinPause: ref((): Schema<JoinPause> => obj({ until: nullable(int()) }) as Schema<JoinPause>),
-  JoinReq: ref((): Schema<JoinReq> => obj({ onboarding: opt(nullable(ref(() => decode.JoinOnboarding))), password: opt(nullable(str())), widget: opt(bool) }) as Schema<JoinReq>),
+  JoinReq: ref((): Schema<JoinReq> => obj({ onboarding: opt(nullable(decode.JoinOnboarding)), password: opt(nullable(str())), widget: opt(bool) }) as Schema<JoinReq>),
   JoinedVia: ref((): Schema<JoinedVia> => obj({ id: int(), kind: opt(str()), label: orNull(str()) }) as Schema<JoinedVia>),
   KeptSpace: ref((): Schema<KeptSpace> => obj({ bytes: int(), full: bool, limit: int() }) as Schema<KeptSpace>),
   KeyPackageCount: ref((): Schema<KeyPackageCount> => obj({ count: int() }) as Schema<KeyPackageCount>),
   KeyPackagesUp: ref((): Schema<KeyPackagesUp> => obj({ keypackages: arr(str()), last_resort: opt(nullable(str())) }) as Schema<KeyPackagesUp>),
   Landing: ref((): Schema<Landing> => obj({ id: int(), name: str(), sensitive: bool }) as Schema<Landing>),
-  LayoutCategory: ref((): Schema<LayoutCategory> => obj({ channels: arr(int()), id: int(), name: str(), style: opt(ref(() => decode.CategoryStyle)) }) as Schema<LayoutCategory>),
-  LayoutReq: ref((): Schema<LayoutReq> => obj({ categories: arr(ref(() => decode.CategoryOrder)), separators: opt(nullable(arr(ref(() => decode.SeparatorPlace)))), uncategorized: arr(int()), version: int() }) as Schema<LayoutReq>),
-  Leaderboard: ref((): Schema<Leaderboard> => obj({ counter: str(), counters: arr(str()), entries: arr(ref(() => decode.LeaderboardEntry)), hidden: bool, me: orNull(ref(() => decode.LeaderboardEntry)), next: orNull(str()) }) as Schema<Leaderboard>),
+  LayoutCategory: ref((): Schema<LayoutCategory> => obj({ channels: arr(int()), id: int(), name: str(), style: opt(decode.CategoryStyle) }) as Schema<LayoutCategory>),
+  LayoutReq: ref((): Schema<LayoutReq> => obj({ categories: arr(decode.CategoryOrder), separators: opt(nullable(arr(decode.SeparatorPlace))), uncategorized: arr(int()), version: int() }) as Schema<LayoutReq>),
+  Leaderboard: ref((): Schema<Leaderboard> => obj({ counter: str(), counters: arr(str()), entries: arr(decode.LeaderboardEntry), hidden: bool, me: orNull(decode.LeaderboardEntry), next: orNull(str()) }) as Schema<Leaderboard>),
   LeaderboardEntry: ref((): Schema<LeaderboardEntry> => obj({ level: orNull(int()), rank: int(), username: str(), value: int() }) as Schema<LeaderboardEntry>),
   LeaderboardHidden: ref((): Schema<LeaderboardHidden> => obj({ hidden: bool }) as Schema<LeaderboardHidden>),
   LetterBackup: ref((): Schema<LetterBackup> => obj({ data: str(), public: str(), version: int() }) as Schema<LetterBackup>),
   LetterBlob: ref((): Schema<LetterBlob> => obj({ data: str() }) as Schema<LetterBlob>),
   LetterIssuerKey: ref((): Schema<LetterIssuerKey> => obj({ kid: str(), public: str() }) as Schema<LetterIssuerKey>),
-  LetterIssuerKeys: ref((): Schema<LetterIssuerKeys> => obj({ issuer: str(), keys: arr(ref(() => decode.LetterIssuerKey)) }) as Schema<LetterIssuerKeys>),
+  LetterIssuerKeys: ref((): Schema<LetterIssuerKeys> => obj({ issuer: str(), keys: arr(decode.LetterIssuerKey) }) as Schema<LetterIssuerKeys>),
   LetterLookup: ref((): Schema<LetterLookup> => obj({ key: orNull(str()) }) as Schema<LetterLookup>),
-  LetterMessage: ref((): Schema<LetterMessage> => obj({ author: str(), bcc: opt(arr(str())), body: orNull(str()), cc: arr(str()), cid: str(), from: str(), hidden: bool, id: str(), mixed_files: opt(arr(ref(() => decode.MixedFile))), mixed_gap: opt(str()), mixed_salt: orNull(str()), parent: orNull(str()), read: bool, reasons: str(), request: bool, sealed: orNull(ref(() => decode.SealedCopy)), snapshots: opt(arr(ref(() => decode.ForwardSnapshot))), subject: str(), to: arr(str()), ts: int() }) as Schema<LetterMessage>),
-  LetterPublication: ref((): Schema<LetterPublication> => obj({ backup: ref(() => decode.LetterBackup), key: str() }) as Schema<LetterPublication>),
+  LetterMessage: ref((): Schema<LetterMessage> => obj({ author: str(), bcc: opt(arr(str())), body: orNull(str()), cc: arr(str()), cid: str(), from: str(), hidden: bool, id: str(), mixed_files: opt(arr(decode.MixedFile)), mixed_gap: opt(str()), mixed_salt: orNull(str()), parent: orNull(str()), read: bool, reasons: str(), request: bool, sealed: orNull(decode.SealedCopy), snapshots: opt(arr(decode.ForwardSnapshot)), subject: str(), to: arr(str()), ts: int() }) as Schema<LetterMessage>),
+  LetterPublication: ref((): Schema<LetterPublication> => obj({ backup: decode.LetterBackup, key: str() }) as Schema<LetterPublication>),
   LetterRecipient: ref((): Schema<LetterRecipient> => obj({ address: str(), wrap: str() }) as Schema<LetterRecipient>),
-  LetterReportReq: ref((): Schema<LetterReportReq> => obj({ core: str(), forward: opt(bool), include_note: opt(bool), key: str(), note: str(), reason: opt(nullable(str())), scope: opt(ref(() => decode.ForwardScope)) }) as Schema<LetterReportReq>),
-  LetterRule: ref((): Schema<LetterRule> => obj({ action: ref(() => decode.LetterRuleAction), enabled: bool, field: ref(() => decode.LetterRuleField), label: opt(nullable(str())), pattern: str(), stop: bool }) as Schema<LetterRule>),
+  LetterReportReq: ref((): Schema<LetterReportReq> => obj({ core: str(), forward: opt(bool), include_note: opt(bool), key: str(), note: str(), reason: opt(nullable(str())), scope: opt(decode.ForwardScope) }) as Schema<LetterReportReq>),
+  LetterRule: ref((): Schema<LetterRule> => obj({ action: decode.LetterRuleAction, enabled: bool, field: decode.LetterRuleField, label: opt(nullable(str())), pattern: str(), stop: bool }) as Schema<LetterRule>),
   LetterRuleAction: ref((): Schema<LetterRuleAction> => choice('archive', 'mute', 'pin', 'mark_read', 'label') as Schema<LetterRuleAction>),
   LetterRuleField: ref((): Schema<LetterRuleField> => choice('sender', 'to', 'domain', 'remote', 'has_files', 'subject', 'body') as Schema<LetterRuleField>),
-  LetterRules: ref((): Schema<LetterRules> => obj({ rules: arr(ref(() => decode.LetterRule)) }) as Schema<LetterRules>),
+  LetterRules: ref((): Schema<LetterRules> => obj({ rules: arr(decode.LetterRule) }) as Schema<LetterRules>),
   LetterSummary: ref((): Schema<LetterSummary> => obj({ author: opt(str()), cid: str(), count: int(), folder: str(), follow_up_at: orNull(int()), has_files: opt(bool), labels: opt(arr(str())), last_at: int(), muted: opt(bool), pinned: opt(bool), snippet: str(), snooze_until: orNull(int()), subject: str(), unread: bool }) as Schema<LetterSummary>),
-  LetterThread: ref((): Schema<LetterThread> => obj({ cid: str(), folder: str(), follow_up_at: orNull(int()), left: opt(bool), messages: arr(ref(() => decode.LetterMessage)), muted: bool, pinned: bool, snooze_until: orNull(int()), subject: str(), unread: int() }) as Schema<LetterThread>),
+  LetterThread: ref((): Schema<LetterThread> => obj({ cid: str(), folder: str(), follow_up_at: orNull(int()), left: opt(bool), messages: arr(decode.LetterMessage), muted: bool, pinned: bool, snooze_until: orNull(int()), subject: str(), unread: int() }) as Schema<LetterThread>),
   LetterTimerReq: ref((): Schema<LetterTimerReq> => obj({ follow_up_at: opt(nullable(int())), snooze_until: opt(nullable(int())) }) as Schema<LetterTimerReq>),
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
-  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), bulk: opt(ref(() => decode.BulkLimits)), catch_up_delay_ms: int(), e2ee: opt(ref(() => decode.E2eeLimits)), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), message_rate_burst: opt(int()), message_rate_per_minute: opt(int()), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), screen_share: opt(ref(() => decode.ScreenShareLimits)), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
+  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), bulk: opt(decode.BulkLimits), catch_up_delay_ms: int(), e2ee: opt(decode.E2eeLimits), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), message_rate_burst: opt(int()), message_rate_per_minute: opt(int()), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), screen_share: opt(decode.ScreenShareLimits), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
   Link: ref((): Schema<Link> => obj({ label: str(), url: str() }) as Schema<Link>),
   LinkPreview: ref((): Schema<LinkPreview> => obj({ description: orNull(str()), image: orNull(str()), site_name: orNull(str()), title: orNull(str()), url: str() }) as Schema<LinkPreview>),
   LinkPreviewsReq: ref((): Schema<LinkPreviewsReq> => obj({ urls: arr(str()) }) as Schema<LinkPreviewsReq>),
@@ -10683,81 +9553,81 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LinkedProvider: ref((): Schema<LinkedProvider> => obj({ can_unlink: bool, linked_at: int(), name: str(), provider: str() }) as Schema<LinkedProvider>),
   LocalDelivery: ref((): Schema<LocalDelivery> => obj({ status: str(), to: str() }) as Schema<LocalDelivery>),
   LocateBatchReq: ref((): Schema<LocateBatchReq> => obj({ expected: opt(record(str())), ids: arr(int()) }) as Schema<LocateBatchReq>),
-  LocatedRoom: ref((): Schema<LocatedRoom> => union(obj({ kind: choice('server'), server: ref(() => decode.LocatedServer) }), obj({ channel_id: int(), channel_name: str(), e2ee: opt(bool), kind: choice('channel'), sensitive: bool, server: ref(() => decode.LocatedServer) }), obj({ dm_id: int(), kind: choice('dm'), username: str() })) as Schema<LocatedRoom>),
-  LocatedServer: ref((): Schema<LocatedServer> => obj({ display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<LocatedServer>),
-  LocationResult: ref((): Schema<LocationResult> => union(ref(() => decode.MessagePlace), ref(() => decode.MessageLocation)) as Schema<LocationResult>),
+  LocatedRoom: ref((): Schema<LocatedRoom> => union(obj({ kind: choice('server'), server: decode.LocatedServer }), obj({ channel_id: int(), channel_name: str(), e2ee: opt(bool), kind: choice('channel'), sensitive: bool, server: decode.LocatedServer }), obj({ dm_id: int(), kind: choice('dm'), username: str() })) as Schema<LocatedRoom>),
+  LocatedServer: ref((): Schema<LocatedServer> => obj({ display_name: str(), icon_image: orNull(str()), icon_kind: decode.IconKind, name: str() }) as Schema<LocatedServer>),
+  LocationResult: ref((): Schema<LocationResult> => union(decode.MessagePlace, decode.MessageLocation) as Schema<LocationResult>),
   LoginReq: ref((): Schema<LoginReq> => obj({ code: opt(nullable(str())), device: opt(nullable(str())), password: opt(nullable(str())), remember: opt(nullable(bool)), username: str(), words: opt(nullable(arr(str()))) }) as Schema<LoginReq>),
   LogoutDelivery: ref((): Schema<LogoutDelivery> => obj({ attempts: int(), created_at: int(), finished_at: orNull(int()), id: int(), last_code: orNull(int()), last_error: orNull(str()), status: str() }) as Schema<LogoutDelivery>),
   LogoutForm: ref((): Schema<LogoutForm> => obj({ logout_token: str() }) as Schema<LogoutForm>),
   LogoutResp: ref((): Schema<LogoutResp> => obj({ end_session_url: orNull(str()), ok: bool }) as Schema<LogoutResp>),
   LogoutResult: ref((): Schema<LogoutResult> => obj({ redirect_to: orNull(str()) }) as Schema<LogoutResult>),
   LogoutReview: ref((): Schema<LogoutReview> => obj({ hinted: bool, matches: bool, name: str() }) as Schema<LogoutReview>),
-  Me: ref((): Schema<Me> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), can_create_servers: bool, delete_at: orNull(int()), display_name: str(), dms: arr(ref(() => decode.DmSummary)), dms_cursor: orNull(str()), dms_more: bool, has_password: bool, is_site_admin: bool, password_kind: choice('text', 'words'), password_temporary: orNull(ref(() => decode.TempView)), protections: opt(ref(() => decode.ProtectionSummary)), reply_preference: opt(ref(() => decode.ReplyPreference)), servers: arr(ref(() => decode.ServerSummary)), servers_cursor: orNull(str()), servers_more: bool, two_factor: opt(bool), username: str() }) as Schema<Me>),
-  MePatch: ref((): Schema<MePatch> => obj({ appear_offline: opt(nullable(bool)), avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), display_name: opt(nullable(str())), reply_preference: opt(nullable(ref(() => decode.ReplyPreference))) }) as Schema<MePatch>),
-  MeUpdated: ref((): Schema<MeUpdated> => merged(ref(() => decode.UserRef), obj({ appear_offline: bool, banner_color: orNull(str()), bio: orNull(str()) })) as Schema<MeUpdated>),
+  Me: ref((): Schema<Me> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: decode.AvatarKind, banner_color: orNull(str()), bio: orNull(str()), can_create_servers: bool, delete_at: orNull(int()), display_name: str(), dms: arr(decode.DmSummary), dms_cursor: orNull(str()), dms_more: bool, has_password: bool, is_site_admin: bool, password_kind: choice('text', 'words'), password_temporary: orNull(decode.TempView), protections: opt(decode.ProtectionSummary), reply_preference: opt(decode.ReplyPreference), servers: arr(decode.ServerSummary), servers_cursor: orNull(str()), servers_more: bool, two_factor: opt(bool), username: str() }) as Schema<Me>),
+  MePatch: ref((): Schema<MePatch> => obj({ appear_offline: opt(nullable(bool)), avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(decode.AvatarKind)), banner_color: opt(nullable(str())), bio: opt(nullable(str())), display_name: opt(nullable(str())), reply_preference: opt(nullable(decode.ReplyPreference)) }) as Schema<MePatch>),
+  MeUpdated: ref((): Schema<MeUpdated> => merged(decode.UserRef, obj({ appear_offline: bool, banner_color: orNull(str()), bio: orNull(str()) })) as Schema<MeUpdated>),
   MediaCookie: ref((): Schema<MediaCookie> => obj({ credential: str(), expires_at: int() }) as Schema<MediaCookie>),
   MediaKind: ref((): Schema<MediaKind> => choice('server', 'p2p') as Schema<MediaKind>),
   MediaPlacement: ref((): Schema<MediaPlacement> => obj({ cid: orNull(str()), class: str(), exposure: str(), padded_size: int(), store: str(), tier: orNull(str()) }) as Schema<MediaPlacement>),
-  MediaRef: ref((): Schema<MediaRef> => obj({ alt: orNull(str()), expires_at: orNull(int()), filename: str(), hoster: orNull(str()), id: str(), kind: ref(() => decode.MediaKind), mime: orNull(str()), placeholder: orNull(ref(() => decode.FilePlaceholder)), placement: opt(ref(() => decode.MediaPlacement)), removed: bool, removed_by_author: bool, sha256: orNull(str()), size: orNull(int()), spoiler: bool }) as Schema<MediaRef>),
-  Member: ref((): Schema<Member> => merged(ref(() => decode.UserRef), obj({ invited_by: orNull(str()), is_admin: bool, is_creator: bool, joined_via: orNull(ref(() => decode.JoinedVia)), online: bool, perms: mask, profile: orNull(ref(() => decode.MemberLook)), role_ids: arr(int()), timeout: orNull(ref(() => decode.MemberTimeout)) })) as Schema<Member>),
+  MediaRef: ref((): Schema<MediaRef> => obj({ alt: orNull(str()), expires_at: orNull(int()), filename: str(), hoster: orNull(str()), id: str(), kind: decode.MediaKind, mime: orNull(str()), placeholder: orNull(decode.FilePlaceholder), placement: opt(decode.MediaPlacement), removed: bool, removed_by_author: bool, sha256: orNull(str()), size: orNull(int()), spoiler: bool }) as Schema<MediaRef>),
+  Member: ref((): Schema<Member> => merged(decode.UserRef, obj({ invited_by: orNull(str()), is_admin: bool, is_creator: bool, joined_via: orNull(decode.JoinedVia), online: bool, perms: mask, profile: orNull(decode.MemberLook), role_ids: arr(int()), timeout: orNull(decode.MemberTimeout) })) as Schema<Member>),
   MemberCounter: ref((): Schema<MemberCounter> => obj({ name: str(), value: int() }) as Schema<MemberCounter>),
-  MemberFacts: ref((): Schema<MemberFacts> => obj({ is_admin: bool, is_creator: bool, joined_at: int(), online: bool, perms: mask, profile: orNull(ref(() => decode.MemberLook)), profile_locked_until: orNull(int()), role_ids: arr(int()), roles: arr(ref(() => decode.Role)), timeout: orNull(ref(() => decode.MemberTimeout)) }) as Schema<MemberFacts>),
-  MemberGate: ref((): Schema<MemberGate> => obj({ missing: arr(jsonObject), state: ref(() => decode.GateState) }) as Schema<MemberGate>),
-  MemberHit: ref((): Schema<MemberHit> => merged(ref(() => decode.Member), obj({ created_at: orNull(int()), joined_at: int() })) as Schema<MemberHit>),
-  MemberLook: ref((): Schema<MemberLook> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: orNull(ref(() => decode.AvatarKind)), name: orNull(str()) }) as Schema<MemberLook>),
+  MemberFacts: ref((): Schema<MemberFacts> => obj({ is_admin: bool, is_creator: bool, joined_at: int(), online: bool, perms: mask, profile: orNull(decode.MemberLook), profile_locked_until: orNull(int()), role_ids: arr(int()), roles: arr(decode.Role), timeout: orNull(decode.MemberTimeout) }) as Schema<MemberFacts>),
+  MemberGate: ref((): Schema<MemberGate> => obj({ missing: arr(jsonObject), state: decode.GateState }) as Schema<MemberGate>),
+  MemberHit: ref((): Schema<MemberHit> => merged(decode.Member, obj({ created_at: orNull(int()), joined_at: int() })) as Schema<MemberHit>),
+  MemberLook: ref((): Schema<MemberLook> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: orNull(decode.AvatarKind), name: orNull(str()) }) as Schema<MemberLook>),
   MemberNote: ref((): Schema<MemberNote> => obj({ author: orNull(str()), created_at: int(), id: int(), note: str(), username: str() }) as Schema<MemberNote>),
   MemberNoteReq: ref((): Schema<MemberNoteReq> => obj({ note: str() }) as Schema<MemberNoteReq>),
-  MemberPreview: ref((): Schema<MemberPreview> => obj({ layout: ref(() => decode.PreviewLayout), revision: int() }) as Schema<MemberPreview>),
+  MemberPreview: ref((): Schema<MemberPreview> => obj({ layout: decode.PreviewLayout, revision: int() }) as Schema<MemberPreview>),
   MemberSort: ref((): Schema<MemberSort> => choice('name', 'joined_desc', 'joined_asc', 'created_desc', 'created_asc') as Schema<MemberSort>),
   MemberTimeout: ref((): Schema<MemberTimeout> => obj({ reason: orNull(str()), remaining: int(), until: int() }) as Schema<MemberTimeout>),
   MentionKind: ref((): Schema<MentionKind> => choice('users', 'roles', 'everyone') as Schema<MentionKind>),
   MeshDevice: ref((): Schema<MeshDevice> => obj({ device_id: str(), id: int(), node_num: int(), scopes: arr(str()) }) as Schema<MeshDevice>),
-  MeshDevices: ref((): Schema<MeshDevices> => obj({ days_kept: int(), devices: arr(ref(() => decode.MeshDevice)), instance_id: str(), kem_public: str(), rate_secs: int() }) as Schema<MeshDevices>),
+  MeshDevices: ref((): Schema<MeshDevices> => obj({ days_kept: int(), devices: arr(decode.MeshDevice), instance_id: str(), kem_public: str(), rate_secs: int() }) as Schema<MeshDevices>),
   MeshMember: ref((): Schema<MeshMember> => obj({ account: str(), pairing: str(), send: bool }) as Schema<MeshMember>),
-  MeshMembers: ref((): Schema<MeshMembers> => obj({ next: orNull(int()), pairings: arr(ref(() => decode.MeshMember)) }) as Schema<MeshMembers>),
+  MeshMembers: ref((): Schema<MeshMembers> => obj({ next: orNull(int()), pairings: arr(decode.MeshMember) }) as Schema<MeshMembers>),
   MeshOptions: ref((): Schema<MeshOptions> => obj({ mesh: bool, mesh_days_ahead: int(), mesh_days_kept: int(), mesh_held_per_hour: int(), mesh_rate_secs: int(), mesh_uplink: bool, mesh_uplink_per_min: int() }) as Schema<MeshOptions>),
   MeshPair: ref((): Schema<MeshPair> => obj({ ciphertext: str(), device_id: str(), node_num: int(), scopes: arr(str()) }) as Schema<MeshPair>),
-  MeshPaired: ref((): Schema<MeshPaired> => obj({ id: int(), scopes: arr(ref(() => decode.MeshScope)) }) as Schema<MeshPaired>),
+  MeshPaired: ref((): Schema<MeshPaired> => obj({ id: int(), scopes: arr(decode.MeshScope) }) as Schema<MeshPaired>),
   MeshResult: ref((): Schema<MeshResult> => obj({ message_id: orNull(int()), status: str() }) as Schema<MeshResult>),
-  MeshResults: ref((): Schema<MeshResults> => obj({ results: arr(ref(() => decode.MeshResult)) }) as Schema<MeshResults>),
+  MeshResults: ref((): Schema<MeshResults> => obj({ results: arr(decode.MeshResult) }) as Schema<MeshResults>),
   MeshRoot: ref((): Schema<MeshRoot> => obj({ day: int(), floor: orNull(int()), row: int(), wire: str() }) as Schema<MeshRoot>),
-  MeshScope: ref((): Schema<MeshScope> => obj({ members: ref(() => decode.MeshMembers), pairing: str(), roots: arr(ref(() => decode.MeshRoot)), scope: str(), send: bool }) as Schema<MeshScope>),
+  MeshScope: ref((): Schema<MeshScope> => obj({ members: decode.MeshMembers, pairing: str(), roots: arr(decode.MeshRoot), scope: str(), send: bool }) as Schema<MeshScope>),
   MeshSetting: ref((): Schema<MeshSetting> => obj({ device: int(), enabled: bool, scope: str() }) as Schema<MeshSetting>),
   MeshSettings: ref((): Schema<MeshSettings> => obj({ device: orNull(int()), scopes: arr(str()) }) as Schema<MeshSettings>),
   MeshUpload: ref((): Schema<MeshUpload> => obj({ device: int(), frames: arr(str()) }) as Schema<MeshUpload>),
-  Message: ref((): Schema<Message> => obj({ annotations: opt(arr(ref(() => decode.Annotation))), annotations_more: opt(bool), author: ref(() => decode.UserRef), call: orNull(ref(() => decode.CallLog)), channel_id: orNull(int()), components: opt(arr(arr(jsonObject))), content: str(), created_at: int(), dm_id: orNull(int()), e2ee: opt(ref(() => decode.MessageE2ee)), edited_at: orNull(int()), embeds: arr(ref(() => decode.Embed)), embeds_hidden: opt(bool), expires_at: orNull(int()), follow: opt(ref(() => decode.MessageFollow)), forward: orNull(ref(() => decode.ForwardRef)), group_mentions: opt(arr(ref(() => decode.GroupMention))), id: int(), kind: str(), media: orNull(ref(() => decode.MediaRef)), no_previews: opt(bool), pin_message_id: orNull(int()), pinned_at: orNull(int()), poll: orNull(ref(() => decode.Poll)), publish_missed: opt(bool), published_at: opt(int()), reactions: opt(arr(ref(() => decode.Reaction))), reply_count: int(), reply_to: orNull(ref(() => decode.ReplyRef)), rich_embeds: opt(arr(ref(() => decode.RichEmbed))), thread_root_id: orNull(int()), unreadable: opt(bool), webhook: orNull(ref(() => decode.MessageWebhook)) }) as Schema<Message>),
-  MessageE2ee: ref((): Schema<MessageE2ee> => obj({ device: str(), env: str(), epoch: int(), expires_at: orNull(int()), frank: str(), group: str(), media: orNull(ref(() => decode.MediaRef)), sender_leaf: int(), timer: int() }) as Schema<MessageE2ee>),
+  Message: ref((): Schema<Message> => obj({ annotations: opt(arr(decode.Annotation)), annotations_more: opt(bool), author: decode.UserRef, call: orNull(decode.CallLog), channel_id: orNull(int()), components: opt(arr(arr(jsonObject))), content: str(), created_at: int(), dm_id: orNull(int()), e2ee: opt(decode.MessageE2ee), edited_at: orNull(int()), embeds: arr(decode.Embed), embeds_hidden: opt(bool), expires_at: orNull(int()), follow: opt(decode.MessageFollow), forward: orNull(decode.ForwardRef), group_mentions: opt(arr(decode.GroupMention)), id: int(), kind: str(), media: orNull(decode.MediaRef), no_previews: opt(bool), pin_message_id: orNull(int()), pinned_at: orNull(int()), poll: orNull(decode.Poll), publish_missed: opt(bool), published_at: opt(int()), reactions: opt(arr(decode.Reaction)), reply_count: int(), reply_to: orNull(decode.ReplyRef), rich_embeds: opt(arr(decode.RichEmbed)), thread_root_id: orNull(int()), unreadable: opt(bool), webhook: orNull(decode.MessageWebhook) }) as Schema<Message>),
+  MessageE2ee: ref((): Schema<MessageE2ee> => obj({ device: str(), env: str(), epoch: int(), expires_at: orNull(int()), frank: str(), group: str(), media: orNull(decode.MediaRef), sender_leaf: int(), timer: int() }) as Schema<MessageE2ee>),
   MessageFollow: ref((): Schema<MessageFollow> => obj({ channel: str(), follow_id: orNull(int()), published_at: int(), server: str(), source_id: orNull(int()) }) as Schema<MessageFollow>),
-  MessageLocation: ref((): Schema<MessageLocation> => obj({ author: ref(() => decode.UserRef), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), forward: orNull(ref(() => decode.ForwardRef)), forwarded: bool, has_media: bool, id: int(), kind: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<MessageLocation>),
-  MessagePlace: ref((): Schema<MessagePlace> => obj({ channel_id: orNull(int()), dm_id: orNull(int()), server: orNull(str()), shown: orNull(ref(() => decode.ShownSource)), thread_root_id: orNull(int()) }) as Schema<MessagePlace>),
-  MessageWebhook: ref((): Schema<MessageWebhook> => obj({ embeds: opt(arr(ref(() => decode.RichEmbed))), id: int() }) as Schema<MessageWebhook>),
-  MetadataPreview: ref((): Schema<MetadataPreview> => obj({ fetched_at: int(), settings: ref(() => decode.ApplicationSettings), url: str() }) as Schema<MetadataPreview>),
+  MessageLocation: ref((): Schema<MessageLocation> => obj({ author: decode.UserRef, channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), forward: orNull(decode.ForwardRef), forwarded: bool, has_media: bool, id: int(), kind: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<MessageLocation>),
+  MessagePlace: ref((): Schema<MessagePlace> => obj({ channel_id: orNull(int()), dm_id: orNull(int()), server: orNull(str()), shown: orNull(decode.ShownSource), thread_root_id: orNull(int()) }) as Schema<MessagePlace>),
+  MessageWebhook: ref((): Schema<MessageWebhook> => obj({ embeds: opt(arr(decode.RichEmbed)), id: int() }) as Schema<MessageWebhook>),
+  MetadataPreview: ref((): Schema<MetadataPreview> => obj({ fetched_at: int(), settings: decode.ApplicationSettings, url: str() }) as Schema<MetadataPreview>),
   MetadataRequest: ref((): Schema<MetadataRequest> => obj({ url: str() }) as Schema<MetadataRequest>),
   Minute: ref((): Schema<Minute> => obj({ challenges: int(), failed: int(), minute: int(), refused: int(), tokens: int(), waits: int() }) as Schema<Minute>),
   MixedFile: ref((): Schema<MixedFile> => obj({ name: str(), root: str(), size: int() }) as Schema<MixedFile>),
   MixedLetterBlob: ref((): Schema<MixedLetterBlob> => obj({ data: str() }) as Schema<MixedLetterBlob>),
   MixedLetterReq: ref((): Schema<MixedLetterReq> => obj({ bcc: opt(arr(str())), carrier: opt(nullable(str())), files: opt(arr(str())), object: str(), path: opt(arr(str())), snapshots: opt(arr(str())) }) as Schema<MixedLetterReq>),
-  MixedLetterResult: ref((): Schema<MixedLetterResult> => obj({ created: ref(() => decode.CreatedLetter), path: arr(str()), snapshots: opt(arr(str())) }) as Schema<MixedLetterResult>),
+  MixedLetterResult: ref((): Schema<MixedLetterResult> => obj({ created: decode.CreatedLetter, path: arr(str()), snapshots: opt(arr(str())) }) as Schema<MixedLetterResult>),
   MobileApplications: ref((): Schema<MobileApplications> => obj({ apns: orNull(str()), fcm: orNull(str()) }) as Schema<MobileApplications>),
   MobileTransport: ref((): Schema<MobileTransport> => choice('apns', 'fcm') as Schema<MobileTransport>),
   ModAction: ref((): Schema<ModAction> => choice('delete', 'timeout', 'kick', 'ban', 'delete_server', 'ban_owner') as Schema<ModAction>),
   Mode: ref((): Schema<Mode> => choice('public_read', 'public_chat', 'members', 'read_link', 'voice') as Schema<Mode>),
   ModerateApplication: ref((): Schema<ModerateApplication> => union(obj({ action: choice('pause') }), obj({ action: choice('resume') }), obj({ action: choice('verify') }), obj({ action: choice('unverify') }), obj({ action: choice('assign_owner'), username: str() }), obj({ action: choice('remove_lapsed_owner'), uid: int() }), obj({ action: choice('permission'), enabled: bool, scope: str() }), obj({ action: choice('delete') })) as Schema<ModerateApplication>),
   ModeratorEntry: ref((): Schema<ModeratorEntry> => obj({ subject: str() }) as Schema<ModeratorEntry>),
-  MoreTime: ref((): Schema<MoreTime> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody), until: int() }) as Schema<MoreTime>),
+  MoreTime: ref((): Schema<MoreTime> => obj({ key: str(), reauth: decode.ReAuthBody, until: int() }) as Schema<MoreTime>),
   MoveClaim: ref((): Schema<MoveClaim> => obj({ expires_at: int(), limit_bytes: int(), seat: str(), slot: str() }) as Schema<MoveClaim>),
   MoveClaimReq: ref((): Schema<MoveClaimReq> => obj({ code: opt(nullable(str())), slot: opt(nullable(str())) }) as Schema<MoveClaimReq>),
   MoveGrant: ref((): Schema<MoveGrant> => obj({ expires_at: int(), grant: str(), id: str() }) as Schema<MoveGrant>),
   MoveRedeem: ref((): Schema<MoveRedeem> => obj({ grant: str(), sig: str() }) as Schema<MoveRedeem>),
   MoveSlot: ref((): Schema<MoveSlot> => obj({ code: str(), expires_at: int(), seat: str(), slot: str() }) as Schema<MoveSlot>),
-  MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
-  MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), mode: opt(ref(() => decode.ChannelMode)), picked: opt(arr(int())), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState), todos: opt(arr(str())), welcome_due: opt(bool), welcome_seen_at: orNull(int()) }) as Schema<MyOnboarding>),
+  MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: decode.UserRef }) as Schema<MutedReporter>),
+  MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), mode: opt(decode.ChannelMode), picked: opt(arr(int())), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: decode.GateState, todos: opt(arr(str())), welcome_due: opt(bool), welcome_seen_at: orNull(int()) }) as Schema<MyOnboarding>),
   NarrowGrant: ref((): Schema<NarrowGrant> => obj({ joins: opt(nullable(arr(str()))), scopes: opt(nullable(arr(str()))), servers: opt(nullable(arr(str()))) }) as Schema<NarrowGrant>),
   NetworkAuth: ref((): Schema<NetworkAuth> => obj({ enabled: bool, preset: orNull(str()) }) as Schema<NetworkAuth>),
-  NetworkCheck: ref((): Schema<NetworkCheck> => merged(ref(() => decode.NetworkSelf), obj({ address_group: str(), forward_auth: ref(() => decode.NetworkAuth), hints: arr(str()), page_pass: bool, peer_address: str(), peer_trusted: bool, proxy_protocol: str(), public_url_pinned: bool, source: str(), trust: ref(() => decode.NetworkTrust) })) as Schema<NetworkCheck>),
+  NetworkCheck: ref((): Schema<NetworkCheck> => merged(decode.NetworkSelf, obj({ address_group: str(), forward_auth: decode.NetworkAuth, hints: arr(str()), page_pass: bool, peer_address: str(), peer_trusted: bool, proxy_protocol: str(), public_url_pinned: bool, source: str(), trust: decode.NetworkTrust })) as Schema<NetworkCheck>),
   NetworkSelf: ref((): Schema<NetworkSelf> => obj({ client_address: str(), family: str(), host: str(), scheme: str(), via: str() }) as Schema<NetworkSelf>),
   NetworkTrust: ref((): Schema<NetworkTrust> => obj({ class: str(), enabled: bool, needs_token: bool, token: str() }) as Schema<NetworkTrust>),
-  NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), profile_id: opt(nullable(int())), servers: opt(arr(ref(() => decode.ServerEntry))), username: str() }) as Schema<NewAccountReq>),
+  NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), profile_id: opt(nullable(int())), servers: opt(arr(decode.ServerEntry)), username: str() }) as Schema<NewAccountReq>),
   NewAppGrant: ref((): Schema<NewAppGrant> => obj({ can_regrant: opt(bool), expires: opt(nullable(int())), priv: str(), scope: str(), who: str() }) as Schema<NewAppGrant>),
   NewAppReply: ref((): Schema<NewAppReply> => obj({ body: str() }) as Schema<NewAppReply>),
   NewAppShareLink: ref((): Schema<NewAppShareLink> => obj({ expires: opt(nullable(int())), max_uses: opt(nullable(int())), priv: str(), scope: str() }) as Schema<NewAppShareLink>),
@@ -10769,201 +9639,201 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewOutgoing: ref((): Schema<NewOutgoing> => obj({ events: arr(str()), name: str(), url: str() }) as Schema<NewOutgoing>),
   NewP2pHook: ref((): Schema<NewP2pHook> => obj({ hook: str(), ik: str(), room: str() }) as Schema<NewP2pHook>),
   NewP2pOut: ref((): Schema<NewP2pOut> => obj({ events: arr(str()), hook: str(), ik: str(), room: str(), url: str() }) as Schema<NewP2pOut>),
-  NewPassword: ref((): Schema<NewPassword> => obj({ channel_id: opt(nullable(int())), expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), guests_only: opt(bool), kind: opt(nullable(ref(() => decode.PasswordKind))), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())), reuse_id: opt(nullable(int())) }) as Schema<NewPassword>),
-  NewProfilePost: ref((): Schema<NewProfilePost> => obj({ activitypub: opt(nullable(bool)), audience: opt(ref(() => decode.ProfilePostAudience)), body: str(), content_warning: opt(nullable(str())), image_upload: opt(nullable(str())), media_alt: opt(nullable(str())), media_captions: opt(nullable(str())), media_upload: opt(nullable(str())), poll: opt(nullable(ref(() => decode.ProfilePollInput))), poster_upload: opt(nullable(str())), recommend: opt(nullable(bool)), remote: opt(nullable(bool)), reply_to: opt(nullable(int())), sensitive: opt(nullable(bool)) }) as Schema<NewProfilePost>),
+  NewPassword: ref((): Schema<NewPassword> => obj({ channel_id: opt(nullable(int())), expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), guests_only: opt(bool), kind: opt(nullable(decode.PasswordKind)), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())), reuse_id: opt(nullable(int())) }) as Schema<NewPassword>),
+  NewProfilePost: ref((): Schema<NewProfilePost> => obj({ activitypub: opt(nullable(bool)), audience: opt(decode.ProfilePostAudience), body: str(), content_warning: opt(nullable(str())), image_upload: opt(nullable(str())), media_alt: opt(nullable(str())), media_captions: opt(nullable(str())), media_upload: opt(nullable(str())), poll: opt(nullable(decode.ProfilePollInput)), poster_upload: opt(nullable(str())), recommend: opt(nullable(bool)), remote: opt(nullable(bool)), reply_to: opt(nullable(int())), sensitive: opt(nullable(bool)) }) as Schema<NewProfilePost>),
   NewReminderReq: ref((): Schema<NewReminderReq> => obj({ due_at: int(), message_id: opt(nullable(int())), note: opt(str()) }) as Schema<NewReminderReq>),
-  NewRoomEvent: ref((): Schema<NewRoomEvent> => obj({ description: opt(str()), ends_at: opt(nullable(int())), kind: opt(ref(() => decode.RoomEventKind)), location: opt(nullable(str())), repeat_starts: opt(arr(int())), starts_at: int(), title: str() }) as Schema<NewRoomEvent>),
-  NewSealJob: ref((): Schema<NewSealJob> => obj({ direction: ref(() => decode.Direction), place: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<NewSealJob>),
-  NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(ref(() => decode.SeparatorStyle)) }) as Schema<NewSeparatorReq>),
+  NewRoomEvent: ref((): Schema<NewRoomEvent> => obj({ description: opt(str()), ends_at: opt(nullable(int())), kind: opt(decode.RoomEventKind), location: opt(nullable(str())), repeat_starts: opt(arr(int())), starts_at: int(), title: str() }) as Schema<NewRoomEvent>),
+  NewSealJob: ref((): Schema<NewSealJob> => obj({ direction: decode.Direction, place: str(), reauth: decode.ReAuthBody }) as Schema<NewSealJob>),
+  NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(decode.SeparatorStyle) }) as Schema<NewSeparatorReq>),
   NewTag: ref((): Schema<NewTag> => obj({ color: opt(nullable(str())), emoji: opt(nullable(str())), moderated: opt(bool), name: str() }) as Schema<NewTag>),
-  NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: int(), name: str() }) as Schema<NewWebhook>),
+  NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(decode.AvatarKind)), channel_id: int(), name: str() }) as Schema<NewWebhook>),
   NoteBody: ref((): Schema<NoteBody> => obj({ text: str() }) as Schema<NoteBody>),
-  Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.NoticeKind), seen: bool, server: orNull(str()), spans: orNull(arr(ref(() => decode.FeedbackSpan))), text: str() }) as Schema<Notice>),
+  Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(decode.FeedbackJump), kind: decode.NoticeKind, seen: bool, server: orNull(str()), spans: orNull(arr(decode.FeedbackSpan)), text: str() }) as Schema<Notice>),
   NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder', 'scheduled', 'security', 'warning') as Schema<NoticeKind>),
-  NoticePage: ref((): Schema<NoticePage> => obj({ next: orNull(int()), notices: arr(ref(() => decode.Notice)) }) as Schema<NoticePage>),
-  NoticeResponse: ref((): Schema<NoticeResponse> => obj({ notice: orNull(ref(() => decode.SessionNotice)) }) as Schema<NoticeResponse>),
+  NoticePage: ref((): Schema<NoticePage> => obj({ next: orNull(int()), notices: arr(decode.Notice) }) as Schema<NoticePage>),
+  NoticeResponse: ref((): Schema<NoticeResponse> => obj({ notice: orNull(decode.SessionNotice) }) as Schema<NoticeResponse>),
   NoticesSeenReq: ref((): Schema<NoticesSeenReq> => obj({ ids: arr(int()) }) as Schema<NoticesSeenReq>),
   NotifyLevel: ref((): Schema<NotifyLevel> => choice('all', 'mentions', 'nothing') as Schema<NotifyLevel>),
   NotifyMuteUntil: ref((): Schema<NotifyMuteUntil> => union(choice('forever'), num()) as Schema<NotifyMuteUntil>),
-  NotifyRule: ref((): Schema<NotifyRule> => obj({ level: opt(nullable(ref(() => decode.NotifyLevel))), muteUntil: opt(nullable(ref(() => decode.NotifyMuteUntil))), suppressEveryone: opt(bool), suppressRoles: opt(bool) }) as Schema<NotifyRule>),
+  NotifyRule: ref((): Schema<NotifyRule> => obj({ level: opt(nullable(decode.NotifyLevel)), muteUntil: opt(nullable(decode.NotifyMuteUntil)), suppressEveryone: opt(bool), suppressRoles: opt(bool) }) as Schema<NotifyRule>),
   OAuthInfo: ref((): Schema<OAuthInfo> => obj({ issuer: str(), metadata_url: str() }) as Schema<OAuthInfo>),
   OAuthProblem: ref((): Schema<OAuthProblem> => obj({ error: str(), error_description: str() }) as Schema<OAuthProblem>),
   OkResp: ref((): Schema<OkResp> => obj({ ok: bool }) as Schema<OkResp>),
-  OnboardingChoice: ref((): Schema<OnboardingChoice> => obj({ channels: opt(arr(ref(() => decode.PlaceId))), description: opt(str()), emoji: opt(nullable(str())), id: opt(str()), label: opt(str()), roles: opt(arr(ref(() => decode.PlaceId))) }) as Schema<OnboardingChoice>),
-  OnboardingConfig: ref((): Schema<OnboardingConfig> => obj({ application: opt(arr(ref(() => decode.OnboardingPrompt))), default_channels: opt(arr(ref(() => decode.PlaceId))), enabled: opt(bool), land_channel: opt(nullable(ref(() => decode.PlaceId))), may_give: opt(arr(ref(() => decode.PlaceId))), member_role: opt(nullable(ref(() => decode.PlaceId))), pending_view: opt(ref(() => decode.OnboardingPendingView)), questions: opt(arr(ref(() => decode.OnboardingQuestion))), requirements: opt(ref(() => decode.OnboardingRequirements)), rules: opt(ref(() => decode.OnboardingRules)), waiting_room: opt(arr(ref(() => decode.PlaceId))), waiting_talk: opt(bool), welcome: opt(ref(() => decode.OnboardingWelcome)) }) as Schema<OnboardingConfig>),
+  OnboardingChoice: ref((): Schema<OnboardingChoice> => obj({ channels: opt(arr(decode.PlaceId)), description: opt(str()), emoji: opt(nullable(str())), id: opt(str()), label: opt(str()), roles: opt(arr(decode.PlaceId)) }) as Schema<OnboardingChoice>),
+  OnboardingConfig: ref((): Schema<OnboardingConfig> => obj({ application: opt(arr(decode.OnboardingPrompt)), default_channels: opt(arr(decode.PlaceId)), enabled: opt(bool), land_channel: opt(nullable(decode.PlaceId)), may_give: opt(arr(decode.PlaceId)), member_role: opt(nullable(decode.PlaceId)), pending_view: opt(decode.OnboardingPendingView), questions: opt(arr(decode.OnboardingQuestion)), requirements: opt(decode.OnboardingRequirements), rules: opt(decode.OnboardingRules), waiting_room: opt(arr(decode.PlaceId)), waiting_talk: opt(bool), welcome: opt(decode.OnboardingWelcome) }) as Schema<OnboardingConfig>),
   OnboardingPendingView: ref((): Schema<OnboardingPendingView> => choice('read_only', 'waiting_room') as Schema<OnboardingPendingView>),
   OnboardingPick: ref((): Schema<OnboardingPick> => choice('single', 'multiple') as Schema<OnboardingPick>),
   OnboardingPrompt: ref((): Schema<OnboardingPrompt> => obj({ id: opt(str()), max: opt(int()), required: opt(bool), text: opt(str()) }) as Schema<OnboardingPrompt>),
-  OnboardingQuestion: ref((): Schema<OnboardingQuestion> => obj({ help: opt(str()), id: opt(str()), kind: opt(ref(() => decode.OnboardingPick)), options: opt(arr(ref(() => decode.OnboardingChoice))), required: opt(bool), title: opt(str()), when: opt(ref(() => decode.OnboardingWhen)) }) as Schema<OnboardingQuestion>),
-  OnboardingRecommended: ref((): Schema<OnboardingRecommended> => obj({ channel: opt(ref(() => decode.PlaceId)), emoji: opt(nullable(str())), text: opt(str()) }) as Schema<OnboardingRecommended>),
+  OnboardingQuestion: ref((): Schema<OnboardingQuestion> => obj({ help: opt(str()), id: opt(str()), kind: opt(decode.OnboardingPick), options: opt(arr(decode.OnboardingChoice)), required: opt(bool), title: opt(str()), when: opt(decode.OnboardingWhen) }) as Schema<OnboardingQuestion>),
+  OnboardingRecommended: ref((): Schema<OnboardingRecommended> => obj({ channel: opt(decode.PlaceId), emoji: opt(nullable(str())), text: opt(str()) }) as Schema<OnboardingRecommended>),
   OnboardingRequirements: ref((): Schema<OnboardingRequirements> => obj({ account_age_minutes: opt(int()), approval: opt(bool), backup_phrase: opt(bool), member_minutes: opt(int()), pow_work: opt(int()), sso: opt(bool), totp: opt(bool) }) as Schema<OnboardingRequirements>),
   OnboardingRule: ref((): Schema<OnboardingRule> => obj({ id: opt(str()), text: opt(str()) }) as Schema<OnboardingRule>),
-  OnboardingRules: ref((): Schema<OnboardingRules> => obj({ intro: opt(str()), items: opt(arr(ref(() => decode.OnboardingRule))), version: opt(int()) }) as Schema<OnboardingRules>),
-  OnboardingTodo: ref((): Schema<OnboardingTodo> => obj({ channel: opt(nullable(ref(() => decode.PlaceId))), id: opt(str()), kind: opt(ref(() => decode.OnboardingTodoKind)), text: opt(str()) }) as Schema<OnboardingTodo>),
+  OnboardingRules: ref((): Schema<OnboardingRules> => obj({ intro: opt(str()), items: opt(arr(decode.OnboardingRule)), version: opt(int()) }) as Schema<OnboardingRules>),
+  OnboardingTodo: ref((): Schema<OnboardingTodo> => obj({ channel: opt(nullable(decode.PlaceId)), id: opt(str()), kind: opt(decode.OnboardingTodoKind), text: opt(str()) }) as Schema<OnboardingTodo>),
   OnboardingTodoKind: ref((): Schema<OnboardingTodoKind> => choice('read_channel', 'post_in', 'pick_roles', 'custom') as Schema<OnboardingTodoKind>),
-  OnboardingWelcome: ref((): Schema<OnboardingWelcome> => obj({ description: opt(str()), message: opt(str()), recommended: opt(arr(ref(() => decode.OnboardingRecommended))), todos: opt(arr(ref(() => decode.OnboardingTodo))) }) as Schema<OnboardingWelcome>),
+  OnboardingWelcome: ref((): Schema<OnboardingWelcome> => obj({ description: opt(str()), message: opt(str()), recommended: opt(arr(decode.OnboardingRecommended)), todos: opt(arr(decode.OnboardingTodo)) }) as Schema<OnboardingWelcome>),
   OnboardingWhen: ref((): Schema<OnboardingWhen> => choice('before', 'after') as Schema<OnboardingWhen>),
   Open: ref((): Schema<Open> => obj({ open: int() }) as Schema<Open>),
   OpenCount: ref((): Schema<OpenCount> => obj({ open: int(), server: str() }) as Schema<OpenCount>),
   OpenDmReq: ref((): Schema<OpenDmReq> => obj({ username: str() }) as Schema<OpenDmReq>),
   OptionCount: ref((): Schema<OptionCount> => obj({ count: int(), option_id: int() }) as Schema<OptionCount>),
-  OutgoingList: ref((): Schema<OutgoingList> => obj({ available: bool, webhooks: arr(ref(() => decode.OutgoingWebhook)) }) as Schema<OutgoingList>),
+  OutgoingList: ref((): Schema<OutgoingList> => obj({ available: bool, webhooks: arr(decode.OutgoingWebhook) }) as Schema<OutgoingList>),
   OutgoingPatch: ref((): Schema<OutgoingPatch> => obj({ enabled: opt(nullable(bool)), events: opt(nullable(arr(str()))), name: opt(nullable(str())), url: opt(nullable(str())) }) as Schema<OutgoingPatch>),
-  OutgoingSecret: ref((): Schema<OutgoingSecret> => merged(ref(() => decode.OutgoingWebhook), obj({ secret: str() })) as Schema<OutgoingSecret>),
-  OutgoingWebhook: ref((): Schema<OutgoingWebhook> => obj({ created_at: int(), creator: orNull(ref(() => decode.UserRef)), disabled_at: orNull(int()), disabled_reason: orNull(str()), enabled: bool, events: arr(str()), failures: int(), id: int(), name: str(), url: str(), url_hidden: opt(bool) }) as Schema<OutgoingWebhook>),
-  OwnLetterKeys: ref((): Schema<OwnLetterKeys> => obj({ active: orNull(str()), address: str(), items: arr(ref(() => decode.LetterBackup)), now: int(), uid: str() }) as Schema<OwnLetterKeys>),
+  OutgoingSecret: ref((): Schema<OutgoingSecret> => merged(decode.OutgoingWebhook, obj({ secret: str() })) as Schema<OutgoingSecret>),
+  OutgoingWebhook: ref((): Schema<OutgoingWebhook> => obj({ created_at: int(), creator: orNull(decode.UserRef), disabled_at: orNull(int()), disabled_reason: orNull(str()), enabled: bool, events: arr(str()), failures: int(), id: int(), name: str(), url: str(), url_hidden: opt(bool) }) as Schema<OutgoingWebhook>),
+  OwnLetterKeys: ref((): Schema<OwnLetterKeys> => obj({ active: orNull(str()), address: str(), items: arr(decode.LetterBackup), now: int(), uid: str() }) as Schema<OwnLetterKeys>),
   OwnerKept: ref((): Schema<OwnerKept> => obj({ bytes: orNull(int()), full: bool, limit: int() }) as Schema<OwnerKept>),
   P2pAttachment: ref((): Schema<P2pAttachment> => obj({ expires_in_seconds: opt(nullable(int())), filename: str(), mime: str(), p2p_id: str(), sha256: opt(nullable(str())), size: int() }) as Schema<P2pAttachment>),
-  P2pExecuteReq: ref((): Schema<P2pExecuteReq> => obj({ content: opt(str()), embeds: opt(arr(ref(() => decode.RichEmbed))) }) as Schema<P2pExecuteReq>),
+  P2pExecuteReq: ref((): Schema<P2pExecuteReq> => obj({ content: opt(str()), embeds: opt(arr(decode.RichEmbed)) }) as Schema<P2pExecuteReq>),
   P2pHook: ref((): Schema<P2pHook> => obj({ created_at: int(), hook: str(), id: int(), ik: str(), last_used_at: orNull(int()), pending: int(), room: str() }) as Schema<P2pHook>),
-  P2pHookPost: ref((): Schema<P2pHookPost> => obj({ body: orNull(ref(() => decode.P2pPostBody)), created_at: int(), id: int() }) as Schema<P2pHookPost>),
-  P2pHookSecret: ref((): Schema<P2pHookSecret> => merged(ref(() => decode.P2pHook), obj({ path: str(), token: str() })) as Schema<P2pHookSecret>),
-  P2pListing: ref((): Schema<P2pListing> => obj({ about: str(), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), refreshed_at: int(), room: str() }) as Schema<P2pListing>),
-  P2pMatch: ref((): Schema<P2pMatch> => obj({ about: str(), listed_by: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), room: str() }) as Schema<P2pMatch>),
-  P2pOutEvent: ref((): Schema<P2pOutEvent> => obj({ at: opt(nullable(int())), automation_id: opt(nullable(str())), banned: opt(bool), channel_id: opt(nullable(str())), count: opt(nullable(int())), emoji: opt(nullable(str())), id: str(), ids: opt(arr(str())), kicked: opt(bool), message: opt(nullable(ref(() => decode.P2pOutMessage))), message_id: opt(nullable(str())), thread_root_id: opt(nullable(str())), trigger: opt(nullable(str())), type: str(), user: opt(nullable(ref(() => decode.P2pOutUser))) }) as Schema<P2pOutEvent>),
-  P2pOutEvents: ref((): Schema<P2pOutEvents> => obj({ events: arr(ref(() => decode.P2pOutEvent)) }) as Schema<P2pOutEvents>),
+  P2pHookPost: ref((): Schema<P2pHookPost> => obj({ body: orNull(decode.P2pPostBody), created_at: int(), id: int() }) as Schema<P2pHookPost>),
+  P2pHookSecret: ref((): Schema<P2pHookSecret> => merged(decode.P2pHook, obj({ path: str(), token: str() })) as Schema<P2pHookSecret>),
+  P2pListing: ref((): Schema<P2pListing> => obj({ about: str(), ik: str(), mode: decode.JoinMode, name: str(), peers: arr(str()), refreshed_at: int(), room: str() }) as Schema<P2pListing>),
+  P2pMatch: ref((): Schema<P2pMatch> => obj({ about: str(), listed_by: str(), mode: decode.JoinMode, name: str(), peers: arr(str()), room: str() }) as Schema<P2pMatch>),
+  P2pOutEvent: ref((): Schema<P2pOutEvent> => obj({ at: opt(nullable(int())), automation_id: opt(nullable(str())), banned: opt(bool), channel_id: opt(nullable(str())), count: opt(nullable(int())), emoji: opt(nullable(str())), id: str(), ids: opt(arr(str())), kicked: opt(bool), message: opt(nullable(decode.P2pOutMessage)), message_id: opt(nullable(str())), thread_root_id: opt(nullable(str())), trigger: opt(nullable(str())), type: str(), user: opt(nullable(decode.P2pOutUser)) }) as Schema<P2pOutEvent>),
+  P2pOutEvents: ref((): Schema<P2pOutEvents> => obj({ events: arr(decode.P2pOutEvent) }) as Schema<P2pOutEvents>),
   P2pOutHook: ref((): Schema<P2pOutHook> => obj({ created_at: int(), disabled_at: orNull(int()), disabled_reason: orNull(str()), enabled: bool, events: arr(str()), failures: int(), hook: str(), id: int(), ik: str(), room: str(), url: str() }) as Schema<P2pOutHook>),
-  P2pOutList: ref((): Schema<P2pOutList> => obj({ available: bool, webhooks: arr(ref(() => decode.P2pOutHook)) }) as Schema<P2pOutList>),
-  P2pOutMessage: ref((): Schema<P2pOutMessage> => obj({ author: ref(() => decode.P2pOutUser), channel_id: str(), content: str(), created_at: int(), edited_at: opt(nullable(int())), id: str(), thread_root_id: opt(nullable(str())) }) as Schema<P2pOutMessage>),
+  P2pOutList: ref((): Schema<P2pOutList> => obj({ available: bool, webhooks: arr(decode.P2pOutHook) }) as Schema<P2pOutList>),
+  P2pOutMessage: ref((): Schema<P2pOutMessage> => obj({ author: decode.P2pOutUser, channel_id: str(), content: str(), created_at: int(), edited_at: opt(nullable(int())), id: str(), thread_root_id: opt(nullable(str())) }) as Schema<P2pOutMessage>),
   P2pOutPatch: ref((): Schema<P2pOutPatch> => obj({ enabled: opt(nullable(bool)), events: opt(nullable(arr(str()))), url: opt(nullable(str())) }) as Schema<P2pOutPatch>),
   P2pOutQueued: ref((): Schema<P2pOutQueued> => obj({ queued: int() }) as Schema<P2pOutQueued>),
-  P2pOutSecret: ref((): Schema<P2pOutSecret> => merged(ref(() => decode.P2pOutHook), obj({ secret: str() })) as Schema<P2pOutSecret>),
+  P2pOutSecret: ref((): Schema<P2pOutSecret> => merged(decode.P2pOutHook, obj({ secret: str() })) as Schema<P2pOutSecret>),
   P2pOutUser: ref((): Schema<P2pOutUser> => obj({ display_name: str(), username: str() }) as Schema<P2pOutUser>),
   P2pPostAck: ref((): Schema<P2pPostAck> => obj({ ids: arr(int()) }) as Schema<P2pPostAck>),
-  P2pPostBody: ref((): Schema<P2pPostBody> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))) }) as Schema<P2pPostBody>),
+  P2pPostBody: ref((): Schema<P2pPostBody> => obj({ content: str(), embeds: opt(arr(decode.RichEmbed)) }) as Schema<P2pPostBody>),
   P2pPostQueued: ref((): Schema<P2pPostQueued> => obj({ id: int() }) as Schema<P2pPostQueued>),
   Partner: ref((): Schema<Partner> => obj({ host: str(), last_ok: orNull(int()), reason: orNull(str()), state: str() }) as Schema<Partner>),
-  Partners: ref((): Schema<Partners> => obj({ items: arr(ref(() => decode.Partner)), max_partners: int() }) as Schema<Partners>),
+  Partners: ref((): Schema<Partners> => obj({ items: arr(decode.Partner), max_partners: int() }) as Schema<Partners>),
   PassBody: ref((): Schema<PassBody> => obj({ challenge: str(), nonces: str(), to: opt(nullable(str())) }) as Schema<PassBody>),
-  PasswordChange: ref((): Schema<PasswordChange> => obj({ current: opt(nullable(ref(() => decode.AccountPassword))), keep_recovery: opt(nullable(bool)), new: ref(() => decode.AccountPassword), reauth: opt(nullable(ref(() => decode.ReAuthBody))), remove_e2ee: opt(bool) }) as Schema<PasswordChange>),
+  PasswordChange: ref((): Schema<PasswordChange> => obj({ current: opt(nullable(decode.AccountPassword)), keep_recovery: opt(nullable(bool)), new: decode.AccountPassword, reauth: opt(nullable(decode.ReAuthBody)), remove_e2ee: opt(bool) }) as Schema<PasswordChange>),
   PasswordKind: ref((): Schema<PasswordKind> => choice('password', 'link', 'standing') as Schema<PasswordKind>),
   PasswordMembers: ref((): Schema<PasswordMembers> => choice('keep', 'remove') as Schema<PasswordMembers>),
   PasswordStatus: ref((): Schema<PasswordStatus> => choice('live', 'expired', 'used_up', 'revoked') as Schema<PasswordStatus>),
   PatchTag: ref((): Schema<PatchTag> => obj({ color: opt(nullable(str())), emoji: opt(nullable(str())), moderated: opt(nullable(bool)), name: opt(nullable(str())), position: opt(nullable(int())) }) as Schema<PatchTag>),
-  PatchToken: ref((): Schema<PatchToken> => obj({ all_servers: opt(bool), level: opt(nullable(ref(() => decode.TokenLevel))), name: opt(nullable(str())), reauth: ref(() => decode.ReAuthBody), register_apps: opt(nullable(bool)), scopes: opt(nullable(arr(str()))), servers: opt(nullable(arr(str()))) }) as Schema<PatchToken>),
+  PatchToken: ref((): Schema<PatchToken> => obj({ all_servers: opt(bool), level: opt(nullable(decode.TokenLevel)), name: opt(nullable(str())), reauth: decode.ReAuthBody, register_apps: opt(nullable(bool)), scopes: opt(nullable(arr(str()))), servers: opt(nullable(arr(str()))) }) as Schema<PatchToken>),
   PauseAutomations: ref((): Schema<PauseAutomations> => obj({ paused: bool }) as Schema<PauseAutomations>),
   PauseInvites: ref((): Schema<PauseInvites> => obj({ hours: nullable(int()) }) as Schema<PauseInvites>),
   PeerWake: ref((): Schema<PeerWake> => obj({ nonce: str(), proof: str(), sender: str(), site: str(), target: str(), ts: int() }) as Schema<PeerWake>),
   PermMode: ref((): Schema<PermMode> => choice('override', 'merge') as Schema<PermMode>),
   PermSyncReq: ref((): Schema<PermSyncReq> => obj({ confirm: opt(bool) }) as Schema<PermSyncReq>),
   PermsReq: ref((): Schema<PermsReq> => obj({ mask: opt(nullable(mask)), perms: mask }) as Schema<PermsReq>),
-  PersonalToken: ref((): Schema<PersonalToken> => obj({ created_at: int(), expires_at: orNull(int()), id: int(), last_address: orNull(str()), last_location: orNull(str()), last_used_at: orNull(int()), level: ref(() => decode.TokenLevel), name: str(), register_apps: bool, scopes: arr(str()), servers: orNull(arr(str())), trust_until: orNull(int()), trust_used: orNull(int()) }) as Schema<PersonalToken>),
+  PersonalToken: ref((): Schema<PersonalToken> => obj({ created_at: int(), expires_at: orNull(int()), id: int(), last_address: orNull(str()), last_location: orNull(str()), last_used_at: orNull(int()), level: decode.TokenLevel, name: str(), register_apps: bool, scopes: arr(str()), servers: orNull(arr(str())), trust_until: orNull(int()), trust_used: orNull(int()) }) as Schema<PersonalToken>),
   PhotoDetails: ref((): Schema<PhotoDetails> => choice('remove', 'keep') as Schema<PhotoDetails>),
   PhraseProof: ref((): Schema<PhraseProof> => obj({ nonce: str(), sig: str() }) as Schema<PhraseProof>),
   PhraseRemoved: ref((): Schema<PhraseRemoved> => obj({ removed: bool }) as Schema<PhraseRemoved>),
-  Ping: ref((): Schema<Ping> => obj({ actor: ref(() => decode.UserRef), created_at: int(), emoji: orNull(str()), excerpt: str(), id: int(), kind: ref(() => decode.PingKind), message_id: int(), scope: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<Ping>),
+  Ping: ref((): Schema<Ping> => obj({ actor: decode.UserRef, created_at: int(), emoji: orNull(str()), excerpt: str(), id: int(), kind: decode.PingKind, message_id: int(), scope: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<Ping>),
   PingKind: ref((): Schema<PingKind> => choice('mention', 'reply', 'reaction', 'friend_request', 'friend_accept') as Schema<PingKind>),
-  PlaceAddress: ref((): Schema<PlaceAddress> => union(obj({ kind: choice('server'), server: str() }), obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') }), obj({ channel_id: int(), kind: choice('thread'), root: int(), server: str(), show_sensitive: opt(bool) }), obj({ dm_id: int(), kind: choice('dm_thread'), root: int() }), obj({ id: int(), kind: choice('message'), place: ref(() => decode.LinkRoom), show_sensitive: opt(bool), thread_root_id: opt(nullable(int())) })) as Schema<PlaceAddress>),
-  PlaceFeatures: ref((): Schema<PlaceFeatures> => obj({ features: arr(ref(() => decode.FeatureChoice)) }) as Schema<PlaceFeatures>),
+  PlaceAddress: ref((): Schema<PlaceAddress> => union(obj({ kind: choice('server'), server: str() }), obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') }), obj({ channel_id: int(), kind: choice('thread'), root: int(), server: str(), show_sensitive: opt(bool) }), obj({ dm_id: int(), kind: choice('dm_thread'), root: int() }), obj({ id: int(), kind: choice('message'), place: decode.LinkRoom, show_sensitive: opt(bool), thread_root_id: opt(nullable(int())) })) as Schema<PlaceAddress>),
+  PlaceFeatures: ref((): Schema<PlaceFeatures> => obj({ features: arr(decode.FeatureChoice) }) as Schema<PlaceFeatures>),
   PlaceId: ref((): Schema<PlaceId> => union(int(), str()) as Schema<PlaceId>),
-  PlaceLocation: ref((): Schema<PlaceLocation> => obj({ message: orNull(ref(() => decode.MessageLocation)), room: ref(() => decode.LocatedRoom) }) as Schema<PlaceLocation>),
+  PlaceLocation: ref((): Schema<PlaceLocation> => obj({ message: orNull(decode.MessageLocation), room: decode.LocatedRoom }) as Schema<PlaceLocation>),
   PlacementCluster: ref((): Schema<PlacementCluster> => obj({ cluster: str(), connections: int(), copies: int() }) as Schema<PlacementCluster>),
-  PlacementCopies: ref((): Schema<PlacementCopies> => obj({ clusters: arr(ref(() => decode.PlacementCluster)), copies: arr(ref(() => decode.PlacementCopy)), cursor: orNull(str()), pool_limit: orNull(int()), pool_total: int() }) as Schema<PlacementCopies>),
-  PlacementCopy: ref((): Schema<PlacementCopy> => obj({ api_version: str(), app_labels: opt(arr(str())), dedicated: bool, draining: bool, id: str(), older: bool, origin: int(), placement: int(), pool: int(), roles: arr(str()), schema_version: int(), sockets: int(), started_at: int(), stores: opt(arr(str())), streams: arr(str()), tags: arr(str()), updated_at: int(), version: str(), views: opt(record(ref(() => decode.PlacementStreamView))) }) as Schema<PlacementCopy>),
-  PlacementEdit: ref((): Schema<PlacementEdit> => obj({ apps_db: opt(nullable(str())), name: opt(nullable(str())), note: opt(nullable(str())), prefer: opt(nullable(arr(str()))), realtime: opt(nullable(ref(() => decode.PlacementRealtime))), require: opt(nullable(arr(str()))), store: opt(nullable(str())) }) as Schema<PlacementEdit>),
-  PlacementEntry: ref((): Schema<PlacementEntry> => merged(ref(() => decode.PlacementGroup), obj({ effective_realtime: ref(() => decode.PlacementRealtime), locked: opt(bool), servers: int(), servers_locked: opt(bool), workers: arr(ref(() => decode.PlacementWorkers)) })) as Schema<PlacementEntry>),
-  PlacementGroup: ref((): Schema<PlacementGroup> => obj({ apps_db: opt(nullable(str())), key: str(), name: str(), note: opt(str()), prefer: opt(arr(str())), realtime: opt(ref(() => decode.PlacementRealtime)), require: opt(arr(str())), store: opt(nullable(str())) }) as Schema<PlacementGroup>),
-  PlacementGroups: ref((): Schema<PlacementGroups> => obj({ app_labels: opt(arr(str())), group_limit: int(), groups: arr(ref(() => decode.PlacementEntry)), own_limit: int(), stores: opt(arr(str())) }) as Schema<PlacementGroups>),
+  PlacementCopies: ref((): Schema<PlacementCopies> => obj({ clusters: arr(decode.PlacementCluster), copies: arr(decode.PlacementCopy), cursor: orNull(str()), pool_limit: orNull(int()), pool_total: int() }) as Schema<PlacementCopies>),
+  PlacementCopy: ref((): Schema<PlacementCopy> => obj({ api_version: str(), app_labels: opt(arr(str())), dedicated: bool, draining: bool, id: str(), older: bool, origin: int(), placement: int(), pool: int(), roles: arr(str()), schema_version: int(), sockets: int(), started_at: int(), stores: opt(arr(str())), streams: arr(str()), tags: arr(str()), updated_at: int(), version: str(), views: opt(record(decode.PlacementStreamView)) }) as Schema<PlacementCopy>),
+  PlacementEdit: ref((): Schema<PlacementEdit> => obj({ apps_db: opt(nullable(str())), name: opt(nullable(str())), note: opt(nullable(str())), prefer: opt(nullable(arr(str()))), realtime: opt(nullable(decode.PlacementRealtime)), require: opt(nullable(arr(str()))), store: opt(nullable(str())) }) as Schema<PlacementEdit>),
+  PlacementEntry: ref((): Schema<PlacementEntry> => merged(decode.PlacementGroup, obj({ effective_realtime: decode.PlacementRealtime, locked: opt(bool), servers: int(), servers_locked: opt(bool), workers: arr(decode.PlacementWorkers) })) as Schema<PlacementEntry>),
+  PlacementGroup: ref((): Schema<PlacementGroup> => obj({ apps_db: opt(nullable(str())), key: str(), name: str(), note: opt(str()), prefer: opt(arr(str())), realtime: opt(decode.PlacementRealtime), require: opt(arr(str())), store: opt(nullable(str())) }) as Schema<PlacementGroup>),
+  PlacementGroups: ref((): Schema<PlacementGroups> => obj({ app_labels: opt(arr(str())), group_limit: int(), groups: arr(decode.PlacementEntry), own_limit: int(), stores: opt(arr(str())) }) as Schema<PlacementGroups>),
   PlacementMove: ref((): Schema<PlacementMove> => obj({ group: nullable(str()) }) as Schema<PlacementMove>),
   PlacementRealtime: ref((): Schema<PlacementRealtime> => choice('shared', 'own') as Schema<PlacementRealtime>),
   PlacementServers: ref((): Schema<PlacementServers> => obj({ cursor: orNull(str()), servers: arr(str()) }) as Schema<PlacementServers>),
   PlacementStreamView: ref((): Schema<PlacementStreamView> => obj({ gate_good_since: orNull(int()), pool_last_live: orNull(int()), pool_live_since: orNull(int()) }) as Schema<PlacementStreamView>),
   PlacementWorkers: ref((): Schema<PlacementWorkers> => obj({ eligible: arr(str()), fallback: bool, role: str() }) as Schema<PlacementWorkers>),
   PlainTarget: ref((): Schema<PlainTarget> => obj({ channel_id: opt(nullable(int())), dm_id: opt(nullable(int())) }) as Schema<PlainTarget>),
-  PolicyChanges: ref((): Schema<PolicyChanges> => obj({ reauth: opt(nullable(ref(() => decode.ReAuthBody))), values: record(anything) }) as Schema<PolicyChanges>),
+  PolicyChanges: ref((): Schema<PolicyChanges> => obj({ reauth: opt(nullable(decode.ReAuthBody)), values: record(anything) }) as Schema<PolicyChanges>),
   PolicyScope: ref((): Schema<PolicyScope> => choice('account', 'profile', 'all') as Schema<PolicyScope>),
-  Poll: ref((): Schema<Poll> => obj({ allow_add: bool, allow_change: bool, anonymous: bool, closed: bool, closes_at: orNull(int()), kind: ref(() => decode.PollKind), max_choices: int(), min_choices: int(), mine: orNull(arr(int())), options: arr(ref(() => decode.PollOption)), question: str(), results: orNull(ref(() => decode.PollResults)), scale: orNull(int()), show_results: ref(() => decode.ShowResults), snapshot: opt(bool), voters: int() }) as Schema<Poll>),
+  Poll: ref((): Schema<Poll> => obj({ allow_add: bool, allow_change: bool, anonymous: bool, closed: bool, closes_at: orNull(int()), kind: decode.PollKind, max_choices: int(), min_choices: int(), mine: orNull(arr(int())), options: arr(decode.PollOption), question: str(), results: orNull(decode.PollResults), scale: orNull(int()), show_results: decode.ShowResults, snapshot: opt(bool), voters: int() }) as Schema<Poll>),
   PollKind: ref((): Schema<PollKind> => choice('single', 'multiple', 'ranked', 'rating', 'yes_no') as Schema<PollKind>),
   PollOption: ref((): Schema<PollOption> => obj({ emoji: orNull(str()), id: int(), text: str() }) as Schema<PollOption>),
   PollOptionReq: ref((): Schema<PollOptionReq> => obj({ emoji: opt(nullable(str())), text: str() }) as Schema<PollOptionReq>),
-  PollReq: ref((): Schema<PollReq> => obj({ allow_add: opt(bool), allow_change: opt(bool), anonymous: opt(bool), duration_seconds: opt(nullable(int())), kind: ref(() => decode.PollKind), max_choices: opt(nullable(int())), min_choices: opt(nullable(int())), options: opt(arr(ref(() => decode.PollOptionReq))), question: str(), scale: opt(nullable(int())), show_results: opt(ref(() => decode.ShowResults)) }) as Schema<PollReq>),
-  PollResults: ref((): Schema<PollResults> => obj({ average: orNull(num()), counts: arr(ref(() => decode.OptionCount)), distribution: arr(int()), rounds: arr(ref(() => decode.RunoffRound)), winner: orNull(int()) }) as Schema<PollResults>),
-  PollVoter: ref((): Schema<PollVoter> => obj({ user: ref(() => decode.UserRef), voted_at: int() }) as Schema<PollVoter>),
-  PostPage: ref((): Schema<PostPage> => obj({ can_manage: opt(bool), can_post: opt(bool), can_vote: opt(bool), moderator: opt(bool), next_cursor: orNull(str()), pinned: arr(ref(() => decode.PostSummary)), posts: arr(ref(() => decode.PostSummary)), votes: opt(ref(() => decode.ForumVotes)) }) as Schema<PostPage>),
+  PollReq: ref((): Schema<PollReq> => obj({ allow_add: opt(bool), allow_change: opt(bool), anonymous: opt(bool), duration_seconds: opt(nullable(int())), kind: decode.PollKind, max_choices: opt(nullable(int())), min_choices: opt(nullable(int())), options: opt(arr(decode.PollOptionReq)), question: str(), scale: opt(nullable(int())), show_results: opt(decode.ShowResults) }) as Schema<PollReq>),
+  PollResults: ref((): Schema<PollResults> => obj({ average: orNull(num()), counts: arr(decode.OptionCount), distribution: arr(int()), rounds: arr(decode.RunoffRound), winner: orNull(int()) }) as Schema<PollResults>),
+  PollVoter: ref((): Schema<PollVoter> => obj({ user: decode.UserRef, voted_at: int() }) as Schema<PollVoter>),
+  PostPage: ref((): Schema<PostPage> => obj({ can_manage: opt(bool), can_post: opt(bool), can_vote: opt(bool), moderator: opt(bool), next_cursor: orNull(str()), pinned: arr(decode.PostSummary), posts: arr(decode.PostSummary), votes: opt(decode.ForumVotes) }) as Schema<PostPage>),
   PostSummary: ref((): Schema<PostSummary> => obj({ answer_id: orNull(int()), archived: bool, author: str(), channel_id: int(), closed: bool, closed_by_author: opt(bool), created_at: int(), downs: int(), faq: orNull(int()), faq_question: orNull(str()), following: orNull(str()), id: int(), last_activity_at: int(), locked: bool, mine: orNull(int()), new: orNull(bool), op_deleted: bool, pinned: orNull(int()), reply_count: int(), score: int(), slowmode_seconds: opt(int()), solved: bool, tags: arr(int()), title: str(), type: str(), unread: orNull(bool), ups: int(), wiki: bool }) as Schema<PostSummary>),
-  Posted: ref((): Schema<Posted> => obj({ message: ref(() => decode.Message), session: str() }) as Schema<Posted>),
-  PowAdmin: ref((): Schema<PowAdmin> => obj({ keys: arr(ref(() => decode.PowKey)), pinned: arr(str()), policy_file: orNull(str()), policy_rules: arr(str()), start: ref(() => decode.PowStart), values: record(str()) }) as Schema<PowAdmin>),
+  Posted: ref((): Schema<Posted> => obj({ message: decode.Message, session: str() }) as Schema<Posted>),
+  PowAdmin: ref((): Schema<PowAdmin> => obj({ keys: arr(decode.PowKey), pinned: arr(str()), policy_file: orNull(str()), policy_rules: arr(str()), start: decode.PowStart, values: record(str()) }) as Schema<PowAdmin>),
   PowKey: ref((): Schema<PowKey> => obj({ created_at: int(), kid: str(), sealing: bool }) as Schema<PowKey>),
   PowStart: ref((): Schema<PowStart> => obj({ ceiling: int(), exempt_loopback: bool, key_days: int(), load_high: int(), slow_rate: int() }) as Schema<PowStart>),
-  PowStats: ref((): Schema<PowStats> => obj({ minutes: arr(ref(() => decode.Minute)), scope: str(), solve_ms_median: orNull(int()) }) as Schema<PowStats>),
+  PowStats: ref((): Schema<PowStats> => obj({ minutes: arr(decode.Minute), scope: str(), solve_ms_median: orNull(int()) }) as Schema<PowStats>),
   PowWho: ref((): Schema<PowWho> => choice('both', 'guests', 'accounts', 'none') as Schema<PowWho>),
   PresenceChoice: ref((): Schema<PresenceChoice> => choice('default', 'online', 'offline') as Schema<PresenceChoice>),
-  PresenceChoices: ref((): Schema<PresenceChoices> => obj({ choices: arr(ref(() => decode.ServerPresence)) }) as Schema<PresenceChoices>),
-  PresencePatch: ref((): Schema<PresencePatch> => obj({ choice: ref(() => decode.PresenceChoice) }) as Schema<PresencePatch>),
+  PresenceChoices: ref((): Schema<PresenceChoices> => obj({ choices: arr(decode.ServerPresence) }) as Schema<PresenceChoices>),
+  PresencePatch: ref((): Schema<PresencePatch> => obj({ choice: decode.PresenceChoice }) as Schema<PresencePatch>),
   PressReq: ref((): Schema<PressReq> => obj({ values: opt(arr(str())) }) as Schema<PressReq>),
   PreviewAudience: ref((): Schema<PreviewAudience> => choice('members', 'invite') as Schema<PreviewAudience>),
-  PreviewBlock: ref((): Schema<PreviewBlock> => union(obj({ audience: ref(() => decode.PreviewAudience), kind: choice('about'), size: opt(ref(() => decode.PreviewSize)) }), obj({ audience: ref(() => decode.PreviewAudience), kind: choice('note'), size: opt(ref(() => decode.PreviewSize)), text: str() }), obj({ audience: ref(() => decode.PreviewAudience), kind: choice('topics'), size: opt(ref(() => decode.PreviewSize)), tags: arr(str()) }), obj({ audience: ref(() => decode.PreviewMembers), kind: choice('online'), size: opt(ref(() => decode.PreviewSize)) }), obj({ audience: ref(() => decode.PreviewMembers), kind: choice('members'), size: opt(ref(() => decode.PreviewSize)) }), obj({ audience: ref(() => decode.PreviewMembers), kind: choice('voice'), size: opt(ref(() => decode.PreviewSize)) }), obj({ audience: ref(() => decode.PreviewMembers), id: str(), kind: choice('channel'), size: opt(ref(() => decode.PreviewSize)), snippet: opt(bool) }), obj({ audience: ref(() => decode.PreviewMembers), kind: choice('events'), size: opt(ref(() => decode.PreviewSize)) }), obj({ app: int(), audience: ref(() => decode.PreviewMembers), kind: choice('app'), size: opt(ref(() => decode.PreviewSize)) })) as Schema<PreviewBlock>),
-  PreviewChange: ref((): Schema<PreviewChange> => obj({ layout: ref(() => decode.PreviewLayout), revision: int() }) as Schema<PreviewChange>),
+  PreviewBlock: ref((): Schema<PreviewBlock> => union(obj({ audience: decode.PreviewAudience, kind: choice('about'), size: opt(decode.PreviewSize) }), obj({ audience: decode.PreviewAudience, kind: choice('note'), size: opt(decode.PreviewSize), text: str() }), obj({ audience: decode.PreviewAudience, kind: choice('topics'), size: opt(decode.PreviewSize), tags: arr(str()) }), obj({ audience: decode.PreviewMembers, kind: choice('online'), size: opt(decode.PreviewSize) }), obj({ audience: decode.PreviewMembers, kind: choice('members'), size: opt(decode.PreviewSize) }), obj({ audience: decode.PreviewMembers, kind: choice('voice'), size: opt(decode.PreviewSize) }), obj({ audience: decode.PreviewMembers, id: str(), kind: choice('channel'), size: opt(decode.PreviewSize), snippet: opt(bool) }), obj({ audience: decode.PreviewMembers, kind: choice('events'), size: opt(decode.PreviewSize) }), obj({ app: int(), audience: decode.PreviewMembers, kind: choice('app'), size: opt(decode.PreviewSize) })) as Schema<PreviewBlock>),
+  PreviewChange: ref((): Schema<PreviewChange> => obj({ layout: decode.PreviewLayout, revision: int() }) as Schema<PreviewChange>),
   PreviewKind: ref((): Schema<PreviewKind> => choice('image', 'gif') as Schema<PreviewKind>),
-  PreviewLayout: ref((): Schema<PreviewLayout> => obj({ blocks: arr(ref(() => decode.PreviewBlock)), v: int() }) as Schema<PreviewLayout>),
+  PreviewLayout: ref((): Schema<PreviewLayout> => obj({ blocks: arr(decode.PreviewBlock), v: int() }) as Schema<PreviewLayout>),
   PreviewMembers: ref((): Schema<PreviewMembers> => choice('members') as Schema<PreviewMembers>),
   PreviewSize: ref((): Schema<PreviewSize> => choice('small', 'wide') as Schema<PreviewSize>),
   PreviewVideo: ref((): Schema<PreviewVideo> => obj({ looping: bool, url: str() }) as Schema<PreviewVideo>),
-  Privacy: ref((): Schema<Privacy> => obj({ dms: ref(() => decode.DmPolicy), friend_requests: ref(() => decode.RequestPolicy), profile: opt(ref(() => decode.ProfilePolicy)), profile_remote: opt(ref(() => decode.RemoteProfilePolicy)) }) as Schema<Privacy>),
-  PrivacyPatch: ref((): Schema<PrivacyPatch> => obj({ dms: opt(nullable(ref(() => decode.DmPolicy))), friend_requests: opt(nullable(ref(() => decode.RequestPolicy))), profile: opt(nullable(ref(() => decode.ProfilePolicy))), profile_remote: opt(nullable(ref(() => decode.RemoteProfilePolicy))) }) as Schema<PrivacyPatch>),
+  Privacy: ref((): Schema<Privacy> => obj({ dms: decode.DmPolicy, friend_requests: decode.RequestPolicy, profile: opt(decode.ProfilePolicy), profile_remote: opt(decode.RemoteProfilePolicy) }) as Schema<Privacy>),
+  PrivacyPatch: ref((): Schema<PrivacyPatch> => obj({ dms: opt(nullable(decode.DmPolicy)), friend_requests: opt(nullable(decode.RequestPolicy)), profile: opt(nullable(decode.ProfilePolicy)), profile_remote: opt(nullable(decode.RemoteProfilePolicy)) }) as Schema<PrivacyPatch>),
   Problem: ref((): Schema<Problem> => obj({ path: str(), reason: str() }) as Schema<Problem>),
   ProblemCount: ref((): Schema<ProblemCount> => obj({ count: int(), group_id: str(), kind: str(), last_at: int() }) as Schema<ProblemCount>),
   ProblemReq: ref((): Schema<ProblemReq> => obj({ detail: opt(str()), epoch: int(), kind: str() }) as Schema<ProblemReq>),
   ProfanityTargets: ref((): Schema<ProfanityTargets> => obj({ bios: opt(bool), category_names: opt(bool), channel_names: bool, channel_topics: opt(bool), file_names: bool, links: bool, messages: bool, role_names: bool, server_names: bool, usernames: bool }) as Schema<ProfanityTargets>),
   ProfanityTargetsPatch: ref((): Schema<ProfanityTargetsPatch> => obj({ bios: opt(nullable(bool)), category_names: opt(nullable(bool)), channel_names: opt(nullable(bool)), channel_topics: opt(nullable(bool)), file_names: opt(nullable(bool)), links: opt(nullable(bool)), messages: opt(nullable(bool)), role_names: opt(nullable(bool)), server_names: opt(nullable(bool)), usernames: opt(nullable(bool)) }) as Schema<ProfanityTargetsPatch>),
-  Profile: ref((): Schema<Profile> => obj({ banner_color: orNull(str()), bio: orNull(str()), created_at: int(), member: orNull(ref(() => decode.ProfileMember)), server_banner: orNull(str()), server_bio: orNull(str()), user: ref(() => decode.UserRef) }) as Schema<Profile>),
-  ProfileAssignment: ref((): Schema<ProfileAssignment> => obj({ keep_current: opt(bool), profile_id: opt(nullable(int())), reauth: opt(nullable(ref(() => decode.ReAuthBody))), sign_on: opt(bool) }) as Schema<ProfileAssignment>),
+  Profile: ref((): Schema<Profile> => obj({ banner_color: orNull(str()), bio: orNull(str()), created_at: int(), member: orNull(decode.ProfileMember), server_banner: orNull(str()), server_bio: orNull(str()), user: decode.UserRef }) as Schema<Profile>),
+  ProfileAssignment: ref((): Schema<ProfileAssignment> => obj({ keep_current: opt(bool), profile_id: opt(nullable(int())), reauth: opt(nullable(decode.ReAuthBody)), sign_on: opt(bool) }) as Schema<ProfileAssignment>),
   ProfileChoices: ref((): Schema<ProfileChoices> => choice('any', 'narrower', 'site') as Schema<ProfileChoices>),
   ProfileFacts: ref((): Schema<ProfileFacts> => obj({ banner_color: orNull(str()), bio: orNull(str()), created_at: int(), server_banner: orNull(str()), server_bio: orNull(str()) }) as Schema<ProfileFacts>),
   ProfileField: ref((): Schema<ProfileField> => choice('name', 'bio', 'avatar', 'banner') as Schema<ProfileField>),
-  ProfileMember: ref((): Schema<ProfileMember> => obj({ is_admin: bool, is_creator: bool, joined_at: int(), online: bool, perms: mask, profile: orNull(ref(() => decode.MemberLook)), profile_locked_until: orNull(int()), role_ids: arr(int()), roles: arr(ref(() => decode.Role)), timeout: orNull(ref(() => decode.MemberTimeout)) }) as Schema<ProfileMember>),
+  ProfileMember: ref((): Schema<ProfileMember> => obj({ is_admin: bool, is_creator: bool, joined_at: int(), online: bool, perms: mask, profile: orNull(decode.MemberLook), profile_locked_until: orNull(int()), role_ids: arr(int()), roles: arr(decode.Role), timeout: orNull(decode.MemberTimeout) }) as Schema<ProfileMember>),
   ProfilePolicy: ref((): Schema<ProfilePolicy> => choice('default', 'shared', 'friends', 'everyone') as Schema<ProfilePolicy>),
-  ProfilePoll: ref((): Schema<ProfilePoll> => obj({ choices: arr(int()), closed: bool, counts: orNull(arr(int())), expires_at: int(), multiple: bool, options: arr(str()), results: ref(() => decode.ShowResults), voters: orNull(int()) }) as Schema<ProfilePoll>),
-  ProfilePollInput: ref((): Schema<ProfilePollInput> => obj({ expires_in: int(), multiple: opt(bool), options: arr(str()), results: opt(ref(() => decode.ShowResults)) }) as Schema<ProfilePollInput>),
+  ProfilePoll: ref((): Schema<ProfilePoll> => obj({ choices: arr(int()), closed: bool, counts: orNull(arr(int())), expires_at: int(), multiple: bool, options: arr(str()), results: decode.ShowResults, voters: orNull(int()) }) as Schema<ProfilePoll>),
+  ProfilePollInput: ref((): Schema<ProfilePollInput> => obj({ expires_in: int(), multiple: opt(bool), options: arr(str()), results: opt(decode.ShowResults) }) as Schema<ProfilePollInput>),
   ProfilePollVote: ref((): Schema<ProfilePollVote> => obj({ choices: arr(int()) }) as Schema<ProfilePollVote>),
-  ProfilePost: ref((): Schema<ProfilePost> => obj({ activitypub: opt(bool), audience: ref(() => decode.ProfilePostAudience), author: ref(() => decode.UserRef), body: str(), boosted_at: orNull(int()), boosted_by: orNull(ref(() => decode.UserRef)), content_warning: orNull(str()), created_at: int(), edited_at: orNull(int()), id: int(), image: orNull(ref(() => decode.ProfilePostImage)), media: orNull(ref(() => decode.ProfilePostMedia)), mentions: opt(arr(str())), parent_unavailable: opt(bool), poll: orNull(ref(() => decode.ProfilePoll)), recommend: opt(bool), recommendation: orNull(str()), remote: opt(bool), reply_to: orNull(int()), sensitive: opt(bool), stats: opt(ref(() => decode.ProfilePostStats)), tags: opt(arr(str())), thread_root: orNull(int()) }) as Schema<ProfilePost>),
+  ProfilePost: ref((): Schema<ProfilePost> => obj({ activitypub: opt(bool), audience: decode.ProfilePostAudience, author: decode.UserRef, body: str(), boosted_at: orNull(int()), boosted_by: orNull(decode.UserRef), content_warning: orNull(str()), created_at: int(), edited_at: orNull(int()), id: int(), image: orNull(decode.ProfilePostImage), media: orNull(decode.ProfilePostMedia), mentions: opt(arr(str())), parent_unavailable: opt(bool), poll: orNull(decode.ProfilePoll), recommend: opt(bool), recommendation: orNull(str()), remote: opt(bool), reply_to: orNull(int()), sensitive: opt(bool), stats: opt(decode.ProfilePostStats), tags: opt(arr(str())), thread_root: orNull(int()) }) as Schema<ProfilePost>),
   ProfilePostAudience: ref((): Schema<ProfilePostAudience> => choice('profile', 'private', 'public') as Schema<ProfilePostAudience>),
   ProfilePostImage: ref((): Schema<ProfilePostImage> => obj({ alt: orNull(str()), expires_at: int(), height: int(), mime: str(), revision: str(), width: int() }) as Schema<ProfilePostImage>),
-  ProfilePostMedia: ref((): Schema<ProfilePostMedia> => obj({ alt: orNull(str()), captions: orNull(str()), duration_ms: int(), expires_at: int(), height: int(), kind: str(), mime: str(), poster: orNull(ref(() => decode.ProfilePostImage)), revision: str(), size: int(), width: int() }) as Schema<ProfilePostMedia>),
-  ProfilePostNotice: ref((): Schema<ProfilePostNotice> => obj({ actor: ref(() => decode.UserRef), created_at: int(), id: int(), kind: ref(() => decode.ProfilePostNoticeKind), post_author: orNull(str()), post_id: orNull(int()), read: bool }) as Schema<ProfilePostNotice>),
+  ProfilePostMedia: ref((): Schema<ProfilePostMedia> => obj({ alt: orNull(str()), captions: orNull(str()), duration_ms: int(), expires_at: int(), height: int(), kind: str(), mime: str(), poster: orNull(decode.ProfilePostImage), revision: str(), size: int(), width: int() }) as Schema<ProfilePostMedia>),
+  ProfilePostNotice: ref((): Schema<ProfilePostNotice> => obj({ actor: decode.UserRef, created_at: int(), id: int(), kind: decode.ProfilePostNoticeKind, post_author: orNull(str()), post_id: orNull(int()), read: bool }) as Schema<ProfilePostNotice>),
   ProfilePostNoticeKind: ref((): Schema<ProfilePostNoticeKind> => choice('reply', 'favourite', 'boost', 'mention', 'follow', 'poll_closed') as Schema<ProfilePostNoticeKind>),
   ProfilePostNoticeRead: ref((): Schema<ProfilePostNoticeRead> => obj({ ids: arr(int()) }) as Schema<ProfilePostNoticeRead>),
-  ProfilePostNotices: ref((): Schema<ProfilePostNotices> => obj({ next_before: orNull(int()), notices: arr(ref(() => decode.ProfilePostNotice)) }) as Schema<ProfilePostNotices>),
+  ProfilePostNotices: ref((): Schema<ProfilePostNotices> => obj({ next_before: orNull(int()), notices: arr(decode.ProfilePostNotice) }) as Schema<ProfilePostNotices>),
   ProfilePostStats: ref((): Schema<ProfilePostStats> => obj({ bookmarked: bool, boosted: bool, boosts: int(), favourited: bool, favourites: int(), replies: int() }) as Schema<ProfilePostStats>),
-  ProfilePostThread: ref((): Schema<ProfilePostThread> => obj({ ancestors: arr(ref(() => decode.ProfilePost)), next_before: orNull(int()), post: ref(() => decode.ProfilePost), replies: arr(ref(() => decode.ProfilePost)) }) as Schema<ProfilePostThread>),
-  ProfilePosts: ref((): Schema<ProfilePosts> => obj({ following: bool, next_before: orNull(int()), posts: arr(ref(() => decode.ProfilePost)) }) as Schema<ProfilePosts>),
-  ProfileReset: ref((): Schema<ProfileReset> => obj({ fields: arr(ref(() => decode.ProfileField)), lock_secs: opt(nullable(int())), reason: opt(nullable(str())) }) as Schema<ProfileReset>),
+  ProfilePostThread: ref((): Schema<ProfilePostThread> => obj({ ancestors: arr(decode.ProfilePost), next_before: orNull(int()), post: decode.ProfilePost, replies: arr(decode.ProfilePost) }) as Schema<ProfilePostThread>),
+  ProfilePosts: ref((): Schema<ProfilePosts> => obj({ following: bool, next_before: orNull(int()), posts: arr(decode.ProfilePost) }) as Schema<ProfilePosts>),
+  ProfileReset: ref((): Schema<ProfileReset> => obj({ fields: arr(decode.ProfileField), lock_secs: opt(nullable(int())), reason: opt(nullable(str())) }) as Schema<ProfileReset>),
   ProfileTag: ref((): Schema<ProfileTag> => obj({ following: bool, name: str() }) as Schema<ProfileTag>),
-  ProfileTags: ref((): Schema<ProfileTags> => obj({ next_before: orNull(str()), tags: arr(ref(() => decode.ProfileTag)) }) as Schema<ProfileTags>),
+  ProfileTags: ref((): Schema<ProfileTags> => obj({ next_before: orNull(str()), tags: arr(decode.ProfileTag) }) as Schema<ProfileTags>),
   ProfilesMode: ref((): Schema<ProfilesMode> => choice('all', 'no_names', 'off') as Schema<ProfilesMode>),
   ProofOptions: ref((): Schema<ProofOptions> => obj({ exempt_account_days: int(), exempt_sso: bool, general: int(), maximum: int() }) as Schema<ProofOptions>),
   ProtectionCounts: ref((): Schema<ProtectionCounts> => obj({ grace: int(), grace_hours: int(), key: str(), met: int(), overdue: int(), scope: str() }) as Schema<ProtectionCounts>),
   ProtectionScope: ref((): Schema<ProtectionScope> => choice('off', 'admins', 'everyone') as Schema<ProtectionScope>),
-  ProtectionStatus: ref((): Schema<ProtectionStatus> => obj({ next: orNull(str()), required: arr(ref(() => decode.RequiredProtection)), restricted: bool }) as Schema<ProtectionStatus>),
-  ProtectionSummary: ref((): Schema<ProtectionSummary> => obj({ restricted: bool, unmet: arr(ref(() => decode.UnmetProtection)) }) as Schema<ProtectionSummary>),
+  ProtectionStatus: ref((): Schema<ProtectionStatus> => obj({ next: orNull(str()), required: arr(decode.RequiredProtection), restricted: bool }) as Schema<ProtectionStatus>),
+  ProtectionSummary: ref((): Schema<ProtectionSummary> => obj({ restricted: bool, unmet: arr(decode.UnmetProtection) }) as Schema<ProtectionSummary>),
   ProviderInfo: ref((): Schema<ProviderInfo> => obj({ id: str(), name: str() }) as Schema<ProviderInfo>),
   ProxyAccount: ref((): Schema<ProxyAccount> => obj({ uid: int(), username: orNull(str()) }) as Schema<ProxyAccount>),
   ProxyApps: ref((): Schema<ProxyApps> => choice('admins', 'off') as Schema<ProxyApps>),
   ProxyDefinition: ref((): Schema<ProxyDefinition> => obj({ accounts: opt(arr(int())), cookie_domain: opt(nullable(str())), everyone: opt(bool), hosts: arr(str()), name: str(), needs_two_factor: opt(bool), paused: opt(bool), preset: opt(str()), roles: opt(arr(int())), server: opt(nullable(str())), session_hours: opt(int()) }) as Schema<ProxyDefinition>),
-  ProxyEdit: ref((): Schema<ProxyEdit> => obj({ rev: int(), settings: ref(() => decode.ProxyDefinition) }) as Schema<ProxyEdit>),
-  ProxySite: ref((): Schema<ProxySite> => obj({ accounts: arr(ref(() => decode.ProxyAccount)), id: str(), rev: int(), settings: ref(() => decode.ProxyDefinition) }) as Schema<ProxySite>),
-  ProxySites: ref((): Schema<ProxySites> => obj({ applications: arr(ref(() => decode.ProxySite)), has_check_peers: bool, hosts: arr(str()), may_create: bool }) as Schema<ProxySites>),
-  PublicSettings: ref((): Schema<PublicSettings> => merged(ref(() => decode.Settings), obj({ e2ee_compliance_key: orNull(str()), encryption_ready: opt(str()), encryption_required: opt(bool), guest_servers: opt(arr(str())) })) as Schema<PublicSettings>),
+  ProxyEdit: ref((): Schema<ProxyEdit> => obj({ rev: int(), settings: decode.ProxyDefinition }) as Schema<ProxyEdit>),
+  ProxySite: ref((): Schema<ProxySite> => obj({ accounts: arr(decode.ProxyAccount), id: str(), rev: int(), settings: decode.ProxyDefinition }) as Schema<ProxySite>),
+  ProxySites: ref((): Schema<ProxySites> => obj({ applications: arr(decode.ProxySite), has_check_peers: bool, hosts: arr(str()), may_create: bool }) as Schema<ProxySites>),
+  PublicSettings: ref((): Schema<PublicSettings> => merged(decode.Settings, obj({ e2ee_compliance_key: orNull(str()), encryption_ready: opt(str()), encryption_required: opt(bool), guest_servers: opt(arr(str())) })) as Schema<PublicSettings>),
   Published: ref((): Schema<Published> => obj({ followers: int(), id: int(), published_at: int() }) as Schema<Published>),
-  PushConfig: ref((): Schema<PushConfig> => obj({ enabled: bool, mobile: orNull(ref(() => decode.MobileApplications)), previews_allowed: bool, public_key: orNull(str()), sealed_previews: opt(bool) }) as Schema<PushConfig>),
+  PushConfig: ref((): Schema<PushConfig> => obj({ enabled: bool, mobile: orNull(decode.MobileApplications), previews_allowed: bool, public_key: orNull(str()), sealed_previews: opt(bool) }) as Schema<PushConfig>),
   PushDevice: ref((): Schema<PushDevice> => obj({ created_at: int(), expires_at: orNull(int()), id: str(), label: str(), last_ok: orNull(int()), previews: bool, service: str(), sound: bool }) as Schema<PushDevice>),
-  PushDocument: ref((): Schema<PushDocument> => obj({ channels: opt(record(ref(() => decode.NotifyRule))), dms: opt(record(ref(() => decode.NotifyRule))), kinds: opt(ref(() => decode.PushKinds)), quiet_hours: opt(nullable(ref(() => decode.QuietHours))), servers: opt(record(ref(() => decode.NotifyRule))), threads: opt(record(bool)), v: opt(int()) }) as Schema<PushDocument>),
+  PushDocument: ref((): Schema<PushDocument> => obj({ channels: opt(record(decode.NotifyRule)), dms: opt(record(decode.NotifyRule)), kinds: opt(decode.PushKinds), quiet_hours: opt(nullable(decode.QuietHours)), servers: opt(record(decode.NotifyRule)), threads: opt(record(bool)), v: opt(int()) }) as Schema<PushDocument>),
   PushKinds: ref((): Schema<PushKinds> => obj({ calls: opt(bool), dms: opt(bool), friend_requests: opt(bool), mentions: opt(bool), p2p_wakes: opt(bool), replies: opt(bool) }) as Schema<PushKinds>),
   PushedRequest: ref((): Schema<PushedRequest> => obj({ expires_in: int(), request_uri: str() }) as Schema<PushedRequest>),
-  PutListing: ref((): Schema<PutListing> => obj({ about: opt(str()), by: opt(str()), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), sig: str(), ts: int() }) as Schema<PutListing>),
+  PutListing: ref((): Schema<PutListing> => obj({ about: opt(str()), by: opt(str()), ik: str(), mode: decode.JoinMode, name: str(), peers: arr(str()), sig: str(), ts: int() }) as Schema<PutListing>),
   QuietHours: ref((): Schema<QuietHours> => obj({ end: int(), start: int(), zone: str() }) as Schema<QuietHours>),
-  ReAuthBody: ref((): Schema<ReAuthBody> => obj({ code: opt(nullable(str())), fresh_session: opt(nullable(bool)), idp: opt(nullable(ref(() => decode.IdpCode))), password: opt(nullable(str())), phrase: opt(nullable(ref(() => decode.PhraseProof))), recovery_code: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<ReAuthBody>),
+  ReAuthBody: ref((): Schema<ReAuthBody> => obj({ code: opt(nullable(str())), fresh_session: opt(nullable(bool)), idp: opt(nullable(decode.IdpCode)), password: opt(nullable(str())), phrase: opt(nullable(decode.PhraseProof)), recovery_code: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<ReAuthBody>),
   Reaction: ref((): Schema<Reaction> => obj({ count: int(), emoji: str(), first_at: int(), me: bool }) as Schema<Reaction>),
   ReadBatchReq: ref((): Schema<ReadBatchReq> => obj({ scopes: arr(str()) }) as Schema<ReadBatchReq>),
   ReadReq: ref((): Schema<ReadReq> => obj({ last_read: int(), pings_until: opt(nullable(int())), scope: str() }) as Schema<ReadReq>),
   ReadState: ref((): Schema<ReadState> => obj({ last_read: int(), scope: str() }) as Schema<ReadState>),
   Readiness: ref((): Schema<Readiness> => obj({ bus: bool, db: bool, draining: bool, ok: bool, sockets: bool }) as Schema<Readiness>),
-  Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), detail: orNull(str()), device: orNull(str()), epoch: orNull(int()), field: orNull(str()), kind: ref(() => decode.ReasonKind), problems: orNull(arr(ref(() => decode.Problem))), retry_after: orNull(int()), until: orNull(int()), value: orNull(int()) }) as Schema<Reason>),
+  Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), detail: orNull(str()), device: orNull(str()), epoch: orNull(int()), field: orNull(str()), kind: decode.ReasonKind, problems: orNull(arr(decode.Problem)), retry_after: orNull(int()), until: orNull(int()), value: orNull(int()) }) as Schema<Reason>),
   ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'ended', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys', 'service', 'blocked', 'encryption', 'trust_required', 'servers_out_off', 'account_not_allowed', 'host_not_allowed', 'remote_server_cap', 'servers_in_off', 'host_refused', 'server_closed', 'server_lists_only', 'host_banned', 'banned', 'name_taken_here', 'remote_member_cap', 'encrypted', 'unreachable', 'halted', 'busy') as Schema<ReasonKind>),
-  RecoverReq: ref((): Schema<RecoverReq> => obj({ new: ref(() => decode.AccountPassword), nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
-  RecoveryCodes: ref((): Schema<RecoveryCodes> => obj({ recovery_codes: arr(str()), two_factor: ref(() => decode.TwoFactorStatus) }) as Schema<RecoveryCodes>),
-  RecoveryRemove: ref((): Schema<RecoveryRemove> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoveryRemove>),
-  RecoverySet: ref((): Schema<RecoverySet> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoverySet>),
+  RecoverReq: ref((): Schema<RecoverReq> => obj({ new: decode.AccountPassword, nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
+  RecoveryCodes: ref((): Schema<RecoveryCodes> => obj({ recovery_codes: arr(str()), two_factor: decode.TwoFactorStatus }) as Schema<RecoveryCodes>),
+  RecoveryRemove: ref((): Schema<RecoveryRemove> => obj({ reauth: decode.ReAuthBody }) as Schema<RecoveryRemove>),
+  RecoverySet: ref((): Schema<RecoverySet> => obj({ key: str(), reauth: decode.ReAuthBody }) as Schema<RecoverySet>),
   RecoveryStatus: ref((): Schema<RecoveryStatus> => obj({ fresh_session: bool, set: bool, set_at: orNull(int()) }) as Schema<RecoveryStatus>),
   RefusedRequest: ref((): Schema<RefusedRequest> => tagged('type', {
     call: obj({ attempt_id: int(), type: choice('call') }),
@@ -10971,14 +9841,14 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     other: obj({ type: choice('other') }),
   }) as Schema<RefusedRequest>),
   RegisterDevice: ref((): Schema<RegisterDevice> => obj({ auth: str(), device: str(), endpoint: str(), expires_at: opt(nullable(int())), kem: opt(nullable(str())), label: str(), p256dh: str(), previews: opt(bool), sound: opt(bool) }) as Schema<RegisterDevice>),
-  RegisterMobile: ref((): Schema<RegisterMobile> => obj({ application: str(), device: str(), label: str(), previews: opt(bool), provider: ref(() => decode.MobileTransport), sound: opt(bool), token: str() }) as Schema<RegisterMobile>),
-  RegisterReq: ref((): Schema<RegisterReq> => obj({ avatar_color: opt(nullable(str())), avatar_kind: ref(() => decode.AvatarKind), code: opt(nullable(str())), password: opt(nullable(str())), username: str(), words: opt(nullable(arr(str()))) }) as Schema<RegisterReq>),
-  RegisteredApplication: ref((): Schema<RegisteredApplication> => obj({ application: ref(() => decode.ApplicationDetail), client_id: str(), client_secret: orNull(str()) }) as Schema<RegisteredApplication>),
+  RegisterMobile: ref((): Schema<RegisterMobile> => obj({ application: str(), device: str(), label: str(), previews: opt(bool), provider: decode.MobileTransport, sound: opt(bool), token: str() }) as Schema<RegisterMobile>),
+  RegisterReq: ref((): Schema<RegisterReq> => obj({ avatar_color: opt(nullable(str())), avatar_kind: decode.AvatarKind, code: opt(nullable(str())), password: opt(nullable(str())), username: str(), words: opt(nullable(arr(str()))) }) as Schema<RegisterReq>),
+  RegisteredApplication: ref((): Schema<RegisteredApplication> => obj({ application: decode.ApplicationDetail, client_id: str(), client_secret: orNull(str()) }) as Schema<RegisteredApplication>),
   Registration: ref((): Schema<Registration> => choice('open', 'codes', 'sso', 'closed') as Schema<Registration>),
   RegistrationAccount: ref((): Schema<RegistrationAccount> => obj({ created_at: int(), uid: int(), username: str() }) as Schema<RegistrationAccount>),
-  RegistrationAccounts: ref((): Schema<RegistrationAccounts> => obj({ items: arr(ref(() => decode.RegistrationAccount)), next: nullable(str()) }) as Schema<RegistrationAccounts>),
+  RegistrationAccounts: ref((): Schema<RegistrationAccounts> => obj({ items: arr(decode.RegistrationAccount), next: nullable(str()) }) as Schema<RegistrationAccounts>),
   RegistrationCode: ref((): Schema<RegistrationCode> => obj({ created_at: int(), created_by: nullable(str()), expires_at: nullable(int()), grants_site_admin: bool, id: int(), label: nullable(str()), max_uses: nullable(int()), profile_id: nullable(int()), revoked_at: nullable(int()), servers: arr(str()), source: str(), status: str(), uses: int() }) as Schema<RegistrationCode>),
-  RegistrationCodes: ref((): Schema<RegistrationCodes> => obj({ items: arr(ref(() => decode.RegistrationCode)), next: nullable(str()) }) as Schema<RegistrationCodes>),
+  RegistrationCodes: ref((): Schema<RegistrationCodes> => obj({ items: arr(decode.RegistrationCode), next: nullable(str()) }) as Schema<RegistrationCodes>),
   RegistrationPreview: ref((): Schema<RegistrationPreview> => obj({ expires_at: nullable(int()), label: nullable(str()), ok: bool, servers: arr(str()) }) as Schema<RegistrationPreview>),
   RegistrationRequest: ref((): Schema<RegistrationRequest> => obj({ backchannel_logout_session_required: opt(bool), backchannel_logout_uri: opt(nullable(str())), client_name: str(), client_uri: opt(nullable(str())), grant_types: opt(nullable(arr(str()))), id_token_signed_response_alg: opt(nullable(str())), initiate_login_uri: opt(nullable(str())), policy_uri: opt(nullable(str())), post_logout_redirect_uris: opt(arr(str())), redirect_uris: arr(str()), require_pushed_authorization_requests: opt(bool), response_types: opt(nullable(arr(str()))), scope: opt(nullable(str())), token_endpoint_auth_method: opt(nullable(str())), tos_uri: opt(nullable(str())) }) as Schema<RegistrationRequest>),
   RegistrationResponse: ref((): Schema<RegistrationResponse> => obj({ backchannel_logout_session_required: bool, backchannel_logout_uri: orNull(str()), client_id: str(), client_id_issued_at: int(), client_name: str(), client_secret: orNull(str()), client_secret_expires_at: orNull(int()), client_uri: orNull(str()), grant_types: arr(str()), id_token_signed_response_alg: str(), initiate_login_uri: orNull(str()), policy_uri: orNull(str()), post_logout_redirect_uris: arr(str()), redirect_uris: arr(str()), require_pushed_authorization_requests: bool, response_types: arr(str()), scope: str(), token_endpoint_auth_method: str(), tos_uri: orNull(str()) }) as Schema<RegistrationResponse>),
@@ -10988,60 +9858,60 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RelayStatus: ref((): Schema<RelayStatus> => obj({ allocations: orNull(int()), enabled: bool, port: orNull(int()), turn: bool }) as Schema<RelayStatus>),
   RelayTicket: ref((): Schema<RelayTicket> => obj({ expires_at: int(), ticket: str() }) as Schema<RelayTicket>),
   Reminder: ref((): Schema<Reminder> => obj({ channel_id: orNull(int()), created_at: int(), delivered_at: orNull(int()), dm_id: orNull(int()), due_at: int(), id: int(), message_id: orNull(int()), note: str(), server: orNull(str()) }) as Schema<Reminder>),
-  ReminderPage: ref((): Schema<ReminderPage> => obj({ next: orNull(str()), reminders: arr(ref(() => decode.Reminder)) }) as Schema<ReminderPage>),
+  ReminderPage: ref((): Schema<ReminderPage> => obj({ next: orNull(str()), reminders: arr(decode.Reminder) }) as Schema<ReminderPage>),
   RemoteAppCall: ref((): Schema<RemoteAppCall> => obj({ app: int(), input: opt(jsonObject), origin: str() }) as Schema<RemoteAppCall>),
   RemoteAppPush: ref((): Schema<RemoteAppPush> => obj({ reload: bool }) as Schema<RemoteAppPush>),
-  RemoteAppReply: ref((): Schema<RemoteAppReply> => obj({ data: jsonObject, expires_at: int(), pushes: arr(ref(() => decode.RemoteAppPush)) }) as Schema<RemoteAppReply>),
-  RemoteChannelActivity: ref((): Schema<RemoteChannelActivity> => obj({ channel: int(), head: int(), mentions: int(), read: int(), threads: opt(arr(ref(() => decode.RemoteThreadActivity))), unread: int() }) as Schema<RemoteChannelActivity>),
+  RemoteAppReply: ref((): Schema<RemoteAppReply> => obj({ data: jsonObject, expires_at: int(), pushes: arr(decode.RemoteAppPush) }) as Schema<RemoteAppReply>),
+  RemoteChannelActivity: ref((): Schema<RemoteChannelActivity> => obj({ channel: int(), head: int(), mentions: int(), read: int(), threads: opt(arr(decode.RemoteThreadActivity)), unread: int() }) as Schema<RemoteChannelActivity>),
   RemoteDelivery: ref((): Schema<RemoteDelivery> => obj({ host: str(), state: str() }) as Schema<RemoteDelivery>),
-  RemoteFollowing: ref((): Schema<RemoteFollowing> => obj({ accounts: arr(ref(() => decode.RemoteProfileAddress)) }) as Schema<RemoteFollowing>),
+  RemoteFollowing: ref((): Schema<RemoteFollowing> => obj({ accounts: arr(decode.RemoteProfileAddress) }) as Schema<RemoteFollowing>),
   RemoteInstance: ref((): Schema<RemoteInstance> => obj({ api_version: str(), features: arr(str()), host: str(), name: orNull(str()), state: str() }) as Schema<RemoteInstance>),
   RemoteJoin: ref((): Schema<RemoteJoin> => obj({ code: opt(nullable(str())), password: opt(nullable(str())) }) as Schema<RemoteJoin>),
-  RemoteMembership: ref((): Schema<RemoteMembership> => obj({ channels: orNull(arr(ref(() => decode.RemoteChannelActivity))), host: str(), joined_at: int(), mentions: orNull(int()), reason: orNull(str()), server: str(), state: str(), unread: orNull(int()) }) as Schema<RemoteMembership>),
+  RemoteMembership: ref((): Schema<RemoteMembership> => obj({ channels: orNull(arr(decode.RemoteChannelActivity)), host: str(), joined_at: int(), mentions: orNull(int()), reason: orNull(str()), server: str(), state: str(), unread: orNull(int()) }) as Schema<RemoteMembership>),
   RemoteProfileAddress: ref((): Schema<RemoteProfileAddress> => obj({ host: str(), username: str() }) as Schema<RemoteProfileAddress>),
   RemoteProfileFollow: ref((): Schema<RemoteProfileFollow> => obj({ account: str() }) as Schema<RemoteProfileFollow>),
   RemoteProfilePolicy: ref((): Schema<RemoteProfilePolicy> => choice('known', 'everyone', 'nobody') as Schema<RemoteProfilePolicy>),
   RemoteProfilePost: ref((): Schema<RemoteProfilePost> => obj({ body: str(), content_warning: orNull(str()), created_at: int(), edited_at: orNull(int()), id: int(), sensitive: bool }) as Schema<RemoteProfilePost>),
-  RemoteProfilePosts: ref((): Schema<RemoteProfilePosts> => obj({ account: str(), can_follow: bool, display_name: str(), following: bool, host: str(), next_before: orNull(int()), posts: arr(ref(() => decode.RemoteProfilePost)), username: str() }) as Schema<RemoteProfilePosts>),
+  RemoteProfilePosts: ref((): Schema<RemoteProfilePosts> => obj({ account: str(), can_follow: bool, display_name: str(), following: bool, host: str(), next_before: orNull(int()), posts: arr(decode.RemoteProfilePost), username: str() }) as Schema<RemoteProfilePosts>),
   RemoteRead: ref((): Schema<RemoteRead> => obj({ thread: opt(nullable(int())), through: int() }) as Schema<RemoteRead>),
-  RemoteSearchPage: ref((): Schema<RemoteSearchPage> => obj({ items: arr(ref(() => decode.SearchResult)), next: orNull(str()) }) as Schema<RemoteSearchPage>),
-  RemoteServers: ref((): Schema<RemoteServers> => obj({ items: arr(ref(() => decode.RemoteMembership)), next: orNull(str()) }) as Schema<RemoteServers>),
+  RemoteSearchPage: ref((): Schema<RemoteSearchPage> => obj({ items: arr(decode.SearchResult), next: orNull(str()) }) as Schema<RemoteSearchPage>),
+  RemoteServers: ref((): Schema<RemoteServers> => obj({ items: arr(decode.RemoteMembership), next: orNull(str()) }) as Schema<RemoteServers>),
   RemoteThreadActivity: ref((): Schema<RemoteThreadActivity> => obj({ head: int(), mentions: int(), read: int(), root: int(), unread: int() }) as Schema<RemoteThreadActivity>),
   RemoteUpload: ref((): Schema<RemoteUpload> => obj({ id: str() }) as Schema<RemoteUpload>),
-  RemoteVoters: ref((): Schema<RemoteVoters> => obj({ items: arr(ref(() => decode.PollVoter)), next: orNull(str()) }) as Schema<RemoteVoters>),
+  RemoteVoters: ref((): Schema<RemoteVoters> => obj({ items: arr(decode.PollVoter), next: orNull(str()) }) as Schema<RemoteVoters>),
   RemovedSetting: ref((): Schema<RemovedSetting> => union(obj({ kind: choice('pause') }), obj({ kind: choice('scope'), optional: bool, scope: str() }), obj({ kind: choice('redirect'), uri: str() }), obj({ id: str(), kind: choice('secret') })) as Schema<RemovedSetting>),
   Replaces: ref((): Schema<Replaces> => obj({ device_id: str(), sig: str() }) as Schema<Replaces>),
   ReplicaStatus: ref((): Schema<ReplicaStatus> => obj({ healthy: bool, host: str(), lag_ms: orNull(int()) }) as Schema<ReplicaStatus>),
   ReplyPreference: ref((): Schema<ReplyPreference> => choice('mention', 'no_mention') as Schema<ReplyPreference>),
-  ReplyRef: ref((): Schema<ReplyRef> => obj({ author: orNull(ref(() => decode.UserRef)), content: str(), deleted: bool, forward: orNull(ref(() => decode.ForwardRef)), forwarded: opt(bool), has_media: bool, id: int(), mention: bool, partial: opt(bool) }) as Schema<ReplyRef>),
+  ReplyRef: ref((): Schema<ReplyRef> => obj({ author: orNull(decode.UserRef), content: str(), deleted: bool, forward: orNull(decode.ForwardRef), forwarded: opt(bool), has_media: bool, id: int(), mention: bool, partial: opt(bool) }) as Schema<ReplyRef>),
   ReplyReq: ref((): Schema<ReplyReq> => obj({ bcc: opt(arr(str())), body: str(), cc: opt(arr(str())), files: opt(arr(str())), parent: str(), subject: opt(str()), to: opt(arr(str())) }) as Schema<ReplyReq>),
-  ReportDetail: ref((): Schema<ReportDetail> => obj({ answers: arr(ref(() => decode.StoredAnswer)), events: arr(ref(() => decode.ReportEvent)), events_cursor: orNull(str()), franked: bool, note: orNull(str()), related: arr(ref(() => decode.ReportRow)), report: ref(() => decode.ReportRow), snapshot: ref(() => decode.Snapshot) }) as Schema<ReportDetail>),
-  ReportEvent: ref((): Schema<ReportEvent> => obj({ actor: orNull(ref(() => decode.UserRef)), created_at: int(), detail: jsonObject, kind: str() }) as Schema<ReportEvent>),
-  ReportForms: ref((): Schema<ReportForms> => obj({ forms: arr(ref(() => decode.Form)), rev: opt(int()) }) as Schema<ReportForms>),
-  ReportFormsReq: ref((): Schema<ReportFormsReq> => obj({ forms: arr(ref(() => decode.Form)), rev: opt(nullable(int())) }) as Schema<ReportFormsReq>),
-  ReportGroup: ref((): Schema<ReportGroup> => obj({ count: int(), key: str(), label: orNull(str()), open: int(), user: orNull(ref(() => decode.UserRef)) }) as Schema<ReportGroup>),
+  ReportDetail: ref((): Schema<ReportDetail> => obj({ answers: arr(decode.StoredAnswer), events: arr(decode.ReportEvent), events_cursor: orNull(str()), franked: bool, note: orNull(str()), related: arr(decode.ReportRow), report: decode.ReportRow, snapshot: decode.Snapshot }) as Schema<ReportDetail>),
+  ReportEvent: ref((): Schema<ReportEvent> => obj({ actor: orNull(decode.UserRef), created_at: int(), detail: jsonObject, kind: str() }) as Schema<ReportEvent>),
+  ReportForms: ref((): Schema<ReportForms> => obj({ forms: arr(decode.Form), rev: opt(int()) }) as Schema<ReportForms>),
+  ReportFormsReq: ref((): Schema<ReportFormsReq> => obj({ forms: arr(decode.Form), rev: opt(nullable(int())) }) as Schema<ReportFormsReq>),
+  ReportGroup: ref((): Schema<ReportGroup> => obj({ count: int(), key: str(), label: orNull(str()), open: int(), user: orNull(decode.UserRef) }) as Schema<ReportGroup>),
   ReportKind: ref((): Schema<ReportKind> => choice('server', 'instance') as Schema<ReportKind>),
-  ReportPatch: ref((): Schema<ReportPatch> => obj({ action: opt(nullable(ref(() => decode.ModAction))), assignee: opt(nullable(str())), owner: opt(nullable(str())), status: opt(nullable(ref(() => decode.Status))) }) as Schema<ReportPatch>),
-  ReportRow: ref((): Schema<ReportRow> => obj({ action: orNull(ref(() => decode.ModAction)), assignee: orNull(ref(() => decode.UserRef)), automation: orNull(str()), channel: orNull(str()), channel_id: orNull(int()), created_at: int(), escalated: bool, excerpt: str(), form: str(), form_label: str(), id: int(), kind: ref(() => decode.ReportKind), reason: str(), reason_label: orNull(str()), reporter: orNull(ref(() => decode.UserRef)), role: orNull(str()), server: orNull(str()), server_name: orNull(str()), status: ref(() => decode.Status), target: orNull(ref(() => decode.UserRef)), target_key: str(), target_kind: str(), updated_at: int(), webhook: orNull(str()) }) as Schema<ReportRow>),
+  ReportPatch: ref((): Schema<ReportPatch> => obj({ action: opt(nullable(decode.ModAction)), assignee: opt(nullable(str())), owner: opt(nullable(str())), status: opt(nullable(decode.Status)) }) as Schema<ReportPatch>),
+  ReportRow: ref((): Schema<ReportRow> => obj({ action: orNull(decode.ModAction), assignee: orNull(decode.UserRef), automation: orNull(str()), channel: orNull(str()), channel_id: orNull(int()), created_at: int(), escalated: bool, excerpt: str(), form: str(), form_label: str(), id: int(), kind: decode.ReportKind, reason: str(), reason_label: orNull(str()), reporter: orNull(decode.UserRef), role: orNull(str()), server: orNull(str()), server_name: orNull(str()), status: decode.Status, target: orNull(decode.UserRef), target_key: str(), target_kind: str(), updated_at: int(), webhook: orNull(str()) }) as Schema<ReportRow>),
   RepromptReq: ref((): Schema<RepromptReq> => obj({ hold: opt(bool) }) as Schema<RepromptReq>),
-  RequestOutcome: ref((): Schema<RequestOutcome> => obj({ status: ref(() => decode.RequestStatus), user: ref(() => decode.UserRef) }) as Schema<RequestOutcome>),
+  RequestOutcome: ref((): Schema<RequestOutcome> => obj({ status: decode.RequestStatus, user: decode.UserRef }) as Schema<RequestOutcome>),
   RequestPolicy: ref((): Schema<RequestPolicy> => choice('everyone', 'servers', 'nobody') as Schema<RequestPolicy>),
   RequestStatus: ref((): Schema<RequestStatus> => choice('sent', 'accepted', 'friends') as Schema<RequestStatus>),
-  RequireReq: ref((): Schema<RequireReq> => obj({ on: bool, reauth: ref(() => decode.ReAuthBody) }) as Schema<RequireReq>),
+  RequireReq: ref((): Schema<RequireReq> => obj({ on: bool, reauth: decode.ReAuthBody }) as Schema<RequireReq>),
   RequiredProtection: ref((): Schema<RequiredProtection> => obj({ deadline: orNull(int()), how: str(), key: str(), label: str(), state: str() }) as Schema<RequiredProtection>),
   RequiredView: ref((): Schema<RequiredView> => obj({ on: bool, pinned: bool }) as Schema<RequiredView>),
   Resolved: ref((): Schema<Resolved> => obj({ count: int() }) as Schema<Resolved>),
   ResolvedName: ref((): Schema<ResolvedName> => obj({ card: str(), client: str(), expires: int(), instance_id: str(), kid: str(), name: str(), primary: str(), seq: int(), transaction_id: str(), verified_by: str() }) as Schema<ResolvedName>),
-  RestoreApplication: ref((): Schema<RestoreApplication> => obj({ reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<RestoreApplication>),
-  RestoredApplication: ref((): Schema<RestoredApplication> => obj({ replacement: orNull(ref(() => decode.IssuedApplicationSecret)) }) as Schema<RestoredApplication>),
+  RestoreApplication: ref((): Schema<RestoreApplication> => obj({ reauth: opt(nullable(decode.ReAuthBody)) }) as Schema<RestoreApplication>),
+  RestoredApplication: ref((): Schema<RestoredApplication> => obj({ replacement: orNull(decode.IssuedApplicationSecret) }) as Schema<RestoredApplication>),
   RevokeLinks: ref((): Schema<RevokeLinks> => obj({ created_by: str() }) as Schema<RevokeLinks>),
   RevokeRecord: ref((): Schema<RevokeRecord> => obj({ at: int(), sig: str() }) as Schema<RevokeRecord>),
-  RevokeReq: ref((): Schema<RevokeReq> => obj({ reason: opt(nullable(str())), reauth: opt(nullable(ref(() => decode.ReAuthBody))), record: opt(nullable(ref(() => decode.RevokeRecord))) }) as Schema<RevokeReq>),
-  RevokeSession: ref((): Schema<RevokeSession> => obj({ reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<RevokeSession>),
-  RevokeSiteAdmin: ref((): Schema<RevokeSiteAdmin> => obj({ confirm_last: opt(bool), reauth: ref(() => decode.ReAuthBody) }) as Schema<RevokeSiteAdmin>),
+  RevokeReq: ref((): Schema<RevokeReq> => obj({ reason: opt(nullable(str())), reauth: opt(nullable(decode.ReAuthBody)), record: opt(nullable(decode.RevokeRecord)) }) as Schema<RevokeReq>),
+  RevokeSession: ref((): Schema<RevokeSession> => obj({ reauth: opt(nullable(decode.ReAuthBody)) }) as Schema<RevokeSession>),
+  RevokeSiteAdmin: ref((): Schema<RevokeSiteAdmin> => obj({ confirm_last: opt(bool), reauth: decode.ReAuthBody }) as Schema<RevokeSiteAdmin>),
   RevokedLinks: ref((): Schema<RevokedLinks> => obj({ revoked: int() }) as Schema<RevokedLinks>),
-  RichEmbed: ref((): Schema<RichEmbed> => obj({ author: opt(nullable(ref(() => decode.EmbedAuthor))), color: opt(nullable(int())), description: opt(nullable(str())), fields: opt(arr(ref(() => decode.EmbedField))), footer: opt(nullable(ref(() => decode.EmbedFooter))), timestamp: opt(nullable(int())), title: opt(nullable(str())), url: opt(nullable(str())) }) as Schema<RichEmbed>),
-  RingStatus: ref((): Schema<RingStatus> => obj({ backed_up_at: orNull(int()), data_keys: arr(ref(() => decode.AdminDataKey)), database_key: bool, fingerprints: arr(str()), kept: arr(str()), key_file: orNull(str()), kms: orNull(str()), secrets_reset: orNull(ref(() => decode.SecretsReset)), source: str() }) as Schema<RingStatus>),
+  RichEmbed: ref((): Schema<RichEmbed> => obj({ author: opt(nullable(decode.EmbedAuthor)), color: opt(nullable(int())), description: opt(nullable(str())), fields: opt(arr(decode.EmbedField)), footer: opt(nullable(decode.EmbedFooter)), timestamp: opt(nullable(int())), title: opt(nullable(str())), url: opt(nullable(str())) }) as Schema<RichEmbed>),
+  RingStatus: ref((): Schema<RingStatus> => obj({ backed_up_at: orNull(int()), data_keys: arr(decode.AdminDataKey), database_key: bool, fingerprints: arr(str()), kept: arr(str()), key_file: orNull(str()), kms: orNull(str()), secrets_reset: orNull(decode.SecretsReset), source: str() }) as Schema<RingStatus>),
   Role: ref((): Schema<Role> => obj({ color: str(), color_names: bool, disappear_seconds: opt(int()), display_position: orNull(int()), hoist: bool, icon: orNull(str()), id: int(), mentionable: bool, name: str(), perms: mask, position: int(), requires_totp: opt(bool) }) as Schema<Role>),
   RoleDisplayFollowReq: ref((): Schema<RoleDisplayFollowReq> => obj({ version: int() }) as Schema<RoleDisplayFollowReq>),
   RoleDisplayReq: ref((): Schema<RoleDisplayReq> => obj({ order: arr(int()), version: int() }) as Schema<RoleDisplayReq>),
@@ -11053,133 +9923,133 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoleOrderReq: ref((): Schema<RoleOrderReq> => obj({ order: arr(int()), version: int() }) as Schema<RoleOrderReq>),
   RolePatch: ref((): Schema<RolePatch> => obj({ color: opt(nullable(str())), color_names: opt(nullable(bool)), disappear_seconds: opt(nullable(int())), hoist: opt(nullable(bool)), icon: opt(nullable(str())), mask: opt(nullable(mask)), mentionable: opt(nullable(bool)), name: opt(nullable(str())), perms: opt(nullable(mask)), requires_totp: opt(nullable(bool)) }) as Schema<RolePatch>),
   RoleReq: ref((): Schema<RoleReq> => obj({ color: str(), mentionable: opt(bool), name: str(), perms: mask, requires_totp: opt(bool) }) as Schema<RoleReq>),
-  RoomAction: ref((): Schema<RoomAction> => obj({ action: str(), kind: opt(nullable(str())), reason: opt(nullable(str())), reauth: opt(nullable(ref(() => decode.ReAuthBody))), target: opt(nullable(str())) }) as Schema<RoomAction>),
+  RoomAction: ref((): Schema<RoomAction> => obj({ action: str(), kind: opt(nullable(str())), reason: opt(nullable(str())), reauth: opt(nullable(decode.ReAuthBody)), target: opt(nullable(str())) }) as Schema<RoomAction>),
   RoomActionResult: ref((): Schema<RoomActionResult> => obj({ changed: bool, target: orNull(str()) }) as Schema<RoomActionResult>),
   RoomAuthor: ref((): Schema<RoomAuthor> => obj({ guest: opt(bool), hook: opt(bool), id: str(), name: str() }) as Schema<RoomAuthor>),
   RoomChannel: ref((): Schema<RoomChannel> => obj({ disappear_seconds: opt(int()), id: str(), kind: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
-  RoomEvent: ref((): Schema<RoomEvent> => obj({ can_manage: bool, channel_id: int(), created_at: int(), created_by: orNull(str()), description: str(), ends_at: orNull(int()), id: int(), interested: int(), kind: opt(ref(() => decode.RoomEventKind)), location: opt(str()), mine: bool, server: str(), started_at: orNull(int()), starts_at: int(), status: str(), title: str() }) as Schema<RoomEvent>),
+  RoomEvent: ref((): Schema<RoomEvent> => obj({ can_manage: bool, channel_id: int(), created_at: int(), created_by: orNull(str()), description: str(), ends_at: orNull(int()), id: int(), interested: int(), kind: opt(decode.RoomEventKind), location: opt(str()), mine: bool, server: str(), started_at: orNull(int()), starts_at: int(), status: str(), title: str() }) as Schema<RoomEvent>),
   RoomEventInterest: ref((): Schema<RoomEventInterest> => obj({ interested: int(), mine: bool }) as Schema<RoomEventInterest>),
   RoomEventKind: ref((): Schema<RoomEventKind> => choice('stage', 'voice', 'channel', 'external') as Schema<RoomEventKind>),
-  RoomEventPage: ref((): Schema<RoomEventPage> => obj({ events: arr(ref(() => decode.RoomEvent)), manageable: arr(int()), next: orNull(str()), timed: opt(bool) }) as Schema<RoomEventPage>),
-  RoomEventPeople: ref((): Schema<RoomEventPeople> => obj({ next: orNull(str()), users: arr(ref(() => decode.UserRef)) }) as Schema<RoomEventPeople>),
+  RoomEventPage: ref((): Schema<RoomEventPage> => obj({ events: arr(decode.RoomEvent), manageable: arr(int()), next: orNull(str()), timed: opt(bool) }) as Schema<RoomEventPage>),
+  RoomEventPeople: ref((): Schema<RoomEventPeople> => obj({ next: orNull(str()), users: arr(decode.UserRef) }) as Schema<RoomEventPeople>),
   RoomGuestText: ref((): Schema<RoomGuestText> => obj({ content: str(), reply_to: opt(nullable(str())) }) as Schema<RoomGuestText>),
   RoomHide: ref((): Schema<RoomHide> => obj({ at: int(), kind: str(), reason: orNull(str()), target: str() }) as Schema<RoomHide>),
-  RoomHidePage: ref((): Schema<RoomHidePage> => obj({ items: arr(ref(() => decode.RoomHide)), next: orNull(str()) }) as Schema<RoomHidePage>),
-  RoomMessage: ref((): Schema<RoomMessage> => obj({ author: ref(() => decode.RoomAuthor), content: str(), created_at: int(), edited_at: orNull(int()), expires_at: orNull(int()), id: str(), reply_to: orNull(ref(() => decode.RoomQuote)) }) as Schema<RoomMessage>),
-  RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: ref(() => decode.ChannelKind), room_channel: orNull(str()), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
+  RoomHidePage: ref((): Schema<RoomHidePage> => obj({ items: arr(decode.RoomHide), next: orNull(str()) }) as Schema<RoomHidePage>),
+  RoomMessage: ref((): Schema<RoomMessage> => obj({ author: decode.RoomAuthor, content: str(), created_at: int(), edited_at: orNull(int()), expires_at: orNull(int()), id: str(), reply_to: orNull(decode.RoomQuote) }) as Schema<RoomMessage>),
+  RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: decode.ChannelKind, room_channel: orNull(str()), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
   RoomMuteRequest: ref((): Schema<RoomMuteRequest> => obj({ span: opt(nullable(str())) }) as Schema<RoomMuteRequest>),
-  RoomPage: ref((): Schema<RoomPage> => obj({ messages: arr(ref(() => decode.RoomMessage)), next: orNull(str()) }) as Schema<RoomPage>),
-  RoomPosted: ref((): Schema<RoomPosted> => obj({ message: ref(() => decode.RoomMessage), session: str() }) as Schema<RoomPosted>),
+  RoomPage: ref((): Schema<RoomPage> => obj({ messages: arr(decode.RoomMessage), next: orNull(str()) }) as Schema<RoomPage>),
+  RoomPosted: ref((): Schema<RoomPosted> => obj({ message: decode.RoomMessage, session: str() }) as Schema<RoomPosted>),
   RoomQuote: ref((): Schema<RoomQuote> => obj({ author: orNull(str()), content: orNull(str()), id: str() }) as Schema<RoomQuote>),
   RoomSilence: ref((): Schema<RoomSilence> => obj({ until: orNull(int()), username: str() }) as Schema<RoomSilence>),
-  RoomStatus: ref((): Schema<RoomStatus> => obj({ can_announce: bool, can_manage: bool, channel_id: int(), event_id: orNull(int()), hands: arr(str()), invited: arr(str()), invited_by: orNull(str()), live: bool, muted: arr(ref(() => decode.RoomSilence)), server: str(), speakers: arr(str()), spotlight: arr(str()), topic: orNull(str()) }) as Schema<RoomStatus>),
-  RoomView: ref((): Schema<RoomView> => obj({ channels: arr(ref(() => decode.RoomChannel)), color: orNull(int()), id: str(), members: orNull(int()), name: str() }) as Schema<RoomView>),
+  RoomStatus: ref((): Schema<RoomStatus> => obj({ can_announce: bool, can_manage: bool, channel_id: int(), event_id: orNull(int()), hands: arr(str()), invited: arr(str()), invited_by: orNull(str()), live: bool, muted: arr(decode.RoomSilence), server: str(), speakers: arr(str()), spotlight: arr(str()), topic: orNull(str()) }) as Schema<RoomStatus>),
+  RoomView: ref((): Schema<RoomView> => obj({ channels: arr(decode.RoomChannel), color: orNull(int()), id: str(), members: orNull(int()), name: str() }) as Schema<RoomView>),
   RoomVoiceUser: ref((): Schema<RoomVoiceUser> => obj({ deafened: opt(bool), guest: opt(bool), id: str(), muted: opt(bool), name: str(), silenced: opt(bool) }) as Schema<RoomVoiceUser>),
-  RotateProviderKeys: ref((): Schema<RotateProviderKeys> => obj({ reauth: ref(() => decode.ReAuthBody), stop_old: opt(bool) }) as Schema<RotateProviderKeys>),
-  RotateReq: ref((): Schema<RotateReq> => obj({ purposes: opt(nullable(arr(str()))), reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateReq>),
-  RotateToken: ref((): Schema<RotateToken> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateToken>),
+  RotateProviderKeys: ref((): Schema<RotateProviderKeys> => obj({ reauth: decode.ReAuthBody, stop_old: opt(bool) }) as Schema<RotateProviderKeys>),
+  RotateReq: ref((): Schema<RotateReq> => obj({ purposes: opt(nullable(arr(str()))), reauth: decode.ReAuthBody }) as Schema<RotateReq>),
+  RotateToken: ref((): Schema<RotateToken> => obj({ reauth: decode.ReAuthBody }) as Schema<RotateToken>),
   Rotation: ref((): Schema<Rotation> => obj({ at: str(), ended: bool, left: int(), lost: opt(int()), moved: opt(int()), pass_at: opt(int()), purposes: arr(str()), started_at: int(), step: int() }) as Schema<Rotation>),
   RotationRecord: ref((): Schema<RotationRecord> => obj({ at: int(), device_id: orNull(str()), new_pub: str(), old_pub: orNull(str()), seq: int(), sig: orNull(str()) }) as Schema<RotationRecord>),
   RotationView: ref((): Schema<RotationView> => obj({ done: int(), ended: bool, left: int(), purposes: arr(str()), steps: int(), waiting: bool }) as Schema<RotationView>),
-  RulesResponse: ref((): Schema<RulesResponse> => obj({ revision: int(), rules: ref(() => decode.PushDocument) }) as Schema<RulesResponse>),
+  RulesResponse: ref((): Schema<RulesResponse> => obj({ revision: int(), rules: decode.PushDocument }) as Schema<RulesResponse>),
   RunCommandReq: ref((): Schema<RunCommandReq> => obj({ args: opt(record(str())), channel_id: int() }) as Schema<RunCommandReq>),
-  RunoffRound: ref((): Schema<RunoffRound> => obj({ counts: arr(ref(() => decode.OptionCount)), eliminated: orNull(int()), exhausted: int() }) as Schema<RunoffRound>),
+  RunoffRound: ref((): Schema<RunoffRound> => obj({ counts: arr(decode.OptionCount), eliminated: orNull(int()), exhausted: int() }) as Schema<RunoffRound>),
   Schedule: ref((): Schema<Schedule> => obj({ ends_at: int(), message: str(), starts_at: int() }) as Schema<Schedule>),
-  ScheduleReq: ref((): Schema<ScheduleReq> => obj({ at: int(), channel_id: opt(nullable(int())), content: str(), dm_id: opt(nullable(int())), embeds: opt(arr(ref(() => decode.RichEmbed))), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<ScheduleReq>),
+  ScheduleReq: ref((): Schema<ScheduleReq> => obj({ at: int(), channel_id: opt(nullable(int())), content: str(), dm_id: opt(nullable(int())), embeds: opt(arr(decode.RichEmbed)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), poll: opt(nullable(decode.PollReq)), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<ScheduleReq>),
   ScheduledMedia: ref((): Schema<ScheduledMedia> => obj({ alt: orNull(str()), filename: str(), id: str(), spoiler: bool }) as Schema<ScheduledMedia>),
-  ScheduledMessage: ref((): Schema<ScheduledMessage> => obj({ at: int(), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), embeds: opt(arr(ref(() => decode.RichEmbed))), error: orNull(str()), id: int(), media: orNull(ref(() => decode.ScheduledMedia)), mention_reply: bool, next_at: int(), place: orNull(ref(() => decode.ScheduledPlace)), poll: orNull(ref(() => decode.PollReq)), reply_to: orNull(int()), scope: str(), status: ref(() => decode.ScheduledStatus), thread_root_id: orNull(int()), updated_at: int() }) as Schema<ScheduledMessage>),
-  ScheduledPage: ref((): Schema<ScheduledPage> => obj({ failed: int(), items: arr(ref(() => decode.ScheduledMessage)), next: orNull(str()), waiting: int() }) as Schema<ScheduledPage>),
+  ScheduledMessage: ref((): Schema<ScheduledMessage> => obj({ at: int(), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), embeds: opt(arr(decode.RichEmbed)), error: orNull(str()), id: int(), media: orNull(decode.ScheduledMedia), mention_reply: bool, next_at: int(), place: orNull(decode.ScheduledPlace), poll: orNull(decode.PollReq), reply_to: orNull(int()), scope: str(), status: decode.ScheduledStatus, thread_root_id: orNull(int()), updated_at: int() }) as Schema<ScheduledMessage>),
+  ScheduledPage: ref((): Schema<ScheduledPage> => obj({ failed: int(), items: arr(decode.ScheduledMessage), next: orNull(str()), waiting: int() }) as Schema<ScheduledPage>),
   ScheduledPatch: ref((): Schema<ScheduledPatch> => obj({ at: opt(nullable(int())), content: opt(nullable(str())), remove_reply: opt(bool), resume: opt(bool) }) as Schema<ScheduledPatch>),
-  ScheduledPlace: ref((): Schema<ScheduledPlace> => obj({ channel_name: orNull(str()), dm_user: orNull(ref(() => decode.UserRef)), server: orNull(str()), server_name: orNull(str()) }) as Schema<ScheduledPlace>),
+  ScheduledPlace: ref((): Schema<ScheduledPlace> => obj({ channel_name: orNull(str()), dm_user: orNull(decode.UserRef), server: orNull(str()), server_name: orNull(str()) }) as Schema<ScheduledPlace>),
   ScheduledStatus: ref((): Schema<ScheduledStatus> => choice('waiting', 'sending', 'failed', 'paused') as Schema<ScheduledStatus>),
   ScreenShareLimits: ref((): Schema<ScreenShareLimits> => obj({ max_fps: int(), max_height: int(), max_kbps: int() }) as Schema<ScreenShareLimits>),
-  SealJob: ref((): Schema<SealJob> => obj({ created_at: int(), direction: ref(() => decode.Direction), done: int(), finished_at: orNull(int()), from: opt(int()), id: int(), place: str(), state: ref(() => decode.JobState), upto: int() }) as Schema<SealJob>),
+  SealJob: ref((): Schema<SealJob> => obj({ created_at: int(), direction: decode.Direction, done: int(), finished_at: orNull(int()), from: opt(int()), id: int(), place: str(), state: decode.JobState, upto: int() }) as Schema<SealJob>),
   SealReq: ref((): Schema<SealReq> => obj({ on: bool }) as Schema<SealReq>),
   SealView: ref((): Schema<SealView> => obj({ forced: bool, on: bool, own: opt(bool), server_forced: opt(bool) }) as Schema<SealView>),
   SealedCopy: ref((): Schema<SealedCopy> => obj({ core: str(), snapshot: orNull(str()), wrap: orNull(str()) }) as Schema<SealedCopy>),
   SealedEdit: ref((): Schema<SealedEdit> => obj({ env: str(), frank: str() }) as Schema<SealedEdit>),
-  SealedLetterReq: ref((): Schema<SealedLetterReq> => obj({ bcc: opt(arr(str())), core: str(), files: arr(str()), recipients: arr(ref(() => decode.LetterRecipient)), snapshot: opt(nullable(str())) }) as Schema<SealedLetterReq>),
+  SealedLetterReq: ref((): Schema<SealedLetterReq> => obj({ bcc: opt(arr(str())), core: str(), files: arr(str()), recipients: arr(decode.LetterRecipient), snapshot: opt(nullable(str())) }) as Schema<SealedLetterReq>),
   SealedPlaces: ref((): Schema<SealedPlaces> => obj({ dms: int(), servers: int() }) as Schema<SealedPlaces>),
-  SearchResult: ref((): Schema<SearchResult> => obj({ channel_name: str(), message: ref(() => decode.Message), server: str() }) as Schema<SearchResult>),
+  SearchResult: ref((): Schema<SearchResult> => obj({ channel_name: str(), message: decode.Message, server: str() }) as Schema<SearchResult>),
   Season: ref((): Schema<Season> => choice('new_year', 'lunar_new_year', 'valentines', 'leap_day', 'pi_day', 'st_patricks', 'holi', 'march_equinox', 'easter', 'april_fools', 'earth_day', 'eid_al_fitr', 'june_solstice', 'eid_al_adha', 'mid_autumn', 'september_equinox', 'halloween', 'diwali', 'day_of_the_dead', 'thanksgiving', 'hanukkah', 'december_solstice', 'christmas', 'friday_13') as Schema<Season>),
   SeatAudio: ref((): Schema<SeatAudio> => obj({ camera: opt(bool), deafened: bool, muted: bool, screen: opt(bool), username: str() }) as Schema<SeatAudio>),
-  SecondFactorReq: ref((): Schema<SecondFactorReq> => obj({ code: opt(nullable(str())), pending: str(), phrase: opt(nullable(ref(() => decode.PhraseProof))), recovery_code: opt(nullable(str())), remember: opt(nullable(bool)), username: str() }) as Schema<SecondFactorReq>),
+  SecondFactorReq: ref((): Schema<SecondFactorReq> => obj({ code: opt(nullable(str())), pending: str(), phrase: opt(nullable(decode.PhraseProof)), recovery_code: opt(nullable(str())), remember: opt(nullable(bool)), username: str() }) as Schema<SecondFactorReq>),
   SecondFactorStep: ref((): Schema<SecondFactorStep> => obj({ expires_at: int(), methods: arr(str()), pending: str(), tries_left: int(), username: orNull(str()) }) as Schema<SecondFactorStep>),
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
   SecretSummary: ref((): Schema<SecretSummary> => obj({ created_at: int(), id: str(), last_used_at: orNull(int()) }) as Schema<SecretSummary>),
   SecretsReset: ref((): Schema<SecretsReset> => obj({ at: int(), secrets: arr(str()) }) as Schema<SecretsReset>),
   SeenReq: ref((): Schema<SeenReq> => obj({ pings_until: opt(nullable(int())) }) as Schema<SeenReq>),
-  SendReq: ref((): Schema<SendReq> => obj({ content: str(), e2ee: opt(nullable(ref(() => decode.E2eeSend))), embeds: opt(arr(ref(() => decode.RichEmbed))), expires_in: opt(nullable(int())), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), no_previews: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
-  Separator: ref((): Schema<Separator> => obj({ after: int(), category_id: orNull(int()), id: int(), label: str(), style: ref(() => decode.SeparatorStyle) }) as Schema<Separator>),
-  SeparatorPatch: ref((): Schema<SeparatorPatch> => obj({ label: opt(nullable(str())), style: opt(nullable(ref(() => decode.SeparatorStyle))) }) as Schema<SeparatorPatch>),
+  SendReq: ref((): Schema<SendReq> => obj({ content: str(), e2ee: opt(nullable(decode.E2eeSend)), embeds: opt(arr(decode.RichEmbed)), expires_in: opt(nullable(int())), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), no_previews: opt(bool), p2p: opt(nullable(decode.P2pAttachment)), poll: opt(nullable(decode.PollReq)), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
+  Separator: ref((): Schema<Separator> => obj({ after: int(), category_id: orNull(int()), id: int(), label: str(), style: decode.SeparatorStyle }) as Schema<Separator>),
+  SeparatorPatch: ref((): Schema<SeparatorPatch> => obj({ label: opt(nullable(str())), style: opt(nullable(decode.SeparatorStyle)) }) as Schema<SeparatorPatch>),
   SeparatorPlace: ref((): Schema<SeparatorPlace> => obj({ after: int(), category_id: opt(nullable(int())), id: int() }) as Schema<SeparatorPlace>),
   SeparatorStyle: ref((): Schema<SeparatorStyle> => choice('dots', 'line', 'plain') as Schema<SeparatorStyle>),
   ServerApplication: ref((): Schema<ServerApplication> => obj({ can_vote: bool, id: str(), kind: str(), name: str(), requested_at: int(), server: str(), status: str() }) as Schema<ServerApplication>),
   ServerAutomation: ref((): Schema<ServerAutomation> => obj({ body: jsonObject, created_at: int(), created_by: orNull(str()), enabled: bool, id: int(), kit: orNull(str()), last_run_at: orNull(int()), name: str(), owner: orNull(str()), runs: int(), status: str(), status_detail: orNull(str()), updated_at: int(), updated_by: orNull(str()) }) as Schema<ServerAutomation>),
-  ServerAutomations: ref((): Schema<ServerAutomations> => obj({ automations: arr(ref(() => decode.ServerAutomation)), paused: bool, role_memory: orNull(str()), version: int() }) as Schema<ServerAutomations>),
+  ServerAutomations: ref((): Schema<ServerAutomations> => obj({ automations: arr(decode.ServerAutomation), paused: bool, role_memory: orNull(str()), version: int() }) as Schema<ServerAutomations>),
   ServerAvailable: ref((): Schema<ServerAvailable> => obj({ available: bool }) as Schema<ServerAvailable>),
-  ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
-  ServerCommand: ref((): Schema<ServerCommand> => obj({ args: arr(ref(() => decode.CommandArg)), automation_id: int(), channels: orNull(arr(int())), description: str(), name: str() }) as Schema<ServerCommand>),
+  ServerBan: ref((): Schema<ServerBan> => merged(decode.UserRef, obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
+  ServerCommand: ref((): Schema<ServerCommand> => obj({ args: arr(decode.CommandArg), automation_id: int(), channels: orNull(arr(int())), description: str(), name: str() }) as Schema<ServerCommand>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
-  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), created_at: opt(int()), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), gate: opt(ref(() => decode.MemberGate)), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, mod_totp: opt(bool), moderation_masked: opt(mask), my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), my_role_ids: opt(arr(int())), name: str(), name_color: orNull(str()), online_count: int(), preview: opt(ref(() => decode.MemberPreview)), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
+  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(decode.Category), channels: arr(decode.Channel), created_at: opt(int()), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(decode.FeatureChoice)), gate: opt(decode.MemberGate), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: decode.IconKind, join_mode: decode.JoinMode, joins_paused: opt(decode.JoinPause), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, mod_totp: opt(bool), moderation_masked: opt(mask), my_perms: mask, my_profile: orNull(decode.ServerProfile), my_role_ids: opt(arr(int())), name: str(), name_color: orNull(str()), online_count: int(), preview: opt(decode.MemberPreview), profiles_mode: decode.ProfilesMode, public_read: orNull(bool), read_only: arr(int()), role_limits: decode.RoleLimits, roles: arr(decode.Role), roles_order_confirmed: bool, roles_version: int(), seal: decode.SealView, separators: arr(decode.Separator), upload_expiry: decode.UploadExpiry, upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),
-  ServerFederation: ref((): Schema<ServerFederation> => obj({ counts: ref(() => decode.FederationCounts), kind: str(), members_in: str(), remote_cap: orNull(int()) }) as Schema<ServerFederation>),
+  ServerFederation: ref((): Schema<ServerFederation> => obj({ counts: decode.FederationCounts, kind: str(), members_in: str(), remote_cap: orNull(int()) }) as Schema<ServerFederation>),
   ServerFederationPatch: ref((): Schema<ServerFederationPatch> => obj({ members_in: opt(nullable(str())), remote_cap: opt(nullable(int())) }) as Schema<ServerFederationPatch>),
   ServerHost: ref((): Schema<ServerHost> => obj({ created_at: int(), host: str(), reason: orNull(str()), set_by: orNull(str()) }) as Schema<ServerHost>),
   ServerHostChange: ref((): Schema<ServerHostChange> => obj({ list: str(), reason: opt(nullable(str())) }) as Schema<ServerHostChange>),
   ServerHostResult: ref((): Schema<ServerHostResult> => obj({ banned: int(), outranked: int() }) as Schema<ServerHostResult>),
-  ServerHosts: ref((): Schema<ServerHosts> => obj({ items: arr(ref(() => decode.ServerHost)), next: orNull(str()) }) as Schema<ServerHosts>),
+  ServerHosts: ref((): Schema<ServerHosts> => obj({ items: arr(decode.ServerHost), next: orNull(str()) }) as Schema<ServerHosts>),
   ServerJoining: ref((): Schema<ServerJoining> => choice('everyone', 'invites', 'nobody') as Schema<ServerJoining>),
-  ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<ServerMatch>),
+  ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: decode.IconKind, name: str() }) as Schema<ServerMatch>),
   ServerMesh: ref((): Schema<ServerMesh> => obj({ enabled: bool }) as Schema<ServerMesh>),
-  ServerOnboarding: ref((): Schema<ServerOnboarding> => obj({ config: ref(() => decode.OnboardingConfig), enabled: bool, me: opt(ref(() => decode.MyOnboarding)), owner: orNull(str()), proof: orNull(ref(() => decode.ProofOptions)), rules_version: int(), status: orNull(str()), status_detail: orNull(str()), version: int() }) as Schema<ServerOnboarding>),
-  ServerOptions: ref((): Schema<ServerOptions> => obj({ channels: opt(nullable(ref(() => decode.StartChannels))), join: opt(nullable(ref(() => decode.JoinMode))), listed: opt(nullable(bool)), notices: opt(nullable(bool)), public_read: opt(nullable(bool)), standing_link: opt(nullable(bool)), upload_expiry: opt(nullable(ref(() => decode.UploadExpiry))) }) as Schema<ServerOptions>),
-  ServerPassword: ref((): Schema<ServerPassword> => obj({ channel_id: orNull(int()), created_at: int(), created_by: orNull(str()), expires_at: orNull(int()), guests_only: opt(bool), id: int(), kind: ref(() => decode.PasswordKind), label: orNull(str()), link: orNull(ref(() => decode.InviteLinkInfo)), max_uses: orNull(int()), status: ref(() => decode.PasswordStatus), stopped: orNull(ref(() => decode.LinkStop)), tail: orNull(str()), uses: int() }) as Schema<ServerPassword>),
-  ServerPasswords: ref((): Schema<ServerPasswords> => obj({ closed: bool, earlier: opt(arr(ref(() => decode.EarlierPassword))), earlier_next: orNull(int()), next: orNull(int()), passwords: arr(ref(() => decode.ServerPassword)), permanent: bool, permanent_id: orNull(int()), protected: bool }) as Schema<ServerPasswords>),
-  ServerPatch: ref((): Schema<ServerPatch> => obj({ banner_color: opt(nullable(str())), description: opt(nullable(str())), guest_chat_opt_in: opt(nullable(bool)), guest_voice: opt(nullable(bool)), guest_voice_opt_in: opt(nullable(bool)), hide_members: opt(nullable(bool)), icon_kind: opt(nullable(ref(() => decode.IconKind))), join: opt(nullable(ref(() => decode.JoinMode))), keep_guests: opt(bool), listed: opt(nullable(bool)), members: opt(ref(() => decode.PasswordMembers)), members_visible: opt(nullable(bool)), mod_totp: opt(nullable(bool)), name: opt(nullable(str())), name_color: opt(nullable(str())), password: opt(nullable(str())), preview: opt(nullable(ref(() => decode.PreviewChange))), profiles_mode: opt(nullable(ref(() => decode.ProfilesMode))), protected: opt(nullable(bool)), public_read: opt(nullable(bool)), reuse_id: opt(nullable(int())), seal: opt(nullable(bool)) }) as Schema<ServerPatch>),
+  ServerOnboarding: ref((): Schema<ServerOnboarding> => obj({ config: decode.OnboardingConfig, enabled: bool, me: opt(decode.MyOnboarding), owner: orNull(str()), proof: orNull(decode.ProofOptions), rules_version: int(), status: orNull(str()), status_detail: orNull(str()), version: int() }) as Schema<ServerOnboarding>),
+  ServerOptions: ref((): Schema<ServerOptions> => obj({ channels: opt(nullable(decode.StartChannels)), join: opt(nullable(decode.JoinMode)), listed: opt(nullable(bool)), notices: opt(nullable(bool)), public_read: opt(nullable(bool)), standing_link: opt(nullable(bool)), upload_expiry: opt(nullable(decode.UploadExpiry)) }) as Schema<ServerOptions>),
+  ServerPassword: ref((): Schema<ServerPassword> => obj({ channel_id: orNull(int()), created_at: int(), created_by: orNull(str()), expires_at: orNull(int()), guests_only: opt(bool), id: int(), kind: decode.PasswordKind, label: orNull(str()), link: orNull(decode.InviteLinkInfo), max_uses: orNull(int()), status: decode.PasswordStatus, stopped: orNull(decode.LinkStop), tail: orNull(str()), uses: int() }) as Schema<ServerPassword>),
+  ServerPasswords: ref((): Schema<ServerPasswords> => obj({ closed: bool, earlier: opt(arr(decode.EarlierPassword)), earlier_next: orNull(int()), next: orNull(int()), passwords: arr(decode.ServerPassword), permanent: bool, permanent_id: orNull(int()), protected: bool }) as Schema<ServerPasswords>),
+  ServerPatch: ref((): Schema<ServerPatch> => obj({ banner_color: opt(nullable(str())), description: opt(nullable(str())), guest_chat_opt_in: opt(nullable(bool)), guest_voice: opt(nullable(bool)), guest_voice_opt_in: opt(nullable(bool)), hide_members: opt(nullable(bool)), icon_kind: opt(nullable(decode.IconKind)), join: opt(nullable(decode.JoinMode)), keep_guests: opt(bool), listed: opt(nullable(bool)), members: opt(decode.PasswordMembers), members_visible: opt(nullable(bool)), mod_totp: opt(nullable(bool)), name: opt(nullable(str())), name_color: opt(nullable(str())), password: opt(nullable(str())), preview: opt(nullable(decode.PreviewChange)), profiles_mode: opt(nullable(decode.ProfilesMode)), protected: opt(nullable(bool)), public_read: opt(nullable(bool)), reuse_id: opt(nullable(int())), seal: opt(nullable(bool)) }) as Schema<ServerPatch>),
   ServerPlugin: ref((): Schema<ServerPlugin> => obj({ hash: str(), id: str(), kind: str(), name: str(), tier: str(), version: str() }) as Schema<ServerPlugin>),
-  ServerPluginStatus: ref((): Schema<ServerPluginStatus> => merged(ref(() => decode.ServerPlugin), obj({ alerting: bool, description: str(), dropped_events: int(), fails_closed: bool, late: int(), leaked: int(), on: bool, pinned: bool, rebuilds: int(), restart_needed: bool, source: str(), state: str(), strikes: int() })) as Schema<ServerPluginStatus>),
+  ServerPluginStatus: ref((): Schema<ServerPluginStatus> => merged(decode.ServerPlugin, obj({ alerting: bool, description: str(), dropped_events: int(), fails_closed: bool, late: int(), leaked: int(), on: bool, pinned: bool, rebuilds: int(), restart_needed: bool, source: str(), state: str(), strikes: int() })) as Schema<ServerPluginStatus>),
   ServerPluginSwitch: ref((): Schema<ServerPluginSwitch> => obj({ on: bool }) as Schema<ServerPluginSwitch>),
   ServerPolicy: ref((): Schema<ServerPolicy> => obj({ kind: str(), pattern: str(), policy: str(), service: str() }) as Schema<ServerPolicy>),
   ServerPolicyChange: ref((): Schema<ServerPolicyChange> => obj({ kind: str(), policy: opt(nullable(str())), service: str() }) as Schema<ServerPolicyChange>),
-  ServerPolicyPage: ref((): Schema<ServerPolicyPage> => obj({ items: arr(ref(() => decode.ServerPolicy)), next: orNull(str()) }) as Schema<ServerPolicyPage>),
-  ServerPresence: ref((): Schema<ServerPresence> => obj({ choice: ref(() => decode.PresenceChoice), server: str() }) as Schema<ServerPresence>),
-  ServerProfile: ref((): Schema<ServerProfile> => obj({ banner_color: orNull(str()), bio: orNull(str()), effective: ref(() => decode.UserRef), effective_banner: orNull(str()), effective_bio: orNull(str()), locked_until: orNull(int()), look: ref(() => decode.MemberLook), mode: ref(() => decode.ProfilesMode) }) as Schema<ServerProfile>),
-  ServerProfilePatch: ref((): Schema<ServerProfilePatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), name: opt(nullable(str())) }) as Schema<ServerProfilePatch>),
+  ServerPolicyPage: ref((): Schema<ServerPolicyPage> => obj({ items: arr(decode.ServerPolicy), next: orNull(str()) }) as Schema<ServerPolicyPage>),
+  ServerPresence: ref((): Schema<ServerPresence> => obj({ choice: decode.PresenceChoice, server: str() }) as Schema<ServerPresence>),
+  ServerProfile: ref((): Schema<ServerProfile> => obj({ banner_color: orNull(str()), bio: orNull(str()), effective: decode.UserRef, effective_banner: orNull(str()), effective_bio: orNull(str()), locked_until: orNull(int()), look: decode.MemberLook, mode: decode.ProfilesMode }) as Schema<ServerProfile>),
+  ServerProfilePatch: ref((): Schema<ServerProfilePatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(decode.AvatarKind)), banner_color: opt(nullable(str())), bio: opt(nullable(str())), name: opt(nullable(str())) }) as Schema<ServerProfilePatch>),
   ServerResult: ref((): Schema<ServerResult> => obj({ error: orNull(str()), ok: bool, server: str() }) as Schema<ServerResult>),
-  ServerStorage: ref((): Schema<ServerStorage> => obj({ rows: arr(ref(() => decode.ServerStorageRule)), v: int() }) as Schema<ServerStorage>),
+  ServerStorage: ref((): Schema<ServerStorage> => obj({ rows: arr(decode.ServerStorageRule), v: int() }) as Schema<ServerStorage>),
   ServerStorageRule: ref((): Schema<ServerStorageRule> => obj({ allowed: arr(str()), class: str(), clear_when_public: opt(bool), default: str(), forced: opt(nullable(str())) }) as Schema<ServerStorageRule>),
-  ServerSummary: ref((): Schema<ServerSummary> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: opt(str()), display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), is_admin: bool, joined_at: opt(int()), name: str(), name_color: orNull(str()), preview: opt(ref(() => decode.MemberPreview)), profiles_mode: ref(() => decode.ProfilesMode), shows_everyone: opt(bool), timed_out_remaining: orNull(int()), timed_out_until: orNull(int()) }) as Schema<ServerSummary>),
-  ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), features: opt(arr(ref(() => decode.FeatureChoice))), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(ref(() => decode.IconKind)), join_mode: opt(ref(() => decode.JoinMode)), joins_paused: opt(ref(() => decode.JoinPause)), listed: opt(bool), members_visible: opt(bool), mod_totp: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(ref(() => decode.ProfilesMode)), public_read: orNull(bool), seal: ref(() => decode.SealView) }) as Schema<ServerSummaryLite>),
-  ServerUpdated: ref((): Schema<ServerUpdated> => merged(ref(() => decode.ServerSummaryLite), obj({ kept: int(), removed: int() })) as Schema<ServerUpdated>),
-  Session: ref((): Schema<Session> => obj({ mode: ref(() => decode.Mode), ticket: str() }) as Schema<Session>),
+  ServerSummary: ref((): Schema<ServerSummary> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: opt(str()), display_name: str(), icon_image: orNull(str()), icon_kind: decode.IconKind, is_admin: bool, joined_at: opt(int()), name: str(), name_color: orNull(str()), preview: opt(decode.MemberPreview), profiles_mode: decode.ProfilesMode, shows_everyone: opt(bool), timed_out_remaining: orNull(int()), timed_out_until: orNull(int()) }) as Schema<ServerSummary>),
+  ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), features: opt(arr(decode.FeatureChoice)), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(decode.IconKind), join_mode: opt(decode.JoinMode), joins_paused: opt(decode.JoinPause), listed: opt(bool), members_visible: opt(bool), mod_totp: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(decode.ProfilesMode), public_read: orNull(bool), seal: decode.SealView }) as Schema<ServerSummaryLite>),
+  ServerUpdated: ref((): Schema<ServerUpdated> => merged(decode.ServerSummaryLite, obj({ kept: int(), removed: int() })) as Schema<ServerUpdated>),
+  Session: ref((): Schema<Session> => obj({ mode: decode.Mode, ticket: str() }) as Schema<Session>),
   SessionMethod: ref((): Schema<SessionMethod> => choice('password', 'sso', 'backup_phrase', 'device_move', 'device', 'handoff', 'unknown') as Schema<SessionMethod>),
   SessionNotice: ref((): Schema<SessionNotice> => obj({ client: str(), created_at: int(), id: str(), two_factor_by: orNull(str()) }) as Schema<SessionNotice>),
-  SessionPage: ref((): Schema<SessionPage> => obj({ next_cursor: orNull(str()), notice: orNull(ref(() => decode.SessionNotice)), sessions: arr(ref(() => decode.AccountSession)) }) as Schema<SessionPage>),
-  Settings: ref((): Schema<Settings> => obj({ activitypub: opt(bool), animated_profile_pictures: opt(bool), app_links: opt(bool), application_admin_scope: opt(bool), application_encrypted_access: opt(bool), application_metadata_documents: opt(bool), application_registration: opt(ref(() => decode.ServerCreation)), apps_remote: opt(bool), asset_previews: bool, asset_uploads: bool, automations: opt(bool), backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), bulk: opt(bool), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), device_move: opt(bool), device_sign_in: opt(ref(() => decode.DeviceSignIn)), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), fed: opt(bool), fed_allowlist: opt(bool), fed_directory: opt(bool), fed_invites: opt(bool), fed_profiles: opt(bool), fed_reports: opt(bool), fed_servers_hold: opt(ref(() => decode.FedServerMode)), fed_servers_in: opt(ref(() => decode.FedServerMode)), fed_servers_out: opt(ref(() => decode.FedServerMode)), follow_deliveries_per_minute: opt(int()), follow_publishes_per_minute: opt(int()), follow_queue_max: opt(int()), followers_per_channel: opt(int()), following: opt(bool), follows_per_channel: opt(int()), follows_per_server: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), fun_effects: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_posts: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), oauth_provider: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), personal_tokens: opt(bool), personal_tokens_never_expire: opt(bool), pins: opt(bool), polls: opt(bool), post_audio: opt(bool), post_bookmarks: opt(bool), post_boosts: opt(bool), post_favorites: opt(bool), post_follows: opt(bool), post_media: opt(bool), post_notices: opt(bool), post_polls: opt(bool), post_replies: opt(bool), post_rss: opt(bool), post_search: opt(bool), post_tags: opt(bool), post_video: opt(bool), pow: opt(bool), pow_pages: opt(bool), pow_signin: opt(bool), pow_who: opt(ref(() => decode.PowWho)), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_posts: opt(bool), profile_visibility: opt(ref(() => decode.Level)), protection_backup_phrase: opt(ref(() => decode.ProtectionScope)), protection_backup_phrase_grace_hours: opt(int()), protection_totp: opt(ref(() => decode.ProtectionScope)), protection_totp_grace_hours: opt(int()), proxy_apps: opt(ref(() => decode.ProxyApps)), public_posts: opt(bool), public_reading: opt(bool), push: opt(bool), push_peer_wakes: opt(bool), reactions: opt(bool), recommendations: opt(bool), registration: opt(ref(() => decode.Registration)), reminders: opt(bool), replies: opt(bool), room_events: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_onboarding: opt(bool), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(ref(() => decode.AddressPolicy)), sfu: opt(bool), social_feed: opt(bool), social_ranking: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), two_factor: opt(bool), two_factor_remember_days: opt(int()), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool), workspace_apps: opt(bool) }) as Schema<Settings>),
-  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ activitypub: opt(nullable(bool)), animated_profile_pictures: opt(nullable(bool)), app_links: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), application_admin_scope: opt(nullable(bool)), application_encrypted_access: opt(nullable(bool)), application_metadata_documents: opt(nullable(bool)), application_registrants: opt(nullable(arr(str()))), application_registration: opt(nullable(ref(() => decode.ServerCreation))), apps_remote: opt(nullable(bool)), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), automations: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), bulk: opt(nullable(bool)), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), custom_embeds: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), device_move: opt(nullable(bool)), device_sign_in: opt(nullable(ref(() => decode.DeviceSignIn))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), dm_threads: opt(nullable(bool)), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), edits: opt(nullable(bool)), fed: opt(nullable(bool)), fed_allowlist: opt(nullable(bool)), fed_directory: opt(nullable(bool)), fed_invites: opt(nullable(bool)), fed_profiles: opt(nullable(bool)), fed_reports: opt(nullable(bool)), fed_servers_hold: opt(nullable(ref(() => decode.FedServerMode))), fed_servers_in: opt(nullable(ref(() => decode.FedServerMode))), fed_servers_out: opt(nullable(ref(() => decode.FedServerMode))), follow_deliveries_per_minute: opt(nullable(int())), follow_publishes_per_minute: opt(nullable(int())), follow_queue_max: opt(nullable(int())), followers_per_channel: opt(nullable(int())), following: opt(nullable(bool)), follows_per_channel: opt(nullable(int())), follows_per_server: opt(nullable(int())), forwarding: opt(nullable(bool)), friend_requests: opt(nullable(bool)), fun_effects: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_posts: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), mention_everyone: opt(nullable(bool)), message_search: opt(nullable(bool)), oauth_provider: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), personal_tokens: opt(nullable(bool)), personal_tokens_never_expire: opt(nullable(bool)), pins: opt(nullable(bool)), polls: opt(nullable(bool)), post_audio: opt(nullable(bool)), post_bookmarks: opt(nullable(bool)), post_boosts: opt(nullable(bool)), post_favorites: opt(nullable(bool)), post_follows: opt(nullable(bool)), post_media: opt(nullable(bool)), post_notices: opt(nullable(bool)), post_polls: opt(nullable(bool)), post_replies: opt(nullable(bool)), post_rss: opt(nullable(bool)), post_search: opt(nullable(bool)), post_tags: opt(nullable(bool)), post_video: opt(nullable(bool)), pow: opt(nullable(bool)), pow_pages: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_posts: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), protection_backup_phrase: opt(nullable(ref(() => decode.ProtectionScope))), protection_backup_phrase_grace_hours: opt(nullable(int())), protection_totp: opt(nullable(ref(() => decode.ProtectionScope))), protection_totp_grace_hours: opt(nullable(int())), proxy_apps: opt(nullable(ref(() => decode.ProxyApps))), public_posts: opt(nullable(bool)), public_reading: opt(nullable(bool)), push: opt(nullable(bool)), push_alert_ttl: opt(nullable(int())), push_allow_previews: opt(nullable(bool)), push_delivery_policies: opt(nullable(str())), push_devices_per_account: opt(nullable(int())), push_mobile: opt(nullable(bool)), push_payload_bytes: opt(nullable(int())), push_peer_wakes: opt(nullable(bool)), push_per_account_minute: opt(nullable(int())), push_per_peer_minute: opt(nullable(int())), push_ring_ttl: opt(nullable(int())), push_services: opt(nullable(str())), push_vapid_subject: opt(nullable(str())), reactions: opt(nullable(bool)), recommendations: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), reminders: opt(nullable(bool)), replies: opt(nullable(bool)), room_events: opt(nullable(bool)), scheduled_messages: opt(nullable(bool)), screen_share: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_onboarding: opt(nullable(bool)), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), session_addresses: opt(nullable(ref(() => decode.AddressPolicy))), sfu: opt(nullable(bool)), social_feed: opt(nullable(bool)), social_ranking: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), threads: opt(nullable(bool)), two_factor: opt(nullable(bool)), two_factor_remember_days: opt(nullable(int())), typing: opt(nullable(bool)), upload_expiry_max_days: opt(nullable(int())), vanity_codes_blocked: opt(nullable(arr(str()))), vanity_links: opt(nullable(bool)), video: opt(nullable(bool)), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)), workspace_apps: opt(nullable(bool)) }) as Schema<SettingsPatch>),
+  SessionPage: ref((): Schema<SessionPage> => obj({ next_cursor: orNull(str()), notice: orNull(decode.SessionNotice), sessions: arr(decode.AccountSession) }) as Schema<SessionPage>),
+  Settings: ref((): Schema<Settings> => obj({ activitypub: opt(bool), animated_profile_pictures: opt(bool), app_links: opt(bool), application_admin_scope: opt(bool), application_encrypted_access: opt(bool), application_metadata_documents: opt(bool), application_registration: opt(decode.ServerCreation), apps_remote: opt(bool), asset_previews: bool, asset_uploads: bool, automations: opt(bool), backup_phrase: opt(bool), builtin_server: opt(decode.Builtin), bulk: opt(bool), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), device_move: opt(bool), device_sign_in: opt(decode.DeviceSignIn), display_names: opt(bool), dm_creation: opt(decode.DmCreation), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), fed: opt(bool), fed_allowlist: opt(bool), fed_directory: opt(bool), fed_invites: opt(bool), fed_profiles: opt(bool), fed_reports: opt(bool), fed_servers_hold: opt(decode.FedServerMode), fed_servers_in: opt(decode.FedServerMode), fed_servers_out: opt(decode.FedServerMode), follow_deliveries_per_minute: opt(int()), follow_publishes_per_minute: opt(int()), follow_queue_max: opt(int()), followers_per_channel: opt(int()), following: opt(bool), follows_per_channel: opt(int()), follows_per_server: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), fun_effects: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_posts: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), oauth_provider: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(decode.TempChange), password_login: opt(bool), personal_tokens: opt(bool), personal_tokens_never_expire: opt(bool), pins: opt(bool), polls: opt(bool), post_audio: opt(bool), post_bookmarks: opt(bool), post_boosts: opt(bool), post_favorites: opt(bool), post_follows: opt(bool), post_media: opt(bool), post_notices: opt(bool), post_polls: opt(bool), post_replies: opt(bool), post_rss: opt(bool), post_search: opt(bool), post_tags: opt(bool), post_video: opt(bool), pow: opt(bool), pow_pages: opt(bool), pow_signin: opt(bool), pow_who: opt(decode.PowWho), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(decode.ProfanityTargets), profile_choices: opt(decode.ProfileChoices), profile_pictures: opt(bool), profile_posts: opt(bool), profile_visibility: opt(decode.Level), protection_backup_phrase: opt(decode.ProtectionScope), protection_backup_phrase_grace_hours: opt(int()), protection_totp: opt(decode.ProtectionScope), protection_totp_grace_hours: opt(int()), proxy_apps: opt(decode.ProxyApps), public_posts: opt(bool), public_reading: opt(bool), push: opt(bool), push_peer_wakes: opt(bool), reactions: opt(bool), recommendations: opt(bool), registration: opt(decode.Registration), reminders: opt(bool), replies: opt(bool), room_events: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(decode.ServerCreation), server_joining: opt(decode.ServerJoining), server_onboarding: opt(bool), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(decode.AddressPolicy), sfu: opt(bool), social_feed: opt(bool), social_ranking: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), two_factor: opt(bool), two_factor_remember_days: opt(int()), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool), workspace_apps: opt(bool) }) as Schema<Settings>),
+  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ activitypub: opt(nullable(bool)), animated_profile_pictures: opt(nullable(bool)), app_links: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), application_admin_scope: opt(nullable(bool)), application_encrypted_access: opt(nullable(bool)), application_metadata_documents: opt(nullable(bool)), application_registrants: opt(nullable(arr(str()))), application_registration: opt(nullable(decode.ServerCreation)), apps_remote: opt(nullable(bool)), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), automations: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(decode.Link))), bulk: opt(nullable(bool)), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), custom_embeds: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), device_move: opt(nullable(bool)), device_sign_in: opt(nullable(decode.DeviceSignIn)), display_names: opt(nullable(bool)), dm_creation: opt(nullable(decode.DmCreation)), dm_threads: opt(nullable(bool)), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), edits: opt(nullable(bool)), fed: opt(nullable(bool)), fed_allowlist: opt(nullable(bool)), fed_directory: opt(nullable(bool)), fed_invites: opt(nullable(bool)), fed_profiles: opt(nullable(bool)), fed_reports: opt(nullable(bool)), fed_servers_hold: opt(nullable(decode.FedServerMode)), fed_servers_in: opt(nullable(decode.FedServerMode)), fed_servers_out: opt(nullable(decode.FedServerMode)), follow_deliveries_per_minute: opt(nullable(int())), follow_publishes_per_minute: opt(nullable(int())), follow_queue_max: opt(nullable(int())), followers_per_channel: opt(nullable(int())), following: opt(nullable(bool)), follows_per_channel: opt(nullable(int())), follows_per_server: opt(nullable(int())), forwarding: opt(nullable(bool)), friend_requests: opt(nullable(bool)), fun_effects: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_posts: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(decode.Suggestions)), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), mention_everyone: opt(nullable(bool)), message_search: opt(nullable(bool)), oauth_provider: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(decode.TempChange)), password_login: opt(nullable(bool)), personal_tokens: opt(nullable(bool)), personal_tokens_never_expire: opt(nullable(bool)), pins: opt(nullable(bool)), polls: opt(nullable(bool)), post_audio: opt(nullable(bool)), post_bookmarks: opt(nullable(bool)), post_boosts: opt(nullable(bool)), post_favorites: opt(nullable(bool)), post_follows: opt(nullable(bool)), post_media: opt(nullable(bool)), post_notices: opt(nullable(bool)), post_polls: opt(nullable(bool)), post_replies: opt(nullable(bool)), post_rss: opt(nullable(bool)), post_search: opt(nullable(bool)), post_tags: opt(nullable(bool)), post_video: opt(nullable(bool)), pow: opt(nullable(bool)), pow_pages: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(decode.ProfanityTargetsPatch), profile_choices: opt(nullable(decode.ProfileChoices)), profile_pictures: opt(nullable(bool)), profile_posts: opt(nullable(bool)), profile_visibility: opt(nullable(decode.Level)), protection_backup_phrase: opt(nullable(decode.ProtectionScope)), protection_backup_phrase_grace_hours: opt(nullable(int())), protection_totp: opt(nullable(decode.ProtectionScope)), protection_totp_grace_hours: opt(nullable(int())), proxy_apps: opt(nullable(decode.ProxyApps)), public_posts: opt(nullable(bool)), public_reading: opt(nullable(bool)), push: opt(nullable(bool)), push_alert_ttl: opt(nullable(int())), push_allow_previews: opt(nullable(bool)), push_delivery_policies: opt(nullable(str())), push_devices_per_account: opt(nullable(int())), push_mobile: opt(nullable(bool)), push_payload_bytes: opt(nullable(int())), push_peer_wakes: opt(nullable(bool)), push_per_account_minute: opt(nullable(int())), push_per_peer_minute: opt(nullable(int())), push_ring_ttl: opt(nullable(int())), push_services: opt(nullable(str())), push_vapid_subject: opt(nullable(str())), reactions: opt(nullable(bool)), recommendations: opt(nullable(bool)), registration: opt(nullable(decode.Registration)), reminders: opt(nullable(bool)), replies: opt(nullable(bool)), room_events: opt(nullable(bool)), scheduled_messages: opt(nullable(bool)), screen_share: opt(nullable(bool)), server_creation: opt(nullable(decode.ServerCreation)), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(decode.ServerJoining)), server_onboarding: opt(nullable(bool)), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), session_addresses: opt(nullable(decode.AddressPolicy)), sfu: opt(nullable(bool)), social_feed: opt(nullable(bool)), social_ranking: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), threads: opt(nullable(bool)), two_factor: opt(nullable(bool)), two_factor_remember_days: opt(nullable(int())), typing: opt(nullable(bool)), upload_expiry_max_days: opt(nullable(int())), vanity_codes_blocked: opt(nullable(arr(str()))), vanity_links: opt(nullable(bool)), video: opt(nullable(bool)), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)), workspace_apps: opt(nullable(bool)) }) as Schema<SettingsPatch>),
   Share: ref((): Schema<Share> => obj({ share: str() }) as Schema<Share>),
-  ShareServer: ref((): Schema<ShareServer> => obj({ host: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<ShareServer>),
+  ShareServer: ref((): Schema<ShareServer> => obj({ host: str(), reauth: decode.ReAuthBody }) as Schema<ShareServer>),
   SharedConfig: ref((): Schema<SharedConfig> => obj({ blob: str(), expires_at: int() }) as Schema<SharedConfig>),
   ShowResults: ref((): Schema<ShowResults> => choice('always', 'after_vote', 'after_close') as Schema<ShowResults>),
   ShownSource: ref((): Schema<ShownSource> => obj({ channel: orNull(str()), server: str() }) as Schema<ShownSource>),
-  SignOutOthers: ref((): Schema<SignOutOthers> => obj({ reauth: ref(() => decode.ReAuthBody), remove_e2ee: opt(bool) }) as Schema<SignOutOthers>),
-  Site: ref((): Schema<Site> => obj({ domain: str(), domains: arr(str()), handoff: opt(arr(ref(() => decode.HandoffSource))), handoff_proof: orNull(ref(() => decode.HandoffProof)), primary: str() }) as Schema<Site>),
-  SiteAdminAction: ref((): Schema<SiteAdminAction> => obj({ action: ref(() => decode.SiteAdminOperation), reauth: ref(() => decode.ReAuthBody) }) as Schema<SiteAdminAction>),
+  SignOutOthers: ref((): Schema<SignOutOthers> => obj({ reauth: decode.ReAuthBody, remove_e2ee: opt(bool) }) as Schema<SignOutOthers>),
+  Site: ref((): Schema<Site> => obj({ domain: str(), domains: arr(str()), handoff: opt(arr(decode.HandoffSource)), handoff_proof: orNull(decode.HandoffProof), primary: str() }) as Schema<Site>),
+  SiteAdminAction: ref((): Schema<SiteAdminAction> => obj({ action: decode.SiteAdminOperation, reauth: decode.ReAuthBody }) as Schema<SiteAdminAction>),
   SiteAdminEntry: ref((): Schema<SiteAdminEntry> => obj({ added_by: orNull(str()), display_name: str(), locked: bool, since: int(), source: str(), uid: int(), usable: bool, username: str() }) as Schema<SiteAdminEntry>),
   SiteAdminOperation: ref((): Schema<SiteAdminOperation> => choice('temp_password', 'sign_out', 'delete', 'ban') as Schema<SiteAdminOperation>),
-  SiteAdminResult: ref((): Schema<SiteAdminResult> => obj({ password: orNull(ref(() => decode.IssuedPassword)) }) as Schema<SiteAdminResult>),
-  SiteAdmins: ref((): Schema<SiteAdmins> => obj({ admins: arr(ref(() => decode.SiteAdminEntry)), exclusive: bool, minimum: int() }) as Schema<SiteAdmins>),
-  SiteStorage: ref((): Schema<SiteStorage> => obj({ rows: arr(ref(() => decode.SiteStorageRule)), v: int() }) as Schema<SiteStorage>),
-  SiteStorageRule: ref((): Schema<SiteStorageRule> => merged(ref(() => decode.ServerStorageRule), obj({ also_pin_remote: bool, tiers: orNull(ref(() => decode.StorageTiers)) })) as Schema<SiteStorageRule>),
+  SiteAdminResult: ref((): Schema<SiteAdminResult> => obj({ password: orNull(decode.IssuedPassword) }) as Schema<SiteAdminResult>),
+  SiteAdmins: ref((): Schema<SiteAdmins> => obj({ admins: arr(decode.SiteAdminEntry), exclusive: bool, minimum: int() }) as Schema<SiteAdmins>),
+  SiteStorage: ref((): Schema<SiteStorage> => obj({ rows: arr(decode.SiteStorageRule), v: int() }) as Schema<SiteStorage>),
+  SiteStorageRule: ref((): Schema<SiteStorageRule> => merged(decode.ServerStorageRule, obj({ also_pin_remote: bool, tiers: orNull(decode.StorageTiers) })) as Schema<SiteStorageRule>),
   Slot: ref((): Schema<Slot> => obj({ after: int(), epoch: int(), refs: arr(str()) }) as Schema<Slot>),
   SnapFile: ref((): Schema<SnapFile> => obj({ filename: str(), mime: orNull(str()), size: orNull(int()) }) as Schema<SnapFile>),
-  SnapMessage: ref((): Schema<SnapMessage> => obj({ author: orNull(ref(() => decode.SnapUser)), content: str(), created_at: int(), edited_at: orNull(int()), file: orNull(ref(() => decode.SnapFile)), franked: orNull(ref(() => decode.Franked)), id: int(), kind: str(), thread_root_id: orNull(int()), webhook: orNull(str()) }) as Schema<SnapMessage>),
+  SnapMessage: ref((): Schema<SnapMessage> => obj({ author: orNull(decode.SnapUser), content: str(), created_at: int(), edited_at: orNull(int()), file: orNull(decode.SnapFile), franked: orNull(decode.Franked), id: int(), kind: str(), thread_root_id: orNull(int()), webhook: orNull(str()) }) as Schema<SnapMessage>),
   SnapServer: ref((): Schema<SnapServer> => obj({ creator: orNull(str()), description: orNull(str()), display_name: str(), has_password: opt(bool), member_count: int(), name: str(), public_read: orNull(bool) }) as Schema<SnapServer>),
   SnapUser: ref((): Schema<SnapUser> => obj({ deleted: opt(bool), display_name: orNull(str()), username: orNull(str()) }) as Schema<SnapUser>),
-  Snapshot: ref((): Schema<Snapshot> => obj({ application: orNull(str()), automation: orNull(str()), blocked: orNull(str()), channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
+  Snapshot: ref((): Schema<Snapshot> => obj({ application: orNull(str()), automation: orNull(str()), blocked: orNull(str()), channel: orNull(str()), context: opt(arr(decode.SnapMessage)), message: orNull(decode.SnapMessage), server: orNull(decode.SnapServer), user: orNull(decode.SnapUser) }) as Schema<Snapshot>),
   SnoozeReq: ref((): Schema<SnoozeReq> => obj({ due_at: int() }) as Schema<SnoozeReq>),
-  SocialPolicy: ref((): Schema<SocialPolicy> => obj({ activitypub: bool, activitypub_publish: bool, activitypub_receive: bool, allowed: ref(() => decode.SocialPreferences), chronological: bool, guest_posts: bool, post_audio: bool, post_bookmarks: bool, post_boosts: bool, post_favorites: bool, post_follows: bool, post_media: bool, post_notices: bool, post_polls: bool, post_replies: bool, post_rss: bool, post_search: bool, post_tags: bool, post_video: bool, preferences: ref(() => decode.SocialPreferences), profile_posts: bool, public_posts: bool, recommend_posts: bool, recommendations: bool, social_feed: bool, social_ranking: bool }) as Schema<SocialPolicy>),
+  SocialPolicy: ref((): Schema<SocialPolicy> => obj({ activitypub: bool, activitypub_publish: bool, activitypub_receive: bool, allowed: decode.SocialPreferences, chronological: bool, guest_posts: bool, post_audio: bool, post_bookmarks: bool, post_boosts: bool, post_favorites: bool, post_follows: bool, post_media: bool, post_notices: bool, post_polls: bool, post_replies: bool, post_rss: bool, post_search: bool, post_tags: bool, post_video: bool, preferences: decode.SocialPreferences, profile_posts: bool, public_posts: bool, recommend_posts: bool, recommendations: bool, social_feed: bool, social_ranking: bool }) as Schema<SocialPolicy>),
   SocialPolicyPatch: ref((): Schema<SocialPolicyPatch> => obj({ activitypub: opt(bool), activitypub_publish: opt(bool), activitypub_receive: opt(bool), chronological: opt(bool), guest_posts: opt(bool), post_audio: opt(bool), post_bookmarks: opt(bool), post_boosts: opt(bool), post_favorites: opt(bool), post_follows: opt(bool), post_media: opt(bool), post_notices: opt(bool), post_polls: opt(bool), post_replies: opt(bool), post_rss: opt(bool), post_search: opt(bool), post_tags: opt(bool), post_video: opt(bool), public_posts: opt(bool), recommend_posts: opt(bool), recommendations: opt(bool), social_feed: opt(bool), social_ranking: opt(bool) }) as Schema<SocialPolicyPatch>),
   SocialPreferences: ref((): Schema<SocialPreferences> => obj({ activitypub: bool, activitypub_publish: bool, activitypub_receive: bool, chronological: bool, guest_posts: bool, post_audio: bool, post_bookmarks: bool, post_boosts: bool, post_favorites: bool, post_follows: bool, post_media: bool, post_notices: bool, post_polls: bool, post_replies: bool, post_rss: bool, post_search: bool, post_tags: bool, post_video: bool, public_posts: bool, recommend_posts: bool, recommendations: bool, social_feed: bool, social_ranking: bool }) as Schema<SocialPreferences>),
   SolutionBody: ref((): Schema<SolutionBody> => obj({ challenge: str(), elapsed_ms: opt(nullable(int())), nonces: str() }) as Schema<SolutionBody>),
@@ -11191,194 +10061,194 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SsoGroupWarning: ref((): Schema<SsoGroupWarning> => obj({ profile: orNull(str()), provider: str(), username: str() }) as Schema<SsoGroupWarning>),
   SsoPinnedProfile: ref((): Schema<SsoPinnedProfile> => obj({ file: bool, kept: str(), requested: str(), username: str() }) as Schema<SsoPinnedProfile>),
   SsoProfileChoice: ref((): Schema<SsoProfileChoice> => obj({ key: str(), name: str() }) as Schema<SsoProfileChoice>),
-  SsoRules: ref((): Schema<SsoRules> => obj({ enabled: bool, group_profiles: arr(ref(() => decode.SsoGroupProfile)), pinned_profiles: arr(ref(() => decode.SsoPinnedProfile)), profiles: arr(ref(() => decode.SsoProfileChoice)), unmatched: str(), warnings: arr(ref(() => decode.SsoGroupWarning)) }) as Schema<SsoRules>),
-  SsoRulesEdit: ref((): Schema<SsoRulesEdit> => obj({ group_profiles: opt(nullable(arr(ref(() => decode.SsoGroupProfile)))), unmatched: opt(nullable(str())) }) as Schema<SsoRulesEdit>),
+  SsoRules: ref((): Schema<SsoRules> => obj({ enabled: bool, group_profiles: arr(decode.SsoGroupProfile), pinned_profiles: arr(decode.SsoPinnedProfile), profiles: arr(decode.SsoProfileChoice), unmatched: str(), warnings: arr(decode.SsoGroupWarning) }) as Schema<SsoRules>),
+  SsoRulesEdit: ref((): Schema<SsoRulesEdit> => obj({ group_profiles: opt(nullable(arr(decode.SsoGroupProfile))), unmatched: opt(nullable(str())) }) as Schema<SsoRulesEdit>),
   StaffView: ref((): Schema<StaffView> => obj({ remaining: int(), until: int() }) as Schema<StaffView>),
-  StaffViewReq: ref((): Schema<StaffViewReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<StaffViewReq>),
+  StaffViewReq: ref((): Schema<StaffViewReq> => obj({ reauth: decode.ReAuthBody }) as Schema<StaffViewReq>),
   StartChannels: ref((): Schema<StartChannels> => choice('text', 'text_voice') as Schema<StartChannels>),
   StartRoomEvent: ref((): Schema<StartRoomEvent> => obj({ event_id: int(), notify: opt(nullable(str())), topic: opt(nullable(str())) }) as Schema<StartRoomEvent>),
   StartStage: ref((): Schema<StartStage> => obj({ notify: opt(nullable(str())), topic: str() }) as Schema<StartStage>),
   Status: ref((): Schema<Status> => choice('open', 'in_review', 'resolved', 'dismissed') as Schema<Status>),
-  StorageOffer: ref((): Schema<StorageOffer> => obj({ filecoin_staging: orNull(bool), ipfs_pins: orNull(bool), reason: orNull(str()), selected: orNull(str()), stores: arr(ref(() => decode.StoreOption)) }) as Schema<StorageOffer>),
-  StorageStatus: ref((): Schema<StorageStatus> => obj({ backend: str(), filecoin: ref(() => decode.FilecoinStatus), overridden_servers: int(), placement: ref(() => decode.SiteStorage), ready: arr(str()) }) as Schema<StorageStatus>),
+  StorageOffer: ref((): Schema<StorageOffer> => obj({ filecoin_staging: orNull(bool), ipfs_pins: orNull(bool), reason: orNull(str()), selected: orNull(str()), stores: arr(decode.StoreOption) }) as Schema<StorageOffer>),
+  StorageStatus: ref((): Schema<StorageStatus> => obj({ backend: str(), filecoin: decode.FilecoinStatus, overridden_servers: int(), placement: decode.SiteStorage, ready: arr(str()) }) as Schema<StorageStatus>),
   StorageTiers: ref((): Schema<StorageTiers> => obj({ cold_after_days: orNull(int()), warm_after_days: int() }) as Schema<StorageTiers>),
   StoreOption: ref((): Schema<StoreOption> => obj({ available: bool, reason: orNull(str()), store: str() }) as Schema<StoreOption>),
-  StoredAnswer: ref((): Schema<StoredAnswer> => obj({ id: str(), kind: ref(() => decode.FieldKind), label: str(), shown: orNull(arr(str())), value: anything }) as Schema<StoredAnswer>),
+  StoredAnswer: ref((): Schema<StoredAnswer> => obj({ id: str(), kind: decode.FieldKind, label: str(), shown: orNull(arr(str())), value: anything }) as Schema<StoredAnswer>),
   Suggestion: ref((): Schema<Suggestion> => obj({ label: opt(str()), url: str() }) as Schema<Suggestion>),
   SuggestionMode: ref((): Schema<SuggestionMode> => choice('add', 'replace') as Schema<SuggestionMode>),
-  Suggestions: ref((): Schema<Suggestions> => obj({ list: opt(arr(ref(() => decode.Suggestion))), mode: opt(ref(() => decode.SuggestionMode)) }) as Schema<Suggestions>),
+  Suggestions: ref((): Schema<Suggestions> => obj({ list: opt(arr(decode.Suggestion)), mode: opt(decode.SuggestionMode) }) as Schema<Suggestions>),
   SystemMessages: ref((): Schema<SystemMessages> => obj({ channel_id: orNull(int()), join_messages: bool, leave_messages: bool }) as Schema<SystemMessages>),
   SystemMessagesPatch: ref((): Schema<SystemMessagesPatch> => obj({ channel_id: opt(nullable(int())), join_messages: opt(nullable(bool)), leave_messages: opt(nullable(bool)) }) as Schema<SystemMessagesPatch>),
-  Target: ref((): Schema<Target> => obj({ application: opt(nullable(str())), binding: opt(nullable(str())), cid: opt(nullable(str())), id: opt(nullable(int())), kind: ref(() => decode.TargetKind), message: opt(nullable(str())), p2p_events: opt(arr(str())), server: opt(nullable(str())), username: opt(nullable(str())) }) as Schema<Target>),
+  Target: ref((): Schema<Target> => obj({ application: opt(nullable(str())), binding: opt(nullable(str())), cid: opt(nullable(str())), id: opt(nullable(int())), kind: decode.TargetKind, message: opt(nullable(str())), p2p_events: opt(arr(str())), server: opt(nullable(str())), username: opt(nullable(str())) }) as Schema<Target>),
   TargetKind: ref((): Schema<TargetKind> => choice('message', 'member', 'account', 'letter', 'p2p_badge', 'server', 'application', 'none') as Schema<TargetKind>),
   TempChange: ref((): Schema<TempChange> => choice('required', 'encouraged') as Schema<TempChange>),
-  TempView: ref((): Schema<TempView> => obj({ change: ref(() => decode.TempChange), expires_at: orNull(int()) }) as Schema<TempView>),
+  TempView: ref((): Schema<TempView> => obj({ change: decode.TempChange, expires_at: orNull(int()) }) as Schema<TempView>),
   TemporaryPassword: ref((): Schema<TemporaryPassword> => obj({ expired: bool, expires_at: orNull(int()), issued_at: int() }) as Schema<TemporaryPassword>),
   ThreadFollow: ref((): Schema<ThreadFollow> => obj({ channel_id: int(), level: str(), root_id: int(), server: str(), unread: bool }) as Schema<ThreadFollow>),
-  ThreadItem: ref((): Schema<ThreadItem> => obj({ last_reply_at: int(), last_reply_id: int(), root: ref(() => decode.Message) }) as Schema<ThreadItem>),
+  ThreadItem: ref((): Schema<ThreadItem> => obj({ last_reply_at: int(), last_reply_id: int(), root: decode.Message }) as Schema<ThreadItem>),
   ThreadPings: ref((): Schema<ThreadPings> => obj({ mention_until: opt(int()), pings: int(), pings_until: int(), root_id: int() }) as Schema<ThreadPings>),
   Ticket: ref((): Schema<Ticket> => obj({ channel_id: orNull(int()), claimed_by: orNull(str()), close_reason: orNull(str()), closed_at: orNull(int()), id: int(), number: int(), opened_at: int(), opener: orNull(str()), status: str() }) as Schema<Ticket>),
-  TicketHere: ref((): Schema<TicketHere> => obj({ opener: bool, staff: bool, ticket: ref(() => decode.Ticket) }) as Schema<TicketHere>),
-  TicketPage: ref((): Schema<TicketPage> => obj({ next: orNull(int()), tickets: arr(ref(() => decode.Ticket)) }) as Schema<TicketPage>),
+  TicketHere: ref((): Schema<TicketHere> => obj({ opener: bool, staff: bool, ticket: decode.Ticket }) as Schema<TicketHere>),
+  TicketPage: ref((): Schema<TicketPage> => obj({ next: orNull(int()), tickets: arr(decode.Ticket) }) as Schema<TicketPage>),
   TicketPurpose: ref((): Schema<TicketPurpose> => choice('link', 'reauth') as Schema<TicketPurpose>),
-  TicketReq: ref((): Schema<TicketReq> => obj({ provider: str(), purpose: ref(() => decode.TicketPurpose), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<TicketReq>),
+  TicketReq: ref((): Schema<TicketReq> => obj({ provider: str(), purpose: decode.TicketPurpose, reauth: opt(nullable(decode.ReAuthBody)) }) as Schema<TicketReq>),
   TicketResp: ref((): Schema<TicketResp> => obj({ ticket: str() }) as Schema<TicketResp>),
   TimeoutReq: ref((): Schema<TimeoutReq> => obj({ reason: opt(nullable(str())), seconds: int() }) as Schema<TimeoutReq>),
   TokenAnswer: ref((): Schema<TokenAnswer> => obj({ budget: int(), expires_at: int(), kind: str(), level: int(), renew_at: int(), token: str() }) as Schema<TokenAnswer>),
   TokenLevel: ref((): Schema<TokenLevel> => choice('read', 'write') as Schema<TokenLevel>),
   TokenNeeds: ref((): Schema<TokenNeeds> => obj({ general: bool, signin: bool }) as Schema<TokenNeeds>),
-  TokenResponse: ref((): Schema<TokenResponse> => obj({ access_token: str(), expires_in: orNull(int()), id_token: orNull(str()), refresh_token: orNull(str()), scope: str(), token_type: str(), webhook: orNull(ref(() => decode.IssuedWebhook)) }) as Schema<TokenResponse>),
+  TokenResponse: ref((): Schema<TokenResponse> => obj({ access_token: str(), expires_in: orNull(int()), id_token: orNull(str()), refresh_token: orNull(str()), scope: str(), token_type: str(), webhook: orNull(decode.IssuedWebhook) }) as Schema<TokenResponse>),
   TokenStatus: ref((): Schema<TokenStatus> => obj({ expires_at: orNull(int()), kind: orNull(str()), level: orNull(int()), remaining: orNull(int()), valid: bool }) as Schema<TokenStatus>),
   TotpConfirm: ref((): Schema<TotpConfirm> => obj({ code: str(), enrolment: str(), sign_out_others: opt(nullable(bool)) }) as Schema<TotpConfirm>),
   TotpEnrolment: ref((): Schema<TotpEnrolment> => obj({ enrolment: str(), expires_at: int(), key: str(), uri: str() }) as Schema<TotpEnrolment>),
   TrustGrant: ref((): Schema<TrustGrant> => obj({ budget: int(), expires_at: int(), level: int(), renew_at: int(), token: str() }) as Schema<TrustGrant>),
   TrustInfo: ref((): Schema<TrustInfo> => obj({ algs: arr(str()), forward_auth: bool, forward_name: orNull(str()), header: str(), page_gate: bool, version: int(), wasm: str() }) as Schema<TrustInfo>),
-  TrustStatus: ref((): Schema<TrustStatus> => obj({ enabled: bool, needs: ref(() => decode.TokenNeeds), token: orNull(ref(() => decode.TokenStatus)) }) as Schema<TrustStatus>),
+  TrustStatus: ref((): Schema<TrustStatus> => obj({ enabled: bool, needs: decode.TokenNeeds, token: orNull(decode.TokenStatus) }) as Schema<TrustStatus>),
   TrustedDevice: ref((): Schema<TrustedDevice> => obj({ created_at: int(), expires_at: int(), id: str(), label: str(), last_used_at: orNull(int()) }) as Schema<TrustedDevice>),
   TryReq: ref((): Schema<TryReq> => obj({ body: jsonObject, event: jsonObject }) as Schema<TryReq>),
-  TwoFactorReAuth: ref((): Schema<TwoFactorReAuth> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<TwoFactorReAuth>),
+  TwoFactorReAuth: ref((): Schema<TwoFactorReAuth> => obj({ reauth: decode.ReAuthBody }) as Schema<TwoFactorReAuth>),
   TwoFactorStatus: ref((): Schema<TwoFactorStatus> => obj({ on: bool, recovery_codes_left: int(), remembered_devices: int(), since: orNull(int()), two_factor_by: orNull(str()) }) as Schema<TwoFactorStatus>),
-  UnlinkReq: ref((): Schema<UnlinkReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<UnlinkReq>),
+  UnlinkReq: ref((): Schema<UnlinkReq> => obj({ reauth: decode.ReAuthBody }) as Schema<UnlinkReq>),
   UnmetProtection: ref((): Schema<UnmetProtection> => obj({ deadline: orNull(int()), key: str() }) as Schema<UnmetProtection>),
-  Unread: ref((): Schema<Unread> => obj({ group_pings: opt(arr(ref(() => decode.GroupPing))), last_read: int(), latest: int(), mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), server: orNull(str()), thread_pings: arr(ref(() => decode.ThreadPings)) }) as Schema<Unread>),
+  Unread: ref((): Schema<Unread> => obj({ group_pings: opt(arr(decode.GroupPing)), last_read: int(), latest: int(), mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), server: orNull(str()), thread_pings: arr(decode.ThreadPings) }) as Schema<Unread>),
   UnreadCount: ref((): Schema<UnreadCount> => obj({ count: int(), latest: orNull(int()), more: bool, since: orNull(int()) }) as Schema<UnreadCount>),
   UnreadReq: ref((): Schema<UnreadReq> => obj({ from: int() }) as Schema<UnreadReq>),
-  Unreads: ref((): Schema<Unreads> => obj({ items: arr(ref(() => decode.Unread)), more: bool }) as Schema<Unreads>),
-  UnshareServer: ref((): Schema<UnshareServer> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<UnshareServer>),
-  UpdateRules: ref((): Schema<UpdateRules> => obj({ revision: int(), rules: ref(() => decode.PushDocument) }) as Schema<UpdateRules>),
-  Updated: ref((): Schema<Updated> => union(ref(() => decode.EditStub), obj({ message: ref(() => decode.Message) })) as Schema<Updated>),
-  UploadExpiry: ref((): Schema<UploadExpiry> => obj({ mode: ref(() => decode.ExpiryMode), seconds: opt(nullable(int())) }) as Schema<UploadExpiry>),
-  UploadExpiryState: ref((): Schema<UploadExpiryState> => obj({ extended: orNull(ref(() => decode.Extended)), kept: ref(() => decode.KeptSpace), owner_kept: orNull(ref(() => decode.OwnerKept)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<UploadExpiryState>),
-  UserCard: ref((): Schema<UserCard> => obj({ member: orNull(ref(() => decode.MemberFacts)), profile: orNull(ref(() => decode.ProfileFacts)), user: ref(() => decode.UserRef) }) as Schema<UserCard>),
-  UserRef: ref((): Schema<UserRef> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), display_name: str(), reply_preference: opt(ref(() => decode.ReplyPreference)), username: str() }) as Schema<UserRef>),
+  Unreads: ref((): Schema<Unreads> => obj({ items: arr(decode.Unread), more: bool }) as Schema<Unreads>),
+  UnshareServer: ref((): Schema<UnshareServer> => obj({ reauth: decode.ReAuthBody }) as Schema<UnshareServer>),
+  UpdateRules: ref((): Schema<UpdateRules> => obj({ revision: int(), rules: decode.PushDocument }) as Schema<UpdateRules>),
+  Updated: ref((): Schema<Updated> => union(decode.EditStub, obj({ message: decode.Message })) as Schema<Updated>),
+  UploadExpiry: ref((): Schema<UploadExpiry> => obj({ mode: decode.ExpiryMode, seconds: opt(nullable(int())) }) as Schema<UploadExpiry>),
+  UploadExpiryState: ref((): Schema<UploadExpiryState> => obj({ extended: orNull(decode.Extended), kept: decode.KeptSpace, owner_kept: orNull(decode.OwnerKept), upload_expiry: decode.UploadExpiry, upload_ttl: orNull(int()) }) as Schema<UploadExpiryState>),
+  UserCard: ref((): Schema<UserCard> => obj({ member: orNull(decode.MemberFacts), profile: orNull(decode.ProfileFacts), user: decode.UserRef }) as Schema<UserCard>),
+  UserRef: ref((): Schema<UserRef> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: decode.AvatarKind, display_name: str(), reply_preference: opt(decode.ReplyPreference), username: str() }) as Schema<UserRef>),
   UsernameReq: ref((): Schema<UsernameReq> => obj({ username: str() }) as Schema<UsernameReq>),
-  View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), onboarding: orNull(ref(() => decode.FrameOnboarding)), participate: bool, quick_join: opt(bool), room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
+  View: ref((): Schema<View> => merged(decode.RoomMetadata, obj({ messages: arr(decode.Message), name: str(), onboarding: orNull(decode.FrameOnboarding), participate: bool, quick_join: opt(bool), room_messages: opt(arr(decode.RoomMessage)), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
   VoiceStageAction: ref((): Schema<VoiceStageAction> => union(obj({ action: choice('raise_hand') }), obj({ action: choice('lower_hand') }), obj({ action: choice('invite'), username: str() }), obj({ action: choice('move_up'), username: str() }), obj({ action: choice('move_down'), username: str() }), obj({ action: choice('mute'), muted: bool, username: str() }), obj({ action: choice('spotlight'), users: arr(str()) }), obj({ action: choice('start'), event_id: orNull(int()), topic: str() }), obj({ action: choice('end') })) as Schema<VoiceStageAction>),
   VoiceStageState: ref((): Schema<VoiceStageState> => obj({ event_id: orNull(int()), hands: arr(str()), live: bool, mode: str(), muted: arr(str()), speakers: arr(str()), spotlight: arr(str()), topic: orNull(str()) }) as Schema<VoiceStageState>),
   VoteApplication: ref((): Schema<VoteApplication> => obj({ yes: bool }) as Schema<VoteApplication>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
-  WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), quarantined: bool, state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),
+  WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), quarantined: bool, state: decode.GateState, user: decode.UserRef }) as Schema<WaitingMember>),
   WakeRoute: ref((): Schema<WakeRoute> => obj({ site: str(), target: str() }) as Schema<WakeRoute>),
   WakuFrame: ref((): Schema<WakuFrame> => obj({ payload: str(), topic: str() }) as Schema<WakuFrame>),
-  WakuMeshRequest: ref((): Schema<WakuMeshRequest> => obj({ action: str(), consent: bool, frame: opt(nullable(ref(() => decode.WakuFrame))), handle: str(), node: ref(() => decode.WakuNodeInfo), topics: opt(arr(str())) }) as Schema<WakuMeshRequest>),
-  WakuMeshResponse: ref((): Schema<WakuMeshResponse> => obj({ frames: arr(ref(() => decode.WakuFrame)) }) as Schema<WakuMeshResponse>),
+  WakuMeshRequest: ref((): Schema<WakuMeshRequest> => obj({ action: str(), consent: bool, frame: opt(nullable(decode.WakuFrame)), handle: str(), node: decode.WakuNodeInfo, topics: opt(arr(str())) }) as Schema<WakuMeshRequest>),
+  WakuMeshResponse: ref((): Schema<WakuMeshResponse> => obj({ frames: arr(decode.WakuFrame) }) as Schema<WakuMeshResponse>),
   WakuNodeInfo: ref((): Schema<WakuNodeInfo> => obj({ cluster: int(), name: str(), selection: str(), shard: int() }) as Schema<WakuNodeInfo>),
-  WakuNodes: ref((): Schema<WakuNodes> => obj({ nodes: arr(ref(() => decode.WakuNodeInfo)) }) as Schema<WakuNodes>),
+  WakuNodes: ref((): Schema<WakuNodes> => obj({ nodes: arr(decode.WakuNodeInfo) }) as Schema<WakuNodes>),
   WarnMemberReq: ref((): Schema<WarnMemberReq> => obj({ reason: str() }) as Schema<WarnMemberReq>),
-  Webhook: ref((): Schema<Webhook> => obj({ application: orNull(str()), avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), follow: opt(ref(() => decode.HookFollow)), id: int(), kind: opt(ref(() => decode.HookKind)), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
-  WebhookEdit: ref((): Schema<WebhookEdit> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))) }) as Schema<WebhookEdit>),
-  WebhookInfo: ref((): Schema<WebhookInfo> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), id: int(), name: str() }) as Schema<WebhookInfo>),
-  WebhookPatch: ref((): Schema<WebhookPatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: opt(nullable(int())), name: opt(nullable(str())) }) as Schema<WebhookPatch>),
+  Webhook: ref((): Schema<Webhook> => obj({ application: orNull(str()), avatar_color: orNull(str()), avatar_kind: decode.AvatarKind, channel_id: int(), created_at: int(), creator: orNull(decode.UserRef), follow: opt(decode.HookFollow), id: int(), kind: opt(decode.HookKind), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
+  WebhookEdit: ref((): Schema<WebhookEdit> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(decode.RichEmbed))) }) as Schema<WebhookEdit>),
+  WebhookInfo: ref((): Schema<WebhookInfo> => obj({ avatar_color: orNull(str()), avatar_kind: decode.AvatarKind, channel_id: int(), id: int(), name: str() }) as Schema<WebhookInfo>),
+  WebhookPatch: ref((): Schema<WebhookPatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(decode.AvatarKind)), channel_id: opt(nullable(int())), name: opt(nullable(str())) }) as Schema<WebhookPatch>),
   WebhookPick: ref((): Schema<WebhookPick> => obj({ channel: int(), server: str() }) as Schema<WebhookPick>),
-  WebhookSecret: ref((): Schema<WebhookSecret> => merged(ref(() => decode.Webhook), obj({ path: str(), token: str() })) as Schema<WebhookSecret>),
+  WebhookSecret: ref((): Schema<WebhookSecret> => merged(decode.Webhook, obj({ path: str(), token: str() })) as Schema<WebhookSecret>),
   Welcome: ref((): Schema<Welcome> => obj({ data: str(), epoch: int(), group_id: str(), id: int() }) as Schema<Welcome>),
-  Widget: ref((): Schema<Widget> => merged(ref(() => decode.WidgetConfig), obj({ id: str(), read_key: orNull(str()), server: str() })) as Schema<Widget>),
-  WidgetConfig: ref((): Schema<WidgetConfig> => obj({ channel_id: int(), composer: bool, enabled: bool, mode: ref(() => decode.Mode), origins: arr(str()) }) as Schema<WidgetConfig>),
+  Widget: ref((): Schema<Widget> => merged(decode.WidgetConfig, obj({ id: str(), read_key: orNull(str()), server: str() })) as Schema<Widget>),
+  WidgetConfig: ref((): Schema<WidgetConfig> => obj({ channel_id: int(), composer: bool, enabled: bool, mode: decode.Mode, origins: arr(str()) }) as Schema<WidgetConfig>),
   WidgetForumMessage: ref((): Schema<WidgetForumMessage> => obj({ author: str(), content: str(), created_at: int(), expires_at: orNull(int()), id: str() }) as Schema<WidgetForumMessage>),
-  WidgetForumPage: ref((): Schema<WidgetForumPage> => obj({ messages: arr(ref(() => decode.WidgetForumMessage)), next_cursor: orNull(str()), posts: arr(ref(() => decode.WidgetForumPost)), room: orNull(str()) }) as Schema<WidgetForumPage>),
+  WidgetForumPage: ref((): Schema<WidgetForumPage> => obj({ messages: arr(decode.WidgetForumMessage), next_cursor: orNull(str()), posts: arr(decode.WidgetForumPost), room: orNull(str()) }) as Schema<WidgetForumPage>),
   WidgetForumPost: ref((): Schema<WidgetForumPost> => obj({ author: str(), expires_at: orNull(int()), id: str(), last_activity_at: int(), reply_count: int(), title: str() }) as Schema<WidgetForumPost>),
   WidgetOpen: ref((): Schema<WidgetOpen> => obj({ parent: str(), read_key: opt(nullable(str())) }) as Schema<WidgetOpen>),
-  WidgetPost: ref((): Schema<WidgetPost> => obj({ message: orNull(ref(() => decode.Message)), session: orNull(str()) }) as Schema<WidgetPost>),
+  WidgetPost: ref((): Schema<WidgetPost> => obj({ message: orNull(decode.Message), session: orNull(str()) }) as Schema<WidgetPost>),
   WordsResp: ref((): Schema<WordsResp> => obj({ words: arr(str()) }) as Schema<WordsResp>),
   WorkspaceApp: ref((): Schema<WorkspaceApp> => obj({ can_manage: bool, definition: jsonObject, dm: orNull(int()), id: int(), revision: int(), rollback: bool, server: str(), state: str() }) as Schema<WorkspaceApp>),
   WorkspaceEdit: ref((): Schema<WorkspaceEdit> => obj({ confirmation: opt(nullable(str())), definition: opt(nullable(jsonObject)), revision: int(), rollback: opt(nullable(bool)), state: opt(nullable(str())) }) as Schema<WorkspaceEdit>),
-  WorkspaceList: ref((): Schema<WorkspaceList> => obj({ apps: arr(ref(() => decode.WorkspaceApp)), can_manage: bool }) as Schema<WorkspaceList>),
+  WorkspaceList: ref((): Schema<WorkspaceList> => obj({ apps: arr(decode.WorkspaceApp), can_manage: bool }) as Schema<WorkspaceList>),
   WsEvent: ref((): Schema<WsEvent> => tagged('type', {
     remote: obj({ channel_id: int(), ev: jsonObject, host: str(), type: choice('remote') }),
-    message: merged(ref(() => decode.At), obj({ message: ref(() => decode.Message) }), obj({ type: choice('message') })),
-    message_updated: merged(ref(() => decode.Updated), obj({ channel_id: orNull(int()), server: orNull(str()) }), obj({ type: choice('message_updated') })),
-    message_deleted: merged(ref(() => decode.At), obj({ id: int(), thread_root_id: orNull(int()) }), obj({ type: choice('message_deleted') })),
-    messages_deleted: merged(ref(() => decode.At), obj({ ids: arr(int()), thread_root_id: orNull(int()) }), obj({ type: choice('messages_deleted') })),
-    media_removed: merged(ref(() => decode.At), obj({ message_id: int(), removed_by_author: bool }), obj({ type: choice('media_removed') })),
-    embeds_resolved: merged(ref(() => decode.At), obj({ embeds: arr(ref(() => decode.Embed)), message_id: int() }), obj({ type: choice('embeds_resolved') })),
-    embeds_removed: merged(ref(() => decode.At), obj({ banner: bool, message_id: int(), ord: int() }), obj({ type: choice('embeds_removed') })),
-    e2ee_annotation: merged(ref(() => decode.At), obj({ annotation: ref(() => decode.Annotation), message_id: int() }), obj({ type: choice('e2ee_annotation') })),
-    e2ee_annotation_removed: merged(ref(() => decode.At), obj({ id: int(), message_id: int() }), obj({ type: choice('e2ee_annotation_removed') })),
-    reaction_added: merged(ref(() => decode.At), obj({ count: int(), emoji: str(), message_id: int(), thread_root_id: orNull(int()), username: str() }), obj({ type: choice('reaction_added') })),
-    reaction_removed: merged(ref(() => decode.At), obj({ count: int(), emoji: str(), message_id: int(), thread_root_id: orNull(int()), username: str() }), obj({ type: choice('reaction_removed') })),
-    poll_updated: merged(ref(() => decode.At), obj({ created_at: int(), message_id: int(), poll: ref(() => decode.Poll), thread_root_id: orNull(int()) }), obj({ type: choice('poll_updated') })),
-    follows_changed: obj({ channel_id: int(), counts: ref(() => decode.FollowCounts), server: str(), type: choice('follows_changed') }),
+    message: merged(decode.At, obj({ message: decode.Message }), obj({ type: choice('message') })),
+    message_updated: merged(decode.Updated, obj({ channel_id: orNull(int()), server: orNull(str()) }), obj({ type: choice('message_updated') })),
+    message_deleted: merged(decode.At, obj({ id: int(), thread_root_id: orNull(int()) }), obj({ type: choice('message_deleted') })),
+    messages_deleted: merged(decode.At, obj({ ids: arr(int()), thread_root_id: orNull(int()) }), obj({ type: choice('messages_deleted') })),
+    media_removed: merged(decode.At, obj({ message_id: int(), removed_by_author: bool }), obj({ type: choice('media_removed') })),
+    embeds_resolved: merged(decode.At, obj({ embeds: arr(decode.Embed), message_id: int() }), obj({ type: choice('embeds_resolved') })),
+    embeds_removed: merged(decode.At, obj({ banner: bool, message_id: int(), ord: int() }), obj({ type: choice('embeds_removed') })),
+    e2ee_annotation: merged(decode.At, obj({ annotation: decode.Annotation, message_id: int() }), obj({ type: choice('e2ee_annotation') })),
+    e2ee_annotation_removed: merged(decode.At, obj({ id: int(), message_id: int() }), obj({ type: choice('e2ee_annotation_removed') })),
+    reaction_added: merged(decode.At, obj({ count: int(), emoji: str(), message_id: int(), thread_root_id: orNull(int()), username: str() }), obj({ type: choice('reaction_added') })),
+    reaction_removed: merged(decode.At, obj({ count: int(), emoji: str(), message_id: int(), thread_root_id: orNull(int()), username: str() }), obj({ type: choice('reaction_removed') })),
+    poll_updated: merged(decode.At, obj({ created_at: int(), message_id: int(), poll: decode.Poll, thread_root_id: orNull(int()) }), obj({ type: choice('poll_updated') })),
+    follows_changed: obj({ channel_id: int(), counts: decode.FollowCounts, server: str(), type: choice('follows_changed') }),
     followers_changed: obj({ channel_id: int(), count: int(), server: str(), type: choice('followers_changed') }),
     message_published: obj({ channel_id: int(), id: int(), published_at: int(), server: str(), type: choice('message_published') }),
     message_unpublished: obj({ channel_id: int(), id: int(), server: str(), type: choice('message_unpublished') }),
-    message_pinned: merged(ref(() => decode.At), obj({ message_id: int(), pinned_at: int(), pinned_by: str() }), obj({ type: choice('message_pinned') })),
-    message_unpinned: merged(ref(() => decode.At), obj({ message_id: int() }), obj({ type: choice('message_unpinned') })),
-    channel_created: obj({ channel: ref(() => decode.Channel), server: str(), type: choice('channel_created') }),
-    channel_renamed: obj({ channel: ref(() => decode.Channel), server: str(), type: choice('channel_renamed') }),
-    channel_updated: obj({ channel: ref(() => decode.Channel), server: str(), type: choice('channel_updated') }),
+    message_pinned: merged(decode.At, obj({ message_id: int(), pinned_at: int(), pinned_by: str() }), obj({ type: choice('message_pinned') })),
+    message_unpinned: merged(decode.At, obj({ message_id: int() }), obj({ type: choice('message_unpinned') })),
+    channel_created: obj({ channel: decode.Channel, server: str(), type: choice('channel_created') }),
+    channel_renamed: obj({ channel: decode.Channel, server: str(), type: choice('channel_renamed') }),
+    channel_updated: obj({ channel: decode.Channel, server: str(), type: choice('channel_updated') }),
     channel_deleted: obj({ channel_id: int(), server: str(), type: choice('channel_deleted') }),
-    server_created: obj({ server: ref(() => decode.ServerSummaryLite), type: choice('server_created') }),
-    server_renamed: obj({ old_name: str(), server: ref(() => decode.ServerSummaryLite), type: choice('server_renamed') }),
-    server_updated: obj({ server: ref(() => decode.ServerSummaryLite), type: choice('server_updated') }),
+    server_created: obj({ server: decode.ServerSummaryLite, type: choice('server_created') }),
+    server_renamed: obj({ old_name: str(), server: decode.ServerSummaryLite, type: choice('server_renamed') }),
+    server_updated: obj({ server: decode.ServerSummaryLite, type: choice('server_updated') }),
     server_deleted: obj({ name: str(), type: choice('server_deleted') }),
-    member_joined: obj({ member: ref(() => decode.Member), server: str(), type: choice('member_joined') }),
+    member_joined: obj({ member: decode.Member, server: str(), type: choice('member_joined') }),
     member_left: obj({ server: str(), type: choice('member_left'), username: str() }),
     members_changed: obj({ server: str(), type: choice('members_changed') }),
     member_kicked: obj({ banned: bool, server: str(), type: choice('member_kicked'), username: str() }),
     members_purged: obj({ server: str(), type: choice('members_purged') }),
     admin_changed: obj({ is_admin: bool, perms: mask, server: str(), type: choice('admin_changed'), username: str() }),
     roles_changed: obj({ server: str(), type: choice('roles_changed') }),
-    role_updated: obj({ role: ref(() => decode.Role), server: str(), type: choice('role_updated') }),
+    role_updated: obj({ role: decode.Role, server: str(), type: choice('role_updated') }),
     roles_reordered: obj({ display: arr(nullable(int())), order: arr(int()), server: str(), type: choice('roles_reordered'), version: int() }),
     member_roles_changed: obj({ role_ids: arr(int()), server: str(), type: choice('member_roles_changed'), username: str() }),
     upload_expiry_changed: obj({ server: str(), type: choice('upload_expiry_changed') }),
     onboarding_changed: obj({ server: str(), type: choice('onboarding_changed'), version: int() }),
     channel_perms_changed: obj({ channel_id: int(), server: str(), type: choice('channel_perms_changed') }),
     channels_perms_changed: obj({ channel_ids: arr(int()), server: str(), type: choice('channels_perms_changed') }),
-    layout_changed: obj({ layout: ref(() => decode.ChannelLayout), server: str(), type: choice('layout_changed') }),
-    user_updated: obj({ type: choice('user_updated'), user: ref(() => decode.UserRef) }),
-    user_registered: obj({ type: choice('user_registered'), user: ref(() => decode.UserRef) }),
+    layout_changed: obj({ layout: decode.ChannelLayout, server: str(), type: choice('layout_changed') }),
+    user_updated: obj({ type: choice('user_updated'), user: decode.UserRef }),
+    user_registered: obj({ type: choice('user_registered'), user: decode.UserRef }),
     presence_changed: obj({ online: bool, online_count: int(), server: str(), type: choice('presence_changed'), username: str() }),
     presence_mode: obj({ appear_offline: bool, type: choice('presence_mode'), username: str() }),
-    presence_choice: obj({ choice: ref(() => decode.PresenceChoice), server: str(), type: choice('presence_choice'), username: str() }),
+    presence_choice: obj({ choice: decode.PresenceChoice, server: str(), type: choice('presence_choice'), username: str() }),
     presence_snapshot: obj({ online: arr(str()), online_count: int(), server: str(), type: choice('presence_snapshot') }),
     server_banned: obj({ server: str(), type: choice('server_banned'), username: str() }),
     read_updated: obj({ last_read: int(), pings_until: int(), scope: str(), type: choice('read_updated'), username: str() }),
     read_marked_unread: obj({ last_read: int(), scope: str(), type: choice('read_marked_unread'), username: str() }),
-    ping: obj({ ping: ref(() => decode.Ping), type: choice('ping'), username: str() }),
-    ping_count: obj({ mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), thread_pings: arr(ref(() => decode.ThreadPings)), type: choice('ping_count'), username: str() }),
-    voice_state: obj({ audio: orNull(arr(ref(() => decode.SeatAudio))), channel_id: int(), server: str(), type: choice('voice_state'), users: arr(str()) }),
+    ping: obj({ ping: decode.Ping, type: choice('ping'), username: str() }),
+    ping_count: obj({ mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), thread_pings: arr(decode.ThreadPings), type: choice('ping_count'), username: str() }),
+    voice_state: obj({ audio: orNull(arr(decode.SeatAudio)), channel_id: int(), server: str(), type: choice('voice_state'), users: arr(str()) }),
     voice_muted: obj({ channel_id: int(), muted: bool, server: str(), staff: opt(bool), type: choice('voice_muted'), username: str() }),
     voice_audio: obj({ camera: opt(bool), channel_id: int(), deafened: bool, muted: bool, screen: opt(bool), server: str(), type: choice('voice_audio'), username: str() }),
-    room_event: obj({ channel_id: int(), event: orNull(ref(() => decode.RoomEvent)), id: int(), server: str(), type: choice('room_event') }),
+    room_event: obj({ channel_id: int(), event: orNull(decode.RoomEvent), id: int(), server: str(), type: choice('room_event') }),
     inbox: obj({ channel_id: int(), id: int(), server: str(), title: str(), type: choice('inbox'), username: str(), what: str() }),
-    voice_stage: obj({ channel_id: int(), server: str(), stage: ref(() => decode.VoiceStageState), type: choice('voice_stage') }),
+    voice_stage: obj({ channel_id: int(), server: str(), stage: decode.VoiceStageState, type: choice('voice_stage') }),
     member_timeout: obj({ reason: orNull(str()), remaining: int(), server: str(), type: choice('member_timeout'), until: orNull(int()), username: str() }),
-    member_profile: obj({ bio: bool, profile: orNull(ref(() => decode.MemberLook)), server: str(), type: choice('member_profile'), username: str() }),
+    member_profile: obj({ bio: bool, profile: orNull(decode.MemberLook), server: str(), type: choice('member_profile'), username: str() }),
     pending_count: obj({ count: int(), server: str(), type: choice('pending_count') }),
     commands_changed: obj({ server: str(), type: choice('commands_changed'), version: int() }),
     automations_changed: obj({ server: str(), type: choice('automations_changed'), version: int() }),
     reports_changed: obj({ server: orNull(str()), type: choice('reports_changed') }),
-    call_state: obj({ answered_at: orNull(int()), call_id: orNull(str()), dm_id: int(), dm_users: arr(str()), from: str(), kind: ref(() => decode.CallKind), peers: opt(arr(ref(() => decode.CallPeer))), relays: opt(arr(ref(() => decode.CallRelays))), state: ref(() => decode.CallPhase), type: choice('call_state'), video: opt(bool) }),
+    call_state: obj({ answered_at: orNull(int()), call_id: orNull(str()), dm_id: int(), dm_users: arr(str()), from: str(), kind: decode.CallKind, peers: opt(arr(decode.CallPeer)), relays: opt(arr(decode.CallRelays)), state: decode.CallPhase, type: choice('call_state'), video: opt(bool) }),
     p2p_availability: obj({ hoster: str(), ids: arr(str()), online: bool, peer_id: orNull(str()), type: choice('p2p_availability') }),
     rtc_signal: obj({ channel_id: orNull(int()), dm_id: orNull(int()), from: str(), payload: jsonObject, to: str(), type: choice('rtc_signal') }),
-    voice_ended: merged(ref(() => decode.At), obj({ reason: str() }), obj({ type: choice('voice_ended') })),
-    error: obj({ message: str(), reason: orNull(ref(() => decode.Reason)), request: orNull(ref(() => decode.RefusedRequest)), type: choice('error') }),
+    voice_ended: merged(decode.At, obj({ reason: str() }), obj({ type: choice('voice_ended') })),
+    error: obj({ message: str(), reason: orNull(decode.Reason), request: orNull(decode.RefusedRequest), type: choice('error') }),
     guest_name: obj({ name: str(), type: choice('guest_name') }),
     dm_created: obj({ dm_id: int(), dm_users: arr(str()), type: choice('dm_created') }),
-    dm_updated: obj({ dm_id: int(), dm_users: arr(str()), seal: ref(() => decode.SealView), type: choice('dm_updated') }),
+    dm_updated: obj({ dm_id: int(), dm_users: arr(str()), seal: decode.SealView, type: choice('dm_updated') }),
     dm_closed: obj({ dm_id: int(), type: choice('dm_closed'), username: str() }),
     dm_reopened: obj({ dm_id: int(), type: choice('dm_reopened'), username: str() }),
     group_pings_seen: obj({ message_ids: arr(int()), scope: str(), type: choice('group_pings_seen'), username: str() }),
-    user_blocked: obj({ blocked: ref(() => decode.BlockedUser), type: choice('user_blocked'), username: str() }),
+    user_blocked: obj({ blocked: decode.BlockedUser, type: choice('user_blocked'), username: str() }),
     user_unblocked: obj({ blocked: str(), type: choice('user_unblocked'), username: str() }),
     poll_voted: obj({ message_id: int(), type: choice('poll_voted'), username: str() }),
     p2p_hook_queued: obj({ hook_id: int(), pending: int(), type: choice('p2p_hook_queued'), username: str() }),
-    room_content: obj({ channel: str(), message: orNull(ref(() => decode.RoomMessage)), publication: str(), type: choice('room_content') }),
+    room_content: obj({ channel: str(), message: orNull(decode.RoomMessage), publication: str(), type: choice('room_content') }),
     room_updated: obj({ publication: str(), type: choice('room_updated') }),
-    room_voice: obj({ channel: str(), ended: orNull(str()), hushed: bool, publication: str(), to: str(), type: choice('room_voice'), users: arr(ref(() => decode.RoomVoiceUser)) }),
+    room_voice: obj({ channel: str(), ended: orNull(str()), hushed: bool, publication: str(), to: str(), type: choice('room_voice'), users: arr(decode.RoomVoiceUser) }),
     room_rtc: obj({ channel: str(), from: str(), payload: jsonObject, publication: str(), to: str(), type: choice('room_rtc') }),
-    bulk_delete_progress: obj({ job: ref(() => decode.BulkJob), type: choice('bulk_delete_progress'), username: str() }),
-    notice: obj({ notice: ref(() => decode.Notice), type: choice('notice'), username: str() }),
-    security_notice: obj({ kind: ref(() => decode.Alert), type: choice('security_notice'), username: str() }),
-    scheduled_updated: obj({ scheduled: ref(() => decode.ScheduledMessage), type: choice('scheduled_updated'), username: str() }),
+    bulk_delete_progress: obj({ job: decode.BulkJob, type: choice('bulk_delete_progress'), username: str() }),
+    notice: obj({ notice: decode.Notice, type: choice('notice'), username: str() }),
+    security_notice: obj({ kind: decode.Alert, type: choice('security_notice'), username: str() }),
+    scheduled_updated: obj({ scheduled: decode.ScheduledMessage, type: choice('scheduled_updated'), username: str() }),
     scheduled_removed: obj({ id: int(), sent_message_id: orNull(int()), type: choice('scheduled_removed'), username: str() }),
     staff_view_opened: obj({ channel_id: int(), type: choice('staff_view_opened'), username: str() }),
-    member_gate: obj({ missing: arr(str()), server: str(), state: ref(() => decode.GateState), type: choice('member_gate'), username: str() }),
-    seal_job_progress: obj({ job: ref(() => decode.SealJob), type: choice('seal_job_progress'), username: str() }),
-    friend_request_added: obj({ request: ref(() => decode.FriendRequest), type: choice('friend_request_added'), username: str() }),
+    member_gate: obj({ missing: arr(str()), server: str(), state: decode.GateState, type: choice('member_gate'), username: str() }),
+    seal_job_progress: obj({ job: decode.SealJob, type: choice('seal_job_progress'), username: str() }),
+    friend_request_added: obj({ request: decode.FriendRequest, type: choice('friend_request_added'), username: str() }),
     friend_request_removed: obj({ other: str(), type: choice('friend_request_removed'), username: str() }),
-    friend_added: obj({ friend: ref(() => decode.Friend), type: choice('friend_added'), username: str() }),
+    friend_added: obj({ friend: decode.Friend, type: choice('friend_added'), username: str() }),
     friend_removed: obj({ friend: str(), type: choice('friend_removed'), username: str() }),
     friend_presence: obj({ friend: str(), online: bool, type: choice('friend_presence'), username: str() }),
     application_changed: obj({ application: str(), type: choice('application_changed'), username: str() }),
@@ -11386,13 +10256,13 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     sessions_changed: obj({ type: choice('sessions_changed'), username: str() }),
     protections_changed: obj({ next: orNull(str()), restricted: bool, type: choice('protections_changed'), username: str() }),
     two_factor_changed: obj({ on: bool, type: choice('two_factor_changed'), username: str() }),
-    privacy_changed: obj({ privacy: ref(() => decode.Privacy), type: choice('privacy_changed'), username: str() }),
+    privacy_changed: obj({ privacy: decode.Privacy, type: choice('privacy_changed'), username: str() }),
     user_shown: obj({ online: bool, type: choice('user_shown'), username: str() }),
     banned: obj({ type: choice('banned'), username: str() }),
-    settings_changed: obj({ settings: ref(() => decode.PublicSettings), type: choice('settings_changed') }),
-    policy_changed: obj({ scope: ref(() => decode.PolicyScope), type: choice('policy_changed') }),
+    settings_changed: obj({ settings: decode.PublicSettings, type: choice('settings_changed') }),
+    policy_changed: obj({ scope: decode.PolicyScope, type: choice('policy_changed') }),
     site_admin_changed: obj({ admin: bool, type: choice('site_admin_changed'), username: orNull(str()) }),
-    brand_changed: obj({ brand: ref(() => decode.Brand), type: choice('brand_changed') }),
+    brand_changed: obj({ brand: decode.Brand, type: choice('brand_changed') }),
     tokens_revoked: obj({ type: choice('tokens_revoked'), username: str() }),
     e2ee_device: obj({ device_id: str(), state: str(), type: choice('e2ee_device'), username: str() }),
     e2ee_identity: obj({ identity_seq: int(), type: choice('e2ee_identity'), username: str() }),
@@ -11407,886 +10277,888 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     p2p_hosted: obj({ checked: arr(str()), key: str(), live: arr(str()), now: int(), peer_id: str(), type: choice('p2p_hosted') }),
     p2p_peer: obj({ error: orNull(str()), expires_at: orNull(int()), message_id: int(), peer_id: orNull(str()), relays: opt(arr(str())), token: orNull(str()), type: choice('p2p_peer') }),
     resync: obj({ type: choice('resync') }),
-    typing: merged(ref(() => decode.At), obj({ display_name: str(), scope: str(), until: int(), username: str() }), obj({ type: choice('typing') })),
+    typing: merged(decode.At, obj({ display_name: str(), scope: str(), until: int(), username: str() }), obj({ type: choice('typing') })),
   }) as Schema<WsEvent>),
-}
+} as const
+
+export type Decoded = { [K in keyof typeof decode]: Infer<(typeof decode)[K]> }
 
 // Every operation under the versioned base, by its `operationId`.
 export const ops = {
-  accept_endorsement: op<{ name: string; app: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/endorsements/{app}', ok: ref(() => decode.OkResp), paged: false }),
-  accept_peer_wakes: op<{ device: string }, never, AcceptWake, WakeRoute, false>({ method: 'PUT', path: '/me/push/wakes/{device}', ok: ref(() => decode.WakeRoute), paged: false }),
-  accept_request: op<{ username: string }, never, never, Friend, false>({ method: 'POST', path: '/friends/requests/{username}/accept', ok: ref(() => decode.Friend), paged: false }),
-  accept_seat: op<{ name: string; app: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/app_seats/{app}', ok: ref(() => decode.OkResp), paged: false }),
-  account_policy: op<never, never, never, AccountPolicy, false>({ method: 'GET', path: '/me/policy', ok: ref(() => decode.AccountPolicy), paged: false }),
-  account_policy_servers: op<never, { list: string; cursor?: string | null }, never, AccessServers, false>({ method: 'GET', path: '/me/policy/servers', ok: ref(() => decode.AccessServers), paged: false }),
-  account_sessions: op<never, { cursor?: string | null }, never, SessionPage, false>({ method: 'GET', path: '/me/sessions', ok: ref(() => decode.SessionPage), paged: false }),
-  ack_posts: op<{ id: number }, never, P2pPostAck, OkResp, false>({ method: 'POST', path: '/p2p/hooks/{id}/posts/ack', ok: ref(() => decode.OkResp), paged: false }),
-  active: op<never, never, never, Feed, false>({ method: 'GET', path: '/announcements', ok: ref(() => decode.Feed), paged: false }),
-  activitypub_accounts: op<never, { cursor?: string | null; limit?: number | null }, never, ApAccounts, false>({ method: 'GET', path: '/activitypub/accounts', ok: ref(() => decode.ApAccounts), paged: false }),
-  activitypub_discover: op<never, never, ApDiscover, ApAccount, false>({ method: 'POST', path: '/activitypub/discover', ok: ref(() => decode.ApAccount), paged: false }),
-  activitypub_feed: op<never, { cursor?: string | null; limit?: number | null }, never, ApFeed, false>({ method: 'GET', path: '/activitypub/feed', ok: ref(() => decode.ApFeed), paged: false }),
-  activitypub_follow: op<never, never, ApFollow, ApAccount, false>({ method: 'POST', path: '/activitypub/follow', ok: ref(() => decode.ApAccount), paged: false }),
-  activitypub_interactions: op<never, { cursor?: string | null; limit?: number | null }, never, ApInteractions, false>({ method: 'GET', path: '/activitypub/interactions', ok: ref(() => decode.ApInteractions), paged: false }),
-  activitypub_moderate: op<never, never, ApModerate, ApAccount, false>({ method: 'POST', path: '/activitypub/moderate', ok: ref(() => decode.ApAccount), paged: false }),
-  activitypub_reaction: op<never, never, ApReaction, OkResp, false>({ method: 'POST', path: '/activitypub/reaction', ok: ref(() => decode.OkResp), paged: false }),
-  activitypub_remove_reply: op<never, never, ApRemoveReply, OkResp, false>({ method: 'POST', path: '/activitypub/remove_reply', ok: ref(() => decode.OkResp), paged: false }),
-  activitypub_reply: op<never, never, ApReply, OkResp, false>({ method: 'POST', path: '/activitypub/reply', ok: ref(() => decode.OkResp), paged: false }),
-  activitypub_report: op<never, never, ApReport, OkResp, false>({ method: 'POST', path: '/activitypub/report', ok: ref(() => decode.OkResp), paged: false }),
-  add_member_note: op<{ name: string; username: string }, never, MemberNoteReq, MemberNote, false>({ method: 'POST', path: '/servers/{name}/members/{username}/notes', ok: ref(() => decode.MemberNote), paged: false }),
-  add_note: op<{ id: number }, never, NoteBody, ReportDetail, false>({ method: 'POST', path: '/reports/{id}/notes', ok: ref(() => decode.ReportDetail), paged: false }),
-  add_option: op<{ id: number }, never, AddOptionReq, Poll, false>({ method: 'POST', path: '/polls/{id}/options', ok: ref(() => decode.Poll), paged: false }),
-  add_partner: op<{ name: string }, never, ShareServer, Partners, false>({ method: 'POST', path: '/servers/{name}/federation/partners', ok: ref(() => decode.Partners), paged: false }),
-  add_reaction: op<{ id: number; emoji: string }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/reactions/{emoji}', ok: ref(() => decode.OkResp), paged: false }),
-  add_ticket_person: op<{ id: number; username: string }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/people/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_add_domain: op<never, never, DomainAdd, DomainChange, false>({ method: 'POST', path: '/admin/domains', ok: ref(() => decode.DomainChange), paged: false }),
-  admin_add_to_server: op<{ username: string }, never, AddToServerReq, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/servers', ok: ref(() => decode.OkResp), paged: false }),
-  admin_allow_admin_scope: op<{ id: string }, never, never, OkResp, false>({ method: 'POST', path: '/admin/applications/{id}/may_ask_admin', ok: ref(() => decode.OkResp), paged: false }),
-  admin_audit: op<never, { cursor?: string | null }, never, InstanceAuditEntry[], true>({ method: 'GET', path: '/admin/audit', ok: arr(ref(() => decode.InstanceAuditEntry)), paged: true }),
-  admin_ban_user: op<never, never, AdminBanReq, OkResp, false>({ method: 'POST', path: '/admin/ban', ok: ref(() => decode.OkResp), paged: false }),
-  admin_check_domain: op<{ id: number }, never, DomainCheckRequest, DomainCheck, false>({ method: 'POST', path: '/admin/domains/{id}/check', ok: ref(() => decode.DomainCheck), paged: false }),
-  admin_config: op<never, never, never, AdminConfig, false>({ method: 'GET', path: '/admin/config', ok: ref(() => decode.AdminConfig), paged: false }),
+  accept_endorsement: op<{ name: string; app: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/endorsements/{app}', ok: decode.OkResp, paged: false }),
+  accept_peer_wakes: op<{ device: string }, never, AcceptWake, WakeRoute, false>({ method: 'PUT', path: '/me/push/wakes/{device}', ok: decode.WakeRoute, paged: false }),
+  accept_request: op<{ username: string }, never, never, Friend, false>({ method: 'POST', path: '/friends/requests/{username}/accept', ok: decode.Friend, paged: false }),
+  accept_seat: op<{ name: string; app: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/app_seats/{app}', ok: decode.OkResp, paged: false }),
+  account_policy: op<never, never, never, AccountPolicy, false>({ method: 'GET', path: '/me/policy', ok: decode.AccountPolicy, paged: false }),
+  account_policy_servers: op<never, { list: string; cursor?: string | null }, never, AccessServers, false>({ method: 'GET', path: '/me/policy/servers', ok: decode.AccessServers, paged: false }),
+  account_sessions: op<never, { cursor?: string | null }, never, SessionPage, false>({ method: 'GET', path: '/me/sessions', ok: decode.SessionPage, paged: false }),
+  ack_posts: op<{ id: number }, never, P2pPostAck, OkResp, false>({ method: 'POST', path: '/p2p/hooks/{id}/posts/ack', ok: decode.OkResp, paged: false }),
+  active: op<never, never, never, Feed, false>({ method: 'GET', path: '/announcements', ok: decode.Feed, paged: false }),
+  activitypub_accounts: op<never, { cursor?: string | null; limit?: number | null }, never, ApAccounts, false>({ method: 'GET', path: '/activitypub/accounts', ok: decode.ApAccounts, paged: false }),
+  activitypub_discover: op<never, never, ApDiscover, ApAccount, false>({ method: 'POST', path: '/activitypub/discover', ok: decode.ApAccount, paged: false }),
+  activitypub_feed: op<never, { cursor?: string | null; limit?: number | null }, never, ApFeed, false>({ method: 'GET', path: '/activitypub/feed', ok: decode.ApFeed, paged: false }),
+  activitypub_follow: op<never, never, ApFollow, ApAccount, false>({ method: 'POST', path: '/activitypub/follow', ok: decode.ApAccount, paged: false }),
+  activitypub_interactions: op<never, { cursor?: string | null; limit?: number | null }, never, ApInteractions, false>({ method: 'GET', path: '/activitypub/interactions', ok: decode.ApInteractions, paged: false }),
+  activitypub_moderate: op<never, never, ApModerate, ApAccount, false>({ method: 'POST', path: '/activitypub/moderate', ok: decode.ApAccount, paged: false }),
+  activitypub_reaction: op<never, never, ApReaction, OkResp, false>({ method: 'POST', path: '/activitypub/reaction', ok: decode.OkResp, paged: false }),
+  activitypub_remove_reply: op<never, never, ApRemoveReply, OkResp, false>({ method: 'POST', path: '/activitypub/remove_reply', ok: decode.OkResp, paged: false }),
+  activitypub_reply: op<never, never, ApReply, OkResp, false>({ method: 'POST', path: '/activitypub/reply', ok: decode.OkResp, paged: false }),
+  activitypub_report: op<never, never, ApReport, OkResp, false>({ method: 'POST', path: '/activitypub/report', ok: decode.OkResp, paged: false }),
+  add_member_note: op<{ name: string; username: string }, never, MemberNoteReq, MemberNote, false>({ method: 'POST', path: '/servers/{name}/members/{username}/notes', ok: decode.MemberNote, paged: false }),
+  add_note: op<{ id: number }, never, NoteBody, ReportDetail, false>({ method: 'POST', path: '/reports/{id}/notes', ok: decode.ReportDetail, paged: false }),
+  add_option: op<{ id: number }, never, AddOptionReq, Poll, false>({ method: 'POST', path: '/polls/{id}/options', ok: decode.Poll, paged: false }),
+  add_partner: op<{ name: string }, never, ShareServer, Partners, false>({ method: 'POST', path: '/servers/{name}/federation/partners', ok: decode.Partners, paged: false }),
+  add_reaction: op<{ id: number; emoji: string }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/reactions/{emoji}', ok: decode.OkResp, paged: false }),
+  add_ticket_person: op<{ id: number; username: string }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/people/{username}', ok: decode.OkResp, paged: false }),
+  admin_add_domain: op<never, never, DomainAdd, DomainChange, false>({ method: 'POST', path: '/admin/domains', ok: decode.DomainChange, paged: false }),
+  admin_add_to_server: op<{ username: string }, never, AddToServerReq, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/servers', ok: decode.OkResp, paged: false }),
+  admin_allow_admin_scope: op<{ id: string }, never, never, OkResp, false>({ method: 'POST', path: '/admin/applications/{id}/may_ask_admin', ok: decode.OkResp, paged: false }),
+  admin_audit: op<never, { cursor?: string | null }, never, InstanceAuditEntry[], true>({ method: 'GET', path: '/admin/audit', ok: arr(decode.InstanceAuditEntry), paged: true }),
+  admin_ban_user: op<never, never, AdminBanReq, OkResp, false>({ method: 'POST', path: '/admin/ban', ok: decode.OkResp, paged: false }),
+  admin_check_domain: op<{ id: number }, never, DomainCheckRequest, DomainCheck, false>({ method: 'POST', path: '/admin/domains/{id}/check', ok: decode.DomainCheck, paged: false }),
+  admin_config: op<never, never, never, AdminConfig, false>({ method: 'GET', path: '/admin/config', ok: decode.AdminConfig, paged: false }),
   admin_config_export: op<never, { users?: boolean | null }, never, never, false>({ method: 'GET', path: '/admin/config/export', ok: null, paged: false }),
-  admin_config_reload: op<never, never, ConfigReload, ConfigReloadResult, false>({ method: 'POST', path: '/admin/config/reload', ok: ref(() => decode.ConfigReloadResult), paged: false }),
-  admin_confirm_copies: op<never, never, CopiesReq, OkResp, false>({ method: 'PUT', path: '/admin/encryption/copies', ok: ref(() => decode.OkResp), paged: false }),
-  admin_create_account: op<never, never, NewAccountReq, CreatedAccount, false>({ method: 'POST', path: '/admin/users', ok: ref(() => decode.CreatedAccount), paged: false }),
-  admin_create_proxy_application: op<never, never, ProxyDefinition, ProxySite, false>({ method: 'POST', path: '/admin/proxy_applications', ok: ref(() => decode.ProxySite), paged: false }),
-  admin_create_server: op<never, never, AdminServerReq, CreatedServer, false>({ method: 'POST', path: '/admin/servers', ok: ref(() => decode.CreatedServer), paged: false }),
-  admin_delete_brand_asset: op<{ kind: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/brand/{kind}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_delete_proxy_application: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/proxy_applications/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_delete_server: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/servers/{name}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_delete_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/users/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_disable_domain: op<{ id: number }, never, DomainDisable, DomainChange, false>({ method: 'POST', path: '/admin/domains/{id}/disable', ok: ref(() => decode.DomainChange), paged: false }),
-  admin_disallow_admin_scope: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/applications/{id}/may_ask_admin', ok: ref(() => decode.OkResp), paged: false }),
-  admin_domain: op<{ id: number }, never, never, AdminDomain, false>({ method: 'GET', path: '/admin/domains/{id}', ok: ref(() => decode.AdminDomain), paged: false }),
-  admin_domain_sso: op<{ id: number }, never, never, DomainSso, false>({ method: 'GET', path: '/admin/domains/{id}/sso', ok: ref(() => decode.DomainSso), paged: false }),
-  admin_domains: op<never, { after?: number | null }, never, AdminDomains, false>({ method: 'GET', path: '/admin/domains', ok: ref(() => decode.AdminDomains), paged: false }),
+  admin_config_reload: op<never, never, ConfigReload, ConfigReloadResult, false>({ method: 'POST', path: '/admin/config/reload', ok: decode.ConfigReloadResult, paged: false }),
+  admin_confirm_copies: op<never, never, CopiesReq, OkResp, false>({ method: 'PUT', path: '/admin/encryption/copies', ok: decode.OkResp, paged: false }),
+  admin_create_account: op<never, never, NewAccountReq, CreatedAccount, false>({ method: 'POST', path: '/admin/users', ok: decode.CreatedAccount, paged: false }),
+  admin_create_proxy_application: op<never, never, ProxyDefinition, ProxySite, false>({ method: 'POST', path: '/admin/proxy_applications', ok: decode.ProxySite, paged: false }),
+  admin_create_server: op<never, never, AdminServerReq, CreatedServer, false>({ method: 'POST', path: '/admin/servers', ok: decode.CreatedServer, paged: false }),
+  admin_delete_brand_asset: op<{ kind: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/brand/{kind}', ok: decode.OkResp, paged: false }),
+  admin_delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/messages/{id}', ok: decode.OkResp, paged: false }),
+  admin_delete_proxy_application: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/proxy_applications/{id}', ok: decode.OkResp, paged: false }),
+  admin_delete_server: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/servers/{name}', ok: decode.OkResp, paged: false }),
+  admin_delete_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/users/{username}', ok: decode.OkResp, paged: false }),
+  admin_disable_domain: op<{ id: number }, never, DomainDisable, DomainChange, false>({ method: 'POST', path: '/admin/domains/{id}/disable', ok: decode.DomainChange, paged: false }),
+  admin_disallow_admin_scope: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/applications/{id}/may_ask_admin', ok: decode.OkResp, paged: false }),
+  admin_domain: op<{ id: number }, never, never, AdminDomain, false>({ method: 'GET', path: '/admin/domains/{id}', ok: decode.AdminDomain, paged: false }),
+  admin_domain_sso: op<{ id: number }, never, never, DomainSso, false>({ method: 'GET', path: '/admin/domains/{id}/sso', ok: decode.DomainSso, paged: false }),
+  admin_domains: op<never, { after?: number | null }, never, AdminDomains, false>({ method: 'GET', path: '/admin/domains', ok: decode.AdminDomains, paged: false }),
   admin_e2ee_compliance_export: op<never, { from: string; to: string }, never, never, false>({ method: 'GET', path: '/admin/e2ee/compliance/export', ok: null, paged: false }),
-  admin_e2ee_problems: op<never, { offset?: number | null }, never, ProblemCount[], false>({ method: 'GET', path: '/admin/e2ee/problems', ok: arr(ref(() => decode.ProblemCount)), paged: false }),
-  admin_edit_domain: op<{ id: number }, never, DomainEdit, DomainChange, false>({ method: 'PATCH', path: '/admin/domains/{id}', ok: ref(() => decode.DomainChange), paged: false }),
-  admin_encryption: op<never, never, never, AdminEncryption, false>({ method: 'GET', path: '/admin/encryption', ok: ref(() => decode.AdminEncryption), paged: false }),
+  admin_e2ee_problems: op<never, { offset?: number | null }, never, ProblemCount[], false>({ method: 'GET', path: '/admin/e2ee/problems', ok: arr(decode.ProblemCount), paged: false }),
+  admin_edit_domain: op<{ id: number }, never, DomainEdit, DomainChange, false>({ method: 'PATCH', path: '/admin/domains/{id}', ok: decode.DomainChange, paged: false }),
+  admin_encryption: op<never, never, never, AdminEncryption, false>({ method: 'GET', path: '/admin/encryption', ok: decode.AdminEncryption, paged: false }),
   admin_export_reports: op<never, { scope?: string | null; server?: string | null; format?: Format | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, never, false>({ method: 'GET', path: '/admin/reports/export', ok: null, paged: false }),
-  admin_fed_room_action: op<{ room: string }, never, RoomAction, RoomActionResult, false>({ method: 'POST', path: '/admin/fed/rooms/{room}/actions', ok: ref(() => decode.RoomActionResult), paged: false }),
-  admin_fed_room_hides: op<{ room: string }, { cursor?: string | null }, never, RoomHidePage, false>({ method: 'GET', path: '/admin/fed/rooms/{room}/hidden', ok: ref(() => decode.RoomHidePage), paged: false }),
-  admin_fed_rooms: op<never, { cursor?: string | null }, never, HeldRoomPage, false>({ method: 'GET', path: '/admin/fed/rooms', ok: ref(() => decode.HeldRoomPage), paged: false }),
-  admin_get_account: op<{ username: string }, never, never, AdminAccount, false>({ method: 'GET', path: '/admin/users/{username}', ok: ref(() => decode.AdminAccount), paged: false }),
-  admin_get_report_forms: op<never, never, never, ReportForms, false>({ method: 'GET', path: '/admin/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
-  admin_hidden_mirrors: op<never, never, never, HiddenStatus, false>({ method: 'GET', path: '/admin/networks/hidden', ok: ref(() => decode.HiddenStatus), paged: false }),
-  admin_infrastructure: op<never, never, never, Infrastructure, false>({ method: 'GET', path: '/admin/infrastructure', ok: ref(() => decode.Infrastructure), paged: false }),
-  admin_keys_backed_up: op<never, never, BackedUpReq, BackedUpView, false>({ method: 'PUT', path: '/admin/encryption/backed_up', ok: ref(() => decode.BackedUpView), paged: false }),
-  admin_list_announcements: op<never, never, never, Announcement[], false>({ method: 'GET', path: '/admin/announcements', ok: arr(ref(() => decode.Announcement)), paged: false }),
-  admin_list_applications: op<never, { q?: string | null; after?: string | null; filter?: string | null }, never, AdminApplication[], false>({ method: 'GET', path: '/admin/applications', ok: arr(ref(() => decode.AdminApplication)), paged: false }),
-  admin_list_publications: op<never, { cursor?: string | null }, never, AdminPublication[], true>({ method: 'GET', path: '/admin/publications', ok: arr(ref(() => decode.AdminPublication)), paged: true }),
-  admin_list_report_mutes: op<never, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/admin/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
-  admin_list_reports: op<never, { scope?: string | null; server?: string | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/admin/reports', ok: arr(ref(() => decode.ReportRow)), paged: true }),
-  admin_list_servers: op<never, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/servers', ok: arr(ref(() => decode.ServerSummaryLite)), paged: true }),
-  admin_list_users: op<never, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, AdminListedAccount[], true>({ method: 'GET', path: '/admin/users', ok: arr(ref(() => decode.AdminListedAccount)), paged: true }),
-  admin_moderate_application: op<{ id: string }, never, ModerateApplication, OkResp, false>({ method: 'POST', path: '/admin/applications/{id}/moderate', ok: ref(() => decode.OkResp), paged: false }),
-  admin_more_time: op<{ username: string }, never, MoreTime, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/protections/more_time', ok: ref(() => decode.OkResp), paged: false }),
-  admin_mute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_network: op<never, never, never, NetworkCheck, false>({ method: 'GET', path: '/admin/network', ok: ref(() => decode.NetworkCheck), paged: false }),
-  admin_overview: op<never, never, never, AdminOverview, false>({ method: 'GET', path: '/admin/overview', ok: ref(() => decode.AdminOverview), paged: false }),
-  admin_patch_settings: op<never, never, SettingsPatch, PublicSettings, false>({ method: 'PATCH', path: '/admin/settings', ok: ref(() => decode.PublicSettings), paged: false }),
-  admin_plugins: op<never, never, never, ServerPluginStatus[], false>({ method: 'GET', path: '/admin/plugins', ok: arr(ref(() => decode.ServerPluginStatus)), paged: false }),
-  admin_plugins_switch: op<{ id: string }, never, ServerPluginSwitch, ServerPluginStatus, false>({ method: 'PUT', path: '/admin/plugins/{id}', ok: ref(() => decode.ServerPluginStatus), paged: false }),
-  admin_pow: op<never, never, never, PowAdmin, false>({ method: 'GET', path: '/admin/pow', ok: ref(() => decode.PowAdmin), paged: false }),
-  admin_pow_patch: op<never, never, Record<string, string>, PowAdmin, false>({ method: 'PATCH', path: '/admin/pow', ok: ref(() => decode.PowAdmin), paged: false }),
+  admin_fed_room_action: op<{ room: string }, never, RoomAction, RoomActionResult, false>({ method: 'POST', path: '/admin/fed/rooms/{room}/actions', ok: decode.RoomActionResult, paged: false }),
+  admin_fed_room_hides: op<{ room: string }, { cursor?: string | null }, never, RoomHidePage, false>({ method: 'GET', path: '/admin/fed/rooms/{room}/hidden', ok: decode.RoomHidePage, paged: false }),
+  admin_fed_rooms: op<never, { cursor?: string | null }, never, HeldRoomPage, false>({ method: 'GET', path: '/admin/fed/rooms', ok: decode.HeldRoomPage, paged: false }),
+  admin_get_account: op<{ username: string }, never, never, AdminAccount, false>({ method: 'GET', path: '/admin/users/{username}', ok: decode.AdminAccount, paged: false }),
+  admin_get_report_forms: op<never, never, never, ReportForms, false>({ method: 'GET', path: '/admin/report_forms', ok: decode.ReportForms, paged: false }),
+  admin_hidden_mirrors: op<never, never, never, HiddenStatus, false>({ method: 'GET', path: '/admin/networks/hidden', ok: decode.HiddenStatus, paged: false }),
+  admin_infrastructure: op<never, never, never, Infrastructure, false>({ method: 'GET', path: '/admin/infrastructure', ok: decode.Infrastructure, paged: false }),
+  admin_keys_backed_up: op<never, never, BackedUpReq, BackedUpView, false>({ method: 'PUT', path: '/admin/encryption/backed_up', ok: decode.BackedUpView, paged: false }),
+  admin_list_announcements: op<never, never, never, Announcement[], false>({ method: 'GET', path: '/admin/announcements', ok: arr(decode.Announcement), paged: false }),
+  admin_list_applications: op<never, { q?: string | null; after?: string | null; filter?: string | null }, never, AdminApplication[], false>({ method: 'GET', path: '/admin/applications', ok: arr(decode.AdminApplication), paged: false }),
+  admin_list_publications: op<never, { cursor?: string | null }, never, AdminPublication[], true>({ method: 'GET', path: '/admin/publications', ok: arr(decode.AdminPublication), paged: true }),
+  admin_list_report_mutes: op<never, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/admin/report_mutes', ok: arr(decode.MutedReporter), paged: true }),
+  admin_list_reports: op<never, { scope?: string | null; server?: string | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/admin/reports', ok: arr(decode.ReportRow), paged: true }),
+  admin_list_servers: op<never, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/servers', ok: arr(decode.ServerSummaryLite), paged: true }),
+  admin_list_users: op<never, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, AdminListedAccount[], true>({ method: 'GET', path: '/admin/users', ok: arr(decode.AdminListedAccount), paged: true }),
+  admin_moderate_application: op<{ id: string }, never, ModerateApplication, OkResp, false>({ method: 'POST', path: '/admin/applications/{id}/moderate', ok: decode.OkResp, paged: false }),
+  admin_more_time: op<{ username: string }, never, MoreTime, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/protections/more_time', ok: decode.OkResp, paged: false }),
+  admin_mute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/admin/report_mutes/{username}', ok: decode.OkResp, paged: false }),
+  admin_network: op<never, never, never, NetworkCheck, false>({ method: 'GET', path: '/admin/network', ok: decode.NetworkCheck, paged: false }),
+  admin_overview: op<never, never, never, AdminOverview, false>({ method: 'GET', path: '/admin/overview', ok: decode.AdminOverview, paged: false }),
+  admin_patch_settings: op<never, never, SettingsPatch, PublicSettings, false>({ method: 'PATCH', path: '/admin/settings', ok: decode.PublicSettings, paged: false }),
+  admin_plugins: op<never, never, never, ServerPluginStatus[], false>({ method: 'GET', path: '/admin/plugins', ok: arr(decode.ServerPluginStatus), paged: false }),
+  admin_plugins_switch: op<{ id: string }, never, ServerPluginSwitch, ServerPluginStatus, false>({ method: 'PUT', path: '/admin/plugins/{id}', ok: decode.ServerPluginStatus, paged: false }),
+  admin_pow: op<never, never, never, PowAdmin, false>({ method: 'GET', path: '/admin/pow', ok: decode.PowAdmin, paged: false }),
+  admin_pow_patch: op<never, never, Record<string, string>, PowAdmin, false>({ method: 'PATCH', path: '/admin/pow', ok: decode.PowAdmin, paged: false }),
   admin_pow_rotate: op<never, never, never, never, false>({ method: 'POST', path: '/admin/pow/rotate', ok: null, paged: false }),
-  admin_pow_stats: op<never, never, never, PowStats, false>({ method: 'GET', path: '/admin/pow/stats', ok: ref(() => decode.PowStats), paged: false }),
-  admin_profile: op<{ id: number }, never, never, AccessProfile, false>({ method: 'GET', path: '/admin/profiles/{id}', ok: ref(() => decode.AccessProfile), paged: false }),
-  admin_profile_archive: op<{ id: number }, never, never, AccessProfile, false>({ method: 'POST', path: '/admin/profiles/{id}/archive', ok: ref(() => decode.AccessProfile), paged: false }),
-  admin_profile_catalog: op<never, never, never, AccessOption[], false>({ method: 'GET', path: '/admin/profiles/catalog', ok: arr(ref(() => decode.AccessOption)), paged: false }),
-  admin_profile_create: op<never, never, AccessProfileEdit, AccessProfile, false>({ method: 'POST', path: '/admin/profiles', ok: ref(() => decode.AccessProfile), paged: false }),
-  admin_profile_delete: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/profiles/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_profile_job: op<{ id: number }, never, never, AccessProfileJob, false>({ method: 'GET', path: '/admin/profiles/jobs/{id}', ok: ref(() => decode.AccessProfileJob), paged: false }),
-  admin_profile_jobs: op<never, never, never, AccessProfileJob[], false>({ method: 'GET', path: '/admin/profiles/jobs', ok: arr(ref(() => decode.AccessProfileJob)), paged: false }),
-  admin_profile_members: op<{ id: number }, { cursor?: string | null }, never, AccessProfileMembers, false>({ method: 'GET', path: '/admin/profiles/{id}/members', ok: ref(() => decode.AccessProfileMembers), paged: false }),
-  admin_profile_move: op<{ id: number }, never, AccessProfileMove, AccessProfileJob, false>({ method: 'POST', path: '/admin/profiles/{id}/members', ok: ref(() => decode.AccessProfileJob), paged: false }),
-  admin_profile_pause: op<{ id: number }, never, never, AccessProfileJob, false>({ method: 'POST', path: '/admin/profiles/jobs/{id}/pause', ok: ref(() => decode.AccessProfileJob), paged: false }),
-  admin_profile_resume: op<{ id: number }, never, never, AccessProfileJob, false>({ method: 'POST', path: '/admin/profiles/jobs/{id}/resume', ok: ref(() => decode.AccessProfileJob), paged: false }),
-  admin_profile_unarchive: op<{ id: number }, never, never, AccessProfile, false>({ method: 'POST', path: '/admin/profiles/{id}/unarchive', ok: ref(() => decode.AccessProfile), paged: false }),
-  admin_profile_update: op<{ id: number }, never, AccessProfileEdit, AccessProfile, false>({ method: 'PATCH', path: '/admin/profiles/{id}', ok: ref(() => decode.AccessProfile), paged: false }),
-  admin_profiles: op<never, { archived?: number | null }, never, AccessProfile[], false>({ method: 'GET', path: '/admin/profiles', ok: arr(ref(() => decode.AccessProfile)), paged: false }),
-  admin_protections: op<never, never, never, AdminProtections, false>({ method: 'GET', path: '/admin/protections', ok: ref(() => decode.AdminProtections), paged: false }),
-  admin_proxy_applications: op<never, never, never, ProxySites, false>({ method: 'GET', path: '/admin/proxy_applications', ok: ref(() => decode.ProxySites), paged: false }),
-  admin_put_brand_asset: op<{ kind: string }, never, Blob, Brand, false>({ method: 'PUT', path: '/admin/brand/{kind}', ok: ref(() => decode.Brand), paged: false }),
-  admin_put_report_forms: op<never, never, ReportFormsReq, ReportForms, false>({ method: 'PUT', path: '/admin/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
-  admin_remove_announcement: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/announcements/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_remove_phrase: op<{ username: string }, never, never, PhraseRemoved, false>({ method: 'DELETE', path: '/admin/users/{username}/recovery', ok: ref(() => decode.PhraseRemoved), paged: false }),
-  admin_remove_publication: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/publications/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_renew_address_card: op<never, { anchor?: number | null }, never, CardInfo, false>({ method: 'POST', path: '/admin/networks/card/renew', ok: ref(() => decode.CardInfo), paged: false }),
-  admin_report_groups: op<never, { scope?: string | null; server?: string | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportGroup[], true>({ method: 'GET', path: '/admin/reports/groups', ok: arr(ref(() => decode.ReportGroup)), paged: true }),
-  admin_reports_open: op<never, { scope?: string | null; server?: string | null }, never, Open, false>({ method: 'GET', path: '/admin/reports/open', ok: ref(() => decode.Open), paged: false }),
-  admin_require_encryption: op<never, never, RequireReq, RequiredView, false>({ method: 'PUT', path: '/admin/encryption/required', ok: ref(() => decode.RequiredView), paged: false }),
-  admin_require_server_encryption: op<{ name: string }, never, RequireReq, SealView, false>({ method: 'PUT', path: '/admin/servers/{name}/seal_forced', ok: ref(() => decode.SealView), paged: false }),
-  admin_reset_two_factor: op<{ username: string }, never, AdminResetTwoFactor, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/two_factor/reset', ok: ref(() => decode.OkResp), paged: false }),
-  admin_resolve_ens: op<{ name: string }, never, never, EnsRecord, false>({ method: 'GET', path: '/admin/networks/ens/{name}', ok: ref(() => decode.EnsRecord), paged: false }),
-  admin_resolve_reports: op<never, never, BulkResolve, Resolved, false>({ method: 'POST', path: '/admin/reports/resolve', ok: ref(() => decode.Resolved), paged: false }),
-  admin_review_application: op<{ id: string }, never, never, ApplicationReview, false>({ method: 'GET', path: '/admin/applications/{id}', ok: ref(() => decode.ApplicationReview), paged: false }),
-  admin_rotate_keys: op<never, never, RotateReq, Rotation, false>({ method: 'POST', path: '/admin/encryption/rotate', ok: ref(() => decode.Rotation), paged: false }),
-  admin_schedule_announcement: op<never, never, Schedule, Announcement, false>({ method: 'POST', path: '/admin/announcements', ok: ref(() => decode.Announcement), paged: false }),
-  admin_set_invite_code: op<{ name: string }, never, CustomCode, InviteLinkInfo, false>({ method: 'PUT', path: '/admin/servers/{name}/invite_code', ok: ref(() => decode.InviteLinkInfo), paged: false }),
-  admin_sign_out: op<{ username: string }, never, never, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/sign_out', ok: ref(() => decode.OkResp), paged: false }),
-  admin_site_action: op<{ username: string }, never, SiteAdminAction, SiteAdminResult, false>({ method: 'POST', path: '/admin/site_admins/{username}/actions', ok: ref(() => decode.SiteAdminResult), paged: false }),
-  admin_sso_rules: op<never, never, never, SsoRules, false>({ method: 'GET', path: '/admin/profiles/sso_rules', ok: ref(() => decode.SsoRules), paged: false }),
-  admin_sso_rules_update: op<never, never, SsoRulesEdit, SsoRules, false>({ method: 'PUT', path: '/admin/profiles/sso_rules', ok: ref(() => decode.SsoRules), paged: false }),
-  admin_staff_view: op<{ id: number }, never, StaffViewReq, StaffView, false>({ method: 'POST', path: '/admin/channels/{id}/staff_view', ok: ref(() => decode.StaffView), paged: false }),
-  admin_temp_password: op<{ username: string }, never, never, IssuedPassword, false>({ method: 'POST', path: '/admin/users/{username}/temp_password', ok: ref(() => decode.IssuedPassword), paged: false }),
-  admin_test_proxy_application: op<{ id: string }, never, never, OkResp, false>({ method: 'POST', path: '/admin/proxy_applications/{id}/test', ok: ref(() => decode.OkResp), paged: false }),
-  admin_unmute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  admin_update_infrastructure: op<never, never, InfrastructureEdit, Infrastructure, false>({ method: 'PATCH', path: '/admin/infrastructure', ok: ref(() => decode.Infrastructure), paged: false }),
-  admin_update_proxy_application: op<{ id: string }, never, ProxyEdit, ProxySite, false>({ method: 'PUT', path: '/admin/proxy_applications/{id}', ok: ref(() => decode.ProxySite), paged: false }),
-  admin_user_policy: op<{ username: string }, never, never, AdminUserPolicy, false>({ method: 'GET', path: '/admin/users/{username}/policy', ok: ref(() => decode.AdminUserPolicy), paged: false }),
-  admin_user_policy_update: op<{ username: string }, never, PolicyChanges, AdminUserPolicy, false>({ method: 'PUT', path: '/admin/users/{username}/policy', ok: ref(() => decode.AdminUserPolicy), paged: false }),
-  admin_user_profile: op<{ username: string }, never, ProfileAssignment, AdminUserPolicy, false>({ method: 'PUT', path: '/admin/users/{username}/profile', ok: ref(() => decode.AdminUserPolicy), paged: false }),
-  admin_user_servers: op<{ username: string }, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/users/{username}/servers', ok: arr(ref(() => decode.ServerSummaryLite)), paged: true }),
-  admin_verify_hidden: op<never, never, HiddenApproval, HiddenMirror, false>({ method: 'POST', path: '/admin/networks/hidden/verify', ok: ref(() => decode.HiddenMirror), paged: false }),
-  admit: op<{ name: string; username: string }, never, AdmitReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/admit', ok: ref(() => decode.MemberGate), paged: false }),
-  admit_all: op<{ name: string }, never, AdmitAllReq, AdmitAllResult, false>({ method: 'POST', path: '/servers/{name}/waiting/admit_all', ok: ref(() => decode.AdmitAllResult), paged: false }),
-  adopt_metadata: op<never, never, AdoptMetadata, RegisteredApplication, false>({ method: 'POST', path: '/applications/metadata/adopt', ok: ref(() => decode.RegisteredApplication), paged: false }),
-  agree_rules: op<{ name: string }, never, AgreeReq, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/rules', ok: ref(() => decode.MyOnboarding), paged: false }),
-  answer_application_invitation: op<{ id: string }, never, AnswerApplicationInvitation, OkResp, false>({ method: 'POST', path: '/applications/{id}/invitation', ok: ref(() => decode.OkResp), paged: false }),
-  answer_invite: op<{ id: number }, never, InviteAnswer, OkResp, false>({ method: 'POST', path: '/channels/{id}/stage/invite', ok: ref(() => decode.OkResp), paged: false }),
-  app_action: op<{ app: number; name: string }, never, AppActionRequest, AppActionResult, false>({ method: 'POST', path: '/apps/{app}/actions/{name}', ok: ref(() => decode.AppActionResult), paged: false }),
-  app_claim_share_link: op<{ app: number }, never, ClaimAppShareLink, AppGrant, false>({ method: 'POST', path: '/apps/{app}/share-links:claim', ok: ref(() => decode.AppGrant), paged: false }),
-  app_delete_reply: op<{ app: number; id: string; reply: number }, { version: number }, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}/records/{id}/replies/{reply}', ok: ref(() => decode.OkResp), paged: false }),
-  app_edit_reply: op<{ app: number; id: string; reply: number }, never, EditAppReply, AppReply, false>({ method: 'PATCH', path: '/apps/{app}/records/{id}/replies/{reply}', ok: ref(() => decode.AppReply), paged: false }),
-  app_end_share_link: op<{ app: number; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}/share-links/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  app_export: op<{ app: number }, { collection: string; cursor?: string | null; limit?: number | null }, never, AppExportPage, false>({ method: 'GET', path: '/apps/{app}/export', ok: ref(() => decode.AppExportPage), paged: false }),
-  app_grant: op<{ app: number }, never, NewAppGrant, AppGrant, false>({ method: 'POST', path: '/apps/{app}/grants', ok: ref(() => decode.AppGrant), paged: false }),
-  app_grants: op<{ app: number }, { scope: string; after?: number | null }, never, AppGrantList, false>({ method: 'GET', path: '/apps/{app}/grants', ok: ref(() => decode.AppGrantList), paged: false }),
-  app_import: op<{ app: number }, never, AppImport, AppImportResult, false>({ method: 'POST', path: '/apps/{app}/import', ok: ref(() => decode.AppImportResult), paged: false }),
-  app_link_decide: op<{ app: number; link: number }, never, AppLinkDecision, OkResp, false>({ method: 'POST', path: '/apps/{app}/links/{link}', ok: ref(() => decode.OkResp), paged: false }),
-  app_link_offer: op<{ app: number }, never, AppLinkOffer, OkResp, false>({ method: 'POST', path: '/apps/{app}/links', ok: ref(() => decode.OkResp), paged: false }),
-  app_link_remote: op<{ app: number }, never, AppLinkRemote, OkResp, false>({ method: 'POST', path: '/apps/{app}/links/remote', ok: ref(() => decode.OkResp), paged: false }),
-  app_links: op<{ app: number }, { record?: string | null }, never, AppLinks, false>({ method: 'GET', path: '/apps/{app}/links', ok: ref(() => decode.AppLinks), paged: false }),
-  app_mark: op<{ app: number; id: string; kind: string }, never, never, OkResp, false>({ method: 'PUT', path: '/apps/{app}/records/{id}/marks/{kind}', ok: ref(() => decode.OkResp), paged: false }),
-  app_marks: op<{ app: number; kind: string }, { cursor?: string | null }, never, AppMarks, false>({ method: 'GET', path: '/apps/{app}/marks/{kind}', ok: ref(() => decode.AppMarks), paged: false }),
-  app_migration: op<{ app: number }, never, AppMigrationRequest, AppMigrationPreview, false>({ method: 'POST', path: '/apps/{app}/migration', ok: ref(() => decode.AppMigrationPreview), paged: false }),
-  app_query: op<{ app: number }, never, AppRecordQuery, AppRecordPage, false>({ method: 'POST', path: '/apps/{app}/query', ok: ref(() => decode.AppRecordPage), paged: false }),
-  app_record: op<{ app: number; id: string }, never, never, AppRecord, false>({ method: 'GET', path: '/apps/{app}/records/{id}', ok: ref(() => decode.AppRecord), paged: false }),
-  app_remote_access: op<{ app: number }, never, never, AppRemoteAccess, false>({ method: 'GET', path: '/apps/{app}/remote-access', ok: ref(() => decode.AppRemoteAccess), paged: false }),
-  app_remote_manage: op<{ app: number }, never, AppRemoteManage, AppRemoteAccess, false>({ method: 'PUT', path: '/apps/{app}/remote-access', ok: ref(() => decode.AppRemoteAccess), paged: false }),
-  app_replies: op<{ app: number; id: string }, { cursor?: string | null }, never, AppReplies, false>({ method: 'GET', path: '/apps/{app}/records/{id}/replies', ok: ref(() => decode.AppReplies), paged: false }),
-  app_reply: op<{ app: number; id: string }, never, NewAppReply, AppReply, false>({ method: 'POST', path: '/apps/{app}/records/{id}/replies', ok: ref(() => decode.AppReply), paged: false }),
-  app_retention: op<{ app: number }, never, AppRetention, AppRetentionResult, false>({ method: 'PUT', path: '/apps/{app}/rules', ok: ref(() => decode.AppRetentionResult), paged: false }),
-  app_revoke: op<{ app: number; id: number }, { cascade?: boolean | null }, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}/grants/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  app_share_link: op<{ app: number }, never, NewAppShareLink, CreatedAppShareLink, false>({ method: 'POST', path: '/apps/{app}/share-links', ok: ref(() => decode.CreatedAppShareLink), paged: false }),
-  app_share_links: op<{ app: number }, { scope: string; after?: number | null }, never, AppShareLinks, false>({ method: 'GET', path: '/apps/{app}/share-links', ok: ref(() => decode.AppShareLinks), paged: false }),
-  app_shrink: op<{ app: number }, never, AppRetention, AppRetentionResult, false>({ method: 'POST', path: '/apps/{app}/usage/shrink', ok: ref(() => decode.AppRetentionResult), paged: false }),
-  app_signals: op<{ app: number }, { after?: string | null }, never, AppSignal[], false>({ method: 'GET', path: '/apps/{app}/signals', ok: arr(ref(() => decode.AppSignal)), paged: false }),
-  app_unmark: op<{ app: number; id: string; kind: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}/records/{id}/marks/{kind}', ok: ref(() => decode.OkResp), paged: false }),
-  app_usage: op<{ app: number }, never, never, AppUsage, false>({ method: 'GET', path: '/apps/{app}/usage', ok: ref(() => decode.AppUsage), paged: false }),
-  app_write: op<{ app: number }, never, AppWriteRequest, AppWritten, false>({ method: 'POST', path: '/apps/{app}/write', ok: ref(() => decode.AppWritten), paged: false }),
-  application_activity: op<{ id: number }, { before?: number | null; offset?: number | null }, never, GrantActivity, false>({ method: 'GET', path: '/me/grants/{id}/activity', ok: ref(() => decode.GrantActivity), paged: false }),
-  application_admin_request: op<{ id: string }, never, never, ApplicationAdminRequest, false>({ method: 'GET', path: '/applications/{id}/admin_request', ok: ref(() => decode.ApplicationAdminRequest), paged: false }),
-  application_audit: op<{ id: string }, never, never, ApplicationAuditEntry[], false>({ method: 'GET', path: '/applications/{id}/audit', ok: arr(ref(() => decode.ApplicationAuditEntry)), paged: false }),
-  application_card: op<{ id: string }, never, never, ApplicationCard, false>({ method: 'GET', path: '/applications/{id}/public', ok: ref(() => decode.ApplicationCard), paged: false }),
+  admin_pow_stats: op<never, never, never, PowStats, false>({ method: 'GET', path: '/admin/pow/stats', ok: decode.PowStats, paged: false }),
+  admin_profile: op<{ id: number }, never, never, AccessProfile, false>({ method: 'GET', path: '/admin/profiles/{id}', ok: decode.AccessProfile, paged: false }),
+  admin_profile_archive: op<{ id: number }, never, never, AccessProfile, false>({ method: 'POST', path: '/admin/profiles/{id}/archive', ok: decode.AccessProfile, paged: false }),
+  admin_profile_catalog: op<never, never, never, AccessOption[], false>({ method: 'GET', path: '/admin/profiles/catalog', ok: arr(decode.AccessOption), paged: false }),
+  admin_profile_create: op<never, never, AccessProfileEdit, AccessProfile, false>({ method: 'POST', path: '/admin/profiles', ok: decode.AccessProfile, paged: false }),
+  admin_profile_delete: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/profiles/{id}', ok: decode.OkResp, paged: false }),
+  admin_profile_job: op<{ id: number }, never, never, AccessProfileJob, false>({ method: 'GET', path: '/admin/profiles/jobs/{id}', ok: decode.AccessProfileJob, paged: false }),
+  admin_profile_jobs: op<never, never, never, AccessProfileJob[], false>({ method: 'GET', path: '/admin/profiles/jobs', ok: arr(decode.AccessProfileJob), paged: false }),
+  admin_profile_members: op<{ id: number }, { cursor?: string | null }, never, AccessProfileMembers, false>({ method: 'GET', path: '/admin/profiles/{id}/members', ok: decode.AccessProfileMembers, paged: false }),
+  admin_profile_move: op<{ id: number }, never, AccessProfileMove, AccessProfileJob, false>({ method: 'POST', path: '/admin/profiles/{id}/members', ok: decode.AccessProfileJob, paged: false }),
+  admin_profile_pause: op<{ id: number }, never, never, AccessProfileJob, false>({ method: 'POST', path: '/admin/profiles/jobs/{id}/pause', ok: decode.AccessProfileJob, paged: false }),
+  admin_profile_resume: op<{ id: number }, never, never, AccessProfileJob, false>({ method: 'POST', path: '/admin/profiles/jobs/{id}/resume', ok: decode.AccessProfileJob, paged: false }),
+  admin_profile_unarchive: op<{ id: number }, never, never, AccessProfile, false>({ method: 'POST', path: '/admin/profiles/{id}/unarchive', ok: decode.AccessProfile, paged: false }),
+  admin_profile_update: op<{ id: number }, never, AccessProfileEdit, AccessProfile, false>({ method: 'PATCH', path: '/admin/profiles/{id}', ok: decode.AccessProfile, paged: false }),
+  admin_profiles: op<never, { archived?: number | null }, never, AccessProfile[], false>({ method: 'GET', path: '/admin/profiles', ok: arr(decode.AccessProfile), paged: false }),
+  admin_protections: op<never, never, never, AdminProtections, false>({ method: 'GET', path: '/admin/protections', ok: decode.AdminProtections, paged: false }),
+  admin_proxy_applications: op<never, never, never, ProxySites, false>({ method: 'GET', path: '/admin/proxy_applications', ok: decode.ProxySites, paged: false }),
+  admin_put_brand_asset: op<{ kind: string }, never, Blob, Brand, false>({ method: 'PUT', path: '/admin/brand/{kind}', ok: decode.Brand, paged: false }),
+  admin_put_report_forms: op<never, never, ReportFormsReq, ReportForms, false>({ method: 'PUT', path: '/admin/report_forms', ok: decode.ReportForms, paged: false }),
+  admin_remove_announcement: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/announcements/{id}', ok: decode.OkResp, paged: false }),
+  admin_remove_phrase: op<{ username: string }, never, never, PhraseRemoved, false>({ method: 'DELETE', path: '/admin/users/{username}/recovery', ok: decode.PhraseRemoved, paged: false }),
+  admin_remove_publication: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/publications/{id}', ok: decode.OkResp, paged: false }),
+  admin_renew_address_card: op<never, { anchor?: number | null }, never, CardInfo, false>({ method: 'POST', path: '/admin/networks/card/renew', ok: decode.CardInfo, paged: false }),
+  admin_report_groups: op<never, { scope?: string | null; server?: string | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportGroup[], true>({ method: 'GET', path: '/admin/reports/groups', ok: arr(decode.ReportGroup), paged: true }),
+  admin_reports_open: op<never, { scope?: string | null; server?: string | null }, never, Open, false>({ method: 'GET', path: '/admin/reports/open', ok: decode.Open, paged: false }),
+  admin_require_encryption: op<never, never, RequireReq, RequiredView, false>({ method: 'PUT', path: '/admin/encryption/required', ok: decode.RequiredView, paged: false }),
+  admin_require_server_encryption: op<{ name: string }, never, RequireReq, SealView, false>({ method: 'PUT', path: '/admin/servers/{name}/seal_forced', ok: decode.SealView, paged: false }),
+  admin_reset_two_factor: op<{ username: string }, never, AdminResetTwoFactor, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/two_factor/reset', ok: decode.OkResp, paged: false }),
+  admin_resolve_ens: op<{ name: string }, never, never, EnsRecord, false>({ method: 'GET', path: '/admin/networks/ens/{name}', ok: decode.EnsRecord, paged: false }),
+  admin_resolve_reports: op<never, never, BulkResolve, Resolved, false>({ method: 'POST', path: '/admin/reports/resolve', ok: decode.Resolved, paged: false }),
+  admin_review_application: op<{ id: string }, never, never, ApplicationReview, false>({ method: 'GET', path: '/admin/applications/{id}', ok: decode.ApplicationReview, paged: false }),
+  admin_rotate_keys: op<never, never, RotateReq, Rotation, false>({ method: 'POST', path: '/admin/encryption/rotate', ok: decode.Rotation, paged: false }),
+  admin_schedule_announcement: op<never, never, Schedule, Announcement, false>({ method: 'POST', path: '/admin/announcements', ok: decode.Announcement, paged: false }),
+  admin_set_invite_code: op<{ name: string }, never, CustomCode, InviteLinkInfo, false>({ method: 'PUT', path: '/admin/servers/{name}/invite_code', ok: decode.InviteLinkInfo, paged: false }),
+  admin_sign_out: op<{ username: string }, never, never, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/sign_out', ok: decode.OkResp, paged: false }),
+  admin_site_action: op<{ username: string }, never, SiteAdminAction, SiteAdminResult, false>({ method: 'POST', path: '/admin/site_admins/{username}/actions', ok: decode.SiteAdminResult, paged: false }),
+  admin_sso_rules: op<never, never, never, SsoRules, false>({ method: 'GET', path: '/admin/profiles/sso_rules', ok: decode.SsoRules, paged: false }),
+  admin_sso_rules_update: op<never, never, SsoRulesEdit, SsoRules, false>({ method: 'PUT', path: '/admin/profiles/sso_rules', ok: decode.SsoRules, paged: false }),
+  admin_staff_view: op<{ id: number }, never, StaffViewReq, StaffView, false>({ method: 'POST', path: '/admin/channels/{id}/staff_view', ok: decode.StaffView, paged: false }),
+  admin_temp_password: op<{ username: string }, never, never, IssuedPassword, false>({ method: 'POST', path: '/admin/users/{username}/temp_password', ok: decode.IssuedPassword, paged: false }),
+  admin_test_proxy_application: op<{ id: string }, never, never, OkResp, false>({ method: 'POST', path: '/admin/proxy_applications/{id}/test', ok: decode.OkResp, paged: false }),
+  admin_unmute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/report_mutes/{username}', ok: decode.OkResp, paged: false }),
+  admin_update_infrastructure: op<never, never, InfrastructureEdit, Infrastructure, false>({ method: 'PATCH', path: '/admin/infrastructure', ok: decode.Infrastructure, paged: false }),
+  admin_update_proxy_application: op<{ id: string }, never, ProxyEdit, ProxySite, false>({ method: 'PUT', path: '/admin/proxy_applications/{id}', ok: decode.ProxySite, paged: false }),
+  admin_user_policy: op<{ username: string }, never, never, AdminUserPolicy, false>({ method: 'GET', path: '/admin/users/{username}/policy', ok: decode.AdminUserPolicy, paged: false }),
+  admin_user_policy_update: op<{ username: string }, never, PolicyChanges, AdminUserPolicy, false>({ method: 'PUT', path: '/admin/users/{username}/policy', ok: decode.AdminUserPolicy, paged: false }),
+  admin_user_profile: op<{ username: string }, never, ProfileAssignment, AdminUserPolicy, false>({ method: 'PUT', path: '/admin/users/{username}/profile', ok: decode.AdminUserPolicy, paged: false }),
+  admin_user_servers: op<{ username: string }, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/users/{username}/servers', ok: arr(decode.ServerSummaryLite), paged: true }),
+  admin_verify_hidden: op<never, never, HiddenApproval, HiddenMirror, false>({ method: 'POST', path: '/admin/networks/hidden/verify', ok: decode.HiddenMirror, paged: false }),
+  admit: op<{ name: string; username: string }, never, AdmitReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/admit', ok: decode.MemberGate, paged: false }),
+  admit_all: op<{ name: string }, never, AdmitAllReq, AdmitAllResult, false>({ method: 'POST', path: '/servers/{name}/waiting/admit_all', ok: decode.AdmitAllResult, paged: false }),
+  adopt_metadata: op<never, never, AdoptMetadata, RegisteredApplication, false>({ method: 'POST', path: '/applications/metadata/adopt', ok: decode.RegisteredApplication, paged: false }),
+  agree_rules: op<{ name: string }, never, AgreeReq, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/rules', ok: decode.MyOnboarding, paged: false }),
+  answer_application_invitation: op<{ id: string }, never, AnswerApplicationInvitation, OkResp, false>({ method: 'POST', path: '/applications/{id}/invitation', ok: decode.OkResp, paged: false }),
+  answer_invite: op<{ id: number }, never, InviteAnswer, OkResp, false>({ method: 'POST', path: '/channels/{id}/stage/invite', ok: decode.OkResp, paged: false }),
+  app_action: op<{ app: number; name: string }, never, AppActionRequest, AppActionResult, false>({ method: 'POST', path: '/apps/{app}/actions/{name}', ok: decode.AppActionResult, paged: false }),
+  app_claim_share_link: op<{ app: number }, never, ClaimAppShareLink, AppGrant, false>({ method: 'POST', path: '/apps/{app}/share-links:claim', ok: decode.AppGrant, paged: false }),
+  app_delete_reply: op<{ app: number; id: string; reply: number }, { version: number }, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}/records/{id}/replies/{reply}', ok: decode.OkResp, paged: false }),
+  app_edit_reply: op<{ app: number; id: string; reply: number }, never, EditAppReply, AppReply, false>({ method: 'PATCH', path: '/apps/{app}/records/{id}/replies/{reply}', ok: decode.AppReply, paged: false }),
+  app_end_share_link: op<{ app: number; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}/share-links/{id}', ok: decode.OkResp, paged: false }),
+  app_export: op<{ app: number }, { collection: string; cursor?: string | null; limit?: number | null }, never, AppExportPage, false>({ method: 'GET', path: '/apps/{app}/export', ok: decode.AppExportPage, paged: false }),
+  app_grant: op<{ app: number }, never, NewAppGrant, AppGrant, false>({ method: 'POST', path: '/apps/{app}/grants', ok: decode.AppGrant, paged: false }),
+  app_grants: op<{ app: number }, { scope: string; after?: number | null }, never, AppGrantList, false>({ method: 'GET', path: '/apps/{app}/grants', ok: decode.AppGrantList, paged: false }),
+  app_import: op<{ app: number }, never, AppImport, AppImportResult, false>({ method: 'POST', path: '/apps/{app}/import', ok: decode.AppImportResult, paged: false }),
+  app_link_decide: op<{ app: number; link: number }, never, AppLinkDecision, OkResp, false>({ method: 'POST', path: '/apps/{app}/links/{link}', ok: decode.OkResp, paged: false }),
+  app_link_offer: op<{ app: number }, never, AppLinkOffer, OkResp, false>({ method: 'POST', path: '/apps/{app}/links', ok: decode.OkResp, paged: false }),
+  app_link_remote: op<{ app: number }, never, AppLinkRemote, OkResp, false>({ method: 'POST', path: '/apps/{app}/links/remote', ok: decode.OkResp, paged: false }),
+  app_links: op<{ app: number }, { record?: string | null }, never, AppLinks, false>({ method: 'GET', path: '/apps/{app}/links', ok: decode.AppLinks, paged: false }),
+  app_mark: op<{ app: number; id: string; kind: string }, never, never, OkResp, false>({ method: 'PUT', path: '/apps/{app}/records/{id}/marks/{kind}', ok: decode.OkResp, paged: false }),
+  app_marks: op<{ app: number; kind: string }, { cursor?: string | null }, never, AppMarks, false>({ method: 'GET', path: '/apps/{app}/marks/{kind}', ok: decode.AppMarks, paged: false }),
+  app_migration: op<{ app: number }, never, AppMigrationRequest, AppMigrationPreview, false>({ method: 'POST', path: '/apps/{app}/migration', ok: decode.AppMigrationPreview, paged: false }),
+  app_query: op<{ app: number }, never, AppRecordQuery, AppRecordPage, false>({ method: 'POST', path: '/apps/{app}/query', ok: decode.AppRecordPage, paged: false }),
+  app_record: op<{ app: number; id: string }, never, never, AppRecord, false>({ method: 'GET', path: '/apps/{app}/records/{id}', ok: decode.AppRecord, paged: false }),
+  app_remote_access: op<{ app: number }, never, never, AppRemoteAccess, false>({ method: 'GET', path: '/apps/{app}/remote-access', ok: decode.AppRemoteAccess, paged: false }),
+  app_remote_manage: op<{ app: number }, never, AppRemoteManage, AppRemoteAccess, false>({ method: 'PUT', path: '/apps/{app}/remote-access', ok: decode.AppRemoteAccess, paged: false }),
+  app_replies: op<{ app: number; id: string }, { cursor?: string | null }, never, AppReplies, false>({ method: 'GET', path: '/apps/{app}/records/{id}/replies', ok: decode.AppReplies, paged: false }),
+  app_reply: op<{ app: number; id: string }, never, NewAppReply, AppReply, false>({ method: 'POST', path: '/apps/{app}/records/{id}/replies', ok: decode.AppReply, paged: false }),
+  app_retention: op<{ app: number }, never, AppRetention, AppRetentionResult, false>({ method: 'PUT', path: '/apps/{app}/rules', ok: decode.AppRetentionResult, paged: false }),
+  app_revoke: op<{ app: number; id: number }, { cascade?: boolean | null }, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}/grants/{id}', ok: decode.OkResp, paged: false }),
+  app_share_link: op<{ app: number }, never, NewAppShareLink, CreatedAppShareLink, false>({ method: 'POST', path: '/apps/{app}/share-links', ok: decode.CreatedAppShareLink, paged: false }),
+  app_share_links: op<{ app: number }, { scope: string; after?: number | null }, never, AppShareLinks, false>({ method: 'GET', path: '/apps/{app}/share-links', ok: decode.AppShareLinks, paged: false }),
+  app_shrink: op<{ app: number }, never, AppRetention, AppRetentionResult, false>({ method: 'POST', path: '/apps/{app}/usage/shrink', ok: decode.AppRetentionResult, paged: false }),
+  app_signals: op<{ app: number }, { after?: string | null }, never, AppSignal[], false>({ method: 'GET', path: '/apps/{app}/signals', ok: arr(decode.AppSignal), paged: false }),
+  app_unmark: op<{ app: number; id: string; kind: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}/records/{id}/marks/{kind}', ok: decode.OkResp, paged: false }),
+  app_usage: op<{ app: number }, never, never, AppUsage, false>({ method: 'GET', path: '/apps/{app}/usage', ok: decode.AppUsage, paged: false }),
+  app_write: op<{ app: number }, never, AppWriteRequest, AppWritten, false>({ method: 'POST', path: '/apps/{app}/write', ok: decode.AppWritten, paged: false }),
+  application_activity: op<{ id: number }, { before?: number | null; offset?: number | null }, never, GrantActivity, false>({ method: 'GET', path: '/me/grants/{id}/activity', ok: decode.GrantActivity, paged: false }),
+  application_admin_request: op<{ id: string }, never, never, ApplicationAdminRequest, false>({ method: 'GET', path: '/applications/{id}/admin_request', ok: decode.ApplicationAdminRequest, paged: false }),
+  application_audit: op<{ id: string }, never, never, ApplicationAuditEntry[], false>({ method: 'GET', path: '/applications/{id}/audit', ok: arr(decode.ApplicationAuditEntry), paged: false }),
+  application_card: op<{ id: string }, never, never, ApplicationCard, false>({ method: 'GET', path: '/applications/{id}/public', ok: decode.ApplicationCard, paged: false }),
   application_icon: op<{ id: string }, { rev?: number | null }, never, never, false>({ method: 'GET', path: '/applications/{id}/icon', ok: null, paged: false }),
-  application_invitations: op<never, never, never, ApplicationInvitation[], false>({ method: 'GET', path: '/applications/invitations', ok: arr(ref(() => decode.ApplicationInvitation)), paged: false }),
-  application_members: op<{ id: string }, never, never, ApplicationPerson[], false>({ method: 'GET', path: '/applications/{id}/members', ok: arr(ref(() => decode.ApplicationPerson)), paged: false }),
-  application_proposals: op<{ id: string }, never, never, ApplicationProposal[], false>({ method: 'GET', path: '/applications/{id}/proposals', ok: arr(ref(() => decode.ApplicationProposal)), paged: false }),
-  application_removals: op<{ id: string }, never, never, ApplicationRemoval[], false>({ method: 'GET', path: '/applications/{id}/removals', ok: arr(ref(() => decode.ApplicationRemoval)), paged: false }),
-  application_servers: op<{ id: string }, never, never, ServerApplication[], false>({ method: 'GET', path: '/applications/{id}/servers', ok: arr(ref(() => decode.ServerApplication)), paged: false }),
-  approved_member: op<{ key: string }, never, never, ApprovedMember, false>({ method: 'GET', path: '/oauth/servers/{key}/member', ok: ref(() => decode.ApprovedMember), paged: false }),
-  approved_servers: op<never, never, never, ApprovedServer[], false>({ method: 'GET', path: '/oauth/servers', ok: arr(ref(() => decode.ApprovedServer)), paged: false }),
-  assertion: op<never, never, AssertionRequest, Assertion, false>({ method: 'POST', path: '/identity/assertion', ok: ref(() => decode.Assertion), paged: false }),
-  assign_role: op<{ name: string; id: number }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/roles/{id}/assign', ok: ref(() => decode.OkResp), paged: false }),
-  authorization_request: op<{ handle: string }, never, never, AuthorizationRequest, false>({ method: 'GET', path: '/oauth/requests/{handle}', ok: ref(() => decode.AuthorizationRequest), paged: false }),
+  application_invitations: op<never, never, never, ApplicationInvitation[], false>({ method: 'GET', path: '/applications/invitations', ok: arr(decode.ApplicationInvitation), paged: false }),
+  application_members: op<{ id: string }, never, never, ApplicationPerson[], false>({ method: 'GET', path: '/applications/{id}/members', ok: arr(decode.ApplicationPerson), paged: false }),
+  application_proposals: op<{ id: string }, never, never, ApplicationProposal[], false>({ method: 'GET', path: '/applications/{id}/proposals', ok: arr(decode.ApplicationProposal), paged: false }),
+  application_removals: op<{ id: string }, never, never, ApplicationRemoval[], false>({ method: 'GET', path: '/applications/{id}/removals', ok: arr(decode.ApplicationRemoval), paged: false }),
+  application_servers: op<{ id: string }, never, never, ServerApplication[], false>({ method: 'GET', path: '/applications/{id}/servers', ok: arr(decode.ServerApplication), paged: false }),
+  approved_member: op<{ key: string }, never, never, ApprovedMember, false>({ method: 'GET', path: '/oauth/servers/{key}/member', ok: decode.ApprovedMember, paged: false }),
+  approved_servers: op<never, never, never, ApprovedServer[], false>({ method: 'GET', path: '/oauth/servers', ok: arr(decode.ApprovedServer), paged: false }),
+  assertion: op<never, never, AssertionRequest, Assertion, false>({ method: 'POST', path: '/identity/assertion', ok: decode.Assertion, paged: false }),
+  assign_role: op<{ name: string; id: number }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/roles/{id}/assign', ok: decode.OkResp, paged: false }),
+  authorization_request: op<{ handle: string }, never, never, AuthorizationRequest, false>({ method: 'GET', path: '/oauth/requests/{handle}', ok: decode.AuthorizationRequest, paged: false }),
   backchannel_logout: op<{ provider: string }, never, URLSearchParams, never, false>({ method: 'POST', path: '/auth/oidc/{provider}/backchannel_logout', ok: null, paged: false }),
-  ban_member: op<{ name: string }, never, BanReq, BanResp, false>({ method: 'POST', path: '/servers/{name}/bans', ok: ref(() => decode.BanResp), paged: false }),
-  block_user: op<never, never, BlockReq, BlockedUser, false>({ method: 'POST', path: '/blocks', ok: ref(() => decode.BlockedUser), paged: false }),
+  ban_member: op<{ name: string }, never, BanReq, BanResp, false>({ method: 'POST', path: '/servers/{name}/bans', ok: decode.BanResp, paged: false }),
+  block_user: op<never, never, BlockReq, BlockedUser, false>({ method: 'POST', path: '/blocks', ok: decode.BlockedUser, paged: false }),
   blocked_usernames: op<never, never, never, string[], false>({ method: 'GET', path: '/blocks/usernames', ok: arr(str()), paged: false }),
-  bridge_card: op<never, never, never, BridgeCard, false>({ method: 'GET', path: '/bridge', ok: ref(() => decode.BridgeCard), paged: false }),
-  bridge_join: op<never, never, BridgeJoin, BridgePublication, false>({ method: 'POST', path: '/bridge/join', ok: ref(() => decode.BridgePublication), paged: false }),
-  bridge_publication: op<{ room: string }, never, never, BridgePublication, false>({ method: 'GET', path: '/bridge/publications/{room}', ok: ref(() => decode.BridgePublication), paged: false }),
-  bulk_delete: op<never, never, BulkDeleteReq, BulkDeleteResp, false>({ method: 'POST', path: '/messages/bulk_delete', ok: ref(() => decode.BulkDeleteResp), paged: false }),
-  bulk_messages: op<{ scope: string }, { before?: number | null; limit?: number | null }, never, BulkPage, false>({ method: 'GET', path: '/bulk/{scope}/messages', ok: ref(() => decode.BulkPage), paged: false }),
-  bulk_resolve: op<{ name: string }, never, BulkResolve, Resolved, false>({ method: 'POST', path: '/servers/{name}/reports/resolve', ok: ref(() => decode.Resolved), paged: false }),
+  bridge_card: op<never, never, never, BridgeCard, false>({ method: 'GET', path: '/bridge', ok: decode.BridgeCard, paged: false }),
+  bridge_join: op<never, never, BridgeJoin, BridgePublication, false>({ method: 'POST', path: '/bridge/join', ok: decode.BridgePublication, paged: false }),
+  bridge_publication: op<{ room: string }, never, never, BridgePublication, false>({ method: 'GET', path: '/bridge/publications/{room}', ok: decode.BridgePublication, paged: false }),
+  bulk_delete: op<never, never, BulkDeleteReq, BulkDeleteResp, false>({ method: 'POST', path: '/messages/bulk_delete', ok: decode.BulkDeleteResp, paged: false }),
+  bulk_messages: op<{ scope: string }, { before?: number | null; limit?: number | null }, never, BulkPage, false>({ method: 'GET', path: '/bulk/{scope}/messages', ok: decode.BulkPage, paged: false }),
+  bulk_resolve: op<{ name: string }, never, BulkResolve, Resolved, false>({ method: 'POST', path: '/servers/{name}/reports/resolve', ok: decode.Resolved, paged: false }),
   callback: op<{ provider: string }, { state: string; code?: string | null; error?: string | null; iss?: string | null }, never, never, false>({ method: 'GET', path: '/auth/oidc/{provider}/callback', ok: null, paged: false }),
-  cancel: op<never, never, never, OkResp, false>({ method: 'DELETE', path: '/me/delete', ok: ref(() => decode.OkResp), paged: false }),
-  cancel_event: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/events/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  cancel_job: op<{ id: number }, never, never, BulkJob, false>({ method: 'DELETE', path: '/messages/bulk_delete/jobs/{id}', ok: ref(() => decode.BulkJob), paged: false }),
-  cancel_request: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/friends/requests/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  card: op<{ username: string }, { server?: string | null }, never, UserCard, false>({ method: 'GET', path: '/users/{username}/card', ok: ref(() => decode.UserCard), paged: false }),
-  challenge: op<never, never, ChallengeReq, Challenge, false>({ method: 'POST', path: '/auth/recovery/challenge', ok: ref(() => decode.Challenge), paged: false }),
-  change_password: op<never, never, PasswordChange, OkResp, false>({ method: 'POST', path: '/me/password', ok: ref(() => decode.OkResp), paged: false }),
-  channel_events: op<{ id: number }, { cursor?: string | null }, never, RoomEventPage, false>({ method: 'GET', path: '/channels/{id}/events', ok: ref(() => decode.RoomEventPage), paged: false }),
-  channel_location: op<{ id: number }, never, never, LocatedRoom, false>({ method: 'GET', path: '/channels/{id}/location', ok: ref(() => decode.LocatedRoom), paged: false }),
-  channel_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/channels/{id}/messages', ok: arr(ref(() => decode.Message)), paged: false }),
+  cancel: op<never, never, never, OkResp, false>({ method: 'DELETE', path: '/me/delete', ok: decode.OkResp, paged: false }),
+  cancel_event: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/events/{id}', ok: decode.OkResp, paged: false }),
+  cancel_job: op<{ id: number }, never, never, BulkJob, false>({ method: 'DELETE', path: '/messages/bulk_delete/jobs/{id}', ok: decode.BulkJob, paged: false }),
+  cancel_request: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/friends/requests/{username}', ok: decode.OkResp, paged: false }),
+  card: op<{ username: string }, { server?: string | null }, never, UserCard, false>({ method: 'GET', path: '/users/{username}/card', ok: decode.UserCard, paged: false }),
+  challenge: op<never, never, ChallengeReq, Challenge, false>({ method: 'POST', path: '/auth/recovery/challenge', ok: decode.Challenge, paged: false }),
+  change_password: op<never, never, PasswordChange, OkResp, false>({ method: 'POST', path: '/me/password', ok: decode.OkResp, paged: false }),
+  channel_events: op<{ id: number }, { cursor?: string | null }, never, RoomEventPage, false>({ method: 'GET', path: '/channels/{id}/events', ok: decode.RoomEventPage, paged: false }),
+  channel_location: op<{ id: number }, never, never, LocatedRoom, false>({ method: 'GET', path: '/channels/{id}/location', ok: decode.LocatedRoom, paged: false }),
+  channel_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/channels/{id}/messages', ok: arr(decode.Message), paged: false }),
   channel_messages_rss: op<{ id: number }, never, never, never, false>({ method: 'GET', path: '/channels/{id}/messages.rss', ok: null, paged: false }),
-  channel_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/channels/{id}/pins', ok: arr(ref(() => decode.Message)), paged: false }),
-  channel_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/channels/{id}/threads', ok: arr(ref(() => decode.ThreadItem)), paged: true }),
-  check_onboarding: op<{ name: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/check', ok: ref(() => decode.MyOnboarding), paged: false }),
-  check_registration_code: op<never, never, CheckRegistrationCode, RegistrationPreview, false>({ method: 'POST', path: '/auth/registration/check', ok: ref(() => decode.RegistrationPreview), paged: false }),
-  claim_move_slot: op<never, never, MoveClaimReq, MoveClaim, false>({ method: 'POST', path: '/move/claims', ok: ref(() => decode.MoveClaim), paged: false }),
-  claim_ticket: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/claim', ok: ref(() => decode.OkResp), paged: false }),
-  clear_category_perm: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}/perms/{subject}', ok: ref(() => decode.OkResp), paged: false }),
-  clear_channel_perm: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/perms/{subject}', ok: ref(() => decode.OkResp), paged: false }),
-  clear_dm_apps: op<{ dm: number }, never, ClearDmApps, OkResp, false>({ method: 'DELETE', path: '/dms/{dm}/apps', ok: ref(() => decode.OkResp), paged: false }),
-  client_consent: op<never, never, ConsentRequest, ConsentResult, false>({ method: 'POST', path: '/auth/oidc/client-consent', ok: ref(() => decode.ConsentResult), paged: false }),
-  close_dm: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/dms/{id}/close', ok: ref(() => decode.OkResp), paged: false }),
-  close_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/close', ok: ref(() => decode.Poll), paged: false }),
-  close_ticket: op<{ id: number }, never, CloseTicketReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/close', ok: ref(() => decode.OkResp), paged: false }),
-  complete_todo: op<{ name: string; id: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/todos/{id}', ok: ref(() => decode.MyOnboarding), paged: false }),
-  confirm_logout: op<{ handle: string }, never, ConfirmLogout, LogoutResult, false>({ method: 'POST', path: '/oauth/logout/{handle}/decision', ok: ref(() => decode.LogoutResult), paged: false }),
-  confirm_role_order: op<{ name: string }, never, RoleOrderConfirmReq, RoleOrderConfirmed, false>({ method: 'POST', path: '/servers/{name}/roles/order/confirm', ok: ref(() => decode.RoleOrderConfirmed), paged: false }),
-  connected_applications: op<never, never, never, ConnectedApplication[], false>({ method: 'GET', path: '/me/grants', ok: arr(ref(() => decode.ConnectedApplication)), paged: false }),
-  create_automation: op<{ name: string }, never, NewAutomation, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations', ok: ref(() => decode.ServerAutomation), paged: false }),
-  create_category: op<{ name: string }, never, CategoryReq, Category, false>({ method: 'POST', path: '/servers/{name}/categories', ok: ref(() => decode.Category), paged: false }),
-  create_channel: op<{ name: string }, never, CreateChannelReq, Channel, false>({ method: 'POST', path: '/servers/{name}/channels', ok: ref(() => decode.Channel), paged: false }),
-  create_event: op<{ id: number }, never, NewRoomEvent, RoomEvent, false>({ method: 'POST', path: '/channels/{id}/events', ok: ref(() => decode.RoomEvent), paged: false }),
-  create_follow: op<{ id: number }, never, NewFollow, Follow, false>({ method: 'POST', path: '/channels/{id}/follow', ok: ref(() => decode.Follow), paged: false }),
-  create_hook: op<never, never, NewP2pHook, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks', ok: ref(() => decode.P2pHookSecret), paged: false }),
-  create_move_grant: op<never, never, NewMoveGrant, MoveGrant, false>({ method: 'POST', path: '/move/grants', ok: ref(() => decode.MoveGrant), paged: false }),
-  create_move_slot: op<never, never, never, MoveSlot, false>({ method: 'POST', path: '/move/slots', ok: ref(() => decode.MoveSlot), paged: false }),
-  create_out_hook: op<never, never, NewP2pOut, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks', ok: ref(() => decode.P2pOutSecret), paged: false }),
-  create_outgoing: op<{ name: string }, never, NewOutgoing, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingSecret), paged: false }),
-  create_password: op<{ name: string }, never, NewPassword, CreatedPassword, false>({ method: 'POST', path: '/servers/{name}/passwords', ok: ref(() => decode.CreatedPassword), paged: false }),
-  create_placement_group: op<never, never, PlacementGroup, PlacementEntry, false>({ method: 'POST', path: '/admin/placement/groups', ok: ref(() => decode.PlacementEntry), paged: false }),
-  create_registration_code: op<never, never, RegistrationTerms, IssuedRegistrationCode, false>({ method: 'POST', path: '/admin/registration_codes', ok: ref(() => decode.IssuedRegistrationCode), paged: false }),
-  create_reminder: op<never, never, NewReminderReq, Reminder, false>({ method: 'POST', path: '/me/reminders', ok: ref(() => decode.Reminder), paged: false }),
-  create_report: op<never, never, CreateReport, Created, false>({ method: 'POST', path: '/reports', ok: ref(() => decode.Created), paged: false }),
-  create_role: op<{ name: string }, never, RoleReq, Role, false>({ method: 'POST', path: '/servers/{name}/roles', ok: ref(() => decode.Role), paged: false }),
-  create_scheduled: op<never, never, ScheduleReq, ScheduledMessage, false>({ method: 'POST', path: '/me/scheduled', ok: ref(() => decode.ScheduledMessage), paged: false }),
-  create_separator: op<{ name: string }, never, NewSeparatorReq, Separator, false>({ method: 'POST', path: '/servers/{name}/separators', ok: ref(() => decode.Separator), paged: false }),
-  create_server: op<never, never, CreateServerReq, CreatedServer, false>({ method: 'POST', path: '/servers', ok: ref(() => decode.CreatedServer), paged: false }),
-  create_share: op<never, never, NewConfigShare, ConfigShare, false>({ method: 'POST', path: '/config_shares', ok: ref(() => decode.ConfigShare), paged: false }),
-  create_token: op<never, never, CreateToken, IssuedToken, false>({ method: 'POST', path: '/me/tokens', ok: ref(() => decode.IssuedToken), paged: false }),
-  create_webhook: op<{ name: string }, never, NewWebhook, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks', ok: ref(() => decode.WebhookSecret), paged: false }),
-  decide_authorization: op<{ handle: string }, never, AuthorizationDecision, AuthorizationResult, false>({ method: 'POST', path: '/oauth/requests/{handle}/decision', ok: ref(() => decode.AuthorizationResult), paged: false }),
-  decide_device: op<never, never, DeviceDecision, OkResp, false>({ method: 'POST', path: '/oauth/device/decision', ok: ref(() => decode.OkResp), paged: false }),
-  delete_application: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  delete_automation: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_backup: op<{ ik: string }, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_category: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_channel: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_embed: op<{ id: number; ord: number }, { banner?: number | null }, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/embeds/{ord}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_follow: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/follows/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/hooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  channel_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/channels/{id}/pins', ok: arr(decode.Message), paged: false }),
+  channel_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/channels/{id}/threads', ok: arr(decode.ThreadItem), paged: true }),
+  check_onboarding: op<{ name: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/check', ok: decode.MyOnboarding, paged: false }),
+  check_registration_code: op<never, never, CheckRegistrationCode, RegistrationPreview, false>({ method: 'POST', path: '/auth/registration/check', ok: decode.RegistrationPreview, paged: false }),
+  claim_move_slot: op<never, never, MoveClaimReq, MoveClaim, false>({ method: 'POST', path: '/move/claims', ok: decode.MoveClaim, paged: false }),
+  claim_ticket: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/claim', ok: decode.OkResp, paged: false }),
+  clear_category_perm: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}/perms/{subject}', ok: decode.OkResp, paged: false }),
+  clear_channel_perm: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/perms/{subject}', ok: decode.OkResp, paged: false }),
+  clear_dm_apps: op<{ dm: number }, never, ClearDmApps, OkResp, false>({ method: 'DELETE', path: '/dms/{dm}/apps', ok: decode.OkResp, paged: false }),
+  client_consent: op<never, never, ConsentRequest, ConsentResult, false>({ method: 'POST', path: '/auth/oidc/client-consent', ok: decode.ConsentResult, paged: false }),
+  close_dm: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/dms/{id}/close', ok: decode.OkResp, paged: false }),
+  close_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/close', ok: decode.Poll, paged: false }),
+  close_ticket: op<{ id: number }, never, CloseTicketReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/close', ok: decode.OkResp, paged: false }),
+  complete_todo: op<{ name: string; id: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/todos/{id}', ok: decode.MyOnboarding, paged: false }),
+  confirm_logout: op<{ handle: string }, never, ConfirmLogout, LogoutResult, false>({ method: 'POST', path: '/oauth/logout/{handle}/decision', ok: decode.LogoutResult, paged: false }),
+  confirm_role_order: op<{ name: string }, never, RoleOrderConfirmReq, RoleOrderConfirmed, false>({ method: 'POST', path: '/servers/{name}/roles/order/confirm', ok: decode.RoleOrderConfirmed, paged: false }),
+  connected_applications: op<never, never, never, ConnectedApplication[], false>({ method: 'GET', path: '/me/grants', ok: arr(decode.ConnectedApplication), paged: false }),
+  create_automation: op<{ name: string }, never, NewAutomation, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations', ok: decode.ServerAutomation, paged: false }),
+  create_category: op<{ name: string }, never, CategoryReq, Category, false>({ method: 'POST', path: '/servers/{name}/categories', ok: decode.Category, paged: false }),
+  create_channel: op<{ name: string }, never, CreateChannelReq, Channel, false>({ method: 'POST', path: '/servers/{name}/channels', ok: decode.Channel, paged: false }),
+  create_event: op<{ id: number }, never, NewRoomEvent, RoomEvent, false>({ method: 'POST', path: '/channels/{id}/events', ok: decode.RoomEvent, paged: false }),
+  create_follow: op<{ id: number }, never, NewFollow, Follow, false>({ method: 'POST', path: '/channels/{id}/follow', ok: decode.Follow, paged: false }),
+  create_hook: op<never, never, NewP2pHook, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks', ok: decode.P2pHookSecret, paged: false }),
+  create_move_grant: op<never, never, NewMoveGrant, MoveGrant, false>({ method: 'POST', path: '/move/grants', ok: decode.MoveGrant, paged: false }),
+  create_move_slot: op<never, never, never, MoveSlot, false>({ method: 'POST', path: '/move/slots', ok: decode.MoveSlot, paged: false }),
+  create_out_hook: op<never, never, NewP2pOut, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks', ok: decode.P2pOutSecret, paged: false }),
+  create_outgoing: op<{ name: string }, never, NewOutgoing, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks', ok: decode.OutgoingSecret, paged: false }),
+  create_password: op<{ name: string }, never, NewPassword, CreatedPassword, false>({ method: 'POST', path: '/servers/{name}/passwords', ok: decode.CreatedPassword, paged: false }),
+  create_placement_group: op<never, never, PlacementGroup, PlacementEntry, false>({ method: 'POST', path: '/admin/placement/groups', ok: decode.PlacementEntry, paged: false }),
+  create_registration_code: op<never, never, RegistrationTerms, IssuedRegistrationCode, false>({ method: 'POST', path: '/admin/registration_codes', ok: decode.IssuedRegistrationCode, paged: false }),
+  create_reminder: op<never, never, NewReminderReq, Reminder, false>({ method: 'POST', path: '/me/reminders', ok: decode.Reminder, paged: false }),
+  create_report: op<never, never, CreateReport, Created, false>({ method: 'POST', path: '/reports', ok: decode.Created, paged: false }),
+  create_role: op<{ name: string }, never, RoleReq, Role, false>({ method: 'POST', path: '/servers/{name}/roles', ok: decode.Role, paged: false }),
+  create_scheduled: op<never, never, ScheduleReq, ScheduledMessage, false>({ method: 'POST', path: '/me/scheduled', ok: decode.ScheduledMessage, paged: false }),
+  create_separator: op<{ name: string }, never, NewSeparatorReq, Separator, false>({ method: 'POST', path: '/servers/{name}/separators', ok: decode.Separator, paged: false }),
+  create_server: op<never, never, CreateServerReq, CreatedServer, false>({ method: 'POST', path: '/servers', ok: decode.CreatedServer, paged: false }),
+  create_share: op<never, never, NewConfigShare, ConfigShare, false>({ method: 'POST', path: '/config_shares', ok: decode.ConfigShare, paged: false }),
+  create_token: op<never, never, CreateToken, IssuedToken, false>({ method: 'POST', path: '/me/tokens', ok: decode.IssuedToken, paged: false }),
+  create_webhook: op<{ name: string }, never, NewWebhook, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks', ok: decode.WebhookSecret, paged: false }),
+  decide_authorization: op<{ handle: string }, never, AuthorizationDecision, AuthorizationResult, false>({ method: 'POST', path: '/oauth/requests/{handle}/decision', ok: decode.AuthorizationResult, paged: false }),
+  decide_device: op<never, never, DeviceDecision, OkResp, false>({ method: 'POST', path: '/oauth/device/decision', ok: decode.OkResp, paged: false }),
+  delete_application: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}', ok: decode.ApplicationOutcome, paged: false }),
+  delete_automation: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/automations/{id}', ok: decode.OkResp, paged: false }),
+  delete_backup: op<{ ik: string }, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_backup/{ik}', ok: decode.OkResp, paged: false }),
+  delete_category: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}', ok: decode.OkResp, paged: false }),
+  delete_channel: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}', ok: decode.OkResp, paged: false }),
+  delete_embed: op<{ id: number; ord: number }, { banner?: number | null }, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/embeds/{ord}', ok: decode.OkResp, paged: false }),
+  delete_follow: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/follows/{id}', ok: decode.OkResp, paged: false }),
+  delete_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/hooks/{id}', ok: decode.OkResp, paged: false }),
   delete_hook_message: op<{ id: string; token: string; message_id: string }, never, never, never, false>({ method: 'DELETE', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: null, paged: false }),
-  delete_identity: op<{ ik: string }, never, IdentityDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_listing: op<{ room: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/listings/{room}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_media: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/media', ok: ref(() => decode.OkResp), paged: false }),
-  delete_member_note: op<{ name: string; username: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/members/{username}/notes/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_my_avatar: op<never, never, never, MeUpdated, false>({ method: 'DELETE', path: '/me/avatar', ok: ref(() => decode.MeUpdated), paged: false }),
-  delete_out_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/out_hooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/outgoing_webhooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_placement_group: op<{ key: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/placement/groups/{key}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_profile: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile', ok: ref(() => decode.ServerProfile), paged: false }),
-  delete_profile_avatar: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile/avatar', ok: ref(() => decode.ServerProfile), paged: false }),
-  delete_push_subscription: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/subscriptions/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_reminder: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/reminders/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_rich_embed: op<{ id: number; index: number }, never, RichEmbed[], OkResp, false>({ method: 'DELETE', path: '/messages/{id}/rich_embeds/{index}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_role: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/roles/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_scheduled: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/scheduled/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_separator: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/separators/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_server: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_server_federation_host: op<{ name: string; host: string }, never, ServerHostChange, ServerHostResult, false>({ method: 'DELETE', path: '/servers/{name}/federation/hosts/{host}', ok: ref(() => decode.ServerHostResult), paged: false }),
-  delete_server_icon: op<{ name: string }, never, never, ServerSummaryLite, false>({ method: 'DELETE', path: '/servers/{name}/icon', ok: ref(() => decode.ServerSummaryLite), paged: false }),
-  delete_server_policy: op<{ pattern: string }, never, ServerPolicyChange, OkResp, false>({ method: 'DELETE', path: '/admin/fed/policies/{pattern}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_share: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/config_shares/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_standing_invite: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invite', ok: ref(() => decode.OkResp), paged: false }),
-  delete_version: op<{ ik: string; version: number }, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_backup/{ik}/versions/{version}', ok: ref(() => decode.OkResp), paged: false }),
-  delete_webhook: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/webhooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  deny_request: op<{ username: string }, never, never, OkResp, false>({ method: 'POST', path: '/friends/requests/{username}/deny', ok: ref(() => decode.OkResp), paged: false }),
-  disconnect_guest: op<{ name: string; guest: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/voice/{guest}/disconnect', ok: ref(() => decode.OkResp), paged: false }),
-  disconnect_member: op<{ id: number; username: string }, never, DisconnectRequest, OkResp, false>({ method: 'POST', path: '/channels/{id}/room/disconnect/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  dismiss: op<{ id: string }, never, never, OkResp, false>({ method: 'PUT', path: '/announcements/{id}/dismiss', ok: ref(() => decode.OkResp), paged: false }),
-  dismiss_session_notice: op<never, never, DismissSessionNotice, OkResp, false>({ method: 'POST', path: '/me/sessions/notice/dismiss', ok: ref(() => decode.OkResp), paged: false }),
-  dm_apps: op<{ dm: number }, never, never, WorkspaceList, false>({ method: 'GET', path: '/dms/{dm}/apps', ok: ref(() => decode.WorkspaceList), paged: false }),
-  dm_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/dms/{id}/messages', ok: arr(ref(() => decode.Message)), paged: false }),
-  dm_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/dms/{id}/pins', ok: arr(ref(() => decode.Message)), paged: false }),
-  dm_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/dms/{id}/threads', ok: arr(ref(() => decode.ThreadItem)), paged: true }),
-  doc_edit: op<{ app: number; rec: string; field: string }, never, AppDocEdit, AppDocState, false>({ method: 'POST', path: '/apps/{app}/docs/{rec}/{field}', ok: ref(() => decode.AppDocState), paged: false }),
-  doc_restore: op<{ app: number; rec: string; field: string; n: number }, never, AppDocRestore, AppDocState, false>({ method: 'POST', path: '/apps/{app}/docs/{rec}/{field}/versions/{n}', ok: ref(() => decode.AppDocState), paged: false }),
-  doc_save: op<{ app: number; rec: string; field: string }, never, AppDocSave, AppDocVersion, false>({ method: 'POST', path: '/apps/{app}/docs/{rec}/{field}/versions', ok: ref(() => decode.AppDocVersion), paged: false }),
-  doc_state: op<{ app: number; rec: string; field: string }, { since?: string | null }, never, AppDocState, false>({ method: 'GET', path: '/apps/{app}/docs/{rec}/{field}', ok: ref(() => decode.AppDocState), paged: false }),
-  doc_version: op<{ app: number; rec: string; field: string; n: number }, never, never, AppDocSnapshot, false>({ method: 'GET', path: '/apps/{app}/docs/{rec}/{field}/versions/{n}', ok: ref(() => decode.AppDocSnapshot), paged: false }),
-  doc_versions: op<{ app: number; rec: string; field: string }, never, never, AppDocVersion[], false>({ method: 'GET', path: '/apps/{app}/docs/{rec}/{field}/versions', ok: arr(ref(() => decode.AppDocVersion)), paged: false }),
+  delete_identity: op<{ ik: string }, never, IdentityDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_identity/{ik}', ok: decode.OkResp, paged: false }),
+  delete_listing: op<{ room: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/listings/{room}', ok: decode.OkResp, paged: false }),
+  delete_media: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/media', ok: decode.OkResp, paged: false }),
+  delete_member_note: op<{ name: string; username: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/members/{username}/notes/{id}', ok: decode.OkResp, paged: false }),
+  delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}', ok: decode.OkResp, paged: false }),
+  delete_my_avatar: op<never, never, never, MeUpdated, false>({ method: 'DELETE', path: '/me/avatar', ok: decode.MeUpdated, paged: false }),
+  delete_out_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/out_hooks/{id}', ok: decode.OkResp, paged: false }),
+  delete_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/outgoing_webhooks/{id}', ok: decode.OkResp, paged: false }),
+  delete_placement_group: op<{ key: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/placement/groups/{key}', ok: decode.OkResp, paged: false }),
+  delete_profile: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile', ok: decode.ServerProfile, paged: false }),
+  delete_profile_avatar: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile/avatar', ok: decode.ServerProfile, paged: false }),
+  delete_push_subscription: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/subscriptions/{id}', ok: decode.OkResp, paged: false }),
+  delete_reminder: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/reminders/{id}', ok: decode.OkResp, paged: false }),
+  delete_rich_embed: op<{ id: number; index: number }, never, RichEmbed[], OkResp, false>({ method: 'DELETE', path: '/messages/{id}/rich_embeds/{index}', ok: decode.OkResp, paged: false }),
+  delete_role: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/roles/{id}', ok: decode.OkResp, paged: false }),
+  delete_scheduled: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/scheduled/{id}', ok: decode.OkResp, paged: false }),
+  delete_separator: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/separators/{id}', ok: decode.OkResp, paged: false }),
+  delete_server: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}', ok: decode.OkResp, paged: false }),
+  delete_server_federation_host: op<{ name: string; host: string }, never, ServerHostChange, ServerHostResult, false>({ method: 'DELETE', path: '/servers/{name}/federation/hosts/{host}', ok: decode.ServerHostResult, paged: false }),
+  delete_server_icon: op<{ name: string }, never, never, ServerSummaryLite, false>({ method: 'DELETE', path: '/servers/{name}/icon', ok: decode.ServerSummaryLite, paged: false }),
+  delete_server_policy: op<{ pattern: string }, never, ServerPolicyChange, OkResp, false>({ method: 'DELETE', path: '/admin/fed/policies/{pattern}', ok: decode.OkResp, paged: false }),
+  delete_share: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/config_shares/{id}', ok: decode.OkResp, paged: false }),
+  delete_standing_invite: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invite', ok: decode.OkResp, paged: false }),
+  delete_version: op<{ ik: string; version: number }, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_backup/{ik}/versions/{version}', ok: decode.OkResp, paged: false }),
+  delete_webhook: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/webhooks/{id}', ok: decode.OkResp, paged: false }),
+  deny_request: op<{ username: string }, never, never, OkResp, false>({ method: 'POST', path: '/friends/requests/{username}/deny', ok: decode.OkResp, paged: false }),
+  disconnect_guest: op<{ name: string; guest: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/voice/{guest}/disconnect', ok: decode.OkResp, paged: false }),
+  disconnect_member: op<{ id: number; username: string }, never, DisconnectRequest, OkResp, false>({ method: 'POST', path: '/channels/{id}/room/disconnect/{username}', ok: decode.OkResp, paged: false }),
+  dismiss: op<{ id: string }, never, never, OkResp, false>({ method: 'PUT', path: '/announcements/{id}/dismiss', ok: decode.OkResp, paged: false }),
+  dismiss_session_notice: op<never, never, DismissSessionNotice, OkResp, false>({ method: 'POST', path: '/me/sessions/notice/dismiss', ok: decode.OkResp, paged: false }),
+  dm_apps: op<{ dm: number }, never, never, WorkspaceList, false>({ method: 'GET', path: '/dms/{dm}/apps', ok: decode.WorkspaceList, paged: false }),
+  dm_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/dms/{id}/messages', ok: arr(decode.Message), paged: false }),
+  dm_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/dms/{id}/pins', ok: arr(decode.Message), paged: false }),
+  dm_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/dms/{id}/threads', ok: arr(decode.ThreadItem), paged: true }),
+  doc_edit: op<{ app: number; rec: string; field: string }, never, AppDocEdit, AppDocState, false>({ method: 'POST', path: '/apps/{app}/docs/{rec}/{field}', ok: decode.AppDocState, paged: false }),
+  doc_restore: op<{ app: number; rec: string; field: string; n: number }, never, AppDocRestore, AppDocState, false>({ method: 'POST', path: '/apps/{app}/docs/{rec}/{field}/versions/{n}', ok: decode.AppDocState, paged: false }),
+  doc_save: op<{ app: number; rec: string; field: string }, never, AppDocSave, AppDocVersion, false>({ method: 'POST', path: '/apps/{app}/docs/{rec}/{field}/versions', ok: decode.AppDocVersion, paged: false }),
+  doc_state: op<{ app: number; rec: string; field: string }, { since?: string | null }, never, AppDocState, false>({ method: 'GET', path: '/apps/{app}/docs/{rec}/{field}', ok: decode.AppDocState, paged: false }),
+  doc_version: op<{ app: number; rec: string; field: string; n: number }, never, never, AppDocSnapshot, false>({ method: 'GET', path: '/apps/{app}/docs/{rec}/{field}/versions/{n}', ok: decode.AppDocSnapshot, paged: false }),
+  doc_versions: op<{ app: number; rec: string; field: string }, never, never, AppDocVersion[], false>({ method: 'GET', path: '/apps/{app}/docs/{rec}/{field}/versions', ok: arr(decode.AppDocVersion), paged: false }),
   download_media: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/media/{id}', ok: null, paged: false }),
-  e2ee_annotate: op<{ id: number }, never, AnnotationReq, AnnotationOut, false>({ method: 'POST', path: '/messages/{id}/annotations', ok: ref(() => decode.AnnotationOut), paged: false }),
-  e2ee_annotations: op<{ id: number }, { after?: number | null; kind?: string | null }, never, Annotation[], false>({ method: 'GET', path: '/messages/{id}/annotations', ok: arr(ref(() => decode.Annotation)), paged: false }),
-  e2ee_application_device: op<{ grant: number }, never, never, ApplicationDevice, false>({ method: 'GET', path: '/e2ee/application_devices/{grant}', ok: ref(() => decode.ApplicationDevice), paged: false }),
-  e2ee_application_state: op<never, never, never, DeviceState, false>({ method: 'GET', path: '/e2ee/application_state', ok: ref(() => decode.DeviceState), paged: false }),
-  e2ee_approval: op<{ id: string }, never, never, Approval, false>({ method: 'GET', path: '/e2ee/devices/{id}/approval', ok: ref(() => decode.Approval), paged: false }),
-  e2ee_approve: op<{ id: string }, never, ApproveReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/approve', ok: ref(() => decode.DeviceOut), paged: false }),
-  e2ee_backup_items: op<never, { kind?: string | null; cursor?: string | null }, never, ItemOut[], true>({ method: 'GET', path: '/e2ee/backup/items', ok: arr(ref(() => decode.ItemOut)), paged: true }),
-  e2ee_bind: op<{ id: string }, never, BindReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.DeviceOut), paged: false }),
-  e2ee_bind_challenge: op<{ id: string }, never, never, BindChallenge, false>({ method: 'GET', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.BindChallenge), paged: false }),
-  e2ee_commit: op<{ gid: string }, never, CommitReq, CommitOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/commit', ok: ref(() => decode.CommitOut), paged: false }),
-  e2ee_create_group: op<{ gid: string }, never, GroupPut, EpochOut, false>({ method: 'PUT', path: '/e2ee/groups/{gid}', ok: ref(() => decode.EpochOut), paged: false }),
-  e2ee_delete_backup: op<never, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/e2ee/backup', ok: ref(() => decode.OkResp), paged: false }),
-  e2ee_delete_welcome: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/e2ee/welcomes/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  e2ee_dm_group: op<{ id: number }, never, DmGroupReq, DmGroup, false>({ method: 'POST', path: '/dms/{id}/e2ee_group', ok: ref(() => decode.DmGroup), paged: false }),
-  e2ee_external_commit: op<{ gid: string }, never, ExternalReq, ExternalOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/external_commit', ok: ref(() => decode.ExternalOut), paged: false }),
-  e2ee_forward_plain: op<{ id: number }, never, ForwardPlain, Message, false>({ method: 'POST', path: '/messages/{id}/forward_plain', ok: ref(() => decode.Message), paged: false }),
-  e2ee_get_backup: op<never, never, never, BackupOut, false>({ method: 'GET', path: '/e2ee/backup', ok: ref(() => decode.BackupOut), paged: false }),
-  e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: ref(() => decode.GroupView), paged: false }),
-  e2ee_group_info: op<{ gid: string }, { resync?: number | null }, never, GroupInfoOut, false>({ method: 'GET', path: '/e2ee/groups/{gid}/group_info', ok: ref(() => decode.GroupInfoOut), paged: false }),
-  e2ee_handshakes: op<{ gid: string }, { after?: number | null; limit?: number | null }, never, Handshake[], false>({ method: 'GET', path: '/e2ee/groups/{gid}/handshakes', ok: arr(ref(() => decode.Handshake)), paged: false }),
-  e2ee_leave: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/leave', ok: ref(() => decode.OkResp), paged: false }),
-  e2ee_me: op<never, never, never, E2eeMe, false>({ method: 'GET', path: '/e2ee/me', ok: ref(() => decode.E2eeMe), paged: false }),
-  e2ee_members: op<{ gid: string }, { cursor?: string | null }, never, GroupMembers, false>({ method: 'GET', path: '/e2ee/groups/{gid}/members', ok: ref(() => decode.GroupMembers), paged: false }),
-  e2ee_problem: op<{ gid: string }, never, ProblemReq, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/problem', ok: ref(() => decode.OkResp), paged: false }),
-  e2ee_put_account: op<never, never, AccountRecord, E2eeMe, false>({ method: 'PUT', path: '/e2ee/me/account', ok: ref(() => decode.E2eeMe), paged: false }),
-  e2ee_put_backup: op<never, never, BackupPut, BackupOut, false>({ method: 'PUT', path: '/e2ee/backup', ok: ref(() => decode.BackupOut), paged: false }),
-  e2ee_put_backup_items: op<never, never, ItemsPut, ItemsOut, false>({ method: 'PUT', path: '/e2ee/backup/items', ok: ref(() => decode.ItemsOut), paged: false }),
-  e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),
-  e2ee_register_application_device: op<never, never, EncryptionRegistration, DeviceOut, false>({ method: 'POST', path: '/e2ee/application_devices', ok: ref(() => decode.DeviceOut), paged: false }),
-  e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: ref(() => decode.DeviceOut), paged: false }),
-  e2ee_rejoin: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/rejoin', ok: ref(() => decode.OkResp), paged: false }),
-  e2ee_remove_annotation: op<{ id: number; aid: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/annotations/{aid}', ok: ref(() => decode.OkResp), paged: false }),
-  e2ee_rename_device: op<{ id: string }, never, DeviceLabel, DeviceOut, false>({ method: 'PATCH', path: '/e2ee/devices/{id}', ok: ref(() => decode.DeviceOut), paged: false }),
-  e2ee_revoke: op<{ id: string }, never, RevokeReq, OkResp, false>({ method: 'POST', path: '/e2ee/devices/{id}/revoke', ok: ref(() => decode.OkResp), paged: false }),
-  e2ee_self_update: op<{ gid: string }, never, never, Slot, false>({ method: 'POST', path: '/e2ee/groups/{gid}/self_update', ok: ref(() => decode.Slot), paged: false }),
-  e2ee_share: op<{ id: string }, never, never, Share, false>({ method: 'GET', path: '/e2ee/devices/{id}/share', ok: ref(() => decode.Share), paged: false }),
+  e2ee_annotate: op<{ id: number }, never, AnnotationReq, AnnotationOut, false>({ method: 'POST', path: '/messages/{id}/annotations', ok: decode.AnnotationOut, paged: false }),
+  e2ee_annotations: op<{ id: number }, { after?: number | null; kind?: string | null }, never, Annotation[], false>({ method: 'GET', path: '/messages/{id}/annotations', ok: arr(decode.Annotation), paged: false }),
+  e2ee_application_device: op<{ grant: number }, never, never, ApplicationDevice, false>({ method: 'GET', path: '/e2ee/application_devices/{grant}', ok: decode.ApplicationDevice, paged: false }),
+  e2ee_application_state: op<never, never, never, DeviceState, false>({ method: 'GET', path: '/e2ee/application_state', ok: decode.DeviceState, paged: false }),
+  e2ee_approval: op<{ id: string }, never, never, Approval, false>({ method: 'GET', path: '/e2ee/devices/{id}/approval', ok: decode.Approval, paged: false }),
+  e2ee_approve: op<{ id: string }, never, ApproveReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/approve', ok: decode.DeviceOut, paged: false }),
+  e2ee_backup_items: op<never, { kind?: string | null; cursor?: string | null }, never, ItemOut[], true>({ method: 'GET', path: '/e2ee/backup/items', ok: arr(decode.ItemOut), paged: true }),
+  e2ee_bind: op<{ id: string }, never, BindReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/bind', ok: decode.DeviceOut, paged: false }),
+  e2ee_bind_challenge: op<{ id: string }, never, never, BindChallenge, false>({ method: 'GET', path: '/e2ee/devices/{id}/bind', ok: decode.BindChallenge, paged: false }),
+  e2ee_commit: op<{ gid: string }, never, CommitReq, CommitOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/commit', ok: decode.CommitOut, paged: false }),
+  e2ee_create_group: op<{ gid: string }, never, GroupPut, EpochOut, false>({ method: 'PUT', path: '/e2ee/groups/{gid}', ok: decode.EpochOut, paged: false }),
+  e2ee_delete_backup: op<never, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/e2ee/backup', ok: decode.OkResp, paged: false }),
+  e2ee_delete_welcome: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/e2ee/welcomes/{id}', ok: decode.OkResp, paged: false }),
+  e2ee_dm_group: op<{ id: number }, never, DmGroupReq, DmGroup, false>({ method: 'POST', path: '/dms/{id}/e2ee_group', ok: decode.DmGroup, paged: false }),
+  e2ee_external_commit: op<{ gid: string }, never, ExternalReq, ExternalOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/external_commit', ok: decode.ExternalOut, paged: false }),
+  e2ee_forward_plain: op<{ id: number }, never, ForwardPlain, Message, false>({ method: 'POST', path: '/messages/{id}/forward_plain', ok: decode.Message, paged: false }),
+  e2ee_get_backup: op<never, never, never, BackupOut, false>({ method: 'GET', path: '/e2ee/backup', ok: decode.BackupOut, paged: false }),
+  e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: decode.GroupView, paged: false }),
+  e2ee_group_info: op<{ gid: string }, { resync?: number | null }, never, GroupInfoOut, false>({ method: 'GET', path: '/e2ee/groups/{gid}/group_info', ok: decode.GroupInfoOut, paged: false }),
+  e2ee_handshakes: op<{ gid: string }, { after?: number | null; limit?: number | null }, never, Handshake[], false>({ method: 'GET', path: '/e2ee/groups/{gid}/handshakes', ok: arr(decode.Handshake), paged: false }),
+  e2ee_leave: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/leave', ok: decode.OkResp, paged: false }),
+  e2ee_me: op<never, never, never, E2eeMe, false>({ method: 'GET', path: '/e2ee/me', ok: decode.E2eeMe, paged: false }),
+  e2ee_members: op<{ gid: string }, { cursor?: string | null }, never, GroupMembers, false>({ method: 'GET', path: '/e2ee/groups/{gid}/members', ok: decode.GroupMembers, paged: false }),
+  e2ee_problem: op<{ gid: string }, never, ProblemReq, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/problem', ok: decode.OkResp, paged: false }),
+  e2ee_put_account: op<never, never, AccountRecord, E2eeMe, false>({ method: 'PUT', path: '/e2ee/me/account', ok: decode.E2eeMe, paged: false }),
+  e2ee_put_backup: op<never, never, BackupPut, BackupOut, false>({ method: 'PUT', path: '/e2ee/backup', ok: decode.BackupOut, paged: false }),
+  e2ee_put_backup_items: op<never, never, ItemsPut, ItemsOut, false>({ method: 'PUT', path: '/e2ee/backup/items', ok: decode.ItemsOut, paged: false }),
+  e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: decode.IdentityOut, paged: false }),
+  e2ee_register_application_device: op<never, never, EncryptionRegistration, DeviceOut, false>({ method: 'POST', path: '/e2ee/application_devices', ok: decode.DeviceOut, paged: false }),
+  e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: decode.DeviceOut, paged: false }),
+  e2ee_rejoin: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/rejoin', ok: decode.OkResp, paged: false }),
+  e2ee_remove_annotation: op<{ id: number; aid: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/annotations/{aid}', ok: decode.OkResp, paged: false }),
+  e2ee_rename_device: op<{ id: string }, never, DeviceLabel, DeviceOut, false>({ method: 'PATCH', path: '/e2ee/devices/{id}', ok: decode.DeviceOut, paged: false }),
+  e2ee_revoke: op<{ id: string }, never, RevokeReq, OkResp, false>({ method: 'POST', path: '/e2ee/devices/{id}/revoke', ok: decode.OkResp, paged: false }),
+  e2ee_self_update: op<{ gid: string }, never, never, Slot, false>({ method: 'POST', path: '/e2ee/groups/{gid}/self_update', ok: decode.Slot, paged: false }),
+  e2ee_share: op<{ id: string }, never, never, Share, false>({ method: 'GET', path: '/e2ee/devices/{id}/share', ok: decode.Share, paged: false }),
   e2ee_tree: op<{ gid: string }, { epoch: number }, never, never, false>({ method: 'GET', path: '/e2ee/groups/{gid}/tree', ok: null, paged: false }),
-  e2ee_update_application_device: op<{ grant: number }, never, EncryptionSignedChats, DeviceOut, false>({ method: 'PUT', path: '/e2ee/application_devices/{grant}', ok: ref(() => decode.DeviceOut), paged: false }),
-  e2ee_upload_keypackages: op<{ id: string }, never, KeyPackagesUp, KeyPackageCount, false>({ method: 'POST', path: '/e2ee/devices/{id}/keypackages', ok: ref(() => decode.KeyPackageCount), paged: false }),
-  e2ee_user_devices: op<{ username: string }, { cursor?: string | null }, never, Directory, false>({ method: 'GET', path: '/e2ee/users/{username}/devices', ok: ref(() => decode.Directory), paged: false }),
-  e2ee_welcomes: op<never, { after?: number | null }, never, Welcome[], false>({ method: 'GET', path: '/e2ee/welcomes', ok: arr(ref(() => decode.Welcome)), paged: false }),
-  edit_application: op<{ id: string }, never, ApplicationEdit, ApplicationOutcome, false>({ method: 'PATCH', path: '/applications/{id}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  edit_event: op<{ id: number }, never, EditRoomEvent, RoomEvent, false>({ method: 'PATCH', path: '/events/{id}', ok: ref(() => decode.RoomEvent), paged: false }),
-  edit_hook_message: op<{ id: string; token: string; message_id: string }, never, WebhookEdit, Message, false>({ method: 'PATCH', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: ref(() => decode.Message), paged: false }),
-  edit_message: op<{ id: number }, never, EditReq, Message, false>({ method: 'PATCH', path: '/messages/{id}', ok: ref(() => decode.Message), paged: false }),
-  edit_registration_code: op<{ id: number }, never, RegistrationTerms, RegistrationCode, false>({ method: 'PATCH', path: '/admin/registration_codes/{id}', ok: ref(() => decode.RegistrationCode), paged: false }),
-  end_event: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/stage', ok: ref(() => decode.OkResp), paged: false }),
-  end_giveaway: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/giveaway/end', ok: ref(() => decode.OkResp), paged: false }),
-  end_peer_wakes: op<{ device: string; target: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/wakes/{device}/{target}', ok: ref(() => decode.OkResp), paged: false }),
-  escalate: op<{ id: number }, never, EscalateBody, ReportDetail, false>({ method: 'POST', path: '/reports/{id}/escalate', ok: ref(() => decode.ReportDetail), paged: false }),
-  exchange: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/oidc/exchange', ok: ref(() => decode.ExchangeResp), paged: false }),
-  exchange_confirmation: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/oidc/exchange/confirmation', ok: ref(() => decode.ExchangeResp), paged: false }),
-  execute: op<{ id: string; token: string }, { wait?: boolean | null }, ExecuteReq, Message, false>({ method: 'POST', path: '/webhooks/{id}/{token}', ok: ref(() => decode.Message), paged: false }),
-  execute_hook: op<{ id: string; token: string }, never, P2pExecuteReq, P2pPostQueued, false>({ method: 'POST', path: '/p2p/hooks/{id}/{token}', ok: ref(() => decode.P2pPostQueued), paged: false }),
+  e2ee_update_application_device: op<{ grant: number }, never, EncryptionSignedChats, DeviceOut, false>({ method: 'PUT', path: '/e2ee/application_devices/{grant}', ok: decode.DeviceOut, paged: false }),
+  e2ee_upload_keypackages: op<{ id: string }, never, KeyPackagesUp, KeyPackageCount, false>({ method: 'POST', path: '/e2ee/devices/{id}/keypackages', ok: decode.KeyPackageCount, paged: false }),
+  e2ee_user_devices: op<{ username: string }, { cursor?: string | null }, never, Directory, false>({ method: 'GET', path: '/e2ee/users/{username}/devices', ok: decode.Directory, paged: false }),
+  e2ee_welcomes: op<never, { after?: number | null }, never, Welcome[], false>({ method: 'GET', path: '/e2ee/welcomes', ok: arr(decode.Welcome), paged: false }),
+  edit_application: op<{ id: string }, never, ApplicationEdit, ApplicationOutcome, false>({ method: 'PATCH', path: '/applications/{id}', ok: decode.ApplicationOutcome, paged: false }),
+  edit_event: op<{ id: number }, never, EditRoomEvent, RoomEvent, false>({ method: 'PATCH', path: '/events/{id}', ok: decode.RoomEvent, paged: false }),
+  edit_hook_message: op<{ id: string; token: string; message_id: string }, never, WebhookEdit, Message, false>({ method: 'PATCH', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: decode.Message, paged: false }),
+  edit_message: op<{ id: number }, never, EditReq, Message, false>({ method: 'PATCH', path: '/messages/{id}', ok: decode.Message, paged: false }),
+  edit_registration_code: op<{ id: number }, never, RegistrationTerms, RegistrationCode, false>({ method: 'PATCH', path: '/admin/registration_codes/{id}', ok: decode.RegistrationCode, paged: false }),
+  end_event: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/stage', ok: decode.OkResp, paged: false }),
+  end_giveaway: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/giveaway/end', ok: decode.OkResp, paged: false }),
+  end_peer_wakes: op<{ device: string; target: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/wakes/{device}/{target}', ok: decode.OkResp, paged: false }),
+  escalate: op<{ id: number }, never, EscalateBody, ReportDetail, false>({ method: 'POST', path: '/reports/{id}/escalate', ok: decode.ReportDetail, paged: false }),
+  exchange: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/oidc/exchange', ok: decode.ExchangeResp, paged: false }),
+  exchange_confirmation: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/oidc/exchange/confirmation', ok: decode.ExchangeResp, paged: false }),
+  execute: op<{ id: string; token: string }, { wait?: boolean | null }, ExecuteReq, Message, false>({ method: 'POST', path: '/webhooks/{id}/{token}', ok: decode.Message, paged: false }),
+  execute_hook: op<{ id: string; token: string }, never, P2pExecuteReq, P2pPostQueued, false>({ method: 'POST', path: '/p2p/hooks/{id}/{token}', ok: decode.P2pPostQueued, paged: false }),
   export_reports: op<{ name: string }, { format?: Format | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, never, false>({ method: 'GET', path: '/servers/{name}/reports/export', ok: null, paged: false }),
-  fed_action: op<{ host: string }, never, FedAction, FedHost, false>({ method: 'POST', path: '/admin/fed/hosts/{host}/actions', ok: ref(() => decode.FedHost), paged: false }),
+  fed_action: op<{ host: string }, never, FedAction, FedHost, false>({ method: 'POST', path: '/admin/fed/hosts/{host}/actions', ok: decode.FedHost, paged: false }),
   fed_avatar: op<{ host: string; username: string }, never, never, never, false>({ method: 'GET', path: '/fed/profiles/{host}/{username}/avatar', ok: null, paged: false }),
-  fed_directory: op<{ host: string }, { q?: string | null; cursor?: string | null }, never, FedDirectory, false>({ method: 'GET', path: '/fed/directory/{host}', ok: ref(() => decode.FedDirectory), paged: false }),
-  fed_hosts: op<never, { cursor?: string | null }, never, FedHosts, false>({ method: 'GET', path: '/admin/fed/hosts', ok: ref(() => decode.FedHosts), paged: false }),
+  fed_directory: op<{ host: string }, { q?: string | null; cursor?: string | null }, never, FedDirectory, false>({ method: 'GET', path: '/fed/directory/{host}', ok: decode.FedDirectory, paged: false }),
+  fed_hosts: op<never, { cursor?: string | null }, never, FedHosts, false>({ method: 'GET', path: '/admin/fed/hosts', ok: decode.FedHosts, paged: false }),
   fed_icon: op<{ host: string; server: string }, never, never, never, false>({ method: 'GET', path: '/fed/invites/{host}/{server}/icon', ok: null, paged: false }),
-  fed_invite: op<{ host: string; server: string }, never, never, FedInvite, false>({ method: 'GET', path: '/fed/invites/{host}/{server}', ok: ref(() => decode.FedInvite), paged: false }),
-  fed_letter_keys: op<{ host: string }, never, never, LetterIssuerKeys, false>({ method: 'GET', path: '/fed/keys/{host}', ok: ref(() => decode.LetterIssuerKeys), paged: false }),
-  fed_profile: op<{ host: string; username: string }, never, never, FedProfile, false>({ method: 'GET', path: '/fed/profiles/{host}/{username}', ok: ref(() => decode.FedProfile), paged: false }),
-  fed_report: op<{ id: number }, never, never, FedReport, false>({ method: 'GET', path: '/admin/fed/reports/{id}', ok: ref(() => decode.FedReport), paged: false }),
-  fed_reports: op<never, { status?: string | null; cursor?: number | null }, never, FedReports, false>({ method: 'GET', path: '/admin/fed/reports', ok: ref(() => decode.FedReports), paged: false }),
-  fed_status: op<{ host: string }, never, never, FedStatus, false>({ method: 'GET', path: '/fed/hosts/{host}', ok: ref(() => decode.FedStatus), paged: false }),
-  finish: op<never, never, SecondFactorReq, AuthResp, false>({ method: 'POST', path: '/auth/second_factor', ok: ref(() => decode.AuthResp), paged: false }),
-  follow_role_order: op<{ name: string }, never, RoleDisplayFollowReq, RoleOrder, false>({ method: 'DELETE', path: '/servers/{name}/roles/display_order', ok: ref(() => decode.RoleOrder), paged: false }),
-  forget_every: op<never, never, never, OkResp, false>({ method: 'DELETE', path: '/me/trusted_devices', ok: ref(() => decode.OkResp), paged: false }),
-  forget_one: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/trusted_devices/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  forum_answer: op<{ id: number }, never, AnswerReq, PostSummary, false>({ method: 'PUT', path: '/posts/{id}/answer', ok: ref(() => decode.PostSummary), paged: false }),
-  forum_clear_answer: op<{ id: number }, never, never, PostSummary, false>({ method: 'DELETE', path: '/posts/{id}/answer', ok: ref(() => decode.PostSummary), paged: false }),
-  forum_clear_vote: op<{ id: number }, never, never, ForumTally, false>({ method: 'DELETE', path: '/messages/{id}/vote', ok: ref(() => decode.ForumTally), paged: false }),
-  forum_engagement: op<{ id: number }, { replies?: string | null }, never, ForumTally[], false>({ method: 'GET', path: '/posts/{id}/engagement', ok: arr(ref(() => decode.ForumTally)), paged: false }),
-  forum_follow: op<{ id: number }, never, ForumFollow, ForumFollow, false>({ method: 'PUT', path: '/messages/{id}/follow', ok: ref(() => decode.ForumFollow), paged: false }),
-  forum_follows: op<never, { server?: string | null; cursor?: string | null }, never, ThreadFollow[], true>({ method: 'GET', path: '/me/follows', ok: arr(ref(() => decode.ThreadFollow)), paged: true }),
-  forum_follows_unread: op<never, never, never, FollowUnread, false>({ method: 'GET', path: '/me/follows/unread', ok: ref(() => decode.FollowUnread), paged: false }),
-  forum_get: op<{ id: number }, never, never, ForumConfig, false>({ method: 'GET', path: '/channels/{id}/forum', ok: ref(() => decode.ForumConfig), paged: false }),
-  forum_moderators_add: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'PUT', path: '/channels/{id}/moderators/{subject}', ok: ref(() => decode.OkResp), paged: false }),
-  forum_moderators_list: op<{ id: number }, never, never, ModeratorEntry[], false>({ method: 'GET', path: '/channels/{id}/moderators', ok: arr(ref(() => decode.ModeratorEntry)), paged: false }),
-  forum_moderators_remove: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/moderators/{subject}', ok: ref(() => decode.OkResp), paged: false }),
-  forum_patch: op<{ id: number }, never, ForumConfigPatch, ForumConfig, false>({ method: 'PATCH', path: '/channels/{id}/forum', ok: ref(() => decode.ForumConfig), paged: false }),
-  forum_post_edit: op<{ id: number }, never, ForumPostEdit, PostSummary, false>({ method: 'PATCH', path: '/posts/{id}', ok: ref(() => decode.PostSummary), paged: false }),
-  forum_post_move: op<{ id: number }, never, ForumMove, PostSummary, false>({ method: 'POST', path: '/posts/{id}/move', ok: ref(() => decode.PostSummary), paged: false }),
-  forum_post_share: op<{ id: number }, never, ForumShare, PostSummary, false>({ method: 'POST', path: '/posts/{id}/share', ok: ref(() => decode.PostSummary), paged: false }),
-  forum_post_state: op<{ id: number }, never, ForumStatePatch, PostSummary, false>({ method: 'PATCH', path: '/posts/{id}/state', ok: ref(() => decode.PostSummary), paged: false }),
-  forum_posts_create: op<{ id: number }, never, CreatePost, PostSummary, false>({ method: 'POST', path: '/channels/{id}/posts', ok: ref(() => decode.PostSummary), paged: false }),
-  forum_posts_list: op<{ id: number }, { cursor?: string | null; post_id?: number | null; sort?: string | null; status?: string | null; type?: string | null; author?: string | null; following?: boolean | null; q?: string | null; tags?: string | null; match?: string | null; window?: string | null; limit?: number | null }, never, PostPage, false>({ method: 'GET', path: '/channels/{id}/posts', ok: ref(() => decode.PostPage), paged: false }),
-  forum_revision_hide: op<{ id: number; rev: number }, never, never, OkResp, false>({ method: 'POST', path: '/posts/{id}/revisions/{rev}/hide', ok: ref(() => decode.OkResp), paged: false }),
-  forum_revision_restore: op<{ id: number; rev: number }, never, never, ForumWikiPost, false>({ method: 'POST', path: '/posts/{id}/revisions/{rev}/restore', ok: ref(() => decode.ForumWikiPost), paged: false }),
-  forum_revisions: op<{ id: number }, { cursor?: number | null }, never, ForumRevision[], false>({ method: 'GET', path: '/posts/{id}/revisions', ok: arr(ref(() => decode.ForumRevision)), paged: false }),
-  forum_tag_create: op<{ id: number }, never, NewTag, ForumTag, false>({ method: 'POST', path: '/channels/{id}/forum/tags', ok: ref(() => decode.ForumTag), paged: false }),
-  forum_tag_delete: op<{ id: number; tag: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/forum/tags/{tag}', ok: ref(() => decode.OkResp), paged: false }),
-  forum_tag_patch: op<{ id: number; tag: number }, never, PatchTag, ForumTag, false>({ method: 'PATCH', path: '/channels/{id}/forum/tags/{tag}', ok: ref(() => decode.ForumTag), paged: false }),
-  forum_unfollow: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/follow', ok: ref(() => decode.OkResp), paged: false }),
-  forum_vote: op<{ id: number }, never, ForumVoteReq, ForumTally, false>({ method: 'PUT', path: '/messages/{id}/vote', ok: ref(() => decode.ForumTally), paged: false }),
-  forum_wiki_edit: op<{ id: number }, never, ForumWikiEdit, ForumWikiPost, false>({ method: 'PUT', path: '/posts/{id}/wiki', ok: ref(() => decode.ForumWikiPost), paged: false }),
-  forward_exchange: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/forward/exchange', ok: ref(() => decode.ExchangeResp), paged: false }),
+  fed_invite: op<{ host: string; server: string }, never, never, FedInvite, false>({ method: 'GET', path: '/fed/invites/{host}/{server}', ok: decode.FedInvite, paged: false }),
+  fed_letter_keys: op<{ host: string }, never, never, LetterIssuerKeys, false>({ method: 'GET', path: '/fed/keys/{host}', ok: decode.LetterIssuerKeys, paged: false }),
+  fed_profile: op<{ host: string; username: string }, never, never, FedProfile, false>({ method: 'GET', path: '/fed/profiles/{host}/{username}', ok: decode.FedProfile, paged: false }),
+  fed_report: op<{ id: number }, never, never, FedReport, false>({ method: 'GET', path: '/admin/fed/reports/{id}', ok: decode.FedReport, paged: false }),
+  fed_reports: op<never, { status?: string | null; cursor?: number | null }, never, FedReports, false>({ method: 'GET', path: '/admin/fed/reports', ok: decode.FedReports, paged: false }),
+  fed_status: op<{ host: string }, never, never, FedStatus, false>({ method: 'GET', path: '/fed/hosts/{host}', ok: decode.FedStatus, paged: false }),
+  finish: op<never, never, SecondFactorReq, AuthResp, false>({ method: 'POST', path: '/auth/second_factor', ok: decode.AuthResp, paged: false }),
+  follow_role_order: op<{ name: string }, never, RoleDisplayFollowReq, RoleOrder, false>({ method: 'DELETE', path: '/servers/{name}/roles/display_order', ok: decode.RoleOrder, paged: false }),
+  forget_every: op<never, never, never, OkResp, false>({ method: 'DELETE', path: '/me/trusted_devices', ok: decode.OkResp, paged: false }),
+  forget_one: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/trusted_devices/{id}', ok: decode.OkResp, paged: false }),
+  forum_answer: op<{ id: number }, never, AnswerReq, PostSummary, false>({ method: 'PUT', path: '/posts/{id}/answer', ok: decode.PostSummary, paged: false }),
+  forum_clear_answer: op<{ id: number }, never, never, PostSummary, false>({ method: 'DELETE', path: '/posts/{id}/answer', ok: decode.PostSummary, paged: false }),
+  forum_clear_vote: op<{ id: number }, never, never, ForumTally, false>({ method: 'DELETE', path: '/messages/{id}/vote', ok: decode.ForumTally, paged: false }),
+  forum_engagement: op<{ id: number }, { replies?: string | null }, never, ForumTally[], false>({ method: 'GET', path: '/posts/{id}/engagement', ok: arr(decode.ForumTally), paged: false }),
+  forum_follow: op<{ id: number }, never, ForumFollow, ForumFollow, false>({ method: 'PUT', path: '/messages/{id}/follow', ok: decode.ForumFollow, paged: false }),
+  forum_follows: op<never, { server?: string | null; cursor?: string | null }, never, ThreadFollow[], true>({ method: 'GET', path: '/me/follows', ok: arr(decode.ThreadFollow), paged: true }),
+  forum_follows_unread: op<never, never, never, FollowUnread, false>({ method: 'GET', path: '/me/follows/unread', ok: decode.FollowUnread, paged: false }),
+  forum_get: op<{ id: number }, never, never, ForumConfig, false>({ method: 'GET', path: '/channels/{id}/forum', ok: decode.ForumConfig, paged: false }),
+  forum_moderators_add: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'PUT', path: '/channels/{id}/moderators/{subject}', ok: decode.OkResp, paged: false }),
+  forum_moderators_list: op<{ id: number }, never, never, ModeratorEntry[], false>({ method: 'GET', path: '/channels/{id}/moderators', ok: arr(decode.ModeratorEntry), paged: false }),
+  forum_moderators_remove: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/moderators/{subject}', ok: decode.OkResp, paged: false }),
+  forum_patch: op<{ id: number }, never, ForumConfigPatch, ForumConfig, false>({ method: 'PATCH', path: '/channels/{id}/forum', ok: decode.ForumConfig, paged: false }),
+  forum_post_edit: op<{ id: number }, never, ForumPostEdit, PostSummary, false>({ method: 'PATCH', path: '/posts/{id}', ok: decode.PostSummary, paged: false }),
+  forum_post_move: op<{ id: number }, never, ForumMove, PostSummary, false>({ method: 'POST', path: '/posts/{id}/move', ok: decode.PostSummary, paged: false }),
+  forum_post_share: op<{ id: number }, never, ForumShare, PostSummary, false>({ method: 'POST', path: '/posts/{id}/share', ok: decode.PostSummary, paged: false }),
+  forum_post_state: op<{ id: number }, never, ForumStatePatch, PostSummary, false>({ method: 'PATCH', path: '/posts/{id}/state', ok: decode.PostSummary, paged: false }),
+  forum_posts_create: op<{ id: number }, never, CreatePost, PostSummary, false>({ method: 'POST', path: '/channels/{id}/posts', ok: decode.PostSummary, paged: false }),
+  forum_posts_list: op<{ id: number }, { cursor?: string | null; post_id?: number | null; sort?: string | null; status?: string | null; type?: string | null; author?: string | null; following?: boolean | null; q?: string | null; tags?: string | null; match?: string | null; window?: string | null; limit?: number | null }, never, PostPage, false>({ method: 'GET', path: '/channels/{id}/posts', ok: decode.PostPage, paged: false }),
+  forum_revision_hide: op<{ id: number; rev: number }, never, never, OkResp, false>({ method: 'POST', path: '/posts/{id}/revisions/{rev}/hide', ok: decode.OkResp, paged: false }),
+  forum_revision_restore: op<{ id: number; rev: number }, never, never, ForumWikiPost, false>({ method: 'POST', path: '/posts/{id}/revisions/{rev}/restore', ok: decode.ForumWikiPost, paged: false }),
+  forum_revisions: op<{ id: number }, { cursor?: number | null }, never, ForumRevision[], false>({ method: 'GET', path: '/posts/{id}/revisions', ok: arr(decode.ForumRevision), paged: false }),
+  forum_tag_create: op<{ id: number }, never, NewTag, ForumTag, false>({ method: 'POST', path: '/channels/{id}/forum/tags', ok: decode.ForumTag, paged: false }),
+  forum_tag_delete: op<{ id: number; tag: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/forum/tags/{tag}', ok: decode.OkResp, paged: false }),
+  forum_tag_patch: op<{ id: number; tag: number }, never, PatchTag, ForumTag, false>({ method: 'PATCH', path: '/channels/{id}/forum/tags/{tag}', ok: decode.ForumTag, paged: false }),
+  forum_unfollow: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/follow', ok: decode.OkResp, paged: false }),
+  forum_vote: op<{ id: number }, never, ForumVoteReq, ForumTally, false>({ method: 'PUT', path: '/messages/{id}/vote', ok: decode.ForumTally, paged: false }),
+  forum_wiki_edit: op<{ id: number }, never, ForumWikiEdit, ForumWikiPost, false>({ method: 'PUT', path: '/posts/{id}/wiki', ok: decode.ForumWikiPost, paged: false }),
+  forward_exchange: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/forward/exchange', ok: decode.ExchangeResp, paged: false }),
   framing: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/widgets/{id}/framing', ok: null, paged: false }),
-  friendship: op<{ username: string }, never, never, Friendship, false>({ method: 'GET', path: '/users/{username}/friendship', ok: ref(() => decode.Friendship), paged: false }),
-  gated_counts: op<never, never, never, GatedCounts, false>({ method: 'GET', path: '/admin/onboarding/counts', ok: ref(() => decode.GatedCounts), paged: false }),
+  friendship: op<{ username: string }, never, never, Friendship, false>({ method: 'GET', path: '/users/{username}/friendship', ok: decode.Friendship, paged: false }),
+  gated_counts: op<never, never, never, GatedCounts, false>({ method: 'GET', path: '/admin/onboarding/counts', ok: decode.GatedCounts, paged: false }),
   get_animated: op<{ id: string; size: number }, never, never, never, false>({ method: 'GET', path: '/avatars/{id}/{size}/animated', ok: null, paged: false }),
-  get_application: op<{ id: string }, never, never, ApplicationDetail, false>({ method: 'GET', path: '/applications/{id}', ok: ref(() => decode.ApplicationDetail), paged: false }),
-  get_automation: op<{ name: string; id: number }, never, never, ServerAutomation, false>({ method: 'GET', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.ServerAutomation), paged: false }),
+  get_application: op<{ id: string }, never, never, ApplicationDetail, false>({ method: 'GET', path: '/applications/{id}', ok: decode.ApplicationDetail, paged: false }),
+  get_automation: op<{ name: string; id: number }, never, never, ServerAutomation, false>({ method: 'GET', path: '/servers/{name}/automations/{id}', ok: decode.ServerAutomation, paged: false }),
   get_avatar: op<{ id: string; size: number }, never, never, never, false>({ method: 'GET', path: '/avatars/{id}/{size}', ok: null, paged: false }),
   get_backup: op<{ ik: string }, never, never, never, false>({ method: 'GET', path: '/me/p2p_backup/{ik}', ok: null, paged: false }),
-  get_brand: op<never, never, never, Brand, false>({ method: 'GET', path: '/brand', ok: ref(() => decode.Brand), paged: false }),
-  get_copy: op<{ id: string }, never, never, PlacementCopy, false>({ method: 'GET', path: '/admin/copies/{id}', ok: ref(() => decode.PlacementCopy), paged: false }),
-  get_forms: op<never, never, never, ReportForms, false>({ method: 'GET', path: '/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
-  get_giveaway: op<{ id: number }, never, never, GiveawayState, false>({ method: 'GET', path: '/messages/{id}/giveaway', ok: ref(() => decode.GiveawayState), paged: false }),
-  get_identity: op<{ ik: string }, never, never, IdentityRecord, false>({ method: 'GET', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.IdentityRecord), paged: false }),
-  get_invite: op<{ name: string }, { preview_revision?: string | null }, never, Invite, false>({ method: 'GET', path: '/invites/{name}', ok: ref(() => decode.Invite), paged: false }),
-  get_invite_code: op<{ code: string }, never, never, Invite, false>({ method: 'GET', path: '/invite_codes/{code}', ok: ref(() => decode.Invite), paged: false }),
-  get_job: op<{ id: number }, never, never, SealJob, false>({ method: 'GET', path: '/seal_jobs/{id}', ok: ref(() => decode.SealJob), paged: false }),
-  get_leaderboard: op<{ name: string }, { counter?: string | null; cursor?: string | null }, never, Leaderboard, false>({ method: 'GET', path: '/servers/{name}/leaderboard', ok: ref(() => decode.Leaderboard), paged: false }),
-  get_onboarding: op<{ name: string }, never, never, ServerOnboarding, false>({ method: 'GET', path: '/servers/{name}/onboarding', ok: ref(() => decode.ServerOnboarding), paged: false }),
-  get_poll: op<{ id: number }, never, never, Poll, false>({ method: 'GET', path: '/polls/{id}', ok: ref(() => decode.Poll), paged: false }),
-  get_privacy: op<never, never, never, Privacy, false>({ method: 'GET', path: '/me/privacy', ok: ref(() => decode.Privacy), paged: false }),
-  get_profile: op<{ name: string }, never, never, ServerProfile, false>({ method: 'GET', path: '/servers/{name}/profile', ok: ref(() => decode.ServerProfile), paged: false }),
-  get_registration_code: op<{ id: number }, never, never, RegistrationCode, false>({ method: 'GET', path: '/admin/registration_codes/{id}', ok: ref(() => decode.RegistrationCode), paged: false }),
-  get_report: op<{ id: number }, never, never, ReportDetail, false>({ method: 'GET', path: '/reports/{id}', ok: ref(() => decode.ReportDetail), paged: false }),
-  get_server: op<{ name: string }, never, never, ServerDetail, false>({ method: 'GET', path: '/servers/{name}', ok: ref(() => decode.ServerDetail), paged: false }),
-  get_settings: op<never, never, never, PublicSettings, false>({ method: 'GET', path: '/settings', ok: ref(() => decode.PublicSettings), paged: false }),
-  get_share: op<{ id: string }, never, never, SharedConfig, false>({ method: 'GET', path: '/config_shares/{id}', ok: ref(() => decode.SharedConfig), paged: false }),
-  get_standing_invite: op<{ name: string }, never, never, InviteLinkInfo | null, false>({ method: 'GET', path: '/servers/{name}/invite', ok: nullable(ref(() => decode.InviteLinkInfo)), paged: false }),
-  get_system_messages: op<{ name: string }, never, never, SystemMessages, false>({ method: 'GET', path: '/servers/{name}/system_messages', ok: ref(() => decode.SystemMessages), paged: false }),
-  get_ticket: op<{ id: number }, never, never, TicketHere, false>({ method: 'GET', path: '/channels/{id}/ticket', ok: ref(() => decode.TicketHere), paged: false }),
-  get_upload_expiry: op<{ name: string }, never, never, UploadExpiryState, false>({ method: 'GET', path: '/servers/{name}/upload_expiry', ok: ref(() => decode.UploadExpiryState), paged: false }),
+  get_brand: op<never, never, never, Brand, false>({ method: 'GET', path: '/brand', ok: decode.Brand, paged: false }),
+  get_copy: op<{ id: string }, never, never, PlacementCopy, false>({ method: 'GET', path: '/admin/copies/{id}', ok: decode.PlacementCopy, paged: false }),
+  get_forms: op<never, never, never, ReportForms, false>({ method: 'GET', path: '/report_forms', ok: decode.ReportForms, paged: false }),
+  get_giveaway: op<{ id: number }, never, never, GiveawayState, false>({ method: 'GET', path: '/messages/{id}/giveaway', ok: decode.GiveawayState, paged: false }),
+  get_identity: op<{ ik: string }, never, never, IdentityRecord, false>({ method: 'GET', path: '/me/p2p_identity/{ik}', ok: decode.IdentityRecord, paged: false }),
+  get_invite: op<{ name: string }, { preview_revision?: string | null }, never, Invite, false>({ method: 'GET', path: '/invites/{name}', ok: decode.Invite, paged: false }),
+  get_invite_code: op<{ code: string }, never, never, Invite, false>({ method: 'GET', path: '/invite_codes/{code}', ok: decode.Invite, paged: false }),
+  get_job: op<{ id: number }, never, never, SealJob, false>({ method: 'GET', path: '/seal_jobs/{id}', ok: decode.SealJob, paged: false }),
+  get_leaderboard: op<{ name: string }, { counter?: string | null; cursor?: string | null }, never, Leaderboard, false>({ method: 'GET', path: '/servers/{name}/leaderboard', ok: decode.Leaderboard, paged: false }),
+  get_onboarding: op<{ name: string }, never, never, ServerOnboarding, false>({ method: 'GET', path: '/servers/{name}/onboarding', ok: decode.ServerOnboarding, paged: false }),
+  get_poll: op<{ id: number }, never, never, Poll, false>({ method: 'GET', path: '/polls/{id}', ok: decode.Poll, paged: false }),
+  get_privacy: op<never, never, never, Privacy, false>({ method: 'GET', path: '/me/privacy', ok: decode.Privacy, paged: false }),
+  get_profile: op<{ name: string }, never, never, ServerProfile, false>({ method: 'GET', path: '/servers/{name}/profile', ok: decode.ServerProfile, paged: false }),
+  get_registration_code: op<{ id: number }, never, never, RegistrationCode, false>({ method: 'GET', path: '/admin/registration_codes/{id}', ok: decode.RegistrationCode, paged: false }),
+  get_report: op<{ id: number }, never, never, ReportDetail, false>({ method: 'GET', path: '/reports/{id}', ok: decode.ReportDetail, paged: false }),
+  get_server: op<{ name: string }, never, never, ServerDetail, false>({ method: 'GET', path: '/servers/{name}', ok: decode.ServerDetail, paged: false }),
+  get_settings: op<never, never, never, PublicSettings, false>({ method: 'GET', path: '/settings', ok: decode.PublicSettings, paged: false }),
+  get_share: op<{ id: string }, never, never, SharedConfig, false>({ method: 'GET', path: '/config_shares/{id}', ok: decode.SharedConfig, paged: false }),
+  get_standing_invite: op<{ name: string }, never, never, InviteLinkInfo | null, false>({ method: 'GET', path: '/servers/{name}/invite', ok: nullable(decode.InviteLinkInfo), paged: false }),
+  get_system_messages: op<{ name: string }, never, never, SystemMessages, false>({ method: 'GET', path: '/servers/{name}/system_messages', ok: decode.SystemMessages, paged: false }),
+  get_ticket: op<{ id: number }, never, never, TicketHere, false>({ method: 'GET', path: '/channels/{id}/ticket', ok: decode.TicketHere, paged: false }),
+  get_upload_expiry: op<{ name: string }, never, never, UploadExpiryState, false>({ method: 'GET', path: '/servers/{name}/upload_expiry', ok: decode.UploadExpiryState, paged: false }),
   get_version: op<{ ik: string; version: number }, never, never, never, false>({ method: 'GET', path: '/me/p2p_backup/{ik}/versions/{version}', ok: null, paged: false }),
   gif_file: op<never, { u: string; e: number; s: string }, never, never, false>({ method: 'GET', path: '/gifs/file', ok: null, paged: false }),
-  grant_admin: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/admins', ok: ref(() => decode.OkResp), paged: false }),
-  grant_site_admin: op<never, never, GrantSiteAdmin, OkResp, false>({ method: 'POST', path: '/admin/site_admins', ok: ref(() => decode.OkResp), paged: false }),
+  grant_admin: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/admins', ok: decode.OkResp, paged: false }),
+  grant_site_admin: op<never, never, GrantSiteAdmin, OkResp, false>({ method: 'POST', path: '/admin/site_admins', ok: decode.OkResp, paged: false }),
   group_handler: op<{ key: string }, never, never, never, false>({ method: 'GET', path: '/ws/g/{key}', ok: null, paged: false }),
-  guest_chat_post: op<{ id: number }, never, GuestText, Posted, false>({ method: 'POST', path: '/channels/{id}/guest-messages', ok: ref(() => decode.Posted), paged: false }),
+  guest_chat_post: op<{ id: number }, never, GuestText, Posted, false>({ method: 'POST', path: '/channels/{id}/guest-messages', ok: decode.Posted, paged: false }),
   guest_chat_status: op<{ id: number }, never, never, number | null, false>({ method: 'GET', path: '/channels/{id}/guest-messages', ok: nullable(int()), paged: false }),
   handler: op<never, never, never, never, false>({ method: 'GET', path: '/ws', ok: null, paged: false }),
-  handoff_exchange: op<never, never, HandoffExchange, AuthResp, false>({ method: 'POST', path: '/auth/handoff/exchange', ok: ref(() => decode.AuthResp), paged: false }),
-  handoff_mint: op<never, never, HandoffMint, HandoffCode, false>({ method: 'POST', path: '/auth/handoff', ok: ref(() => decode.HandoffCode), paged: false }),
-  handoff_pair: op<never, { to: string }, never, HandoffPair, false>({ method: 'GET', path: '/auth/handoff/pair', ok: ref(() => decode.HandoffPair), paged: false }),
-  health: op<never, never, never, Health, false>({ method: 'GET', path: '/health', ok: ref(() => decode.Health), paged: false }),
-  hold: op<{ name: string; username: string }, never, HoldReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/hold', ok: ref(() => decode.MemberGate), paged: false }),
-  ice: op<never, never, never, IceServers, false>({ method: 'GET', path: '/p2p/ice', ok: ref(() => decode.IceServers), paged: false }),
-  install_dm_app: op<{ dm: number }, never, InstallWorkspace, WorkspaceApp, false>({ method: 'POST', path: '/dms/{dm}/apps', ok: ref(() => decode.WorkspaceApp), paged: false }),
-  install_workspace: op<{ name: string }, never, InstallWorkspace, WorkspaceApp, false>({ method: 'POST', path: '/servers/{name}/apps', ok: ref(() => decode.WorkspaceApp), paged: false }),
-  instance: op<never, never, never, InstanceInfo, false>({ method: 'GET', path: '/instance', ok: ref(() => decode.InstanceInfo), paged: false }),
-  interested: op<{ id: number }, { cursor?: string | null }, never, RoomEventPeople, false>({ method: 'GET', path: '/events/{id}/interested', ok: ref(() => decode.RoomEventPeople), paged: false }),
-  invite_application_member: op<{ id: string }, never, InviteApplicationMember, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/members', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  invite_metadata: op<{ name: string }, never, never, Invite, false>({ method: 'GET', path: '/invites/{name}/metadata', ok: ref(() => decode.Invite), paged: false }),
-  issue_application_secret: op<{ id: string }, never, ConfirmSecret, IssuedApplicationSecret, false>({ method: 'POST', path: '/applications/{id}/secrets', ok: ref(() => decode.IssuedApplicationSecret), paged: false }),
-  join_server: op<{ name: string }, never, JoinReq | null, ServerDetail, false>({ method: 'POST', path: '/servers/{name}/join', ok: ref(() => decode.ServerDetail), paged: false }),
-  kick_member: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/kick', ok: ref(() => decode.OkResp), paged: false }),
-  leave_server: op<{ name: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/leave', ok: ref(() => decode.OkResp), paged: false }),
-  letters_accept: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/accept', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_archive: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/archive', ok: ref(() => decode.ActionResult), paged: false }),
+  handoff_exchange: op<never, never, HandoffExchange, AuthResp, false>({ method: 'POST', path: '/auth/handoff/exchange', ok: decode.AuthResp, paged: false }),
+  handoff_mint: op<never, never, HandoffMint, HandoffCode, false>({ method: 'POST', path: '/auth/handoff', ok: decode.HandoffCode, paged: false }),
+  handoff_pair: op<never, { to: string }, never, HandoffPair, false>({ method: 'GET', path: '/auth/handoff/pair', ok: decode.HandoffPair, paged: false }),
+  health: op<never, never, never, Health, false>({ method: 'GET', path: '/health', ok: decode.Health, paged: false }),
+  hold: op<{ name: string; username: string }, never, HoldReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/hold', ok: decode.MemberGate, paged: false }),
+  ice: op<never, never, never, IceServers, false>({ method: 'GET', path: '/p2p/ice', ok: decode.IceServers, paged: false }),
+  install_dm_app: op<{ dm: number }, never, InstallWorkspace, WorkspaceApp, false>({ method: 'POST', path: '/dms/{dm}/apps', ok: decode.WorkspaceApp, paged: false }),
+  install_workspace: op<{ name: string }, never, InstallWorkspace, WorkspaceApp, false>({ method: 'POST', path: '/servers/{name}/apps', ok: decode.WorkspaceApp, paged: false }),
+  instance: op<never, never, never, InstanceInfo, false>({ method: 'GET', path: '/instance', ok: decode.InstanceInfo, paged: false }),
+  interested: op<{ id: number }, { cursor?: string | null }, never, RoomEventPeople, false>({ method: 'GET', path: '/events/{id}/interested', ok: decode.RoomEventPeople, paged: false }),
+  invite_application_member: op<{ id: string }, never, InviteApplicationMember, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/members', ok: decode.ApplicationOutcome, paged: false }),
+  invite_metadata: op<{ name: string }, never, never, Invite, false>({ method: 'GET', path: '/invites/{name}/metadata', ok: decode.Invite, paged: false }),
+  issue_application_secret: op<{ id: string }, never, ConfirmSecret, IssuedApplicationSecret, false>({ method: 'POST', path: '/applications/{id}/secrets', ok: decode.IssuedApplicationSecret, paged: false }),
+  join_server: op<{ name: string }, never, JoinReq | null, ServerDetail, false>({ method: 'POST', path: '/servers/{name}/join', ok: decode.ServerDetail, paged: false }),
+  kick_member: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/kick', ok: decode.OkResp, paged: false }),
+  leave_server: op<{ name: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/leave', ok: decode.OkResp, paged: false }),
+  letters_accept: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/accept', ok: decode.ActionResult, paged: false }),
+  letters_archive: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/archive', ok: decode.ActionResult, paged: false }),
   letters_counts: op<never, never, never, unknown, false>({ method: 'GET', path: '/letters/counts', ok: anything, paged: false }),
-  letters_create: op<never, never, CreateReq, CreatedLetter, false>({ method: 'POST', path: '/letters', ok: ref(() => decode.CreatedLetter), paged: false }),
-  letters_draft_delete: op<{ id: string }, { updated_at: number }, never, ActionResult, false>({ method: 'DELETE', path: '/letters/drafts/{id}', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_draft_save: op<{ id: string }, never, DraftReq, DraftView, false>({ method: 'PUT', path: '/letters/drafts/{id}', ok: ref(() => decode.DraftView), paged: false }),
-  letters_drafts_list: op<never, never, never, DraftView[], false>({ method: 'GET', path: '/letters/drafts', ok: arr(ref(() => decode.DraftView)), paged: false }),
-  letters_forward: op<never, never, ForwardReq, ForwardResult, false>({ method: 'POST', path: '/letters/forward', ok: ref(() => decode.ForwardResult), paged: false }),
-  letters_get: op<{ cid: string }, never, never, LetterThread, false>({ method: 'GET', path: '/letters/{cid}', ok: ref(() => decode.LetterThread), paged: false }),
-  letters_ignore: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/ignore', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_leave: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/leave', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_list: op<never, { folder?: string | null; limit?: number | null; offset?: number | null }, never, LetterSummary[], false>({ method: 'GET', path: '/letters', ok: arr(ref(() => decode.LetterSummary)), paged: false }),
-  letters_lookup_key: op<never, { address: string }, never, LetterLookup, false>({ method: 'GET', path: '/letters/key', ok: ref(() => decode.LetterLookup), paged: false }),
-  letters_mark_read: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/read', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_mixed_file: op<{ cid: string; id: string; ord: number }, never, never, MixedLetterBlob, false>({ method: 'GET', path: '/letters/{cid}/messages/{id}/mixed-files/{ord}', ok: ref(() => decode.MixedLetterBlob), paged: false }),
-  letters_mixed_send: op<never, never, MixedLetterReq, MixedLetterResult, false>({ method: 'POST', path: '/letters/mixed', ok: ref(() => decode.MixedLetterResult), paged: false }),
-  letters_mute: op<{ cid: string }, never, FlagReq | null, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/mute', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_own_keys: op<never, never, never, OwnLetterKeys, false>({ method: 'GET', path: '/me/letter_key', ok: ref(() => decode.OwnLetterKeys), paged: false }),
-  letters_pin: op<{ cid: string }, never, FlagReq | null, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/pin', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_put_key: op<never, never, LetterPublication, ActionResult, false>({ method: 'PUT', path: '/me/letter_key', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_rejoin: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/rejoin', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_reply: op<{ cid: string }, never, ReplyReq, CreatedLetter, false>({ method: 'POST', path: '/letters/{cid}/messages', ok: ref(() => decode.CreatedLetter), paged: false }),
-  letters_report_sealed: op<{ cid: string; id: string }, never, LetterReportReq, Created, false>({ method: 'POST', path: '/letters/{cid}/messages/{id}/report', ok: ref(() => decode.Created), paged: false }),
-  letters_restore: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/restore', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_rules: op<never, never, never, LetterRules, false>({ method: 'GET', path: '/letters/rules', ok: ref(() => decode.LetterRules), paged: false }),
-  letters_rules_save: op<never, never, LetterRules, LetterRules, false>({ method: 'PUT', path: '/letters/rules', ok: ref(() => decode.LetterRules), paged: false }),
-  letters_sealed_file: op<{ cid: string; id: string; ord: number }, never, never, LetterBlob, false>({ method: 'GET', path: '/letters/{cid}/messages/{id}/files/{ord}', ok: ref(() => decode.LetterBlob), paged: false }),
-  letters_send_sealed: op<never, never, SealedLetterReq, CreatedLetter, false>({ method: 'POST', path: '/letters/sealed', ok: ref(() => decode.CreatedLetter), paged: false }),
-  letters_timer: op<{ cid: string }, never, LetterTimerReq, ActionResult, false>({ method: 'PATCH', path: '/letters/{cid}', ok: ref(() => decode.ActionResult), paged: false }),
-  letters_trash: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/trash', ok: ref(() => decode.ActionResult), paged: false }),
+  letters_create: op<never, never, CreateReq, CreatedLetter, false>({ method: 'POST', path: '/letters', ok: decode.CreatedLetter, paged: false }),
+  letters_draft_delete: op<{ id: string }, { updated_at: number }, never, ActionResult, false>({ method: 'DELETE', path: '/letters/drafts/{id}', ok: decode.ActionResult, paged: false }),
+  letters_draft_save: op<{ id: string }, never, DraftReq, DraftView, false>({ method: 'PUT', path: '/letters/drafts/{id}', ok: decode.DraftView, paged: false }),
+  letters_drafts_list: op<never, never, never, DraftView[], false>({ method: 'GET', path: '/letters/drafts', ok: arr(decode.DraftView), paged: false }),
+  letters_forward: op<never, never, ForwardReq, ForwardResult, false>({ method: 'POST', path: '/letters/forward', ok: decode.ForwardResult, paged: false }),
+  letters_get: op<{ cid: string }, never, never, LetterThread, false>({ method: 'GET', path: '/letters/{cid}', ok: decode.LetterThread, paged: false }),
+  letters_ignore: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/ignore', ok: decode.ActionResult, paged: false }),
+  letters_leave: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/leave', ok: decode.ActionResult, paged: false }),
+  letters_list: op<never, { folder?: string | null; limit?: number | null; offset?: number | null }, never, LetterSummary[], false>({ method: 'GET', path: '/letters', ok: arr(decode.LetterSummary), paged: false }),
+  letters_lookup_key: op<never, { address: string }, never, LetterLookup, false>({ method: 'GET', path: '/letters/key', ok: decode.LetterLookup, paged: false }),
+  letters_mark_read: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/read', ok: decode.ActionResult, paged: false }),
+  letters_mixed_file: op<{ cid: string; id: string; ord: number }, never, never, MixedLetterBlob, false>({ method: 'GET', path: '/letters/{cid}/messages/{id}/mixed-files/{ord}', ok: decode.MixedLetterBlob, paged: false }),
+  letters_mixed_send: op<never, never, MixedLetterReq, MixedLetterResult, false>({ method: 'POST', path: '/letters/mixed', ok: decode.MixedLetterResult, paged: false }),
+  letters_mute: op<{ cid: string }, never, FlagReq | null, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/mute', ok: decode.ActionResult, paged: false }),
+  letters_own_keys: op<never, never, never, OwnLetterKeys, false>({ method: 'GET', path: '/me/letter_key', ok: decode.OwnLetterKeys, paged: false }),
+  letters_pin: op<{ cid: string }, never, FlagReq | null, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/pin', ok: decode.ActionResult, paged: false }),
+  letters_put_key: op<never, never, LetterPublication, ActionResult, false>({ method: 'PUT', path: '/me/letter_key', ok: decode.ActionResult, paged: false }),
+  letters_rejoin: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/rejoin', ok: decode.ActionResult, paged: false }),
+  letters_reply: op<{ cid: string }, never, ReplyReq, CreatedLetter, false>({ method: 'POST', path: '/letters/{cid}/messages', ok: decode.CreatedLetter, paged: false }),
+  letters_report_sealed: op<{ cid: string; id: string }, never, LetterReportReq, Created, false>({ method: 'POST', path: '/letters/{cid}/messages/{id}/report', ok: decode.Created, paged: false }),
+  letters_restore: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/restore', ok: decode.ActionResult, paged: false }),
+  letters_rules: op<never, never, never, LetterRules, false>({ method: 'GET', path: '/letters/rules', ok: decode.LetterRules, paged: false }),
+  letters_rules_save: op<never, never, LetterRules, LetterRules, false>({ method: 'PUT', path: '/letters/rules', ok: decode.LetterRules, paged: false }),
+  letters_sealed_file: op<{ cid: string; id: string; ord: number }, never, never, LetterBlob, false>({ method: 'GET', path: '/letters/{cid}/messages/{id}/files/{ord}', ok: decode.LetterBlob, paged: false }),
+  letters_send_sealed: op<never, never, SealedLetterReq, CreatedLetter, false>({ method: 'POST', path: '/letters/sealed', ok: decode.CreatedLetter, paged: false }),
+  letters_timer: op<{ cid: string }, never, LetterTimerReq, ActionResult, false>({ method: 'PATCH', path: '/letters/{cid}', ok: decode.ActionResult, paged: false }),
+  letters_trash: op<{ cid: string }, never, never, ActionResult, false>({ method: 'POST', path: '/letters/{cid}/trash', ok: decode.ActionResult, paged: false }),
   link_preview_image: op<never, { k: string }, never, never, false>({ method: 'GET', path: '/link_previews/image', ok: null, paged: false }),
-  link_previews: op<never, never, LinkPreviewsReq, LinkPreview[], false>({ method: 'POST', path: '/link_previews', ok: arr(ref(() => decode.LinkPreview)), paged: false }),
-  list_applications: op<never, never, never, ApplicationSummary[], false>({ method: 'GET', path: '/applications', ok: arr(ref(() => decode.ApplicationSummary)), paged: false }),
-  list_audit: op<{ name: string }, { action?: string | null; actor?: string | null; target?: string | null; from?: number | null; to?: number | null; cursor?: string | null; limit?: number | null }, never, AuditEntry[], true>({ method: 'GET', path: '/servers/{name}/audit', ok: arr(ref(() => decode.AuditEntry)), paged: true }),
-  list_automations: op<{ name: string }, never, never, ServerAutomations, false>({ method: 'GET', path: '/servers/{name}/automations', ok: ref(() => decode.ServerAutomations), paged: false }),
-  list_backups: op<never, never, never, BackupEntry[], false>({ method: 'GET', path: '/me/p2p_backup', ok: arr(ref(() => decode.BackupEntry)), paged: false }),
-  list_bans: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null }, never, ServerBan[], true>({ method: 'GET', path: '/servers/{name}/bans', ok: arr(ref(() => decode.ServerBan)), paged: true }),
-  list_blocks: op<never, { cursor?: string | null; limit?: number | null; q?: string | null }, never, BlockedUser[], true>({ method: 'GET', path: '/blocks', ok: arr(ref(() => decode.BlockedUser)), paged: true }),
-  list_category_perms: op<{ id: number }, { limit?: number | null; cursor?: string | null }, never, ChannelPerm[], true>({ method: 'GET', path: '/categories/{id}/perms', ok: arr(ref(() => decode.ChannelPerm)), paged: true }),
-  list_channel_perms: op<{ id: number }, { limit?: number | null; cursor?: string | null }, never, ChannelPerm[], true>({ method: 'GET', path: '/channels/{id}/perms', ok: arr(ref(() => decode.ChannelPerm)), paged: true }),
-  list_commands: op<{ name: string }, never, never, CommandList, false>({ method: 'GET', path: '/servers/{name}/commands', ok: ref(() => decode.CommandList), paged: false }),
-  list_copies: op<never, { cursor?: string | null }, never, PlacementCopies, false>({ method: 'GET', path: '/admin/copies', ok: ref(() => decode.PlacementCopies), paged: false }),
-  list_deliveries: op<{ name: string; id: number }, never, never, Delivery[], false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks/{id}/deliveries', ok: arr(ref(() => decode.Delivery)), paged: false }),
-  list_dms: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; ids?: string | null; sort?: 'recent' | 'oldest' | 'name' | null; friends?: boolean | null }, never, DmSummary[], true>({ method: 'GET', path: '/dms', ok: arr(ref(() => decode.DmSummary)), paged: true }),
-  list_events: op<{ id: number }, { cursor?: string | null }, never, ReportEvent[], true>({ method: 'GET', path: '/reports/{id}/events', ok: arr(ref(() => decode.ReportEvent)), paged: true }),
-  list_followers: op<{ id: number }, { after?: number | null }, never, FollowerPage, false>({ method: 'GET', path: '/channels/{id}/followers', ok: ref(() => decode.FollowerPage), paged: false }),
-  list_follows: op<{ id: number }, { after?: number | null }, never, FollowPage, false>({ method: 'GET', path: '/channels/{id}/follows', ok: ref(() => decode.FollowPage), paged: false }),
-  list_friends: op<never, { cursor?: string | null; limit?: number | null; q?: string | null; online?: boolean | null }, never, Friend[], true>({ method: 'GET', path: '/friends', ok: arr(ref(() => decode.Friend)), paged: true }),
-  list_groups: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportGroup[], true>({ method: 'GET', path: '/servers/{name}/reports/groups', ok: arr(ref(() => decode.ReportGroup)), paged: true }),
-  list_hooks: op<never, never, never, P2pHook[], false>({ method: 'GET', path: '/p2p/hooks', ok: arr(ref(() => decode.P2pHook)), paged: false }),
-  list_identities: op<never, never, never, IdentityRecord[], false>({ method: 'GET', path: '/me/p2p_identity', ok: arr(ref(() => decode.IdentityRecord)), paged: false }),
-  list_inbox: op<never, { include?: string | null; unread?: boolean | null; kind?: InboxFilter | null; server?: string | null; dms?: boolean | null; cursor?: string | null; limit?: number | null }, never, InboxPage, false>({ method: 'GET', path: '/inbox', ok: ref(() => decode.InboxPage), paged: false }),
-  list_interacted: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; channel_id?: number | null }, never, UserRef[], true>({ method: 'GET', path: '/servers/{name}/interacted', ok: arr(ref(() => decode.UserRef)), paged: true }),
-  list_jobs: op<never, never, never, BulkJob[], false>({ method: 'GET', path: '/messages/bulk_delete/jobs', ok: arr(ref(() => decode.BulkJob)), paged: false }),
-  list_listings: op<never, never, never, P2pListing[], false>({ method: 'GET', path: '/p2p/listings', ok: arr(ref(() => decode.P2pListing)), paged: false }),
-  list_member_notes: op<{ name: string; username: string }, never, never, MemberNote[], false>({ method: 'GET', path: '/servers/{name}/members/{username}/notes', ok: arr(ref(() => decode.MemberNote)), paged: false }),
-  list_members: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; usernames?: string[] | null; q?: string | null; admins?: boolean | null; suggest?: boolean | null; role?: number | null; top_hoisted?: boolean | null; unhoisted?: boolean | null; channel_id?: number | null }, never, Member[], true>({ method: 'GET', path: '/servers/{name}/members', ok: arr(ref(() => decode.Member)), paged: true }),
-  list_mutes: op<{ name: string }, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/servers/{name}/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
-  list_my_servers: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; names?: string[] | null }, never, ServerSummary[], true>({ method: 'GET', path: '/me/servers', ok: arr(ref(() => decode.ServerSummary)), paged: true }),
-  list_notices: op<never, { before?: number | null; limit?: number | null }, never, NoticePage, false>({ method: 'GET', path: '/me/notices', ok: ref(() => decode.NoticePage), paged: false }),
-  list_out_deliveries: op<{ id: number }, never, never, Delivery[], false>({ method: 'GET', path: '/p2p/out_hooks/{id}/deliveries', ok: arr(ref(() => decode.Delivery)), paged: false }),
-  list_out_hooks: op<never, never, never, P2pOutList, false>({ method: 'GET', path: '/p2p/out_hooks', ok: ref(() => decode.P2pOutList), paged: false }),
-  list_outgoing: op<{ name: string }, never, never, OutgoingList, false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingList), paged: false }),
-  list_partners: op<{ name: string }, never, never, Partners, false>({ method: 'GET', path: '/servers/{name}/federation/partners', ok: ref(() => decode.Partners), paged: false }),
-  list_passwords: op<{ name: string }, { created_by?: string | null; before?: number | null; ended?: number | null; cursor?: number | null; earlier_before?: number | null; limit?: number | null }, never, ServerPasswords, false>({ method: 'GET', path: '/servers/{name}/passwords', ok: ref(() => decode.ServerPasswords), paged: false }),
-  list_posts: op<{ id: number }, never, never, P2pHookPost[], false>({ method: 'GET', path: '/p2p/hooks/{id}/posts', ok: arr(ref(() => decode.P2pHookPost)), paged: false }),
-  list_reactors: op<{ id: number; emoji: string }, { limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/messages/{id}/reactions/{emoji}', ok: arr(ref(() => decode.UserRef)), paged: false }),
-  list_reminders: op<never, { after?: string | null }, never, ReminderPage, false>({ method: 'GET', path: '/me/reminders', ok: ref(() => decode.ReminderPage), paged: false }),
-  list_reports: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/servers/{name}/reports', ok: arr(ref(() => decode.ReportRow)), paged: true }),
-  list_requests: op<never, { incoming?: boolean | null; cursor?: string | null; limit?: number | null }, never, FriendRequest[], true>({ method: 'GET', path: '/friends/requests', ok: arr(ref(() => decode.FriendRequest)), paged: true }),
-  list_runs: op<{ name: string; id: number }, { before?: number | null; limit?: number | null }, never, AutomationRuns, false>({ method: 'GET', path: '/servers/{name}/automations/{id}/runs', ok: ref(() => decode.AutomationRuns), paged: false }),
-  list_scheduled: op<never, { scope?: string | null; status?: string | null; after?: string | null; limit?: number | null }, never, ScheduledPage, false>({ method: 'GET', path: '/me/scheduled', ok: ref(() => decode.ScheduledPage), paged: false }),
-  list_seal_jobs: op<never, { place: string }, never, SealJob[], false>({ method: 'GET', path: '/seal_jobs', ok: arr(ref(() => decode.SealJob)), paged: false }),
-  list_shares: op<never, never, never, ConfigShare[], false>({ method: 'GET', path: '/config_shares', ok: arr(ref(() => decode.ConfigShare)), paged: false }),
-  list_tickets: op<{ name: string }, { status?: string | null; before?: number | null }, never, TicketPage, false>({ method: 'GET', path: '/servers/{name}/tickets', ok: ref(() => decode.TicketPage), paged: false }),
-  list_tokens: op<never, never, never, PersonalToken[], false>({ method: 'GET', path: '/me/tokens', ok: arr(ref(() => decode.PersonalToken)), paged: false }),
-  list_versions: op<{ ik: string }, never, never, BackupVersion[], false>({ method: 'GET', path: '/me/p2p_backup/{ik}/versions', ok: arr(ref(() => decode.BackupVersion)), paged: false }),
-  list_voters: op<{ id: number }, { option?: number | null; cursor?: string | null; limit?: number | null }, never, PollVoter[], true>({ method: 'GET', path: '/polls/{id}/voters', ok: arr(ref(() => decode.PollVoter)), paged: true }),
-  list_waiting: op<{ name: string }, { cursor?: string | null; limit?: number | null }, never, WaitingMember[], true>({ method: 'GET', path: '/servers/{name}/waiting', ok: arr(ref(() => decode.WaitingMember)), paged: true }),
-  list_webhooks: op<{ name: string }, never, never, Webhook[], false>({ method: 'GET', path: '/servers/{name}/webhooks', ok: arr(ref(() => decode.Webhook)), paged: false }),
-  locations: op<{ id: string }, never, LocateBatchReq, MessageLocation[], false>({ method: 'POST', path: '/widgets/{id}/locations', ok: arr(ref(() => decode.MessageLocation)), paged: false }),
-  login: op<never, never, LoginReq, AuthResp, false>({ method: 'POST', path: '/auth/login', ok: ref(() => decode.AuthResp), paged: false }),
-  logout: op<never, never, never, LogoutResp, false>({ method: 'POST', path: '/auth/logout', ok: ref(() => decode.LogoutResp), paged: false }),
-  logout_deliveries: op<{ id: string }, never, never, LogoutDelivery[], false>({ method: 'GET', path: '/applications/{id}/deliveries', ok: arr(ref(() => decode.LogoutDelivery)), paged: false }),
-  lower_hands: op<{ id: number }, { username?: string | null }, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/stage/hands', ok: ref(() => decode.OkResp), paged: false }),
-  make_standing_invite: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'POST', path: '/servers/{name}/invite', ok: ref(() => decode.InviteLinkInfo), paged: false }),
-  mark_notices_seen: op<never, never, NoticesSeenReq, OkResp, false>({ method: 'POST', path: '/me/notices/seen', ok: ref(() => decode.OkResp), paged: false }),
-  mark_read: op<never, never, ReadReq, ReadState, false>({ method: 'POST', path: '/read', ok: ref(() => decode.ReadState), paged: false }),
-  mark_read_batch: op<never, never, ReadBatchReq, OkResp, false>({ method: 'POST', path: '/read/batch', ok: ref(() => decode.OkResp), paged: false }),
-  mark_seen: op<never, never, SeenReq, OkResp, false>({ method: 'POST', path: '/friends/seen', ok: ref(() => decode.OkResp), paged: false }),
-  mark_unread: op<never, never, UnreadReq, ReadState, false>({ method: 'POST', path: '/read/unread', ok: ref(() => decode.ReadState), paged: false }),
-  me: op<never, never, never, AccountView, false>({ method: 'GET', path: '/me', ok: ref(() => decode.AccountView), paged: false }),
-  media_cookie: op<never, never, never, MediaCookie, false>({ method: 'POST', path: '/me/media_cookie', ok: ref(() => decode.MediaCookie), paged: false }),
-  media_where: op<{ id: string }, never, never, MediaPlacement, false>({ method: 'GET', path: '/media/{id}/where', ok: ref(() => decode.MediaPlacement), paged: false }),
-  member_counters: op<{ name: string; username: string }, never, never, MemberCounter[], false>({ method: 'GET', path: '/servers/{name}/members/{username}/counters', ok: arr(ref(() => decode.MemberCounter)), paged: false }),
-  mentions: op<{ name: string }, { q?: string | null; channel_id?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/servers/{name}/mentions', ok: arr(ref(() => decode.UserRef)), paged: false }),
-  mesh_devices: op<never, never, never, MeshDevices, false>({ method: 'GET', path: '/mesh/devices', ok: ref(() => decode.MeshDevices), paged: false }),
-  mesh_pairings: op<{ scope: string }, { after?: number | null }, never, MeshMembers, false>({ method: 'GET', path: '/mesh/scopes/{scope}/pairings', ok: ref(() => decode.MeshMembers), paged: false }),
-  mesh_settings: op<never, never, never, MeshSettings, false>({ method: 'GET', path: '/mesh/settings', ok: ref(() => decode.MeshSettings), paged: false }),
-  mesh_uplink: op<never, never, MeshUpload, MeshResults, false>({ method: 'POST', path: '/mesh/uplink', ok: ref(() => decode.MeshResults), paged: false }),
-  message_locations: op<never, never, LocateBatchReq, MessageLocation[], false>({ method: 'POST', path: '/messages/locations', ok: arr(ref(() => decode.MessageLocation)), paged: false }),
-  message_lookup: op<{ id: number }, { preview?: boolean | null }, never, LocationResult, false>({ method: 'GET', path: '/messages/{id}/location', ok: ref(() => decode.LocationResult), paged: false }),
-  metadata: op<{ id: string }, never, never, RoomMetadata, false>({ method: 'GET', path: '/widgets/{id}/room', ok: ref(() => decode.RoomMetadata), paged: false }),
+  link_previews: op<never, never, LinkPreviewsReq, LinkPreview[], false>({ method: 'POST', path: '/link_previews', ok: arr(decode.LinkPreview), paged: false }),
+  list_applications: op<never, never, never, ApplicationSummary[], false>({ method: 'GET', path: '/applications', ok: arr(decode.ApplicationSummary), paged: false }),
+  list_audit: op<{ name: string }, { action?: string | null; actor?: string | null; target?: string | null; from?: number | null; to?: number | null; cursor?: string | null; limit?: number | null }, never, AuditEntry[], true>({ method: 'GET', path: '/servers/{name}/audit', ok: arr(decode.AuditEntry), paged: true }),
+  list_automations: op<{ name: string }, never, never, ServerAutomations, false>({ method: 'GET', path: '/servers/{name}/automations', ok: decode.ServerAutomations, paged: false }),
+  list_backups: op<never, never, never, BackupEntry[], false>({ method: 'GET', path: '/me/p2p_backup', ok: arr(decode.BackupEntry), paged: false }),
+  list_bans: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null }, never, ServerBan[], true>({ method: 'GET', path: '/servers/{name}/bans', ok: arr(decode.ServerBan), paged: true }),
+  list_blocks: op<never, { cursor?: string | null; limit?: number | null; q?: string | null }, never, BlockedUser[], true>({ method: 'GET', path: '/blocks', ok: arr(decode.BlockedUser), paged: true }),
+  list_category_perms: op<{ id: number }, { limit?: number | null; cursor?: string | null }, never, ChannelPerm[], true>({ method: 'GET', path: '/categories/{id}/perms', ok: arr(decode.ChannelPerm), paged: true }),
+  list_channel_perms: op<{ id: number }, { limit?: number | null; cursor?: string | null }, never, ChannelPerm[], true>({ method: 'GET', path: '/channels/{id}/perms', ok: arr(decode.ChannelPerm), paged: true }),
+  list_commands: op<{ name: string }, never, never, CommandList, false>({ method: 'GET', path: '/servers/{name}/commands', ok: decode.CommandList, paged: false }),
+  list_copies: op<never, { cursor?: string | null }, never, PlacementCopies, false>({ method: 'GET', path: '/admin/copies', ok: decode.PlacementCopies, paged: false }),
+  list_deliveries: op<{ name: string; id: number }, never, never, Delivery[], false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks/{id}/deliveries', ok: arr(decode.Delivery), paged: false }),
+  list_dms: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; ids?: string | null; sort?: 'recent' | 'oldest' | 'name' | null; friends?: boolean | null }, never, DmSummary[], true>({ method: 'GET', path: '/dms', ok: arr(decode.DmSummary), paged: true }),
+  list_events: op<{ id: number }, { cursor?: string | null }, never, ReportEvent[], true>({ method: 'GET', path: '/reports/{id}/events', ok: arr(decode.ReportEvent), paged: true }),
+  list_followers: op<{ id: number }, { after?: number | null }, never, FollowerPage, false>({ method: 'GET', path: '/channels/{id}/followers', ok: decode.FollowerPage, paged: false }),
+  list_follows: op<{ id: number }, { after?: number | null }, never, FollowPage, false>({ method: 'GET', path: '/channels/{id}/follows', ok: decode.FollowPage, paged: false }),
+  list_friends: op<never, { cursor?: string | null; limit?: number | null; q?: string | null; online?: boolean | null }, never, Friend[], true>({ method: 'GET', path: '/friends', ok: arr(decode.Friend), paged: true }),
+  list_groups: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportGroup[], true>({ method: 'GET', path: '/servers/{name}/reports/groups', ok: arr(decode.ReportGroup), paged: true }),
+  list_hooks: op<never, never, never, P2pHook[], false>({ method: 'GET', path: '/p2p/hooks', ok: arr(decode.P2pHook), paged: false }),
+  list_identities: op<never, never, never, IdentityRecord[], false>({ method: 'GET', path: '/me/p2p_identity', ok: arr(decode.IdentityRecord), paged: false }),
+  list_inbox: op<never, { include?: string | null; unread?: boolean | null; kind?: InboxFilter | null; server?: string | null; dms?: boolean | null; cursor?: string | null; limit?: number | null }, never, InboxPage, false>({ method: 'GET', path: '/inbox', ok: decode.InboxPage, paged: false }),
+  list_interacted: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; channel_id?: number | null }, never, UserRef[], true>({ method: 'GET', path: '/servers/{name}/interacted', ok: arr(decode.UserRef), paged: true }),
+  list_jobs: op<never, never, never, BulkJob[], false>({ method: 'GET', path: '/messages/bulk_delete/jobs', ok: arr(decode.BulkJob), paged: false }),
+  list_listings: op<never, never, never, P2pListing[], false>({ method: 'GET', path: '/p2p/listings', ok: arr(decode.P2pListing), paged: false }),
+  list_member_notes: op<{ name: string; username: string }, never, never, MemberNote[], false>({ method: 'GET', path: '/servers/{name}/members/{username}/notes', ok: arr(decode.MemberNote), paged: false }),
+  list_members: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; usernames?: string[] | null; q?: string | null; admins?: boolean | null; suggest?: boolean | null; role?: number | null; top_hoisted?: boolean | null; unhoisted?: boolean | null; channel_id?: number | null }, never, Member[], true>({ method: 'GET', path: '/servers/{name}/members', ok: arr(decode.Member), paged: true }),
+  list_mutes: op<{ name: string }, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/servers/{name}/report_mutes', ok: arr(decode.MutedReporter), paged: true }),
+  list_my_servers: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; names?: string[] | null }, never, ServerSummary[], true>({ method: 'GET', path: '/me/servers', ok: arr(decode.ServerSummary), paged: true }),
+  list_notices: op<never, { before?: number | null; limit?: number | null }, never, NoticePage, false>({ method: 'GET', path: '/me/notices', ok: decode.NoticePage, paged: false }),
+  list_out_deliveries: op<{ id: number }, never, never, Delivery[], false>({ method: 'GET', path: '/p2p/out_hooks/{id}/deliveries', ok: arr(decode.Delivery), paged: false }),
+  list_out_hooks: op<never, never, never, P2pOutList, false>({ method: 'GET', path: '/p2p/out_hooks', ok: decode.P2pOutList, paged: false }),
+  list_outgoing: op<{ name: string }, never, never, OutgoingList, false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks', ok: decode.OutgoingList, paged: false }),
+  list_partners: op<{ name: string }, never, never, Partners, false>({ method: 'GET', path: '/servers/{name}/federation/partners', ok: decode.Partners, paged: false }),
+  list_passwords: op<{ name: string }, { created_by?: string | null; before?: number | null; ended?: number | null; cursor?: number | null; earlier_before?: number | null; limit?: number | null }, never, ServerPasswords, false>({ method: 'GET', path: '/servers/{name}/passwords', ok: decode.ServerPasswords, paged: false }),
+  list_posts: op<{ id: number }, never, never, P2pHookPost[], false>({ method: 'GET', path: '/p2p/hooks/{id}/posts', ok: arr(decode.P2pHookPost), paged: false }),
+  list_reactors: op<{ id: number; emoji: string }, { limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/messages/{id}/reactions/{emoji}', ok: arr(decode.UserRef), paged: false }),
+  list_reminders: op<never, { after?: string | null }, never, ReminderPage, false>({ method: 'GET', path: '/me/reminders', ok: decode.ReminderPage, paged: false }),
+  list_reports: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/servers/{name}/reports', ok: arr(decode.ReportRow), paged: true }),
+  list_requests: op<never, { incoming?: boolean | null; cursor?: string | null; limit?: number | null }, never, FriendRequest[], true>({ method: 'GET', path: '/friends/requests', ok: arr(decode.FriendRequest), paged: true }),
+  list_runs: op<{ name: string; id: number }, { before?: number | null; limit?: number | null }, never, AutomationRuns, false>({ method: 'GET', path: '/servers/{name}/automations/{id}/runs', ok: decode.AutomationRuns, paged: false }),
+  list_scheduled: op<never, { scope?: string | null; status?: string | null; after?: string | null; limit?: number | null }, never, ScheduledPage, false>({ method: 'GET', path: '/me/scheduled', ok: decode.ScheduledPage, paged: false }),
+  list_seal_jobs: op<never, { place: string }, never, SealJob[], false>({ method: 'GET', path: '/seal_jobs', ok: arr(decode.SealJob), paged: false }),
+  list_shares: op<never, never, never, ConfigShare[], false>({ method: 'GET', path: '/config_shares', ok: arr(decode.ConfigShare), paged: false }),
+  list_tickets: op<{ name: string }, { status?: string | null; before?: number | null }, never, TicketPage, false>({ method: 'GET', path: '/servers/{name}/tickets', ok: decode.TicketPage, paged: false }),
+  list_tokens: op<never, never, never, PersonalToken[], false>({ method: 'GET', path: '/me/tokens', ok: arr(decode.PersonalToken), paged: false }),
+  list_versions: op<{ ik: string }, never, never, BackupVersion[], false>({ method: 'GET', path: '/me/p2p_backup/{ik}/versions', ok: arr(decode.BackupVersion), paged: false }),
+  list_voters: op<{ id: number }, { option?: number | null; cursor?: string | null; limit?: number | null }, never, PollVoter[], true>({ method: 'GET', path: '/polls/{id}/voters', ok: arr(decode.PollVoter), paged: true }),
+  list_waiting: op<{ name: string }, { cursor?: string | null; limit?: number | null }, never, WaitingMember[], true>({ method: 'GET', path: '/servers/{name}/waiting', ok: arr(decode.WaitingMember), paged: true }),
+  list_webhooks: op<{ name: string }, never, never, Webhook[], false>({ method: 'GET', path: '/servers/{name}/webhooks', ok: arr(decode.Webhook), paged: false }),
+  locations: op<{ id: string }, never, LocateBatchReq, MessageLocation[], false>({ method: 'POST', path: '/widgets/{id}/locations', ok: arr(decode.MessageLocation), paged: false }),
+  login: op<never, never, LoginReq, AuthResp, false>({ method: 'POST', path: '/auth/login', ok: decode.AuthResp, paged: false }),
+  logout: op<never, never, never, LogoutResp, false>({ method: 'POST', path: '/auth/logout', ok: decode.LogoutResp, paged: false }),
+  logout_deliveries: op<{ id: string }, never, never, LogoutDelivery[], false>({ method: 'GET', path: '/applications/{id}/deliveries', ok: arr(decode.LogoutDelivery), paged: false }),
+  lower_hands: op<{ id: number }, { username?: string | null }, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/stage/hands', ok: decode.OkResp, paged: false }),
+  make_standing_invite: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'POST', path: '/servers/{name}/invite', ok: decode.InviteLinkInfo, paged: false }),
+  mark_notices_seen: op<never, never, NoticesSeenReq, OkResp, false>({ method: 'POST', path: '/me/notices/seen', ok: decode.OkResp, paged: false }),
+  mark_read: op<never, never, ReadReq, ReadState, false>({ method: 'POST', path: '/read', ok: decode.ReadState, paged: false }),
+  mark_read_batch: op<never, never, ReadBatchReq, OkResp, false>({ method: 'POST', path: '/read/batch', ok: decode.OkResp, paged: false }),
+  mark_seen: op<never, never, SeenReq, OkResp, false>({ method: 'POST', path: '/friends/seen', ok: decode.OkResp, paged: false }),
+  mark_unread: op<never, never, UnreadReq, ReadState, false>({ method: 'POST', path: '/read/unread', ok: decode.ReadState, paged: false }),
+  me: op<never, never, never, AccountView, false>({ method: 'GET', path: '/me', ok: decode.AccountView, paged: false }),
+  media_cookie: op<never, never, never, MediaCookie, false>({ method: 'POST', path: '/me/media_cookie', ok: decode.MediaCookie, paged: false }),
+  media_where: op<{ id: string }, never, never, MediaPlacement, false>({ method: 'GET', path: '/media/{id}/where', ok: decode.MediaPlacement, paged: false }),
+  member_counters: op<{ name: string; username: string }, never, never, MemberCounter[], false>({ method: 'GET', path: '/servers/{name}/members/{username}/counters', ok: arr(decode.MemberCounter), paged: false }),
+  mentions: op<{ name: string }, { q?: string | null; channel_id?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/servers/{name}/mentions', ok: arr(decode.UserRef), paged: false }),
+  mesh_devices: op<never, never, never, MeshDevices, false>({ method: 'GET', path: '/mesh/devices', ok: decode.MeshDevices, paged: false }),
+  mesh_pairings: op<{ scope: string }, { after?: number | null }, never, MeshMembers, false>({ method: 'GET', path: '/mesh/scopes/{scope}/pairings', ok: decode.MeshMembers, paged: false }),
+  mesh_settings: op<never, never, never, MeshSettings, false>({ method: 'GET', path: '/mesh/settings', ok: decode.MeshSettings, paged: false }),
+  mesh_uplink: op<never, never, MeshUpload, MeshResults, false>({ method: 'POST', path: '/mesh/uplink', ok: decode.MeshResults, paged: false }),
+  message_locations: op<never, never, LocateBatchReq, MessageLocation[], false>({ method: 'POST', path: '/messages/locations', ok: arr(decode.MessageLocation), paged: false }),
+  message_lookup: op<{ id: number }, { preview?: boolean | null }, never, LocationResult, false>({ method: 'GET', path: '/messages/{id}/location', ok: decode.LocationResult, paged: false }),
+  metadata: op<{ id: string }, never, never, RoomMetadata, false>({ method: 'GET', path: '/widgets/{id}/room', ok: decode.RoomMetadata, paged: false }),
   moderators_without_two_factor: op<{ name: string }, never, never, string[], false>({ method: 'GET', path: '/servers/{name}/moderators_without_two_factor', ok: arr(str()), paged: false }),
-  mute_guest: op<{ name: string; guest: string }, never, never, OkResp, false>({ method: 'PUT', path: '/servers/{name}/voice/{guest}/mute', ok: ref(() => decode.OkResp), paged: false }),
-  mute_member: op<{ id: number; username: string }, never, RoomMuteRequest, OkResp, false>({ method: 'PUT', path: '/channels/{id}/room/mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  mute_reporter: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/servers/{name}/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  my_open: op<never, { cursor?: string | null }, never, OpenCount[], true>({ method: 'GET', path: '/reports/open', ok: arr(ref(() => decode.OpenCount)), paged: true }),
-  my_presence: op<never, never, never, PresenceChoices, false>({ method: 'GET', path: '/me/presence', ok: ref(() => decode.PresenceChoices), paged: false }),
-  narrow_grant: op<{ id: number }, never, NarrowGrant, ConnectedApplication, false>({ method: 'PATCH', path: '/me/grants/{id}', ok: ref(() => decode.ConnectedApplication), paged: false }),
-  network_self: op<never, never, never, NetworkSelf, false>({ method: 'GET', path: '/network/self', ok: ref(() => decode.NetworkSelf), paged: false }),
-  notify_me: op<{ id: number }, never, never, RoomEventInterest, false>({ method: 'PUT', path: '/events/{id}/interest', ok: ref(() => decode.RoomEventInterest), paged: false }),
-  offer_speaker: op<{ id: number }, never, SpeakerRequest, OkResp, false>({ method: 'POST', path: '/channels/{id}/stage/speakers', ok: ref(() => decode.OkResp), paged: false }),
-  open: op<{ id: string }, never, WidgetOpen, Session, false>({ method: 'POST', path: '/widgets/{id}/session', ok: ref(() => decode.Session), paged: false }),
+  mute_guest: op<{ name: string; guest: string }, never, never, OkResp, false>({ method: 'PUT', path: '/servers/{name}/voice/{guest}/mute', ok: decode.OkResp, paged: false }),
+  mute_member: op<{ id: number; username: string }, never, RoomMuteRequest, OkResp, false>({ method: 'PUT', path: '/channels/{id}/room/mutes/{username}', ok: decode.OkResp, paged: false }),
+  mute_reporter: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/servers/{name}/report_mutes/{username}', ok: decode.OkResp, paged: false }),
+  my_open: op<never, { cursor?: string | null }, never, OpenCount[], true>({ method: 'GET', path: '/reports/open', ok: arr(decode.OpenCount), paged: true }),
+  my_presence: op<never, never, never, PresenceChoices, false>({ method: 'GET', path: '/me/presence', ok: decode.PresenceChoices, paged: false }),
+  narrow_grant: op<{ id: number }, never, NarrowGrant, ConnectedApplication, false>({ method: 'PATCH', path: '/me/grants/{id}', ok: decode.ConnectedApplication, paged: false }),
+  network_self: op<never, never, never, NetworkSelf, false>({ method: 'GET', path: '/network/self', ok: decode.NetworkSelf, paged: false }),
+  notify_me: op<{ id: number }, never, never, RoomEventInterest, false>({ method: 'PUT', path: '/events/{id}/interest', ok: decode.RoomEventInterest, paged: false }),
+  offer_speaker: op<{ id: number }, never, SpeakerRequest, OkResp, false>({ method: 'POST', path: '/channels/{id}/stage/speakers', ok: decode.OkResp, paged: false }),
+  open: op<{ id: string }, never, WidgetOpen, Session, false>({ method: 'POST', path: '/widgets/{id}/session', ok: decode.Session, paged: false }),
   open_device_media: op<{ id: string; pin: string }, never, Blob, never, false>({ method: 'POST', path: '/media/{id}/device-pins/{pin}/open', ok: null, paged: false }),
-  open_dm: op<never, never, OpenDmReq, DmSummary, false>({ method: 'POST', path: '/dms', ok: ref(() => decode.DmSummary), paged: false }),
+  open_dm: op<never, never, OpenDmReq, DmSummary, false>({ method: 'POST', path: '/dms', ok: decode.DmSummary, paged: false }),
   open_ipfs_media: op<{ id: string; pin: string }, never, IpfsRead, never, false>({ method: 'POST', path: '/media/{id}/ipfs/{pin}/open', ok: null, paged: false }),
-  open_workspace: op<{ app: number }, never, never, WorkspaceApp, false>({ method: 'POST', path: '/apps/{app}/open', ok: ref(() => decode.WorkspaceApp), paged: false }),
-  p2p_binding: op<never, never, BindingRequest, Binding, false>({ method: 'POST', path: '/identity/p2p_binding', ok: ref(() => decode.Binding), paged: false }),
-  pair_mesh_device: op<never, never, MeshPair, MeshPaired, false>({ method: 'POST', path: '/mesh/devices', ok: ref(() => decode.MeshPaired), paged: false }),
-  patch_fed_report: op<{ id: number }, never, ReportPatch, FedReport, false>({ method: 'PATCH', path: '/admin/fed/reports/{id}', ok: ref(() => decode.FedReport), paged: false }),
-  patch_me: op<never, never, MePatch, MeUpdated, false>({ method: 'PATCH', path: '/me', ok: ref(() => decode.MeUpdated), paged: false }),
-  patch_placement_group: op<{ key: string }, never, PlacementEdit, PlacementEntry, false>({ method: 'PATCH', path: '/admin/placement/groups/{key}', ok: ref(() => decode.PlacementEntry), paged: false }),
-  patch_privacy: op<never, never, PrivacyPatch, Privacy, false>({ method: 'PATCH', path: '/me/privacy', ok: ref(() => decode.Privacy), paged: false }),
-  patch_profile: op<{ name: string }, never, ServerProfilePatch, ServerProfile, false>({ method: 'PATCH', path: '/servers/{name}/profile', ok: ref(() => decode.ServerProfile), paged: false }),
-  patch_report: op<{ id: number }, never, ReportPatch, ReportRow, false>({ method: 'PATCH', path: '/reports/{id}', ok: ref(() => decode.ReportRow), paged: false }),
-  patch_token: op<{ id: number }, never, PatchToken, PersonalToken, false>({ method: 'PATCH', path: '/me/tokens/{id}', ok: ref(() => decode.PersonalToken), paged: false }),
-  pause: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/pause-guest', ok: ref(() => decode.OkResp), paged: false }),
-  pause_automations: op<{ name: string }, never, PauseAutomations, ServerAutomations, false>({ method: 'PUT', path: '/servers/{name}/automations/paused', ok: ref(() => decode.ServerAutomations), paged: false }),
-  pause_invites: op<{ name: string }, never, PauseInvites, JoinPause, false>({ method: 'PUT', path: '/servers/{name}/invites/pause', ok: ref(() => decode.JoinPause), paged: false }),
-  pick_channels: op<{ name: string }, never, ChannelPicks, MyOnboarding, false>({ method: 'PUT', path: '/servers/{name}/onboarding/channels', ok: ref(() => decode.MyOnboarding), paged: false }),
+  open_workspace: op<{ app: number }, never, never, WorkspaceApp, false>({ method: 'POST', path: '/apps/{app}/open', ok: decode.WorkspaceApp, paged: false }),
+  p2p_binding: op<never, never, BindingRequest, Binding, false>({ method: 'POST', path: '/identity/p2p_binding', ok: decode.Binding, paged: false }),
+  pair_mesh_device: op<never, never, MeshPair, MeshPaired, false>({ method: 'POST', path: '/mesh/devices', ok: decode.MeshPaired, paged: false }),
+  patch_fed_report: op<{ id: number }, never, ReportPatch, FedReport, false>({ method: 'PATCH', path: '/admin/fed/reports/{id}', ok: decode.FedReport, paged: false }),
+  patch_me: op<never, never, MePatch, MeUpdated, false>({ method: 'PATCH', path: '/me', ok: decode.MeUpdated, paged: false }),
+  patch_placement_group: op<{ key: string }, never, PlacementEdit, PlacementEntry, false>({ method: 'PATCH', path: '/admin/placement/groups/{key}', ok: decode.PlacementEntry, paged: false }),
+  patch_privacy: op<never, never, PrivacyPatch, Privacy, false>({ method: 'PATCH', path: '/me/privacy', ok: decode.Privacy, paged: false }),
+  patch_profile: op<{ name: string }, never, ServerProfilePatch, ServerProfile, false>({ method: 'PATCH', path: '/servers/{name}/profile', ok: decode.ServerProfile, paged: false }),
+  patch_report: op<{ id: number }, never, ReportPatch, ReportRow, false>({ method: 'PATCH', path: '/reports/{id}', ok: decode.ReportRow, paged: false }),
+  patch_token: op<{ id: number }, never, PatchToken, PersonalToken, false>({ method: 'PATCH', path: '/me/tokens/{id}', ok: decode.PersonalToken, paged: false }),
+  pause: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/pause-guest', ok: decode.OkResp, paged: false }),
+  pause_automations: op<{ name: string }, never, PauseAutomations, ServerAutomations, false>({ method: 'PUT', path: '/servers/{name}/automations/paused', ok: decode.ServerAutomations, paged: false }),
+  pause_invites: op<{ name: string }, never, PauseInvites, JoinPause, false>({ method: 'PUT', path: '/servers/{name}/invites/pause', ok: decode.JoinPause, paged: false }),
+  pick_channels: op<{ name: string }, never, ChannelPicks, MyOnboarding, false>({ method: 'PUT', path: '/servers/{name}/onboarding/channels', ok: decode.MyOnboarding, paged: false }),
   pin_device_media: op<{ id: string }, never, DevicePinRequest, never, false>({ method: 'POST', path: '/media/{id}/device-pins', ok: null, paged: false }),
-  pin_ipfs_media: op<{ id: string }, never, IpfsPinRequest, IpfsPin, false>({ method: 'POST', path: '/media/{id}/ipfs', ok: ref(() => decode.IpfsPin), paged: false }),
-  pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
+  pin_ipfs_media: op<{ id: string }, never, IpfsPinRequest, IpfsPin, false>({ method: 'POST', path: '/media/{id}/ipfs', ok: decode.IpfsPin, paged: false }),
+  pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: decode.OkResp, paged: false }),
   pipe: op<never, { id: string; to: string; kind?: string | null; answer?: number | null }, never, never, false>({ method: 'GET', path: '/p2p/pipe', ok: null, paged: false }),
-  place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(ref(() => decode.PlaceLocation))), paged: false }),
-  place_server: op<{ name: string }, never, PlacementMove, OkResp, false>({ method: 'PUT', path: '/admin/placement/servers/{name}', ok: ref(() => decode.OkResp), paged: false }),
-  placement_group: op<{ key: string }, never, never, PlacementEntry, false>({ method: 'GET', path: '/admin/placement/groups/{key}', ok: ref(() => decode.PlacementEntry), paged: false }),
-  placement_groups: op<never, never, never, PlacementGroups, false>({ method: 'GET', path: '/admin/placement/groups', ok: ref(() => decode.PlacementGroups), paged: false }),
-  placement_servers: op<{ key: string }, { cursor?: string | null }, never, PlacementServers, false>({ method: 'GET', path: '/admin/placement/groups/{key}/servers', ok: ref(() => decode.PlacementServers), paged: false }),
-  post_role_panel: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/automations/{id}/post', ok: ref(() => decode.OkResp), paged: false }),
-  pow_challenge: op<never, never, ChallengeAsk, ChallengeAnswer, false>({ method: 'POST', path: '/pow/challenge', ok: ref(() => decode.ChallengeAnswer), paged: false }),
+  place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(decode.PlaceLocation)), paged: false }),
+  place_server: op<{ name: string }, never, PlacementMove, OkResp, false>({ method: 'PUT', path: '/admin/placement/servers/{name}', ok: decode.OkResp, paged: false }),
+  placement_group: op<{ key: string }, never, never, PlacementEntry, false>({ method: 'GET', path: '/admin/placement/groups/{key}', ok: decode.PlacementEntry, paged: false }),
+  placement_groups: op<never, never, never, PlacementGroups, false>({ method: 'GET', path: '/admin/placement/groups', ok: decode.PlacementGroups, paged: false }),
+  placement_servers: op<{ key: string }, { cursor?: string | null }, never, PlacementServers, false>({ method: 'GET', path: '/admin/placement/groups/{key}/servers', ok: decode.PlacementServers, paged: false }),
+  post_role_panel: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/automations/{id}/post', ok: decode.OkResp, paged: false }),
+  pow_challenge: op<never, never, ChallengeAsk, ChallengeAnswer, false>({ method: 'POST', path: '/pow/challenge', ok: decode.ChallengeAnswer, paged: false }),
   pow_pass: op<never, never, URLSearchParams, never, false>({ method: 'POST', path: '/pow/pass', ok: null, paged: false }),
-  pow_status: op<never, never, never, TrustStatus, false>({ method: 'GET', path: '/pow/status', ok: ref(() => decode.TrustStatus), paged: false }),
-  pow_token: op<never, never, SolutionBody, TokenAnswer, false>({ method: 'POST', path: '/pow/token', ok: ref(() => decode.TokenAnswer), paged: false }),
-  press_component: op<{ id: number; cid: string }, never, PressReq, FeedbackBody, false>({ method: 'POST', path: '/messages/{id}/components/{cid}', ok: ref(() => decode.FeedbackBody), paged: false }),
+  pow_status: op<never, never, never, TrustStatus, false>({ method: 'GET', path: '/pow/status', ok: decode.TrustStatus, paged: false }),
+  pow_token: op<never, never, SolutionBody, TokenAnswer, false>({ method: 'POST', path: '/pow/token', ok: decode.TokenAnswer, paged: false }),
+  press_component: op<{ id: number; cid: string }, never, PressReq, FeedbackBody, false>({ method: 'POST', path: '/messages/{id}/components/{cid}', ok: decode.FeedbackBody, paged: false }),
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
-  preview_metadata: op<never, never, MetadataRequest, MetadataPreview, false>({ method: 'POST', path: '/applications/metadata', ok: ref(() => decode.MetadataPreview), paged: false }),
-  profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),
-  profile_posts_context: op<{ id: number }, { before?: number | null; limit?: number | null }, never, ProfilePostThread, false>({ method: 'GET', path: '/profile-posts/{id}/context', ok: ref(() => decode.ProfilePostThread), paged: false }),
-  profile_posts_create: op<never, never, NewProfilePost, ProfilePost, false>({ method: 'POST', path: '/me/posts', ok: ref(() => decode.ProfilePost), paged: false }),
-  profile_posts_delete_post: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/posts/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_delete_reaction: op<{ id: number; kind: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/profile-posts/{id}/reactions/{kind}', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_edit: op<{ id: number }, never, EditProfilePost, ProfilePost, false>({ method: 'PATCH', path: '/me/posts/{id}', ok: ref(() => decode.ProfilePost), paged: false }),
-  profile_posts_follow: op<{ username: string }, { server?: string | null }, never, OkResp, false>({ method: 'PUT', path: '/users/{username}/follow', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_follow_tag: op<{ tag: string }, never, never, OkResp, false>({ method: 'PUT', path: '/me/following/tags/{tag}', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_followed_accounts: op<never, { before?: string | null; limit?: number | null; server?: string | null }, never, FollowedAccounts, false>({ method: 'GET', path: '/me/following', ok: ref(() => decode.FollowedAccounts), paged: false }),
-  profile_posts_following: op<never, { before?: number | null; limit?: number | null; server?: string | null }, never, FollowingPosts, false>({ method: 'GET', path: '/me/following/posts', ok: ref(() => decode.FollowingPosts), paged: false }),
-  profile_posts_get_post: op<{ username: string; id: number }, { server?: string | null }, never, ProfilePost, false>({ method: 'GET', path: '/users/{username}/posts/{id}', ok: ref(() => decode.ProfilePost), paged: false }),
-  profile_posts_list: op<{ username: string }, { before?: number | null; limit?: number | null; server?: string | null }, never, ProfilePosts, false>({ method: 'GET', path: '/users/{username}/posts', ok: ref(() => decode.ProfilePosts), paged: false }),
+  preview_metadata: op<never, never, MetadataRequest, MetadataPreview, false>({ method: 'POST', path: '/applications/metadata', ok: decode.MetadataPreview, paged: false }),
+  profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: decode.Profile, paged: false }),
+  profile_posts_context: op<{ id: number }, { before?: number | null; limit?: number | null }, never, ProfilePostThread, false>({ method: 'GET', path: '/profile-posts/{id}/context', ok: decode.ProfilePostThread, paged: false }),
+  profile_posts_create: op<never, never, NewProfilePost, ProfilePost, false>({ method: 'POST', path: '/me/posts', ok: decode.ProfilePost, paged: false }),
+  profile_posts_delete_post: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/posts/{id}', ok: decode.OkResp, paged: false }),
+  profile_posts_delete_reaction: op<{ id: number; kind: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/profile-posts/{id}/reactions/{kind}', ok: decode.OkResp, paged: false }),
+  profile_posts_edit: op<{ id: number }, never, EditProfilePost, ProfilePost, false>({ method: 'PATCH', path: '/me/posts/{id}', ok: decode.ProfilePost, paged: false }),
+  profile_posts_follow: op<{ username: string }, { server?: string | null }, never, OkResp, false>({ method: 'PUT', path: '/users/{username}/follow', ok: decode.OkResp, paged: false }),
+  profile_posts_follow_tag: op<{ tag: string }, never, never, OkResp, false>({ method: 'PUT', path: '/me/following/tags/{tag}', ok: decode.OkResp, paged: false }),
+  profile_posts_followed_accounts: op<never, { before?: string | null; limit?: number | null; server?: string | null }, never, FollowedAccounts, false>({ method: 'GET', path: '/me/following', ok: decode.FollowedAccounts, paged: false }),
+  profile_posts_following: op<never, { before?: number | null; limit?: number | null; server?: string | null }, never, FollowingPosts, false>({ method: 'GET', path: '/me/following/posts', ok: decode.FollowingPosts, paged: false }),
+  profile_posts_get_post: op<{ username: string; id: number }, { server?: string | null }, never, ProfilePost, false>({ method: 'GET', path: '/users/{username}/posts/{id}', ok: decode.ProfilePost, paged: false }),
+  profile_posts_list: op<{ username: string }, { before?: number | null; limit?: number | null; server?: string | null }, never, ProfilePosts, false>({ method: 'GET', path: '/users/{username}/posts', ok: decode.ProfilePosts, paged: false }),
   profile_posts_media: op<{ username: string; id: number }, { revision: string; server?: string | null }, never, never, false>({ method: 'GET', path: '/users/{username}/posts/{id}/media', ok: null, paged: false }),
-  profile_posts_mute: op<{ username: string }, { server?: string | null }, never, OkResp, false>({ method: 'PUT', path: '/me/posts/muted/{username}', ok: ref(() => decode.OkResp), paged: false }),
+  profile_posts_mute: op<{ username: string }, { server?: string | null }, never, OkResp, false>({ method: 'PUT', path: '/me/posts/muted/{username}', ok: decode.OkResp, paged: false }),
   profile_posts_muted: op<never, never, never, string[], false>({ method: 'GET', path: '/me/posts/muted', ok: arr(str()), paged: false }),
-  profile_posts_notices: op<never, { before?: number | null; limit?: number | null; server?: string | null }, never, ProfilePostNotices, false>({ method: 'GET', path: '/profile-posts/notices', ok: ref(() => decode.ProfilePostNotices), paged: false }),
-  profile_posts_notices_read: op<never, { server?: string | null }, ProfilePostNoticeRead, OkResp, false>({ method: 'PUT', path: '/profile-posts/notices/read', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_poll_close: op<{ id: number }, never, never, ProfilePoll, false>({ method: 'POST', path: '/profile-posts/{id}/poll/close', ok: ref(() => decode.ProfilePoll), paged: false }),
-  profile_posts_poll_vote: op<{ id: number }, never, ProfilePollVote, ProfilePoll, false>({ method: 'PUT', path: '/profile-posts/{id}/poll/vote', ok: ref(() => decode.ProfilePoll), paged: false }),
-  profile_posts_put_reaction: op<{ id: number; kind: string }, { server?: string | null }, never, OkResp, false>({ method: 'PUT', path: '/profile-posts/{id}/reactions/{kind}', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_remote_follow: op<{ host: string; username: string }, never, RemoteProfileFollow, OkResp, false>({ method: 'PUT', path: '/profile-posts/remote/{host}/{username}/follow', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_remote_following: op<never, never, never, RemoteFollowing, false>({ method: 'GET', path: '/profile-posts/remote/following', ok: ref(() => decode.RemoteFollowing), paged: false }),
-  profile_posts_remote_read: op<{ host: string; username: string }, { before?: number | null; limit?: number | null; server?: string | null }, never, RemoteProfilePosts, false>({ method: 'GET', path: '/profile-posts/remote/{host}/{username}', ok: ref(() => decode.RemoteProfilePosts), paged: false }),
-  profile_posts_remote_unfollow: op<{ host: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/profile-posts/remote/{host}/{username}/follow', ok: ref(() => decode.OkResp), paged: false }),
+  profile_posts_notices: op<never, { before?: number | null; limit?: number | null; server?: string | null }, never, ProfilePostNotices, false>({ method: 'GET', path: '/profile-posts/notices', ok: decode.ProfilePostNotices, paged: false }),
+  profile_posts_notices_read: op<never, { server?: string | null }, ProfilePostNoticeRead, OkResp, false>({ method: 'PUT', path: '/profile-posts/notices/read', ok: decode.OkResp, paged: false }),
+  profile_posts_poll_close: op<{ id: number }, never, never, ProfilePoll, false>({ method: 'POST', path: '/profile-posts/{id}/poll/close', ok: decode.ProfilePoll, paged: false }),
+  profile_posts_poll_vote: op<{ id: number }, never, ProfilePollVote, ProfilePoll, false>({ method: 'PUT', path: '/profile-posts/{id}/poll/vote', ok: decode.ProfilePoll, paged: false }),
+  profile_posts_put_reaction: op<{ id: number; kind: string }, { server?: string | null }, never, OkResp, false>({ method: 'PUT', path: '/profile-posts/{id}/reactions/{kind}', ok: decode.OkResp, paged: false }),
+  profile_posts_remote_follow: op<{ host: string; username: string }, never, RemoteProfileFollow, OkResp, false>({ method: 'PUT', path: '/profile-posts/remote/{host}/{username}/follow', ok: decode.OkResp, paged: false }),
+  profile_posts_remote_following: op<never, never, never, RemoteFollowing, false>({ method: 'GET', path: '/profile-posts/remote/following', ok: decode.RemoteFollowing, paged: false }),
+  profile_posts_remote_read: op<{ host: string; username: string }, { before?: number | null; limit?: number | null; server?: string | null }, never, RemoteProfilePosts, false>({ method: 'GET', path: '/profile-posts/remote/{host}/{username}', ok: decode.RemoteProfilePosts, paged: false }),
+  profile_posts_remote_unfollow: op<{ host: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/profile-posts/remote/{host}/{username}/follow', ok: decode.OkResp, paged: false }),
   profile_posts_rss: op<{ username: string }, never, never, never, false>({ method: 'GET', path: '/users/{username}/posts.rss', ok: null, paged: false }),
-  profile_posts_saved: op<{ kind: string }, { before?: number | null; limit?: number | null; server?: string | null }, never, FollowingPosts, false>({ method: 'GET', path: '/me/posts/saved/{kind}', ok: ref(() => decode.FollowingPosts), paged: false }),
-  profile_posts_search: op<never, { q?: string | null; tag?: string | null; followed?: boolean | null; before?: number | null; limit?: number | null }, never, FollowingPosts, false>({ method: 'GET', path: '/profile-posts/search', ok: ref(() => decode.FollowingPosts), paged: false }),
-  profile_posts_tags: op<never, { q?: string | null; followed?: boolean | null; before?: string | null; limit?: number | null }, never, ProfileTags, false>({ method: 'GET', path: '/profile-posts/tags', ok: ref(() => decode.ProfileTags), paged: false }),
-  profile_posts_unfollow: op<{ username: string }, { server?: string | null }, never, OkResp, false>({ method: 'DELETE', path: '/users/{username}/follow', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_unfollow_tag: op<{ tag: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/following/tags/{tag}', ok: ref(() => decode.OkResp), paged: false }),
-  profile_posts_unmute: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/posts/muted/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  prove_device: op<{ name: string }, never, DeviceProof, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/pow', ok: ref(() => decode.MyOnboarding), paged: false }),
+  profile_posts_saved: op<{ kind: string }, { before?: number | null; limit?: number | null; server?: string | null }, never, FollowingPosts, false>({ method: 'GET', path: '/me/posts/saved/{kind}', ok: decode.FollowingPosts, paged: false }),
+  profile_posts_search: op<never, { q?: string | null; tag?: string | null; followed?: boolean | null; before?: number | null; limit?: number | null }, never, FollowingPosts, false>({ method: 'GET', path: '/profile-posts/search', ok: decode.FollowingPosts, paged: false }),
+  profile_posts_tags: op<never, { q?: string | null; followed?: boolean | null; before?: string | null; limit?: number | null }, never, ProfileTags, false>({ method: 'GET', path: '/profile-posts/tags', ok: decode.ProfileTags, paged: false }),
+  profile_posts_unfollow: op<{ username: string }, { server?: string | null }, never, OkResp, false>({ method: 'DELETE', path: '/users/{username}/follow', ok: decode.OkResp, paged: false }),
+  profile_posts_unfollow_tag: op<{ tag: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/following/tags/{tag}', ok: decode.OkResp, paged: false }),
+  profile_posts_unmute: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/posts/muted/{username}', ok: decode.OkResp, paged: false }),
+  prove_device: op<{ name: string }, never, DeviceProof, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/pow', ok: decode.MyOnboarding, paged: false }),
   provider_avatar: op<{ file: string }, { v?: number | null }, never, never, false>({ method: 'GET', path: '/avatars/{file}', ok: null, paged: false }),
-  publish_message: op<{ id: number }, never, never, Published, false>({ method: 'POST', path: '/messages/{id}/publish', ok: ref(() => decode.Published), paged: false }),
-  push_config: op<never, never, never, PushConfig, false>({ method: 'GET', path: '/push/config', ok: ref(() => decode.PushConfig), paged: false }),
-  push_out_events: op<{ id: number }, never, P2pOutEvents, P2pOutQueued, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/events', ok: ref(() => decode.P2pOutQueued), paged: false }),
-  push_rules: op<never, never, never, RulesResponse, false>({ method: 'GET', path: '/me/push/rules', ok: ref(() => decode.RulesResponse), paged: false }),
-  push_subscriptions: op<never, never, never, PushDevice[], false>({ method: 'GET', path: '/me/push/subscriptions', ok: arr(ref(() => decode.PushDevice)), paged: false }),
-  put_answers: op<{ name: string }, never, AnswersReq, MyOnboarding, false>({ method: 'PUT', path: '/servers/{name}/onboarding/answers', ok: ref(() => decode.MyOnboarding), paged: false }),
-  put_backup: op<{ ik: string }, { store?: string | null; saved?: string | null; version: number }, Blob, BackupEntry, false>({ method: 'PUT', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.BackupEntry), paged: false }),
-  put_dm_seal: op<{ id: number }, never, SealReq, OkResp, false>({ method: 'PUT', path: '/dms/{id}/seal', ok: ref(() => decode.OkResp), paged: false }),
-  put_identity: op<{ ik: string }, never, IdentityPut, IdentityRecord, false>({ method: 'PUT', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.IdentityRecord), paged: false }),
-  put_listing: op<{ room: string }, never, PutListing, OkResp, false>({ method: 'PUT', path: '/p2p/listings/{room}', ok: ref(() => decode.OkResp), paged: false }),
-  put_my_avatar: op<never, { store?: string | null; saved?: string | null; x?: number | null; y?: number | null; size?: number | null }, Blob, MeUpdated, false>({ method: 'PUT', path: '/me/avatar', ok: ref(() => decode.MeUpdated), paged: false }),
-  put_onboarding: op<{ name: string }, never, OnboardingConfig, ServerOnboarding, false>({ method: 'PUT', path: '/servers/{name}/onboarding', ok: ref(() => decode.ServerOnboarding), paged: false }),
-  put_presence: op<{ name: string }, never, PresencePatch, ServerPresence, false>({ method: 'PUT', path: '/servers/{name}/presence', ok: ref(() => decode.ServerPresence), paged: false }),
-  put_profile_avatar: op<{ name: string }, { store?: string | null; saved?: string | null; x?: number | null; y?: number | null; size?: number | null }, Blob, ServerProfile, false>({ method: 'PUT', path: '/servers/{name}/profile/avatar', ok: ref(() => decode.ServerProfile), paged: false }),
-  put_server_federation_host: op<{ name: string; host: string }, never, ServerHostChange, ServerHostResult, false>({ method: 'PUT', path: '/servers/{name}/federation/hosts/{host}', ok: ref(() => decode.ServerHostResult), paged: false }),
-  put_server_icon: op<{ name: string }, { store?: string | null; saved?: string | null; x?: number | null; y?: number | null; size?: number | null }, Blob, ServerSummaryLite, false>({ method: 'PUT', path: '/servers/{name}/icon', ok: ref(() => decode.ServerSummaryLite), paged: false }),
-  put_server_policy: op<{ pattern: string }, never, ServerPolicyChange, OkResp, false>({ method: 'PUT', path: '/admin/fed/policies/{pattern}', ok: ref(() => decode.OkResp), paged: false }),
-  put_server_storage: op<{ server: string }, never, ServerStorage, ServerStorage, false>({ method: 'PUT', path: '/servers/{server}/storage', ok: ref(() => decode.ServerStorage), paged: false }),
-  read_all: op<never, never, InboxReadAll, OkResp, false>({ method: 'POST', path: '/inbox/read_all', ok: ref(() => decode.OkResp), paged: false }),
-  read_item: op<never, never, InboxRef, OkResp, false>({ method: 'POST', path: '/inbox/read', ok: ref(() => decode.OkResp), paged: false }),
-  ready: op<never, never, never, Readiness, false>({ method: 'GET', path: '/ready', ok: ref(() => decode.Readiness), paged: false }),
-  recover: op<never, never, RecoverReq, AuthResp, false>({ method: 'POST', path: '/auth/recovery', ok: ref(() => decode.AuthResp), paged: false }),
-  recovery_status: op<never, never, never, RecoveryStatus, false>({ method: 'GET', path: '/me/recovery', ok: ref(() => decode.RecoveryStatus), paged: false }),
-  redeem_move_grant: op<never, never, MoveRedeem, AuthResp, false>({ method: 'POST', path: '/auth/move', ok: ref(() => decode.AuthResp), paged: false }),
-  register: op<never, never, RegisterReq, AuthResp, false>({ method: 'POST', path: '/auth/register', ok: ref(() => decode.AuthResp), paged: false }),
-  register_application: op<never, never, CreateApplication, RegisteredApplication, false>({ method: 'POST', path: '/applications', ok: ref(() => decode.RegisteredApplication), paged: false }),
-  register_mobile_push: op<never, never, RegisterMobile, PushDevice, false>({ method: 'POST', path: '/me/push/mobile', ok: ref(() => decode.PushDevice), paged: false }),
-  register_push_subscription: op<never, never, RegisterDevice, PushDevice, false>({ method: 'POST', path: '/me/push/subscriptions', ok: ref(() => decode.PushDevice), paged: false }),
-  registration_accounts: op<{ id: number }, { cursor?: string | null }, never, RegistrationAccounts, false>({ method: 'GET', path: '/admin/registration_codes/{id}/accounts', ok: ref(() => decode.RegistrationAccounts), paged: false }),
-  registration_codes: op<never, { cursor?: string | null }, never, RegistrationCodes, false>({ method: 'GET', path: '/admin/registration_codes', ok: ref(() => decode.RegistrationCodes), paged: false }),
+  publish_message: op<{ id: number }, never, never, Published, false>({ method: 'POST', path: '/messages/{id}/publish', ok: decode.Published, paged: false }),
+  push_config: op<never, never, never, PushConfig, false>({ method: 'GET', path: '/push/config', ok: decode.PushConfig, paged: false }),
+  push_out_events: op<{ id: number }, never, P2pOutEvents, P2pOutQueued, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/events', ok: decode.P2pOutQueued, paged: false }),
+  push_rules: op<never, never, never, RulesResponse, false>({ method: 'GET', path: '/me/push/rules', ok: decode.RulesResponse, paged: false }),
+  push_subscriptions: op<never, never, never, PushDevice[], false>({ method: 'GET', path: '/me/push/subscriptions', ok: arr(decode.PushDevice), paged: false }),
+  put_answers: op<{ name: string }, never, AnswersReq, MyOnboarding, false>({ method: 'PUT', path: '/servers/{name}/onboarding/answers', ok: decode.MyOnboarding, paged: false }),
+  put_backup: op<{ ik: string }, { store?: string | null; saved?: string | null; version: number }, Blob, BackupEntry, false>({ method: 'PUT', path: '/me/p2p_backup/{ik}', ok: decode.BackupEntry, paged: false }),
+  put_dm_seal: op<{ id: number }, never, SealReq, OkResp, false>({ method: 'PUT', path: '/dms/{id}/seal', ok: decode.OkResp, paged: false }),
+  put_identity: op<{ ik: string }, never, IdentityPut, IdentityRecord, false>({ method: 'PUT', path: '/me/p2p_identity/{ik}', ok: decode.IdentityRecord, paged: false }),
+  put_listing: op<{ room: string }, never, PutListing, OkResp, false>({ method: 'PUT', path: '/p2p/listings/{room}', ok: decode.OkResp, paged: false }),
+  put_my_avatar: op<never, { store?: string | null; saved?: string | null; x?: number | null; y?: number | null; size?: number | null }, Blob, MeUpdated, false>({ method: 'PUT', path: '/me/avatar', ok: decode.MeUpdated, paged: false }),
+  put_onboarding: op<{ name: string }, never, OnboardingConfig, ServerOnboarding, false>({ method: 'PUT', path: '/servers/{name}/onboarding', ok: decode.ServerOnboarding, paged: false }),
+  put_presence: op<{ name: string }, never, PresencePatch, ServerPresence, false>({ method: 'PUT', path: '/servers/{name}/presence', ok: decode.ServerPresence, paged: false }),
+  put_profile_avatar: op<{ name: string }, { store?: string | null; saved?: string | null; x?: number | null; y?: number | null; size?: number | null }, Blob, ServerProfile, false>({ method: 'PUT', path: '/servers/{name}/profile/avatar', ok: decode.ServerProfile, paged: false }),
+  put_server_federation_host: op<{ name: string; host: string }, never, ServerHostChange, ServerHostResult, false>({ method: 'PUT', path: '/servers/{name}/federation/hosts/{host}', ok: decode.ServerHostResult, paged: false }),
+  put_server_icon: op<{ name: string }, { store?: string | null; saved?: string | null; x?: number | null; y?: number | null; size?: number | null }, Blob, ServerSummaryLite, false>({ method: 'PUT', path: '/servers/{name}/icon', ok: decode.ServerSummaryLite, paged: false }),
+  put_server_policy: op<{ pattern: string }, never, ServerPolicyChange, OkResp, false>({ method: 'PUT', path: '/admin/fed/policies/{pattern}', ok: decode.OkResp, paged: false }),
+  put_server_storage: op<{ server: string }, never, ServerStorage, ServerStorage, false>({ method: 'PUT', path: '/servers/{server}/storage', ok: decode.ServerStorage, paged: false }),
+  read_all: op<never, never, InboxReadAll, OkResp, false>({ method: 'POST', path: '/inbox/read_all', ok: decode.OkResp, paged: false }),
+  read_item: op<never, never, InboxRef, OkResp, false>({ method: 'POST', path: '/inbox/read', ok: decode.OkResp, paged: false }),
+  ready: op<never, never, never, Readiness, false>({ method: 'GET', path: '/ready', ok: decode.Readiness, paged: false }),
+  recover: op<never, never, RecoverReq, AuthResp, false>({ method: 'POST', path: '/auth/recovery', ok: decode.AuthResp, paged: false }),
+  recovery_status: op<never, never, never, RecoveryStatus, false>({ method: 'GET', path: '/me/recovery', ok: decode.RecoveryStatus, paged: false }),
+  redeem_move_grant: op<never, never, MoveRedeem, AuthResp, false>({ method: 'POST', path: '/auth/move', ok: decode.AuthResp, paged: false }),
+  register: op<never, never, RegisterReq, AuthResp, false>({ method: 'POST', path: '/auth/register', ok: decode.AuthResp, paged: false }),
+  register_application: op<never, never, CreateApplication, RegisteredApplication, false>({ method: 'POST', path: '/applications', ok: decode.RegisteredApplication, paged: false }),
+  register_mobile_push: op<never, never, RegisterMobile, PushDevice, false>({ method: 'POST', path: '/me/push/mobile', ok: decode.PushDevice, paged: false }),
+  register_push_subscription: op<never, never, RegisterDevice, PushDevice, false>({ method: 'POST', path: '/me/push/subscriptions', ok: decode.PushDevice, paged: false }),
+  registration_accounts: op<{ id: number }, { cursor?: string | null }, never, RegistrationAccounts, false>({ method: 'GET', path: '/admin/registration_codes/{id}/accounts', ok: decode.RegistrationAccounts, paged: false }),
+  registration_codes: op<never, { cursor?: string | null }, never, RegistrationCodes, false>({ method: 'GET', path: '/admin/registration_codes', ok: decode.RegistrationCodes, paged: false }),
   relay_socket: op<never, { slot: string; seat: string }, never, never, false>({ method: 'GET', path: '/move/relay', ok: null, paged: false }),
   relay_stream: op<never, never, never, never, false>({ method: 'GET', path: '/relay/stream', ok: null, paged: false }),
-  relay_ticket: op<never, never, never, RelayTicket, false>({ method: 'POST', path: '/relay/ticket', ok: ref(() => decode.RelayTicket), paged: false }),
-  remote_add_option: op<{ host: string; id: number }, never, AddOptionReq, Poll, false>({ method: 'POST', path: '/remote/{host}/polls/{id}/options', ok: ref(() => decode.Poll), paged: false }),
-  remote_app_call: op<{ method: string }, never, RemoteAppCall, RemoteAppReply, false>({ method: 'POST', path: '/apps/remote/{method}', ok: ref(() => decode.RemoteAppReply), paged: false }),
-  remote_close_poll: op<{ host: string; id: number }, never, never, Poll, false>({ method: 'POST', path: '/remote/{host}/polls/{id}/close', ok: ref(() => decode.Poll), paged: false }),
-  remote_delete: op<{ host: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/remote/{host}/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  remote_edit: op<{ host: string; id: number }, never, EditReq, Message, false>({ method: 'PATCH', path: '/remote/{host}/messages/{id}', ok: ref(() => decode.Message), paged: false }),
-  remote_instance: op<{ host: string }, never, never, RemoteInstance, false>({ method: 'GET', path: '/remote/{host}/instance', ok: ref(() => decode.RemoteInstance), paged: false }),
-  remote_join: op<{ host: string; name: string }, never, RemoteJoin | null, ServerDetail, false>({ method: 'POST', path: '/remote/{host}/servers/{name}/join', ok: ref(() => decode.ServerDetail), paged: false }),
-  remote_leave: op<{ host: string; name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/remote/{host}/servers/{name}/members/@me', ok: ref(() => decode.OkResp), paged: false }),
+  relay_ticket: op<never, never, never, RelayTicket, false>({ method: 'POST', path: '/relay/ticket', ok: decode.RelayTicket, paged: false }),
+  remote_add_option: op<{ host: string; id: number }, never, AddOptionReq, Poll, false>({ method: 'POST', path: '/remote/{host}/polls/{id}/options', ok: decode.Poll, paged: false }),
+  remote_app_call: op<{ method: string }, never, RemoteAppCall, RemoteAppReply, false>({ method: 'POST', path: '/apps/remote/{method}', ok: decode.RemoteAppReply, paged: false }),
+  remote_close_poll: op<{ host: string; id: number }, never, never, Poll, false>({ method: 'POST', path: '/remote/{host}/polls/{id}/close', ok: decode.Poll, paged: false }),
+  remote_delete: op<{ host: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/remote/{host}/messages/{id}', ok: decode.OkResp, paged: false }),
+  remote_edit: op<{ host: string; id: number }, never, EditReq, Message, false>({ method: 'PATCH', path: '/remote/{host}/messages/{id}', ok: decode.Message, paged: false }),
+  remote_instance: op<{ host: string }, never, never, RemoteInstance, false>({ method: 'GET', path: '/remote/{host}/instance', ok: decode.RemoteInstance, paged: false }),
+  remote_join: op<{ host: string; name: string }, never, RemoteJoin | null, ServerDetail, false>({ method: 'POST', path: '/remote/{host}/servers/{name}/join', ok: decode.ServerDetail, paged: false }),
+  remote_leave: op<{ host: string; name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/remote/{host}/servers/{name}/members/@me', ok: decode.OkResp, paged: false }),
   remote_media: op<{ host: string; id: number }, never, never, never, false>({ method: 'GET', path: '/remote/{host}/media/{id}', ok: null, paged: false }),
-  remote_members: op<{ host: string; name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; usernames?: string[] | null; q?: string | null; admins?: boolean | null; suggest?: boolean | null; role?: number | null; top_hoisted?: boolean | null; unhoisted?: boolean | null; channel_id?: number | null }, never, Member[], false>({ method: 'GET', path: '/remote/{host}/servers/{name}/members', ok: arr(ref(() => decode.Member)), paged: false }),
-  remote_messages: op<{ host: string; id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/remote/{host}/channels/{id}/messages', ok: arr(ref(() => decode.Message)), paged: false }),
-  remote_pin: op<{ host: string; id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/remote/{host}/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
-  remote_pins: op<{ host: string; id: number }, never, never, Message[], false>({ method: 'GET', path: '/remote/{host}/channels/{id}/pins', ok: arr(ref(() => decode.Message)), paged: false }),
-  remote_poll: op<{ host: string; id: number }, never, never, Poll, false>({ method: 'GET', path: '/remote/{host}/polls/{id}', ok: ref(() => decode.Poll), paged: false }),
-  remote_react: op<{ host: string; id: number; emoji: string }, never, never, OkResp, false>({ method: 'PUT', path: '/remote/{host}/messages/{id}/reactions/{emoji}', ok: ref(() => decode.OkResp), paged: false }),
-  remote_read: op<{ host: string; id: number }, never, RemoteRead, OkResp, false>({ method: 'POST', path: '/remote/{host}/channels/{id}/read', ok: ref(() => decode.OkResp), paged: false }),
-  remote_reopen_poll: op<{ host: string; id: number }, never, never, Poll, false>({ method: 'POST', path: '/remote/{host}/polls/{id}/reopen', ok: ref(() => decode.Poll), paged: false }),
-  remote_reply: op<{ host: string; id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/remote/{host}/messages/{id}/thread', ok: ref(() => decode.Message), paged: false }),
-  remote_retract_vote: op<{ host: string; id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/remote/{host}/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
-  remote_search: op<{ host: string; id: number }, { q: string; cursor?: string | null }, never, RemoteSearchPage, false>({ method: 'GET', path: '/remote/{host}/channels/{id}/search', ok: ref(() => decode.RemoteSearchPage), paged: false }),
-  remote_send: op<{ host: string; id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/remote/{host}/channels/{id}/messages', ok: ref(() => decode.Message), paged: false }),
-  remote_server: op<{ host: string; name: string }, never, never, ServerDetail, false>({ method: 'GET', path: '/remote/{host}/servers/{name}', ok: ref(() => decode.ServerDetail), paged: false }),
-  remote_servers: op<never, { cursor?: string | null }, never, RemoteServers, false>({ method: 'GET', path: '/remote', ok: ref(() => decode.RemoteServers), paged: false }),
-  remote_thread: op<{ host: string; id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/remote/{host}/messages/{id}/thread', ok: arr(ref(() => decode.Message)), paged: false }),
-  remote_unpin: op<{ host: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/remote/{host}/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
-  remote_unreact: op<{ host: string; id: number; emoji: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/remote/{host}/messages/{id}/reactions/{emoji}', ok: ref(() => decode.OkResp), paged: false }),
-  remote_upload: op<{ host: string }, { channel: number }, FormData, RemoteUpload, false>({ method: 'POST', path: '/remote/{host}/media', ok: ref(() => decode.RemoteUpload), paged: false }),
-  remote_vote: op<{ host: string; id: number }, never, VoteReq, Poll, false>({ method: 'PUT', path: '/remote/{host}/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
-  remote_voters: op<{ host: string; id: number }, { option?: number | null; cursor?: string | null; limit?: number | null }, never, RemoteVoters, false>({ method: 'GET', path: '/remote/{host}/polls/{id}/voters', ok: ref(() => decode.RemoteVoters), paged: false }),
-  remove_application_member: op<{ id: string; uid: number }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/members/{uid}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  remove_connection: op<{ id: number }, { webhooks?: boolean | null }, never, OkResp, false>({ method: 'DELETE', path: '/me/grants/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  remove_device_media: op<{ id: string; pin: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/media/{id}/device-pins/{pin}', ok: ref(() => decode.OkResp), paged: false }),
-  remove_follower: op<{ id: number; follow_id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/followers/{follow_id}', ok: ref(() => decode.OkResp), paged: false }),
-  remove_friend: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/users/{username}/friendship', ok: ref(() => decode.OkResp), paged: false }),
-  remove_invite_code: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'DELETE', path: '/servers/{name}/invite/code', ok: ref(() => decode.InviteLinkInfo), paged: false }),
-  remove_partner: op<{ name: string; host: string }, never, UnshareServer, Partners, false>({ method: 'DELETE', path: '/servers/{name}/federation/partners/{host}', ok: ref(() => decode.Partners), paged: false }),
-  remove_phrase: op<never, never, RecoveryRemove, RecoveryStatus, false>({ method: 'DELETE', path: '/me/recovery', ok: ref(() => decode.RecoveryStatus), paged: false }),
-  remove_reaction: op<{ id: number; emoji: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/reactions/{emoji}', ok: ref(() => decode.OkResp), paged: false }),
-  remove_seat: op<{ name: string; app: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/app_seats/{app}', ok: ref(() => decode.OkResp), paged: false }),
-  remove_ticket_person: op<{ id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/ticket/people/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  remove_timeout: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/timeouts/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  remove_workspace: op<{ app: number }, { revision: number }, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}', ok: ref(() => decode.OkResp), paged: false }),
-  rename_category: op<{ id: number }, never, CategoryReq, Category, false>({ method: 'PATCH', path: '/categories/{id}', ok: ref(() => decode.Category), paged: false }),
-  reopen_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/reopen', ok: ref(() => decode.Poll), paged: false }),
-  reopen_ticket: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/reopen', ok: ref(() => decode.OkResp), paged: false }),
-  reorder_layout: op<{ name: string }, never, LayoutReq, ChannelLayout, false>({ method: 'PUT', path: '/servers/{name}/layout', ok: ref(() => decode.ChannelLayout), paged: false }),
-  reorder_roles: op<{ name: string }, never, RoleOrderReq, RoleOrder, false>({ method: 'PUT', path: '/servers/{name}/roles/order', ok: ref(() => decode.RoleOrder), paged: false }),
-  report_receipt: op<{ id: number }, never, never, ForwardReceipt, false>({ method: 'GET', path: '/reports/{id}/receipt', ok: ref(() => decode.ForwardReceipt), paged: false }),
-  reprompt: op<{ name: string }, never, RepromptReq | null, ServerOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/reprompt', ok: ref(() => decode.ServerOnboarding), paged: false }),
-  request: op<never, never, DeleteAccount, DeletionPending, false>({ method: 'POST', path: '/me/delete', ok: ref(() => decode.DeletionPending), paged: false }),
-  request_application_admin: op<{ id: string }, never, never, ApplicationAdminRequest, false>({ method: 'POST', path: '/applications/{id}/admin_request', ok: ref(() => decode.ApplicationAdminRequest), paged: false }),
-  request_endorsement: op<{ id: string }, never, ApplicationServer, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/endorsement', ok: ref(() => decode.ApplicationOutcome), paged: false }),
+  remote_members: op<{ host: string; name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; usernames?: string[] | null; q?: string | null; admins?: boolean | null; suggest?: boolean | null; role?: number | null; top_hoisted?: boolean | null; unhoisted?: boolean | null; channel_id?: number | null }, never, Member[], false>({ method: 'GET', path: '/remote/{host}/servers/{name}/members', ok: arr(decode.Member), paged: false }),
+  remote_messages: op<{ host: string; id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/remote/{host}/channels/{id}/messages', ok: arr(decode.Message), paged: false }),
+  remote_pin: op<{ host: string; id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/remote/{host}/messages/{id}/pin', ok: decode.OkResp, paged: false }),
+  remote_pins: op<{ host: string; id: number }, never, never, Message[], false>({ method: 'GET', path: '/remote/{host}/channels/{id}/pins', ok: arr(decode.Message), paged: false }),
+  remote_poll: op<{ host: string; id: number }, never, never, Poll, false>({ method: 'GET', path: '/remote/{host}/polls/{id}', ok: decode.Poll, paged: false }),
+  remote_react: op<{ host: string; id: number; emoji: string }, never, never, OkResp, false>({ method: 'PUT', path: '/remote/{host}/messages/{id}/reactions/{emoji}', ok: decode.OkResp, paged: false }),
+  remote_read: op<{ host: string; id: number }, never, RemoteRead, OkResp, false>({ method: 'POST', path: '/remote/{host}/channels/{id}/read', ok: decode.OkResp, paged: false }),
+  remote_reopen_poll: op<{ host: string; id: number }, never, never, Poll, false>({ method: 'POST', path: '/remote/{host}/polls/{id}/reopen', ok: decode.Poll, paged: false }),
+  remote_reply: op<{ host: string; id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/remote/{host}/messages/{id}/thread', ok: decode.Message, paged: false }),
+  remote_retract_vote: op<{ host: string; id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/remote/{host}/polls/{id}/vote', ok: decode.Poll, paged: false }),
+  remote_search: op<{ host: string; id: number }, { q: string; cursor?: string | null }, never, RemoteSearchPage, false>({ method: 'GET', path: '/remote/{host}/channels/{id}/search', ok: decode.RemoteSearchPage, paged: false }),
+  remote_send: op<{ host: string; id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/remote/{host}/channels/{id}/messages', ok: decode.Message, paged: false }),
+  remote_server: op<{ host: string; name: string }, never, never, ServerDetail, false>({ method: 'GET', path: '/remote/{host}/servers/{name}', ok: decode.ServerDetail, paged: false }),
+  remote_servers: op<never, { cursor?: string | null }, never, RemoteServers, false>({ method: 'GET', path: '/remote', ok: decode.RemoteServers, paged: false }),
+  remote_thread: op<{ host: string; id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/remote/{host}/messages/{id}/thread', ok: arr(decode.Message), paged: false }),
+  remote_unpin: op<{ host: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/remote/{host}/messages/{id}/pin', ok: decode.OkResp, paged: false }),
+  remote_unreact: op<{ host: string; id: number; emoji: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/remote/{host}/messages/{id}/reactions/{emoji}', ok: decode.OkResp, paged: false }),
+  remote_upload: op<{ host: string }, { channel: number }, FormData, RemoteUpload, false>({ method: 'POST', path: '/remote/{host}/media', ok: decode.RemoteUpload, paged: false }),
+  remote_vote: op<{ host: string; id: number }, never, VoteReq, Poll, false>({ method: 'PUT', path: '/remote/{host}/polls/{id}/vote', ok: decode.Poll, paged: false }),
+  remote_voters: op<{ host: string; id: number }, { option?: number | null; cursor?: string | null; limit?: number | null }, never, RemoteVoters, false>({ method: 'GET', path: '/remote/{host}/polls/{id}/voters', ok: decode.RemoteVoters, paged: false }),
+  remove_application_member: op<{ id: string; uid: number }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/members/{uid}', ok: decode.ApplicationOutcome, paged: false }),
+  remove_connection: op<{ id: number }, { webhooks?: boolean | null }, never, OkResp, false>({ method: 'DELETE', path: '/me/grants/{id}', ok: decode.OkResp, paged: false }),
+  remove_device_media: op<{ id: string; pin: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/media/{id}/device-pins/{pin}', ok: decode.OkResp, paged: false }),
+  remove_follower: op<{ id: number; follow_id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/followers/{follow_id}', ok: decode.OkResp, paged: false }),
+  remove_friend: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/users/{username}/friendship', ok: decode.OkResp, paged: false }),
+  remove_invite_code: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'DELETE', path: '/servers/{name}/invite/code', ok: decode.InviteLinkInfo, paged: false }),
+  remove_partner: op<{ name: string; host: string }, never, UnshareServer, Partners, false>({ method: 'DELETE', path: '/servers/{name}/federation/partners/{host}', ok: decode.Partners, paged: false }),
+  remove_phrase: op<never, never, RecoveryRemove, RecoveryStatus, false>({ method: 'DELETE', path: '/me/recovery', ok: decode.RecoveryStatus, paged: false }),
+  remove_reaction: op<{ id: number; emoji: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/reactions/{emoji}', ok: decode.OkResp, paged: false }),
+  remove_seat: op<{ name: string; app: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/app_seats/{app}', ok: decode.OkResp, paged: false }),
+  remove_ticket_person: op<{ id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/ticket/people/{username}', ok: decode.OkResp, paged: false }),
+  remove_timeout: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/timeouts/{username}', ok: decode.OkResp, paged: false }),
+  remove_workspace: op<{ app: number }, { revision: number }, never, OkResp, false>({ method: 'DELETE', path: '/apps/{app}', ok: decode.OkResp, paged: false }),
+  rename_category: op<{ id: number }, never, CategoryReq, Category, false>({ method: 'PATCH', path: '/categories/{id}', ok: decode.Category, paged: false }),
+  reopen_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/reopen', ok: decode.Poll, paged: false }),
+  reopen_ticket: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/reopen', ok: decode.OkResp, paged: false }),
+  reorder_layout: op<{ name: string }, never, LayoutReq, ChannelLayout, false>({ method: 'PUT', path: '/servers/{name}/layout', ok: decode.ChannelLayout, paged: false }),
+  reorder_roles: op<{ name: string }, never, RoleOrderReq, RoleOrder, false>({ method: 'PUT', path: '/servers/{name}/roles/order', ok: decode.RoleOrder, paged: false }),
+  report_receipt: op<{ id: number }, never, never, ForwardReceipt, false>({ method: 'GET', path: '/reports/{id}/receipt', ok: decode.ForwardReceipt, paged: false }),
+  reprompt: op<{ name: string }, never, RepromptReq | null, ServerOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/reprompt', ok: decode.ServerOnboarding, paged: false }),
+  request: op<never, never, DeleteAccount, DeletionPending, false>({ method: 'POST', path: '/me/delete', ok: decode.DeletionPending, paged: false }),
+  request_application_admin: op<{ id: string }, never, never, ApplicationAdminRequest, false>({ method: 'POST', path: '/applications/{id}/admin_request', ok: decode.ApplicationAdminRequest, paged: false }),
+  request_endorsement: op<{ id: string }, never, ApplicationServer, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/endorsement', ok: decode.ApplicationOutcome, paged: false }),
   request_peer_wake: op<never, never, PeerWake, never, false>({ method: 'POST', path: '/push/peer_wake', ok: null, paged: false }),
-  request_seat: op<{ id: string }, never, ApplicationServer, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/seat', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  reroll_giveaway: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/giveaway/reroll', ok: ref(() => decode.OkResp), paged: false }),
-  reset_application_icon: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/icon', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  reset_hook_token: op<{ id: number }, never, never, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks/{id}/token', ok: ref(() => decode.P2pHookSecret), paged: false }),
-  reset_member_profile: op<{ name: string; username: string }, never, ProfileReset, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/profile/reset', ok: ref(() => decode.OkResp), paged: false }),
-  reset_out_secret: op<{ id: number }, never, never, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/secret', ok: ref(() => decode.P2pOutSecret), paged: false }),
-  reset_secret: op<{ name: string; id: number }, never, SecretReset, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/secret', ok: ref(() => decode.OutgoingSecret), paged: false }),
-  reset_token: op<{ name: string; id: number }, never, never, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks/{id}/token', ok: ref(() => decode.WebhookSecret), paged: false }),
-  resolve_network_name: op<{ name: string }, never, never, ResolvedName, false>({ method: 'GET', path: '/names/{name}', ok: ref(() => decode.ResolvedName), paged: false }),
-  restore_application: op<{ id: string; key: number }, never, RestoreApplication, RestoredApplication, false>({ method: 'POST', path: '/applications/{id}/removals/{key}/restore', ok: ref(() => decode.RestoredApplication), paged: false }),
-  restore_quarantine: op<{ name: string; username: string }, never, never, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/restore', ok: ref(() => decode.MemberGate), paged: false }),
-  resume_invites: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invites/pause', ok: ref(() => decode.OkResp), paged: false }),
-  retract_vote: op<{ id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
-  review_device: op<never, never, DeviceCode, DeviceReview, false>({ method: 'POST', path: '/oauth/device', ok: ref(() => decode.DeviceReview), paged: false }),
-  review_logout: op<{ handle: string }, never, never, LogoutReview, false>({ method: 'GET', path: '/oauth/logout/{handle}', ok: ref(() => decode.LogoutReview), paged: false }),
-  revoke_admin: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/admins/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  revoke_application_secret: op<{ id: string; key: string }, never, ConfirmSecret, OkResp, false>({ method: 'DELETE', path: '/applications/{id}/secrets/{key}', ok: ref(() => decode.OkResp), paged: false }),
-  revoke_links_of: op<{ name: string }, never, RevokeLinks, RevokedLinks, false>({ method: 'POST', path: '/servers/{name}/passwords/revoke', ok: ref(() => decode.RevokedLinks), paged: false }),
-  revoke_move_grant: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/move/grants/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  revoke_password: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/passwords/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  revoke_registration_code: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/admin/registration_codes/{id}/revoke', ok: ref(() => decode.OkResp), paged: false }),
-  revoke_session: op<{ id: string }, never, RevokeSession, OkResp, false>({ method: 'DELETE', path: '/me/sessions/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  revoke_site_admin: op<{ username: string }, never, RevokeSiteAdmin, OkResp, false>({ method: 'POST', path: '/admin/site_admins/{username}/revoke', ok: ref(() => decode.OkResp), paged: false }),
-  revoke_token: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/tokens/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  revoke_tokens: op<never, never, never, OkResp, false>({ method: 'DELETE', path: '/me/tokens', ok: ref(() => decode.OkResp), paged: false }),
-  room_guest_post: op<{ publication: string; channel: string }, never, RoomGuestText, RoomPosted, false>({ method: 'POST', path: '/rooms/{publication}/channels/{channel}/guest-messages', ok: ref(() => decode.RoomPosted), paged: false }),
+  request_seat: op<{ id: string }, never, ApplicationServer, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/seat', ok: decode.ApplicationOutcome, paged: false }),
+  reroll_giveaway: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/giveaway/reroll', ok: decode.OkResp, paged: false }),
+  reset_application_icon: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/icon', ok: decode.ApplicationOutcome, paged: false }),
+  reset_hook_token: op<{ id: number }, never, never, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks/{id}/token', ok: decode.P2pHookSecret, paged: false }),
+  reset_member_profile: op<{ name: string; username: string }, never, ProfileReset, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/profile/reset', ok: decode.OkResp, paged: false }),
+  reset_out_secret: op<{ id: number }, never, never, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/secret', ok: decode.P2pOutSecret, paged: false }),
+  reset_secret: op<{ name: string; id: number }, never, SecretReset, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/secret', ok: decode.OutgoingSecret, paged: false }),
+  reset_token: op<{ name: string; id: number }, never, never, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks/{id}/token', ok: decode.WebhookSecret, paged: false }),
+  resolve_network_name: op<{ name: string }, never, never, ResolvedName, false>({ method: 'GET', path: '/names/{name}', ok: decode.ResolvedName, paged: false }),
+  restore_application: op<{ id: string; key: number }, never, RestoreApplication, RestoredApplication, false>({ method: 'POST', path: '/applications/{id}/removals/{key}/restore', ok: decode.RestoredApplication, paged: false }),
+  restore_quarantine: op<{ name: string; username: string }, never, never, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/restore', ok: decode.MemberGate, paged: false }),
+  resume_invites: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invites/pause', ok: decode.OkResp, paged: false }),
+  retract_vote: op<{ id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/polls/{id}/vote', ok: decode.Poll, paged: false }),
+  review_device: op<never, never, DeviceCode, DeviceReview, false>({ method: 'POST', path: '/oauth/device', ok: decode.DeviceReview, paged: false }),
+  review_logout: op<{ handle: string }, never, never, LogoutReview, false>({ method: 'GET', path: '/oauth/logout/{handle}', ok: decode.LogoutReview, paged: false }),
+  revoke_admin: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/admins/{username}', ok: decode.OkResp, paged: false }),
+  revoke_application_secret: op<{ id: string; key: string }, never, ConfirmSecret, OkResp, false>({ method: 'DELETE', path: '/applications/{id}/secrets/{key}', ok: decode.OkResp, paged: false }),
+  revoke_links_of: op<{ name: string }, never, RevokeLinks, RevokedLinks, false>({ method: 'POST', path: '/servers/{name}/passwords/revoke', ok: decode.RevokedLinks, paged: false }),
+  revoke_move_grant: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/move/grants/{id}', ok: decode.OkResp, paged: false }),
+  revoke_password: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/passwords/{id}', ok: decode.OkResp, paged: false }),
+  revoke_registration_code: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/admin/registration_codes/{id}/revoke', ok: decode.OkResp, paged: false }),
+  revoke_session: op<{ id: string }, never, RevokeSession, OkResp, false>({ method: 'DELETE', path: '/me/sessions/{id}', ok: decode.OkResp, paged: false }),
+  revoke_site_admin: op<{ username: string }, never, RevokeSiteAdmin, OkResp, false>({ method: 'POST', path: '/admin/site_admins/{username}/revoke', ok: decode.OkResp, paged: false }),
+  revoke_token: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/tokens/{id}', ok: decode.OkResp, paged: false }),
+  revoke_tokens: op<never, never, never, OkResp, false>({ method: 'DELETE', path: '/me/tokens', ok: decode.OkResp, paged: false }),
+  room_guest_post: op<{ publication: string; channel: string }, never, RoomGuestText, RoomPosted, false>({ method: 'POST', path: '/rooms/{publication}/channels/{channel}/guest-messages', ok: decode.RoomPosted, paged: false }),
   room_guest_status: op<{ publication: string; channel: string }, never, never, number | null, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/guest-messages', ok: nullable(int()), paged: false }),
-  room_messages: op<{ publication: string; channel: string }, { before?: string | null }, never, RoomPage, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/messages', ok: ref(() => decode.RoomPage), paged: false }),
+  room_messages: op<{ publication: string; channel: string }, { before?: string | null }, never, RoomPage, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/messages', ok: decode.RoomPage, paged: false }),
   room_messages_rss: op<{ publication: string; channel: string }, never, never, never, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/messages.rss', ok: null, paged: false }),
-  room_status: op<{ id: number }, never, never, RoomStatus, false>({ method: 'GET', path: '/channels/{id}/room', ok: ref(() => decode.RoomStatus), paged: false }),
-  room_view: op<{ publication: string }, never, never, RoomView, false>({ method: 'GET', path: '/rooms/{publication}', ok: ref(() => decode.RoomView), paged: false }),
-  rotate_provider_keys: op<never, never, RotateProviderKeys, OkResp, false>({ method: 'POST', path: '/admin/oauth/keys/rotate', ok: ref(() => decode.OkResp), paged: false }),
-  rotate_token: op<{ id: number }, never, RotateToken, IssuedToken, false>({ method: 'POST', path: '/me/tokens/{id}/rotate', ok: ref(() => decode.IssuedToken), paged: false }),
-  run_command: op<{ name: string; command: string }, never, RunCommandReq, FeedbackBody, false>({ method: 'POST', path: '/servers/{name}/commands/{command}/run', ok: ref(() => decode.FeedbackBody), paged: false }),
-  search_gifs: op<never, { q: string; next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/search', ok: ref(() => decode.GifPage), paged: false }),
-  search_listings: op<never, { q?: string | null }, never, P2pMatch[], false>({ method: 'GET', path: '/p2p/listing_search', ok: arr(ref(() => decode.P2pMatch)), paged: false }),
-  search_members: op<{ name: string }, { q?: string | null; roles?: string | null; joined_after?: number | null; joined_before?: number | null; created_after?: number | null; created_before?: number | null; via?: number | null; invited_by?: string | null; sort?: MemberSort | null; limit?: number | null; cursor?: string | null }, never, MemberHit[], true>({ method: 'GET', path: '/servers/{name}/members/search', ok: arr(ref(() => decode.MemberHit)), paged: true }),
-  search_messages: op<never, { q?: string | null; server?: string | null; channel_id?: number | null; from?: string | null; before?: number | null; after?: number | null; before_ts?: number | null; after_ts?: number | null; offset?: number | null; cursor?: string | null; servers?: string[] | null; not?: string[] | null; not_from?: string[] | null; has?: ('file' | 'image' | 'video' | 'link' | 'poll')[] | null; not_has?: ('file' | 'image' | 'video' | 'link' | 'poll')[] | null; mentions?: string | null; pinned?: boolean | null }, never, SearchResult[], true>({ method: 'GET', path: '/search', ok: arr(ref(() => decode.SearchResult)), paged: true }),
-  search_servers: op<never, { q?: string | null }, never, ServerMatch[], false>({ method: 'GET', path: '/server_search', ok: arr(ref(() => decode.ServerMatch)), paged: false }),
-  search_users: op<never, { q?: string | null; server?: string | null; limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/users/search', ok: arr(ref(() => decode.UserRef)), paged: false }),
-  seat_proposals: op<{ name: string; app: string }, never, never, ApplicationProposal[], false>({ method: 'GET', path: '/servers/{name}/app_seats/{app}/proposals', ok: arr(ref(() => decode.ApplicationProposal)), paged: false }),
-  see_welcome: op<{ name: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/welcome', ok: ref(() => decode.MyOnboarding), paged: false }),
-  send_app_signal: op<{ app: number }, never, NewAppSignal, OkResp, false>({ method: 'POST', path: '/apps/{app}/signals', ok: ref(() => decode.OkResp), paged: false }),
-  send_channel_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/channels/{id}/messages', ok: ref(() => decode.Message), paged: false }),
-  send_dm_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/dms/{id}/messages', ok: ref(() => decode.Message), paged: false }),
-  send_request: op<never, never, FriendReq, RequestOutcome, false>({ method: 'POST', path: '/friends/requests', ok: ref(() => decode.RequestOutcome), paged: false }),
-  send_scheduled_now: op<{ id: number }, never, never, Message, false>({ method: 'POST', path: '/me/scheduled/{id}/send', ok: ref(() => decode.Message), paged: false }),
-  send_thread_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/messages/{id}/thread', ok: ref(() => decode.Message), paged: false }),
-  server_applications: op<{ name: string }, never, never, ServerApplication[], false>({ method: 'GET', path: '/servers/{name}/applications', ok: arr(ref(() => decode.ServerApplication)), paged: false }),
-  server_available: op<{ name: string }, never, never, ServerAvailable, false>({ method: 'GET', path: '/servers/{name}/available', ok: ref(() => decode.ServerAvailable), paged: false }),
-  server_events: op<{ name: string }, { cursor?: string | null }, never, RoomEventPage, false>({ method: 'GET', path: '/servers/{name}/events', ok: ref(() => decode.RoomEventPage), paged: false }),
-  server_federation: op<{ name: string }, never, never, ServerFederation, false>({ method: 'GET', path: '/servers/{name}/federation', ok: ref(() => decode.ServerFederation), paged: false }),
-  server_federation_hosts: op<{ name: string }, { list: string; cursor?: string | null }, never, ServerHosts, false>({ method: 'GET', path: '/servers/{name}/federation/hosts', ok: ref(() => decode.ServerHosts), paged: false }),
-  server_guest_access: op<{ name: string }, never, GuestAccessReq, GuestGrant, false>({ method: 'POST', path: '/servers/{name}/guest_access', ok: ref(() => decode.GuestGrant), paged: false }),
-  server_location: op<{ name: string }, never, never, LocatedRoom, false>({ method: 'GET', path: '/servers/{name}/location', ok: ref(() => decode.LocatedRoom), paged: false }),
-  server_mesh: op<{ name: string }, never, never, ServerMesh, false>({ method: 'GET', path: '/servers/{name}/mesh', ok: ref(() => decode.ServerMesh), paged: false }),
-  server_open: op<{ name: string }, never, never, Open, false>({ method: 'GET', path: '/servers/{name}/reports/open', ok: ref(() => decode.Open), paged: false }),
-  server_policies: op<never, { service: string; cursor?: string | null }, never, ServerPolicyPage, false>({ method: 'GET', path: '/admin/fed/policies', ok: ref(() => decode.ServerPolicyPage), paged: false }),
-  server_storage: op<{ server: string }, never, never, ServerStorage, false>({ method: 'GET', path: '/servers/{server}/storage', ok: ref(() => decode.ServerStorage), paged: false }),
-  session_notice: op<never, never, never, NoticeResponse, false>({ method: 'GET', path: '/me/sessions/notice', ok: ref(() => decode.NoticeResponse), paged: false }),
-  set_admin_perms: op<{ name: string; username: string }, never, PermsReq, OkResp, false>({ method: 'PATCH', path: '/servers/{name}/admins/{username}/perms', ok: ref(() => decode.OkResp), paged: false }),
-  set_application_icon: op<{ id: string }, never, Blob, ApplicationOutcome, false>({ method: 'PUT', path: '/applications/{id}/icon', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  set_category_perm: op<{ id: number }, never, CategoryPermSet, OkResp, false>({ method: 'PUT', path: '/categories/{id}/perms', ok: ref(() => decode.OkResp), paged: false }),
-  set_channel_perm: op<{ id: number }, never, ChannelPermSet, OkResp, false>({ method: 'PUT', path: '/channels/{id}/perms', ok: ref(() => decode.OkResp), paged: false }),
-  set_everyone_perms: op<{ name: string }, never, EveryoneReq, EveryonePerms, false>({ method: 'PATCH', path: '/servers/{name}/everyone', ok: ref(() => decode.EveryonePerms), paged: false }),
-  set_invite_code: op<{ name: string }, never, CustomCode, InviteLinkInfo, false>({ method: 'PUT', path: '/servers/{name}/invite/code', ok: ref(() => decode.InviteLinkInfo), paged: false }),
-  set_leaderboard_hidden: op<{ name: string }, never, LeaderboardHidden, OkResp, false>({ method: 'PUT', path: '/servers/{name}/leaderboard/hidden', ok: ref(() => decode.OkResp), paged: false }),
-  set_mesh_settings: op<never, never, MeshSetting, MeshSettings, false>({ method: 'PUT', path: '/mesh/settings', ok: ref(() => decode.MeshSettings), paged: false }),
-  set_phrase: op<never, never, RecoverySet, RecoveryStatus, false>({ method: 'PUT', path: '/me/recovery', ok: ref(() => decode.RecoveryStatus), paged: false }),
-  set_role_display: op<{ name: string }, never, RoleDisplayReq, RoleOrder, false>({ method: 'PUT', path: '/servers/{name}/roles/display_order', ok: ref(() => decode.RoleOrder), paged: false }),
-  set_role_memory: op<{ name: string }, never, RoleMemoryReq, ServerAutomations, false>({ method: 'PUT', path: '/servers/{name}/role_memory', ok: ref(() => decode.ServerAutomations), paged: false }),
-  set_server_mesh: op<{ name: string }, never, ServerMesh, ServerMesh, false>({ method: 'PUT', path: '/servers/{name}/mesh', ok: ref(() => decode.ServerMesh), paged: false }),
-  set_timeout: op<{ name: string; username: string }, never, TimeoutReq, MemberTimeout, false>({ method: 'PUT', path: '/servers/{name}/timeouts/{username}', ok: ref(() => decode.MemberTimeout), paged: false }),
-  set_upload_expiry: op<{ name: string }, never, UploadExpiry, UploadExpiryState, false>({ method: 'PUT', path: '/servers/{name}/upload_expiry', ok: ref(() => decode.UploadExpiryState), paged: false }),
+  room_status: op<{ id: number }, never, never, RoomStatus, false>({ method: 'GET', path: '/channels/{id}/room', ok: decode.RoomStatus, paged: false }),
+  room_view: op<{ publication: string }, never, never, RoomView, false>({ method: 'GET', path: '/rooms/{publication}', ok: decode.RoomView, paged: false }),
+  rotate_provider_keys: op<never, never, RotateProviderKeys, OkResp, false>({ method: 'POST', path: '/admin/oauth/keys/rotate', ok: decode.OkResp, paged: false }),
+  rotate_token: op<{ id: number }, never, RotateToken, IssuedToken, false>({ method: 'POST', path: '/me/tokens/{id}/rotate', ok: decode.IssuedToken, paged: false }),
+  run_command: op<{ name: string; command: string }, never, RunCommandReq, FeedbackBody, false>({ method: 'POST', path: '/servers/{name}/commands/{command}/run', ok: decode.FeedbackBody, paged: false }),
+  search_gifs: op<never, { q: string; next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/search', ok: decode.GifPage, paged: false }),
+  search_listings: op<never, { q?: string | null }, never, P2pMatch[], false>({ method: 'GET', path: '/p2p/listing_search', ok: arr(decode.P2pMatch), paged: false }),
+  search_members: op<{ name: string }, { q?: string | null; roles?: string | null; joined_after?: number | null; joined_before?: number | null; created_after?: number | null; created_before?: number | null; via?: number | null; invited_by?: string | null; sort?: MemberSort | null; limit?: number | null; cursor?: string | null }, never, MemberHit[], true>({ method: 'GET', path: '/servers/{name}/members/search', ok: arr(decode.MemberHit), paged: true }),
+  search_messages: op<never, { q?: string | null; server?: string | null; channel_id?: number | null; from?: string | null; before?: number | null; after?: number | null; before_ts?: number | null; after_ts?: number | null; offset?: number | null; cursor?: string | null; servers?: string[] | null; not?: string[] | null; not_from?: string[] | null; has?: ('file' | 'image' | 'video' | 'link' | 'poll')[] | null; not_has?: ('file' | 'image' | 'video' | 'link' | 'poll')[] | null; mentions?: string | null; pinned?: boolean | null }, never, SearchResult[], true>({ method: 'GET', path: '/search', ok: arr(decode.SearchResult), paged: true }),
+  search_servers: op<never, { q?: string | null }, never, ServerMatch[], false>({ method: 'GET', path: '/server_search', ok: arr(decode.ServerMatch), paged: false }),
+  search_users: op<never, { q?: string | null; server?: string | null; limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/users/search', ok: arr(decode.UserRef), paged: false }),
+  seat_proposals: op<{ name: string; app: string }, never, never, ApplicationProposal[], false>({ method: 'GET', path: '/servers/{name}/app_seats/{app}/proposals', ok: arr(decode.ApplicationProposal), paged: false }),
+  see_welcome: op<{ name: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/welcome', ok: decode.MyOnboarding, paged: false }),
+  send_app_signal: op<{ app: number }, never, NewAppSignal, OkResp, false>({ method: 'POST', path: '/apps/{app}/signals', ok: decode.OkResp, paged: false }),
+  send_channel_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/channels/{id}/messages', ok: decode.Message, paged: false }),
+  send_dm_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/dms/{id}/messages', ok: decode.Message, paged: false }),
+  send_request: op<never, never, FriendReq, RequestOutcome, false>({ method: 'POST', path: '/friends/requests', ok: decode.RequestOutcome, paged: false }),
+  send_scheduled_now: op<{ id: number }, never, never, Message, false>({ method: 'POST', path: '/me/scheduled/{id}/send', ok: decode.Message, paged: false }),
+  send_thread_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/messages/{id}/thread', ok: decode.Message, paged: false }),
+  server_applications: op<{ name: string }, never, never, ServerApplication[], false>({ method: 'GET', path: '/servers/{name}/applications', ok: arr(decode.ServerApplication), paged: false }),
+  server_available: op<{ name: string }, never, never, ServerAvailable, false>({ method: 'GET', path: '/servers/{name}/available', ok: decode.ServerAvailable, paged: false }),
+  server_events: op<{ name: string }, { cursor?: string | null }, never, RoomEventPage, false>({ method: 'GET', path: '/servers/{name}/events', ok: decode.RoomEventPage, paged: false }),
+  server_federation: op<{ name: string }, never, never, ServerFederation, false>({ method: 'GET', path: '/servers/{name}/federation', ok: decode.ServerFederation, paged: false }),
+  server_federation_hosts: op<{ name: string }, { list: string; cursor?: string | null }, never, ServerHosts, false>({ method: 'GET', path: '/servers/{name}/federation/hosts', ok: decode.ServerHosts, paged: false }),
+  server_guest_access: op<{ name: string }, never, GuestAccessReq, GuestGrant, false>({ method: 'POST', path: '/servers/{name}/guest_access', ok: decode.GuestGrant, paged: false }),
+  server_location: op<{ name: string }, never, never, LocatedRoom, false>({ method: 'GET', path: '/servers/{name}/location', ok: decode.LocatedRoom, paged: false }),
+  server_mesh: op<{ name: string }, never, never, ServerMesh, false>({ method: 'GET', path: '/servers/{name}/mesh', ok: decode.ServerMesh, paged: false }),
+  server_open: op<{ name: string }, never, never, Open, false>({ method: 'GET', path: '/servers/{name}/reports/open', ok: decode.Open, paged: false }),
+  server_policies: op<never, { service: string; cursor?: string | null }, never, ServerPolicyPage, false>({ method: 'GET', path: '/admin/fed/policies', ok: decode.ServerPolicyPage, paged: false }),
+  server_storage: op<{ server: string }, never, never, ServerStorage, false>({ method: 'GET', path: '/servers/{server}/storage', ok: decode.ServerStorage, paged: false }),
+  session_notice: op<never, never, never, NoticeResponse, false>({ method: 'GET', path: '/me/sessions/notice', ok: decode.NoticeResponse, paged: false }),
+  set_admin_perms: op<{ name: string; username: string }, never, PermsReq, OkResp, false>({ method: 'PATCH', path: '/servers/{name}/admins/{username}/perms', ok: decode.OkResp, paged: false }),
+  set_application_icon: op<{ id: string }, never, Blob, ApplicationOutcome, false>({ method: 'PUT', path: '/applications/{id}/icon', ok: decode.ApplicationOutcome, paged: false }),
+  set_category_perm: op<{ id: number }, never, CategoryPermSet, OkResp, false>({ method: 'PUT', path: '/categories/{id}/perms', ok: decode.OkResp, paged: false }),
+  set_channel_perm: op<{ id: number }, never, ChannelPermSet, OkResp, false>({ method: 'PUT', path: '/channels/{id}/perms', ok: decode.OkResp, paged: false }),
+  set_everyone_perms: op<{ name: string }, never, EveryoneReq, EveryonePerms, false>({ method: 'PATCH', path: '/servers/{name}/everyone', ok: decode.EveryonePerms, paged: false }),
+  set_invite_code: op<{ name: string }, never, CustomCode, InviteLinkInfo, false>({ method: 'PUT', path: '/servers/{name}/invite/code', ok: decode.InviteLinkInfo, paged: false }),
+  set_leaderboard_hidden: op<{ name: string }, never, LeaderboardHidden, OkResp, false>({ method: 'PUT', path: '/servers/{name}/leaderboard/hidden', ok: decode.OkResp, paged: false }),
+  set_mesh_settings: op<never, never, MeshSetting, MeshSettings, false>({ method: 'PUT', path: '/mesh/settings', ok: decode.MeshSettings, paged: false }),
+  set_phrase: op<never, never, RecoverySet, RecoveryStatus, false>({ method: 'PUT', path: '/me/recovery', ok: decode.RecoveryStatus, paged: false }),
+  set_role_display: op<{ name: string }, never, RoleDisplayReq, RoleOrder, false>({ method: 'PUT', path: '/servers/{name}/roles/display_order', ok: decode.RoleOrder, paged: false }),
+  set_role_memory: op<{ name: string }, never, RoleMemoryReq, ServerAutomations, false>({ method: 'PUT', path: '/servers/{name}/role_memory', ok: decode.ServerAutomations, paged: false }),
+  set_server_mesh: op<{ name: string }, never, ServerMesh, ServerMesh, false>({ method: 'PUT', path: '/servers/{name}/mesh', ok: decode.ServerMesh, paged: false }),
+  set_timeout: op<{ name: string; username: string }, never, TimeoutReq, MemberTimeout, false>({ method: 'PUT', path: '/servers/{name}/timeouts/{username}', ok: decode.MemberTimeout, paged: false }),
+  set_upload_expiry: op<{ name: string }, never, UploadExpiry, UploadExpiryState, false>({ method: 'PUT', path: '/servers/{name}/upload_expiry', ok: decode.UploadExpiryState, paged: false }),
   sfu_socket: op<never, never, never, never, false>({ method: 'GET', path: '/sfu/ws', ok: null, paged: false }),
   sheet_export: op<{ app: number; book: string }, { field?: string | null; format?: string | null }, never, never, false>({ method: 'GET', path: '/apps/{app}/sheets/{book}/export', ok: null, paged: false }),
-  sheet_import: op<{ app: number; book: string }, { field?: string | null; version: number }, Blob, AppDocState, false>({ method: 'POST', path: '/apps/{app}/sheets/{book}/import', ok: ref(() => decode.AppDocState), paged: false }),
-  sheet_values: op<{ app: number; book: string }, { field?: string | null }, never, AppSheetValues, false>({ method: 'GET', path: '/apps/{app}/sheets/{book}/values', ok: ref(() => decode.AppSheetValues), paged: false }),
-  sign_out_application: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/me/grants/{id}/sign_out', ok: ref(() => decode.OkResp), paged: false }),
-  sign_out_others: op<never, never, SignOutOthers, OkResp, false>({ method: 'POST', path: '/me/sessions/sign_out_others', ok: ref(() => decode.OkResp), paged: false }),
-  site_admins: op<never, never, never, SiteAdmins, false>({ method: 'GET', path: '/admin/site_admins', ok: ref(() => decode.SiteAdmins), paged: false }),
-  snooze_reminder: op<{ id: number }, never, SnoozeReq, Reminder, false>({ method: 'PATCH', path: '/me/reminders/{id}', ok: ref(() => decode.Reminder), paged: false }),
-  social_feed: op<never, { kind?: FeedKind | null; before?: number | null; limit?: number | null }, never, FollowingPosts, false>({ method: 'GET', path: '/feed', ok: ref(() => decode.FollowingPosts), paged: false }),
-  social_policy: op<never, never, never, SocialPolicy, false>({ method: 'GET', path: '/me/social', ok: ref(() => decode.SocialPolicy), paged: false }),
-  sso_list: op<never, never, never, LinkedProvider[], false>({ method: 'GET', path: '/me/sso', ok: arr(ref(() => decode.LinkedProvider)), paged: false }),
-  stage_filecoin_piece: op<{ id: string; pin: string }, never, FilecoinStageRequest, FilecoinStage, false>({ method: 'POST', path: '/media/{id}/ipfs/{pin}/filecoin', ok: ref(() => decode.FilecoinStage), paged: false }),
+  sheet_import: op<{ app: number; book: string }, { field?: string | null; version: number }, Blob, AppDocState, false>({ method: 'POST', path: '/apps/{app}/sheets/{book}/import', ok: decode.AppDocState, paged: false }),
+  sheet_values: op<{ app: number; book: string }, { field?: string | null }, never, AppSheetValues, false>({ method: 'GET', path: '/apps/{app}/sheets/{book}/values', ok: decode.AppSheetValues, paged: false }),
+  sign_out_application: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/me/grants/{id}/sign_out', ok: decode.OkResp, paged: false }),
+  sign_out_others: op<never, never, SignOutOthers, OkResp, false>({ method: 'POST', path: '/me/sessions/sign_out_others', ok: decode.OkResp, paged: false }),
+  site_admins: op<never, never, never, SiteAdmins, false>({ method: 'GET', path: '/admin/site_admins', ok: decode.SiteAdmins, paged: false }),
+  snooze_reminder: op<{ id: number }, never, SnoozeReq, Reminder, false>({ method: 'PATCH', path: '/me/reminders/{id}', ok: decode.Reminder, paged: false }),
+  social_feed: op<never, { kind?: FeedKind | null; before?: number | null; limit?: number | null }, never, FollowingPosts, false>({ method: 'GET', path: '/feed', ok: decode.FollowingPosts, paged: false }),
+  social_policy: op<never, never, never, SocialPolicy, false>({ method: 'GET', path: '/me/social', ok: decode.SocialPolicy, paged: false }),
+  sso_list: op<never, never, never, LinkedProvider[], false>({ method: 'GET', path: '/me/sso', ok: arr(decode.LinkedProvider), paged: false }),
+  stage_filecoin_piece: op<{ id: string; pin: string }, never, FilecoinStageRequest, FilecoinStage, false>({ method: 'POST', path: '/media/{id}/ipfs/{pin}/filecoin', ok: decode.FilecoinStage, paged: false }),
   start: op<{ provider: string }, { return: string; port?: number | null; state?: string | null; origin?: string | null; ticket?: string | null; confirm?: string | null; challenge: string }, never, never, false>({ method: 'GET', path: '/auth/oidc/{provider}/start', ok: null, paged: false }),
-  start_event: op<{ id: number }, never, StartRoomEvent, RoomEvent, false>({ method: 'PUT', path: '/channels/{id}/stage', ok: ref(() => decode.RoomEvent), paged: false }),
-  start_job: op<never, never, NewSealJob, SealJob, false>({ method: 'POST', path: '/seal_jobs', ok: ref(() => decode.SealJob), paged: false }),
-  start_stage: op<{ id: number }, never, StartStage, OkResp, false>({ method: 'POST', path: '/channels/{id}/stage', ok: ref(() => decode.OkResp), paged: false }),
-  status: op<never, never, never, ProtectionStatus, false>({ method: 'GET', path: '/me/protections', ok: ref(() => decode.ProtectionStatus), paged: false }),
-  stop_notifying: op<{ id: number }, never, never, RoomEventInterest, false>({ method: 'DELETE', path: '/events/{id}/interest', ok: ref(() => decode.RoomEventInterest), paged: false }),
-  storage_offer: op<never, { class: string; server?: string | null; channel?: number | null; own_node?: boolean | null; saved?: string | null }, never, StorageOffer, false>({ method: 'GET', path: '/storage/offer', ok: ref(() => decode.StorageOffer), paged: false }),
-  suggest_channel_links: op<never, never, ChannelLinkQuery, ChannelLink[], false>({ method: 'POST', path: '/places/channels', ok: arr(ref(() => decode.ChannelLink)), paged: false }),
-  suggest_dm_links: op<never, never, DmLinkQuery, DmLink[], false>({ method: 'POST', path: '/places/dms', ok: arr(ref(() => decode.DmLink)), paged: false }),
-  summary: op<never, never, never, FriendSummary, false>({ method: 'GET', path: '/friends/summary', ok: ref(() => decode.FriendSummary), paged: false }),
-  sync_channel_perms: op<{ id: number }, never, PermSyncReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/perms/sync', ok: ref(() => decode.OkResp), paged: false }),
-  take_over_automation: op<{ name: string; id: number }, never, never, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations/{id}/takeover', ok: ref(() => decode.ServerAutomation), paged: false }),
-  test_out_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/test', ok: ref(() => decode.OkResp), paged: false }),
-  test_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/test', ok: ref(() => decode.OkResp), paged: false }),
-  thread_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/messages/{id}/thread', ok: arr(ref(() => decode.Message)), paged: false }),
-  ticket: op<never, never, TicketReq, TicketResp, false>({ method: 'POST', path: '/me/sso/ticket', ok: ref(() => decode.TicketResp), paged: false }),
-  transfer_admin: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/transfer_admin', ok: ref(() => decode.OkResp), paged: false }),
-  trending_gifs: op<never, { next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/trending', ok: ref(() => decode.GifPage), paged: false }),
-  trusted_devices_list: op<never, never, never, TrustedDevice[], false>({ method: 'GET', path: '/me/trusted_devices', ok: arr(ref(() => decode.TrustedDevice)), paged: false }),
-  try_automation: op<{ name: string }, never, TryReq, DryRunBody, false>({ method: 'POST', path: '/servers/{name}/automations/test', ok: ref(() => decode.DryRunBody), paged: false }),
-  two_factor_begin: op<never, never, TwoFactorReAuth, TotpEnrolment, false>({ method: 'POST', path: '/me/two_factor/totp', ok: ref(() => decode.TotpEnrolment), paged: false }),
-  two_factor_confirm: op<never, never, TotpConfirm, RecoveryCodes, false>({ method: 'PUT', path: '/me/two_factor/totp', ok: ref(() => decode.RecoveryCodes), paged: false }),
-  two_factor_off: op<never, never, TwoFactorReAuth, TwoFactorStatus, false>({ method: 'DELETE', path: '/me/two_factor', ok: ref(() => decode.TwoFactorStatus), paged: false }),
-  two_factor_recovery_codes: op<never, never, TwoFactorReAuth, RecoveryCodes, false>({ method: 'POST', path: '/me/two_factor/recovery_codes', ok: ref(() => decode.RecoveryCodes), paged: false }),
-  two_factor_status: op<never, never, never, TwoFactorStatus, false>({ method: 'GET', path: '/me/two_factor', ok: ref(() => decode.TwoFactorStatus), paged: false }),
-  unassign_role: op<{ name: string; id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/roles/{id}/assign/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  unban_member: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/bans/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  unblock_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/blocks/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  unlink: op<{ provider: string }, never, UnlinkReq, OkResp, false>({ method: 'DELETE', path: '/me/sso/{provider}', ok: ref(() => decode.OkResp), paged: false }),
-  unlink_ticket_provider: op<never, never, UnlinkReq, OkResp, false>({ method: 'DELETE', path: '/me/sso/ticket', ok: ref(() => decode.OkResp), paged: false }),
-  unlock_member_profile: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/members/{username}/profile/lock', ok: ref(() => decode.OkResp), paged: false }),
-  unmute_guest: op<{ name: string; guest: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/voice/{guest}/mute', ok: ref(() => decode.OkResp), paged: false }),
-  unmute_member: op<{ id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/room/mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  unmute_reporter: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  unpair_mesh_device: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/mesh/devices/{id}', ok: ref(() => decode.OkResp), paged: false }),
-  unpin_ipfs_media: op<{ id: string; pin: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/media/{id}/ipfs/{pin}', ok: ref(() => decode.OkResp), paged: false }),
-  unpin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
-  unpublish_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/publish', ok: ref(() => decode.OkResp), paged: false }),
-  unread_count: op<{ scope: string }, { after?: number | null }, never, UnreadCount, false>({ method: 'GET', path: '/unreads/{scope}', ok: ref(() => decode.UnreadCount), paged: false }),
-  unreads: op<never, { all?: boolean | null }, never, Unreads, false>({ method: 'GET', path: '/unreads', ok: ref(() => decode.Unreads), paged: false }),
-  upcoming_events: op<never, never, never, RoomEvent[], false>({ method: 'GET', path: '/me/events', ok: arr(ref(() => decode.RoomEvent)), paged: false }),
-  update: op<{ name: string; id: string }, never, WidgetConfig, Widget, false>({ method: 'PUT', path: '/servers/{name}/widgets/{id}', ok: ref(() => decode.Widget), paged: false }),
-  update_automation: op<{ name: string; id: number }, never, AutomationChange, ServerAutomation, false>({ method: 'PATCH', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.ServerAutomation), paged: false }),
-  update_channel: op<{ id: number }, never, ChannelPatch, Channel, false>({ method: 'PATCH', path: '/channels/{id}', ok: ref(() => decode.Channel), paged: false }),
-  update_channel_features: op<{ id: number }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/channels/{id}/features', ok: ref(() => decode.PlaceFeatures), paged: false }),
-  update_follow: op<{ id: number }, never, FollowPatch, Follow, false>({ method: 'PATCH', path: '/follows/{id}', ok: ref(() => decode.Follow), paged: false }),
-  update_out_hook: op<{ id: number }, never, P2pOutPatch, P2pOutHook, false>({ method: 'PATCH', path: '/p2p/out_hooks/{id}', ok: ref(() => decode.P2pOutHook), paged: false }),
-  update_outgoing: op<{ name: string; id: number }, never, OutgoingPatch, OutgoingWebhook, false>({ method: 'PATCH', path: '/servers/{name}/outgoing_webhooks/{id}', ok: ref(() => decode.OutgoingWebhook), paged: false }),
-  update_push_rules: op<never, never, UpdateRules, RulesResponse, false>({ method: 'PUT', path: '/me/push/rules', ok: ref(() => decode.RulesResponse), paged: false }),
-  update_role: op<{ name: string; id: number }, never, RolePatch, Role, false>({ method: 'PATCH', path: '/servers/{name}/roles/{id}', ok: ref(() => decode.Role), paged: false }),
-  update_scheduled: op<{ id: number }, never, ScheduledPatch, ScheduledMessage, false>({ method: 'PATCH', path: '/me/scheduled/{id}', ok: ref(() => decode.ScheduledMessage), paged: false }),
-  update_separator: op<{ id: number }, never, SeparatorPatch, Separator, false>({ method: 'PATCH', path: '/separators/{id}', ok: ref(() => decode.Separator), paged: false }),
-  update_server: op<{ name: string }, never, ServerPatch, ServerUpdated, false>({ method: 'PATCH', path: '/servers/{name}', ok: ref(() => decode.ServerUpdated), paged: false }),
-  update_server_features: op<{ name: string }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/servers/{name}/features', ok: ref(() => decode.PlaceFeatures), paged: false }),
-  update_server_federation: op<{ name: string }, never, ServerFederationPatch, ServerFederation, false>({ method: 'PATCH', path: '/servers/{name}/federation', ok: ref(() => decode.ServerFederation), paged: false }),
-  update_social_policy: op<never, never, SocialPolicyPatch, SocialPolicy, false>({ method: 'PATCH', path: '/me/social', ok: ref(() => decode.SocialPolicy), paged: false }),
-  update_system_messages: op<{ name: string }, never, SystemMessagesPatch, SystemMessages, false>({ method: 'PATCH', path: '/servers/{name}/system_messages', ok: ref(() => decode.SystemMessages), paged: false }),
-  update_webhook: op<{ name: string; id: number }, never, WebhookPatch, Webhook, false>({ method: 'PATCH', path: '/servers/{name}/webhooks/{id}', ok: ref(() => decode.Webhook), paged: false }),
-  update_workspace: op<{ app: number }, never, WorkspaceEdit, WorkspaceApp, false>({ method: 'PATCH', path: '/apps/{app}', ok: ref(() => decode.WorkspaceApp), paged: false }),
-  upload_media: op<never, { class?: string | null; store?: string | null; saved?: string | null; place?: string | null; e2ee?: number | null; details?: PhotoDetails | null }, FormData, MediaRef, false>({ method: 'POST', path: '/media', ok: ref(() => decode.MediaRef), paged: false }),
-  view: op<{ id: string }, never, never, View, false>({ method: 'GET', path: '/widgets/{id}/view', ok: ref(() => decode.View), paged: false }),
-  vote: op<{ id: number }, never, VoteReq, Poll, false>({ method: 'PUT', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
-  vote_application: op<{ id: string; key: number }, never, VoteApplication, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/proposals/{key}/vote', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  vote_seat: op<{ name: string; app: string; key: number }, never, VoteApplication, ApplicationOutcome, false>({ method: 'POST', path: '/servers/{name}/app_seats/{app}/proposals/{key}/vote', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  waku_mesh: op<never, never, WakuMeshRequest, WakuMeshResponse, false>({ method: 'POST', path: '/net/waku/mesh', ok: ref(() => decode.WakuMeshResponse), paged: false }),
-  waku_nodes: op<never, never, never, WakuNodes, false>({ method: 'GET', path: '/net/waku/nodes', ok: ref(() => decode.WakuNodes), paged: false }),
-  warn_member: op<{ name: string; username: string }, never, WarnMemberReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/warn', ok: ref(() => decode.OkResp), paged: false }),
-  webhook_info: op<{ id: string; token: string }, never, never, WebhookInfo, false>({ method: 'GET', path: '/webhooks/{id}/{token}', ok: ref(() => decode.WebhookInfo), paged: false }),
-  widget_create: op<{ name: string }, never, WidgetConfig, Widget, false>({ method: 'POST', path: '/servers/{name}/widgets', ok: ref(() => decode.Widget), paged: false }),
-  widget_forum_posts: op<{ id: string; channel: string }, { post?: string | null; cursor?: string | null }, never, WidgetForumPage, false>({ method: 'GET', path: '/widgets/{id}/forums/{channel}/posts', ok: ref(() => decode.WidgetForumPage), paged: false }),
-  widget_guest_access: op<{ id: string }, never, GuestAccessReq, GuestGrant, false>({ method: 'POST', path: '/widgets/{id}/guest-access', ok: ref(() => decode.GuestGrant), paged: false }),
-  widget_list: op<{ name: string }, { limit?: number | null; cursor?: string | null }, never, Widget[], true>({ method: 'GET', path: '/servers/{name}/widgets', ok: arr(ref(() => decode.Widget)), paged: true }),
-  widget_post: op<{ id: string }, never, GuestText, WidgetPost, false>({ method: 'POST', path: '/widgets/{id}/messages', ok: ref(() => decode.WidgetPost), paged: false }),
-  withdraw_endorsement: op<{ id: string; server: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/endorsement/{server}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
-  withdraw_server_endorsement: op<{ name: string; app: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/endorsements/{app}', ok: ref(() => decode.OkResp), paged: false }),
-  words: op<{ username: string }, never, never, WordsResp, false>({ method: 'GET', path: '/auth/words/{username}', ok: ref(() => decode.WordsResp), paged: false }),
-  workspace_app: op<{ app: number }, never, never, WorkspaceApp, false>({ method: 'GET', path: '/apps/{app}', ok: ref(() => decode.WorkspaceApp), paged: false }),
-  workspace_apps: op<{ name: string }, never, never, WorkspaceList, false>({ method: 'GET', path: '/servers/{name}/apps', ok: ref(() => decode.WorkspaceList), paged: false }),
+  start_event: op<{ id: number }, never, StartRoomEvent, RoomEvent, false>({ method: 'PUT', path: '/channels/{id}/stage', ok: decode.RoomEvent, paged: false }),
+  start_job: op<never, never, NewSealJob, SealJob, false>({ method: 'POST', path: '/seal_jobs', ok: decode.SealJob, paged: false }),
+  start_stage: op<{ id: number }, never, StartStage, OkResp, false>({ method: 'POST', path: '/channels/{id}/stage', ok: decode.OkResp, paged: false }),
+  status: op<never, never, never, ProtectionStatus, false>({ method: 'GET', path: '/me/protections', ok: decode.ProtectionStatus, paged: false }),
+  stop_notifying: op<{ id: number }, never, never, RoomEventInterest, false>({ method: 'DELETE', path: '/events/{id}/interest', ok: decode.RoomEventInterest, paged: false }),
+  storage_offer: op<never, { class: string; server?: string | null; channel?: number | null; own_node?: boolean | null; saved?: string | null }, never, StorageOffer, false>({ method: 'GET', path: '/storage/offer', ok: decode.StorageOffer, paged: false }),
+  suggest_channel_links: op<never, never, ChannelLinkQuery, ChannelLink[], false>({ method: 'POST', path: '/places/channels', ok: arr(decode.ChannelLink), paged: false }),
+  suggest_dm_links: op<never, never, DmLinkQuery, DmLink[], false>({ method: 'POST', path: '/places/dms', ok: arr(decode.DmLink), paged: false }),
+  summary: op<never, never, never, FriendSummary, false>({ method: 'GET', path: '/friends/summary', ok: decode.FriendSummary, paged: false }),
+  sync_channel_perms: op<{ id: number }, never, PermSyncReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/perms/sync', ok: decode.OkResp, paged: false }),
+  take_over_automation: op<{ name: string; id: number }, never, never, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations/{id}/takeover', ok: decode.ServerAutomation, paged: false }),
+  test_out_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/test', ok: decode.OkResp, paged: false }),
+  test_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/test', ok: decode.OkResp, paged: false }),
+  thread_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/messages/{id}/thread', ok: arr(decode.Message), paged: false }),
+  ticket: op<never, never, TicketReq, TicketResp, false>({ method: 'POST', path: '/me/sso/ticket', ok: decode.TicketResp, paged: false }),
+  transfer_admin: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/transfer_admin', ok: decode.OkResp, paged: false }),
+  trending_gifs: op<never, { next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/trending', ok: decode.GifPage, paged: false }),
+  trusted_devices_list: op<never, never, never, TrustedDevice[], false>({ method: 'GET', path: '/me/trusted_devices', ok: arr(decode.TrustedDevice), paged: false }),
+  try_automation: op<{ name: string }, never, TryReq, DryRunBody, false>({ method: 'POST', path: '/servers/{name}/automations/test', ok: decode.DryRunBody, paged: false }),
+  two_factor_begin: op<never, never, TwoFactorReAuth, TotpEnrolment, false>({ method: 'POST', path: '/me/two_factor/totp', ok: decode.TotpEnrolment, paged: false }),
+  two_factor_confirm: op<never, never, TotpConfirm, RecoveryCodes, false>({ method: 'PUT', path: '/me/two_factor/totp', ok: decode.RecoveryCodes, paged: false }),
+  two_factor_off: op<never, never, TwoFactorReAuth, TwoFactorStatus, false>({ method: 'DELETE', path: '/me/two_factor', ok: decode.TwoFactorStatus, paged: false }),
+  two_factor_recovery_codes: op<never, never, TwoFactorReAuth, RecoveryCodes, false>({ method: 'POST', path: '/me/two_factor/recovery_codes', ok: decode.RecoveryCodes, paged: false }),
+  two_factor_status: op<never, never, never, TwoFactorStatus, false>({ method: 'GET', path: '/me/two_factor', ok: decode.TwoFactorStatus, paged: false }),
+  unassign_role: op<{ name: string; id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/roles/{id}/assign/{username}', ok: decode.OkResp, paged: false }),
+  unban_member: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/bans/{username}', ok: decode.OkResp, paged: false }),
+  unblock_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/blocks/{username}', ok: decode.OkResp, paged: false }),
+  unlink: op<{ provider: string }, never, UnlinkReq, OkResp, false>({ method: 'DELETE', path: '/me/sso/{provider}', ok: decode.OkResp, paged: false }),
+  unlink_ticket_provider: op<never, never, UnlinkReq, OkResp, false>({ method: 'DELETE', path: '/me/sso/ticket', ok: decode.OkResp, paged: false }),
+  unlock_member_profile: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/members/{username}/profile/lock', ok: decode.OkResp, paged: false }),
+  unmute_guest: op<{ name: string; guest: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/voice/{guest}/mute', ok: decode.OkResp, paged: false }),
+  unmute_member: op<{ id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/room/mutes/{username}', ok: decode.OkResp, paged: false }),
+  unmute_reporter: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/report_mutes/{username}', ok: decode.OkResp, paged: false }),
+  unpair_mesh_device: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/mesh/devices/{id}', ok: decode.OkResp, paged: false }),
+  unpin_ipfs_media: op<{ id: string; pin: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/media/{id}/ipfs/{pin}', ok: decode.OkResp, paged: false }),
+  unpin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/pin', ok: decode.OkResp, paged: false }),
+  unpublish_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/publish', ok: decode.OkResp, paged: false }),
+  unread_count: op<{ scope: string }, { after?: number | null }, never, UnreadCount, false>({ method: 'GET', path: '/unreads/{scope}', ok: decode.UnreadCount, paged: false }),
+  unreads: op<never, { all?: boolean | null }, never, Unreads, false>({ method: 'GET', path: '/unreads', ok: decode.Unreads, paged: false }),
+  upcoming_events: op<never, never, never, RoomEvent[], false>({ method: 'GET', path: '/me/events', ok: arr(decode.RoomEvent), paged: false }),
+  update: op<{ name: string; id: string }, never, WidgetConfig, Widget, false>({ method: 'PUT', path: '/servers/{name}/widgets/{id}', ok: decode.Widget, paged: false }),
+  update_automation: op<{ name: string; id: number }, never, AutomationChange, ServerAutomation, false>({ method: 'PATCH', path: '/servers/{name}/automations/{id}', ok: decode.ServerAutomation, paged: false }),
+  update_channel: op<{ id: number }, never, ChannelPatch, Channel, false>({ method: 'PATCH', path: '/channels/{id}', ok: decode.Channel, paged: false }),
+  update_channel_features: op<{ id: number }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/channels/{id}/features', ok: decode.PlaceFeatures, paged: false }),
+  update_follow: op<{ id: number }, never, FollowPatch, Follow, false>({ method: 'PATCH', path: '/follows/{id}', ok: decode.Follow, paged: false }),
+  update_out_hook: op<{ id: number }, never, P2pOutPatch, P2pOutHook, false>({ method: 'PATCH', path: '/p2p/out_hooks/{id}', ok: decode.P2pOutHook, paged: false }),
+  update_outgoing: op<{ name: string; id: number }, never, OutgoingPatch, OutgoingWebhook, false>({ method: 'PATCH', path: '/servers/{name}/outgoing_webhooks/{id}', ok: decode.OutgoingWebhook, paged: false }),
+  update_push_rules: op<never, never, UpdateRules, RulesResponse, false>({ method: 'PUT', path: '/me/push/rules', ok: decode.RulesResponse, paged: false }),
+  update_role: op<{ name: string; id: number }, never, RolePatch, Role, false>({ method: 'PATCH', path: '/servers/{name}/roles/{id}', ok: decode.Role, paged: false }),
+  update_scheduled: op<{ id: number }, never, ScheduledPatch, ScheduledMessage, false>({ method: 'PATCH', path: '/me/scheduled/{id}', ok: decode.ScheduledMessage, paged: false }),
+  update_separator: op<{ id: number }, never, SeparatorPatch, Separator, false>({ method: 'PATCH', path: '/separators/{id}', ok: decode.Separator, paged: false }),
+  update_server: op<{ name: string }, never, ServerPatch, ServerUpdated, false>({ method: 'PATCH', path: '/servers/{name}', ok: decode.ServerUpdated, paged: false }),
+  update_server_features: op<{ name: string }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/servers/{name}/features', ok: decode.PlaceFeatures, paged: false }),
+  update_server_federation: op<{ name: string }, never, ServerFederationPatch, ServerFederation, false>({ method: 'PATCH', path: '/servers/{name}/federation', ok: decode.ServerFederation, paged: false }),
+  update_social_policy: op<never, never, SocialPolicyPatch, SocialPolicy, false>({ method: 'PATCH', path: '/me/social', ok: decode.SocialPolicy, paged: false }),
+  update_system_messages: op<{ name: string }, never, SystemMessagesPatch, SystemMessages, false>({ method: 'PATCH', path: '/servers/{name}/system_messages', ok: decode.SystemMessages, paged: false }),
+  update_webhook: op<{ name: string; id: number }, never, WebhookPatch, Webhook, false>({ method: 'PATCH', path: '/servers/{name}/webhooks/{id}', ok: decode.Webhook, paged: false }),
+  update_workspace: op<{ app: number }, never, WorkspaceEdit, WorkspaceApp, false>({ method: 'PATCH', path: '/apps/{app}', ok: decode.WorkspaceApp, paged: false }),
+  upload_media: op<never, { class?: string | null; store?: string | null; saved?: string | null; place?: string | null; e2ee?: number | null; details?: PhotoDetails | null }, FormData, MediaRef, false>({ method: 'POST', path: '/media', ok: decode.MediaRef, paged: false }),
+  view: op<{ id: string }, never, never, View, false>({ method: 'GET', path: '/widgets/{id}/view', ok: decode.View, paged: false }),
+  vote: op<{ id: number }, never, VoteReq, Poll, false>({ method: 'PUT', path: '/polls/{id}/vote', ok: decode.Poll, paged: false }),
+  vote_application: op<{ id: string; key: number }, never, VoteApplication, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/proposals/{key}/vote', ok: decode.ApplicationOutcome, paged: false }),
+  vote_seat: op<{ name: string; app: string; key: number }, never, VoteApplication, ApplicationOutcome, false>({ method: 'POST', path: '/servers/{name}/app_seats/{app}/proposals/{key}/vote', ok: decode.ApplicationOutcome, paged: false }),
+  waku_mesh: op<never, never, WakuMeshRequest, WakuMeshResponse, false>({ method: 'POST', path: '/net/waku/mesh', ok: decode.WakuMeshResponse, paged: false }),
+  waku_nodes: op<never, never, never, WakuNodes, false>({ method: 'GET', path: '/net/waku/nodes', ok: decode.WakuNodes, paged: false }),
+  warn_member: op<{ name: string; username: string }, never, WarnMemberReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/warn', ok: decode.OkResp, paged: false }),
+  webhook_info: op<{ id: string; token: string }, never, never, WebhookInfo, false>({ method: 'GET', path: '/webhooks/{id}/{token}', ok: decode.WebhookInfo, paged: false }),
+  widget_create: op<{ name: string }, never, WidgetConfig, Widget, false>({ method: 'POST', path: '/servers/{name}/widgets', ok: decode.Widget, paged: false }),
+  widget_forum_posts: op<{ id: string; channel: string }, { post?: string | null; cursor?: string | null }, never, WidgetForumPage, false>({ method: 'GET', path: '/widgets/{id}/forums/{channel}/posts', ok: decode.WidgetForumPage, paged: false }),
+  widget_guest_access: op<{ id: string }, never, GuestAccessReq, GuestGrant, false>({ method: 'POST', path: '/widgets/{id}/guest-access', ok: decode.GuestGrant, paged: false }),
+  widget_list: op<{ name: string }, { limit?: number | null; cursor?: string | null }, never, Widget[], true>({ method: 'GET', path: '/servers/{name}/widgets', ok: arr(decode.Widget), paged: true }),
+  widget_post: op<{ id: string }, never, GuestText, WidgetPost, false>({ method: 'POST', path: '/widgets/{id}/messages', ok: decode.WidgetPost, paged: false }),
+  withdraw_endorsement: op<{ id: string; server: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/endorsement/{server}', ok: decode.ApplicationOutcome, paged: false }),
+  withdraw_server_endorsement: op<{ name: string; app: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/endorsements/{app}', ok: decode.OkResp, paged: false }),
+  words: op<{ username: string }, never, never, WordsResp, false>({ method: 'GET', path: '/auth/words/{username}', ok: decode.WordsResp, paged: false }),
+  workspace_app: op<{ app: number }, never, never, WorkspaceApp, false>({ method: 'GET', path: '/apps/{app}', ok: decode.WorkspaceApp, paged: false }),
+  workspace_apps: op<{ name: string }, never, never, WorkspaceList, false>({ method: 'GET', path: '/servers/{name}/apps', ok: decode.WorkspaceList, paged: false }),
 } as const

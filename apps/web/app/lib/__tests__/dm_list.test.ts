@@ -14,8 +14,7 @@ import {
   queryKey,
   queryParams,
   setDmFriend,
-  unreadDmIds,
-  unreadListed,
+  unreadDms,
   waitsForPage,
   type DmEdge,
   type DmListPrefs,
@@ -348,8 +347,8 @@ describe('live changes', () => {
       d2: { lastRead: 1, latest: 20 },
       dx: { lastRead: 1, latest: 40 },
     }
-    expect(unreadDmIds(reads)).toEqual([2, 4])
-    expect(unreadDmIds(reads, 1)).toEqual([2])
+    expect(unreadDms(reads)).toEqual({ ids: [2, 4], complete: true })
+    expect(unreadDms(reads, 1)).toEqual({ ids: [2], complete: false })
   })
 
   test('unread only needs no pages while the unread list holds every unread dm', () => {
@@ -357,10 +356,11 @@ describe('live changes', () => {
       Object.fromEntries(
         Array.from({ length: n }, (_, i) => [`d${i + 1}`, { lastRead: 0, latest: 5 }])
       )
-    expect(unreadListed({}, false)).toBe(true)
-    expect(unreadListed(many(100), false)).toBe(true)
-    expect(unreadListed(many(101), false)).toBe(false)
-    expect(unreadListed(many(3), true)).toBe(false)
+    expect(unreadDms({})).toEqual({ ids: [], complete: true })
+    const full = unreadDms(many(100))
+    expect(full.complete).toBe(true)
+    expect(full.ids).toHaveLength(100)
+    expect(unreadDms(many(101))).toEqual({ ids: full.ids, complete: false })
   })
 })
 

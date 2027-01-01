@@ -1,7 +1,9 @@
 // What the keys do on a message that has the keyboard focus: they move the focus along the
 // list, run the message's actions, and go back to the message box.
 
-type Press = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
+type Press = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'> & {
+  repeat?: boolean
+}
 
 // Where the focus goes from a message.
 export const ROW_MOVES = ['up', 'down', 'first', 'last', 'pageUp', 'pageDown'] as const
@@ -41,7 +43,7 @@ export const rowKeyAct = (e: Press): RowKeyAct | null => {
   if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') return { kind: 'copy' }
   if (mod || e.altKey) return null
   if (e.key === 'Backspace' || e.key === 'Delete')
-    return { kind: 'delete', skipConfirm: e.shiftKey }
+    return e.repeat ? null : { kind: 'delete', skipConfirm: e.shiftKey }
   // Shift+F10 opens a menu wherever the menu key does.
   if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) return { kind: 'menu' }
   // The plus key is typed with Shift on most layouts.

@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test'
 import { hasStashedConfig, stashConfig, takeStashedConfig } from '../config_transfer'
 import { openDeepLink, type LinkEnv } from '../deep_links'
+import { endpointsFrom, InstanceConnection } from '../instances'
 import { stashInvite, takeStashedInvite } from '../invite'
+import { me } from './fixtures'
 import { createPeerFixture } from './peer_fixture'
-import { testAccount } from './test_account'
+import { testAccount, testSession } from './test_account'
 
-test('invite and config handoffs distinguish accounts at the same origin', () => {
-  const a = testAccount('alice')
-  const b = testAccount('bob')
+function inTab(run: () => void) {
   const old = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const values = new Map<string, string>()
   Object.defineProperty(globalThis, 'window', {
@@ -21,6 +21,17 @@ test('invite and config handoffs distinguish accounts at the same origin', () =>
     },
   })
   try {
+    run()
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'window', old)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+}
+
+test('invite and config handoffs distinguish accounts at the same origin', () => {
+  const a = testAccount('alice')
+  const b = testAccount('bob')
+  inTab(() => {
     for (const [owner, password] of [
       [a, 'first'],
       [b, 'second'],
@@ -33,10 +44,24 @@ test('invite and config handoffs distinguish accounts at the same origin', () =>
     expect(takeStashedConfig(a.handoff)?.doc.theme).toBe('dark')
     a.inviteUpdates.staleInvites('club')
     expect(b.inviteUpdates.inviteVersion('club')).toBe(0)
-  } finally {
-    if (old) Object.defineProperty(globalThis, 'window', old)
-    else Reflect.deleteProperty(globalThis, 'window')
-  }
+  })
+})
+
+test('an invite replaced during sign-in is consumed once in the originating session', () => {
+  const origin = 'https://remote.test'
+  const guest = testSession(new InstanceConnection(endpointsFrom(origin, null)))
+  const other = testSession(new InstanceConnection(endpointsFrom(origin, null)))
+  const signedIn = testAccount('alice', origin)
+  inTab(() => {
+    stashInvite({ server: 'club', password: 'first' }, guest.handoff)
+    expect(takeStashedInvite('club', null, other.handoff)).toBeNull()
+    guest.store.setState({ me: me('alice') })
+    stashInvite({ server: 'club', password: 'second' }, guest.handoff)
+    expect(takeStashedInvite('club', null, guest.handoff)?.password).toBe('second')
+    expect(takeStashedInvite('club', null, guest.handoff)).toBeNull()
+    stashInvite({ server: 'club', password: 'third' }, guest.handoff)
+    expect(takeStashedInvite('club', null, signedIn.handoff)?.password).toBe('third')
+  })
 })
 
 test('a deep link drops a deferred switch or page load when its owner changes', async () => {

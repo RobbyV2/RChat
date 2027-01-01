@@ -105,7 +105,10 @@ const TEXT_INPUTS = new Set([
   'password',
   'number',
   'date',
+  'datetime-local',
+  'month',
   'time',
+  'week',
 ])
 
 // Whether `target` takes typed text.

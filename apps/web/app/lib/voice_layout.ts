@@ -31,16 +31,18 @@ export const fitGrid = (
 ): GridFit => {
   const n = Math.max(1, count)
   const fits: GridFit[] = []
+  let largest = 0
   for (let cols = 1; cols <= Math.min(n, maxColumns(n)); cols++) {
     const rows = Math.ceil(n / cols)
     const byWidth = (width - gap * (cols - 1)) / cols
     const byHeight = ((height - gap * (rows - 1)) / rows) * TILE_ASPECT
     const w = Math.floor(Math.max(0, Math.min(byWidth, byHeight)))
+    if (width > 0 && w < minWidth) continue
+    largest = Math.max(largest, w)
     fits.push({ cols, width: w, height: Math.floor(w / TILE_ASPECT) })
   }
-  const largest = Math.max(...fits.map(f => f.width))
-  const fit = fits.findLast(f => f.width >= largest * SPREAD) ?? fits[0]
-  if (fit.width >= minWidth || width <= 0) return fit
+  const fit = fits.findLast(f => f.width >= largest * SPREAD)
+  if (fit) return fit
   const cols = Math.max(1, Math.min(maxColumns(n), Math.floor((width + gap) / (minWidth + gap))))
   const w = Math.floor((width - gap * (cols - 1)) / cols)
   return { cols, width: w, height: Math.floor(w / TILE_ASPECT) }

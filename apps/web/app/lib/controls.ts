@@ -542,7 +542,7 @@ export const embedNoteLook =
 
 // The quick actions floating over the top edge of a message row.
 export const messageToolbarLook =
-  'group/bar pointer-events-none absolute -top-5 right-3 z-raised flex items-center gap-0.5 rounded-lg edge-outline-variant bg-surface-raised p-0.5 opacity-0 shadow-elevation-1 group-hover:pointer-events-auto group-hover:opacity-100 data-open:pointer-events-auto data-open:opacity-100 pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100'
+  'pointer-events-none absolute -top-5 right-3 flex items-center gap-0.5 rounded-lg edge-outline-variant bg-surface-raised p-0.5 opacity-0 shadow-elevation-1 group-hover:pointer-events-auto group-hover:opacity-100 data-open:pointer-events-auto data-open:opacity-100 pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100'
 
 // A field of the sign-in form: its border color says whether its value is valid.
 export const signInFieldLook = 'w-full min-w-0 rounded-lg bg-transparent px-3 py-1.5 outline-none'
@@ -736,7 +736,7 @@ export const resizeHandleLook = (axis: 'x' | 'y', edge: 'start' | 'end') =>
 export const tickLook = (row = false, compact = false) =>
   `group/tick app-target shrink-0 outline-none ${
     compact
-      ? 'size-8 items-center justify-center [--app-touch-size:44px] disabled:opacity-50'
+      ? `w-8 justify-center [--app-touch-size:44px] disabled:opacity-50 ${row ? 'self-stretch items-start pt-2' : 'h-8 items-center'}`
       : row
         ? 'items-start px-3 pt-2 pb-4'
         : 'items-start p-3'

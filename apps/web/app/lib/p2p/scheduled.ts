@@ -134,6 +134,8 @@ export class DeviceSchedule {
   private every: unknown = null
   private queue: Promise<unknown> = Promise.resolve()
   private stopped = true
+  // A post succeeded but its local claim still needs clearing.
+  private readonly posted = new Map<string, string>()
   // Every read and write of the store goes through it.
   private readonly store: ScheduledRows
 
@@ -163,7 +165,9 @@ export class DeviceSchedule {
   }
 
   list(): ScheduledRecord[] {
-    return this.rows
+    return this.posted.size
+      ? this.rows.filter(r => !r.claim || this.posted.get(r.id) !== r.claim)
+      : this.rows
   }
 
   // Looks at the due rows soon (a wake, the tab shown, back online).
@@ -264,8 +268,13 @@ export class DeviceSchedule {
     })
   }
 
-  private async refresh() {
-    this.rows = await this.store.all()
+  private async refresh(postedId?: string) {
+    try {
+      this.rows = await this.store.all()
+    } catch (error) {
+      if (!postedId) throw error
+      this.rows = this.rows.filter(r => r.id !== postedId)
+    }
     this.arm()
     this.deps.onChange()
   }
@@ -305,11 +314,14 @@ export class DeviceSchedule {
 
   private async check() {
     if (this.stopped) return
+    const pending = this.posted.size
+    for (const [id, claim] of this.posted) await this.removePosted(id, claim)
     const now = this.clock.now()
     await this.store.reseal()
     const due = await this.store.due(now)
     // A row that left the store, or stopped opening, leaves the list too.
-    let changed = due.length !== this.rows.filter(r => r.next <= now).length
+    let changed =
+      pending !== this.posted.size || due.length !== this.rows.filter(r => r.next <= now).length
     for (const r of due) {
       if (this.stopped) break
       const action = core().scheduledDue(r.state, r.next, this.clock.now(), MISSED_MS)
@@ -333,12 +345,9 @@ export class DeviceSchedule {
     const claimed = r ? transition(r, { op: 'claim', claim, now: at, forced }) : null
     if (!claimed || !r) return r?.state === 'sending' ? 'It is being sent' : null
     await this.store.put(claimed)
-    let error: string | null = null
     try {
       await this.deps.post(r.key, r.body, r.reply, r.att, r.emb, r.quiet)
-      await this.settle(id, claim, null)
     } catch (e) {
-      error = e instanceof Error ? e.message : SEND_FAILED
       const now = this.clock.now()
       const next = transition(r, {
         op: 'refused',
@@ -351,9 +360,21 @@ export class DeviceSchedule {
         slowError: SLOW_FAILED,
       })
       await this.settle(id, claim, next)
+      await this.refresh()
+      return e instanceof Error ? e.message : SEND_FAILED
     }
-    await this.refresh()
-    return error
+    await this.removePosted(id, claim)
+    await this.refresh(id)
+    return null
+  }
+
+  private async removePosted(id: string, claim: string) {
+    try {
+      await this.settle(id, claim, null)
+      this.posted.delete(id)
+    } catch {
+      this.posted.set(id, claim)
+    }
   }
 
   // Deletes a sent row or writes `next`, while the claim is ours.

@@ -1,6 +1,13 @@
 'use client'
 
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
+import { useAccount } from '../lib/client/react'
+import {
+  editSettingText,
+  saveSettingText,
+  settingText,
+  syncSettingText,
+} from '../lib/settings_text'
 import type { ChoiceProps } from '../lib/choice_keys'
 import { SLOWMODE_MAX } from '../lib/rules'
 import { CUSTOM, SLOWMODE_PRESETS, customSeconds, isPreset, slowLabel } from '../lib/slowmode'
@@ -9,7 +16,7 @@ import { hasBit } from '../lib/perms'
 import { ROW_INSET, type Space } from '../lib/layout'
 import { Button, SwitchRow, CheckRow, ColorInput, TextField, Select } from './controls'
 import { Inset, Row, RowText, Stack } from './layout'
-import { Chips } from './ui'
+import { Chips, FieldError } from './ui'
 import { type Said } from '../lib/names'
 
 // Settings controls shared across the app: an on or off row, permission checks, a role's color,
@@ -218,6 +225,18 @@ export function ColorSwatch({
   )
 }
 
+export function useSettingText(saved: string, awaitingChange = false) {
+  const session = useAccount().lifetime.sessionMark()
+  const [field, setField] = useState(() => settingText(session))
+  const synced = syncSettingText(field, session, saved, awaitingChange)
+  if (field !== synced) setField(synced)
+  const text = field.draft ?? saved
+  const edit = (draft: string | null) => setField(current => editSettingText(current, draft))
+  const save = (write: (text: string) => Promise<string | null>, invalid: string | null = null) =>
+    saveSettingText(field, setField, write, invalid)
+  return { text, edit, save, busy: !!field.pending, error: field.error, done: field.done }
+}
+
 // A role's name with a Rename button; `onRename` gets a changed, non-empty name.
 export function RoleNameForm({
   initial,
@@ -230,8 +249,10 @@ export function RoleNameForm({
   locked?: string | null
   maxLength?: number
 }) {
-  const [name, setName] = useState(initial)
-  useEffect(() => setName(initial), [initial])
+  // A rename is confirmed by a change to the role, without a return value from onRename.
+  const [renamingFrom, setRenamingFrom] = useState<string | null>(null)
+  if (renamingFrom !== null && renamingFrom !== initial) setRenamingFrom(null)
+  const { text: name, edit } = useSettingText(initial, renamingFrom === initial)
   return (
     <Row
       as="form"
@@ -241,7 +262,11 @@ export function RoleNameForm({
       onSubmit={e => {
         e.preventDefault()
         const trimmed = name.trim()
-        if (!locked && trimmed && trimmed !== initial) onRename(trimmed)
+        if (!locked && trimmed && trimmed !== initial) {
+          setRenamingFrom(initial)
+          edit(trimmed)
+          onRename(trimmed)
+        }
       }}
       title={locked ?? undefined}
       place="grow basis-28"
@@ -249,7 +274,7 @@ export function RoleNameForm({
       <TextField
         basis={28}
         value={name}
-        onChange={e => setName(e.target.value)}
+        onChange={e => edit(e.target.value)}
         placeholder="Role name"
         label="Role name"
         labelShown={false}
@@ -263,7 +288,7 @@ export function RoleNameForm({
   )
 }
 
-// A new role: its color and name. The name clears once `onCreate` is done.
+// A new role: its color and name. Only the submitted name clears on success.
 export function RoleCreateForm({
   onCreate,
   maxLength,
@@ -271,7 +296,7 @@ export function RoleCreateForm({
   onCreate: (name: string, color: string) => Promise<unknown> | void
   maxLength?: number
 }) {
-  const [name, setName] = useState('')
+  const { text: name, edit, save, busy, error } = useSettingText('')
   const [color, setColor] = useState('#7c4dff')
   return (
     <Row
@@ -282,7 +307,10 @@ export function RoleCreateForm({
         e.preventDefault()
         const trimmed = name.trim()
         if (!trimmed) return
-        void Promise.resolve(onCreate(trimmed, color)).then(() => setName(''))
+        void save(async () => {
+          await onCreate(trimmed, color)
+          return null
+        })
       }}
     >
       <ColorInput
@@ -296,12 +324,15 @@ export function RoleCreateForm({
         basis={28}
         value={name}
         maxLength={maxLength}
-        onChange={e => setName(e.target.value)}
+        onChange={e => edit(e.target.value)}
         placeholder="New role"
         label="New role name"
         labelShown={false}
       />
-      <Button type="submit">Add</Button>
+      <Button type="submit" disabled={busy}>
+        Add
+      </Button>
+      <FieldError message={error} />
     </Row>
   )
 }

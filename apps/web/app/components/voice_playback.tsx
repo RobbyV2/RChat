@@ -74,7 +74,7 @@ function RemoteAudio({
   }, [captions, player, who, track, stream, quiet, setting, adjusted, output])
   useEffect(() => {
     const el = ref.current
-    if (!el || !track || track.readyState === 'ended') return
+    if (quiet || !el || !track || track.readyState === 'ended') return
     const initial = decodeLevel(readLevel(setting)).volume
     let applied: ReturnType<VoiceOutput['adjust']> | null = null
     if (adjusted && typeof AudioContext === 'function') {
@@ -117,7 +117,7 @@ function RemoteAudio({
       track.removeEventListener('ended', ended)
       ended()
     }
-  }, [track, adjusted, setting, output, devices, onAutoplay, setError, player])
+  }, [track, quiet, adjusted, setting, output, devices, onAutoplay, setError, player])
   useEffect(() => {
     if (route.current?.adjusted) route.current.adjusted.level(level.volume)
     else if (ref.current) ref.current.volume = Math.min(level.volume / 100, 1)

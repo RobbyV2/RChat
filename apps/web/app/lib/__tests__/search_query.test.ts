@@ -105,6 +105,26 @@ describe('search operators', () => {
     expect(q.invalid).toEqual(['before:2026-02-30', 'has:gif', 'pinned:maybe'])
   })
 
+  test('an invalid repeat leaves the last valid search filter in effect', () => {
+    const text = 'in:#general in:# mentions:@ana mentions:@ pinned:no pinned:maybe'
+    const q = parseSearch(text, utc)
+    expect(asked(q)).toEqual({ channel: 'general', mentions: 'ana', pinned: false })
+    expect(found(q)).toEqual(['bob_draft'])
+    expect(q.invalid).toEqual(['in:#', 'mentions:@', 'pinned:maybe'])
+    const chips = queryChips(text, q)
+    expect(chips.filter(c => c.invalid).map(c => c.label)).toEqual(q.invalid)
+    expect(chips.filter(c => !c.invalid).map(c => c.label)).toEqual([
+      'in:#general',
+      'mentions:@ana',
+      'pinned:no',
+    ])
+    expect(asked(parseSearch(text + ' in:random mentions:pat pinned:yes', utc))).toEqual({
+      channel: 'random',
+      mentions: 'pat',
+      pinned: true,
+    })
+  })
+
   test('chips list operators and drop one at a time', () => {
     const text = 'hello from:bob -draft has:image'
     const chips = queryChips(text, parseSearch(text, utc))

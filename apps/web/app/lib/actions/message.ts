@@ -190,7 +190,9 @@ const hostedAt = (ctx: ActionCtx): MessageAt | null => {
         : null,
     pin: on => void (on ? store().pinMessage(m.id) : store().unpinMessage(m.id)),
     select:
-      signedIn(s) && !threadRow(ctx)?.root && selectable(m, canDeleteIn(s, list, m))
+      signedIn(s) &&
+      !threadRow(ctx)?.root &&
+      selectable(m, message => canDeleteIn(s, list, message))
         ? () => store().startSelection(list, m)
         : null,
     remove: () => acct.store.menu.confirmDeleteMessage(m.id),

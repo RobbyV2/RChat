@@ -254,8 +254,8 @@ function peerShell(kept: string | null, online: boolean) {
     URL,
     Response,
     caches: {
+      match: async (path: string) => stored.get(path)?.clone(),
       open: async () => ({
-        match: async (path: string) => stored.get(path)?.clone(),
         put: async (path: string, res: Response) => {
           stored.set(path, res)
         },
@@ -269,6 +269,7 @@ function peerShell(kept: string | null, online: boolean) {
   })
   const open = async () => {
     let response!: Promise<Response>
+    const lifetime: Promise<void>[] = []
     handles.get('fetch')?.({
       request: {
         url: origin + '/@sam@rchat.test/p/private-room/private-channel/private-event/',
@@ -278,8 +279,11 @@ function peerShell(kept: string | null, online: boolean) {
       respondWith: (pending: Promise<Response>) => {
         response = pending
       },
+      waitUntil: (pending: Promise<void>) => lifetime.push(pending),
     })
-    return response
+    const result = await response
+    await Promise.all(lifetime)
+    return result
   }
   return { open, requests, stored }
 }

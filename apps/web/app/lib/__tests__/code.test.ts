@@ -114,6 +114,24 @@ describe('decodeText', () => {
 })
 
 describe('readStart', () => {
+  test('returns the prefix and releases the reader while cancellation is pending', async () => {
+    const started = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<void>()
+    const body = new ReadableStream<Uint8Array>({
+      start: c => c.enqueue(enc('abcd')),
+      cancel() {
+        started.resolve()
+        return pending.promise
+      },
+    })
+    const read = readStart(body, 2)
+    await started.promise
+    const result = await Promise.race([read, Promise.resolve(null)])
+    pending.resolve()
+    expect(result).toEqual({ bytes: enc('ab'), cut: true })
+    expect(body.locked).toBe(false)
+  })
+
   test('stops after the limit and cancels the rest', async () => {
     const s = stream([enc('abcd'), enc('efgh'), enc('ijkl'), enc('mnop')])
     const got = await readStart(s.body, 6)

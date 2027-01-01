@@ -3,16 +3,19 @@ import { renderToStaticMarkup as html } from 'react-dom/server'
 import { RemoteJoin } from '../../components/apps/remote'
 import { RemoteData } from '../../components/apps/remote_actions'
 import { RemoteOwner } from '../../components/apps/remote_owner'
-import type { InstalledApp } from '../apps/installed'
+import type { AppRecord, InstalledApp } from '../apps/installed'
+import { currentRemoteRecord, remoteDocuments, selectRemoteRecord } from '../apps/remote_drafts'
 import { accessChange, type RemoteAccess } from '../apps/remote_owner'
 import {
   actionReply,
+  copyRemoteField,
   docKind,
   documentBody,
   nameOf,
   openReply,
   pageReply,
   remoteFields,
+  remoteFieldValue,
   writeReply,
 } from '../apps/remote_protocol'
 import {
@@ -231,16 +234,69 @@ test('remote descriptions, escaped fields and named operations cannot introduce 
   expect(view).toContain('&lt;script&gt;')
 })
 
-test('response checks preserve the requested collection, edited record, revision, confirmation and document shape', () => {
-  const row = {
-    id: 'p1',
-    collection: 'posts',
-    created_at: 1,
-    updated_at: 2,
-    version: 1,
-    author: 'bea',
-    values: { title: 'First' },
+test('copying a remote field into the draft preserves its value and type', () => {
+  for (const value of ['sample', 'false', '007', '  text\n', '', -2.5, 0, true, false]) {
+    const { type, text } = copyRemoteField(value)
+    if (typeof value === 'string') expect(type).toBe('text')
+    expect(remoteFieldValue(type, text)).toBe(value)
   }
+  expect(copyRemoteField(undefined)).toEqual({ type: 'text', text: '' })
+  expect(remoteFieldValue('clear', 'previous')).toBeNull()
+  expect(() => remoteFieldValue('string', 'sample')).toThrow()
+  for (const text of [' ', 'NaN', 'Infinity', '1e20'])
+    expect(() => remoteFieldValue('number', text)).toThrow()
+})
+
+const row: AppRecord = {
+  id: 'p1',
+  collection: 'posts',
+  created_at: 1,
+  updated_at: 2,
+  version: 1,
+  author: 'bea',
+  values: { title: 'First' },
+}
+
+test('a refresh can add fields to a remote record without discarding its draft', () => {
+  const selected = selectRemoteRecord(row)
+  const updated = { ...row, version: 2, values: { count: 3, title: 'Second' } }
+  const refreshed = currentRemoteRecord([updated], selected)
+  expect(refreshed.row).toBe(updated)
+  expect(refreshed.selected?.generation).toBe(selected.generation)
+  const reordered = { ...updated, values: { title: 'Second', count: 3 } }
+  expect(currentRemoteRecord([reordered], refreshed.selected).selected).toBe(refreshed.selected)
+
+  for (const values of [{ title: 'Second' }, { title: 'Second', body: 'New' }, { count: 3 }]) {
+    const hidden = currentRemoteRecord([{ ...updated, values }], refreshed.selected)
+    expect(hidden.selected?.generation).not.toBe(selected.generation)
+    expect(hidden.selected?.fields).toEqual(Object.keys(values))
+  }
+})
+
+test('remote drafts stay with the original record, even if its ID is reused', () => {
+  const selected = selectRemoteRecord(row)
+  expect(currentRemoteRecord([], selected)).toEqual({})
+  for (const change of [{ collection: 'other' }, { id: 'p2' }, { created_at: 3 }])
+    expect(currentRemoteRecord([{ ...row, ...change }], selected)).toEqual({})
+})
+
+test('a document draft survives unrelated field changes while its own field remains visible and has the same kind', () => {
+  const original = { ...row, values: { title: 'First', body: 'Story' } }
+  const field = remoteDocuments(original).fields.find(f => f.name === 'body')!
+  expect(field.kind).toBe('text')
+  for (const values of [{ ...original.values, count: 3 }, { body: 'Revised' }])
+    expect(remoteDocuments({ ...row, version: 2, values }, field).hidden).toBe(false)
+  for (const body of [null, 43, { tabs: [{ name: 'Plan', cells: [] }] }])
+    expect(remoteDocuments({ ...row, values: { ...original.values, body } }, field).hidden).toBe(
+      true
+    )
+  expect(remoteDocuments(row, field)).toEqual({
+    fields: [{ name: 'title', kind: 'text' }],
+    hidden: true,
+  })
+})
+
+test('response checks preserve the requested collection, edited record, revision, confirmation and document shape', () => {
   const result = { records: [row], more: false, cursor: null }
   expect(pageReply(result, { collection: 'posts' })).toEqual(result)
   expect(() => pageReply(result, { collection: 'other' })).toThrow()

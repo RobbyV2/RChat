@@ -222,16 +222,18 @@ impl Cache {
     }
 
     fn set_mask(&self, server: &str, mask: u32) {
-        let now = self.masks.load();
-        if now.by.get(server).copied().unwrap_or(0) == mask {
+        if self.masks.load().by.get(server).copied().unwrap_or(0) == mask {
             return;
         }
-        let mut next = HashMap::clone(&now.by);
-        match mask {
-            0 => next.remove(server),
-            m => next.insert(server.to_string(), m),
-        };
-        self.masks.store(Arc::new(Masks::of(next)));
+        // A simultaneous refresh of another server must survive this update.
+        self.masks.rcu(|now| {
+            let mut next = now.by.clone();
+            match mask {
+                0 => next.remove(server),
+                m => next.insert(server.to_string(), m),
+            };
+            Masks::of(next)
+        });
     }
 
     /// Reads the event mask of every server.
@@ -370,4 +372,34 @@ async fn load(
         over,
         timed_with,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn simultaneous_mask_refreshes_keep_the_other_servers_listening() {
+        let cache = Cache::default();
+        let event = validate::event_bit("message_sent").expect("event");
+        let ready = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let name = format!("server{n}");
+                let (cache, ready) = (&cache, &ready);
+                scope.spawn(move || {
+                    ready.wait();
+                    cache.set_mask(&name, event | GUARDS);
+                });
+            }
+        });
+        assert_eq!(cache.listening("message_sent").len(), 8);
+        for n in 0..8 {
+            let name = format!("server{n}");
+            assert!(cache.has_guards(&name));
+            assert!(cache.wants(&name, "message_sent"));
+            cache.set_mask(&name, 0);
+        }
+        assert!(!cache.any("message_sent"));
+    }
 }

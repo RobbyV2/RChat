@@ -367,22 +367,29 @@ async fn files_follow_their_place_in_s3() {
         );
         let (_, _, _, body) = download(&state, &plain, None).await.expect("download");
         assert!(body.is_err(), "a cut object does not open");
+        let tail = range_response(&state, &plain, "bytes=-1").await;
+        assert_eq!(tail.status(), StatusCode::PARTIAL_CONTENT);
+        assert!(to_bytes(tail.into_body(), usize::MAX).await.is_err());
         temp.done(state).await;
     }
 }
 
-/// The status, `Content-Range` and bytes of a download of `id` with `Range: <range>`.
-async fn ranged(state: &AppState, id: &str, range: &str) -> (StatusCode, Option<String>, Vec<u8>) {
+async fn range_response(state: &AppState, id: &str, range: &str) -> axum::response::Response {
     let mut headers = HeaderMap::new();
     headers.insert(header::RANGE, HeaderValue::from_str(range).expect("range"));
-    let res = download_media(
+    download_media(
         State(state.clone()),
         axum::http::Method::GET,
         headers,
         Path(id.to_string()),
     )
     .await
-    .expect("download");
+    .expect("download")
+}
+
+/// The status, `Content-Range` and bytes of a download of `id` with `Range: <range>`.
+async fn ranged(state: &AppState, id: &str, range: &str) -> (StatusCode, Option<String>, Vec<u8>) {
+    let res = range_response(state, id, range).await;
     let status = res.status();
     let window = res
         .headers()
@@ -395,38 +402,79 @@ async fn ranged(state: &AppState, id: &str, range: &str) -> (StatusCode, Option<
 
 #[tokio::test]
 async fn ranges_of_encrypted_files_are_cut_from_what_opens() {
+    use super::super::Wanted::Part;
+
     for (state, temp) in each_db_keyed("media_sealed_ranges").await {
-        let (_stub, bucket) = Stub::start().await;
+        let (stub, bucket) = Stub::start().await;
         let cid = setup(&state.db).await;
         switch(&state, true).await;
         let data = bytes(2 * MEDIA_CHUNK + 5);
         let size = data.len();
         let mut s3 = state.clone();
         s3.s3 = Some(bucket.into());
+        let header = Part {
+            start: 0,
+            end: object_len(0) - 1,
+        };
+        let second = object_len(MEDIA_CHUNK as u64);
+        let third = object_len((2 * MEDIA_CHUNK) as u64);
+        let end = object_len(size as u64) - 1;
         for state in [&state, &s3] {
             let id = upload(state, Some(Place::Channel(cid)), "photo.png", &data).await;
             post(state, cid, &id).await;
             assert!(row(&state.db, &id).await.1, "stored encrypted");
             let edge = MEDIA_CHUNK - 3;
-            for (range, from, to) in [
-                ("bytes=0-9".to_string(), 0, 9),
-                (format!("bytes={edge}-{}", edge + 5), edge, edge + 5),
+            for (range, from, to, reads) in [
+                (
+                    "bytes=0-9".to_string(),
+                    0,
+                    9,
+                    vec![Part {
+                        start: 0,
+                        end: second - 1,
+                    }],
+                ),
+                (
+                    format!("bytes={edge}-{}", edge + 5),
+                    edge,
+                    edge + 5,
+                    vec![Part {
+                        start: 0,
+                        end: third - 1,
+                    }],
+                ),
+                (
+                    format!("bytes={}-{}", 2 * MEDIA_CHUNK - 3, size - 2),
+                    2 * MEDIA_CHUNK - 3,
+                    size - 2,
+                    vec![header, Part { start: second, end }],
+                ),
                 (
                     format!("bytes={}-", 2 * MEDIA_CHUNK),
                     2 * MEDIA_CHUNK,
                     size - 1,
+                    vec![header, Part { start: third, end }],
                 ),
-                ("bytes=-4".to_string(), size - 4, size - 1),
+                (
+                    "bytes=-4".to_string(),
+                    size - 4,
+                    size - 1,
+                    vec![header, Part { start: third, end }],
+                ),
             ] {
                 let (status, window, body) = ranged(state, &id, &range).await;
                 assert_eq!(status, StatusCode::PARTIAL_CONTENT, "{range}");
                 assert_eq!(window, Some(format!("bytes {from}-{to}/{size}")), "{range}");
                 assert_eq!(body, data[from..=to], "{range}");
+                if state.s3.is_some() {
+                    assert_eq!(stub.take_reads(), reads, "{range}");
+                }
             }
             let (status, window, body) = ranged(state, &id, &format!("bytes={size}-")).await;
             assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
             assert_eq!(window, Some(format!("bytes */{size}")));
             assert!(body.is_empty());
+            assert!(stub.take_reads().is_empty());
             opens_as(state, &id, &data).await;
         }
         temp.done(state).await;

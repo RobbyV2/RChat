@@ -87,6 +87,21 @@ describe('work tried again quietly', () => {
     expect(await done).toBe('refused')
     expect(work.asked()).toBe(1)
   })
+
+  test('aborting a retry clears its timer and stops any further attempts', async () => {
+    const clock = new ManualTime(0)
+    const work = failing(9)
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    const done = persistently(clock, work.run, options)
+    await settle()
+    expect(clock.pending).toBe(1)
+    controller.abort()
+    expect(clock.pending).toBe(0)
+    await expect(done).rejects.toBe(controller.signal.reason)
+    await expect(persistently(clock, work.run, options)).rejects.toBe(controller.signal.reason)
+    expect(work.asked()).toBe(1)
+  })
 })
 
 const holder = () => {
@@ -188,5 +203,44 @@ describe('read marks that keep failing', () => {
     await pass(clock, 3_000)
     expect(heard.length).toBe(2)
     expect(heard[1]).toBe(null)
+  })
+
+  test('settling the last failed mark elsewhere removes the warning and retry', async () => {
+    const { clock, q, heard } = setup()
+    q.mark('c1', 5)
+    q.mark('d2', 8)
+    await pass(clock, READ_TROUBLE_AFTER * 1000)
+    q.rewind('c1', 2)
+    q.seen('d2', 7)
+    expect(heard).toHaveLength(2)
+    expect(q.queued()).toBe(1)
+    q.seen('d2', 8)
+    expect(heard).toHaveLength(3)
+    expect(heard.at(-1)).toBe(null)
+    expect(clock.pending).toBe(0)
+  })
+
+  test('an acknowledgement during a retry takes precedence over its late failure', async () => {
+    const { clock, q, heard } = setup()
+    q.mark('c1', 5)
+    await pass(clock, READ_TROUBLE_AFTER * 1000)
+    const retry = q.flush()
+    q.seen('c1', 5)
+    await retry
+    expect(q.pending('c1')).toBe(5)
+    expect(q.queued()).toBe(0)
+    expect(heard.at(-1)).toBe(null)
+    expect(clock.pending).toBe(0)
+  })
+
+  test('clearing the queue dismisses outstanding warnings once', async () => {
+    const { clock, q, heard } = setup()
+    q.mark('c1', 5)
+    await pass(clock, READ_TROUBLE_AFTER * 1000)
+    q.clear()
+    q.clear()
+    expect(heard).toHaveLength(2)
+    expect(heard.at(-1)).toBe(null)
+    expect(clock.pending).toBe(0)
   })
 })

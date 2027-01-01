@@ -3,8 +3,8 @@ import { Name, NameInput } from './name'
 import { handleName } from '../lib/names'
 import { Button } from './controls'
 import { Row, Stack } from './layout'
-import { useStoreApi } from '../lib/client/react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useSettingText } from './settings_fields'
+import { useEffect, useId, useRef } from 'react'
 import { displayNameError } from '../lib/display_name'
 import { useStore } from '../lib/store'
 import { FieldError } from './ui'
@@ -13,19 +13,10 @@ import { fieldClassOf } from '../lib/controls'
 export const nameRevealKey = (username: string) => `name:${username}`
 
 export function DisplayNameField({ focus }: { focus: boolean }) {
-  const store = useStoreApi()
   const saved = useStore(s => s.me?.display_name ?? '')
   const username = useStore(s => s.me?.username ?? '')
   const setDisplayName = useStore(s => s.setDisplayName)
-  const [text, setText] = useState(saved)
-  const [seen, setSeen] = useState(saved)
-  if (seen !== saved) {
-    setSeen(saved)
-    if (text === seen) setText(saved)
-  }
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const { text, edit, save, error, done, busy } = useSettingText(saved)
   const ref = useRef<HTMLInputElement>(null)
   const id = useId()
 
@@ -37,28 +28,13 @@ export function DisplayNameField({ focus }: { focus: boolean }) {
     el.select()
   }, [focus])
 
-  const save = async () => {
-    const invalid = displayNameError(text)
-    if (invalid) {
-      setError(invalid)
-      return
-    }
-    setBusy(true)
-    const err = await setDisplayName(text)
-    setBusy(false)
-    setError(err)
-    if (err) return
-    setDone(true)
-    setText(store.getState().me?.display_name ?? '')
-  }
-
   return (
     <Stack
       as="form"
       gap="sm"
       onSubmit={e => {
         e.preventDefault()
-        void save()
+        void save(setDisplayName, displayNameError(text))
       }}
     >
       <label htmlFor={id} className="text-sm text-on-surface-variant">
@@ -69,11 +45,7 @@ export function DisplayNameField({ focus }: { focus: boolean }) {
           id={id}
           ref={ref}
           value={text}
-          onChange={e => {
-            setText(e.target.value)
-            setError(null)
-            setDone(false)
-          }}
+          onChange={e => edit(e.target.value)}
           autoComplete="nickname"
           aria-invalid={error !== null}
           aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}

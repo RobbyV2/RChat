@@ -367,7 +367,13 @@ pub(crate) async fn deliver(state: &AppState, job: &Job) -> sqlx::Result<bool> {
     if r.delivered_at.is_some() || Some(r.due_at) != due_at {
         return Ok(true);
     }
-    let user = crate::db::get_user(db, &username).await?;
+    deliver_pending(state, &username, &r).await?;
+    Ok(true)
+}
+
+async fn deliver_pending(state: &AppState, username: &str, r: &Reminder) -> sqlx::Result<()> {
+    let db = &state.db;
+    let user = crate::db::get_user(db, username).await?;
     let jump = match (r.message_id, user.as_ref()) {
         (Some(m), Some(u)) => resolve_message(db, m, Some(u), &Proof::none())
             .await
@@ -380,30 +386,99 @@ pub(crate) async fn deliver(state: &AppState, job: &Job) -> sqlx::Result<bool> {
             }),
         (Some(_) | None, _) => None,
     };
-    let text = match r.note.is_empty() {
-        true => "Reminder".to_string(),
-        false => r.note.clone(),
-    };
     let mut tx = db.begin().await?;
     let now = db_now(&mut tx).await?;
+    let marked = sqlx::query("UPDATE reminders SET delivered_at = $1 WHERE id = $2 AND due_at = $3 AND delivered_at IS NULL")
+        .bind(now)
+        .bind(r.id)
+        .bind(r.due_at)
+        .execute(&mut *tx)
+        .await?;
+    if marked.rows_affected() == 0 {
+        return Ok(());
+    }
+    let text = match r.note.is_empty() {
+        true => "Reminder",
+        false => &r.note,
+    };
     let notice = notices::insert(
         &mut tx,
         &NewNotice {
-            username: &username,
+            username,
             server: r.server.as_deref().filter(|_| jump.is_some()),
             channel_id: jump.as_ref().map(|j| j.channel_id),
             kind: NoticeKind::Reminder,
-            text: &text,
+            text,
             jump,
         },
     )
     .await?;
-    sqlx::query("UPDATE reminders SET delivered_at = $1 WHERE id = $2")
-        .bind(now)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
-    notices::announce(state, &username, notice);
-    Ok(true)
+    notices::announce(state, username, notice);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_util::{each_db, mem_user};
+
+    #[tokio::test]
+    async fn snoozing_during_delivery_keeps_the_new_reminder_pending() {
+        for (state, temp) in each_db("reminder_snooze").await {
+            let db = &state.db;
+            crate::db::NewUser::plain("alice").add(db).await;
+            let alice = || Authed(mem_user("alice", false));
+            let now = db_now(&mut db.acquire().await.expect("connection"))
+                .await
+                .expect("database time");
+            let Json(pending) = create(
+                State(state.clone()),
+                alice(),
+                Json(NewReminderReq {
+                    due_at: now + 3600,
+                    note: "Call".into(),
+                    message_id: None,
+                }),
+            )
+            .await
+            .expect("create");
+            let Json(snoozed) = snooze(
+                State(state.clone()),
+                alice(),
+                Path(pending.id),
+                Json(SnoozeReq { due_at: now + 7200 }),
+            )
+            .await
+            .expect("snooze");
+
+            deliver_pending(&state, "alice", &pending)
+                .await
+                .expect("finish the delivery that read the earlier due time");
+            let Json(page) = list(
+                State(state.clone()),
+                alice(),
+                Query(RemindersQuery { after: None }),
+            )
+            .await
+            .expect("list");
+            assert_eq!(page.reminders, [snoozed]);
+            let notices = async || {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT COUNT(*) FROM notices WHERE username = 'alice' AND kind = 'reminder'",
+                )
+                .fetch_one(db)
+                .await
+                .expect("count notices")
+            };
+            assert_eq!(notices().await, 0);
+            sqlx::query("UPDATE automation_jobs SET due_at = 0 WHERE kind = 'personal'")
+                .execute(db)
+                .await
+                .expect("make the snoozed job due");
+            queue::run_due(&state).await.expect("deliver");
+            assert_eq!(notices().await, 1);
+            temp.done(state).await;
+        }
+    }
 }

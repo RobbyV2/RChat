@@ -1124,7 +1124,7 @@ export interface RChatState extends E2eeActions {
   loadAdminServers: (q: string, reset?: boolean) => Promise<void>
   adminDeleteServer: (name: string) => Promise<void>
   banUser: (username: string) => Promise<void>
-  updateSettings: (patch: SiteSettingsPatch) => Promise<void>
+  updateSettings: (patch: SiteSettingsPatch, checked?: boolean) => Promise<void>
   setViewing: (server: string | null) => void
   applyWsEvent: (ev: WsEvent) => void
   closeContextMenu: () => void

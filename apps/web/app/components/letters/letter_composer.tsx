@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { CalendarClock, Check, LockKeyhole, Save, Send, Trash2, X } from 'lucide-react'
 import { Button, CheckRow, IconButton, InputChip, Select, TextArea, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
@@ -12,6 +12,8 @@ import { PickTimeDialog } from '../scheduled'
 import { whenText } from '../../lib/scheduled'
 import { errorText } from '../../lib/store'
 import { useAccount, useClock, useStore } from '../../lib/client/react'
+import { useLive } from '../../lib/place/react'
+import { connectivity } from '../../lib/platform/offline_status'
 import { fieldLabelLook } from '../../lib/controls'
 import { letterBlock } from '../../lib/policy'
 import type { ForwardSelection } from '../../lib/letters/forward'
@@ -76,16 +78,6 @@ const fields = (draft: Partial<LetterDraft>) => ({
   subject: draft.subject ?? '',
   body: draft.body ?? '',
 })
-
-const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false
-const watchNetwork = (changed: () => void) => {
-  window.addEventListener('online', changed)
-  window.addEventListener('offline', changed)
-  return () => {
-    window.removeEventListener('online', changed)
-    window.removeEventListener('offline', changed)
-  }
-}
 
 export function LetterComposer(props: LetterComposerProps) {
   // A reused reading pane must not carry recipients, files or a review into
@@ -174,7 +166,7 @@ function Editor({
   const notice = useRef<HTMLElement>(null)
   const dragging = useRef<AddressMove | null>(null)
   const [dropping, setDropping] = useState(false)
-  const offlineNow = useSyncExternalStore(watchNetwork, offline, () => false)
+  const online = useLive(connectivity)
   const id = useId()
   const host = letterHost(home)
   const recipients = useMemo(
@@ -254,7 +246,7 @@ function Editor({
   const onDevice =
     reschedule === undefined && (sealed || mixed || !!files.length || !!snapshot || mixedParent)
   const canSchedule = onDevice ? !!onDeviceSchedule && (!sealed || !!review) : !!onSchedule
-  const queue = !!onDeviceSchedule && !sealed && offlineNow
+  const queue = !!onDeviceSchedule && !sealed && !online
   const included = sealedFiles ? forward?.opened?.content.files : undefined
   const fileError = attachmentLimit(files, sealed, included)
   const unavailable =
@@ -494,7 +486,7 @@ function Editor({
         clock.frame(() => submitButton.current?.focus({ preventScroll: true }))
         return
       }
-      if (onDeviceSchedule && !sealed && offline()) {
+      if (onDeviceSchedule && !sealed && !connectivity.get()) {
         onDeviceSchedule(draft, clock.now(), undefined, files, selection)
       } else {
         const book = connections(owner)

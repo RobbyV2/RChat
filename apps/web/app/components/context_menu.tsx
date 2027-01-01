@@ -43,16 +43,14 @@ import { useLayerFocus } from './layer_focus'
 
 let press = idlePress
 let owner: HTMLElement | null = null
-// The element a right-click or the menu key happened on.
-let nativeOwner: HTMLElement | null = null
 let opener: ((x: number, y: number) => void) | null = null
 let dragSpec: DragSpec | null = null
 let pointerId: number | null = null
 let touchId: number | null = null
-let claimed: Event | null = null
+const claimed = new WeakSet<Event>()
 let holdTimer: Cancel | null = null
 let pressedTimer: Cancel | null = null
-let guarded = false
+const guarded = new WeakSet<Window>()
 
 const onScroll = () => void drive({ kind: 'cancel', now: time().now() })
 
@@ -84,23 +82,29 @@ const clearPress = () => {
 const armPress = () => {
   holdTimer = time().after(HOLD_MS, () => {
     holdTimer = null
-    drive({ kind: 'timer' })
+    drive(owner?.isConnected ? { kind: 'timer' } : { kind: 'cancel', now: time().now() })
   })
   pressedTimer = time().after(PRESSED_DELAY_MS, () => {
     pressedTimer = null
-    owner?.setAttribute('data-pressed', '')
+    if (owner?.isConnected) owner.setAttribute('data-pressed', '')
   })
   document.addEventListener('scroll', onScroll, { capture: true, passive: true })
 }
 
 const abortDrag = () => void drive({ kind: 'escape' })
 
-const drive = (input: PressInput, open = opener) => {
+const drive = (input: PressInput, open = opener, from = owner) => {
   const prev = press
   const [next, out] = pressStep(press, input)
   press = next
   if (out.clear) clearPress()
   if (out.arm) armPress()
+  if (next.phase === 'idle') touchId = null
+  if (next.phase === 'idle' || next.phase === 'held') {
+    owner = null
+    opener = null
+    dragSpec = null
+  }
   if (prev.phase === 'lifted' && next.phase !== 'lifted') dnd.unlift()
   if (out.lift && owner) {
     navigator.vibrate?.(10)
@@ -112,10 +116,10 @@ const drive = (input: PressInput, open = opener) => {
     dnd.move(input.x, input.y)
   }
   if (out.drag === 'drop' || out.drag === 'cancel') dnd.finish(out.drag === 'drop')
-  if (out.open && open) {
+  if (out.open && open && (input.kind === 'native' || from?.isConnected)) {
     if (press.phase === 'held') navigator.vibrate?.(10)
     const at = out.open
-    openFor(input.kind === 'native' ? nativeOwner : owner, () => open(at.x, at.y))
+    openFor(from, () => open(at.x, at.y))
   }
   return out
 }
@@ -140,6 +144,7 @@ const watchMouse = () => {
 }
 
 const unwatchMouse = () => {
+  if (pointerId === null) return
   window.removeEventListener('pointermove', onMouseMove)
   window.removeEventListener('pointerup', onMouseUp)
   window.removeEventListener('pointercancel', onMouseUp)
@@ -147,8 +152,8 @@ const unwatchMouse = () => {
 }
 
 const guardClicks = () => {
-  if (guarded) return
-  guarded = true
+  if (guarded.has(window)) return
+  guarded.add(window)
   window.addEventListener(
     'click',
     e => {
@@ -160,7 +165,10 @@ const guardClicks = () => {
   )
   window.addEventListener(
     'touchstart',
-    e => void drive({ kind: 'touch', touches: e.touches.length }),
+    e => {
+      if (e.touches.length === 1) unwatchMouse()
+      drive({ kind: 'touch', touches: e.touches.length })
+    },
     { capture: true, passive: true }
   )
   window.addEventListener(
@@ -175,7 +183,7 @@ const guardClicks = () => {
   window.addEventListener(
     'keydown',
     () => {
-      if (pointerId === null) drive({ kind: 'key' })
+      if (pointerId === null && (press.phase === 'held' || press.guardUntil)) drive({ kind: 'key' })
     },
     { capture: true, passive: true }
   )
@@ -185,12 +193,14 @@ const guardClicks = () => {
   })
 }
 
-const primary = (list: ReactTouchEvent['touches']) =>
-  Array.from(list).find(t => touchId === null || t.identifier === touchId)
+const primary = (list: ReactTouchEvent['touches']) => {
+  if (touchId === null) return
+  for (let i = 0; i < list.length; i++) if (list[i].identifier === touchId) return list[i]
+}
 
 const claim = (e: { nativeEvent: Event }) => {
-  if (claimed === e.nativeEvent) return false
-  claimed = e.nativeEvent
+  if (claimed.has(e.nativeEvent)) return false
+  claimed.add(e.nativeEvent)
   return true
 }
 
@@ -249,7 +259,6 @@ export function longPress(open: (x: number, y: number) => void, drag?: DragSpec)
     onContextMenu: e => {
       if (!claim(e)) return
       e.preventDefault()
-      nativeOwner = e.currentTarget
       let { clientX: x, clientY: y } = e
       // Some browsers send a menu key or Shift+F10 at the window origin.
       if (x === 0 && y === 0 && e.button === 0) {
@@ -257,11 +266,7 @@ export function longPress(open: (x: number, y: number) => void, drag?: DragSpec)
         x = getComputedStyle(e.currentTarget).direction === 'rtl' ? rect.right : rect.left
         y = rect.bottom
       }
-      try {
-        drive({ kind: 'native', x, y, now: time().now() }, open)
-      } finally {
-        nativeOwner = null
-      }
+      drive({ kind: 'native', x, y, now: time().now() }, open, e.currentTarget)
     },
   }
   if (!drag) return props

@@ -5,7 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { refusalOf } from '../../lib/api_errors'
 import type { AppClient, AppRecord, Field, InstalledApp } from '../../lib/apps/installed'
-import { displayValue, labelOf, valueOf } from '../../lib/apps/records'
+import { displayValue, labelOf, recordDate, valueOf } from '../../lib/apps/records'
 import { draftInput, type Draft } from '../../lib/apps/records_form'
 import { handleName } from '../../lib/names'
 import { obj, str } from '../../lib/schema'
@@ -158,8 +158,10 @@ export function FieldValue({
 }) {
   if (value == null) return <>—</>
   if (field.type === 'user' && typeof value === 'string') return <Author author={value} />
-  if (field.type === 'time' && typeof value === 'number')
-    return <time dateTime={new Date(value).toISOString()}>{displayValue(field, value)}</time>
+  if (field.type === 'time') {
+    const date = recordDate(value)
+    return date ? <time dateTime={date.toISOString()}>{date.toLocaleString()}</time> : <>—</>
+  }
   if (detail && field.type === 'doc')
     return (
       <OfficeField

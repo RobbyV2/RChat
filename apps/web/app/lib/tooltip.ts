@@ -112,6 +112,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     cancelLeave?.()
     resize?.disconnect()
     change?.disconnect()
+    resize = change = undefined
     cancelWait = cancelLeave = undefined
     current = null
     focused = false
@@ -125,7 +126,6 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   function request(anchor: HTMLElement, keyboard: boolean) {
     cancelLeave?.()
     cancelLeave = undefined
-    if (!fine.matches || !eligible(anchor)) return close()
     if (current !== anchor) {
       close()
       current = anchor
@@ -206,7 +206,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   }
   function over(event: PointerEvent) {
     if (event.pointerType === 'touch' || event.buttons) return close()
-    if (hoverDismissed) return
+    if (hoverDismissed || !fine.matches) return
     if (element(event.target)?.closest('[data-tooltip-card]')) {
       cancelLeave?.()
       return
@@ -219,7 +219,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     request(outer || el, false)
   }
   function move(event: PointerEvent) {
-    if (!hoverDismissed || event.pointerType === 'touch' || event.buttons) return
+    if (!hoverDismissed || event.pointerType === 'touch' || event.buttons || !fine.matches) return
     const el = trigger(event.target)
     if (el && dismissedAnchor?.has(el)) return
     hoverDismissed = false
@@ -246,7 +246,8 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   function dismiss() {
     // Removing a popover can send a new pointerover to the trigger beneath a stationary cursor.
     hoverDismissed = true
-    if (current) dismissedAnchor = new WeakSet([current])
+    if (!current) return
+    dismissedAnchor = new WeakSet([current])
     close()
   }
   function down() {
@@ -258,7 +259,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     if (event.key === 'Escape' && !event.isComposing) dismiss()
   }
   function scroll(event: Event) {
-    if (!element(event.target)?.closest('[data-tooltip-card]')) dismiss()
+    if (!shown || !element(event.target)?.closest('[data-tooltip-card]')) dismiss()
   }
   const events = new AbortController()
   const options = { capture: true, passive: true, signal: events.signal }
@@ -275,7 +276,13 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   doc.addEventListener('fullscreenchange', dismiss, options)
   win.visualViewport?.addEventListener('scroll', dismiss, options)
   win.addEventListener('blur', dismiss, options)
-  fine.addEventListener('change', close, options)
+  fine.addEventListener(
+    'change',
+    () => {
+      if (!focused) close()
+    },
+    options
+  )
   return () => {
     events.abort()
     close()

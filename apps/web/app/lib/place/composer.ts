@@ -1169,7 +1169,8 @@ const hosted = (account: AccountSession): Composer => {
         if (sed) {
           void s.sedEdit(key, sed).then(
             account.lifetime.inSession(ok => {
-              if (ok && get().text === text) store.getState().setDraft(key, '')
+              const now = store.getState()
+              if (ok && now.drafts[key] === text) now.setDraft(key, '')
             })
           )
           return
@@ -2035,10 +2036,12 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         const { chip } = getPreviews()
         const go = (prev: readonly SenderPreview[]) =>
           void p2pDm.send(key, linked, sent, prev, timerOf()).then(ok => {
-            if (!ok) return
-            if (get().text === text) p2pDm.setDraft(key, '')
+            if (!ok || !app.isCurrent()) return
+            if (useP2p.getState().drafts[key] === text) {
+              p2pDm.setDraft(key, '')
+              previewsHeld.set(key, undefined)
+            }
             if (cardsHeld.get(key) === sent) cardsHeld.set(key, [])
-            previewsHeld.set(key, undefined)
           })
         // "Always" builds the previews of a draft that has none yet, and never holds a send up
         // for long.

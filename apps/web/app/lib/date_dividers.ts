@@ -9,22 +9,28 @@ export const localDayKey = (ms: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-export const sameDay = (a: number, b: number) => localDayKey(a * 1000) === localDayKey(b * 1000)
+// Compare local dates without formatting a string for every message.
+const dayNumber = (seconds: number) => {
+  const d = new Date(seconds * 1000)
+  return d.getFullYear() * 10_000 + (d.getMonth() + 1) * 100 + d.getDate()
+}
+
+export const sameDay = (a: number, b: number) => Object.is(dayNumber(a), dayNumber(b))
 
 // Where day lines go: above each shown row on another local day than the last line, starting
 // from `above` (the time of what shows above the list, like a thread's root). `shown[i]` is
 // false for rows folded out of sight; a folded run's header counts as its first row.
 export const dayLines = (
   times: readonly number[],
-  shown: readonly boolean[],
+  shown: readonly boolean[] | undefined,
   above: number | null = null
 ): Set<number> => {
   const lines = new Set<number>()
-  let last = above === null ? null : localDayKey(above * 1000)
+  let last = above === null ? null : dayNumber(above)
   times.forEach((t, i) => {
-    if (!shown[i]) return
-    const day = localDayKey(t * 1000)
-    if (day === last) return
+    if (shown && !shown[i]) return
+    const day = dayNumber(t)
+    if (Object.is(day, last)) return
     lines.add(i)
     last = day
   })
@@ -33,11 +39,7 @@ export const dayLines = (
 
 // The rows that start a local day when every row shows.
 export const dayStarts = (times: readonly number[], above: number | null = null): Set<number> =>
-  dayLines(
-    times,
-    times.map(() => true),
-    above
-  )
+  dayLines(times, undefined, above)
 
 // "Tuesday, November 24, 2026".
 export const formatDateBanner = (ms: number, locale?: string) =>

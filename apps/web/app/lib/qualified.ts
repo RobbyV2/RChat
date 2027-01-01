@@ -68,8 +68,10 @@ export const isHomeHost = (host: string | null | undefined, home: string) =>
   host === null || host === undefined || normalizeHost(host) === normalizeHost(home)
 
 export const displayQualified = (id: string | Qualified, home: string) => {
-  const q = qualify(id, home)
-  return isHomeHost(q.host, home) ? q.name : formatQualified(q.name, q.host as string)
+  const q = typeof id === 'string' ? parseQualified(id) : id
+  if (q.host === null) return q.name
+  const host = typeof id === 'string' ? q.host : normalizeHost(q.host)
+  return host === normalizeHost(home) ? q.name : `${q.name}@${host}`
 }
 
 export const withInstance = (label: string, host: string | null | undefined, home: string) =>

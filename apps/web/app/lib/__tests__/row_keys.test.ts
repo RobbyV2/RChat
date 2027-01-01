@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { moveRowFocus } from '../row_focus'
 import { ROW_MOVES, rowAfter, rowKeyAct, type RowKeyAct } from '../row_keys'
 import { SHORTCUTS, conflicts } from '../shortcuts'
 
 const press = (
   key: string,
-  held: Partial<Record<'ctrl' | 'meta' | 'shift' | 'alt', boolean>> = {}
+  held: Partial<Record<'ctrl' | 'meta' | 'shift' | 'alt' | 'repeat', boolean>> = {}
 ) =>
   rowKeyAct({
     key,
@@ -12,6 +13,7 @@ const press = (
     metaKey: held.meta ?? false,
     shiftKey: held.shift ?? false,
     altKey: held.alt ?? false,
+    repeat: held.repeat ?? false,
   })
 
 describe('the keys of a message with the keyboard focus', () => {
@@ -43,6 +45,42 @@ describe('the keys of a message with the keyboard focus', () => {
     expect(press('Backspace')).toEqual({ kind: 'delete', skipConfirm: false })
     expect(press('Delete')).toEqual({ kind: 'delete', skipConfirm: false })
     expect(press('Backspace', { shift: true })).toEqual({ kind: 'delete', skipConfirm: true })
+  })
+
+  test('holding Delete or Backspace cannot delete the next focused row', () => {
+    for (const key of ['Delete', 'Backspace']) {
+      expect(press(key, { repeat: true })).toBeNull()
+      expect(press(key, { repeat: true, shift: true })).toBeNull()
+    }
+    expect(press('ArrowDown', { repeat: true })).toEqual({ kind: 'move', to: 'down' })
+  })
+
+  test('only paging measures the row height', () => {
+    let reads = 0
+    let focused = -1
+    const rows: HTMLElement[] = Array.from(
+      { length: 8 },
+      (_, i) =>
+        ({
+          closest: () => ({
+            querySelectorAll: () => rows,
+            parentElement: { closest: () => ({ clientHeight: 100 }) },
+          }),
+          get offsetHeight() {
+            reads++
+            return 20
+          },
+          focus: () => {
+            focused = i
+          },
+          scrollIntoView: () => {},
+        }) as unknown as HTMLElement
+    )
+    for (const move of ROW_MOVES) {
+      moveRowFocus(rows[3], move)
+      expect(focused).toBe(rowAfter(3, rows.length, move, 4))
+    }
+    expect(reads).toBe(2)
   })
 
   test('Alt+Enter marks unread, Enter and the menu keys open the menu, Escape leaves', () => {

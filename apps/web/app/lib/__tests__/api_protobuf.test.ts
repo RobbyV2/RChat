@@ -72,21 +72,46 @@ test('reject duplicate fields and roots, invalid UTF-8, unbounded lengths, and e
   expect(encodeBody(Array(65536).fill(0))).toBeNull()
 })
 
-test('count the actual bytes and cancel when a response lies about its length', async () => {
+test('a document decodes identically from one slice or many uneven chunks', async () => {
+  const message = { text: 'café ✓', perms: 3n }
+  const bytes = encode(message)
+  const padded = new Uint8Array(bytes.length + 2).fill(255)
+  padded.set(bytes, 1)
+  for (const step of [bytes.length, 1, 7]) {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array())
+        for (let i = 1; i <= bytes.length; i += step)
+          controller.enqueue(padded.subarray(i, Math.min(i + step, bytes.length + 1)))
+        controller.close()
+      },
+    })
+    expect(await readProtobuf(new Response(body))).toEqual(message)
+    expect(body.locked).toBe(false)
+  }
+})
+
+test('a short Content-Length cannot hide one byte beyond the document limit', async () => {
+  let pulls = 0
   let cancelled = false
-  const response = new Response(
-    new ReadableStream({
+  const body = new ReadableStream<Uint8Array>(
+    {
       pull(controller) {
-        controller.enqueue(new Uint8Array(1 << 20))
+        pulls++
+        controller.enqueue(new Uint8Array(pulls === 1 ? MAX_BYTES : 1))
+        if (pulls === 3) controller.close()
       },
       cancel() {
         cancelled = true
       },
-    }),
-    { headers: { 'Content-Length': '5' } }
+    },
+    { highWaterMark: 0 }
   )
-  await expect(readProtobuf(response)).rejects.toThrow()
+  const response = new Response(body, { headers: { 'Content-Length': '5' } })
+  await expect(readProtobuf(response)).rejects.toThrow('API document too large')
+  expect(pulls).toBe(2)
   expect(cancelled).toBe(true)
+  expect(body.locked).toBe(false)
 })
 
 const realFetch = globalThis.fetch

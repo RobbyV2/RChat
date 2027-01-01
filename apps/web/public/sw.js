@@ -11,7 +11,8 @@ if (typeof importScripts === 'function') {
 const SHELL_MANIFEST = Array.isArray(self.__RCHAT_SHELL_MANIFEST)
   ? self.__RCHAT_SHELL_MANIFEST
   : ['/', '/login/']
-const SHELL_FILES = Array.isArray(self.__RCHAT_SHELL_FILES) ? self.__RCHAT_SHELL_FILES : []
+const SHELL_FILES = new Set(Array.isArray(self.__RCHAT_SHELL_FILES) ? self.__RCHAT_SHELL_FILES : [])
+const INSTALL_WORKERS = 6
 const FALLBACK_CACHE = 'rchat-v4'
 const buildCache = /^rchat-shell-[a-f0-9]{32}$/
 const shell = 'rchat-shell-' + (self.__RCHAT_SHELL_BUILD || '')
@@ -25,7 +26,7 @@ const asset = url =>
   url.pathname.startsWith('/_next/static') ||
   url.pathname.startsWith('/icons') ||
   url.pathname.startsWith('/fonts/') ||
-  (SHELL_FILES.includes(url.pathname) && url.pathname !== '/sw.js')
+  (SHELL_FILES.has(url.pathname) && url.pathname !== '/sw.js')
 const html = res => (res.headers.get('content-type') || '').includes('text/html')
 // A sign-in must reach the serving domain with its current response headers.
 // Neither an offline shell nor a cached consent page can complete it.
@@ -33,26 +34,33 @@ const domainSignIn = path => /^\/handoff(?:\/|[?#]|$)/.test(path)
 // The site's browser check: shown for one visit, never kept as a page.
 const gated = res => res.headers.has('x-trust-gate')
 
-self.addEventListener('install', event => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then(async cache => {
-        const paths = [...new Set([...SHELL_MANIFEST, ...SHELL_FILES])].filter(
-          path => !domainSignIn(path)
-        )
-        await Promise.all(
-          paths.map(async path => {
-            const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' })
-            if (!response.ok || gated(response))
-              throw new Error('Could not cache shell file ' + path)
-            await cache.put(path, response.clone())
-          })
-        )
-      })
-      .then(() => self.skipWaiting())
-  )
-})
+async function installShell() {
+  const cache = await caches.open(CACHE)
+  const paths = new Set([...SHELL_MANIFEST, ...SHELL_FILES])
+  const remaining = paths.values()
+  async function save() {
+    try {
+      for (const path of remaining) {
+        if (domainSignIn(path)) continue
+        // The current page may already have fetched these content-addressed chunks.
+        const immutable = path.startsWith('/_next/static/chunks/')
+        const response = await fetch(path, {
+          cache: immutable ? 'default' : 'no-store',
+          credentials: 'same-origin',
+        })
+        if (!response.ok || gated(response)) throw new Error('Could not cache shell file ' + path)
+        await cache.put(path, response)
+      }
+    } catch (error) {
+      paths.clear()
+      throw error
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(INSTALL_WORKERS, paths.size) }, save))
+  await self.skipWaiting()
+}
+
+self.addEventListener('install', event => event.waitUntil(installShell()))
 
 self.addEventListener('activate', event => {
   event.waitUntil(
@@ -284,6 +292,68 @@ async function acceptShare(request) {
   }
 }
 
+async function cached(key) {
+  try {
+    return await caches.match(key, { cacheName: CACHE })
+  } catch {
+    return undefined
+  }
+}
+
+// Only installation needs a successful write. Keep the worker alive for runtime
+// writes without delaying a live response or replacing it when storage is full.
+async function keep(key, response) {
+  try {
+    const cache = await caches.open(CACHE)
+    await cache.put(key, response)
+  } catch {
+    // Cache storage is optional while online.
+  }
+}
+
+async function loadAsset(event, url) {
+  const { request } = event
+  let hit = await cached(request)
+  // Module imports send Origin even for same-origin scripts. With Vary: Origin,
+  // the request misses the bare URL used to precache the static WASM modules.
+  if (
+    !hit &&
+    !url.search &&
+    /^\/wasm\/[^/]+\.(?:js|wasm)$/.test(url.pathname) &&
+    request.headers.get('Origin') === self.location.origin
+  )
+    hit = await cached(url.href)
+  if (hit && !html(hit)) return hit
+  const res = await fetch(request)
+  if (res.ok && res.status !== 206 && !html(res) && !gated(res))
+    event.waitUntil(keep(request, res.clone()))
+  return res
+}
+
+async function navigate(event, url) {
+  const root = url.origin + '/'
+  const peer = /^\/(?:@[^/]+\/)?p(?:\/|$)/.test(url.pathname)
+  const page = peer ? root : url.origin + url.pathname
+  // Peer addresses must stay out of both the shell request and subsequent referrers.
+  const live = await (
+    peer ? fetch(root, { referrerPolicy: 'no-referrer' }) : fetch(event.request)
+  ).catch(() => null)
+  const fresh = live?.ok && html(live)
+  if (fresh && !gated(live)) event.waitUntil(keep(page, live.clone()))
+  if (peer) {
+    const shell = live && (fresh || gated(live)) ? live : await cached(root)
+    if (!shell?.ok || !html(shell)) return Response.error()
+    const headers = new self.Headers(shell.headers)
+    headers.set('Referrer-Policy', 'no-referrer')
+    return new Response(shell.body, { status: shell.status, statusText: shell.statusText, headers })
+  }
+  if (live) return live
+  let hit = await cached(page)
+  if (!hit && !page.endsWith('/')) hit = await cached(page + '/')
+  if (!hit && page !== root) hit = await cached(root)
+  return hit ?? Response.error()
+}
+
 self.addEventListener('fetch', event => {
   const { request } = event
   const url = new URL(request.url)
@@ -299,76 +369,6 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return
   if (url.pathname === '/widget/' || url.pathname === '/widget') return
 
-  if (asset(url)) {
-    event.respondWith(
-      caches.open(CACHE).then(async cache => {
-        let hit = await cache.match(request)
-        // Module imports send Origin even for same-origin scripts. With Vary: Origin,
-        // the request misses the bare URL used to precache the static WASM modules.
-        if (
-          !hit &&
-          !url.search &&
-          /^\/wasm\/[^/]+\.(?:js|wasm)$/.test(url.pathname) &&
-          request.headers.get('Origin') === self.location.origin
-        )
-          hit = await cache.match(url.href)
-        if (hit && !html(hit)) return hit
-        const res = await fetch(request)
-        if (res.ok && !html(res) && !gated(res)) cache.put(request, res.clone())
-        return res
-      })
-    )
-    return
-  }
-
-  // A peer address opened from outside the app needs only the site's current shell, or the kept
-  // one while the site is unreachable. Keep both its URL and the referrer of later asset
-  // requests free of the room and event.
-  if (request.mode === 'navigate' && /^\/(?:@[^/]+\/)?p(?:\/|$)/.test(url.pathname)) {
-    event.respondWith(
-      caches.open(CACHE).then(async cache => {
-        const page = url.origin + '/'
-        const kept = () => cache.match(page)
-        const shell = await fetch(page, { referrerPolicy: 'no-referrer' })
-          .then(async res => {
-            if (gated(res)) return res
-            if (!res.ok || !html(res)) return (await kept()) ?? res
-            cache.put(page, res.clone())
-            return res
-          })
-          .catch(async () => (await kept()) ?? Response.error())
-        if (!shell.ok || !html(shell)) return Response.error()
-        const headers = new self.Headers(shell.headers)
-        headers.set('Referrer-Policy', 'no-referrer')
-        return new Response(shell.body, {
-          status: shell.status,
-          statusText: shell.statusText,
-          headers,
-        })
-      })
-    )
-    return
-  }
-
-  if (request.mode === 'navigate') {
-    const page = `${url.origin}${url.pathname}`
-    event.respondWith(
-      caches.open(CACHE).then(async cache => {
-        const trailing = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`
-        const kept = () =>
-          cache
-            .match(page)
-            .then(hit => hit ?? cache.match(`${url.origin}${trailing}`))
-            .then(hit => hit ?? cache.match(url.origin + '/'))
-            .then(hit => hit ?? Response.error())
-        try {
-          const res = await fetch(request)
-          if (res.ok && html(res) && !gated(res)) await cache.put(page, res.clone())
-          return res
-        } catch {
-          return kept()
-        }
-      })
-    )
-  }
+  if (asset(url)) event.respondWith(loadAsset(event, url))
+  else if (request.mode === 'navigate') event.respondWith(navigate(event, url))
 })

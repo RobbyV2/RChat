@@ -207,8 +207,9 @@ export function rotationLine(r: RotationView): string {
 export function keptLines(view: AdminEncryption): string[] {
   const used = new Set(view.data_keys.filter(k => k.state !== 'destroyed').map(k => k.kek))
   const service = view.source === 'kms'
-  return view.kept.flatMap(entry => {
-    const id = entry.slice(0, Math.max(0, entry.lastIndexOf(':')))
+  const ids = view.kept.map(entry => entry.slice(0, Math.max(0, entry.lastIndexOf(':'))))
+  const unused = ids.every(id => id && !used.has(id))
+  return ids.flatMap((id, index) => {
     if (!id) return []
     if (service)
       return [
@@ -219,7 +220,8 @@ export function keptLines(view: AdminEncryption): string[] {
     return [
       used.has(id)
         ? `The key file's key ${id} still opens data keys until they move under the key in use.`
-        : `The key file's key ${id} is no longer needed. The key file can be deleted.`,
+        : `The key file's key ${id} is no longer needed.` +
+          (unused && index === ids.length - 1 ? ' The key file can be deleted.' : ''),
     ]
   })
 }

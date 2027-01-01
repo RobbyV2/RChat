@@ -1,6 +1,6 @@
 'use client'
 
-import { useDisplay } from '../lib/display_store'
+import { useDisplay, useMessageLook } from '../lib/display_store'
 import { doubleClickAct, doubleClickSkips } from '../lib/double_click'
 import type { ContextMenuItem } from '../lib/store_types'
 import { badgeLabelLook, tooltipText } from '../lib/controls'
@@ -64,7 +64,6 @@ import { UnreadDivider } from './unread_banner'
 import { UserAvatar } from './user_avatar'
 import { AutomationBadge, WebhookBadge } from './webhooks'
 import { plays, playsOn } from '../lib/motion/play'
-import { useMessageLook } from '../lib/display_store'
 
 // A row rises as its message arrives and fades as it is deleted.
 const ARRIVES = plays('message.arrive', plays('message.remove'))
@@ -81,9 +80,6 @@ type Chipped = Face & { followed?: boolean; auto?: string }
 // believes a runner made for one.
 const automationOf = (m: Message) =>
   isAutomationAuthor(m.author.username) ? m.author.display_name : m.automation?.name
-
-const chipped = (m: Message, face: Face): Chipped =>
-  m.follow ? { ...face, followed: true } : { ...face, auto: automationOf(m) }
 
 function KeyChip({ face }: { face: Chipped }) {
   if (face.followed) return <FollowBadge />
@@ -415,11 +411,18 @@ function Late({ at }: { at: number }) {
 // any of them.
 export const MessageRow = memo(function MessageRow(props: RowProps) {
   const { m, first, last, mentioned, divider, flash, on } = props
-  const face = useAuthor(m, props.event)
+  const author = useAuthor(m, props.event)
+  const auto = automationOf(m)
+  const face: Chipped = m.follow
+    ? { ...author, followed: true }
+    : auto === undefined
+      ? author
+      : { ...author, auto }
   const quoteColor = useNameColor(m.reply_to?.author)
   const { inThread = false, local = false, chip = false, canTrim = false, editing } = props
   const { canReact, canDelete } = props
   const look = useMessageLook(inThread)
+  const header = first || look.compact
   const doubleClick = useDisplay(s => s.display.doubleClick)
   const size = look.avatar ?? 0
   const actions: ToolbarAction[] = []
@@ -475,6 +478,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       onThread={chip ? () => on.thread(m) : undefined}
     />
   )
+  const encryption = m.dm_id !== null && <EncryptionMark m={m} />
   const body = (
     <>
       {m.follow && !m.unreadable && <FollowSourcePill follow={m.follow} />}
@@ -523,8 +527,8 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         )
       )}
       {!m.forward && files}
-      {!!automationOf(m) && !m.forward && <PostComponents m={m} event={props.event} />}
-      {!first && !look.compact && !m.e2ee && m.dm_id !== null && <EncryptionMark m={m} />}
+      {!!auto && !m.forward && <PostComponents m={m} event={props.event} />}
+      {!header && !m.e2ee && encryption}
       {!look.compact && reactions}
     </>
   )
@@ -539,31 +543,37 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         <Megaphone size={12} aria-hidden />
       </span>
     )
-  const seal = props.seal ? <SealMark seal={props.seal} /> : null
-  const sent = props.sent ? <Sent {...props} /> : null
   const status =
-    seal || sent ? (
+    (header || props.sent === 'pending') && (props.seal || props.sent) ? (
       <>
-        {seal}
-        {sent}
+        {props.seal && <SealMark seal={props.seal} />}
+        {props.sent && <Sent {...props} />}
       </>
     ) : null
+  const meta = header && (
+    <>
+      {!look.compact && timeMeta(m.created_at)}
+      {props.lateAt !== undefined && <Late at={props.lateAt} />}
+      {encryption}
+      <DisappearMark m={m} />
+      {publication}
+      {status}
+    </>
+  )
   // The keys of the row while it has the focus itself: a control inside it keeps its own.
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const row = e.currentTarget
     if (e.target !== row) return
     const act = rowKeyAct(e)
     if (!act) return
-    const { left, top } = row.getBoundingClientRect()
-    const [x, y] = [left + 24, top + 24]
-    if (act.kind === 'copy') {
-      // Selected text is the browser's to copy.
-      if (window.getSelection()?.toString()) return
-      on.press?.(m, 'copy', x, y)
-    } else if (act.kind === 'move') moveRowFocus(row, act.to)
+    // Selected text is the browser's to copy.
+    if (act.kind === 'copy' && window.getSelection()?.toString()) return
+    if (act.kind === 'move') moveRowFocus(row, act.to)
     else if (act.kind === 'leave') focusComposerOf(row)
-    else if (act.kind === 'menu') on.menu(m, x, y)
-    else if (act.kind === 'edit') {
+    else if (act.kind === 'menu') {
+      const { left, top } = row.getBoundingClientRect()
+      on.menu(m, left + 24, top + 24)
+    } else if (act.kind === 'edit') {
       if ((props.canEdit || props.canEditAlt) && !isNotice(m)) on.edit(m)
     } else if (act.kind === 'reply') {
       if (props.canReply && canQuote(m)) on.reply(m)
@@ -575,7 +585,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       if (canDelete) on.remove(m, act.skipConfirm)
     } else if (act.kind === 'react')
       row.querySelector<HTMLElement>('[data-toolbar] [aria-haspopup="dialog"]')?.click()
-    else on.press?.(m, act.kind, x, y)
+    else on.press?.(m, act.kind, 0, 0)
     e.preventDefault()
     e.stopPropagation()
   }
@@ -629,38 +639,17 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         )}
         {look.compact ? (
           <CompactRow
-            face={chipped(m, face)}
+            face={face}
             failed={props.sent === 'failed'}
             ts={m.created_at}
             avatar={look.avatar}
             reactions={reactions}
-            meta={
-              <>
-                {props.lateAt !== undefined && <Late at={props.lateAt} />}
-                <EncryptionMark m={m} />
-                <DisappearMark m={m} />
-                {publication}
-                {status}
-              </>
-            }
+            meta={meta}
           >
             {body}
           </CompactRow>
         ) : first ? (
-          <AuthorRow
-            face={chipped(m, face)}
-            size={size}
-            meta={
-              <>
-                {timeMeta(m.created_at)}
-                {props.lateAt !== undefined && <Late at={props.lateAt} />}
-                <EncryptionMark m={m} />
-                <DisappearMark m={m} />
-                {publication}
-                {status}
-              </>
-            }
-          >
+          <AuthorRow face={face} size={size} meta={meta}>
             {body}
           </AuthorRow>
         ) : (
@@ -674,7 +663,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
                 : (publication ??
                   (m.e2ee || m.expires_at ? (
                     <>
-                      {m.e2ee && <EncryptionMark m={m} />}
+                      {m.e2ee && encryption}
                       <DisappearMark m={m} />
                     </>
                   ) : null))

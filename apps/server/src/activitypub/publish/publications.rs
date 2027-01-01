@@ -160,9 +160,20 @@ pub(super) async fn by_id(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let body = read(&state, async {
-        let value = super::activity(&state, &id).await?.ok_or_else(not_found)?;
-        if value["actor"] != actor(&origin(&state)?, &name) {
+        let revision = id.strip_suffix(queue::CREATE_SUFFIX);
+        let mut value = super::activity(&state, revision.unwrap_or(&id))
+            .await?
+            .ok_or_else(not_found)?;
+        let sender = actor(&origin(&state)?, &name);
+        if value["actor"] != sender {
             return Err(not_found());
+        }
+        if revision.is_some() {
+            if value["type"] != "Update" {
+                return Err(not_found());
+            }
+            value["type"] = json!("Create");
+            value["id"] = json!(format!("{sender}/activities/{id}"));
         }
         Ok(value)
     })

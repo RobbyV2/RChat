@@ -7,7 +7,7 @@ import { eraseDownloads, openDownloads } from '../platform/web_downloads'
 import type { OfflineOwner } from '../platform/offline_store'
 import { renderToStaticMarkup } from 'react-dom/server'
 import HostedThreadPanel, { HostedPostPanel } from '../../components/forum/hosted_thread'
-import { HostedPostEditor, HostedVote } from '../../components/forum/hosted_controls'
+import { HostedFollow, HostedPostEditor, HostedVote } from '../../components/forum/hosted_controls'
 import { HostedSettings } from '../../components/forum/hosted_settings'
 import { HostedForumView } from '../../components/forum/hosted_view'
 import { AccountProvider } from '../client/react'
@@ -250,6 +250,22 @@ test('the hosted thread wrapper keeps normal replies and exposes actions to the 
   expect(mod).not.toContain('This post is locked.')
   expect(render(post(5), true)).toContain('Accept answer')
   expect(render({ ...post(5), type: 'discussion' }, true)).not.toContain('Accept answer')
+})
+
+test('the post follow menu distinguishes no follow from all replies and mentions', () => {
+  const account = testAccount('reader')
+  for (const [level, label] of [
+    [null, 'Not following'],
+    ['all', 'All replies'],
+    ['mentions', 'Mentions only'],
+  ] as const) {
+    const html = renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <HostedFollow scope="t5" post={{ ...post(5), following: level }} />
+      </AccountProvider>
+    )
+    expect(html).toContain(`<option value="${level ?? ''}" selected="">${label}</option>`)
+  }
 })
 
 test('hosted vote buttons show personal choices only and deny self, guest and read-only actions', () => {

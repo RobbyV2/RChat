@@ -19,6 +19,7 @@ import {
   parseConfigLink,
   parseConfigPath,
   sanitizeConfig,
+  splitFile,
   stashConfig,
   takeStashedConfig,
   type ConfigDoc,
@@ -79,6 +80,37 @@ const deflate = async (json: string) => {
   for (const b of bytes) bin += String.fromCharCode(b)
   return PREFIX + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
+
+describe('configuration files', () => {
+  test('the first line spans UTF-8 chunks and the binary suffix stays byte-exact', async () => {
+    const line = 'café 🌿'
+    const header = new TextEncoder().encode(line)
+    const tail = Uint8Array.of(0xff, 0, 10, 0x83)
+    const file = new Blob([header, '\n', tail])
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    Object.defineProperty(file, 'stream', {
+      value: () =>
+        new ReadableStream({
+          start(controller) {
+            for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+            controller.close()
+          },
+        }),
+    })
+    const result = await splitFile(file, header.length)
+    expect(result?.text).toBe(line)
+    expect(await result?.rest.bytes()).toEqual(tail)
+    expect(await splitFile(file, header.length - 1)).toBeNull()
+  })
+
+  test('the last chunk is decoded even when there is no newline', async () => {
+    const file = new Blob(['config', Uint8Array.of(0xe2, 0x82)])
+    const result = await splitFile(file)
+    expect(result?.text).toBe('config�')
+    expect(result?.rest.size).toBe(0)
+    expect((await splitFile(new Blob(['\nbinary']), 0))?.text).toBe('')
+  })
+})
 
 describe('encoding', () => {
   test('round trips every section through the rc1 string', async () => {

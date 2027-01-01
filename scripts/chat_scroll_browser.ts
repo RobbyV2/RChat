@@ -190,6 +190,38 @@ try {
   await more.click({ trial: true, position: { x: 16, y: 7 } })
   await more.focus()
   assert(await more.evaluate(el => el.closest('[data-toolbar]')!.matches(':focus-within')))
+  // Resizing a focused thread and changing text zoom must update the actions
+  // without a new pointer entry or scroll.
+  const bar = row.locator('[data-toolbar]')
+  for (const [width, rem, quick, spare] of [
+    [576, 16, true, true],
+    [575, 16, false, true],
+    [464, 16, false, true],
+    [463, 16, false, false],
+    [760, 20, true, true],
+    [760, 24, false, true],
+    [760, 32, false, false],
+    [320, 8, false, false],
+  ] as const) {
+    await row.evaluate(
+      (el, [width, rem]) => {
+        el.style.width = width + 'px'
+        document.documentElement.style.fontSize = rem + 'px'
+      },
+      [width, rem]
+    )
+    await settle()
+    assert.equal(await bar.locator('button[data-quick]').first().isVisible(), quick)
+    assert.equal(await bar.locator('button[data-spare]').first().isVisible(), spare)
+    for (const name of ['Reply', 'Add reaction', 'More'])
+      assert(await bar.getByRole('button', { name, exact: true }).isVisible())
+    assert(await more.evaluate(el => el === document.activeElement))
+  }
+  await row.evaluate(el => {
+    el.style.removeProperty('width')
+    document.documentElement.style.removeProperty('font-size')
+  })
+  await settle()
   // At the very top of a short grouped message, the toolbar moves down into
   // the next row. The next message must not intercept clicks on the lower edge.
   const short = list.locator('[data-mid="7"]')

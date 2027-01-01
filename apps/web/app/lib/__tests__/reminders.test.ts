@@ -139,6 +139,59 @@ describe('reminders this device holds', () => {
     expect(await b.list()).toEqual([])
   })
 
+  test('stopping during a delivery leaves the reminder for its account on restart', async () => {
+    const store = stored()
+    const book = heldReminders(alice, store())
+    const other = heldReminders(keys('bob'), store())
+    await book.add(reminder('due', 1))
+    await other.add(reminder('due', 1))
+    await other.delivered((await other.list())[0])
+    const clock = clockAt(10)
+    const told: string[] = []
+    const tell = (r: HeldReminder) => told.push(r.id)
+    const fail = (error: unknown) => {
+      throw error
+    }
+    const runner = runHeld(
+      {
+        ...book,
+        delivered: async r => {
+          const claimed = await book.delivered(r)
+          runner.stop()
+          return claimed
+        },
+      },
+      clock,
+      tell,
+      fail
+    )
+    await runner.ready
+    expect(told).toEqual([])
+    expect(clock.count()).toBe(0)
+    expect((await other.list())[0].delivered).toBe(true)
+    const next = runHeld(heldReminders(alice, store()), clock, tell, fail)
+    await next.ready
+    next.stop()
+    expect(told).toEqual(['due'])
+  })
+
+  test('releasing a delivery leaves a newer delivery or dismissal alone', async () => {
+    const store = stored()
+    const a = heldReminders(alice, store())
+    const b = heldReminders(alice, store())
+    await a.add(reminder('due', 1))
+    const [first] = await a.list()
+    await a.delivered(first)
+    await b.snooze(first.id, 200)
+    const [later] = await b.list()
+    await b.delivered(later)
+    await a.release(first)
+    expect(await b.list()).toEqual([{ ...later, delivered: true }])
+    await b.remove(first.id)
+    await a.release(later)
+    expect(await b.list()).toEqual([])
+  })
+
   test('phone notifications follow add, startup, snooze and removal', async () => {
     const records = stored()()
     const called: (number | null)[] = []

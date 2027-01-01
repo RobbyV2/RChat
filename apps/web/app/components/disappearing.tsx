@@ -187,6 +187,11 @@ export function DmTimerDialog({ timerKey, onClose }: { timerKey: string; onClose
 
 // A message's timer: when it goes, and a note when what it carries disagrees.
 export function DisappearMark({ m }: { m: Message }) {
+  if (m.expires_at == null && !m.e2ee) return null
+  return <MessageTimer m={m} />
+}
+
+function MessageTimer({ m }: { m: Message }) {
   const received = useStore(s => s.receivedAt(m.id))
   const signed = useStore(s => (m.e2ee ? sealedTimerOf(s, m) : undefined))
   if (m.expires_at == null && !m.e2ee?.timer && !signed) return null

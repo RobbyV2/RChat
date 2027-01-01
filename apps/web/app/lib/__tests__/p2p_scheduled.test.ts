@@ -217,6 +217,52 @@ describe('device schedule', () => {
     expect([again.state, again.error]).toEqual(['waiting', undefined])
   })
 
+  test('a posted message retries only its cleanup if local deletion fails', async () => {
+    const r = await rig()
+    const row = await r.sch.add('room', { body: 'once', at: r.clock.now() + 5 * MIN })
+    const remove = r.store.db.delete
+    const read = r.store.db.getAll
+    const unavailable = async () => {
+      throw new Error('Storage unavailable')
+    }
+    r.store.db.delete = unavailable
+    r.store.db.getAll = unavailable
+    expect(await r.sch.sendNow(row.id)).toBeNull()
+    r.store.db.getAll = read
+    expect((await r.rows())[0].state).toBe('sending')
+    expect(r.sch.list()).toEqual([])
+    await r.clock.advance(CHECK_MS)
+    expect((await r.rows())[0].state).toBe('sending')
+    expect(r.sch.list()).toEqual([])
+    r.store.db.delete = remove
+    await r.clock.advance(CHECK_MS)
+    expect(await r.rows()).toEqual([])
+    expect(r.sch.list()).toEqual([])
+    await r.clock.advance(5 * MIN)
+    expect(r.posts).toEqual([{ key: 'room', body: 'once' }])
+  })
+
+  test('a posted message keeps its claim for recovery across a restart', async () => {
+    const r = await rig({ sentSince: async () => true })
+    await r.sch.add('room', { body: 'once', at: r.clock.now() + MIN })
+    const read = r.store.db.get
+    r.next.push(async () => {
+      r.store.db.get = async () => {
+        throw new Error('Read interrupted')
+      }
+      return 'event'
+    })
+    await r.clock.advance(MIN)
+    await r.sch.stop()
+    const [stored] = await r.rows()
+    expect(stored.state).toBe('sending')
+    expect(stored.claim).toBeTruthy()
+    r.store.db.get = read
+    await r.sch.start()
+    expect(await r.rows()).toEqual([])
+    expect(r.posts).toEqual([{ key: 'room', body: 'once' }])
+  })
+
   test('a send a closed tab cut off is found, or asks', async () => {
     const r = await rig({}, false)
     const now = r.clock.now()

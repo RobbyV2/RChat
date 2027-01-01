@@ -156,13 +156,22 @@ export async function uninstallRustToolchain() {
   return navigator.locks.request(slot, async () => remove(await navigator.storage.getDirectory()))
 }
 
-export async function installedRustBytes() {
+async function installed(root: FileSystemDirectoryHandle) {
   try {
-    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(slot)
+    const dir = await root.getDirectoryHandle(slot)
     const files = await Promise.all(
       ['manifest.json', 'rustc.wasm', 'sysroot.tar'].map(name => read(dir, name))
     )
     return files.reduce((n, file) => n + file.size, 0)
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+    return null
+  }
+}
+
+export const installedRustBytes = async () => {
+  try {
+    return await installed(await navigator.storage.getDirectory())
   } catch {
     return null
   }
@@ -180,8 +189,9 @@ export async function installRustToolchain(toolchain: RustToolchain, signal: Abo
       quota - usage < toolchain.rustc.size + toolchain.sysroot.size + marker.size
     )
       throw new Error('Free more browser storage to install the Rust toolchain.')
-    if (await installedRustBytes())
+    if ((await installed(root)) !== null)
       throw new Error('Remove the installed toolchain before replacing it.')
+    signal.throwIfAborted()
     await remove(root)
     const dir = await root.getDirectoryHandle(slot, { create: true })
     try {

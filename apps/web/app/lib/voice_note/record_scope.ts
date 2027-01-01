@@ -5,7 +5,10 @@ import { viewKey } from '../view'
 
 // The permission prompt, microphone and preview all belong to the destination
 // that opened them. Observe changes even if the composer stays mounted.
-export function recordingScope(account: AccountSession) {
+export function recordingScope(
+  account: AccountSession,
+  page: EventTarget & { readonly hidden: boolean } = globalThis.document
+) {
   const controller = new AbortController()
   const { signal } = controller
   const abort = () => controller.abort()
@@ -42,11 +45,16 @@ export function recordingScope(account: AccountSession) {
     { once: true }
   )
   session.addEventListener('abort', abort, { signal })
+  const hidden = () => {
+    if (page.hidden) abort()
+  }
+  page?.addEventListener('visibilitychange', hidden, { signal })
+  const finishCapture = () => page?.removeEventListener('visibilitychange', hidden)
   // Closing the desktop window can merely hide it in the system tray.
   if (inShell())
     void listen('window-hiding', abort).then(
       off => (signal.aborted ? off() : signal.addEventListener('abort', off, { once: true })),
       () => {}
     )
-  return { signal, abort, valid }
+  return { signal, abort, valid, finishCapture }
 }

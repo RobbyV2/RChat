@@ -178,7 +178,6 @@ export function HoldSheet() {
 }
 
 const INTRO = [
-  "Only you and the people in this conversation can read encrypted messages. The server can't.",
   'Encrypted messages have no link previews, and server search doesn’t find them.',
   "The instance's word filter can't see them. Moderators see one only if someone reports it.",
   'Notifications for them show no text.',
@@ -202,16 +201,22 @@ export function IntroDialog() {
     <Dialog title="Send encrypted" onClose={cancel} layer="confirm">
       <Stack gap="lg" data-e2ee-intro>
         <Stack as="ul" gap="xs">
+          {compliance ? (
+            <li className="text-sm font-medium text-on-surface">
+              You, the other participants and the site's compliance archive can read encrypted
+              messages in this conversation.
+            </li>
+          ) : (
+            <li className="text-sm text-on-surface">
+              Only you and the people in this conversation can read encrypted messages. The server
+              can't.
+            </li>
+          )}
           {INTRO.map(line => (
             <li key={line} className="text-sm text-on-surface">
               {line}
             </li>
           ))}
-          {compliance && (
-            <li className="text-sm font-medium text-on-surface">
-              A compliance archive kept by the site can read this conversation.
-            </li>
-          )}
         </Stack>
         <CheckRow checked={again} onChange={setAgain} label="Don't show again" />
         <DialogActions onCancel={cancel} wrap>

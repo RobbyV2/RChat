@@ -1,5 +1,6 @@
 import { madeHere } from '../photo_details'
 import { P } from '../p2p/acl/rules'
+import { emptySummary } from '../p2p/acl/summary'
 import { memberOf } from '../p2p/state'
 import { describe, expect, test } from 'bun:test'
 import { Hub, ManualClock, SlowLink } from './p2p_net'
@@ -8,6 +9,8 @@ import { keyId } from '../p2p/keys'
 import { applyImport, exportP2p, kdfBounds, unlockP2p, type Kdf } from '../p2p/transfer'
 import { LOCAL } from '../p2p/limits'
 import type { ServerCtx } from '../p2p/server/context'
+import type { BuildContent } from '../p2p/server/emit'
+import { send } from '../p2p/server/messages'
 import { getFor as serveGetFor } from '../p2p/server/serve'
 import {
   bodies,
@@ -738,6 +741,44 @@ describe('reply preference', () => {
 })
 
 describe('pings, presence and typing', () => {
+  test('member names are looked up only for message bodies and poll questions containing @', async () => {
+    const sum = emptySummary()
+    sum.members.bob = { m: 'join', rank: [0, ''], roles: [], devs: [], perms: 0, profile: null }
+    const lookedUp: string[] = []
+    const contact = (ik: string) => {
+      lookedUp.push(ik)
+      return { name: 'Bob' }
+    }
+    const sent: Record<string, unknown>[] = []
+    const cx = {
+      me: 'alice',
+      sumOf: () => sum,
+      deps: { node: { contact } },
+      idents: new Map(),
+      clock: new ManualClock(),
+      local: LOCAL,
+      locked: (_room: string, run: () => Promise<string>) => run(),
+      emitNow: async (_room: string, _kind: string, make: BuildContent) => {
+        sent.push(await make({ ap: [], ts: 1, aclSeq: 1, seq: 1 }, 1))
+        return 'msg'
+      },
+    } as unknown as ServerCtx
+    await send(cx, 'room', { ch: 'ch', body: 'hello Bob' })
+    expect(lookedUp).toEqual([])
+    expect(sent[0].mentions).toBeUndefined()
+    await send(cx, 'room', {
+      ch: 'ch',
+      body: '',
+      poll: {
+        question: 'Lunch, @Bob?',
+        kind: 'ranked',
+        options: [{ text: 'Yes' }, { text: 'No' }],
+      },
+    })
+    expect(lookedUp).toEqual(['bob'])
+    expect(sent[1].mentions).toEqual(['bob'])
+  })
+
   test('mentions, @everyone from the owner and replies ping; a member’s @everyone does not', async () => {
     const clock = new ManualClock()
     const hub = new Hub()

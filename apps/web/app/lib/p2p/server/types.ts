@@ -104,11 +104,14 @@ export class ServerError extends Error {
   }
 }
 
-// Slow mode holds our message in a channel for `waitMs` more.
-export class ServerStorageFull extends ServerError {}
 export class ServerAuthorityDenied extends ServerError {}
 
-export class SlowModeError extends ServerError {
+// A later attempt, possibly on another device, can still send the same message.
+export class RetryableServerError extends ServerError {}
+export class ServerStorageFull extends RetryableServerError {}
+
+// Slow mode holds our message in a channel for `waitMs` more.
+export class SlowModeError extends RetryableServerError {
   constructor(readonly waitMs: number) {
     super(slowText(waitMs))
   }

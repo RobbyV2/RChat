@@ -1,6 +1,53 @@
 import { memoryRecords, memoryTable } from './memory_records'
 import type { RecordStore, RecordTable, Stored } from './records'
 
+interface Database {
+  request: () => IDBOpenDBRequest
+  upgrade: (db: IDBDatabase) => void
+  unavailable?: string
+}
+
+export const openDatabase = ({ request, upgrade, unavailable }: Database, closed: () => void) =>
+  new Promise<IDBDatabase>((resolve, reject) => {
+    const req = request()
+    // A blocked open can still complete after its caller has given up.
+    let blocked = false
+    req.onblocked = () => {
+      blocked = true
+      reject(new Error(unavailable ?? 'IndexedDB blocked'))
+    }
+    req.onupgradeneeded = () => {
+      if (blocked) req.transaction?.abort()
+      else upgrade(req.result)
+    }
+    req.onerror = () =>
+      reject(unavailable ? new Error(unavailable) : (req.error ?? new Error('IndexedDB failed')))
+    req.onsuccess = () => {
+      const db = req.result
+      if (blocked) return db.close()
+      db.onclose = closed
+      db.onversionchange = () => {
+        db.close()
+        closed()
+      }
+      resolve(db)
+    }
+  })
+
+export function sharedDatabase(spec: Database) {
+  let pending: Promise<IDBDatabase> | undefined
+  return () => {
+    if (pending) return pending
+    const reset = () => {
+      if (pending === opening) pending = undefined
+    }
+    const opening = openDatabase(spec, reset)
+    pending = opening
+    void opening.catch(reset)
+    return opening
+  }
+}
+
 // The same static export runs as a hosted instance, a private CLI page or a
 // standalone client. Only the HTML supplied by the embedding server selects it.
 function marked(name: string) {
@@ -44,23 +91,11 @@ export const cliRecords = () =>
 export function privateRecords(page: PageRecords): RecordStore {
   const other = memoryRecords()
   const store = 'tables'
-  let pending: Promise<IDBDatabase> | undefined
-  const database = () => {
-    pending ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const req = page.database()
-      req.onupgradeneeded = () => req.result.createObjectStore(store)
-      req.onerror = req.onblocked = () => reject(new Error('Private records unavailable'))
-      req.onsuccess = () => {
-        const db = req.result
-        db.onversionchange = () => {
-          db.close()
-          pending = undefined
-        }
-        resolve(db)
-      }
-    })
-    return pending
-  }
+  const database = sharedDatabase({
+    request: () => page.database(),
+    upgrade: db => db.createObjectStore(store),
+    unavailable: 'Private records unavailable',
+  })
   function open<T extends Stored>(name: string): RecordTable<T> {
     // Binary GIFs cannot be serialized as JSON. Never silently turn one
     // into an empty object or send it through a plaintext fallback.

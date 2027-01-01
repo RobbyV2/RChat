@@ -52,7 +52,7 @@ export function FederatedPost({
       () => client.react(post.id, kind, active),
       () => {
         reacted(kind, active)
-        close()
+        if (kind === 'announce' && active) show(current => (current === 'boost' ? null : current))
       }
     )
   return (

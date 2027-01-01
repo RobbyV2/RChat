@@ -1,28 +1,12 @@
-import { cliRecords, privateRecords } from './web_storage'
+import { cliRecords, openDatabase, privateRecords } from './web_storage'
 import { memoryRecords } from './memory_records'
 import { PAGE, type RecordStore, type RecordTable, type Stored } from './records'
 
 const STORE = 'records'
 const BY_TIME = 'by_time'
 
-// A connection closes itself when another tab deletes the database, and says so through
-// `closed`, so the delete is not held up and the next use opens it again.
-const openDb = (idb: IDBFactory, name: string, closed: () => void) =>
-  new Promise<IDBDatabase>((resolve, reject) => {
-    const req = idb.open(name, 1)
-    req.onupgradeneeded = () =>
-      req.result.createObjectStore(STORE, { keyPath: 'id' }).createIndex(BY_TIME, ['at', 'id'])
-    req.onsuccess = () => {
-      const db = req.result
-      db.onversionchange = () => {
-        db.close()
-        closed()
-      }
-      resolve(db)
-    }
-    req.onerror = () => reject(req.error ?? new Error('IndexedDB failed'))
-    req.onblocked = () => reject(new Error('IndexedDB blocked'))
-  })
+const upgrade = (db: IDBDatabase) =>
+  db.createObjectStore(STORE, { keyPath: 'id' }).createIndex(BY_TIME, ['at', 'id'])
 
 // One transaction on the table's store; resolves with what `work` left in `out` once the
 // transaction is through.
@@ -201,7 +185,7 @@ export const webRecordsOn = (factory: () => IDBFactory | undefined): RecordStore
       try {
         const idb = idbOf()
         if (idb) {
-          const db = await openDb(idb, name, closed)
+          const db = await openDatabase({ request: () => idb.open(name, 1), upgrade }, closed)
           return { table: idbTable<Stored>(db), close: () => db.close() }
         }
       } catch {

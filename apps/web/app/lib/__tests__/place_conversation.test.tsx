@@ -4,8 +4,19 @@ import { dmRoomId } from '../p2p/dm'
 import { keyId, newKeyPair } from '../p2p/keys'
 import { conversation } from '../place/conversation'
 import { featureAt, isUnsupported } from '../place/feature'
-import { P2pDm } from '../place/place'
+import { HostedDm, P2pDm } from '../place/place'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
+
+const counted = <T,>(items: T[]) => {
+  let visits = 0
+  const list = new Proxy(items, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) visits++
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  return { list, visits: () => visits }
+}
 
 const contact = (ik: string, state: Contact['state']): Contact => ({
   ik,
@@ -71,7 +82,58 @@ placeContract(conversation, (kind, world) => {
     if (kind === 'p2pDm') expect([state.unread, state.pings]).toEqual([true, 1])
   })
 
-  if (kind !== 'p2pDm') return
+  if (kind === 'hostedDm') {
+    test('conversation rows share a lookup and update only for their own marks', () => {
+      const { account } = world().ann
+      const { store } = account
+      const [dm] = store.getState().dms
+      const { list: dms, visits } = counted(Array.from({ length: 50 }, (_, id) => ({ ...dm, id })))
+      store.setState({ dms })
+      const rows = dms.map((_, id) => {
+        const row = featureAt(conversation, HostedDm.open(account, id))
+        if (isUnsupported(row)) throw new Error(row.line)
+        return row.state
+      })
+      const start = visits()
+      const first = rows.map(row => row.get())
+      store.setState({ reads: { d1: { lastRead: 0, latest: 2 } } })
+      const next = rows.map(row => row.get())
+      expect(visits() - start).toBe(dms.length)
+      expect(next[1].unread).toBe(true)
+      expect(next[2]).toBe(first[2])
+      store.setState({ dms: dms.slice(2) })
+      expect(rows[1].get().ready).toBe(false)
+    })
+    return
+  }
+
+  test('conversation rows share room lookups until the contacts or identity change', () => {
+    const app = world().ann.app!
+    const me = keyId(newKeyPair().pk)
+    const { list: contacts, visits } = counted(
+      Array.from({ length: 50 }, () => contact(keyId(newKeyPair().pk), 'mutual'))
+    )
+    const rows = contacts.map(c => {
+      const row = featureAt(conversation, P2pDm.open(app, dmRoomId(me, c.ik)))
+      if (isUnsupported(row)) throw new Error(row.line)
+      return row.state
+    })
+    app.useP2p.setState({ me, contacts })
+    const start = visits()
+    expect(rows[0].get().ready).toBe(true)
+    expect(visits() - start).toBe(1)
+    const first = rows.map(row => row.get())
+    app.useP2p.setState({ typing: {} })
+    for (const [i, row] of rows.entries()) expect(row.get()).toBe(first[i])
+    expect(visits() - start).toBe(contacts.length)
+    app.useP2p.setState({ me: keyId(newKeyPair().pk) })
+    expect(rows[0].get().ready).toBe(false)
+    app.useP2p.setState({ me })
+    expect(rows[0].get().ready).toBe(true)
+    app.useP2p.setState({ contacts: contacts.slice(1) })
+    expect(rows[0].get().ready).toBe(false)
+    expect(rows[1].get().ready).toBe(true)
+  })
 
   test('opening a mutual contact opens the DM, anyone else shows their card', () => {
     const calls: unknown[][] = []

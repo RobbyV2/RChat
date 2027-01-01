@@ -99,6 +99,16 @@ try {
   const mic = button('Record voice message')
   const field = page.locator('[data-composer=hosted]')
   const pending = page.locator('[data-pending-file]')
+  const switchTabs = () =>
+    page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+      try {
+        document.dispatchEvent(new Event('visibilitychange'))
+      } finally {
+        Reflect.deleteProperty(document, 'hidden')
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })
   const stopped = async (starts: number) => {
     await recorder.waitFor({ state: 'detached' })
     await page.waitForFunction(() => window.voiceNotes.capture().tracks.every(s => s === 'ended'))
@@ -151,8 +161,12 @@ try {
     await page.evaluate(() => window.voiceNotes.deny(false))
     await button('Record again').click()
     await button('Stop recording').waitFor()
-    await visit(2)
+    await switchTabs()
     await stopped(1)
+    await mic.click()
+    await button('Stop recording').waitFor()
+    await visit(2)
+    await stopped(2)
     assert.deepEqual((await state()).drafts, [])
     assert.equal(await field.inputValue(), '')
     await visit(1)
@@ -177,10 +191,12 @@ try {
     await button('Stop recording').waitFor()
     await revoked(discarded)
     const previewUrl = await record(/^0:0[2-9]/)
+    await switchTabs()
+    assert.equal(await preview.evaluate((el: HTMLAudioElement) => el.src), previewUrl)
     previewDuration = await preview.evaluate((el: HTMLAudioElement) => el.duration)
     assert(previewDuration > 1 && previewDuration < 10, 'Unexpected voice duration')
     await button('Attach recording').tap()
-    await stopped(3)
+    await stopped(4)
     await revoked(previewUrl)
   }
   await pending.waitFor()

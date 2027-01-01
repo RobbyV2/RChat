@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefO
 import { errorText } from '../lib/store'
 import { refusalOf } from '../lib/api_errors'
 import { blockedText } from '../lib/guard_text'
+import { sendKey } from '../lib/keys'
 import { Button, LinkButton } from './controls'
 import { ComposerFrame, ComposerInput } from './composer_frame'
 import { LinkClipBar } from './forwards'
@@ -56,7 +57,7 @@ function GuestDraftField({
         ref={field}
         data-composer="text"
         rows={1}
-        disabled={busy}
+        readOnly={busy}
         {...assist.textarea}
         placeholder={label}
         onKeyDown={e => {
@@ -126,10 +127,10 @@ export function TextComposer({
       setBusy(false)
     }
   }
-  const sendKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (sendKey(e)) {
       e.preventDefault()
-      void submit()
+      if (!e.repeat) void submit()
     }
   }
   return (
@@ -169,7 +170,7 @@ export function TextComposer({
               change={change}
               label={label}
               busy={busy}
-              onKeyDown={sendKey}
+              onKeyDown={onKeyDown}
             />
           ) : (
             <ComposerInput
@@ -178,9 +179,9 @@ export function TextComposer({
               placeholder={label}
               rows={1}
               value={text}
-              disabled={busy}
+              readOnly={busy}
               onChange={e => change(e.target.value)}
-              onKeyDown={sendKey}
+              onKeyDown={onKeyDown}
             />
           )}
           <Button

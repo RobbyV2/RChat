@@ -8,6 +8,7 @@ import {
   type BookAccount,
 } from '../client/book'
 import {
+  createSwitcherSource,
   liveSwitcherRows,
   moveSwitcherRow,
   signOutSwitcherAccount,
@@ -18,6 +19,7 @@ import { blank, accept, ignore } from '../p2p/contacts'
 import { me, memoryStorage } from './fixtures'
 import { client } from '../client/client'
 import { accountStorage } from '../client/keys'
+import { ownLoad } from '../own_loads'
 import { testAccount } from './test_account'
 import { Secret } from '../secret'
 import { plain } from './helpers/secret'
@@ -83,6 +85,46 @@ test('the other-accounts badge excludes only the acting row, including when it i
   ).toEqual([[alpha, 'work']])
   expect(peer.groups[1].rows[2].active).toBe(false)
   expect(peer.groups[1].rows[1].status).toBe('Paused')
+})
+
+test('paused account warnings follow failed counts and recovery even with unchanged badges', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const previous = client.book.getState()
+  const a = testAccount('alice', alpha)
+  const b = testAccount('alice', beta)
+  let stop: (() => void) | undefined
+  try {
+    client.book.setState(book, true)
+    for (const account of [a, b]) {
+      account.store.setState({ token: Secret.of('token') })
+      account.mode = 'parked'
+    }
+    const page = Object.assign(new EventTarget(), { location: new URL('https://client.example/') })
+    Object.defineProperty(globalThis, 'window', { value: page, configurable: true })
+    const source = createSwitcherSource()
+    const warnings = () => source.getSnapshot().groups.map(g => g.rows[0].stale)
+    const changes: ReturnType<typeof warnings>[] = []
+    stop = source.subscribe(() => changes.push(warnings()))
+    const unreads = ownLoad(a.store.setState, 'unread_counts')
+    const friends = ownLoad(b.store.setState, 'friend_summary')
+    const error = new Error('Busy')
+    unreads.refused(error)
+    friends.refused(error)
+    unreads.came()
+    friends.came()
+    expect(changes).toEqual([
+      [true, false],
+      [true, true],
+      [false, true],
+      [false, false],
+    ])
+  } finally {
+    stop?.()
+    if (descriptor) Object.defineProperty(globalThis, 'window', descriptor)
+    else Reflect.deleteProperty(globalThis, 'window')
+    client.book.setState(previous, true)
+    memoryStorage.clear()
+  }
 })
 
 test('reorder and connection preference updates are limited to the chosen instance, account and identity', () => {

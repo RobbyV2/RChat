@@ -2,7 +2,7 @@
 import { ask, sendTo, apiOriginOf } from '../../lib/asks'
 import { NameArea, NameInput } from '../name'
 import { useAccount } from '../../lib/client/react'
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { ANNOUNCEMENTS } from './announcements'
 import { Lock, X } from 'lucide-react'
 import {
@@ -37,7 +37,7 @@ import { ROW_INSET } from '../../lib/layout'
 import { Button, IconButton, TextField } from '../controls'
 import { Inset, Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
-import { useApplyConfig, useControl } from './config_state'
+import { useApplyConfig, useControl, useSettingDraft } from './config_state'
 import { type Said } from '../../lib/names'
 import { ops } from '../../lib/asks'
 import { useAction } from '../loaded'
@@ -116,10 +116,8 @@ function Source({ rowKey }: { rowKey: string }) {
 // One line or a few lines of text, saved on its own.
 function TextControl({ row }: { row: TextRow }) {
   const control = useControl(row.key)
-  const updateSettings = useStore(s => s.updateSettings)
   const stored = control?.value ?? ''
-  const [draft, setDraft] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { draft, setDraft, busy, error, fail, save } = useSettingDraft<string>()
   const id = useId()
   const text = draft ?? stored
   const pinned = locked(control)
@@ -130,9 +128,8 @@ function TextControl({ row }: { row: TextRow }) {
       onSubmit={e => {
         e.preventDefault()
         const wrong = textError(row, text)
-        setError(wrong)
-        if (wrong !== null) return
-        void updateSettings({ [row.key]: text } as SiteSettingsPatch).then(() => setDraft(null))
+        if (wrong !== null) return fail(wrong)
+        save({ [row.key]: text } as SiteSettingsPatch)
       }}
     >
       <SettingRow
@@ -161,7 +158,7 @@ function TextControl({ row }: { row: TextRow }) {
                 className={`${field} basis-40`}
               />
             )}
-            <Button type="submit" disabled={off || text === stored}>
+            <Button type="submit" disabled={off || busy || text === stored}>
               Save
             </Button>
           </Row>
@@ -191,7 +188,7 @@ function RemoveButton<const L extends string>({
 // A list that is edited as a whole and saved with one button.
 function ListFrame({
   rowKey,
-  dirty,
+  canSave,
   error,
   full,
   addLabel,
@@ -200,7 +197,7 @@ function ListFrame({
   children,
 }: {
   rowKey: string
-  dirty: boolean
+  canSave: boolean
   error: string | null
   full: boolean
   addLabel: string
@@ -232,7 +229,7 @@ function ListFrame({
               <Button disabled={off || full} onClick={onAdd}>
                 {addLabel}
               </Button>
-              <Button type="submit" disabled={off || !dirty}>
+              <Button type="submit" disabled={off || !canSave}>
                 Save
               </Button>
             </Row>
@@ -248,26 +245,23 @@ function ListFrame({
 
 function LinksControl() {
   const control = useControl('brand_links')
-  const updateSettings = useStore(s => s.updateSettings)
   const stored = linksOf(control?.value)
-  const [draft, setDraft] = useState<BrandLink[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { draft, setDraft, busy, error, fail, save } = useSettingDraft<BrandLink[]>()
   const list = draft ?? stored
   const edit = (i: number, part: Partial<BrandLink>) =>
     setDraft(list.map((l, at) => (at === i ? { ...l, ...part } : l)))
   return (
     <ListFrame
       rowKey="brand_links"
-      dirty={draft !== null}
+      canSave={draft !== null && !busy}
       error={error}
       full={list.length >= BRAND_LINKS_MAX}
       addLabel="Add a link"
       onAdd={() => setDraft([...list, { label: '', url: 'https://' }])}
       onSave={() => {
         const wrong = linksError(list)
-        setError(wrong)
-        if (wrong !== null) return
-        void updateSettings({ brand_links: list }).then(() => setDraft(null))
+        if (wrong !== null) return fail(wrong)
+        save({ brand_links: list })
       }}
     >
       {list.length === 0 && <p className={lineCls}>No links.</p>}
@@ -308,10 +302,8 @@ const MODES = [
 
 function SuggestionsControl() {
   const control = useControl('instance_suggestions')
-  const updateSettings = useStore(s => s.updateSettings)
   const stored = suggestionsOf(control?.value)
-  const [draft, setDraft] = useState<ReturnType<typeof suggestionsOf> | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { draft, setDraft, busy, error, fail, save } = useSettingDraft<typeof stored>()
   const shown = draft ?? stored
   const edit = (i: number, part: Partial<InstanceSuggestion>) =>
     setDraft({
@@ -321,16 +313,15 @@ function SuggestionsControl() {
   return (
     <ListFrame
       rowKey="instance_suggestions"
-      dirty={draft !== null}
+      canSave={draft !== null && !busy}
       error={error}
       full={shown.list.length >= BRAND_SUGGESTIONS_MAX}
       addLabel="Add an instance"
       onAdd={() => setDraft({ ...shown, list: [...shown.list, { url: 'https://', label: '' }] })}
       onSave={() => {
         const wrong = suggestionsError(shown.list)
-        setError(wrong)
-        if (wrong !== null) return
-        void updateSettings({ instance_suggestions: shown }).then(() => setDraft(null))
+        if (wrong !== null) return fail(wrong)
+        save({ instance_suggestions: shown })
       }}
     >
       <Chips

@@ -3,7 +3,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { AVATAR_IMAGES } from '../avatar_images'
 import { PICTURE_MODULE, pictureFiles, placeholderOf, type PictureModule } from '../picture_files'
-import { aspectRatio, hashBytes, placeholderUrl } from '../thumbhash'
+import { aspectRatio, hashBytes, hashToRgba, placeholderUrl } from '../thumbhash'
 import { built, wasmBuild } from './helpers/perms'
 
 const crc = (bytes: Uint8Array) => {
@@ -89,6 +89,20 @@ describe('the picture codec is its own module', () => {
 })
 
 describe('image placeholders', () => {
+  test('portrait and landscape pixels retain their color and alpha across shared sizes', () => {
+    for (const [flags, direction, width, height, checksum] of [
+      [87, 31, 14, 32, 3407757916],
+      [87, 159, 32, 14, 62970280],
+      [215, 31, 19, 32, 4216035656],
+      [215, 159, 32, 19, 1079366463],
+    ]) {
+      const hash = Uint8Array.from({ length: 32 }, (_, i) => i * 37 + 5)
+      hash.set([flags, 43, direction], 2)
+      const { w, h, rgba } = hashToRgba(hash)
+      expect([w, h, crc(rgba)]).toEqual([width, height, checksum])
+    }
+  })
+
   test('the picture module makes the ThumbHash the client draws', async () => {
     const square = await placeholderOf(new Blob([png(96)]), pictureBuild)
     expect(square === undefined).toBe(false)

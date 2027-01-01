@@ -60,7 +60,8 @@ export const moveRowFocus = (row: HTMLElement, to: RowMove) => {
   const list = row.closest(LIST)
   if (!list) return
   const rows = rowsOf(list)
-  const next = rows[rowAfter(rows.indexOf(row), rows.length, to, pageOf(list, row))]
+  const page = to === 'pageUp' || to === 'pageDown' ? pageOf(list, row) : 1
+  const next = rows[rowAfter(rows.indexOf(row), rows.length, to, page)]
   if (!next || next === row) return
   next.focus({ preventScroll: true })
   next.scrollIntoView({ block: 'nearest' })

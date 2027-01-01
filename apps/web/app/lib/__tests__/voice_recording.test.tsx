@@ -224,7 +224,7 @@ const globals = globalThis as unknown as Record<string, unknown>
 const saved = { MediaRecorder: globals.MediaRecorder, navigator: globals.navigator }
 afterEach(() => void Object.assign(globals, saved))
 
-function setup() {
+function setup(defaultType = '') {
   const time = new ManualTime(when)
   const controller = new AbortController()
   const requests: unknown[] = []
@@ -244,26 +244,29 @@ function setup() {
   let failAt = ''
   class Recorder {
     static isTypeSupported = (mime: string): boolean => mime === opus
+    static starts = 0
     mimeType: string
     state = 'inactive'
+    onstart?: () => void
     ondataavailable?: (event: { data: Blob }) => void
     onstop?: () => void
     onerror?: () => void
     constructor(_: unknown, options?: MediaRecorderOptions) {
       if (failAt === 'constructor') throw new Error('No encoder')
       recorders.push(this)
-      this.mimeType = options?.mimeType ?? ''
+      this.mimeType = options?.mimeType ?? defaultType
     }
     start() {
       if (failAt === 'start') throw new Error()
+      Recorder.starts++
       this.state = 'recording'
     }
     stop() {
       if (failAt === 'stop') throw new Error()
       this.state = 'inactive'
     }
-    chunk(data: Buffer) {
-      this.ondataavailable?.({ data: new Blob([new Uint8Array(data)], { type: this.mimeType }) })
+    chunk(data: Buffer, type = this.mimeType) {
+      this.ondataavailable?.({ data: new Blob([new Uint8Array(data)], { type }) })
     }
   }
   globals.MediaRecorder = Recorder
@@ -348,6 +351,26 @@ test('abandoning a permission prompt releases a late stream without starting the
   expect(f.releases()).toBe(1)
 })
 
+test('hiding the tab cancels capture but keeps a stopped take scoped to its account', () => {
+  const account = testAccount('alice')
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  const active = recordingScope(account, page)
+  page.dispatchEvent(new Event('visibilitychange'))
+  expect(active.valid()).toBe(true)
+  page.hidden = true
+  page.dispatchEvent(new Event('visibilitychange'))
+  expect(active.signal.aborted).toBe(true)
+
+  page.hidden = false
+  const stopped = recordingScope(account, page)
+  stopped.finishCapture()
+  page.hidden = true
+  page.dispatchEvent(new Event('visibilitychange'))
+  expect(stopped.valid()).toBe(true)
+  account.lifetime.endSession()
+  expect(stopped.signal.aborted).toBe(true)
+})
+
 test('recordings expire on session, account, channel or instance changes even in a reused composer', () => {
   const account = testAccount('alice')
   const set = account.store.setState
@@ -381,6 +404,29 @@ test('unsupported or denied microphone access never starts recording', async () 
   f.permission(Promise.reject(new DOMException('Denied', 'NotAllowedError')))
   await expect(f.begin()).rejects.toThrow('Allow microphone')
   expect(f.steps).toHaveLength(0)
+})
+
+test('an unsupported default recording type releases the microphone as soon as it is known', async () => {
+  const ogg = 'audio/ogg;codecs=opus'
+  for (const at of ['constructor', 'start', 'chunk']) {
+    const f = setup(at === 'constructor' ? ogg : '')
+    f.Recorder.isTypeSupported = () => false
+    const result = f.begin().catch(error => error)
+    await f.time.flush()
+    const recorder = f.recorder()
+    if (at === 'start') {
+      recorder.mimeType = ogg
+      recorder.onstart?.()
+    }
+    if (at === 'chunk') recorder.chunk(Buffer.from('OggS'), ogg)
+    expect(f.Recorder.starts).toBe(at === 'constructor' ? 0 : 1)
+    expect(recorder.state).toBe('inactive')
+    expect(f.releases()).toBe(1)
+    expect(f.time.pending).toBe(0)
+    expect(recorder.onstart ?? null).toBeNull()
+    expect(recorder.ondataavailable ?? null).toBeNull()
+    expect((await result).message).toContain('unavailable')
+  }
 })
 
 test('constructor, start, stop, timeout, permission loss, overflow and cancellation all release capture', async () => {

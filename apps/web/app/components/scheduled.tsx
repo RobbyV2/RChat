@@ -328,6 +328,49 @@ function PlaceLine({ label }: { label: ScheduledLabel | null }) {
   )
 }
 
+function ScheduledEditor({
+  item,
+  ops,
+  close,
+  setError,
+}: {
+  item: ScheduledItem
+  ops: ScheduledOps
+  close: () => void
+  setError: (error: string | null) => void
+}) {
+  const [text, setText] = useState(item.body)
+  const session = useAccount().lifetime.sessionMark()
+  const pending = useRef<Promise<string | null> | null>(null)
+  useLayoutEffect(
+    () => () => {
+      pending.current = null
+    },
+    [text, session]
+  )
+  const binding: EditBinding = {
+    max: ops.max,
+    text,
+    listKey: `scheduled:${item.key}`,
+    focus: 1,
+    getText: () => text,
+    setText,
+    save: () => {
+      if (pending.current || (!text.trim() && !item.files.length && !item.embeds?.length)) return
+      const save = ops.edit(item.key, text)
+      pending.current = save
+      void save.then(error => {
+        if (pending.current !== save || session.aborted) return
+        pending.current = null
+        setError(error)
+        if (!error) close()
+      })
+    },
+    cancel: close,
+  }
+  return <MessageEditor binding={binding} />
+}
+
 // One scheduled message: when, what, where (with `showPlace`), its state and its buttons.
 function ScheduledRowView({
   item,
@@ -346,17 +389,12 @@ function ScheduledRowView({
 }) {
   const acct = useAccount()
   const [error, setError] = useState<string | null>(null)
-  const [text, setText] = useState(item.body)
   const clock = useClock()
   const [now] = useState(() => clock.now())
   const state = stateText(item)
-  const report = (p: Promise<string | null>) => void p.then(e => setError(e))
   const row: ScheduledRow = {
     item,
-    edit: () => {
-      setText(item.body)
-      onEdit(item.key)
-    },
+    edit: () => onEdit(item.key),
     sendNow: async () => setError(await ops.sendNow(item.key)),
     resume: async () => setError(await ops.resume(item.key)),
     reschedule: async at => setError(await ops.reschedule(item.key, at)),
@@ -383,22 +421,6 @@ function ScheduledRowView({
   const run = (id: string) => (e: React.MouseEvent) => {
     registerAppActions()
     actionPress(id, target, acct)?.(e.clientX, e.clientY)
-  }
-  const binding: EditBinding = {
-    max: ops.max,
-    text,
-    listKey: `scheduled:${item.key}`,
-    focus: 1,
-    getText: () => text,
-    setText,
-    save: () => {
-      if (!text.trim() && !item.files.length && !item.embeds?.length) return
-      void ops.edit(item.key, text).then(e => {
-        setError(e)
-        if (!e) onEdit(null)
-      })
-    },
-    cancel: () => onEdit(null),
   }
   const unsent = isUnsent(item)
   return (
@@ -453,9 +475,11 @@ function ScheduledRowView({
       </Row>
       {editing ? (
         <Stack gap="2xs" align="start">
-          <MessageEditor binding={binding} />
+          <ScheduledEditor item={item} ops={ops} close={() => onEdit(null)} setError={setError} />
           {item.reply && (
-            <Button onClick={() => report(ops.removeReply(item.key))}>Remove reply</Button>
+            <Button onClick={() => void ops.removeReply(item.key).then(setError)}>
+              Remove reply
+            </Button>
           )}
         </Stack>
       ) : (

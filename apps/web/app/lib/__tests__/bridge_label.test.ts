@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { writeFileSync } from 'node:fs'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -15,6 +14,7 @@ import {
 import { own } from './helpers/fixture'
 import { BRIDGE_AUD, BINDING_AUD, BINDING_MAX_TTL } from '../identity/binding'
 import { bridgeEnv, linkUrl } from '../p2p/bridge/config'
+import { fileDeviceStore } from '../p2p/bridge/device_store'
 import { VerifiedBridge, bridgeLabel } from '../p2p/bridge_label'
 import { keyId, newKeyPair } from '../p2p/keys'
 
@@ -84,6 +84,29 @@ describe('the bridge a device shows as one', () => {
 })
 
 describe('the settings of the bridge process', () => {
+  test('device changes preserve an unreadable file and resume after repair', () => {
+    const dir = own(mkdtempSync(join(tmpdir(), 'bridge-device-')), d =>
+      rmSync(d, { recursive: true, force: true })
+    )
+    const path = join(dir, 'device.json')
+    const store = fileDeviceStore(path)
+    expect(store.read('one')).toBeNull()
+    expect(store.write('one', 'first')).toBe(true)
+    const original = readFileSync(path, 'utf8')
+    for (const contents of ['{', '{"one":"first","two":1}']) {
+      writeFileSync(path, contents)
+      expect(store.read('one')).toBeNull()
+      expect(store.write('two', 'second')).toBe(false)
+      expect(store.write('one', null)).toBe(false)
+      expect(readFileSync(path, 'utf8')).toBe(contents)
+    }
+    writeFileSync(path, original)
+    expect(store.write('two', 'second')).toBe(true)
+    expect(store.read('one')).toBe('first')
+    expect(store.write('one', null)).toBe(true)
+    expect(store.read('two')).toBe('second')
+  })
+
   test('come from its environment, with the secret from a file too', () => {
     expect(bridgeEnv({ BRIDGE_SECRET: ' s1 ', SERVER_PORT: '4100' })).toEqual({
       apiUrl: 'http://127.0.0.1:4100',

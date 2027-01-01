@@ -2,6 +2,7 @@ import { core } from '../core_load'
 import type { RoleCommand as Action } from '../bindings'
 import { toStored } from '../acl/summary'
 import { stopTimers } from './disappear'
+import { stopMods } from './moderation'
 import * as storage from './storage'
 import * as devices from './devices'
 import { sealNow } from './seals'
@@ -337,6 +338,7 @@ export async function forget(cx: ServerCtx, room: string) {
   cx.rooms.delete(room)
   const rt = cx.rt(room)
   if (rt) {
+    stopMods(rt)
     stopTimers(cx, rt)
     rt.routes?.links.free()
     rt.queue.clear()

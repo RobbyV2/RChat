@@ -1843,6 +1843,9 @@ async fn on_control_change(
     to: &str,
     t: i64,
 ) -> sqlx::Result<()> {
+    if key == crate::api::upload_expiry::CAP_KEY {
+        crate::api::upload_expiry::queue_retime(conn, to).await?;
+    }
     if key == "application_admin_scope" && to == "0" {
         crate::api::oauth::admin_scope::remove_all(conn, t).await?;
     }

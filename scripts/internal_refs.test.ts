@@ -204,8 +204,8 @@ const hits = (file: string, text: string): string[] => {
   ]
 }
 
-const tracked = (): string[] => {
-  const run = Bun.spawnSync(['git', 'ls-files', '-z'], { cwd: root, stdout: 'pipe' })
+const tracked = (...options: string[]): string[] => {
+  const run = Bun.spawnSync(['git', 'ls-files', '-z', ...options], { cwd: root, stdout: 'pipe' })
   if (run.exitCode !== 0) throw new Error('git ls-files failed')
   return run.stdout.toString().split('\0').filter(Boolean)
 }
@@ -218,7 +218,8 @@ const text = (file: string): string | null => {
 const kindOf = (hit: string) => hit.split(': ').at(-2)
 
 describe('tracked files', () => {
-  const files = tracked()
+  const deleted = new Set(tracked('--deleted'))
+  const files = tracked().filter(file => !deleted.has(file))
 
   test('none refers to how the project is planned, reviewed or built', () => {
     expect(files.length).toBeGreaterThan(1000)

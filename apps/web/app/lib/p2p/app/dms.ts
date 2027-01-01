@@ -312,34 +312,43 @@ export function createDmsPart(
 
   let pinsRevision = 0
   const loadPinList = async (room: string) => {
+    const { chat, pins } = useP2p.getState()
+    if (chat?.room !== room || pins?.room !== room) return
     const revision = ++pinsRevision
-    const current = currentSession()
-    const chat = useP2p.getState().chat
-    const remote = state.reader?.pages?.read({ kind: 'pins', room, ch: chat?.ch })
+    const live = currentSession()
+    const current = () => {
+      const now = useP2p.getState()
+      return (
+        live() &&
+        revision === pinsRevision &&
+        now.pins?.room === room &&
+        now.chat?.room === room &&
+        now.chat.ch === chat.ch
+      )
+    }
+    const remote = state.reader?.pages?.read({ kind: 'pins', room, ch: chat.ch })
     if (remote) {
       const page = await remote
-      if (!current() || revision !== pinsRevision || useP2p.getState().chat?.ch !== chat?.ch) return
+      if (!current()) return
       if (page !== undefined) {
-        if (useP2p.getState().pins?.room === room)
-          useP2p.setState({ pins: { room, list: page?.messages ?? null } })
+        useP2p.setState({ pins: { room, list: page?.messages ?? null } })
         return
       }
     }
-    if (chat?.ch && chat.room === room) {
-      const list = state.servers
+    let list: P2pMessage[] | null
+    if (chat.ch) {
+      list = state.servers
         ? await state.servers.views.loadPins(room, chat.ch).catch(() => null)
         : null
-      if (current() && useP2p.getState().pins?.room === room)
-        useP2p.setState({ pins: { room, list } })
-      return
+    } else {
+      const s = await readDb()
+      if (!s || !current()) return
+      const me = meNow()
+      const peer = useP2p.getState().rooms[room]?.peer ?? chat.peer
+      if (!me || !peer) return
+      list = await loadPins(s.db, room, me, peer, state.limits).catch(() => null)
     }
-    const s = await readDb()
-    const me = meNow()
-    const peer = useP2p.getState().rooms[room]?.peer ?? useP2p.getState().chat?.peer
-    if (!s || !me || !peer) return
-    const list = await loadPins(s.db, room, me, peer, state.limits).catch(() => null)
-    if (current() && useP2p.getState().pins?.room === room)
-      useP2p.setState({ pins: { room, list } })
+    if (current()) useP2p.setState({ pins: { room, list } })
   }
 
   const contactName = (ik: string) => {

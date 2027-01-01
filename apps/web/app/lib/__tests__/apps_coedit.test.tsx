@@ -441,21 +441,26 @@ test('a save interrupted by hiding waits for renewed access, then rebases on the
   stop()
 })
 
-test('a stale in-flight read cannot write behind a newer inspector version', async () => {
+test('a stale autosave read waits for the next poll and saves against the newer inspector version', async () => {
   const s = setup()
   const stop = await s.open()
   const late = Promise.withResolvers<Response>()
   s.api.read = () => late.promise
   s.editor.edit('LEFT middle right')
-  const pending = s.editor.save()
+  s.time.advance(700)
   s.editor.observe(3)
   late.resolve(reply(2, 'left middle RIGHT'))
-  await pending
+  await drain()
   expect(s.calls).toHaveLength(0)
   expect(s.state()).toMatchObject({ draft: 'LEFT middle right', dirty: true })
   s.api.read = async () => reply(3, 'left middle Right')
-  await s.editor.save()
+  s.time.advance(2300)
+  await drain()
+  expect(s.calls).toHaveLength(0)
+  s.time.advance(700)
+  await drain()
   expect(s.calls).toEqual([{ version: 3, value: 'LEFT middle Right', base: 'opaque-3' }])
+  expect(s.state().dirty).toBe(false)
   stop()
 })
 

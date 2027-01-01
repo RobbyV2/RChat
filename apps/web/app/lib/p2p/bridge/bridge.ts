@@ -132,23 +132,21 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
   made.rooms = rooms
   made.visits = visits
   made.voice = voice
-  await rooms.start()
-  visits.start()
-  voice.start()
-  link.start()
-  return {
-    link,
-    rooms,
-    visits,
-    voice,
-    parts,
-    config: () => config,
-    stop: () => {
-      voice.stop()
-      visits.stop()
-      link.stop()
-      rooms.stop()
-      parts.stop()
-    },
+  const stop = () => {
+    voice.stop()
+    visits.stop()
+    link.stop()
+    rooms.stop()
+    parts.stop()
+  }
+  try {
+    await rooms.start()
+    visits.start()
+    voice.start()
+    link.start()
+    return { link, rooms, visits, voice, parts, config: () => config, stop }
+  } catch (error) {
+    stop()
+    throw error
   }
 }

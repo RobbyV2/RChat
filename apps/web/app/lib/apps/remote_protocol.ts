@@ -65,6 +65,32 @@ export function remoteFields(source: string) {
   return parsed
 }
 
+export function copyRemoteField(value: unknown) {
+  if (typeof value === 'number') return { type: 'number', text: String(value) }
+  if (typeof value === 'boolean') return { type: String(value), text: '' }
+  return { type: 'text', text: typeof value === 'string' ? value : '' }
+}
+
+export function remoteFieldValue(type: string, text: string) {
+  switch (type) {
+    case 'text':
+      return text
+    case 'number': {
+      const n = Number(text)
+      if (!text.trim() || !Number.isFinite(n) || Math.abs(n) > Number.MAX_SAFE_INTEGER)
+        throw new Error('Enter a valid number.')
+      return n
+    }
+    case 'clear':
+      return null
+    case 'true':
+    case 'false':
+      return type === 'true'
+    default:
+      throw new Error('Choose a value type.')
+  }
+}
+
 function record(value: AppRecord, collection: string) {
   if (
     value.collection !== collection ||

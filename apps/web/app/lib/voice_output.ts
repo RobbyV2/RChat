@@ -57,18 +57,28 @@ export function playVoice(
 // original track, including on platforms where the browser controls its output.
 export class VoiceOutput {
   private context: AudioContext | null = null
+  private routes = new Set<() => void>()
 
   adjust(track: MediaStreamTrack, initial: number) {
     const context = (this.context ??= new AudioContext())
-    const source = context.createMediaStreamSource(new MediaStream([track]))
-    const gain = context.createGain()
-    const output = context.createMediaStreamDestination()
+    let source: MediaStreamAudioSourceNode | undefined
+    let gain: GainNode | undefined
+    let output: MediaStreamAudioDestinationNode | undefined
     const close = () => {
-      source.disconnect()
-      gain.disconnect()
-      for (const generated of output.stream.getTracks()) generated.stop()
+      if (!this.routes.delete(close)) return
+      source?.disconnect()
+      gain?.disconnect()
+      for (const generated of output?.stream.getTracks() ?? []) generated.stop()
+      if (!this.routes.size) {
+        this.context = null
+        if (context.state !== 'closed') void context.close().catch(() => {})
+      }
     }
+    this.routes.add(close)
     try {
+      source = context.createMediaStreamSource(new MediaStream([track]))
+      gain = context.createGain()
+      output = context.createMediaStreamDestination()
       gain.gain.value = initial / 100
       source.connect(gain)
       gain.connect(output)
@@ -79,7 +89,7 @@ export class VoiceOutput {
     return {
       stream: output.stream,
       level: (percent: number) => {
-        gain.gain.setTargetAtTime(percent / 100, context.currentTime, 0.01)
+        gain?.gain.setTargetAtTime(percent / 100, context.currentTime, 0.01)
       },
       close,
     }
@@ -94,8 +104,6 @@ export class VoiceOutput {
   }
 
   close() {
-    const context = this.context
-    this.context = null
-    if (context && context.state !== 'closed') void context.close().catch(() => {})
+    for (const close of this.routes) close()
   }
 }

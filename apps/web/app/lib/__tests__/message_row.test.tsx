@@ -2,14 +2,15 @@ import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AccountProvider } from '../client/react'
 import { chipLook } from '../controls'
+import { withLocal } from '../e2ee/dm_mode'
 import { MessageRow, RemovedRow, SlowHiddenRow, type RowProps } from '../../components/message_row'
 import { msg, user } from './fixtures'
 import { NO_HANDLERS } from './helpers/peer_row'
 import { testAccount } from './test_account'
 
-const row = (over: Partial<RowProps> = {}) =>
+const row = (over: Partial<RowProps> = {}, session = testAccount('ann')) =>
   renderToStaticMarkup(
-    <AccountProvider session={testAccount('ann')}>
+    <AccountProvider session={session}>
       <MessageRow
         m={msg(7, { author: user('bob'), content: 'hello', reply_count: 2 })}
         first
@@ -88,6 +89,18 @@ describe('a message row', () => {
     expect(labels(row({ inThread: true, canDelete: true }))).toContain(
       'Delete reply (hold Shift to skip confirmation)'
     )
+  })
+
+  test('a plain DM keeps its warning both at the head and inside a group', () => {
+    const session = testAccount('ann')
+    const state = session.store.getInitialState()
+    state.e2ee = { ...state.e2ee, modes: withLocal(state.e2ee.modes, 1, { ever: true }) }
+    const m = msg(7, { dm_id: 1, channel_id: null })
+    for (const first of [true, false]) {
+      const html = row({ m, first }, session)
+      expect(html.match(/data-e2ee-mark="plain"/g)).toHaveLength(1)
+    }
+    expect(row({ m: msg(8, { channel_id: 1 }) }, session)).not.toContain('data-e2ee-mark')
   })
 
   test('an account opens a profile', () => {

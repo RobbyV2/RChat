@@ -625,7 +625,7 @@ pub async fn config_applied(state: &AppState) {
     announce(state, crate::db::take_config_start(&state.db)).await;
 }
 
-pub(crate) async fn announce(state: &AppState, result: ConfigStart) {
+pub(crate) async fn announce(state: &AppState, result: ConfigStart) -> Option<&'static str> {
     let ConfigStart {
         changes,
         forgotten: _,
@@ -633,19 +633,22 @@ pub(crate) async fn announce(state: &AppState, result: ConfigStart) {
     } = result;
     let domains = access.domains;
     access.notify(state);
+    let warning = upload_expiry::retime_pending(&state.db, &state.limits)
+        .await
+        .err()
+        .map(|e| {
+            tracing::warn!("files were not re-timed under the new upload expiry cap: {e}");
+            upload_expiry::PENDING_WARNING
+        });
     if changes.is_empty() && !domains {
-        return;
-    }
-    if let Some(cap) = changes.iter().find(|c| c.key == upload_expiry::CAP_KEY)
-        && let Err(e) = upload_expiry::retime_from_config(&state.db, &cap.to).await
-    {
-        tracing::warn!("files were not re-timed under the new upload expiry cap: {e}");
+        return warning;
     }
     let settings = PublicSettings::load(&state.db).await;
     state.hub.broadcast(WsEvent::SettingsChanged { settings });
     if domains || changes.iter().any(|c| brand::KEYS.contains(&c.key)) {
         brand::announce(state).await;
     }
+    warning
 }
 
 /// The `settings` rows that say what the server config set and pins: `env:<key>` for each

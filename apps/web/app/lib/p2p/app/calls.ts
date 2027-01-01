@@ -47,9 +47,11 @@ export function createCallsPart(
       : []
 
   const noteMissed = async (s: P2pStore, room: string, m: MissedCall) => {
-    const list = readMissed(await s.meta<unknown>(missedKey(room))).filter(x => x.id !== m.id)
-    list.push(m)
-    await s.setMeta(missedKey(room), list.slice(-state.limits.dm.missedMax))
+    await s.updateMeta(missedKey(room), current => {
+      const list = readMissed(current).filter(x => x.id !== m.id)
+      list.push(m)
+      return list.slice(-state.limits.dm.missedMax)
+    })
     state.data?.postMessage({ room })
     scheduleRefresh(room)
   }

@@ -29,14 +29,7 @@ import { useGate } from './composer_gate'
 import { openActionMenu } from '../lib/actions/menu'
 import { ChannelTitle, PaneActions, PaneHeader } from './pane_header'
 import { hostedViewSwitches } from '../lib/place/features'
-import {
-  useMask,
-  useStore,
-  viewKey,
-  allPings,
-  type ContextMenuOptions,
-  type Outgoing,
-} from '../lib/store'
+import { useMask, useStore, allPings, type Outgoing } from '../lib/store'
 import { fileKind } from '../lib/file_card'
 import { FileCardBody } from './file_card'
 import type { Message, UserRef } from '../lib/types'
@@ -56,14 +49,12 @@ import { useChatScroll, useFocusMessage, useScrollAnchor } from './viewport_heig
 import { useOwnServer } from './ui'
 import { showsUsername } from '../lib/display_name'
 import { groupPadCls } from './grouped_row'
-import { QuickReactions, rowAt } from './reactions'
 import { ReplyPreview } from './replies'
 import { ForwardCard } from './forwards'
 import { ChatEmpty, MessageList, NewerOnSight, listEnds, type NewestRow } from './message_list'
 import { AuthorRow, GroupedRow } from './message_row'
-import { useFace } from '../lib/place/use_looks'
+import { useFace, useLoadedPeople } from '../lib/place/use_looks'
 import { useRows } from '../lib/place/use_rows'
-import { useLoadedPeople } from '../lib/place/use_looks'
 import { useMessages } from '../lib/place/use_messages'
 import { PinsWindow } from './pins'
 import { ChatRow } from './listed_row'
@@ -114,14 +105,6 @@ export function DmPeer({ other }: { other: UserRef }) {
 
 const NO_NAMES: string[] = []
 const unreadDivider = <UnreadDivider />
-
-// The new messages banner of a hosted list: counted from the loaded rows, or asked of the server
-// while the first unread message or the newest one isn't loaded (`away`: the unread part is above
-// or below what is loaded).
-
-export const reactHeader = (m: Message, x: number, y: number): ContextMenuOptions => ({
-  header: <QuickReactions m={m} anchor={rowAt(x, y)} />,
-})
 
 const outgoingLabel = (o: Outgoing) =>
   o.status === 'failed'
@@ -248,7 +231,7 @@ export function OutgoingRow({
 
 const ALONE: GroupPlace = { first: true, last: true }
 
-// My sends on their way below a list; `places` are theirs from the list's grouping.
+// My sends on their way below a list are the last rows of its grouping.
 // `dayAbove`: the time of the last row shown above the sends, for their date lines.
 export function OutboxRows({
   msgKey,
@@ -289,7 +272,7 @@ export function OutboxRows({
             o={o}
             author={me}
             server={server}
-            place={places[i] ?? ALONE}
+            place={places.at(i - outgoing.length) ?? ALONE}
             size={size}
             onJump={jump}
             onRetry={() => retryOutgoing(msgKey, o.tempId)}
@@ -332,10 +315,6 @@ function SelfDmEmpty() {
       </Stack>
     </Surface>
   )
-}
-
-function OpenPins() {
-  return <PinsWindow />
 }
 
 // A channel the site admin has not opened as staff, in place of its messages.
@@ -383,7 +362,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
 
   const acct = useAccount()
 
-  const me = useStore(s => s.me)
+  const username = useStore(s => s.me?.username)
   const guest = useStore(s => s.guest)
   const view = useStore(s => s.view)
   const shut = useStore(s => s.staffShut !== null && s.staffShut === s.view)
@@ -392,19 +371,18 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
     const v = s.view
     return v?.kind === 'dm' ? s.dms.find(d => d.id === v.dmId) : undefined
   })
-  const messages = useStore(s => (s.view ? s.messages[viewKey(s.view)] : undefined)) ?? EMPTY
-  const outgoing = useStore(s => (s.view ? s.outbox[viewKey(s.view)] : undefined)) ?? EMPTY_OUT
-  const outCount = outgoing.length
   const list = useMessages()
   const listState = useLive(list.state)
-  const { older, newer } = listState
-  const stale = useStore(s => (s.view ? s.stale[viewKey(s.view)] === true : false))
-  const focus = useStore(s => (s.view ? s.focus[viewKey(s.view)] : undefined))
+  const { older, newer, scope } = listState
+  const messages = useStore(s => (scope ? s.messages[scope] : undefined)) ?? EMPTY
+  const outgoing = useStore(s => (scope ? s.outbox[scope] : undefined)) ?? EMPTY_OUT
+  const outCount = outgoing.length
+  const stale = useStore(s => scope !== null && s.stale[scope] === true)
+  const focus = useStore(s => (scope ? s.focus[scope] : undefined))
   const menuPings = useStore(allPings)
   const openSearch = useStore(s => s.openSearch)
   const searchOn = useStore(s => hostedViewSwitches(s).part('message_search') !== null)
   const dmSearch = useStore(s => s.view?.kind === 'dm' && sealedDm(s, s.view.dmId))
-  const call = useStore(s => s.call)
   const listRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const ownServer = useOwnServer(view?.kind === 'channel' ? view.server : null)
@@ -412,7 +390,6 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   const channel =
     view?.kind === 'channel' ? detail?.channels.find(c => c.id === view.channelId) : undefined
   const isVoice = channel?.kind === 'voice'
-  const scope = view && !isVoice ? viewKey(view) : null
   const detached = newer.more
   const snapEdge = useScrollAnchor(listRef, messages[0]?.id, older.loading || newer.loading)
   const { divider: dividerIndex, banner: unread } = useLive(list.unread)
@@ -423,6 +400,8 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
     [messages, notices, older.more, detached]
   )
   const places = useMemo(() => {
+    if (!replies.size && dividerIndex < 1 && !(detached && outgoing.length))
+      return messagePlaces(messages, undefined, outgoing)
     const breaks = new Set(replies.keys())
     breaks.add(dividerIndex)
     if (detached) breaks.add(messages.length)
@@ -450,19 +429,19 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   // Reattempt a pending jump when the skeleton clears, even when a failed
   // refresh restores the exact same array of cached messages.
   const visibleMessages = loading ? EMPTY : messages
-  useLoadedPeople(visibleMessages, me ? [me.username] : NO_NAMES)
-  const fresh = newSince(messages, scroll.leftAt, me?.username)
+  useLoadedPeople(visibleMessages, username ? [username] : NO_NAMES)
+  const fresh = newSince(messages, scroll.leftAt, username)
   const newest = useMemo((): NewestRow | null => {
     const m = messages.findLast(m => !isNotice(m))
     if (!m) return null
-    const own = m.author.username === me?.username
+    const own = m.author.username === username
     return {
       key: m.id,
       author: personCalled(m.author.display_name, m.author.username, own),
       text: m.content,
       own,
     }
-  }, [messages, me?.username])
+  }, [messages, username])
 
   const flash = useFocusMessage(listRef, scope, focus, visibleMessages, scroll.settle)
   const threadScope = useStore(s => (s.panel?.kind === 'thread' ? `t${s.panel.root.id}` : null))
@@ -476,9 +455,10 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   })
 
   const otherBlocked = useStore(s => (dm ? s.blocked[dm.other.username] === true : false))
-  const settings = useStore(s => s.settings)
-  const dmCall =
-    dm && call?.dmId === dm.id && (call.state === 'active' || call.from === me?.username)
+  const settings = useStore(s => (dm ? s.settings : undefined))
+  const dmCall = useStore(
+    s => dm && s.call?.dmId === dm.id && (s.call.state === 'active' || s.call.from === username)
+  )
   const callShare = useCallShare(dm?.id ?? -1)
 
   const onScroll = () => {
@@ -488,13 +468,12 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
 
   const flags = useRowFlags(useRows('main'))
   const { on: rowHandlers, forwardShown, editing } = useRowHandlers('main')
-  const lightboxIds = useMemo(() => messages.map(m => m.id), [messages])
   const lightbox = useMemo(
     () => ({
-      rows: () => ({ ids: lightboxIds, places }),
+      rows: () => ({ ids: messages.map(m => m.id), places }),
       forward: forwardShown,
     }),
-    [lightboxIds, places, forwardShown]
+    [messages, places, forwardShown]
   )
 
   const drop = useFileDrop({ off: !view || isVoice })
@@ -638,7 +617,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
                   <MessagesSquare size={40} className="text-on-surface-variant" />
                   <span className="text-on-surface-variant">Select a conversation</span>
                 </Stack>
-              ) : messages.length || replies.size ? null : dm?.is_self ? (
+              ) : messages.length || replies.size || outCount ? null : dm?.is_self ? (
                 <SelfDmEmpty />
               ) : (
                 <EmptyConversation />
@@ -674,11 +653,11 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
                     last={messages.at(-1)?.id}
                     beforePage={snapEdge}
                   />
-                  {view && (
+                  {scope && outCount > 0 && (
                     <OutboxRows
-                      msgKey={viewKey(view)}
+                      msgKey={scope}
                       outgoing={outgoing}
-                      places={places.slice(messages.length)}
+                      places={places}
                       dayAbove={lastShownAt}
                     />
                   )}
@@ -689,7 +668,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           <ChatFoot scope={scope} sheet={selecting && !wide} />
         </>
       )}
-      {scope && <OpenPins />}
+      {scope && <PinsWindow />}
       {scope && <ThreadsWindow />}
       {drop.note}
     </main>

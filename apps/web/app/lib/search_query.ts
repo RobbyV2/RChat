@@ -193,12 +193,16 @@ export const parseSearch = (text: string, days: Days): SearchQuery => {
           if (t.exclude) addOnce(notFrom, name)
           else from = name
           return true
-        case 'in':
-          place = value.replace(/^#/, '') || null
-          return place !== null
+        case 'in': {
+          const channel = value.replace(/^#/, '')
+          if (!channel) return false
+          place = channel
+          return true
+        }
         case 'mentions':
-          mentions = name || null
-          return mentions !== null
+          if (!name) return false
+          mentions = name
+          return true
         case 'has': {
           const kind = HAS_KINDS.find(k => k === value.toLowerCase())
           if (!kind) return false
@@ -207,8 +211,10 @@ export const parseSearch = (text: string, days: Days): SearchQuery => {
         }
         case 'pinned': {
           const v = value.toLowerCase()
-          pinned = v === 'true' || v === 'yes' ? true : v === 'false' || v === 'no' ? false : null
-          return pinned !== null
+          if (v === 'true' || v === 'yes') pinned = true
+          else if (v === 'false' || v === 'no') pinned = false
+          else return false
+          return true
         }
         case 'before':
         case 'after':

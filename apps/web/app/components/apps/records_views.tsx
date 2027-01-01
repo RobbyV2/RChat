@@ -8,8 +8,10 @@ import {
   compareValues,
   labelOf,
   masked,
+  recordDate,
   recordGroups,
   recordTitle,
+  tableLayout,
   valueOf,
   visibleFields,
   type viewHints,
@@ -44,13 +46,7 @@ export function RecordTable({ collection, records, hints, open }: Props) {
   const mask = useMask()
   const [order, setOrder] = useState<{ field: string; descending: boolean }>()
   const fields = visibleFields(collection, records)
-  const preferred = hints.columns?.flatMap(column => {
-    const field = fields.find(f => f.name === column.field)
-    return !field || (column.hide && phone)
-      ? []
-      : [{ ...field, label: column.label || field.label }]
-  })
-  const columns = preferred?.length ? preferred : fields
+  const { columns, title } = tableLayout(collection, fields, hints.columns, phone)
   const sort = fields.find(f => f.name === order?.field)
   const rows = !sort
     ? records
@@ -64,7 +60,7 @@ export function RecordTable({ collection, records, hints, open }: Props) {
           <Surface as="li" key={row.id} pad="md" gap="xs" tone="base" border>
             <Row gap="sm" wrap>
               <strong className="line-clamp-2 min-w-0 grow basis-32">
-                <Masked text={recordTitle(collection, row)} />
+                <Masked text={title(row)} />
               </strong>
               <Open row={row} open={open} />
             </Row>
@@ -257,16 +253,15 @@ export function RecordCalendar({ collection, records, hints, open }: Props) {
   const end = field?.name === hints.start ? times.find(f => f.name === hints.end) : undefined
   if (!field) return <p>A calendar needs a date and time field.</p>
   const sorted = [...records].sort((a, b) => compareValues(valueOf(a, field), valueOf(b, field)))
-  const days = new Map<string, AppRecord[]>()
+  const fullDay = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' })
+  const shortTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+  const days = new Map<string, { row: AppRecord; date?: Date }[]>()
   for (const row of sorted) {
-    const value = valueOf(row, field)
-    const date =
-      typeof value === 'number'
-        ? new Date(value).toLocaleDateString(undefined, { dateStyle: 'full' })
-        : 'Unscheduled'
-    const rows = days.get(date) ?? []
-    rows.push(row)
-    days.set(date, rows)
+    const date = recordDate(valueOf(row, field))
+    const day = date ? fullDay.format(date) : 'Unscheduled'
+    const rows = days.get(day) ?? []
+    rows.push({ row, date })
+    days.set(day, rows)
   }
   return (
     <Stack gap="md" as="section" aria-label="Calendar agenda">
@@ -288,9 +283,8 @@ export function RecordCalendar({ collection, records, hints, open }: Props) {
         <Surface key={day} pad="md" gap="sm" tone="base" border>
           <h4 className="font-medium wrap-anywhere">{day}</h4>
           <Stack as="ol" gap="none" aria-label={day} divided>
-            {items.map(row => {
-              const value = valueOf(row, field)
-              const until = end && valueOf(row, end)
+            {items.map(({ row, date }) => {
+              const until = end && recordDate(valueOf(row, end))
               return (
                 <Inset key={row.id} as="li" pad="xs" inset="ends">
                   <Row gap="sm" wrap>
@@ -306,19 +300,17 @@ export function RecordCalendar({ collection, records, hints, open }: Props) {
                         text="sm"
                         look="tabular-nums empty:hidden"
                       >
-                        {typeof value === 'number' && (
+                        {date && (
                           <time
                             className="text-primary"
-                            dateTime={new Date(value).toISOString()}
-                            aria-label={new Date(value).toLocaleString()}
+                            dateTime={date.toISOString()}
+                            aria-label={date.toLocaleString()}
                           >
-                            {new Date(value).toLocaleTimeString(undefined, { timeStyle: 'short' })}
+                            {shortTime.format(date)}
                           </time>
                         )}
-                        {typeof until === 'number' && (
-                          <time dateTime={new Date(until).toISOString()}>
-                            until {new Date(until).toLocaleString()}
-                          </time>
+                        {until && (
+                          <time dateTime={until.toISOString()}>until {until.toLocaleString()}</time>
                         )}
                       </Row>
                     </Stack>

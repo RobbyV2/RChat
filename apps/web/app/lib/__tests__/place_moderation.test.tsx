@@ -2,12 +2,14 @@ import { flush } from './helpers/test_clock'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BanDialog } from '../../components/ban_dialog'
+import MemberNotesHost from '../../components/member_notes'
 import { TimeoutDialog } from '../../components/timeout_dialog'
 import { AccountProvider } from '../client/react'
 import { PURGE_ALL } from '../durations'
 import { P } from '../p2p/state'
 import type { ServerView } from '../p2p/server'
 import { featureAt, isUnsupported } from '../place/feature'
+import { openMemberNotes } from '../place/member_notes'
 import {
   askKick,
   moderation,
@@ -169,6 +171,34 @@ placeContract(moderation, (kind, world) => {
     expect(dialog()).toEqual({ kind: 'ban', place, who })
     openTimeout(place, who)
     expect(dialog()).toEqual({ kind: 'timeout', place, who })
+  })
+
+  test('a warning reply leaves a reopened warning for the same member open', () => {
+    const place = seated(world(), [])
+    const { account } = place
+    const open = () => {
+      openMemberNotes(place, key(world().bob), true)
+      account.store.getInitialState().activeDialog = account.store.getState().activeDialog
+      let close!: () => void
+      function Host() {
+        close = MemberNotesHost()!.props.onClose
+        return null
+      }
+      renderToStaticMarkup(
+        <AccountProvider session={account}>
+          <Host />
+        </AccountProvider>
+      )
+      return close
+    }
+    const first = open()
+    account.store.getState().closeDialog()
+    const second = open()
+    const reopened = account.store.getState().activeDialog
+    first()
+    expect(account.store.getState().activeDialog).toBe(reopened)
+    second()
+    expect(account.store.getState().activeDialog).toBeNull()
   })
 
   test('the dialogs show the member, the running timeout and what a ban supports', () => {

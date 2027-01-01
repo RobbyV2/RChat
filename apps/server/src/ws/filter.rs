@@ -755,124 +755,7 @@ pub(super) fn wants(
             online: _,
             online_count: _,
         } => false,
-        WsEvent::ServerBanned {
-            server: _,
-            username,
-        }
-        | WsEvent::PresenceMode {
-            username,
-            appear_offline: _,
-            seq: _,
-        }
-        | WsEvent::PresenceChoice {
-            username,
-            server: _,
-            choice: _,
-        }
-        | WsEvent::ReadUpdated {
-            username,
-            scope: _,
-            last_read: _,
-            pings_until: _,
-        }
-        | WsEvent::ReadMarkedUnread {
-            username,
-            scope: _,
-            last_read: _,
-        }
-        | WsEvent::Ping { username, ping: _ }
-        | WsEvent::PingCount {
-            username,
-            scope: _,
-            pings: _,
-            pings_until: _,
-            mention_until: _,
-            thread_pings: _,
-        }
-        | WsEvent::DmClosed { username, dm_id: _ }
-        | WsEvent::DmReopened { username, dm_id: _ }
-        | WsEvent::GroupPingsSeen {
-            username,
-            scope: _,
-            message_ids: _,
-        }
-        | WsEvent::UserBlocked {
-            username,
-            blocked: _,
-        }
-        | WsEvent::UserUnblocked {
-            username,
-            blocked: _,
-        }
-        | WsEvent::PollVoted {
-            username,
-            message_id: _,
-        }
-        | WsEvent::BulkDeleteProgress { username, job: _ }
-        | WsEvent::P2pHookQueued {
-            username,
-            hook_id: _,
-            pending: _,
-        }
-        | WsEvent::Notice {
-            username,
-            notice: _,
-        }
-        | WsEvent::SecurityNotice { username, kind: _ }
-        | WsEvent::ScheduledUpdated {
-            username,
-            scheduled: _,
-        }
-        | WsEvent::ScheduledRemoved {
-            username,
-            id: _,
-            sent_message_id: _,
-        }
-        | WsEvent::StaffViewOpened {
-            username,
-            channel_id: _,
-        }
-        | WsEvent::SealJobProgress { username, job: _ }
-        | WsEvent::MemberGate {
-            server: _,
-            username,
-            state: _,
-            missing: _,
-        }
-        | WsEvent::FriendRequestAdded {
-            username,
-            request: _,
-        }
-        | WsEvent::FriendRequestRemoved { username, other: _ }
-        | WsEvent::FriendAdded {
-            username,
-            friend: _,
-        }
-        | WsEvent::FriendRemoved {
-            username,
-            friend: _,
-        }
-        | WsEvent::FriendPresence {
-            username,
-            friend: _,
-            online: _,
-        }
-        | WsEvent::ApplicationChanged {
-            username,
-            application: _,
-        }
-        | WsEvent::GrantsChanged { username }
-        | WsEvent::SessionsChanged { username }
-        | WsEvent::TwoFactorChanged { username, on: _ }
-        | WsEvent::ProtectionsChanged {
-            username,
-            restricted: _,
-            next: _,
-        }
-        | WsEvent::PrivacyChanged {
-            username,
-            privacy: _,
-        } => Some(username.as_str()) == me,
+        crate::fanout::single_user_event!(user) => Some(user.as_str()) == me,
         WsEvent::ServerCreated { server } => {
             is_site_admin || (me.is_some() && server.creator.as_deref() == me)
         }
@@ -882,7 +765,6 @@ pub(super) fn wants(
         } => is_site_admin || in_server(old_name),
         WsEvent::ServerUpdated { server } => is_site_admin || in_server(&server.name),
         WsEvent::ServerDeleted { name } => is_site_admin || in_server(name),
-        WsEvent::Banned { username } => Some(username.as_str()) == me,
         WsEvent::SettingsChanged { settings: _ } | WsEvent::BrandChanged { brand: _ } => true,
         // These require the socket's stable identity or current open server.
         WsEvent::PolicyChanged { .. }
@@ -980,13 +862,6 @@ pub(super) fn wants(
                 || scope_servers.iter().any(in_server)
                 || me.is_some_and(|user| scope_users.iter().any(|u| u == user))
         }
-        WsEvent::RtcSignal {
-            to,
-            from: _,
-            channel_id: _,
-            dm_id: _,
-            payload: _,
-        } => Some(to.as_str()) == me,
         WsEvent::E2eeDevice {
             username,
             device_id: _,
@@ -998,50 +873,6 @@ pub(super) fn wants(
             identity_seq: _,
             peers,
         } => me.is_some_and(|user| user == username || peers.iter().any(|u| u == user)),
-        WsEvent::E2eeKeypackagesLow {
-            device_id: _,
-            count: _,
-            username,
-        }
-        | WsEvent::E2eeWelcome {
-            id: _,
-            group: _,
-            epoch: _,
-            device_id: _,
-            username,
-        }
-        | WsEvent::E2eeCommitRequest {
-            group: _,
-            epoch: _,
-            after: _,
-            refs: _,
-            reason: _,
-            deadline: _,
-            device_id: _,
-            username,
-        }
-        | WsEvent::E2eeCreateRequest {
-            space: _,
-            group: _,
-            audience: _,
-            compliance: _,
-            public: _,
-            deadline: _,
-            device_id: _,
-            username,
-        }
-        | WsEvent::E2eeApproval {
-            device_id: _,
-            username,
-        }
-        | WsEvent::E2eeVerify {
-            from: _,
-            device: _,
-            to_device: _,
-            txn: _,
-            payload: _,
-            username,
-        } => Some(username.as_str()) == me,
         WsEvent::E2eeCall {
             scope: _,
             from: _,

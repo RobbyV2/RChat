@@ -92,14 +92,14 @@ export function useMailRows(
   const session = account.lifetime.sessionMark()
   const group = useId()
   const generation = useRef<AbortController | null>(null)
-  const fingerprint = JSON.stringify([revision, picker.ids, picker.selected, busy])
+  const selection = JSON.stringify(picker.selected)
   useLayoutEffect(() => {
     const controller = new AbortController()
     generation.current = controller
     return () => controller.abort()
-  }, [fingerprint, session])
+  }, [revision, picker.ids, selection, busy, session])
   const live = () => !busy && !session.aborted && !generation.current?.signal.aborted
-  const eligible = new Map(picker.ids.map((id, index) => [id, index]))
+  const eligible = picker.index
   const selected = operations(picker.selected)
   const forRow = (id: string) => (picker.keys.has(id) ? selected : operations([id]))
   const item = (id: string) => ({
@@ -113,6 +113,7 @@ export function useMailRows(
     return (
       <Tick
         compact
+        row={kind === 'notification'}
         checked={checked}
         tabIndex={tabIndex}
         label={kind === 'letter' ? 'Select letter' : 'Select notification'}
@@ -229,8 +230,9 @@ export function useMailRows(
         })
       )
     } else if (!target.closest('[data-mail-open], [role=checkbox]')) return
-    else if (key === ' ') picker.toggle(id, e)
-    else if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'j', 'k'].includes(key)) {
+    else if (key === ' ') {
+      if (!e.repeat) picker.toggle(id, e)
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'j', 'k'].includes(key)) {
       const at = eligible.get(id)!
       const index =
         key === 'Home'

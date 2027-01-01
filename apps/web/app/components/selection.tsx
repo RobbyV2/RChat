@@ -21,15 +21,13 @@ import { Ellipsis, ListChecks, SquareCheckBig, X } from 'lucide-react'
 import { openActionMenu } from '../lib/actions/menu'
 import { actionsVersion, subscribeActions } from '../lib/actions/registry'
 import { useStore } from '../lib/store'
-import { isSelected, selectionLabel, selectable } from '../lib/selection'
-import { selectionActions, type SelectionAction } from '../lib/selection_actions'
+import { isSelected, selectionLabel, selectable, type Selection } from '../lib/selection'
+import { selectionActions } from '../lib/selection_actions'
 import { keyedRows, pickingFor } from '../lib/selection_store'
 import { useLive } from '../lib/place/react'
-import { constant } from '../lib/place/live'
 import '../lib/place/selection'
 import { allKey, selectKey } from '../lib/shortcuts'
-import type { Message, UserRef } from '../lib/types'
-import { useMedia } from './context_menu'
+import type { Message } from '../lib/types'
 import { Row, Surface } from './layout'
 import { notAName } from '../lib/names'
 
@@ -57,41 +55,6 @@ const editable = (t: EventTarget | null) =>
 
 // True inside a row in selection mode: right-click and long-press there open the row's menu.
 export const RowSelecting = createContext(false)
-
-// The id a row of `scope` is picked by; null for one that cannot be.
-const usePickKey = (scope: string | null, m: Message) => {
-  const acct = useAccount()
-  return scope === null ? null : pickingFor(acct, scope).key(m)
-}
-
-// 0: not in selection mode for `scope`; 1: in it, row not picked; 2: picked.
-const useRowState = (scope: string | null, m: Message) => {
-  const id = usePickKey(scope, m)
-  return useStore(s =>
-    scope === null || id === null || s.selection?.scope !== scope
-      ? 0
-      : isSelected(s.selection, { id, author: m.author })
-        ? 2
-        : 1
-  )
-}
-
-const NO_ROWS = constant<Message[]>([])
-
-// The selection actions for the current selection, recomputed when it or its rows change.
-export function useSelectionActions(author?: UserRef | null): SelectionAction[] {
-  const acct = useAccount()
-
-  const selection = useStore(s => s.selection)
-  const list = useLive(selection ? pickingFor(acct, selection.scope).rows : NO_ROWS)
-  const me = useStore(s => s.me)
-  const servers = useStore(s => s.servers)
-  const actions = useSyncExternalStore(subscribeActions, actionsVersion, actionsVersion)
-  return useMemo(
-    () => selectionActions(acct.store.getState(), author, acct),
-    [acct, selection, list, me, servers, author, actions]
-  )
-}
 
 // Opens the selection menu instead of the message menu for a picked row; false otherwise.
 export const openSelectionMenu = (
@@ -121,23 +84,20 @@ export function Selectable({
   children: ReactNode
 }) {
   const acct = useAccount()
-  const state = useRowState(scope, m)
-  const id = usePickKey(scope, m)
-  const allowed = useStore(
-    s =>
-      scope !== null &&
-      id !== null &&
-      s.me !== null &&
-      !s.guest &&
-      selectable(m, pickingFor(acct, scope).canDelete(m))
-  )
-  const wide = useMedia('(min-width: 768px)')
-  if (!scope || !allowed || id === null) return children
+  const source = scope ? pickingFor(acct, scope) : null
+  const id = source?.key(m) ?? null
+  // null: cannot pick, 0: outside selection mode, 1: not picked, 2: picked.
+  const state = useStore(s => {
+    if (!source || id === null || !s.me || s.guest || !selectable(m, source.canDelete)) return null
+    if (s.selection?.scope !== scope) return 0
+    return isSelected(s.selection, { id, author: m.author }) ? 2 : 1
+  })
+  if (!scope || state === null || id === null) return children
 
   const pick = (e: MouseEvent, viaBox: boolean) => {
     const s = acct.store.getState()
     if (e.shiftKey) s.selectRangeTo(scope, m)
-    else if (wide || viaBox) s.toggleSelect(scope, m)
+    else if (viaBox || window.matchMedia('(min-width: 768px)').matches) s.toggleSelect(scope, m)
     else s.tapSelect(scope, m)
   }
 
@@ -283,20 +243,38 @@ export function SelectionBar({
   // Icons only (the thread panel).
   compact?: boolean
 }) {
-  const acct = useAccount()
-
   const selection = useStore(s => (scope && s.selection?.scope === scope ? s.selection : null))
-  const source = scope ? pickingFor(acct, scope) : null
-  const list = useLive(source ? source.rows : NO_ROWS)
-  const rows = useMemo(() => (source ? keyedRows(source) : []), [source, list])
+  return selection ? (
+    <ActiveSelectionBar selection={selection} sheet={sheet} compact={compact} />
+  ) : null
+}
+
+function ActiveSelectionBar({
+  selection,
+  sheet,
+  compact,
+}: {
+  selection: Selection
+  sheet: boolean
+  compact: boolean
+}) {
+  const acct = useAccount()
+  const { scope, anchor } = selection
+  const source = pickingFor(acct, scope)
+  const list = useLive(source.rows)
+  const rows = useMemo(() => keyedRows(source), [source, list])
   const busy = useStore(s => s.selectionBusy)
-  const anchor = useStore(s => (scope && s.selection?.scope === scope ? s.selection.anchor : null))
   const anchorAuthor = useMemo(
     () => (anchor === null ? null : (rows.find(r => r.id === anchor)?.m.author ?? null)),
     [rows, anchor]
   )
-  const actions = useSelectionActions(anchorAuthor)
-  if (!selection || !scope || !source) return null
+  const me = useStore(s => s.me)
+  const servers = useStore(s => s.servers)
+  const version = useSyncExternalStore(subscribeActions, actionsVersion, actionsVersion)
+  const actions = useMemo(
+    () => selectionActions(acct.store.getState(), anchorAuthor, acct),
+    [acct, selection, list, me, servers, anchorAuthor, version]
+  )
   const archive = READABLE_EXPORT_ENABLED && <SelectionArchive scope={scope} />
   const label = selectionLabel(selection, rows, source.me() ?? undefined)
   const primary = actions.filter(a => a.primary)

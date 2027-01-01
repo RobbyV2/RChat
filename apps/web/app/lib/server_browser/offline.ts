@@ -1,16 +1,8 @@
 import type { Download } from '../offline/download'
+import { connectivity } from '../platform/offline_status'
 import { fold } from './catalog'
 
-export const connected = () => typeof navigator === 'undefined' || navigator.onLine !== false
-
-export function watchConnection(changed: () => void) {
-  window.addEventListener('online', changed)
-  window.addEventListener('offline', changed)
-  return () => {
-    window.removeEventListener('online', changed)
-    window.removeEventListener('offline', changed)
-  }
-}
+export const connected = connectivity.get
 
 // A cold start may only list downloads that belong to the selected local owner.
 // Never infer server membership from a cached DM, a revoked copy or a sensitive label.

@@ -299,5 +299,5 @@ export const exported = (m: Message): ExportedMessage => ({
 
 // Rows a checkbox is shown on: user messages and polls, or call and system rows the viewer may
 // delete.
-export const selectable = (m: Pick<Message, 'kind'>, canDelete: boolean) =>
-  m.kind === 'user' || m.kind === 'poll' || canDelete
+export const selectable = <M extends Pick<Message, 'kind'>>(m: M, canDelete: (m: M) => boolean) =>
+  m.kind === 'user' || m.kind === 'poll' || canDelete(m)

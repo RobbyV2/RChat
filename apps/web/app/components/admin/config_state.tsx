@@ -3,14 +3,14 @@ import { siteDefaults } from '../../lib/policy'
 import { ask, sendTo } from '../../lib/asks'
 import { useAccount, accountBoundStore } from '../../lib/client/react'
 import type { AccountSession } from '../../lib/client/session'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { applyWarning, configPatch, controlOf, locked } from '../../lib/admin_config'
 import { missing } from '../../lib/api_errors'
 import { fromStore, type Load } from '../../lib/load'
 import { time } from '../../lib/platform/time'
-import { useStore } from '../../lib/store'
-import type { AdminConfig, ConfigControl } from '../../lib/types'
-import { Loaded, useLoad } from '../loaded'
+import { Ended, useStore } from '../../lib/store'
+import type { AdminConfig, ConfigControl, SiteSettingsPatch } from '../../lib/types'
+import { Loaded, useAction, useLoad } from '../loaded'
 import { ops } from '../../lib/asks'
 
 // The server's config view, while the admin page is open.
@@ -92,6 +92,36 @@ export function ConfigTrouble() {
 export const useControl = (key: string) => useConfigStore(s => controlOf(s.config, key))
 
 export const usePinned = (key: string) => locked(useControl(key))
+
+// A save clears just the edit it submitted, even if a later edit has the same text.
+export function useAdminDraft<T>() {
+  const [edit, setEdit] = useState<{ value: T } | null>(null)
+  const setDraft = (value: T) => setEdit({ value })
+  const clearDraft = () => setEdit(current => (current === edit ? null : current))
+  return { draft: edit?.value ?? null, setDraft, clearDraft }
+}
+
+export function useSettingDraft<T>() {
+  const { inSession } = useAccount().lifetime
+  const updateSettings = useStore(s => s.updateSettings)
+  const { draft, setDraft: edit, clearDraft } = useAdminDraft<T>()
+  const { busy, error, run, fail } = useAction()
+  const setDraft = (value: T) => {
+    if (error !== null) fail(null)
+    edit(value)
+  }
+  const save = (patch: SiteSettingsPatch, options?: { keepDraft: boolean }) => {
+    void run(
+      async () => {
+        const clear = inSession(clearDraft)
+        await updateSettings(patch, true)
+        if (!options?.keepDraft) clear()
+      },
+      { guard: inSession, ignore: e => e instanceof Ended }
+    )
+  }
+  return { draft, setDraft, busy, error, fail, save }
+}
 
 // Sets controls to what the server config says, after a confirm when that removes files or
 // `ask` says what is about to change.

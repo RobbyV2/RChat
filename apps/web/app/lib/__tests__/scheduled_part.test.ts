@@ -44,6 +44,31 @@ const part = () => {
   )
 }
 
+test('a failed startup releases the scheduler and listeners so the identity can retry', async () => {
+  const db = own(await P2pStore.create('scheduled-part-retry'), s => s.close())
+  const window = target()
+  const document = target()
+  page(window, document)
+  const { p2pScheduled, startScheduled, stopScheduled } = part()
+  const read = db.db.getAll
+  db.db.getAll = async () => {
+    throw new Error('Could not read scheduled messages')
+  }
+  try {
+    await expect(startScheduled(db, 'me', () => true)).rejects.toThrow('Could not read')
+    expect(p2pScheduled.here()).toBe(false)
+    expect(window.heard.get('online')?.size ?? 0).toBe(0)
+    expect(document.heard.get('visibilitychange')?.size ?? 0).toBe(0)
+    db.db.getAll = read
+    await startScheduled(db, 'me', () => true)
+    expect(p2pScheduled.here()).toBe(true)
+    expect(window.heard.get('online')?.size).toBe(1)
+    expect(document.heard.get('visibilitychange')?.size).toBe(1)
+  } finally {
+    await stopScheduled()
+  }
+})
+
 test('stopping takes its listeners off the page it started on, whatever the page is by then', async () => {
   const db = own(await P2pStore.create('scheduled-part-test'), s => s.close())
   const window = target()

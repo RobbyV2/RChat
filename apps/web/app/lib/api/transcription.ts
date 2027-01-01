@@ -2,6 +2,7 @@ import { combineSignals } from '../abort'
 import { time } from '../platform/time'
 import { obj, parseJson, str } from '../schema'
 import { TO_REQUEST, type Secret } from '../secret'
+import { byteLimit } from './read_start'
 
 // Use the exact destination shown at consent. Do not accept secrets in the
 // authority or query, a fragment, or a cleartext connection off this device.
@@ -38,15 +39,7 @@ async function bounded(response: Response, limit: number, signal: AbortSignal) {
     void response.body?.cancel().catch(() => {})
     throw new Error()
   }
-  let received = 0
-  const guard = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, out) {
-      received += chunk.byteLength
-      if (received > limit) throw new Error()
-      out.enqueue(chunk)
-    },
-  })
-  return new Response(response.body.pipeThrough(guard, { signal })).arrayBuffer()
+  return new Response(response.body.pipeThrough(byteLimit(limit), { signal })).arrayBuffer()
 }
 
 // The player already has access to these bytes. Never request additional

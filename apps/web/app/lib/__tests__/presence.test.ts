@@ -4,15 +4,11 @@ import {
   PRESENCE_LOG_MAX,
   byCodePoint,
   freshPresence,
-  listComplete,
   missingOnline,
   notePresence,
-  onlineMore,
-  onlineRows,
+  onlineSection,
   presenceSnap,
   snapOnline,
-  onlineTotals,
-  overlayPresence,
   presenceDelta,
   type PresenceLog,
 } from '../presence'
@@ -44,10 +40,10 @@ describe('presence helpers', () => {
     notePresence(log, 'bob', true, 3)
     notePresence(log, 'carol', true, 1)
     const rows = [member('bob'), member('carol'), member('dave')]
-    const out = overlayPresence(rows, log, 2)
+    const out = freshPresence(rows, log, undefined, 2)
     expect(out.map(m => m.online)).toEqual([true, false, false])
-    expect(overlayPresence(rows, log, 5)).toBe(rows)
-    expect(overlayPresence(rows, undefined, 0)).toBe(rows)
+    expect(freshPresence(rows, log, undefined, 5)).toBe(rows)
+    expect(freshPresence(rows, undefined, undefined, 0)).toBe(rows)
   })
 
   test('the log keeps the latest note per user and stays bounded', () => {
@@ -126,7 +122,7 @@ describe('presence helpers', () => {
     expect(missingOnline(loaded, info, log, snap, 2)).toEqual(['a', 'b'])
   })
 
-  test('onlineRows adds looked-up online members to the loaded ones, by display name', () => {
+  test('online rows include looked-up members in display name order, with loaded rows winning', () => {
     const loaded = [
       member('alice', { online: true, display_name: 'Zoe' }),
       member('bob', { display_name: 'Bob' }),
@@ -139,21 +135,26 @@ describe('presence helpers', () => {
       erin: member('erin'),
       zed: null,
     }
-    expect(onlineRows(loaded, info).map(m => m.username)).toEqual(['carol', 'dave', 'alice'])
-    expect(onlineRows(loaded, undefined).map(m => m.username)).toEqual(['dave', 'alice'])
-    expect(onlineRows([], info).map(m => m.username)).toEqual(['bob', 'carol', 'dave'])
+    const cache = paged(loaded)
+    const section = onlineSection(1, 4, cache, info)
+    expect(section.online.map(m => m.username)).toEqual(['carol', 'dave', 'alice'])
+    expect(section.offline).toEqual([loaded[1]])
+    expect(section.totals).toEqual({ online: 3, offline: 1 })
+    expect(onlineSection(1, 4, cache, undefined).online).toEqual([loaded[2], loaded[0]])
+    expect(onlineSection(1, 4, undefined, info).online).toEqual([info.bob, info.carol, info.dave])
   })
 
   test('the online section asks for more while its count exceeds its rows', () => {
     const idle = paged([member('alice', { online: true })])
     const info = { bob: member('bob', { online: true }) }
-    expect(onlineMore(3, 2, idle, info)).toBe('omore2:1')
-    expect(onlineMore(2, 2, idle, info)).toBeNull()
-    expect(onlineMore(1, 2, idle, info)).toBeNull()
-    expect(onlineMore(3, 2, { ...idle, loading: true }, info)).toBeNull()
-    expect(onlineMore(3, 2, undefined, info)).toBeNull()
-    expect(onlineMore(3, 2, idle, undefined)).toBe('omore2:0')
-    expect(onlineMore(3, 2, idle, { ...info, carol: member('carol'), zed: null })).toBe('omore2:3')
+    expect(onlineSection(3, 4, idle, info).more).toBe('omore2:1')
+    expect(onlineSection(2, 4, idle, info).more).toBeNull()
+    expect(onlineSection(1, 4, idle, info).more).toBeNull()
+    expect(onlineSection(3, 4, { ...idle, loading: true }, info).more).toBeNull()
+    expect(onlineSection(3, 4, undefined, info).more).toBeNull()
+    expect(onlineSection(3, 4, idle, undefined).more).toBe('omore1:0')
+    const known = { ...info, carol: member('carol'), zed: null }
+    expect(onlineSection(3, 4, idle, known).more).toBe('omore2:3')
   })
 
   test('a delta only counts a real change', () => {
@@ -166,26 +167,26 @@ describe('presence helpers', () => {
 
   test('totals follow the rows when the whole list is loaded', () => {
     const rows = [member('a', { online: true }), member('b', { online: true }), member('c')]
-    expect(onlineTotals(1, 3, rows, true)).toEqual({ online: 2, offline: 1 })
-    expect(onlineTotals(5, 3, rows, true)).toEqual({ online: 2, offline: 1 })
+    expect(onlineSection(1, 3, paged(rows), undefined).totals).toEqual({ online: 2, offline: 1 })
+    expect(onlineSection(5, 3, paged(rows), undefined).totals).toEqual({ online: 2, offline: 1 })
   })
 
-  test('a list is complete only when its rows cover every member', () => {
-    const done = paged([member('alice')])
-    expect(listComplete(done, 4, 4)).toBe(true)
-    expect(listComplete(done, 5, 4)).toBe(true)
-    expect(listComplete(done, 3, 4)).toBe(false)
-    expect(listComplete({ ...done, hasMore: true }, 4, 4)).toBe(false)
-    expect(listComplete({ ...done, loading: true }, 4, 4)).toBe(false)
-    expect(listComplete(undefined, 4, 4)).toBe(false)
+  test('visible rows take precedence over stale server counts even while paging', () => {
+    const cache = paged([member('alice'), member('bob', { online: true })])
+    for (const page of [cache, { ...cache, hasMore: true }, { ...cache, loading: true }]) {
+      const section = onlineSection(4, 1, page, undefined)
+      expect(section.totals).toEqual({ online: 1, offline: 1 })
+      expect(section.more).toBeNull()
+    }
   })
 
   test('totals never contradict the loaded rows of a partial list', () => {
     const rows = [member('a', { online: true }), member('b', { online: true }), member('c')]
-    expect(onlineTotals(1, 100, rows, false)).toEqual({ online: 2, offline: 98 })
-    expect(onlineTotals(10, 100, rows, false)).toEqual({ online: 10, offline: 90 })
-    expect(onlineTotals(10, 10, rows, false)).toEqual({ online: 9, offline: 1 })
-    expect(onlineTotals(4, 10, undefined, false)).toEqual({ online: 4, offline: 6 })
+    const page = { ...paged(rows), hasMore: true }
+    expect(onlineSection(1, 100, page, undefined).totals).toEqual({ online: 2, offline: 98 })
+    expect(onlineSection(10, 100, page, undefined).totals).toEqual({ online: 10, offline: 90 })
+    expect(onlineSection(10, 10, page, undefined).totals).toEqual({ online: 9, offline: 1 })
+    expect(onlineSection(4, 10, undefined, undefined).totals).toEqual({ online: 4, offline: 6 })
   })
 })
 

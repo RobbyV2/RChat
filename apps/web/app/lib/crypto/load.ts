@@ -2,6 +2,7 @@
 // loads when it first needs them: the WebAssembly build, or the JavaScript build of the same
 // module where WebAssembly cannot run. Keys, signatures, ciphertexts and sealed bytes start with
 // their suite id. A check answers zero when it holds, otherwise the code of its refusal.
+import { moduleLoader } from '../module_loader'
 import { builtModule, rulesBase } from '../perms_load'
 
 export const CRYPTO_MODULE = 'rchat_crypto_wasm'
@@ -154,32 +155,7 @@ export const cryptoModule = (from: string) => builtModule<CryptoModule>(from, CR
 
 export const NO_CRYPTO = 'Not available on this device'
 
-let mod: CryptoModule | null = null
-let loading: Promise<void> | null = null
-
-// Resolves once the roles are loaded. A failed load rejects, and a later call tries again.
-export const ready = (
-  load: () => Promise<CryptoModule> = cryptoModule(rulesBase())
-): Promise<void> =>
-  (loading ??= load().then(
-    loadedModule => {
-      mod = loadedModule
-    },
-    (e: unknown) => {
-      loading = null
-      throw e
-    }
-  ))
-
-export const loaded = () => mod !== null
-
-export const unload = () => {
-  mod = null
-  loading = null
-}
-
-// The loaded module. Every role needs it loaded first.
-export const roles = (): CryptoModule => {
-  if (!mod) throw new Error(NO_CRYPTO)
-  return mod
-}
+const crypto = moduleLoader<CryptoModule>(NO_CRYPTO)
+const loadCrypto = () => cryptoModule(rulesBase())()
+export const ready = (load = loadCrypto) => crypto.ready(load)
+export const { loaded, unload, get: roles } = crypto

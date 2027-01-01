@@ -32,8 +32,24 @@ export const aspectRatio = (hash: Uint8Array) => {
   return lx / ly
 }
 
+// Both axes have at most 32 samples and seven frequencies. Placeholders
+// with the same side length use the same cosine values.
+const bases = new Map<number, Float64Array[]>()
+function basis(length: number) {
+  let rows = bases.get(length)
+  if (!rows) {
+    rows = Array.from({ length }, (_, i) => {
+      const row = new Float64Array(7)
+      for (let k = 0; k < row.length; k++) row[k] = Math.cos((Math.PI / length) * (i + 0.5) * k)
+      return row
+    })
+    bases.set(length, rows)
+  }
+  return rows
+}
+
 export const hashToRgba = (hash: Uint8Array): { w: number; h: number; rgba: Uint8Array } => {
-  const { PI, min, max, cos, round } = Math
+  const { min, max, round } = Math
   const header24 = hash[0] | (hash[1] << 8) | (hash[2] << 16)
   const header16 = hash[3] | (hash[4] << 8)
   const lDc = (header24 & 63) / 63
@@ -68,18 +84,16 @@ export const hashToRgba = (hash: Uint8Array): { w: number; h: number; rgba: Uint
   const w = round(ratio > 1 ? 32 : 32 * ratio)
   const h = round(ratio > 1 ? 32 / ratio : 32)
   const rgba = new Uint8Array(w * h * 4)
-  const fx: number[] = []
-  const fy: number[] = []
+  const horizontal = basis(w)
+  const vertical = basis(h)
   for (let y = 0, i = 0; y < h; y++) {
+    const fy = vertical[y]
     for (let x = 0; x < w; x++, i += 4) {
+      const fx = horizontal[x]
       let l = lDc
       let p = pDc
       let q = qDc
       let a = aDc
-      for (let cx = 0, n = max(lx, hasAlpha ? 5 : 3); cx < n; cx++)
-        fx[cx] = cos((PI / w) * (x + 0.5) * cx)
-      for (let cy = 0, n = max(ly, hasAlpha ? 5 : 3); cy < n; cy++)
-        fy[cy] = cos((PI / h) * (y + 0.5) * cy)
       for (let cy = 0, j = 0; cy < ly; cy++)
         for (let cx = cy ? 0 : 1, fy2 = fy[cy] * 2; cx * ly < lx * (ly - cy); cx++, j++)
           l += lAc[j] * fx[cx] * fy2

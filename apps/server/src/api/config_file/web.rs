@@ -83,8 +83,12 @@ pub(crate) async fn view(state: &AppState) -> sqlx::Result<ConfigFileView> {
         codes: row.try_get(2)?,
         accounts: row.try_get(3)?,
     };
+    let pending = crate::api::upload_expiry::pending(&state.db).await?;
     let status = rt.status.lock().unwrap_or_else(|e| e.into_inner());
     let mut warnings = status.success.warnings.clone();
+    if pending {
+        warnings.push(crate::api::upload_expiry::PENDING_WARNING.to_owned());
+    }
     if !rt.source.configured()
         && locked.settings
             + locked.profiles
@@ -167,7 +171,7 @@ async fn reload(state: &AppState, action: Action<'_>) -> anyhow::Result<ConfigRe
             anyhow::bail!("{message}");
         }
     };
-    let response = ConfigReloadResult {
+    let mut response = ConfigReloadResult {
         applied,
         warnings: changes.access.warnings.clone(),
         bindings: changes.access.bindings.clone(),
@@ -185,7 +189,9 @@ async fn reload(state: &AppState, action: Action<'_>) -> anyhow::Result<ConfigRe
             crate::api::policy::Policy::forget(&state.db);
             crate::api::trust::settings::PowSettings::forget(&state.db);
         }
-        crate::api::controls::announce(state, changes).await;
+        if let Some(warning) = crate::api::controls::announce(state, changes).await {
+            response.warnings.push(warning.to_owned());
+        }
         crate::server_plugins::reloaded(state).await;
     }
     Ok(response)

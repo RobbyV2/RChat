@@ -224,6 +224,24 @@ describe('a channel over a pair', () => {
     expect(n.pending).toBe(0)
   })
 
+  test('closing a disconnected channel releases queued bytes and a waiting send', async () => {
+    const { time, pipe, n, lo } = linkedPair()
+    n.pause()
+    const message = new Uint8Array(MESSAGE_MAX)
+    await n.send(message)
+    const blocked = n.send(message)
+    await time.flush()
+    expect(n.pending).toBeGreaterThan(message.length)
+    expect(time.pending).toBe(1)
+    n.close()
+    await blocked
+    expect(n.pending).toBe(0)
+    expect(time.pending).toBe(0)
+    n.start()
+    pipe.run()
+    expect(lo.messages).toEqual([])
+  })
+
   test('moving to another wire starts a new link there and loses nothing', async () => {
     const { time, pipe, n, o, lo } = linkedPair()
     await n.send(filled(10, 1))

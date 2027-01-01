@@ -21,6 +21,8 @@ export interface PeerLine {
 
 const opaque = (name: string) => digestHex(utf8(name))
 const stopped = () => new Error('Mesh stopped. Connect again.')
+// Leave room for radio traffic alongside a full 100-frame Waku poll.
+const MAX_PENDING = 128
 
 // Only a live room may issue a one-shot request. No public factory accepts
 // arbitrary bytes, an encoder or an object pretending to be a peer room.
@@ -37,7 +39,7 @@ export function consumeText(request: PeerTransmission, fresh: Observation, signa
 
 export class PeerRoom {
   private listening?: { stop: AbortController; done: Promise<void> }
-  private pending = 0
+  private readonly pending = new Map<string, () => Promise<void>>()
   private sending = false
   private relay?: WakuMesh
   private relayStop?: AbortController
@@ -109,6 +111,7 @@ export class PeerRoom {
   close(reason = 'Mesh access changed. Connect again.') {
     if (this.end.signal.aborted) return
     this.end.abort()
+    this.pending.clear()
     this.stopRelay()
     for (const fn of this.cleanups) fn()
     this.db.close()
@@ -251,21 +254,36 @@ export class PeerRoom {
   }
 
   private receive(bytes: Uint8Array, radio: boolean) {
-    if (this.pending >= 16 || bytes.length > 219) return
+    if (bytes.length > 219) return
     const frame = bytes.slice()
     const message = this.opened(frame)
-    if (!message) return
+    if (!message || this.pending.has(message.hash)) return
+    if (this.pending.size >= MAX_PENDING) {
+      this.close('Too many incoming mesh messages. Some messages were missed. Connect again.')
+      return
+    }
     const { text, topic: _, today, ...receipt } = message
     const relay = radio ? this.relay : undefined
-    this.pending++
-    void remember(this.db, receipt, today)
-      .then(accepted => {
-        if (!accepted || this.signal.aborted || !this.scope.current()?.receive) return
-        this.display({ hash: message.hash, minute: message.minute, text, mine: false })
-        if (relay && relay === this.relay) void relay.publish(frame)
-      })
-      .catch(() => this.close('Mesh receipt storage is unavailable.'))
-      .finally(() => this.pending--)
+    this.pending.set(receipt.hash, async () => {
+      if (this.signal.aborted || !this.scope.current()?.receive) return
+      const accepted = await remember(this.db, receipt, today)
+      if (!accepted || this.signal.aborted || !this.scope.current()?.receive) return
+      this.display({ hash: receipt.hash, minute: receipt.minute, text, mine: false })
+      if (relay && relay === this.relay) void relay.publish(frame)
+    })
+    // The active write stays in the map until it finishes, including during display.
+    if (this.pending.size === 1) void this.drain()
+  }
+
+  private async drain() {
+    try {
+      for (const [hash, receive] of this.pending) {
+        await receive()
+        this.pending.delete(hash)
+      }
+    } catch {
+      this.close('Mesh receipt storage is unavailable.')
+    }
   }
 
   stopRelay() {

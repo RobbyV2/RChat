@@ -298,6 +298,34 @@ describe('a request that is asked again', () => {
     source.get().map(v => values.push(v))
     expect(values).toEqual([['a']])
   })
+
+  test('a local change supersedes a late poll and permits the next poll', async () => {
+    const clock = new ManualTime()
+    const late = gate<number>()
+    const calls: AbortSignal[] = []
+    const source = fromRequest(
+      clock,
+      signal => {
+        calls.push(signal)
+        return calls.length === 2 ? late.promise : Promise.resolve(calls.length)
+      },
+      { everyMs: 1000 }
+    )
+    const stop = source.subscribe(() => {})
+    await settle()
+    clock.advance(1000)
+    source.change(() => 2)
+    expect(calls[1].aborted).toBe(true)
+    late.pass(1)
+    await settle()
+    const values: number[] = []
+    source.get().map(v => values.push(v))
+    clock.advance(1000)
+    await settle()
+    source.get().map(v => values.push(v))
+    expect(values).toEqual([2, 3])
+    stop()
+  })
 })
 
 describe('a list that comes in pages', () => {
@@ -370,6 +398,32 @@ describe('a list that comes in pages', () => {
     expect(pagesOf(source).items).toEqual([2])
     expect(pagesOf(source).loadingMore).toBe(false)
     stop()
+  })
+
+  test('expiry keeps a page refresh alive and an edit supersedes it', async () => {
+    const clock = new ManualTime(0)
+    const calls: AbortSignal[] = []
+    const source = fromPages<number>(
+      clock,
+      (_, signal) => {
+        calls.push(signal)
+        return Promise.resolve({ items: [1, 10], next: null })
+      },
+      n => n,
+      { expiresAt: n => n }
+    )
+    const stop = source.subscribe(() => {})
+    await settle()
+    source.refresh()
+    clock.advance(1000)
+    expect(pagesOf(source).items).toEqual([10])
+    expect(calls[1].aborted).toBe(false)
+    source.change(() => [20])
+    await settle()
+    expect(pagesOf(source).items).toEqual([20])
+    expect(calls[1].aborted).toBe(true)
+    stop()
+    expect(clock.pending).toBe(0)
   })
 
   test('an unchanged page waits for the reader, and a repeated cursor ends the list', async () => {

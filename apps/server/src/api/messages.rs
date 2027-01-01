@@ -3028,8 +3028,13 @@ async fn deliver(
             (message, quote, false)
         }
     };
-    if let Some(server) = &server {
-        touch_interaction(db, server, &user.username).await?;
+    if let Some(server) = &server
+        && let Err(e) = touch_interaction(db, server, &user.username).await
+    {
+        tracing::warn!(
+            "recording the interaction for message {} failed: {e}",
+            message.id
+        );
     }
     if !previews && !message.no_previews {
         embeds::spawn_unfurl(
@@ -13345,6 +13350,37 @@ mod tests {
         .into_iter()
         .map(|u| (u.scope, (u.pings, u.latest)))
         .collect()
+    }
+
+    #[tokio::test]
+    async fn channel_send_succeeds_and_notifies_when_interaction_tracking_fails() {
+        let (state, path) = temp_state("message_interaction").await;
+        let db = &state.db;
+        let cid = general_id(db).await;
+        for name in ["alice", "bob"] {
+            add_user(db, name, name).await;
+            add_member(db, "rchat", name, 0, 0, 1).await;
+        }
+        sqlx::query(
+            "CREATE TRIGGER fail_interaction BEFORE INSERT ON interactions
+             BEGIN SELECT RAISE(ABORT, 'interaction write failed'); END",
+        )
+        .execute(db)
+        .await
+        .expect("reject interaction writes");
+        let mut rx = state.hub.subscribe();
+        let sent = say(&state, (Some(cid), None, None), "alice", "hi @bob").await;
+        let history = list(&state, cid, Some("bob")).await.expect("history");
+        assert!(matches!(history.as_slice(), [message] if message.id == sent.id));
+        let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|ev| matches!(ev, WsEvent::Message { .. } | WsEvent::Ping { .. }))
+            .collect();
+        assert!(matches!(
+            events.as_slice(),
+            [WsEvent::Message { message, .. }, WsEvent::Ping { username, ping }]
+                if message.id == sent.id && username == "bob" && ping.message_id == sent.id
+        ));
+        done(state, path).await;
     }
 
     #[tokio::test]

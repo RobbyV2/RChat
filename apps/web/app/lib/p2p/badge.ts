@@ -423,10 +423,10 @@ export class BadgeKeeper {
       } catch (e) {
         this.failedAt = this.clock.now()
         throw e
-      } finally {
-        this.running = null
       }
-    })()
+    })().finally(() => {
+      this.running = null
+    })
     return this.running
   }
 

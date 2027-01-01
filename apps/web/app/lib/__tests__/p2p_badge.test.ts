@@ -32,7 +32,7 @@ import {
   type BadgeSlot,
   type Issued,
 } from '../p2p/badge'
-import { P2pStore } from '../p2p/db'
+import { type OwnBadge, P2pStore } from '../p2p/db'
 import { bindingMessage, bindingProof, keyId, newKeyPair, publicOf } from '../p2p/keys'
 import { utf8 } from '../p2p/canonical'
 import type { P2pNode } from '../p2p/node'
@@ -672,8 +672,8 @@ describe('BadgeKeeper', () => {
   const fakeNode = (ik = keyId(newKeyPair().pk)) => {
     const n = {
       ik,
-      badge: null as ReturnType<typeof own> | null,
-      async setBadge(b: ReturnType<typeof own> | null) {
+      badge: null as OwnBadge | null,
+      async setBadge(b: OwnBadge | null) {
         n.badge = b
       },
       bindingProof: (sub: string, ts: number) => `${sub}|${ts}`,
@@ -687,7 +687,7 @@ describe('BadgeKeeper', () => {
     const asked: [string, number, string][] = []
     let fail: Error | null = null
     const keeper = new BadgeKeeper({
-      node: node as never,
+      node,
       clock,
       sub: () => `alice@${HOST}`,
       request: async (ik, ts, proof): Promise<Issued> => {
@@ -741,6 +741,29 @@ describe('BadgeKeeper', () => {
     keeper.stop()
   })
 
+  test('refresh while off leaves later renewals available and concurrent requests share work', async () => {
+    const node = fakeNode()
+    let requests = 0
+    const sub = `alice@${HOST}`
+    const keeper = new BadgeKeeper({
+      node,
+      clock: new ManualClock(),
+      sub: () => sub,
+      request: async (_ik, ts) => ({
+        token: `t${++requests}`,
+        sub,
+        expires_at: ts + BINDING_MAX_TTL,
+      }),
+    })
+    await keeper.refresh()
+    expect(requests).toBe(0)
+    await keeper.enable()
+    await Promise.all([keeper.refresh(), keeper.refresh()])
+    expect(node.badge?.token).toBe('t2')
+    await keeper.refresh()
+    expect(node.badge?.token).toBe('t3')
+  })
+
   test('an instance peers could not check never gets asked for a binding', async () => {
     expect(peersCanCheck('https://chat.example.com')).toBe(true)
     expect(peersCanCheck('https://chat.example.com:8443')).toBe(true)
@@ -752,7 +775,7 @@ describe('BadgeKeeper', () => {
     const asked: number[] = []
     let iss = 'http://chat.example.com:8080'
     const keeper = new BadgeKeeper({
-      node: node as never,
+      node,
       clock: new ManualClock(),
       sub: () => `alice@${HOST}`,
       checkable: () => peersCanCheck(iss),
@@ -782,7 +805,7 @@ describe('BadgeKeeper', () => {
     const asked: string[] = []
     let sub = `alice@${HOST}`
     const keeper = new BadgeKeeper({
-      node: node as never,
+      node,
       clock,
       sub: () => sub,
       request: async (_ik, ts): Promise<Issued> => {

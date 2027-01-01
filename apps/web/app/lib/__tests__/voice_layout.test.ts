@@ -68,6 +68,11 @@ describe('voice grid layout', () => {
     expect(fitGrid(30, 4000, 900, 8).cols).toBe(4)
   })
 
+  test('a wider tile that fits takes priority over spreading into undersized columns', () => {
+    expect(fitGrid(6, 460, 300)).toEqual({ cols: 2, width: 168, height: 94 })
+    expect(fitGrid(6, 460, 300, 8, 148)).toEqual({ cols: 3, width: 148, height: 83 })
+  })
+
   test('tiles never shrink below the minimum width; the grid scrolls instead', () => {
     const fit = fitGrid(12, 360, 200, 8, 150)
     expect(fit.cols).toBe(2)

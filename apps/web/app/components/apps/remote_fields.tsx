@@ -1,7 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import { nameOf, remoteFields } from '../../lib/apps/remote_protocol'
+import {
+  copyRemoteField,
+  nameOf,
+  remoteFields,
+  remoteFieldValue,
+} from '../../lib/apps/remote_protocol'
 import { Button, Select, TextArea, TextField } from '../controls'
 import { Row, Stack } from '../layout'
 import { FieldError, Note } from '../ui'
@@ -28,31 +33,16 @@ export function RemoteFields({
   const [error, fail] = useState<string | null>(null)
   const load = (field: string) => {
     select(field)
-    const value = existing?.[field]
-    const simple = typeof value === 'string' || typeof value === 'number'
-    choose(simple ? typeof value : typeof value === 'boolean' ? String(value) : 'text')
-    enter(simple ? String(value) : '')
+    const { type, text } = copyRemoteField(existing?.[field])
+    choose(type)
+    enter(text)
     fail(null)
   }
   const apply = () => {
     try {
       const next = remoteFields(source)
       const name = nameOf(key)
-      if (
-        type === 'number' &&
-        (!text.trim() ||
-          !Number.isFinite(Number(text)) ||
-          Math.abs(Number(text)) > Number.MAX_SAFE_INTEGER)
-      )
-        throw new Error('Enter a valid number.')
-      next[name] =
-        type === 'text'
-          ? text
-          : type === 'number'
-            ? Number(text)
-            : type === 'clear'
-              ? null
-              : type === 'true'
+      next[name] = remoteFieldValue(type, text)
       change(JSON.stringify(next, null, 2))
       load('')
     } catch (e) {

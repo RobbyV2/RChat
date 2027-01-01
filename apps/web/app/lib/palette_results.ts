@@ -46,7 +46,7 @@ import { SHORTCUTS, shortcutLabel } from './shortcuts'
 import { client } from './client/client'
 import type { AccountSession } from './client/session'
 import type { RChatState } from './store_types'
-import type { Message, UserRef } from './types'
+import type { Message, ServerSummary, UserRef } from './types'
 
 export interface ResultCtx {
   usage: UsageMap
@@ -74,11 +74,15 @@ export const snippet = (text: string, mask: (t: string) => string) => {
   return line.length > SNIPPET_MAX ? `${line.slice(0, SNIPPET_MAX - 1)}…` : line
 }
 
-const serverLabel = (s: RChatState, name: string) =>
-  s.me?.servers.find(x => x.name === name)?.display_name ??
-  s.servers[name]?.display_name ??
-  s.guestNames[name] ??
-  name
+const paletteServers = (s: RChatState) => {
+  const joined = new Map<string, ServerSummary | undefined>()
+  for (const row of s.me?.servers ?? []) if (!joined.has(row.name)) joined.set(row.name, row)
+  for (const name of s.guestServers) if (!joined.has(name)) joined.set(name, undefined)
+  return joined
+}
+
+const serverLabel = (s: RChatState, name: string, row: ServerSummary | undefined) =>
+  row?.display_name ?? s.servers[name]?.display_name ?? s.guestNames[name] ?? name
 
 const channelOf = (s: RChatState, server: string, id: number) =>
   s.servers[server]?.channels.find(c => c.id === id)
@@ -90,25 +94,32 @@ export function paletteChannelIcon(channel?: { kind: string; announcement?: bool
   return channel?.announcement ? Megaphone : Hash
 }
 
-export const serverItems = (s: RChatState, acct = client.shown()): PaletteItem[] => {
-  const names = [...(s.me?.servers.map(x => x.name) ?? []), ...s.guestServers]
-  return [...new Set(names)].map(name => ({
+export const serverItems = (
+  s: RChatState,
+  acct = client.shown(),
+  joined = paletteServers(s)
+): PaletteItem[] => {
+  return Array.from(joined, ([name, row]) => ({
     id: `server_${name}`,
-    title: serverLabel(s, name),
+    title: serverLabel(s, name, row),
     subtitle: 'Server',
     keywords: [name],
     group: 'navigation',
     icon: Server,
     name: true,
-    own: !!s.me && s.me.servers.find(x => x.name === name)?.creator === s.me.username,
+    own: !!s.me && row?.creator === s.me.username,
     run: () => void acct.store.getState().openServer(name),
   }))
 }
 
-export const channelItems = (s: RChatState, acct = client.shown()): PaletteItem[] => {
+export const channelItems = (
+  s: RChatState,
+  acct = client.shown(),
+  joined = paletteServers(s)
+): PaletteItem[] => {
   const out: PaletteItem[] = []
   for (const [server, d] of Object.entries(s.servers)) {
-    const label = serverLabel(s, server)
+    const label = serverLabel(s, server, joined.get(server))
     const cats = new Map((d.categories ?? []).map(c => [c.id, c.name]))
     for (const c of d.channels) {
       const cat = c.category_id != null ? cats.get(c.category_id) : undefined
@@ -235,12 +246,15 @@ export const recentItems = (
     }
     const channel = channelOf(s, r.server, r.channelId)
     const name = channel?.name ?? r.channel
-    if (!name || !s.me?.servers.some(x => x.name === r.server)) return []
+    const joined = s.me?.servers.find(x => x.name === r.server)
+    if (!name || !joined) return []
     return [
       {
         id: `channel_${r.channelId}`,
         title: name,
-        subtitle: s.servers[r.server] ? serverLabel(s, r.server) : (r.serverName ?? r.server),
+        subtitle: s.servers[r.server]
+          ? serverLabel(s, r.server, joined)
+          : (r.serverName ?? r.server),
         subtitleName: true,
         group: 'recent',
         icon: paletteChannelIcon(channel),
@@ -494,15 +508,19 @@ export const buildSections = (
   const { usage, now } = ctx
   const out: Section[] = []
   const r = <T extends PaletteItem>(items: T[], query = q) => rank(items, query, usage, now)
+  const navigation = () => {
+    const joined = paletteServers(s)
+    const servers = serverItems(s, acct, joined)
+    const channels = channelItems(s, acct, joined)
+    const threads = threadItems(s, ctx.mask, acct)
+    return mode === 'channels'
+      ? [...channels, ...threads, ...servers]
+      : [...servers, ...channels, ...dmItems(s, acct), ...threads]
+  }
 
   // A narrowed lookup never needs command expansion or argument choices.
   if (mode === 'channels') {
-    take(
-      out,
-      'navigation',
-      r([...channelItems(s, acct), ...threadItems(s, ctx.mask, acct), ...serverItems(s, acct)]),
-      50
-    )
+    take(out, 'navigation', r(navigation()), 50)
     return out
   }
   if (mode === 'people') {
@@ -575,17 +593,7 @@ export const buildSections = (
   // Keep the same eight-row budget and avoid duplicating keyboard targets.
   const direct = ranked.filter(x => x.direct && !x.item.disabled && !x.item.danger).slice(0, 3)
   take(out, 'commands', direct, 3)
-  take(
-    out,
-    'navigation',
-    r([
-      ...serverItems(s, acct),
-      ...channelItems(s, acct),
-      ...dmItems(s, acct),
-      ...threadItems(s, ctx.mask, acct),
-    ]),
-    8
-  )
+  take(out, 'navigation', r(navigation()), 8)
   take(out, 'people', r(peopleItems(s, ctx, q, acct)), 5)
   take(
     out,

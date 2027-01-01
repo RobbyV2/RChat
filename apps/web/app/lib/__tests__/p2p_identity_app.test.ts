@@ -1031,6 +1031,82 @@ test('reader file status matches hash and size and carries no stored bytes or pi
   expect(await pending).toEqual(stored)
 })
 
+test('local pin reads cannot replace newer results or follow a channel switch', async () => {
+  const app = createP2pApp(testAccount('alice'), 'main')
+  const room = 'club'
+  const chat = {
+    room,
+    ch: 'first',
+    peer: '',
+    readSeq: 0,
+    messages: [],
+    more: false,
+    missed: [],
+    loading: false,
+  }
+  const stale = Promise.withResolvers<never[]>()
+  const changed = Promise.withResolvers<never[]>()
+  const replies = [stale.promise, Promise.resolve([]), changed.promise]
+  app.put.servers({
+    views: { loadPins: () => replies.shift()! },
+  } as unknown as NonNullable<typeof app.servers>)
+  try {
+    app.useP2p.setState({ chat })
+    const first = app.p2pDm.openPins()
+    await app.loadPinList(room)
+    expect(app.useP2p.getState().pins?.list).toEqual([])
+    stale.reject(new Error('Earlier read failed'))
+    await first
+    expect(app.useP2p.getState().pins?.list).toEqual([])
+    const reading = app.p2pDm.openPins()
+    app.useP2p.setState({ chat: { ...chat, ch: 'second' } })
+    changed.resolve([])
+    await reading
+    expect(app.useP2p.getState().pins?.list).toBeNull()
+  } finally {
+    app.put.servers(null)
+    app.dispose()
+  }
+})
+
+test('a late local DM pin read cannot clear an updated list', async () => {
+  const app = createP2pApp(testAccount('alice'), 'main')
+  const store = await P2pStore.create('dm-pin-read')
+  const started = Promise.withResolvers<void>()
+  const held = Promise.withResolvers<never[]>()
+  const read = store.db.getAllFromIndex
+  store.db.getAllFromIndex = async () => {
+    store.db.getAllFromIndex = read
+    started.resolve()
+    return held.promise
+  }
+  app.put.reader({ store, me: 'alice' })
+  try {
+    app.useP2p.setState({
+      chat: {
+        room: 'dm',
+        peer: 'bob',
+        readSeq: 0,
+        messages: [],
+        more: false,
+        missed: [],
+        loading: false,
+      },
+    })
+    const first = app.p2pDm.openPins()
+    await started.promise
+    await app.loadPinList('dm')
+    held.reject(new Error('Earlier read failed'))
+    await first
+    expect(app.useP2p.getState().pins?.list).toEqual([])
+  } finally {
+    app.put.reader(null)
+    app.dispose()
+    store.close()
+    await removeP2pDb(store.name)
+  }
+})
+
 test('a reader loads its own conversation, pins and channel from the holder without reading its database', async () => {
   const user = 'mirror-chat'
   const other = 'mirror-bob'

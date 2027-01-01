@@ -31,6 +31,7 @@ export async function decodeMessage(source: Blob | string, signal: AbortSignal, 
     throw new Error('No usable audio was found.')
   if (length > RATE * 60 * 30 || channels > 8 || channels * length > 64 * 1024 * 1024)
     throw new Error('This recording is too long or has too many channels to transcribe here.')
+  if (channels === 1) return audio.getChannelData(0)
   const mono = new Float32Array(length)
   for (let c = 0; c < channels; c++) {
     const input = audio.getChannelData(c)

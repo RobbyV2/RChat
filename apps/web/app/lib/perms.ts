@@ -4,6 +4,7 @@
 // is a `number`, and only `fromWire` and `toWire` cross between the two. `rules` is 0 for a hosted
 // server and the rules version for a P2P room.
 
+import { moduleLoader } from './module_loader'
 import {
   arr,
   bool,
@@ -305,43 +306,21 @@ type RankArgs = [number, number, number, Tie, number]
 
 export const HOSTED = 0
 
-let mod: PermsModule | null = null
-let loading: Promise<void> | null = null
 const waiters = new Set<() => void>()
+const permissions = moduleLoader<PermsModule>('permission rules are not loaded', () => {
+  const waiting = [...waiters]
+  waiters.clear()
+  for (const fn of waiting) fn()
+})
+export const { ready, loaded, unload } = permissions
+const rules = permissions.get
 
 export const onRulesReady = (fn: () => void) => {
-  if (mod) fn()
+  if (loaded()) fn()
   else waiters.add(fn)
   return () => {
     waiters.delete(fn)
   }
-}
-
-// Resolves once the rules are loaded. A failed load rejects, and a later call tries again.
-export const ready = (load: () => Promise<PermsModule>): Promise<void> =>
-  (loading ??= load().then(
-    loadedModule => {
-      mod = loadedModule
-      const waiting = [...waiters]
-      waiters.clear()
-      for (const fn of waiting) fn()
-    },
-    (e: unknown) => {
-      loading = null
-      throw e
-    }
-  ))
-
-export const loaded = () => mod !== null
-
-export const unload = () => {
-  mod = null
-  loading = null
-}
-
-const rules = (): PermsModule => {
-  if (mod === null) throw new Error('permission rules are not loaded')
-  return mod
 }
 
 // The loaded module, for the other rule sets it carries (`report_rules.ts`).

@@ -5,7 +5,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 struct Queued {
     id: Conn,
@@ -15,13 +15,44 @@ struct Queued {
     _memory: tokio::sync::OwnedSemaphorePermit,
 }
 
+#[derive(Default)]
+struct Overflow {
+    pending: AtomicBool,
+    wake: Notify,
+}
+
+impl Overflow {
+    fn signal(&self) {
+        self.pending.store(true, Ordering::Release);
+        self.wake.notify_one();
+    }
+
+    fn pending(&self) -> bool {
+        self.pending.load(Ordering::Acquire)
+    }
+
+    fn take(&self) -> bool {
+        self.pending.swap(false, Ordering::AcqRel)
+    }
+
+    async fn recv(&self, rx: &mut mpsc::Receiver<Queued>) -> Option<Queued> {
+        while !self.pending() {
+            tokio::select! {
+                _ = self.wake.notified() => (),
+                item = rx.recv() => return item,
+            }
+        }
+        None
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Sender {
     // Mirror each connection's signed subscription, including when old and
     // new sockets share the same ordered stream during a rolling upgrade.
     format: Payload,
     send: mpsc::Sender<Queued>,
-    overflow: Arc<AtomicBool>,
+    overflow: Arc<Overflow>,
     memory: Arc<Semaphore>,
 }
 
@@ -30,11 +61,11 @@ impl Sender {
         event["channel_id"] = channel.into();
         let Some((bytes, cost)) = codec::encode_event(self.format, &event, media::encode_event)
         else {
-            self.overflow.store(true, Ordering::Release);
+            self.overflow.signal();
             return;
         };
         let Ok(permit) = self.memory.clone().try_acquire_many_owned(cost as u32) else {
-            self.overflow.store(true, Ordering::Release);
+            self.overflow.signal();
             return;
         };
         if self
@@ -48,7 +79,7 @@ impl Sender {
             })
             .is_err()
         {
-            self.overflow.store(true, Ordering::Release);
+            self.overflow.signal();
         }
     }
 
@@ -166,7 +197,7 @@ async fn run(
     state: &AppState,
     peer: &Origin,
     id: StreamId,
-    overflow: Arc<AtomicBool>,
+    overflow: Arc<Overflow>,
     mut rx: mpsc::Receiver<Queued>,
 ) {
     let max_age = Duration::from_secs(state.limits.fed_server_stream_secs.max(1));
@@ -189,14 +220,17 @@ async fn run(
         None,
     );
     loop {
-        if !batch.resync && batch.items.is_empty() {
+        let idle = !batch.resync && batch.items.is_empty();
+        if idle && overflow.pending() {
+            oldest = Instant::now();
+        } else if idle {
             let first = match held.take() {
                 Some(item) => item,
-                None => match tokio::time::timeout(max_age, rx.recv()).await {
+                None => match tokio::time::timeout(max_age, overflow.recv(&mut rx)).await {
                     Ok(Some(item)) => item,
                     _ => {
                         let mut streams = state.remote_streams.streams.lock().unwrap();
-                        if rx.sender_strong_count() <= 1 && rx.is_empty() {
+                        if rx.sender_strong_count() <= 1 && rx.is_empty() && !overflow.pending() {
                             streams.remove(peer.authority());
                             break;
                         }
@@ -254,7 +288,7 @@ async fn run(
             );
             refresh = Instant::now() + Duration::from_secs(15);
         }
-        if overflow.swap(false, Ordering::AcqRel) || expired(&batch, oldest.elapsed(), max_age) {
+        if overflow.take() || expired(&batch, oldest.elapsed(), max_age) {
             held = None;
             while rx.try_recv().is_ok() {}
             batch.resync = true;
@@ -310,6 +344,34 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_frame_wakes_an_idle_stream_without_another_event() {
+        let (send, mut rx) = mpsc::channel(1);
+        let tx = Sender {
+            format: Payload::Protobuf,
+            send,
+            overflow: Arc::default(),
+            memory: Arc::new(Semaphore::new(1024)),
+        };
+        let overflow = tx.overflow.clone();
+        let idle = async {
+            let item = overflow.recv(&mut rx).await;
+            assert!(item.is_none());
+            assert!(overflow.take());
+        };
+        let drop_frame = async {
+            tx.presence([1; 8], 7, &"x".repeat(max::FRAME), Some(1));
+        };
+        tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::join!(biased; idle, drop_frame);
+        })
+        .await
+        .unwrap();
+        assert!(rx.is_empty());
+        tx.changed([1; 8], 7, Some(10));
+        assert!(overflow.recv(&mut rx).await.is_some());
+    }
 
     #[test]
     fn share_bytes_across_sockets_but_preserve_each_sockets_order() {

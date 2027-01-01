@@ -6,7 +6,7 @@ import type { AccountSession } from './client/session'
 
 import type { BulkDeleteReq } from './api'
 
-import { Ended } from './slices/ctx'
+import { Ended, shownKey } from './slices/ctx'
 import { canForward } from './forward'
 import { messageLinkUrl } from './message_links'
 import { canPin, isPinned } from './pins'
@@ -178,7 +178,12 @@ const hostedPicking = (acct: AccountSession, scope: string): Picking => {
     ...(rule.author === null ? {} : { author: rule.author }),
   })
   const made: Picking = {
-    scope: () => scope,
+    scope: () => {
+      const { view, panel } = state()
+      const key = shownKey(acct, view)
+      if (key && panel?.kind === 'thread' && scope === `t${panel.root.id}`) return scope
+      return key === scope ? scope : null
+    },
     rows: fromStore(store, s => scopeList(s, scope)),
     key: m => m.id,
     me: () => state().me?.username ?? null,
@@ -279,6 +284,9 @@ export const selectionSlice = (d: SelectionDeps) => {
       return { selection: fn(base) }
     })
 
+  // Only a label estimate can replace the selection without changing what is under review.
+  const reviews = new WeakMap<Selection, object>()
+
   // The count for "all", or for all of `author`'s messages.
   const estimate = (scope: string, author: string | null = null) => {
     source(scope)
@@ -289,15 +297,15 @@ export const selectionSlice = (d: SelectionDeps) => {
             const sel = s.selection
             const same =
               sel?.scope === scope && (author === null ? sel.all : ruleAuthor(sel) === author)
-            return same && sel
-              ? {
-                  selection: {
-                    ...sel,
-                    estimate: r.atLeast ? r.deletable : r.total,
-                    atLeast: r.atLeast,
-                  },
-                }
-              : {}
+            if (!same || !sel) return {}
+            const selection = {
+              ...sel,
+              estimate: r.atLeast ? r.deletable : r.total,
+              atLeast: r.atLeast,
+            }
+            const review = reviews.get(sel)
+            if (review) reviews.set(selection, review)
+            return { selection }
           }),
         () => {}
       )
@@ -429,10 +437,35 @@ export const selectionSlice = (d: SelectionDeps) => {
     askDeleteSelection: () => {
       const s = get()
       const sel = s.selection
-      if (!sel) return
+      if (!sel || s.selectionBusy) return
       const src = source(sel.scope)
       const me = src.me()
-      if (me === null) return
+      if (me === null || src.scope() !== sel.scope) return
+      const at = sessionMark()
+      const review = {}
+      reviews.set(sel, review)
+      const current = () => {
+        const now = get().selection
+        return (
+          now &&
+          reviews.get(now) === review &&
+          sessionMark() === at &&
+          src.scope() === sel.scope &&
+          src.me() === me
+        )
+      }
+      const confirm = (body: string, remove: () => Promise<void>) =>
+        get().askConfirm({
+          title: 'Delete Messages',
+          body,
+          confirm: 'Delete',
+          action: () =>
+            void busy('Deleting messages', async () => {
+              if (!current()) return
+              await remove()
+              if (current()) get().exitSelection()
+            }),
+        })
       const where = src.where()
       const mod = src.moderates()
       const mine = (r: PickRow) => mod || r.author.username === me
@@ -452,6 +485,7 @@ export const selectionSlice = (d: SelectionDeps) => {
             : rows.filter(r => r.author.username !== author && mine(r)).map(r => r.id)
         void busy('Counting messages', async () => {
           const r: PickCount = await src.count(rule)
+          if (!current() || get().confirmSeq !== s.confirmSeq) return
           if (!r.deletable && !extra.length) {
             get().setError('There are no messages here you can delete')
             return
@@ -461,19 +495,13 @@ export const selectionSlice = (d: SelectionDeps) => {
             : author === null
               ? deleteAllBody(r.deletable, where)
               : deleteAuthorBody(r.deletable, where, author === me, extra.length)
-          get().askConfirm({
-            title: 'Delete Messages',
-            body,
-            confirm: 'Delete',
-            action: () =>
-              void busy('Deleting messages', async () => {
-                const n = extra.length ? await src.remove(extra) : 0
-                if (r.deletable) {
-                  const said = await src.removeAll(rule, r)
-                  if (said !== null) d.toast(said)
-                } else d.toast(`Deleted ${plural(n, 'message')}`)
-                get().exitSelection()
-              }),
+          confirm(body, async () => {
+            const n = extra.length ? await src.remove(extra) : 0
+            if (!current()) return
+            if (r.deletable) {
+              const said = await src.removeAll(rule, r)
+              if (said !== null) d.toast(said)
+            } else d.toast(`Deleted ${plural(n, 'message')}`)
           })
         })
         return
@@ -489,16 +517,9 @@ export const selectionSlice = (d: SelectionDeps) => {
         return
       }
       const ids = rows.filter(mine).map(r => r.id)
-      s.askConfirm({
-        title: 'Delete Messages',
-        body,
-        confirm: 'Delete',
-        action: () =>
-          void busy('Deleting messages', async () => {
-            const n = await src.remove(ids)
-            get().exitSelection()
-            d.toast(`Deleted ${plural(n, 'message')}`)
-          }),
+      confirm(body, async () => {
+        const n = await src.remove(ids)
+        d.toast(`Deleted ${plural(n, 'message')}`)
       })
     },
 

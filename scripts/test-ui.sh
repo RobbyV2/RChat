@@ -21,12 +21,16 @@ if [ -n "${SHARD:-}" ]; then
   fi
   targets=()
   idx=0
+  # Bun treats paths without ./ as substring filters, so a .ts filter can also run .tsx.
   while IFS= read -r file; do
     if (( idx % shard_total == shard_idx - 1 )); then
       targets+=("$file")
     fi
     idx=$((idx + 1))
-  done < <(find app -type f \( -name '*.test.ts' -o -name '*.test.tsx' \) | LC_ALL=C sort)
+  done < <(find ./app -type f \( -name '*.test.ts' -o -name '*.test.tsx' \) | LC_ALL=C sort)
+  if (( ${#targets[@]} == 0 )); then
+    exit 0
+  fi
 fi
 if ! bun test "${targets[@]}" --randomize --seed="$seed" "$@"; then
   prefix=""

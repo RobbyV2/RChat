@@ -480,7 +480,8 @@ export class Channel {
   // otherwise when the next one is.
   async send(message: Uint8Array) {
     for (let at = 0; at < message.length || at === 0; at += SEGMENT_MAX) {
-      await this.wait()
+      // Send immediately when possible, including the last notice before a local close.
+      if (this.waiters.length || !this.room()) await this.wait()
       if (this.closed) return
       const bytes = message.slice(at, at + SEGMENT_MAX)
       const end = at + SEGMENT_MAX >= message.length
@@ -505,6 +506,8 @@ export class Channel {
     this.drain = null
     this.link?.free()
     this.link = null
-    this.wake()
+    this.parts = []
+    this.partsBytes = 0
+    this.dropUnacked()
   }
 }

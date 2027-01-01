@@ -9,11 +9,11 @@ import { jsonOr, record, str } from '../../schema'
 const kept = record(str())
 
 export const fileDeviceStore = (path: string): DeviceStore => {
-  const load = (): Record<string, string> => {
+  const load = (): Record<string, string> | null => {
     try {
-      return jsonOr(readFileSync(path, 'utf8'), kept, {})
-    } catch {
-      return {}
+      return jsonOr(readFileSync(path, 'utf8'), kept, null)
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : null
     }
   }
   const save = (all: Record<string, string>) => {
@@ -28,9 +28,10 @@ export const fileDeviceStore = (path: string): DeviceStore => {
     }
   }
   return {
-    read: key => load()[key] ?? null,
+    read: key => load()?.[key] ?? null,
     write: (key, value) => {
-      const all = { ...load() }
+      const all = load()
+      if (!all) return false
       if (value === null) delete all[key]
       else all[key] = value
       return save(all)

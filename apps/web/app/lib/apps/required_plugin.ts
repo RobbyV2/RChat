@@ -235,13 +235,13 @@ export async function connectRequiredPlugin(host: Connection, file?: Blob) {
       if (pending || !check()) throw unavailable()
       pending = true
       try {
-        for (let step = 0; step < 8; step++) {
+        for (let requests = 0; ; requests++) {
           if (!check()) throw unavailable()
           const reply = await active.runtime.call('service.invoke', { service, input })
           if (!check() || !isRecord(reply) || Object.keys(reply).length !== 1) throw unavailable()
           if ('view' in reply && !checkView(reply.view).length && supported(reply.view))
             return reply.view
-          if (!('request' in reply)) throw unavailable()
+          if (!('request' in reply) || requests >= 8) throw unavailable()
           const result = await call(canonicalData(reply.request))
           const data =
             result.ok && result.data.length
@@ -249,7 +249,6 @@ export async function connectRequiredPlugin(host: Connection, file?: Blob) {
               : null
           input = { event: 'response', result: result.ok ? { ok: true, data } : result }
         }
-        throw unavailable()
       } catch (error) {
         stop()
         throw error

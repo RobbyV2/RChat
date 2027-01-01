@@ -84,8 +84,8 @@ export interface LoadSource<T> extends Live<Load<T>> {
   retry(): void
   // Asks again and keeps what is on screen meanwhile. A refusal then sits beside the kept value.
   refresh(): void
-  // Replaces a value that is here with what the person just made of it.
-  change(to: (value: T) => T): void
+  // Edits supersede an older refresh. Expiry and cursor updates keep it running.
+  change(to: (value: T) => T, policy?: 'keep-refresh'): void
 }
 
 export interface RequestOptions<T> {
@@ -201,14 +201,14 @@ export function fromRequest<T>(
     if (s.status === 'ready' && s.stale) return refresh()
     start()
   }
+  const settled = () => current.status === 'ready' || current.status === 'empty'
   const refresh = (): void => {
-    const settled = current.status === 'ready' || current.status === 'empty'
     if (listeners.size === 0) {
-      if (settled) current = new Load<T>(minted, loading(), retry)
+      if (settled()) current = new Load<T>(minted, loading(), retry)
       return
     }
     if (waiting()) return
-    if (!settled || !held) return start()
+    if (!settled() || !held) return start()
     halt()
     const id = turn
     running = true
@@ -221,9 +221,8 @@ export function fromRequest<T>(
     get: () => current,
     subscribe: changed => {
       listeners.add(changed)
-      const settled = current.status === 'ready' || current.status === 'empty'
       if (listeners.size === 1) {
-        if (!running && !settled && !waiting()) start(true)
+        if (!running && !settled() && !waiting()) start(true)
         if (everyMs !== undefined && everyMs > 0)
           poll = time.every(everyMs, () => {
             if (!running) refresh()
@@ -239,9 +238,10 @@ export function fromRequest<T>(
     },
     retry,
     refresh,
-    change: to => {
-      const settled = current.status === 'ready' || current.status === 'empty'
-      if (settled && held) arrived(to(held.value))
+    change: (to, policy) => {
+      if (!settled() || !held) return
+      if (running && policy !== 'keep-refresh') halt()
+      arrived(to(held.value))
     },
   }
 }
@@ -288,7 +288,7 @@ export function fromPages<T>(
   { showEmpty = true, expiresAt, ...options }: PagesOptions<T> = {}
 ): PagesSource<T> {
   // Apply the deadline to the accumulated rows, including the pages kept during refresh.
-  const deadlines = expiresAt ? deadlineList(time, () => first.change(prune)) : null
+  const deadlines = expiresAt ? deadlineList(time, () => first.change(prune, 'keep-refresh')) : null
   const keep = (items: T[]) =>
     deadlines && expiresAt ? deadlines.scan(live => items.filter(i => live(expiresAt(i)))) : items
   function prune(pages: Pages<T>): Pages<T> {
@@ -337,7 +337,7 @@ export function fromPages<T>(
     pending = null
     controller.abort()
     // A kept result can be watched again. Restore its cursor before anyone reuses it.
-    first.change(v => view(v.items, cursor))
+    first.change(v => view(v.items, cursor), 'keep-refresh')
   }
   const first = fromRequest<Pages<T>>(
     time,
@@ -384,7 +384,7 @@ export function fromPages<T>(
   return {
     get: first.get,
     subscribe: changed => {
-      if (readers === 0 && deadlines) first.change(prune)
+      if (readers === 0 && deadlines) first.change(prune, 'keep-refresh')
       readers++
       let watching = true
       const stop = first.subscribe(() => changed())

@@ -6,7 +6,7 @@ import { registerAppActions } from '../actions/index'
 import { paletteCommands } from '../actions/palette'
 import { defineAction } from '../actions/registry'
 import type { Action } from '../actions/types'
-import { fuzzy, fuzzyParts } from '../fuzzy'
+import { fuzzy, fuzzyMatcher, fuzzyParts } from '../fuzzy'
 import {
   EMPTY_PALETTE,
   USED_MAX,
@@ -24,6 +24,7 @@ import {
   channelItems,
   flatItems,
   recentItems,
+  serverItems,
   snippet,
   type ResultCtx,
 } from '../palette_results'
@@ -34,7 +35,7 @@ import { emptySelection, selectAll, toggle } from '../selection'
 import type { RChatState } from '../store_types'
 
 import { writeUserLimits } from '../p2p/user_limits'
-import { me, memoryStorage, msg, serverDetail, textChannel, user } from './fixtures'
+import { me, memoryStorage, msg, serverDetail, summary, textChannel, user } from './fixtures'
 import { Secret } from '../secret'
 
 const has = (list: string[], want: string[]) => want.every(x => list.includes(x))
@@ -50,6 +51,41 @@ const item = (id: string, title: string, over: Partial<PaletteItem> = {}): Palet
 })
 
 describe('fuzzy matching', () => {
+  test('a later word start cannot hide an earlier ordered match', () => {
+    const search = fuzzyMatcher('ab')
+    const hit = search.match('xa_b a')
+    expect(hit?.hits).toEqual([1, 3])
+    expect(search.score('xa_b a')).toBe(hit?.score)
+    expect(search.match('xa_b a_b')?.hits).toEqual([5, 7])
+    expect(fuzzy('x ab', 'xa_b a')?.hits).toEqual([0, 1, 3])
+    expect(fuzzy('abc', 'xa_b a')).toBeNull()
+  })
+
+  test('prepared queries score labels and keep sorted, distinct highlights per title', () => {
+    const search = fuzzyMatcher('  GnRL   GEN  ')
+    const first = search.match('General')
+    expect(first?.hits).toEqual([0, 1, 2, 4, 6])
+    expect(search.score('General')).toBe(first?.score)
+    expect(search.match('Green')).toBeNull()
+    expect(search.score('General')).toBe(first?.score)
+    expect(search.match('#General')?.hits).toEqual([1, 2, 3, 5, 7])
+    expect(first?.hits).toEqual([0, 1, 2, 4, 6])
+    expect(fuzzy('  mE   ', 'ME')).toEqual({ score: 77.95, hits: [0, 1] })
+  })
+
+  test('ordered matches highlight complete emoji even when a later word start loses', () => {
+    const title = 'x😀_b 😀'
+    const hit = fuzzy('😀b', title)
+    expect(hit?.hits).toEqual([1, 2, 4])
+    expect(fuzzyParts(title, hit!.hits)).toEqual([
+      { text: 'x', hit: false },
+      { text: '😀', hit: true },
+      { text: '_', hit: false },
+      { text: 'b', hit: true },
+      { text: ' 😀', hit: false },
+    ])
+  })
+
   test('word starts and runs beat scattered letters; every word must match', () => {
     const a = fuzzy('gen', 'general')
     const b = fuzzy('gen', 'big engine')
@@ -94,6 +130,22 @@ describe('ranking', () => {
     ]
     expect(rank(list, 'dark', {}, now)[0].item.id).toBe('k')
     expect(rank(list, 'get /me', {}, now)[0].item.id).toBe('x')
+  })
+
+  test('large groups retain their order on ties and only highlight matching titles', () => {
+    const rows = Array.from({ length: 500 }, (_, i) =>
+      item(String(i), 'General', { subtitle: 'discussion' })
+    )
+    rows.push(item('alias', 'Home', { aliases: ['General'] }))
+    rows.push(item('keyword', 'Home', { keywords: ['General'] }))
+    const ranked = rank(rows, 'gnrl', { '499': { n: 1, at: now } }, now)
+    expect(ranked[0].item.id).toBe('499')
+    expect(ranked[0].hits).toEqual([0, 2, 4, 6])
+    expect(ranked.slice(1, 500).map(x => x.item)).toEqual(rows.slice(0, 499))
+    expect(ranked.slice(500).map(x => [x.item.id, x.hits])).toEqual([
+      ['alias', []],
+      ['keyword', []],
+    ])
   })
 })
 
@@ -355,6 +407,36 @@ describe('sections', () => {
     for (const results of [recents, channelItems(state)]) {
       expect(results.map(i => i.icon)).toEqual([Hash, Volume2, MessagesSquare, Megaphone])
     }
+  })
+
+  test('server and channel rows share the first joined label and respect guest fallbacks', () => {
+    let reads = 0
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+      ...summary('s' + i, { display_name: 'Space ' + i, creator: 'alice' }),
+      get name() {
+        reads++
+        return 's' + i
+      },
+    }))
+    const state = {
+      ...st(),
+      me: me('alice', { servers: [...rows, summary('s499')] }),
+      guestServers: ['s499', 'club', 'garden', 'club'],
+      guestNames: { club: 'Guest Club', garden: 'Garden' },
+      servers: {
+        s499: serverDetail('s499', { channels: [textChannel(9)] }),
+        club: serverDetail('club', { display_name: 'Loaded Club', channels: [] }),
+      },
+    }
+    const list = serverItems(state)
+    expect(list).toHaveLength(502)
+    expect(list.slice(-3).map(x => [x.title, x.own])).toEqual([
+      ['Space 499', true],
+      ['Loaded Club', false],
+      ['Garden', false],
+    ])
+    expect(channelItems(state)[0].subtitle).toBe('Space 499')
+    expect(reads).toBeLessThanOrEqual(rows.length * 4)
   })
 
   test('messages come from the index, spoilers masked, nothing shown in streamer mode', () => {

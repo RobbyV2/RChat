@@ -9,6 +9,7 @@ import { P2pDm, P2pRoom } from '../place/place'
 import { PlaceProvider } from '../place/react'
 import { thread } from '../place/thread'
 import type { RChatState } from '../store_types'
+import type { InstanceInfo } from '../types'
 import { msg, user } from './fixtures'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 
@@ -146,6 +147,10 @@ placeContract(thread, (kind, world) => {
   test('one panel draws the thread of either side', () => {
     seat(world(), [])
     const { account, app, place } = world().ann
+    if (kind === 'hostedServer')
+      account.store.getInitialState().instance = {
+        features: { thread_follows: true },
+      } as InstanceInfo
     const around =
       place.kind === 'p2pRoom'
         ? P2pRoom.open(place.app, world().room, 'thread')
@@ -166,6 +171,11 @@ placeContract(thread, (kind, world) => {
     expect(html).toContain('data-message-list')
     expect(html).toContain('who brings the map')
     expect(html).toContain('2 replies')
+    if (kind === 'hostedServer') {
+      expect(html).toContain('aria-label="Follow thread"')
+      expect(html).toMatch(/<option value="unknown"[^>]*selected=""[^>]*>Follow thread<\/option>/)
+      expect(html).toMatch(/<option value=""[^>]*>Not following<\/option>/)
+    }
     expect(html.match(/data-row=/g)).toHaveLength(2)
   })
 })

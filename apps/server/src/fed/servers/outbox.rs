@@ -445,6 +445,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn profile_delivery_retries_account_read_errors_and_discards_denials() {
+        let (state, path) = temp_state("profile_delivery").await;
+        let state = state.with_clock(crate::clock::Clock::fixed(1000));
+        site_sets(
+            &state,
+            serde_json::json!({"fed":true,"fed_servers_out":"any"}),
+        )
+        .await;
+        let db = &state.db;
+        db::NewUser::plain("alice").add(db).await;
+        seat(db, 1, Some(CURRENT)).await;
+        people::changed(
+            &mut db.acquire().await.unwrap(),
+            "alice",
+            state.clock.unix(),
+        )
+        .await
+        .unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM fed_server_outbox WHERE method=$1")
+            .bind(people::METHOD)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        // SQLite returns a blob where the policy lookup expects text.
+        sqlx::query("INSERT INTO user_policy(uid,key,value,set_at) SELECT uid,'join_remote_servers',X'FF',1 FROM users WHERE username='alice'")
+            .execute(db).await.unwrap();
+        assert!(Box::pin(deliver(&state, Some(id))).await.is_err());
+        let retry: i64 = sqlx::query_scalar("SELECT next_at FROM fed_server_outbox WHERE id=$1")
+            .bind(id)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        assert!(retry > state.clock.unix());
+        sqlx::query("UPDATE user_policy SET value='false' WHERE key='join_remote_servers'")
+            .execute(db)
+            .await
+            .unwrap();
+        state.clock.set(retry);
+        assert!(Box::pin(deliver(&state, Some(id))).await.unwrap());
+        assert!(
+            sqlx::query("SELECT 1 FROM fed_server_outbox WHERE id=$1")
+                .bind(id)
+                .fetch_optional(db)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn a_targeted_delivery_prunes_invalid_activity_without_distributing_other_posts() {
         let (state, path) = temp_state("notice_delivery").await;
         let now = state.clock.unix();

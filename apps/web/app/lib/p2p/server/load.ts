@@ -72,9 +72,9 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   }
   if (r.legacy) return legacy()
   // Older builds kept the cache in the room record.
-  const kept = await readCache(metaOf(cx.db), r.id, r.server)
+  const kept = records ? await readCache(metaOf(cx.db), r.id, r.server) : null
   const cached = cachedSummary(kept)
-  if (cached && records) syncPart(rt).sum = cached
+  if (cached) syncPart(rt).sum = cached
   // Imported rows: the wire checks first (an import is trusted no more than a peer).
   const g = await cx.db.get('events', r.id)
   const gr = g?.room === r.id ? serverWire(g).c?.rules : undefined
@@ -233,21 +233,17 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
     rt.views.clear()
     storeDue(rt)
     const before = rt.sum
-    syncPart(rt).sum = applySummary(emptySummary(), out.delta)
-    syncPart(rt).sumDirty = 'all'
+    const sum = applySummary(emptySummary(), out.delta)
     // A wrong restore shows in the state: the cache was written with these same events.
-    if (
-      records &&
-      !out.mismatch &&
-      cached &&
-      kept?.count === rt.sum.count &&
-      !sameSummary(cached, rt.sum)
-    ) {
-      syncPart(rt).sum = before
+    const comparable = !out.mismatch && cached && kept?.count === sum.count
+    if (comparable && !sameSummary(cached, sum)) {
       gaps.free()
       timing.free()
       return cx.load(r, false)
     }
+    const current = comparable && kept.split && !r.server && kept.rules === sum.rules
+    syncPart(rt).sum = sum
+    syncPart(rt).sumDirty = current ? new Set() : 'all'
     await followStore(cx, r.id)
     if (out.fresh.length) {
       const tx = cx.db.transaction('events', 'readwrite')
@@ -280,7 +276,8 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
     }
     await restoreTimers(cx, r.id, timing, out.timers, out.receipts)
     await restoreSealGaps(cx, r.id, gaps)
-    await saveCache(cx, r.id)
+    if (current && rt.sum === sum) await saveEvaluation(cx, r.id, sum)
+    else await saveCache(cx, r.id)
     await afterState(cx, r.id, before)
   })()
   syncPart(rt).loading = run.catch(() => {})
@@ -347,6 +344,10 @@ export async function saveCache(cx: ServerCtx, room: string) {
   }
   await tx.store.put(cache, cacheKey(room))
   await tx.done
+  await saveEvaluation(cx, room, sum)
+}
+
+async function saveEvaluation(cx: ServerCtx, room: string, sum: Summary) {
   // The evaluation behind it, when it changed (eval_store.ts); in the background, the evaluator's
   // requests keep their order.
   void cx.host

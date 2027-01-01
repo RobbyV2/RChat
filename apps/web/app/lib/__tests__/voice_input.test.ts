@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { ManualTime } from '../clock'
 import { MicGate } from '../mic_gate'
 import { runCallAction } from '../voice_actions'
-import { voiceKey, voicePad, padButtons } from '../voice_keys'
+import { voiceKey, voicePad, padButtons, typesText } from '../voice_keys'
+import { own } from './helpers/fixture'
 import {
   DEFAULT_VOICE_INPUT,
   RECORDING,
@@ -57,6 +58,7 @@ describe('the mic gate', () => {
     expect(gate.open()).toBe(true)
     gate.release('talk', 'Space')
     time.advance(249)
+    gate.configure(ptt(250))
     expect(gate.open()).toBe(true)
     time.advance(1)
     expect(gate.open()).toBe(false)
@@ -278,6 +280,19 @@ describe('voice keybinds', () => {
     expect(gate.open()).toBe(true)
   })
 
+  test('reloading the same settings keeps push to mute held until key up', () => {
+    const gate = activity()
+    const input = gate.settings()
+    const states: boolean[] = []
+    gate.subscribe(() => states.push(gate.open()))
+    voiceKey(gate, 'down', press('F13'), false, () => {})
+    gate.configure(VOICE_INPUT.decode(VOICE_INPUT.encode(input)))
+    expect(gate.open()).toBe(false)
+    expect(gate.settings()).toBe(input)
+    voiceKey(gate, 'up', press('F13'), false, () => {})
+    expect(states).toEqual([false, true])
+  })
+
   test('a press action runs once per press, only in a call', () => {
     const gate = activity()
     const ran: string[] = []
@@ -290,6 +305,37 @@ describe('voice keybinds', () => {
     expect(voiceKey(gate, 'down', { ...m, repeat: true }, false, act)).toBe(true)
     expect(ran).toEqual(['toggleMute'])
     expect(voiceKey(gate, 'down', m, false, null)).toBe(false)
+  })
+
+  test('date and time fields keep digits bound to call actions', () => {
+    class Input extends EventTarget {
+      type = 'text'
+    }
+    const constructors = {
+      HTMLElement: EventTarget,
+      HTMLInputElement: Input,
+      HTMLTextAreaElement: class extends EventTarget {},
+    }
+    for (const [name, value] of Object.entries(constructors)) {
+      own(Object.getOwnPropertyDescriptor(globalThis, name), previous => {
+        if (previous) Object.defineProperty(globalThis, name, previous)
+        else Reflect.deleteProperty(globalThis, name)
+      })
+      Object.defineProperty(globalThis, name, { value, configurable: true })
+    }
+    const field = new Input()
+    const gate = activity()
+    const digit = press('Digit2')
+    gate.configure(addBind(gate.settings(), 'toggleMute', keyBind(digit)))
+    const ran: string[] = []
+    const down = () => voiceKey(gate, 'down', digit, typesText(field), action => ran.push(action))
+    for (const type of ['date', 'time', 'datetime-local', 'month', 'week']) {
+      field.type = type
+      expect(down()).toBe(false)
+    }
+    field.type = 'checkbox'
+    expect(down()).toBe(true)
+    expect(ran).toEqual(['toggleMute'])
   })
 
   test('gamepad buttons hold and press', () => {

@@ -79,6 +79,7 @@ export const mentionCandidates = (content: string, max = CANDIDATES_MAX): string
 // Names worth fetching member info for so pills can render: the first `perAt` candidates of
 // each of the first `ats` mentions. Rendering itself checks every candidate.
 export const mentionLookups = (content: string, perAt = 3, ats = MENTION_MAX): string[] => {
+  if (!content.includes('@')) return []
   const out = new Set<string>()
   const taken = new Map<number, number>()
   for (const { at, name } of scanCandidates([...maskCode(content)])) {
@@ -99,6 +100,7 @@ export const splitKnownMentions = <T>(
   text: string,
   lookup: (username: string) => T | undefined
 ): KnownPart<T>[] => {
+  if (!text.includes('@')) return [{ text, user: null }]
   const chars = [...text]
   const hits = new Map<number, { end: number; user: T }>()
   for (const { at, end, name } of scanCandidates(chars)) {

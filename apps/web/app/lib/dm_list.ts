@@ -163,11 +163,17 @@ export const arrangeDms = <T extends ConversationLike>(
         !waits(d))
   )
   const sort = prefs.sort
-  const sorted = sort === 'custom' ? shown : [...shown].sort(compare(sort))
-  if (!prefs.unreadTop) return sorted
-  const first = sort === 'custom' ? [] : sorted.filter(d => d.is_self)
-  const rest = sorted.filter(d => !first.includes(d))
-  return [...first, ...rest.filter(d => unread(d)), ...rest.filter(d => !unread(d))]
+  if (sort !== 'custom') shown.sort(compare(sort))
+  if (!prefs.unreadTop) return shown
+  const first: T[] = []
+  const marked: T[] = []
+  const rest: T[] = []
+  for (const d of shown) {
+    if (sort !== 'custom' && d.is_self) first.push(d)
+    else if (unread(d)) marked.push(d)
+    else rest.push(d)
+  }
+  return first.concat(marked, rest)
 }
 
 // The rows the list shows: `tail` is the open DM while it waits for its page.
@@ -229,26 +235,21 @@ export const setDmFriend = <
 
 export const UNREAD_DMS_MAX = 100
 
-export const unreadDmIds = (
+// The newest unread DMs to load by id, and whether they fit without paging.
+export const unreadDms = (
   reads: Record<string, { lastRead: number; latest: number }>,
   cap = UNREAD_DMS_MAX
-): number[] =>
-  Object.entries(reads)
-    .flatMap(([scope, r]): [number, number][] => {
-      const id = Number(scope.slice(1))
-      return scope[0] === 'd' && r.latest > r.lastRead && Number.isSafeInteger(id) && id > 0
-        ? [[id, r.latest]]
-        : []
-    })
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, cap)
-    .map(([id]) => id)
-
-// Every unread DM is in the unread list and few enough to load by id, so Unread only needs no pages.
-export const unreadListed = (
-  reads: Record<string, { lastRead: number; latest: number }>,
-  cut: boolean
-): boolean => !cut && unreadDmIds(reads, UNREAD_DMS_MAX + 1).length <= UNREAD_DMS_MAX
+) => {
+  const unread: [number, number][] = []
+  for (const scope of Object.keys(reads)) {
+    if (scope[0] !== 'd') continue
+    const { latest, lastRead } = reads[scope]
+    const id = Number(scope.slice(1))
+    if (latest > lastRead && Number.isSafeInteger(id) && id > 0) unread.push([id, latest])
+  }
+  unread.sort((a, b) => b[1] - a[1])
+  return { ids: unread.slice(0, cap).map(([id]) => id), complete: unread.length <= cap }
+}
 
 // What your DM with yourself says while it is empty.
 export const SELF_DM_TITLE = 'Your personal space'

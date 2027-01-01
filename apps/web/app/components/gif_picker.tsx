@@ -113,7 +113,6 @@ function OnlinePanel({
     [q],
     { delayMs: q ? 300 : 0 }
   )
-  if (missingProvider && configure) return <ProviderSetup configure={configure} />
   const pick = useCallback(
     (url: GifLink) => {
       if (online.pick(url)) onPicked()
@@ -121,6 +120,7 @@ function OnlinePanel({
     },
     [online, onPicked]
   )
+  if (missingProvider && configure) return <ProviderSetup configure={configure} />
   return (
     <Stack gap="xs" data-online-gifs>
       <input

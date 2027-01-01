@@ -41,7 +41,13 @@ import { SettingNotes, SettingRow, SettingSwitch } from '../settings_fields'
 import { Button, CheckRow, IconButton, RadioRow, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
-import { ConfigTrouble, useConfigStore, useControl, usePinned } from './config_state'
+import {
+  ConfigTrouble,
+  useConfigStore,
+  useControl,
+  usePinned,
+  useSettingDraft,
+} from './config_state'
 import { SourceNote } from './source'
 import { ServerPolicies } from './fed_policies'
 import { notAName } from '../../lib/names'
@@ -152,17 +158,11 @@ function NumberControl({ row }: { row: NumberRow }) {
   const stored = useStore(s =>
     Number(settingOf(siteDefaults(s), row.key) ?? privateControl?.value ?? 0)
   )
-  const updateSettings = useStore(s => s.updateSettings)
   const askConfirm = useStore(s => s.askConfirm)
-  const [text, setText] = useState(String(stored))
-  const [seen, setSeen] = useState(stored)
-  const [error, setError] = useState<string | null>(null)
+  const { draft, setDraft, busy, error, fail, save } = useSettingDraft<string>()
   const pinned = usePinned(row.key)
   const id = useId()
-  if (seen !== stored) {
-    setSeen(stored)
-    setText(String(stored))
-  }
+  const text = draft ?? String(stored)
   const value = Number(text)
   const valid =
     text.trim() !== '' && Number.isInteger(value) && value >= row.min && value <= row.max
@@ -170,12 +170,11 @@ function NumberControl({ row }: { row: NumberRow }) {
     <form
       onSubmit={e => {
         e.preventDefault()
-        if (!valid) return setError(`Enter ${row.min} to ${row.max} ${row.unit}.`)
-        setError(null)
-        const save = () => void updateSettings(patchOf(row.key, value))
+        if (!valid) return fail(`Enter ${row.min} to ${row.max} ${row.unit}.`)
+        const apply = () => save(patchOf(row.key, value))
         const warning = saveWarning(row.key, String(stored), String(value))
-        if (warning === null) return save()
-        askConfirm({ title: 'Lower the Limit', body: warning, confirm: 'Save', action: save })
+        if (warning === null) return apply()
+        askConfirm({ title: 'Lower the Limit', body: warning, confirm: 'Save', action: apply })
       }}
     >
       <SettingRow
@@ -194,7 +193,7 @@ function NumberControl({ row }: { row: NumberRow }) {
               max={row.max}
               value={text}
               disabled={pinned}
-              onChange={e => setText(e.target.value)}
+              onChange={e => setDraft(e.target.value)}
               named="outside"
             />
             <span className="text-sm wrap-anywhere text-on-surface-variant">{row.unit}</span>
@@ -202,7 +201,7 @@ function NumberControl({ row }: { row: NumberRow }) {
               type="submit"
               variant="filled"
               size="md"
-              disabled={pinned || !valid || value === stored}
+              disabled={pinned || busy || !valid || value === stored}
             >
               Save
             </Button>
@@ -323,15 +322,10 @@ function SwitchControl({ row }: { row: SwitchRow }) {
 function NamesControl({ row }: { row: AdminRow }) {
   const codes = row.key === 'vanity_codes_blocked'
   const control = useControl(row.key)
-  const updateSettings = useStore(s => s.updateSettings)
-  const [text, setText] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const { draft, setDraft, busy, error, fail, save } = useSettingDraft<string>()
+  const text = draft ?? ''
   const pinned = locked(control)
   const list = listOf(control?.value)
-  const save = (next: string[]) => {
-    setError(null)
-    void updateSettings(patchOf(row.key, next))
-  }
   return (
     <SettingRow
       title={row.label}
@@ -367,8 +361,10 @@ function NamesControl({ row }: { row: AdminRow }) {
                       label="Remove from the list"
                       size="sm"
                       data-icon-only
-                      disabled={pinned}
-                      onClick={() => save(removeEntry(list, i))}
+                      disabled={pinned || busy}
+                      onClick={() =>
+                        save(patchOf(row.key, removeEntry(list, i)), { keepDraft: true })
+                      }
                     />
                   </Surface>
                 ))}
@@ -381,24 +377,19 @@ function NamesControl({ row }: { row: AdminRow }) {
               onSubmit={e => {
                 e.preventDefault()
                 const edit = codes ? addCodePattern(list, text) : addCreator(list, text)
-                setError(edit.error)
-                if (edit.error !== null) return
-                setText('')
-                save(edit.list)
+                if (edit.error !== null) return fail(edit.error)
+                save(patchOf(row.key, edit.list))
               }}
             >
               <NameInput
                 value={text}
                 disabled={pinned}
-                onChange={e => {
-                  setError(null)
-                  setText(e.target.value)
-                }}
+                onChange={e => setDraft(e.target.value)}
                 placeholder={codes ? 'Code or prefix*' : 'Username or server:role'}
                 aria-label={codes ? 'Add a blocked invite code' : 'Add a person or role'}
                 className={`${fieldCls} basis-40 disabled:opacity-50`}
               />
-              <Button type="submit" disabled={pinned}>
+              <Button type="submit" disabled={pinned || busy}>
                 Add
               </Button>
             </Row>
@@ -470,15 +461,14 @@ function P2pAll() {
 
 function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) {
   const control = useControl(row.key)
-  const save = useStore(s => s.updateSettings)
-  const [draft, setDraft] = useState<string | null>(null)
+  const { draft, setDraft, busy, error, save } = useSettingDraft<string>()
   const id = useId()
   const off = !control || locked(control)
   return (
     <form
       onSubmit={e => {
         e.preventDefault()
-        if (draft !== null) void save(patchOf(row.key, draft)).then(() => setDraft(null))
+        if (draft !== null) save(patchOf(row.key, draft))
       }}
     >
       <SettingRow
@@ -498,11 +488,12 @@ function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) 
               onChange={e => setDraft(e.target.value)}
               disabled={off}
             />
-            <Button type="submit" disabled={off || draft === null}>
+            <Button type="submit" disabled={off || busy || draft === null}>
               Save
             </Button>
           </Row>
         }
+        notes={<FieldError message={error} />}
       />
     </form>
   )

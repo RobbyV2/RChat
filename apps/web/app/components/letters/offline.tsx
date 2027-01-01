@@ -293,6 +293,7 @@ export function OfflineLetters({ cold, onClose }: { cold?: string; onClose?: () 
     }
   }
   const choose = (slot: PeerSlot | null) => {
+    if (slot?.ik === peer?.ik && !chosen && !query) return
     setPeer(slot)
     setView(null)
     setChosen(null)

@@ -8,6 +8,7 @@ import { chromium, firefox, webkit, type Locator } from 'playwright-core'
 import type { InboxItem } from '../apps/web/app/lib/types'
 import { browserFixture } from './browser_fixture'
 import { measure } from './layout_audit_measure'
+import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
 
 const js = await browserFixture('account_inbox')
@@ -106,6 +107,7 @@ for (const engine of engines) {
           deviceScaleFactor: engine === firefox ? (scheme === 'dark' ? 1.5 : 1.25) : 1,
         })
         page.setDefaultTimeout(5000)
+        page.setDefaultNavigationTimeout(30000)
         const errors: Error[] = []
         page.on('pageerror', error => {
           console.error(error)
@@ -320,6 +322,10 @@ for (const engine of engines) {
         }
         const hit = (item: Locator) => item.getByRole('button').first()
         assert.equal(await checks.count(), 2)
+        const { audit } = await measure(page)
+        const rows = audit.filter(n => n.label.includes('[data-mail-item]'))
+        assert.equal(rows.filter(n => n.mark).length, 2)
+        assert.deepEqual(auditIssues(rows).map(describeAudit), [])
         await search.press('Control+a')
         assert.equal(await picked(), 0)
         if (hasTouch) await checks.first().tap()

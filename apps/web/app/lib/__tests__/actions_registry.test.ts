@@ -22,7 +22,7 @@ import { buildSections, flatItems, type ResultCtx } from '../palette_results'
 import { closePalette, openPaletteAt, usePaletteUi } from '../palette_store'
 import { resetSessionCaches, useStore, type ConfirmRequest } from '../store'
 import type { RChatState } from '../store_types'
-import { me, member, msg, paged, serverDetail, user } from './fixtures'
+import { dmWith, me, member, msg, paged, serverDetail, textChannel, user } from './fixtures'
 import { importsOf, packagesOf } from './import_graph'
 import { menuOf } from './helpers/menu'
 
@@ -475,26 +475,9 @@ test('refreshCtx: on the open, caught-up list, a message above its window is gon
 })
 
 test('refreshCtx: channels, categories and DMs on fresh state, or gone', () => {
-  const general = {
-    id: 1,
-    name: 'general',
-    kind: 'text' as const,
-    slowmode_seconds: 0,
-    category_id: null,
-    my_perms: null,
-    topic: null,
-  }
+  const general = { ...textChannel(1), name: 'general' }
   const talk = { id: 2, name: 'Talk', position: 0 }
-  const bobDm = {
-    id: 9,
-    other: user('bob'),
-    is_self: false,
-    closed: false,
-    friend: false,
-    last_message_at: null,
-    last_message_id: null,
-    seal: { forced: false, on: false },
-  }
+  const bobDm = dmWith(9, user('bob'))
   const chan: Target = { kind: 'channel', server: 's', channel: general }
   const cat: Target = { kind: 'category', server: 's', category: talk }
   const dm: Target = { kind: 'dm', dm: bobDm, where: 'sidebar' }
@@ -538,25 +521,8 @@ test('a gone action or an unavailable one is not available', async () => {
 })
 
 test('ctxFor resolves the open place, or the place the target names', () => {
-  const general = {
-    id: 1,
-    name: 'general',
-    kind: 'text' as const,
-    slowmode_seconds: 0,
-    category_id: null,
-    my_perms: null,
-    topic: null,
-  }
-  const bobDm = {
-    id: 9,
-    other: user('bob'),
-    is_self: false,
-    closed: false,
-    friend: false,
-    last_message_at: null,
-    last_message_id: null,
-    seal: { forced: false, on: false },
-  }
+  const general = { ...textChannel(1), name: 'general' }
+  const bobDm = dmWith(9, user('bob'))
   useStore.setState({
     servers: { s: serverDetail('s', { channels: [general] }) },
     dms: [bobDm],
@@ -595,6 +561,31 @@ test('ctxFor resolves the open place, or the place the target names', () => {
   expect(ctx('menu', { kind: 'dm', dm: bobDm, where: 'sidebar' }).dm).toBe(bobDm)
   useStore.setState({ panel: { kind: 'thread', root: msg(3) } })
   expect(currentList(useStore.getState())).toBe('t3')
+})
+
+test('targets choose their list and member independently of the open thread and profile', () => {
+  const channel = textChannel(1)
+  const carol = user('carol')
+  useStore.setState({
+    ...openC1,
+    servers: { s: serverDetail('s', { channels: [channel] }) },
+    panel: { kind: 'thread', root: msg(3) },
+    profile: { user: carol, server: null, x: 0, y: 0 },
+  })
+  const check = (t: Target, list: string | null, member: typeof carol | null) =>
+    expect(ctx('menu', t)).toMatchObject({ server: 's', channel, list, member })
+  check({ kind: 'header', list: null, search: false }, null, carol)
+  check({ kind: 'selection', list: 'd9' }, 'd9', carol)
+  check({ kind: 'embed', message: msg(8), ord: 0, banner: false }, 'c1', carol)
+  check({ kind: 'voice_guest', server: 's', name: 'guest' }, 't3', null)
+  const other = ctx('menu', { kind: 'server', server: 'other', folder: null, at: 0 })
+  expect(other).toMatchObject({ server: 'other', channel: null, list: 't3', member: carol })
+  const peer = ctx('menu', { kind: 'p2p_home' })
+  expect(peer).toMatchObject({ server: 's', channel, list: 't3', member: null })
+  const dm = dmWith(9, user('bob'))
+  useStore.setState({ view: { kind: 'dm', dmId: 9 }, dms: [dm], panel: null })
+  const fresh = refreshCtx(peer)
+  expect(fresh).toMatchObject({ server: null, channel: null, dm, list: 'd9', member: null })
 })
 
 test('palette rows come from the registry, without duplicates', () => {

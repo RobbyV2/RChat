@@ -82,29 +82,177 @@ async fn queued(db: &Db) -> i64 {
         .unwrap()
 }
 
+async fn followed_post(db: &Db, uid: i64) -> i64 {
+    let post: i64 = sqlx::query_scalar(
+        "INSERT INTO profile_posts(author,author_uid,body,audience,created_at)
+         VALUES('alice',$1,'original','public',$2) RETURNING id",
+    )
+    .bind(uid)
+    .bind(NOW)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ap_follows(local_uid,remote,direction,state,activity,created_at)
+         SELECT $1,id,'in','accepted',id || '/follow',0 FROM ap_actors",
+    )
+    .bind(uid)
+    .execute(db)
+    .await
+    .unwrap();
+    post
+}
+
+async fn publish_post(db: &Db, post: i64) {
+    let mut tx = db::begin_write(db).await.unwrap();
+    sqlx::query("INSERT INTO profile_post_publications(post_id,activitypub) VALUES($1,1)")
+        .bind(post)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    changed(&mut tx, "alice", post, "create", NOW)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn edit_post(state: &AppState, post: i64, text: &str) {
+    state.clock.advance(1);
+    let now = state.clock.unix();
+    let mut tx = db::begin_write(&state.db).await.unwrap();
+    sqlx::query("UPDATE profile_posts SET body=$1,edited_at=$2 WHERE id=$3")
+        .bind(text)
+        .bind(now)
+        .bind(post)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    changed(&mut tx, "alice", post, "update", now)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn prepared(state: &AppState, job: &Job) -> Value {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use tower::ServiceExt;
+
+    let (_, body) = job.prepare(state).await.unwrap().unwrap();
+    let sent: Value = serde_json::from_slice(&body).unwrap();
+    let path = sent["id"].as_str().unwrap().strip_prefix(BASE).unwrap();
+    let response = routes()
+        .with_state(state.clone())
+        .oneshot(Request::get(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), MAX_PAYLOAD).await.unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), sent);
+    sent
+}
+
+#[tokio::test]
+async fn edits_reach_each_follower_as_one_current_create_or_update() {
+    for (state, temp) in each_db("ap_pending_create").await {
+        let (state, uid, bob) = setup(state).await;
+        let db = &state.db;
+        let carol = "https://peer.example/users/carol";
+        sqlx::query(
+            "INSERT INTO ap_actors(id,host,username,name,inbox,key_id,public_key,fetched_at)
+             SELECT $1,host,'carol','Carol',inbox,$2,public_key,fetched_at FROM ap_actors WHERE id=$3",
+        )
+        .bind(carol)
+        .bind(format!("{carol}#main-key"))
+        .bind(&bob.id)
+        .execute(db)
+        .await
+        .unwrap();
+        let post = followed_post(db, uid).await;
+        publish_post(db, post).await;
+        edit_post(&state, post, "first edit").await;
+        assert_eq!(queued(db).await, 2);
+        let now = state.clock.unix();
+        let first = claim(db, now).await.unwrap().pop().unwrap();
+        assert_eq!(first.remote, bob.id);
+        let sent = prepared(&state, &first).await;
+        assert_eq!(sent["type"], "Create");
+        assert_eq!(sent["object"]["content"], "<p>first edit</p>");
+        settle(db, &first, Outcome::Delivered, now).await.unwrap();
+
+        edit_post(&state, post, "second edit").await;
+        edit_post(&state, post, "latest").await;
+        assert_eq!(queued(db).await, 2);
+        let now = state.clock.unix();
+        let update = claim(db, now).await.unwrap().pop().unwrap();
+        assert_eq!(update.remote, bob.id);
+        let edited = prepared(&state, &update).await;
+        assert_eq!(edited["type"], "Update");
+        assert_eq!(edited["object"]["id"], sent["object"]["id"]);
+        assert_eq!(edited["object"]["content"], "<p>latest</p>");
+        settle(db, &update, Outcome::Delivered, now).await.unwrap();
+        let create = claim(db, now).await.unwrap().pop().unwrap();
+        assert_eq!(create.remote, carol);
+        let initial = prepared(&state, &create).await;
+        assert_eq!(initial["type"], "Create");
+        assert_ne!(initial["id"], edited["id"]);
+        assert_eq!(initial["object"], edited["object"]);
+        settle(db, &create, Outcome::Delivered, now).await.unwrap();
+        assert_eq!(queued(db).await, 0);
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn a_pending_create_is_bound_to_the_original_follow() {
+    for (state, temp) in each_db("ap_pending_follow").await {
+        let (state, uid, _) = setup(state).await;
+        let db = &state.db;
+        let post = followed_post(db, uid).await;
+        publish_post(db, post).await;
+        sqlx::query("UPDATE ap_follows SET activity='replacement'")
+            .execute(db)
+            .await
+            .unwrap();
+        edit_post(&state, post, "edit").await;
+        assert_eq!(queued(db).await, 1);
+        let job = claim(db, state.clock.unix()).await.unwrap().pop().unwrap();
+        assert_eq!(job.kind, "Update");
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn withdrawal_replaces_an_edited_post_waiting_for_first_delivery() {
+    for (state, temp) in each_db("ap_pending_withdrawal").await {
+        let (state, uid, _) = setup(state).await;
+        let db = &state.db;
+        let post = followed_post(db, uid).await;
+        publish_post(db, post).await;
+        edit_post(&state, post, "edit").await;
+        let now = state.clock.unix();
+        let mut tx = db::begin_write(db).await.unwrap();
+        changed(&mut tx, "alice", post, "delete", now)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(queued(db).await, 1);
+        let delete = claim(db, now).await.unwrap().pop().unwrap();
+        let sent = prepared(&state, &delete).await;
+        assert_eq!(sent["type"], "Delete");
+        assert_eq!(sent["object"]["type"], "Tombstone");
+        temp.done(state).await;
+    }
+}
+
 #[tokio::test]
 async fn consent_is_transactional_and_only_current_revisions_can_leave() {
     for (state, temp) in each_db("ap_publication_consent").await {
         let (state, uid, peer) = setup(state).await;
         let db = &state.db;
-        let post: i64 = sqlx::query_scalar(
-            "INSERT INTO profile_posts(author,author_uid,body,audience,created_at)
-             VALUES('alice',$1,'original','public',$2) RETURNING id",
-        )
-        .bind(uid)
-        .bind(NOW)
-        .fetch_one(db)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO ap_follows(local_uid,remote,direction,state,activity,created_at)
-            VALUES($1,$2,'in','accepted','follow',0)",
-        )
-        .bind(uid)
-        .bind(&peer.id)
-        .execute(db)
-        .await
-        .unwrap();
+        let post = followed_post(db, uid).await;
         let mut tx = db::begin_write(db).await.unwrap();
         changed(&mut tx, "alice", post, "create", NOW)
             .await
@@ -137,16 +285,7 @@ async fn consent_is_transactional_and_only_current_revisions_can_leave() {
         );
         tx.rollback().await.unwrap();
         assert_eq!(queued(db).await, 0);
-        let mut tx = db::begin_write(db).await.unwrap();
-        sqlx::query("INSERT INTO profile_post_publications(post_id,activitypub) VALUES($1,1)")
-            .bind(post)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        changed(&mut tx, "alice", post, "create", NOW)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
+        publish_post(db, post).await;
         let create = claim(db, NOW).await.unwrap().pop().unwrap();
         assert_eq!(create.activity.len(), 32);
         assert!(create.payload.is_none());

@@ -103,7 +103,7 @@ async fn collect(
     }
     let mut removed = 0;
     loop {
-        let (ids, _) = sweep_batch(db, at).await?;
+        let (ids, _) = sweep_batch(db, at, false).await?;
         removed += ids.len() as u64;
         let mut failures = 0;
         for id in &ids {

@@ -209,8 +209,8 @@ export class Gossip {
   private since = new Map<Session, number>()
   // The longest session each identity had with us that ended (the latest UPS_KEPT identities).
   private ups = new Map<string, number>()
-  private timers: unknown[] = []
-  private stopped = false
+  private timers: Set<unknown> | null = new Set()
+  private started = false
 
   constructor(private deps: GossipDeps) {
     this.limits = { ...GOSSIP, ...LOCAL.gossip, ...deps.limits }
@@ -229,25 +229,39 @@ export class Gossip {
     this.salt = String(deps.random())
   }
 
-  start() {
-    this.stopped = false
-    const every = (ms: number, fn: () => void) => {
-      const run = () => {
-        if (this.stopped) return
-        fn()
-        this.timers.push(this.deps.clock.set(run, ms))
-      }
-      this.timers.push(this.deps.clock.set(run, ms))
+  private schedule(ms: number, fn: () => void, repeat = false) {
+    const timers = this.timers
+    if (!timers) return
+    let handle: unknown
+    const arm = () => {
+      handle = this.deps.clock.set(run, ms)
+      timers.add(handle)
     }
-    every(this.limits.tickMs, () => this.tick())
-    every(this.limits.presenceMs, () => this.sendPresence())
-    every(this.limits.resampleMs, () => this.resample())
+    const run = () => {
+      if (this.timers !== timers) return
+      timers.delete(handle)
+      fn()
+      // A tick can stop the overlay and start a new one.
+      if (repeat && this.timers === timers) arm()
+    }
+    arm()
+  }
+
+  start() {
+    if (this.started) return
+    this.started = true
+    this.timers ??= new Set()
+    this.schedule(this.limits.tickMs, () => this.tick(), true)
+    this.schedule(this.limits.presenceMs, () => this.sendPresence(), true)
+    this.schedule(this.limits.resampleMs, () => this.resample(), true)
   }
 
   stop() {
-    this.stopped = true
-    for (const t of this.timers) this.deps.clock.clear(t)
-    this.timers = []
+    const timers = this.timers
+    if (!timers) return
+    this.started = false
+    this.timers = null
+    for (const t of timers) this.deps.clock.clear(t)
     for (const t of this.typers.values()) this.deps.clock.clear(t.timer)
     this.typers.clear()
     for (const t of this.relays.values()) this.deps.clock.clear(t)
@@ -523,12 +537,10 @@ export class Gossip {
   // Ends every link of a room (we left it), after a moment, so our last events still go out.
   leave(room: string) {
     this.overlay.leave(room)
-    this.timers.push(
-      this.deps.clock.set(() => {
-        if (this.deps.rooms().includes(room)) return
-        for (const l of this.deps.links(room)) this.drop(l.session, room)
-      }, this.limits.leaveMs)
-    )
+    this.schedule(this.limits.leaveMs, () => {
+      if (this.deps.rooms().includes(room)) return
+      for (const l of this.deps.links(room)) this.drop(l.session, room)
+    })
   }
 
   private closed(s: Session) {
@@ -664,7 +676,7 @@ export class Gossip {
   // Newcomers heard by gossip go on within a second.
   private relays = new Map<string, unknown>()
   private relaySoon(room: string) {
-    if (this.relays.has(room)) return
+    if (!this.timers || this.relays.has(room)) return
     this.relays.set(
       room,
       this.deps.clock.set(() => {
@@ -898,6 +910,7 @@ export class Gossip {
   // Shows or stops showing a typer in a place (a channel, or `{channel}#{root}`); true when that
   // changed.
   private typed(room: string, place: string, ik: string, on: boolean) {
+    if (!this.timers) return false
     const key = `${room}\n${place}\n${ik}`
     const cur = this.typers.get(key)
     if (cur) this.deps.clock.clear(cur.timer)

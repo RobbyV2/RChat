@@ -1,12 +1,12 @@
 'use client'
 
 import { ArrowLeft, SlidersHorizontal } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useStore } from '../../lib/client/react'
 import { accountLabel } from '../../lib/names'
 import { useLive, useWatch } from '../../lib/place/react'
 import { unloadedAccounts, type UnloadedAccount } from '../../lib/server_browser/accounts'
-import { connected, watchConnection } from '../../lib/server_browser/offline'
+import { connectivity } from '../../lib/platform/offline_status'
 import { clearFilter, type Filter, type Focus, type Order } from '../../lib/server_browser/catalog'
 import { browserSource, type BrowserCard, type MoreServers } from '../../lib/server_browser/source'
 import { Button, Chip, IconButton } from '../controls'
@@ -154,7 +154,7 @@ const cardSelector = 'button[data-server-card]'
 
 export function ServerBrowser({ back }: { back(): void }) {
   const actors = useHomeActors()
-  const online = useSyncExternalStore(watchConnection, connected, connected)
+  const online = useLive(connectivity)
   const streamer = useStore(s => s.streamer)
   const byKey = useMemo(() => new Map(actors.map(actor => [actor.key, actor])), [actors])
   // Re-project optional network-backed blocks when connectivity changes.

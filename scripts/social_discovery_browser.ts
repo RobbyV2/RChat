@@ -214,6 +214,37 @@ async function profileRoles(page: Page, frame: string, touch: boolean) {
   }
 }
 
+async function federatedDrafts(page: Page) {
+  await page.goto('https://garden.test/?activitypub', { timeout: 20000 })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const report = page.getByRole('textbox', { name: 'Reason for reporting' })
+  const reply = page.getByRole('textbox', { name: 'Public reply' })
+  await button('Report post').click()
+  await report.fill('Private note')
+  await button('Like').click()
+  await button('Undo like').waitFor()
+  assert.equal(await report.inputValue(), 'Private note')
+  await button('Send report').click()
+  await report.waitFor({ state: 'detached' })
+
+  await button('Boost').click()
+  await button('Boost publicly').click()
+  await button('Undo boost').waitFor()
+  await button('Reply').click()
+  assert.equal(await reply.inputValue(), '')
+  await reply.fill('Public response')
+  await button('Undo like').click()
+  await button('Like').waitFor()
+  assert.equal(await reply.inputValue(), 'Public response')
+  await button('Undo boost').click()
+  await button('Boost').waitFor()
+  assert.equal(await reply.inputValue(), 'Public response')
+  await button('Reply publicly').click()
+  await reply.waitFor({ state: 'detached' })
+  await button('Reply').click()
+  assert.equal(await reply.inputValue(), '')
+}
+
 async function navigation(page: Page) {
   await page.goto('https://garden.test/?navigation', { timeout: 20000 })
   const nav = page.getByRole('navigation', { name: 'Phone navigation' })
@@ -496,6 +527,7 @@ try {
       await dialog.waitFor({ state: 'hidden' })
       if (width === 1280 || width === 390 || (width === 320 && scale === 2))
         await profileRoles(page, frame, width < 500)
+      if (width === 1280 || width === 390) await federatedDrafts(page)
       if (width === 320 && scale === 2) await navigation(page)
       assert.deepEqual(errors, [])
     } finally {

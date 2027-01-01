@@ -1,5 +1,6 @@
 import type { Cancel, Time } from '../clock'
 import type { AccountSession } from '../client/session'
+import { connectivity } from '../platform/offline_status'
 
 export interface QueuedLetter {
   id: string
@@ -24,11 +25,11 @@ export class DeviceQueue {
   private tasks = new Map<string, Task>()
   private listeners = new Set<() => void>()
   private snapshot: readonly QueuedLetter[] = []
+  private unwatch?: Cancel
   constructor(
     private clock: Time,
     private session: AbortSignal,
-    private online: () => boolean = () =>
-      typeof navigator === 'undefined' || navigator.onLine !== false
+    private online = connectivity.get
   ) {
     session.addEventListener(
       'abort',
@@ -48,8 +49,22 @@ export class DeviceQueue {
     }
   }
   get = () => this.snapshot
+  private reconnect = () => {
+    if (!this.online()) return
+    for (const task of this.tasks.values()) {
+      if (task.row.status !== 'offline') continue
+      task.cancel?.()
+      this.arm(task)
+    }
+  }
   private changed() {
     this.snapshot = Array.from(this.tasks.values(), t => ({ ...t.row })).sort((a, b) => a.at - b.at)
+    if (this.snapshot.some(t => t.status === 'offline'))
+      this.unwatch ??= connectivity.subscribe(this.reconnect)
+    else {
+      this.unwatch?.()
+      this.unwatch = undefined
+    }
     for (const listener of this.listeners) listener()
   }
   add(at: number, kind: QueuedLetter['kind'], subject: string, send: () => Promise<unknown>) {
@@ -117,11 +132,11 @@ export class DeviceQueue {
       return
     }
     if (!this.online()) {
+      task.cancel = this.clock.after(15_000, () => this.arm(task))
       if (task.row.status !== 'offline') {
         task.row.status = 'offline'
         this.changed()
       }
-      task.cancel = this.clock.after(15_000, () => this.arm(task))
       return
     }
     const send = task.send

@@ -2,12 +2,12 @@ import type { RoleSum, SeparatorSum } from '../acl/summary'
 import { answer, core } from '../core_load'
 import { MOVED_TEXT, MOVING_TEXT } from '../dm'
 import type { ServerCtx } from './context'
-import { ServerError } from './types'
+import { RetryableServerError } from './types'
 
 export async function author(cx: ServerCtx) {
   const author = cx.deps.node.author()
-  if (!author) throw new ServerError(MOVED_TEXT)
-  if (await cx.deps.node.sendingPaused()) throw new ServerError(MOVING_TEXT)
+  if (!author) throw new RetryableServerError(MOVED_TEXT)
+  if (await cx.deps.node.sendingPaused()) throw new RetryableServerError(MOVING_TEXT)
   return author
 }
 

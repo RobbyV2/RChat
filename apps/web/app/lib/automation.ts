@@ -1,5 +1,6 @@
 // The onboarding and automation rules shared with the server (`crates/automation`), in their own
 // module (`crates/automation-wasm`) that a device loads when it first needs them.
+import { moduleLoader } from './module_loader'
 import { builtModule, rulesBase } from './perms_load'
 import type { Rank } from './perms'
 import {
@@ -113,37 +114,11 @@ export interface AutomationModule {
   Guards: new (input: string) => GuardsHandle
 }
 
-let mod: AutomationModule | null = null
-let loading: Promise<void> | null = null
-
-// Resolves once the rules are loaded. A failed load rejects, and a later call tries again.
-export const ready = (
-  load: () => Promise<AutomationModule> = builtModule<AutomationModule>(
-    rulesBase(),
-    AUTOMATION_MODULE
-  )
-): Promise<void> =>
-  (loading ??= load().then(
-    loadedModule => {
-      mod = loadedModule
-    },
-    (e: unknown) => {
-      loading = null
-      throw e
-    }
-  ))
-
-export const loaded = () => mod !== null
-
-export const unload = () => {
-  mod = null
-  loading = null
-}
-
-const rules = (): AutomationModule => {
-  if (!mod) throw new Error(NO_AUTOMATIONS)
-  return mod
-}
+const automation = moduleLoader<AutomationModule>(NO_AUTOMATIONS)
+const loadAutomation = () => builtModule<AutomationModule>(rulesBase(), AUTOMATION_MODULE)()
+export const ready = (load = loadAutomation) => automation.ready(load)
+export const { loaded, unload } = automation
+const rules = automation.get
 
 // Bits are P2P wire bits of the rules version the caller names.
 export interface Standing {

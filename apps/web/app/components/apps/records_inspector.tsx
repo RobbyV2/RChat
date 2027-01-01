@@ -35,6 +35,22 @@ import {
   type RecordContext,
 } from './records_fields'
 
+function RecordJson({ record }: { record: AppRecord }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className={appSummary}>Record JSON</summary>
+      {open && (
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs wrap-anywhere">
+          <Covered what="value">
+            <Masked text={JSON.stringify(record, null, 2)} />
+          </Covered>
+        </pre>
+      )}
+    </details>
+  )
+}
+
 function RecordDetails({
   context,
   collection,
@@ -83,14 +99,7 @@ function RecordDetails({
       <AppSharedWith key={record.version} app={context.app} record={record.id} />
       <ShareRecord app={context.app} record={record} />
       <RecordTools app={context.app} record={record} />
-      <details>
-        <summary className={appSummary}>Record JSON</summary>
-        <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs wrap-anywhere">
-          <Covered what="value">
-            <Masked text={JSON.stringify(record, null, 2)} />
-          </Covered>
-        </pre>
-      </details>
+      <RecordJson record={record} />
     </>
   )
 }

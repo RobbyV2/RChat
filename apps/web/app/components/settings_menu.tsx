@@ -129,7 +129,7 @@ import { FxSettings } from './fx/fx_settings'
 import { useFx } from './fx/fx_layer'
 import { useFunCommands } from './fx/fx_shell'
 import { StyleSettings } from './fx/style_settings'
-import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
+import { Choice, SettingNotes, SettingSwitch, useSettingText } from './settings_fields'
 import { Button, ButtonLink, LinkButton, CheckRow, ListRow, TextField } from './controls'
 import Link from 'next/link'
 import { Row, Stack, Surface, Grid, Lift } from './layout'
@@ -263,18 +263,9 @@ function ServerProfiles() {
 }
 
 function AboutMe({ focus }: { focus: boolean }) {
-  const { store } = useAccount()
   const saved = useStore(s => s.me?.bio ?? '')
   const setBio = useStore(s => s.setBio)
-  const [text, setText] = useState(saved)
-  const [seen, setSeen] = useState(saved)
-  if (seen !== saved) {
-    setSeen(saved)
-    if (text === seen) setText(saved)
-  }
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const { text, edit, save, error, done, busy } = useSettingText(saved)
   const ref = useRef<HTMLTextAreaElement>(null)
   const id = useId()
 
@@ -290,27 +281,6 @@ function AboutMe({ focus }: { focus: boolean }) {
   const over = count > BIO_MAX
   const changed = cleanBio(text) !== saved
 
-  const save = async () => {
-    const invalid = bioError(text)
-    if (invalid) {
-      setError(invalid)
-      return
-    }
-    setBusy(true)
-    const err = await setBio(text)
-    setBusy(false)
-    setError(err)
-    if (err) return
-    setDone(true)
-    setText(store.getState().me?.bio ?? '')
-  }
-
-  const cancel = () => {
-    setText(saved)
-    setError(null)
-    setDone(false)
-  }
-
   return (
     <Stack gap="sm">
       <label htmlFor={id} className="text-sm text-on-surface-variant">
@@ -321,11 +291,7 @@ function AboutMe({ focus }: { focus: boolean }) {
         ref={ref}
         rows={4}
         value={text}
-        onChange={e => {
-          setText(e.target.value)
-          setError(null)
-          setDone(false)
-        }}
+        onChange={e => edit(e.target.value)}
         placeholder="Tell people a little about yourself"
         aria-invalid={over || error !== null}
         aria-describedby={error ? `${id}-count ${id}-error` : `${id}-count`}
@@ -347,14 +313,14 @@ function AboutMe({ focus }: { focus: boolean }) {
         </span>
       </Row>
       <Row gap="sm" wrap justify="end">
-        <Button type="button" onClick={cancel} disabled={text === saved}>
+        <Button type="button" onClick={() => edit(null)} disabled={text === saved}>
           Cancel
         </Button>
         <Button
           variant="filled"
           size="md"
           type="button"
-          onClick={() => void save()}
+          onClick={() => void save(setBio, bioError(text))}
           disabled={busy || over || !changed}
         >
           Save

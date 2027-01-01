@@ -12,6 +12,7 @@ import {
   customSeconds,
 } from '../lib/durations'
 import { useStore } from '../lib/store'
+import { enterKey } from '../lib/keys'
 import { moderationOf } from '../lib/place/moderation'
 import { useWatch } from '../lib/place/react'
 import type { ModerationTarget } from '../lib/store_types'
@@ -251,7 +252,7 @@ export function TimeoutDialog({
             maxLength={TIMEOUT_REASON_MAX}
             onChange={e => setReason(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter') void submit()
+              if (enterKey(e) && !e.repeat) void submit()
             }}
             placeholder="Optional, shown to moderators"
             named="outside"

@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { gifPlays } from '../lib/display'
 import { useDisplay } from '../lib/display_store'
 import { useStore } from '../lib/store'
 import { useMotionAllowed } from '../lib/motion/use_motion'
+import { watchStillFrame } from '../lib/still_frame'
 
 // Whether an animated picture plays here now, with the handlers that tell it the pointer is
 // over it.
@@ -37,27 +38,19 @@ export function StillFrame({
   look: string
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const from = img.current
+  useLayoutEffect(() => {
     const to = canvas.current
-    if (!shown || !from || !to) return
-    const draw = () => {
-      if (from.naturalWidth === 0) return
-      to.width = from.naturalWidth
-      to.height = from.naturalHeight
-      to.getContext('2d')?.drawImage(from, 0, 0)
-    }
-    if (from.complete) draw()
-    from.addEventListener('load', draw)
-    return () => from.removeEventListener('load', draw)
+    if (shown && to) return watchStillFrame(img, to)
   }, [img, shown])
   if (!shown) return null
   return (
     <canvas
       ref={canvas}
+      width={0}
+      height={0}
       aria-hidden
       data-still
-      className={`pointer-events-none absolute inset-0 size-full ${look}`}
+      className={`pointer-events-none absolute inset-0 size-full! ${look}`}
     />
   )
 }

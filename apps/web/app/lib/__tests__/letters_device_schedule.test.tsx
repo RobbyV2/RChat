@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { getEventListeners } from 'node:events'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { DeviceQueue, deviceQueue } from '../letters/device_queue'
 import { delivery } from '../letters/dispatch'
@@ -9,9 +10,55 @@ import { testAccount } from './test_account'
 import { AccountProvider } from '../client/react'
 import { ScheduledLetters } from '../../components/letters/scheduled_letters'
 import { LetterComposer } from '../../components/letters/letter_composer'
-import { ops } from '../asks'
+import { ops, sendTo } from '../asks'
 import { answerOp } from './helpers/api_stub'
-import { sendTo } from '../asks'
+import { own } from './helpers/fixture'
+
+test('reconnecting between the last poll and expiry sends once and releases the poll', async () => {
+  const page = new EventTarget()
+  own(Object.getOwnPropertyDescriptor(globalThis, 'window'), previous => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: page })
+  const clock = new ManualTime()
+  const session = new AbortController()
+  let online = false
+  const queue = new DeviceQueue(clock, session.signal, () => online)
+  let attempts = 0
+  queue.add(clock.now(), 'sealed', '', async () => attempts++)
+  clock.advance(239_000)
+  expect(queue.get()[0].status).toBe('offline')
+  online = true
+  page.dispatchEvent(new Event('online'))
+  page.dispatchEvent(new Event('online'))
+  expect(clock.pending).toBe(0)
+  expect(getEventListeners(page, 'online')).toHaveLength(0)
+  await flush()
+  expect(queue.get()[0].status).toBe('sent')
+  clock.advance(1_000)
+  expect(attempts).toBe(1)
+
+  online = false
+  queue.add(clock.now(), 'sealed', '', async () => attempts++)
+  clock.set(clock.now() + 240_000)
+  online = true
+  page.dispatchEvent(new Event('online'))
+  expect(queue.get()[1].status).toBe('expired')
+  expect(clock.pending).toBe(0)
+
+  online = false
+  queue.add(clock.now(), 'plain', '', async () => attempts++)
+  expect(getEventListeners(page, 'online')).toHaveLength(1)
+  session.abort()
+  expect(getEventListeners(page, 'online')).toHaveLength(0)
+  expect(getEventListeners(page, 'offline')).toHaveLength(0)
+  expect(clock.pending).toBe(0)
+  online = true
+  page.dispatchEvent(new Event('online'))
+  await flush()
+  expect(attempts).toBe(1)
+})
 
 test('device delivery waits for connectivity, runs once and releases a signed-out account', async () => {
   const clock = new ManualTime()

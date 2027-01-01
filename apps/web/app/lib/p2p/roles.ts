@@ -207,25 +207,30 @@ export function memberGroups(
 ) {
   const byName = (a: MemberView, b: MemberView) => a.name.localeCompare(b.name)
   const on = (m: MemberView) => m.online || (m.ik === me && !hiding)
-  const joined = members.filter(m => m.m === 'join')
   const shown = hoistGroups(p2pShown(roles))
-  const groups: MemberGroup[] = []
-  for (const g of shown) {
-    const list = joined.filter(m => groupOf(shown, m.roles) === g.id)
-    const color = roles.find(r => r.id === g.id)?.color ?? null
-    if (list.length)
-      groups.push({
-        key: `r:${g.id}`,
-        label: g.name,
-        color,
-        list: onlineFirst(list, on, m => m.name),
-      })
+  const byRole = new Map<string, MemberView[]>(shown.map(g => [g.id, []]))
+  const online: MemberView[] = []
+  const offline: MemberView[] = []
+  const invited: MemberView[] = []
+  for (const m of members) {
+    if (m.m === 'invite') invited.push(m)
+    if (m.m !== 'join') continue
+    const id = groupOf(shown, m.roles)
+    if (id !== null) byRole.get(id)!.push(m)
+    else if (on(m)) online.push(m)
+    else offline.push(m)
   }
-  const rest = joined.filter(m => groupOf(shown, m.roles) === null)
+  const groups: MemberGroup[] = []
+  for (const { id, name } of shown) {
+    const list = byRole.get(id)!
+    if (!list.length) continue
+    const color = roles.find(r => r.id === id)?.color ?? null
+    groups.push({ key: `r:${id}`, label: name, color, list: onlineFirst(list, on, m => m.name) })
+  }
   const tail: [string, string, MemberView[]][] = [
-    ['online', 'Online', rest.filter(on)],
-    ['offline', 'Offline', rest.filter(m => !on(m))],
-    ['invited', 'Invited', members.filter(m => m.m === 'invite')],
+    ['online', 'Online', online],
+    ['offline', 'Offline', offline],
+    ['invited', 'Invited', invited],
   ]
   for (const [key, label, list] of tail)
     if (list.length) groups.push({ key, label, color: null, list: list.sort(byName) })

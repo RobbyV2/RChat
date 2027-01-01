@@ -472,12 +472,7 @@ pub(crate) async fn command(
         );
         lines.extend(result.access.bindings.iter().map(ToString::to_string));
         if commit {
-            if let Some(cap) = result
-                .changes
-                .iter()
-                .find(|c| c.key == super::upload_expiry::CAP_KEY)
-                && let Err(e) = super::upload_expiry::retime_from_config(db, &cap.to).await
-            {
+            if let Err(e) = super::upload_expiry::retime_pending(db, &config.limits).await {
                 lines.push(format!(
                     "Warning: could not update upload expiry times: {e}"
                 ));

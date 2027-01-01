@@ -34,6 +34,7 @@ import {
   type RChatState,
 } from './store'
 import { arr, bool, int, jsonOr, obj, str, type Schema } from './schema'
+import type { Channel } from './types'
 
 interface HomeState {
   owner: string | null
@@ -155,6 +156,25 @@ export function createHomeStore(acct: AccountSession) {
     key: unknown[]
     value: string
   } | null = null
+  const textScopes = new WeakMap<readonly Channel[], { next: number; scopes: Set<string> }>()
+
+  // Only index as far as the unread channels need. A replacement list starts a new index.
+  const isText = (channels: readonly Channel[], scope: string) => {
+    let index = textScopes.get(channels)
+    if (!index) {
+      index = { next: 0, scopes: new Set() }
+      textScopes.set(channels, index)
+    }
+    if (index.scopes.has(scope)) return true
+    while (index.next < channels.length) {
+      const c = channels[index.next++]
+      if (c.kind !== 'text') continue
+      const key = `c${c.id}`
+      index.scopes.add(key)
+      if (key === scope) return true
+    }
+    return false
+  }
 
   // Home's unread summary as a string, so a selector can compare it cheaply; `parseSummary` reads it.
   const unreadSummaryKey = (s: RChatState): string => {
@@ -162,11 +182,10 @@ export function createHomeStore(acct: AccountSession) {
     if (summaryMemo && summaryMemo.key.every((k, i) => k === key[i])) return summaryMemo.value
     const text = (scope: string) => {
       const detail = s.servers[s.reads[scope]?.server ?? '']
-      return !detail || detail.channels.some(c => c.kind === 'text' && `c${c.id}` === scope)
+      return !detail || isText(detail.channels, scope)
     }
     const counts = unreadChannels(s.reads, scope => scopeUnread(s, scope) && text(scope))
-    const names = new Map((s.me?.servers ?? []).map(x => [x.name, x]))
-    const order = railOrder(s).filter(n => names.has(n))
+    const order = s.me ? railOrder(s) : []
     const rows = unreadRows(
       order.map(name => ({
         name,

@@ -1456,7 +1456,9 @@ body:has([data-phone-shell].h-app) {
 }
 
 @utility inset-visible-viewport {
-  inset: 0 0 max(0px, calc(100dvh - var(--app-height)));
+  --app-covered-bottom: max(env(safe-area-inset-bottom, 0px), calc(100dvh - var(--app-height)));
+  --app-visible-height: calc(100dvh - var(--safe-top) - var(--app-covered-bottom));
+  inset: var(--safe-top) 0 var(--app-covered-bottom);
 }
 
 @utility top-app {
@@ -2161,6 +2163,44 @@ body:has([data-drawer-panel]) .banner-stack {
   }
 }
 
+/* The sticky anchor travels only within its message. The bar hangs above it
+   by 1.25rem and stays 4px inside the scrollport at the top of the list. */
+[data-toolbar-area] {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-index-raised);
+  pointer-events: none;
+  container: message-actions / inline-size;
+}
+
+[data-row-focus]:is(:hover, :focus-within) [data-toolbar-area] > div,
+[data-toolbar-area] > div:has(> [data-open]) {
+  position: sticky;
+  top: calc(1.25rem + 4px);
+}
+
+/* Leave room for the name and time, even with the minimum touch target.
+   Narrow rows offer the remaining actions through More. */
+@container message-actions (width < max(36rem, 576px)) {
+  [data-toolbar] {
+    --quick-actions: none;
+  }
+}
+
+@container message-actions (width < max(29rem, 464px)) {
+  [data-toolbar] {
+    --spare-actions: none;
+  }
+}
+
+[data-toolbar] > [data-quick] {
+  display: var(--quick-actions, inline-flex);
+}
+
+[data-toolbar] > [data-spare] {
+  display: var(--spare-actions, inline-flex);
+}
+
 /* Only an active action bar needs a horizontal scroll area. Keep the hidden
    buttons in the focus order, including on devices with a hardware keyboard. */
 [data-row-focus]:not(:hover, :focus-within) [data-toolbar]:not([data-open]) {
@@ -2290,7 +2330,7 @@ article[aria-labelledby] > footer {
 }
 
 @utility max-h-dvh-* {
-  max-height: calc(var(--app-height) * --value(integer) / 100);
+  max-height: calc(var(--app-visible-height, var(--app-height)) * --value(integer) / 100);
 }
 
 @utility h-titlebar {

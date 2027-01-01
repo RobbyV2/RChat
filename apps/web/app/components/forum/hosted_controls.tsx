@@ -15,10 +15,11 @@ import { useAccount, useStore } from '../../lib/client/react'
 import { postChanged } from '../../lib/forum/hosted'
 import { FORUM_LIMIT } from '../../lib/forum/rules'
 import { followsThread } from '../../lib/notify'
-import { Button, IconButton, Select, TextField } from '../controls'
+import { Button, IconButton, TextField } from '../controls'
 import { Row, Stack } from '../layout'
 import { FieldError } from '../ui'
 import { Pick, Tags } from './fields'
+import { FollowLevel } from './follow_level'
 
 export function hostedTags(tags: ForumTag[]) {
   return tags.map(t => ({
@@ -140,17 +141,7 @@ export function HostedFollow({
   }, [post.following, scope, account])
   return (
     <Row gap="xs" wrap>
-      <Select
-        label="Follow post"
-        labelShown={false}
-        disabled={busy}
-        value={post.following ?? ''}
-        onChange={e => void update(e.currentTarget.value)}
-      >
-        <option value="">Follow post</option>
-        <option value="all">All replies</option>
-        <option value="mentions">Mentions only</option>
-      </Select>
+      <FollowLevel level={post.following} busy={busy} update={update} />
       <FieldError message={error} />
     </Row>
   )

@@ -5,8 +5,9 @@ import { MessagePane } from '../../components/message_pane'
 import { AccountProvider } from '../client/react'
 import { onboardingOf } from '../place/onboarding'
 import { HostedServer } from '../place/place'
+import type { Outgoing } from '../store_types'
 import { ChannelPermBit } from '../types'
-import { me, serverDetail, summary, textChannel } from './fixtures'
+import { dmWith, me, msg, serverDetail, summary, textChannel, user } from './fixtures'
 import { testAccount } from './test_account'
 
 test('an empty conversation shows its title over its line', () => {
@@ -14,6 +15,52 @@ test('an empty conversation shows its title over its line', () => {
   expect(html.indexOf('No messages here yet')).toBeGreaterThan(-1)
   expect(html.indexOf('Say hi.')).toBeGreaterThan(html.indexOf('No messages here yet'))
   expect(html).toContain('text-2xl')
+})
+
+test('the first outgoing message replaces the empty conversation until cancelled', () => {
+  const account = testAccount('reader')
+  const { store } = account
+  const draw = (self: boolean, status: Outgoing['status'] | null) => {
+    const outgoing: Outgoing[] = status
+      ? [
+          {
+            tempId: -1,
+            key: 'd1',
+            status,
+            msg: msg(-1, {
+              dm_id: 1,
+              channel_id: null,
+              author: user('reader'),
+              content: 'First note',
+            }),
+            pending: null,
+            p2pExpiresIn: null,
+            send: () => Promise.reject(new Error('unused')),
+          },
+        ]
+      : []
+    store.setState({
+      view: { kind: 'dm', dmId: 1 },
+      dms: [dmWith(1, user(self ? 'reader' : 'bob'), { is_self: self })],
+      messages: { d1: [] },
+      outbox: { d1: outgoing },
+    })
+    Object.assign(store.getInitialState(), store.getState())
+    return renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <MessagePane onMenu={() => {}} onMembers={() => {}} />
+      </AccountProvider>
+    )
+  }
+  for (const self of [false, true]) {
+    const banner = self ? 'data-self-dm-empty' : 'No messages here yet'
+    for (const status of ['queued', 'sending', 'failed'] as const) {
+      const html = draw(self, status)
+      expect(html).toContain('First note')
+      expect(html).not.toContain(banner)
+    }
+    expect(draw(self, null)).toContain(banner)
+  }
 })
 
 test('an empty channel offers one way to join and prompts only members who can post', () => {

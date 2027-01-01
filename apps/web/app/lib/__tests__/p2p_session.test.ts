@@ -722,6 +722,38 @@ describe('session', () => {
     expect(sa.reason).toBe('timeout')
   })
 
+  test('closing a long-lived session cancels only outstanding timers', async () => {
+    const clock = new ManualClock()
+    const pending = new Set<number>()
+    let expired = 0
+    const { sa, sb } = pair({
+      clock: {
+        now: clock.now,
+        set(fn, ms) {
+          const timer = clock.set(() => {
+            pending.delete(timer)
+            fn()
+          }, ms)
+          pending.add(timer)
+          return timer
+        },
+        clear(timer) {
+          if (!pending.delete(timer as number)) expired++
+          clock.clear(timer)
+        },
+      },
+    })
+    await settle()
+    await clock.advance(LOCAL.session.deadMs * 4)
+    expect(sa.state).toBe('ready')
+    expect(sb.state).toBe('ready')
+    sa.close()
+    await settle()
+    expect(sb.state).toBe('closed')
+    expect(pending.size).toBe(0)
+    expect(expired).toBe(0)
+  })
+
   test('handshake timeout', async () => {
     const { sa, sb, clock } = pair({}, () => null)
     await clock.advance(11_000)

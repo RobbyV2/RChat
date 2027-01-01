@@ -162,10 +162,15 @@ try {
   await button('Join voice').click()
   await on.first().waitFor()
   assert.equal(await on.count(), 2)
-  await page.waitForFunction(() => {
-    const audio = document.querySelector<HTMLAudioElement>('[data-remote-audio]')
-    return audio && !audio.paused && !audio.muted && audio.readyState >= 3
-  })
+  const playback = (active: boolean) =>
+    page.waitForFunction(active => {
+      const audio = document.querySelector<HTMLAudioElement>('[data-remote-audio]')
+      if (!audio) return false
+      return active
+        ? !!audio.srcObject && !audio.paused && !audio.muted && audio.readyState >= 3
+        : audio.srcObject === null && audio.paused
+    }, active)
+  await playback(true)
   const automatic = page.getByRole('switch', { name: 'Start live captions automatically' })
   assert(await automatic.isDisabled())
   await on.first().click()
@@ -205,10 +210,12 @@ try {
   const paused = await phrase()
   await button('Deafen (others see you as muted)').first().click()
   await line.getByText('Captions paused while deafened').waitFor()
+  await playback(false)
   assert.equal(await page.getByText(transcript).count(), 0)
   await late(paused)
   assert.deepEqual((await state()).captures, ['closed'])
   await button('Undeafen').last().click()
+  await playback(true)
   await connected(2)
   await line.getByText('External captions on').waitFor()
 

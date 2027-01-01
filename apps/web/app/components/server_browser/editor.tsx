@@ -1,11 +1,11 @@
 'use client'
 
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useMemo, useState } from 'react'
 import { useClock } from '../../lib/client/react'
 import { fromLive } from '../../lib/load'
 import type { AppTile } from '../../lib/server_browser/apps'
-import { connected, watchConnection } from '../../lib/server_browser/offline'
+import { connectivity } from '../../lib/platform/offline_status'
 import { Refreshed } from '../loaded'
 import { isUnsupported } from '../../lib/place/feature'
 import { constant, type Live } from '../../lib/place/live'
@@ -205,7 +205,10 @@ function Fields({
   }
 }
 
-function Form({ editor, apps = [] }: { editor: PreviewEditor; apps?: AppTile[] }) {
+const hiddenPreview = 'Previews are hidden in streamer mode.'
+type EditorProps = { editor: PreviewEditor; streamer: boolean }
+
+function Form({ editor, streamer, apps }: EditorProps & { apps: AppTile[] }) {
   const [base, setBase] = useState(editor.saved)
   const [draft, setDraft] = useState(base.layout)
   const [audience, setAudience] = useState<Audience>('members')
@@ -217,9 +220,7 @@ function Form({ editor, apps = [] }: { editor: PreviewEditor; apps?: AppTile[] }
   const dirty = !sameLayout(base.layout, draft)
   const stale = !samePreview(base, editor.saved)
   const missing = draft.blocks.some(b => b.kind === 'channel' && !facts.channels.has(b.id))
-  const valid = !!layout && !missing && !stale
-  const blocks = visibleBlocks(draft, facts, audience, mask)
-  const channelIds = Array.from(facts.channels.keys())
+  const valid = !streamer && !!layout && !missing && !stale
   const change = (value: PreviewLayout) => {
     setDraft(value)
     fail(null)
@@ -244,6 +245,9 @@ function Form({ editor, apps = [] }: { editor: PreviewEditor; apps?: AppTile[] }
     }
   }
   const inPage = useUnsaved({ dirty, valid, saving, save, reset })
+  if (streamer) return <Notice line={hiddenPreview} icon="none" />
+  const blocks = visibleBlocks(draft, facts, audience, mask)
+  const channelIds = Array.from(facts.channels.keys())
   return (
     <Stack as="section" gap="md" aria-label="Server preview">
       <Row gap="sm" justify="between" wrap>
@@ -379,19 +383,18 @@ function Form({ editor, apps = [] }: { editor: PreviewEditor; apps?: AppTile[] }
   )
 }
 
-// Keep the form mounted so a connection or app permission change cannot
-// discard an unsaved layout.
-function WorkspaceForm({ editor }: { editor: PreviewEditor }) {
-  const online = useSyncExternalStore(watchConnection, connected, connected)
+// Keep the form mounted across connection, app permission and streamer mode changes.
+function WorkspaceForm({ editor, streamer }: EditorProps) {
+  const online = useLive(connectivity)
   const clock = useClock()
   const empty = useMemo(
     () => fromLive<AppTile[], AppTile[]>(clock, constant([]), (rows, make) => make.ready(rows)),
     [clock]
   )
-  const load = useLive(online ? (editor.facts.apps ?? empty) : empty)
+  const load = useLive(online && !streamer ? (editor.facts.apps ?? empty) : empty)
   return (
     <Refreshed load={load} known={[]}>
-      {(apps, notice) => <Form editor={editor} apps={notice ? [] : apps} />}
+      {(apps, notice) => <Form editor={editor} streamer={streamer} apps={notice ? [] : apps} />}
     </Refreshed>
   )
 }
@@ -399,11 +402,10 @@ function WorkspaceForm({ editor }: { editor: PreviewEditor }) {
 function Current({ source }: { source: Live<EditState> }) {
   const state = useLive(source)
   const streamer = useStore(s => s.streamer)
-  if (streamer) return <Notice line="Previews are hidden in streamer mode." icon="none" />
   return 'reason' in state ? (
-    <Notice line={state.reason} icon="none" />
+    <Notice line={streamer ? hiddenPreview : state.reason} icon="none" />
   ) : (
-    <WorkspaceForm key={state.key} editor={state} />
+    <WorkspaceForm key={state.key} editor={state} streamer={streamer} />
   )
 }
 
