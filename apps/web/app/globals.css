@@ -2183,22 +2183,22 @@ body:has([data-drawer-panel]) .banner-stack {
    Narrow rows offer the remaining actions through More. */
 @container message-actions (width < max(36rem, 576px)) {
   [data-toolbar] {
-    --quick-actions: none;
+    --app-quick-actions: none;
   }
 }
 
 @container message-actions (width < max(29rem, 464px)) {
   [data-toolbar] {
-    --spare-actions: none;
+    --app-spare-actions: none;
   }
 }
 
 [data-toolbar] > [data-quick] {
-  display: var(--quick-actions, inline-flex);
+  display: var(--app-quick-actions, inline-flex);
 }
 
 [data-toolbar] > [data-spare] {
-  display: var(--spare-actions, inline-flex);
+  display: var(--app-spare-actions, inline-flex);
 }
 
 /* Only an active action bar needs a horizontal scroll area. Keep the hidden

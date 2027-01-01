@@ -729,6 +729,7 @@ describe('layering', () => {
       'apps/web/app/lib/crypto/hash.ts',
       'apps/web/app/lib/crypto/load.ts',
       'apps/web/app/lib/crypto/suite.ts',
+      'apps/web/app/lib/module_loader.ts',
       'apps/web/app/lib/p2p/acl/constants.gen.ts',
       'apps/web/app/lib/p2p/acl/rules.ts',
       'apps/web/app/lib/p2p/announcements.ts',

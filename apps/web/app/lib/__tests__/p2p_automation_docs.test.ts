@@ -512,6 +512,7 @@ describe('size and layering', () => {
       'apps/web/app/lib/basePath.ts',
       'apps/web/app/lib/bytes.ts',
       'apps/web/app/lib/capabilities.ts',
+      'apps/web/app/lib/module_loader.ts',
       'apps/web/app/lib/p2p/acl/constants.gen.ts',
       'apps/web/app/lib/p2p/canonical.ts',
       'apps/web/app/lib/p2p/limits.gen.ts',
