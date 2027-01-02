@@ -2,6 +2,8 @@
 import { SecondFactorStep, providerChallenge, type PendingSignIn } from '../second_factor_step'
 import type { SecondFactorReq } from '../../lib/api/gen'
 import { Button } from '../controls'
+import { Name, NameInput } from '../name'
+import { handleName } from '../../lib/names'
 import { Stack } from '../layout'
 import { useEffect, useRef, useState } from 'react'
 import { clientLogin } from '../../lib/client_sso'
@@ -169,16 +171,16 @@ export function ClientLogin({
       >
         <h2>Pick a username</h2>
         <p>{reason === 'taken' ? 'That name is taken.' : 'Choose a name for your account.'}</p>
-        <label>
-          Username
-          <input
+        <Stack as="label" gap="xs" text="sm">
+          <span>Username</span>
+          <NameInput
             value={name}
             readOnly={!!username}
             onChange={e => setName(e.target.value)}
             maxLength={NAME_MAX}
             required
           />
-        </label>
+        </Stack>
         {error && <p role="alert">{error}</p>}
         <Button type="submit" variant="filled" size="md" disabled={busy || !name.trim()}>
           Continue
@@ -188,8 +190,10 @@ export function ClientLogin({
   return (
     <>
       {restart && username && (
-        <Button size="md" disabled={busy} onClick={() => void submit(restart)}>
-          Restart sign-in as {username}
+        <Button variant="tonal" size="md" disabled={busy} onClick={() => void submit(restart)}>
+          <span>
+            Restart sign-in as <Name of={handleName(username, true)} />
+          </span>
         </Button>
       )}
       {providers

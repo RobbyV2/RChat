@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { ask, asked, ops } from '../../lib/asks'
 import type { ResultOf } from '../../lib/api/ops'
 import { useStore } from '../../lib/client/react'
@@ -109,7 +110,9 @@ function DomainProviders({ id }: { id: number }) {
     <Surface pad="md" radius="lg" gap="sm">
       <Row gap="sm" justify="between" wrap>
         <h3 className="font-medium">Identity provider registration</h3>
-        <Button onClick={source.refresh}>Refresh</Button>
+        <Button icon={RefreshCw} onClick={source.refresh}>
+          Refresh
+        </Button>
       </Row>
       <Loaded load={load} what="domain sign-in providers">
         {({ providers }) =>
@@ -189,7 +192,9 @@ function DomainPages() {
         <h2 className="font-medium">Site domains</h2>
         <Row gap="sm" wrap>
           <AddDomain onAdded={id => open('domains', String(id))} />
-          <Button onClick={source.refresh}>Refresh</Button>
+          <Button icon={RefreshCw} onClick={source.refresh}>
+            Refresh
+          </Button>
         </Row>
       </Row>
       <p className="text-sm">

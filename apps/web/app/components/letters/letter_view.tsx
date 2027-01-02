@@ -213,13 +213,7 @@ function Actions({ actions }: { actions: NonNullable<ReturnType<typeof messageAc
   const close = () => setOpen(false)
   return (
     <Row as="footer" gap="xs" role="group" aria-label="Message actions" wrap>
-      <Button
-        variant="tonal"
-        icon={Reply}
-        title="Reply (R)"
-        aria-keyshortcuts="R"
-        onClick={actions.reply}
-      >
+      <Button icon={Reply} title="Reply (R)" aria-keyshortcuts="R" onClick={actions.reply}>
         Reply
       </Button>
       {actions.all && (

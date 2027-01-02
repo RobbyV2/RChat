@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useSyncExternalStore } from 'react'
-import { ArrowLeft, CalendarClock, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarClock, Pencil, RefreshCw, Trash2, X } from 'lucide-react'
 import type { DraftView } from '../../lib/api/gen'
 import { useClock, useAccount } from '../../lib/client/react'
 import { deviceQueue, type QueuedLetter } from '../../lib/letters/device_queue'
@@ -78,7 +78,7 @@ export function DeviceLetters({ peer }: { peer?: string }) {
                   Reschedule
                 </Button>
               )}
-              <Button onClick={() => queue.remove(row.id)}>
+              <Button icon={X} onClick={() => queue.remove(row.id)}>
                 {row.status === 'waiting' || row.status === 'offline'
                   ? 'Cancel scheduled send'
                   : 'Dismiss'}
@@ -235,7 +235,7 @@ export function ScheduledLetter({
         ) : (
           <>
             {edit && (
-              <Button icon={Pencil} variant="tonal" onClick={edit}>
+              <Button icon={Pencil} onClick={edit}>
                 Edit and reschedule
               </Button>
             )}

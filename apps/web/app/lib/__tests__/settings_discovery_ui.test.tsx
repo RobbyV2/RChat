@@ -155,6 +155,21 @@ test('profile and privacy forms line up with the row headings and allow values t
   expect(privacy).toMatch(/flex-wrap[^>]*><input[^>]*aria-label="Username to block"/)
 })
 
+test('each set of profile shortcuts shares a button style and icon treatment', () => {
+  const profile = menu('profile')
+  for (const [name, count] of [
+    ['Quick settings', 3],
+    ['Account options', 3],
+    ['Letter actions', 2],
+  ] as const) {
+    const row = profile.split(`aria-label="${name}"`)[1].split('</div>')[0]
+    const buttons = [...row.matchAll(/<button[^>]*class="([^"]*)"[^>]*>(.*?)<\/button>/g)]
+    expect(buttons).toHaveLength(count)
+    const styles = buttons.map(([, classes, content]) => [classes, content.includes('<svg')])
+    for (const style of styles) expect(style).toEqual(styles[0])
+  }
+})
+
 test('the Letters shortcut, outline and actions follow the same live account restrictions', () => {
   const markers = [
     '>Letters<',

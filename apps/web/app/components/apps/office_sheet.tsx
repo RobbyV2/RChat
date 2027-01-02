@@ -22,6 +22,7 @@ import { Button, Chip, IconButton, TextArea, TextField } from '../controls'
 import { Row, Stack } from '../layout'
 import { FieldError, Masked, Note } from '../ui'
 import { OfficeFiles } from './office_files'
+import { appSummary } from './view_layout'
 
 const ROWS = 12
 const COLS = 8
@@ -203,7 +204,7 @@ function Grid({
       )}
       {tab.cells.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-sm">Filled cells ({tab.cells.length})</summary>
+          <summary className={appSummary}>Filled cells ({tab.cells.length})</summary>
           <Stack gap="xs" look="max-h-64 overflow-auto">
             {tab.cells.slice(listStart, listStart + ROWS).map(({ at, input }) => (
               <Row key={at} gap="xs">

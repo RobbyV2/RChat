@@ -5,6 +5,8 @@ import {
   ArrowUp,
   Check,
   CheckCheck,
+  Eye,
+  EyeOff,
   Heart,
   MessageCircle,
   AtSign,
@@ -30,6 +32,7 @@ import { Name } from '../../name'
 import { MessageTime } from '../../timestamp'
 import { FieldError } from '../../ui'
 import { UserAvatar } from '../../user_avatar'
+import { BrowsePages } from '../browse'
 import { openAs } from '../identities'
 import { PostList } from '../list'
 import type { OpenPerson } from '../people'
@@ -93,6 +96,7 @@ export function NoticeRow({
         {!item.read && <span className="text-sm font-medium text-primary">Unread</span>}
         {post_author && post_id && (
           <Button
+            icon={expanded ? EyeOff : Eye}
             aria-expanded={expanded}
             aria-describedby={description}
             onClick={() => expand(value => !value)}
@@ -210,20 +214,12 @@ function Alerts({ reader, close }: { reader: FeedReader; close: () => void }) {
                   ))}
                 </Stack>
               )}
-              {(before || page.next) && (
-                <Row as="nav" gap="sm" justify="between" aria-label="Notification pages" wrap>
-                  {before && (
-                    <Button onClick={() => navigate(history.slice(0, -1))}>
-                      Newer notifications
-                    </Button>
-                  )}
-                  {page.next && (
-                    <Button place="ml-auto" onClick={() => navigate([...history, page.next!])}>
-                      Older notifications
-                    </Button>
-                  )}
-                </Row>
-              )}
+              <BrowsePages
+                label="Notification pages"
+                cursors={history}
+                next={page.next}
+                move={navigate}
+              />
             </>
           )
         }}

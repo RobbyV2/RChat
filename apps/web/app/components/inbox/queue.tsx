@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Check, ExternalLink, ListChecks, Plug, Send, Webhook } from 'lucide-react'
+import { Check, ExternalLink, ListChecks, Plug, Send, Webhook, X } from 'lucide-react'
 import { inboxHookBody } from '../../lib/inbox/hook'
 import { useAccount } from '../../lib/client/react'
 import { isPeer } from '../../lib/inbox/mailbox'
@@ -205,7 +205,7 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
         >
           Open
         </Button>
-        <Button place="ml-auto" onClick={() => queue.dismiss(job.id)}>
+        <Button icon={X} place="ml-auto" onClick={() => queue.dismiss(job.id)}>
           {active ? 'Stop' : 'Dismiss'}
         </Button>
         <Button

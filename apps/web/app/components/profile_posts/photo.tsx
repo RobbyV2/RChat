@@ -1,7 +1,15 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AudioLines, EyeOff, ImagePlus, Image as ImageIcon, Video } from 'lucide-react'
+import {
+  AudioLines,
+  EyeOff,
+  ImagePlus,
+  Image as ImageIcon,
+  Trash2,
+  Undo2,
+  Video,
+} from 'lucide-react'
 import { altText } from '../../lib/alt_text'
 import { useAccount, useStore } from '../../lib/client/react'
 import { fmtSize } from '../../lib/bytes'
@@ -229,6 +237,7 @@ function PeerPicker({
         )}
         {has && (
           <Button
+            icon={Trash2}
             variant="danger"
             disabled={busy}
             onClick={() => choose(original?.image ? null : undefined)}
@@ -237,7 +246,7 @@ function PeerPicker({
           </Button>
         )}
         {original?.image && value !== undefined && (
-          <Button disabled={busy} onClick={() => choose(undefined)}>
+          <Button icon={Undo2} disabled={busy} onClick={() => choose(undefined)}>
             Keep original photo
           </Button>
         )}

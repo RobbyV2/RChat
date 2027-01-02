@@ -662,7 +662,11 @@ export function ServerRail() {
               <Plus size={22} />
             </Tile>
             {canAdd && (
-              <Tile onClick={() => openDialog({ kind: 'add_instance' })} label="Add an instance">
+              <Tile
+                onClick={() => openDialog({ kind: 'add_instance' })}
+                tone="add"
+                label="Add an instance"
+              >
                 <Globe size={22} />
               </Tile>
             )}
@@ -688,6 +692,7 @@ export function ServerRail() {
                               onClick={() => void switchActor(row, client.shown())}
                               label={label}
                               tooltip={labelWith`${label} (paused)`}
+                              tone="p2p"
                               pressed={false}
                             >
                               <ActorAvatar row={row} size={28} />
@@ -706,7 +711,7 @@ export function ServerRail() {
                           data-p2p-tile
                           data-p2p-join
                           title="Create or join a P2P server"
-                          className={`flex ${tileLook('idle')}`}
+                          className={`flex ${tileLook('p2p')}`}
                         >
                           <Plus size={22} />
                           <select

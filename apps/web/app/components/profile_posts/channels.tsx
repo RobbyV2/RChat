@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Hash, RefreshCw } from 'lucide-react'
+import { ArrowUp, Hash, RefreshCw } from 'lucide-react'
 import { channelChoices } from '../../lib/channel_feed/choices'
 import { channelPage, visibleEntry, type Source, type Filter } from '../../lib/channel_feed/history'
 import { channelAccess, channelChange, prepareSources } from '../../lib/channel_feed/updates'
@@ -14,6 +14,7 @@ import { Button, IconButton, Select } from '../controls'
 import { Grid, Row, Stack } from '../layout'
 import { Loaded, useRefreshOn, useSource } from '../loaded'
 import { useNameLabels } from '../name'
+import { BrowsePages } from './browse'
 import { ChannelPicker } from './channel_picker'
 import { ChannelEntry } from './channel_entry'
 import { Scope } from './identities'
@@ -175,23 +176,13 @@ function Messages({ reader, close, choices, expand }: Selected) {
               {visible.slice(0, expand ? 2 : undefined).map(entry => (
                 <ChannelEntry key={entry.message.id} reader={reader} entry={entry} close={close} />
               ))}
-              {!expand && (before !== null || cursor !== null) && (
-                <Row as="nav" aria-label="Channel update pages" gap="sm" wrap>
-                  {before !== null && (
-                    <Button icon={ArrowUp} onClick={() => turn(history.slice(0, -1))}>
-                      Newer
-                    </Button>
-                  )}
-                  {cursor !== null && (
-                    <Button
-                      icon={ArrowDown}
-                      place="ml-auto"
-                      onClick={() => turn([...history, cursor])}
-                    >
-                      Older
-                    </Button>
-                  )}
-                </Row>
+              {!expand && (
+                <BrowsePages
+                  label="Channel update pages"
+                  cursors={history}
+                  next={cursor}
+                  move={turn}
+                />
               )}
             </>
           )

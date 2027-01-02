@@ -114,6 +114,7 @@ export function DownloadedForum({
           <Row gap="xs" wrap>
             <Button
               aria-pressed={!faq}
+              variant={!faq ? 'tonal' : 'text'}
               onClick={() => {
                 setFaq(false)
                 setLimit(PAGE)
@@ -123,6 +124,7 @@ export function DownloadedForum({
             </Button>
             <Button
               aria-pressed={faq}
+              variant={faq ? 'tonal' : 'text'}
               onClick={() => {
                 setFaq(true)
                 setLimit(PAGE)

@@ -3,19 +3,7 @@
 import { useAccount } from '../lib/client/react'
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ChartColumn,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  EyeOff,
-  Lock,
-  LockOpen,
-  Plus,
-  Smile,
-  Trophy,
-  X,
-} from 'lucide-react'
+import { ChartColumn, Check, ChevronDown, ChevronUp, EyeOff, Smile, Trophy, X } from 'lucide-react'
 import { useChat } from '../lib/place/use_chat'
 import { plural } from '../lib/bytes'
 import { useLive } from '../lib/place/react'
@@ -744,15 +732,9 @@ export function PollCard({
           {!static_ && !closed && canVote && voted && poll.allow_change && (
             <LinkButton onClick={() => void ops.retract().then(setError)}>Remove vote</LinkButton>
           )}
-          {canAdd && !adding && (
-            <LinkButton onClick={() => setAdding(true)}>
-              <Plus size={12} />
-              Add option
-            </LinkButton>
-          )}
+          {canAdd && !adding && <LinkButton onClick={() => setAdding(true)}>Add option</LinkButton>}
           {manage && !static_ && (!closed || canReopen) && (
             <LinkButton onClick={() => void ops.setOpen(closed).then(setError)}>
-              {closed ? <LockOpen size={12} /> : <Lock size={12} />}
               {closed ? 'Reopen' : 'Close poll'}
             </LinkButton>
           )}

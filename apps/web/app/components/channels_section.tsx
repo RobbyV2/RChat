@@ -408,7 +408,7 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
   const [kind, setKind] = useState<'text' | 'voice'>('text')
   return (
     <Stack gap="sm">
-      <Row gap="sm" align="stretch" wrap>
+      <Row gap="sm" wrap>
         <Select
           value={kind}
           onChange={e => setKind(e.target.value === 'voice' ? 'voice' : 'text')}
@@ -450,6 +450,8 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
           labelShown={false}
         />
         <Button
+          variant="filled"
+          size="md"
           disabled={!category.trim()}
           onClick={() => {
             settings.createCategory(category.trim())

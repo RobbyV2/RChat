@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
-import { AppWindow, Download, Plus, RefreshCw } from 'lucide-react'
+import { AppWindow, Plus, RefreshCw } from 'lucide-react'
 import { appClient, installedApps } from '../../lib/apps/client'
 import type { AppDefinition, InstalledApp } from '../../lib/apps/installed'
 import { templateFile } from '../../lib/apps/portable'
@@ -114,7 +114,7 @@ function PrivatePanel({ id, available }: { id: number; available: boolean }) {
         </Button>
       )}
       {!removing && !cleared && (
-        <Button size="md" place="self-start" variant="text" onClick={() => confirm(true)}>
+        <Button size="md" place="self-start" variant="danger" onClick={() => confirm(true)}>
           Remove all DM apps
         </Button>
       )}
@@ -381,7 +381,7 @@ function Panel({ server, appId }: { server: string | number; appId?: number }) {
                         <Button
                           size="md"
                           disabled={busy}
-                          variant="filled"
+                          variant={view.kind === 'remove' ? 'filled-danger' : 'filled'}
                           onClick={() =>
                             change(() =>
                               view.kind === 'remove'
@@ -427,12 +427,7 @@ function Panel({ server, appId }: { server: string | number; appId?: number }) {
                           >
                             {active ? 'Pause' : removed ? 'Undo removal' : 'Resume'}
                           </Button>
-                          <Button
-                            size="md"
-                            icon={Download}
-                            disabled={busy}
-                            onClick={() => download(app)}
-                          >
+                          <Button size="md" disabled={busy} onClick={() => download(app)}>
                             Save template
                           </Button>
                           {!removed && app.rollback && (
@@ -447,6 +442,7 @@ function Panel({ server, appId }: { server: string | number; appId?: number }) {
                           {!removed && (
                             <Button
                               size="md"
+                              variant="danger"
                               disabled={busy}
                               onClick={() => show({ kind: 'remove', id })}
                             >

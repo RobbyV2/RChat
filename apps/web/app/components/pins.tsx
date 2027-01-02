@@ -10,7 +10,7 @@ import { useRows } from '../lib/place/use_rows'
 import { useRowFlags } from './row_flags'
 import { inDm } from '../lib/place/place'
 import { useId, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
-import { ChartColumn, FileText, Pin, X, type LucideIcon } from 'lucide-react'
+import { ChartColumn, CornerDownRight, FileText, Pin, PinOff, type LucideIcon } from 'lucide-react'
 import { PreviewSpoiler, RevealChannelPreview } from './preview_reveal'
 import { useMediaSrc } from '../lib/media_src'
 import { PINS_TITLE } from '../lib/pins'
@@ -260,30 +260,55 @@ function PinEntry({
       radius="lg"
       border
       look="cursor-pointer hover:bg-surface-container-highest"
-      place="group/pin relative"
+      place="group/pin"
     >
-      <Row gap="sm" look="pointer-coarse:min-h-11" place="min-w-0">
-        <ShownAvatar user={m.author} server={server} size={24} />
-        {profiles ? (
-          <ProfileButton user={m.author} server={server}>
-            <ShownName
-              user={m.author}
-              server={server}
-              link
-              place="min-w-0"
-              look="truncate text-sm font-medium text-on-surface"
-            />
-          </ProfileButton>
-        ) : (
-          <ShownName
-            user={m.author}
-            server={server}
-            place="min-w-0"
-            look="truncate text-sm font-medium text-on-surface"
+      <Row gap="sm" lineGap="2xs" wrap>
+        <Row gap="sm" lineGap="none" wrap place="grow basis-32">
+          <Row gap="sm" place="max-w-full">
+            <ShownAvatar user={m.author} server={server} size={24} />
+            {profiles ? (
+              <ProfileButton user={m.author} server={server}>
+                <ShownName
+                  user={m.author}
+                  server={server}
+                  link
+                  place="min-w-0"
+                  look="truncate text-sm font-medium text-on-surface"
+                />
+              </ProfileButton>
+            ) : (
+              <ShownName
+                user={m.author}
+                server={server}
+                place="min-w-0"
+                look="truncate text-sm font-medium text-on-surface"
+              />
+            )}
+          </Row>
+          <MessageTime
+            ts={m.created_at}
+            className="max-w-full text-xs wrap-anywhere text-on-surface-variant"
           />
-        )}
-        <MessageTime ts={m.created_at} className="shrink-0 text-xs text-on-surface-variant" />
-        <span aria-hidden className="w-20 shrink-0 pointer-coarse:w-30" />
+        </Row>
+        <Row gap="2xs" place="ml-auto shrink-0">
+          <Button
+            variant="tonal"
+            icon={CornerDownRight}
+            onClick={() => onJump(key)}
+            place="opacity-0 group-focus-within/pin:opacity-100 group-hover/pin:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          >
+            Jump
+          </Button>
+          {canUnpin && (
+            <IconButton
+              icon={PinOff}
+              label="Unpin Message"
+              tone="danger"
+              size="sm"
+              onClick={() => onUnpin(key)}
+            />
+          )}
+        </Row>
       </Row>
       {m.forward && <p className="text-xs text-on-surface-variant italic">Forwarded</p>}
       {(m.kind === 'poll' || m.poll?.snapshot) && (
@@ -305,24 +330,6 @@ function PinEntry({
           {target && <RevealChannelPreview target={target} />}
         </Row>
       )}
-      <Row gap="2xs" place="absolute top-2 right-2">
-        <Button
-          variant="tonal"
-          onClick={() => onJump(key)}
-          place="opacity-0 group-focus-within/pin:opacity-100 group-hover/pin:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        >
-          Jump
-        </Button>
-        {canUnpin && (
-          <IconButton
-            icon={X}
-            label="Unpin Message"
-            tone="danger"
-            size="sm"
-            onClick={() => onUnpin(key)}
-          />
-        )}
-      </Row>
     </Surface>
   )
 }

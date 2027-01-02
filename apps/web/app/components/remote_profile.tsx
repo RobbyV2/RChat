@@ -1,6 +1,6 @@
 'use client'
 
-import { Copy, Globe } from 'lucide-react'
+import { Globe } from 'lucide-react'
 import { useState } from 'react'
 import type { FedProfile } from '../lib/api/gen'
 import { ask, ops } from '../lib/asks'
@@ -154,10 +154,7 @@ export function RemoteProfileContent({
         <Row as="footer" gap="sm" wrap place="min-w-0">
           {canCopy && (
             <Button
-              icon={Copy}
-              size="md"
-              variant="tonal"
-              place="max-w-full"
+              place="self-start max-w-full"
               onClick={() => {
                 if (
                   account.mode === 'shown' &&

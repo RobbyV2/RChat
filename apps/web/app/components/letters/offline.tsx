@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Download, Trash2 } from 'lucide-react'
+import { Download, MailOpen, Trash2 } from 'lucide-react'
 import { fmtSize } from '../../lib/bytes'
 import { client } from '../../lib/client/client'
 import { storedCredential } from '../../lib/client/credentials'
@@ -344,6 +344,7 @@ export function OfflineLetters({ cold, onClose }: { cold?: string; onClose?: () 
         <Stack key={row.cid} gap="xs">
           <Row gap="xs" wrap>
             <Button
+              icon={MailOpen}
               onClick={() => {
                 setView(null)
                 setChosen(row.cid)

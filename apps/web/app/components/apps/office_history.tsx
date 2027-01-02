@@ -1,6 +1,6 @@
 'use client'
 
-import { Download, History, Upload } from 'lucide-react'
+import { Calculator, Download, History, Upload } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AppClient, AppRecord, Field } from '../../lib/apps/installed'
 import { MAX_TEXT } from '../../lib/apps/office'
@@ -80,6 +80,7 @@ export function OfficeHistory({
           <Row gap="xs" wrap>
             {!dirty && (
               <Button
+                icon={Calculator}
                 disabled={action.busy}
                 onClick={() =>
                   run(

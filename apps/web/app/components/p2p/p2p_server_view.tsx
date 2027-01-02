@@ -689,8 +689,14 @@ function ServerInviteRowsBody() {
                   }
                   actions={
                     <>
-                      <Button onClick={() => void p2pServer.declineInvite(i.room)}>Decline</Button>
-                      <Button onClick={() => void p2pServer.acceptInvite(i.room)} variant="filled">
+                      <Button size="md" onClick={() => void p2pServer.declineInvite(i.room)}>
+                        Decline
+                      </Button>
+                      <Button
+                        variant="filled"
+                        size="md"
+                        onClick={() => void p2pServer.acceptInvite(i.room)}
+                      >
                         Join
                       </Button>
                     </>

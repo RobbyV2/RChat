@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { ChevronDown, FileX, FileArchive, Pause, Play, Trash2 } from 'lucide-react'
+import { BookOpen, ChevronDown, FileX, FileArchive, Pause, Play, Trash2 } from 'lucide-react'
 import { fmtSize, plural } from '../lib/bytes'
 import { useAccount, useStore } from '../lib/client/react'
 import { labelWith } from '../lib/names'
@@ -324,15 +324,16 @@ export function DownloadRow({
                 ' The previous copy stays available until the update finishes.'}
             </Note>
           )}
-          <ActionGrid label="Download actions">
+          <ActionGrid label="Download actions" mixedTones>
             {readable && (
-              <Button variant="tonal" onClick={() => setOpen(true)}>
+              <Button icon={BookOpen} variant="tonal" onClick={() => setOpen(true)}>
                 Open copy
               </Button>
             )}
             {readable && !copy.schedule && (
               <Button
                 icon={FileArchive}
+                variant="tonal"
                 disabled={busy || active}
                 onClick={() => void run(exportCopy)}
               >

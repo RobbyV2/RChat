@@ -1,7 +1,17 @@
 'use client'
 
 import { useId, useMemo, useState } from 'react'
-import { Archive, Check, Folder, Inbox, Mail, ShieldAlert, Star, Trash2 } from 'lucide-react'
+import {
+  Archive,
+  Check,
+  Folder,
+  Inbox,
+  ListFilter,
+  Mail,
+  ShieldAlert,
+  Star,
+  Trash2,
+} from 'lucide-react'
 import { KIND_FILTERS, type InboxEntry } from '../../lib/inbox'
 import {
   clearFilter,
@@ -159,7 +169,7 @@ export function MovePicker({
           />
         ))}
         {letters.some(l => l.manual) && (
-          <ListRow label="Use rule destination" onClick={() => move(null)} />
+          <ListRow icon={ListFilter} label="Use rule destination" onClick={() => move(null)} />
         )}
       </Stack>
       <Stack

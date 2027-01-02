@@ -172,7 +172,9 @@ test('profile and contact buttons wrap at their label widths, including the last
     expect(row).toContain('flex-wrap')
     expect(row).toContain('gap-(--space-xs)')
     const buttons = row.match(/<button[^>]*>.*?<\/button>/g) ?? []
+    expect(new Set(buttons.map(button => button.match(/class="([^"]+)"/)?.[1])).size).toBe(1)
     return buttons.map(button => {
+      expect(button).toContain('<svg')
       const tag = button.split('>')[0]
       expect(tag).toContain('max-w-full')
       expect(tag).not.toMatch(/\b(grow|flex-1)\b/)

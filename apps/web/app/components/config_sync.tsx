@@ -66,7 +66,7 @@ import {
 } from '../lib/config_transfer'
 import { Button, Cover, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
 import { Grid, Row, RowText, Stack, Surface } from './layout'
-import { FieldError, LinkPage, sectionCls } from './ui'
+import { DialogActions, FieldError, LinkPage, sectionCls } from './ui'
 import { CopyButton, QrCode } from './share_code'
 import { fmtSize } from '../lib/bytes'
 import { type FilesPart } from '../lib/p2p/app'
@@ -830,6 +830,7 @@ function ImportBlock() {
               Preview file
             </Button>
             <Button
+              size="md"
               onClick={() => {
                 if (readingFrom !== incoming) void dismissConfigFile(incoming)
                 setIncoming(null)
@@ -857,14 +858,14 @@ function ImportBlock() {
       />
       <Row gap="sm" wrap>
         <Button
-          variant="filled"
+          variant="tonal"
           size="md"
           disabled={reading || !text.trim()}
           onClick={() => void preview(text, ++latest.current)}
         >
           Preview
         </Button>
-        <Button size="md" disabled={reading} onClick={() => void openFile()}>
+        <Button variant="tonal" size="md" disabled={reading} onClick={() => void openFile()}>
           Import file
         </Button>
       </Row>
@@ -939,12 +940,11 @@ function ImportSections({
                 )}
               />
             </p>
-            <Button variant="filled" size="md" onClick={() => setTrusted(true)}>
-              I trust this app
-            </Button>
-            <Button size="md" onClick={() => setImportMode('choose')}>
-              Cancel
-            </Button>
+            <DialogActions onCancel={() => setImportMode('choose')} size="md">
+              <Button variant="filled" size="md" onClick={() => setTrusted(true)}>
+                I trust this app
+              </Button>
+            </DialogActions>
           </Stack>
         ) : (
           <Row gap="sm" wrap>

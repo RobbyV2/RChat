@@ -108,6 +108,7 @@ export function HostedMove({ post, moderator, busy }: Props) {
           <Button
             disabled={busy || saving}
             aria-pressed={action === 'share'}
+            variant={action === 'share' ? 'tonal' : 'text'}
             onClick={() => pick('share')}
           >
             Share to forum
@@ -117,6 +118,7 @@ export function HostedMove({ post, moderator, busy }: Props) {
           <Button
             disabled={busy || saving}
             aria-pressed={action === 'move'}
+            variant={action === 'move' ? 'tonal' : 'text'}
             onClick={() => pick('move')}
           >
             Move post

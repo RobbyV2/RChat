@@ -143,7 +143,7 @@ export function ShareSheet({
           {native && (
             <Button
               icon={Share2}
-              variant="filled"
+              variant="tonal"
               aria-describedby={linkId}
               busy={action.busy}
               onClick={() =>

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, RefreshCw } from 'lucide-react'
+import { ArrowUp, RefreshCw } from 'lucide-react'
 import { useLive } from '../../lib/place/react'
 import { bookmarks, favourites } from '../../lib/profile_posts/discover'
 import type { FeedReader } from '../../lib/profile_posts/readers'
@@ -14,6 +14,7 @@ import {
 import { Button } from '../controls'
 import { Row, Stack } from '../layout'
 import { Loaded, useRefreshOn, useSource } from '../loaded'
+import { BrowsePages } from './browse'
 import { openAs } from './identities'
 import { PostCard } from './post'
 
@@ -99,24 +100,7 @@ export function TimelineView({
                 />
               ) : null
             )}
-            {(before || page.next) && (
-              <Row as="nav" aria-label="Post pages" gap="sm" justify="between" wrap>
-                {before && (
-                  <Button icon={ArrowUp} onClick={() => turn(history.slice(0, -1))}>
-                    Newer posts
-                  </Button>
-                )}
-                {page.next && (
-                  <Button
-                    icon={ArrowDown}
-                    place="ml-auto"
-                    onClick={() => turn([...history, page.next!])}
-                  >
-                    Older posts
-                  </Button>
-                )}
-              </Row>
-            )}
+            <BrowsePages cursors={history} next={page.next} move={turn} />
           </>
         )}
       </Loaded>

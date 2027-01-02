@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Download, LockKeyhole } from 'lucide-react'
+import { Download, LockKeyhole, RefreshCw, X } from 'lucide-react'
 import { Button, TextArea } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { useAction } from '../loaded'
@@ -79,7 +79,12 @@ export function LetterKeySetup({ mail, retry }: { mail: SealedMail; retry?: () =
                     : 'Set up or restore Letter key'}
         </Button>
         {ready && !retry && done && (
-          <Button type="button" disabled={busy} onClick={() => setRotate(!rotate)}>
+          <Button
+            type="button"
+            icon={rotate ? X : RefreshCw}
+            disabled={busy}
+            onClick={() => setRotate(!rotate)}
+          >
             {rotate ? 'Cancel' : 'Replace Letter key'}
           </Button>
         )}

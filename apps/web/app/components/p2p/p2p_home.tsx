@@ -706,13 +706,17 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
                 {adds && (
                   <ActionGrid label="Contact codes">
                     <Button
-                      variant="filled"
+                      variant="tonal"
                       size="md"
                       onClick={() => p2p.openDialog({ kind: 'add' })}
                     >
                       Add contact
                     </Button>
-                    <Button size="md" onClick={() => p2p.openDialog({ kind: 'add', tab: 'mine' })}>
+                    <Button
+                      variant="tonal"
+                      size="md"
+                      onClick={() => p2p.openDialog({ kind: 'add', tab: 'mine' })}
+                    >
                       Show my code
                     </Button>
                   </ActionGrid>
@@ -901,7 +905,7 @@ function RenameDialog({ ik }: { ik: string }) {
             Only you see this name. Leave empty to use theirs.
           </p>
         </Stack>
-        <DialogActions onCancel={p2p.closeDialog}>
+        <DialogActions size="md" onCancel={p2p.closeDialog}>
           <Button variant="filled" size="md" onClick={save}>
             Save
           </Button>

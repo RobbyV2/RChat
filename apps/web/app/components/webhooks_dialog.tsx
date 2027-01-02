@@ -91,6 +91,14 @@ export default function WebhooksDialog() {
 
 type Tab = 'incoming' | 'outgoing'
 
+function HookActions({ children }: { children: ReactNode }) {
+  return (
+    <Row gap="2xs" wrap justify="end" place="ml-auto max-w-full" data-icon-actions="">
+      {children}
+    </Row>
+  )
+}
+
 function Webhooks({ server }: { server: string }) {
   const openDialog = useStore(s => s.openDialog)
   const [tab, setTab] = useState<Tab>('incoming')
@@ -433,7 +441,12 @@ function IncomingList({ hooks, restricted }: { hooks: PlaceWebhooks; restricted:
                   <Row gap="sm" align="center">
                     <span className="min-w-0 flex-1 truncate">{h.follow}</span>
                     <span className="text-xs text-on-surface-variant">Followed channel</span>
-                    <IconButton icon={Trash2} label="Remove follow" onClick={() => remove(h)} />
+                    <IconButton
+                      icon={Trash2}
+                      label="Remove follow"
+                      tone="danger"
+                      onClick={() => remove(h)}
+                    />
                   </Row>
                 </Surface>
               ) : (
@@ -444,9 +457,9 @@ function IncomingList({ hooks, restricted }: { hooks: PlaceWebhooks; restricted:
                   {...(editable && hooks.menu ? longPress((x, y) => hooks.menu?.(h, x, y)) : {})}
                 >
                   <Surface pad="sm" gap="sm" tone="plain">
-                    <Row gap="md">
+                    <Row gap="sm" wrap>
                       <UserAvatar person={pictured(h.seed, h.avatar, 'webhook')} size={32} />
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 grow basis-32">
                         <Name
                           as="p"
                           of={personCalled(h.name, h.owner)}
@@ -483,7 +496,7 @@ function IncomingList({ hooks, restricted }: { hooks: PlaceWebhooks; restricted:
                         )}
                       </div>
                       {editable && (
-                        <>
+                        <HookActions>
                           <IconButton
                             icon={Pencil}
                             label={labelWith`Edit ${say(personCalled(h.name, h.owner))}`}
@@ -516,7 +529,7 @@ function IncomingList({ hooks, restricted }: { hooks: PlaceWebhooks; restricted:
                             tone="danger"
                             onClick={() => remove(h)}
                           />
-                        </>
+                        </HookActions>
                       )}
                     </Row>
                     {!restricted && editing === h.key && (
@@ -987,7 +1000,7 @@ function OutgoingList({ hooks, restricted }: { hooks: PlaceOutgoing; restricted:
                         title={on ? 'On' : 'Off'}
                         className={`h-2.5 w-2.5 shrink-0 rounded-full ${on ? 'bg-status-green' : 'bg-outline'}`}
                       />
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 grow basis-32">
                         <p className="truncate text-sm font-medium text-on-surface">
                           <Masked text={h.name} by={h.creator?.username} />
                         </p>
@@ -1012,7 +1025,7 @@ function OutgoingList({ hooks, restricted }: { hooks: PlaceOutgoing; restricted:
                         )}
                       </div>
                       {facts.editable && (
-                        <>
+                        <HookActions>
                           <IconButton
                             icon={Power}
                             label={
@@ -1068,7 +1081,7 @@ function OutgoingList({ hooks, restricted }: { hooks: PlaceOutgoing; restricted:
                               }}
                             />
                           )}
-                        </>
+                        </HookActions>
                       )}
                     </Row>
                     {h.disabledAt !== null && !h.enabled && h.mine && (

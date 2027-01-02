@@ -52,7 +52,7 @@ export function AdminDialog({ source, onClose }: { source: AdminSource; onClose:
           )}
           <FieldError message={error} />
         </Stack>
-        <DialogActions onCancel={onClose}>
+        <DialogActions onCancel={onClose} size="md">
           <Button variant="filled" size="md" onClick={() => void save()} disabled={!ok || busy}>
             {source.appointing ? 'Make admin' : 'Save'}
           </Button>

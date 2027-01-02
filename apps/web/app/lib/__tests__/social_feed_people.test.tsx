@@ -258,7 +258,12 @@ test('P2P search and contact actions have no hosted handle or profile URL', () =
 test('cursor navigation never exposes a cursor and always offers a way back from a later page', () => {
   const pages = (cursors: string[], next: string | null, people = false) =>
     renderToStaticMarkup(
-      <BrowsePages people={people} cursors={cursors} next={next} move={() => {}} />
+      <BrowsePages
+        label={people ? 'People pages' : 'Post pages'}
+        cursors={cursors}
+        next={next}
+        move={() => {}}
+      />
     )
   expect(pages([], null)).toBe('')
   expect(pages([], 'cursor-a')).toContain('Older posts')
@@ -268,4 +273,26 @@ test('cursor navigation never exposes a cursor and always offers a way back from
   expect(html).toContain('Previous people')
   expect(html).toContain('More people')
   expect(html).not.toMatch(/cursor-a|cursor-b/)
+})
+
+test('both directions use matching buttons with icons across the feed', () => {
+  for (const label of [
+    'Following pages',
+    'Remote profile pages',
+    'Notification pages',
+    'Channel update pages',
+    'Hashtag pages',
+    'People pages',
+    'Post pages',
+  ] as const) {
+    const html = renderToStaticMarkup(
+      <BrowsePages label={label} cursors={[2]} next={3} move={() => {}} />
+    )
+    expect(html).toContain('aria-label="' + label + '"')
+    const styles = [...html.matchAll(/<button[^>]+class="([^"]+)"[^>]*><svg/g)].map(match =>
+      match[1].replace('ml-auto ', '')
+    )
+    expect(styles).toHaveLength(2)
+    expect(styles[0]).toEqual(styles[1])
+  }
 })

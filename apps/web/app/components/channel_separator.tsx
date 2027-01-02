@@ -125,7 +125,7 @@ export function SeparatorForm({
             <ChannelSeparatorRow label={clean ?? ''} style={style} own={own} />
           </Surface>
         </Stack>
-        <DialogActions onCancel={onClose}>
+        <DialogActions onCancel={onClose} size="md">
           <Button variant="filled" size="md" onClick={save} disabled={clean === null}>
             {editing ? 'Save' : 'Create'}
           </Button>

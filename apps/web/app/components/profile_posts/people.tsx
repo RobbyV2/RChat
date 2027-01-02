@@ -293,13 +293,18 @@ function Directory({
                       </Stack>
                     </>
                   )}
-                  <BrowsePages people cursors={cursors} next={result.next} move={page} />
+                  <BrowsePages
+                    label="People pages"
+                    cursors={cursors}
+                    next={result.next}
+                    move={page}
+                  />
                 </>
               )
             }
           </Loaded>
           {load.status === 'failed' && (
-            <BrowsePages people cursors={cursors} next={null} move={page} />
+            <BrowsePages label="People pages" cursors={cursors} next={null} move={page} />
           )}
         </Stack>
       )}

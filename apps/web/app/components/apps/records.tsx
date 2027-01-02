@@ -1,7 +1,7 @@
 'use client'
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Download, Plus, RefreshCw, Search } from 'lucide-react'
+import { Download, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { useStore as useSnapshot } from 'zustand'
 import { searchableFields } from '../../lib/apps/builder'
 import type {
@@ -299,6 +299,7 @@ function Browser({
             </Button>
             {(page.q || search) && (
               <Button
+                icon={X}
                 size="md"
                 onClick={() => {
                   setSearch('')

@@ -9,7 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { Pause, Play } from 'lucide-react'
+import { Pause, Play, X } from 'lucide-react'
 import { fmtSize } from '../../lib/bytes'
 import { addInstance, setGuest } from '../../lib/client/book'
 import { client } from '../../lib/client/client'
@@ -212,8 +212,10 @@ function CheckDigits({ view, run }: { view: MoveView; run: MoveRun }) {
         <p className="text-sm text-on-surface-variant">Waiting for the other device...</p>
       ) : (
         <Row gap="sm" justify="center" wrap place="max-w-full">
-          <Button onClick={() => run.differs()}>Doesn&apos;t match</Button>
-          <Button variant="filled" onClick={() => run.matches()}>
+          <Button variant="tonal" onClick={() => run.differs()}>
+            Doesn&apos;t match
+          </Button>
+          <Button variant="tonal" onClick={() => run.matches()}>
             Matches
           </Button>
         </Row>
@@ -553,7 +555,9 @@ function Progress({
         <>
           <p className="text-sm text-on-surface-variant">Keep this screen open.</p>
           <Row gap="sm" justify="end" wrap>
-            <Button onClick={() => void run.cancel()}>Cancel</Button>
+            <Button icon={X} onClick={() => void run.cancel()}>
+              Cancel
+            </Button>
             {view.paused ? (
               <Button icon={Play} variant="tonal" onClick={() => run.resume()}>
                 Resume

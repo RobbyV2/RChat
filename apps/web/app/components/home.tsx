@@ -150,7 +150,7 @@ function Line({ children }: { children: ReactNode }) {
 // A card's controls under its text, inset like its heading.
 function Controls({ children }: { children: ReactNode }) {
   return (
-    <Inset pad="sm" inset="sides" align="start">
+    <Inset pad="sm" inset="sides" align="start" place="mt-auto">
       {children}
     </Inset>
   )
@@ -175,7 +175,7 @@ function Card({
       aria-labelledby={id}
       className={`min-w-0 rounded-2xl bg-surface-container-low ${className}`}
     >
-      <Inset pad="sm" gap="sm">
+      <Inset pad="sm" gap="sm" place="h-full">
         <Inset pad="sm" inset="chip">
           <Row gap="xs" wrap>
             <Row as="h2" id={id} gap="xs" look="font-medium text-on-surface">
@@ -427,7 +427,7 @@ function QuickActions({
       <Stack gap="none" place="max-w-xl w-full">
         <ActionGrid label="Start or open">
           <Button
-            variant="filled"
+            variant="tonal"
             icon={MessageCircle}
             label="Message someone"
             aria-expanded={asking}
@@ -1392,7 +1392,7 @@ function GetStarted({ className = '' }: { className?: string }) {
       <Controls>
         <ActionGrid label="Get started">
           <Button
-            variant="filled"
+            variant="tonal"
             size="md"
             onClick={() => openDialog({ kind: 'add_server', tab: 'join' })}
           >

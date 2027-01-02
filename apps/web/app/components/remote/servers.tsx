@@ -131,9 +131,9 @@ export function JoinHere({ invite }: { invite: RemoteInvite }) {
   if (!enabled || disabled || !username || !join) return null
   return (
     <Button
-      icon={Globe}
-      variant="tonal"
-      place="max-w-full self-start"
+      variant="filled"
+      size="md"
+      place="max-w-full min-w-0"
       onClick={() => {
         account.store.getState().openDialog({ kind: 'remote_servers', invite: () => join })
       }}

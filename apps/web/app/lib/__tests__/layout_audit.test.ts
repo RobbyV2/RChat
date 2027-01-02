@@ -91,6 +91,27 @@ test('a row that wraps is checked line by line', () => {
   expect(issue).toEqual({ kind: 'misaligned', label: 'chips', spread: 4 })
 })
 
+test('actions across grid rows match in shape, size and icons, with room for state colors', () => {
+  const action = {
+    top: 0,
+    bottom: 44,
+    radius: '22px',
+    size: '14px 4px 8px',
+    icon: true,
+    tone: 'blue',
+  }
+  const second = { ...action, top: 52, bottom: 96 }
+  const audit = (change: Partial<NonNullable<AuditNode['actions']>[number]>) =>
+    auditIssues([node({ actions: [action, { ...second, ...change }] })]).map(describeAudit)
+  expect(audit({ tone: null })).toEqual([])
+  expect(
+    audit({ radius: '0', size: '12px 4px 8px', icon: false, tone: 'green', bottom: 90 })
+  ).toEqual(
+    ['radius', 'size', 'icon', 'tone', 'height'].map(key => 'div has inconsistent action ' + key)
+  )
+  expect(audit({ top: 4, bottom: 48 })).toEqual(['div has children 4px off one center line'])
+})
+
 test('a group heading needs more room above it than under it, and at least the least room', () => {
   const heading = (above: number, below: number | null) =>
     auditIssues([node({ label: 'h2 "ALL SERVERS"', heading: { above, below } })])

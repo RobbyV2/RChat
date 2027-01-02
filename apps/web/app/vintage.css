@@ -221,7 +221,10 @@
   --vt-marquee: #000080;
 }
 
-/* Filled and tonal buttons: the 88x31 button look at their own size. */
+:root[data-style='vintage'] :is(.app-pill, .app-filter, .app-icon-control) {
+  border-radius: 0;
+}
+
 /* Buttons with a face of their own, and the plain tools of the chrome (title bars, the
    composer, windows, the desktop). A tool that floats over a message keeps no face. */
 :root[data-style='vintage'] .vt-button,

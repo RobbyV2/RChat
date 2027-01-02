@@ -313,7 +313,7 @@ function AboutMe({ focus }: { focus: boolean }) {
         </span>
       </Row>
       <Row gap="sm" wrap justify="end">
-        <Button type="button" onClick={() => edit(null)} disabled={text === saved}>
+        <Button type="button" size="md" onClick={() => edit(null)} disabled={text === saved}>
           Cancel
         </Button>
         <Button
@@ -428,7 +428,7 @@ function NavAccount({ section }: { section: SettingsSection | null }) {
       <SettingsAccountPicker section={section} />
       <Row gap="2xs" wrap role="group" aria-label="Quick settings">
         {letters && (
-          <Button variant="tonal" icon={Mail} onClick={letters}>
+          <Button variant="tonal" onClick={letters}>
             Letters
           </Button>
         )}
@@ -1227,11 +1227,11 @@ function LettersRow() {
           <p className="text-sm text-on-surface-variant">
             Read your inbox, search conversations or finish a draft for this account.
           </p>
-          <Row gap="sm" wrap>
+          <Row gap="sm" wrap role="group" aria-label="Letter actions">
             <Button size="md" variant="tonal" icon={Mail} onClick={() => open(false)}>
               Open Letters
             </Button>
-            <Button size="md" icon={SquarePen} onClick={() => open(true)}>
+            <Button size="md" variant="tonal" icon={SquarePen} onClick={() => open(true)}>
               New letter
             </Button>
           </Row>
@@ -1261,8 +1261,16 @@ function ProfileSection() {
             >
               Switch account
             </Button>
-            {sessions && <Button onClick={sessions}>Sessions</Button>}
-            {privacy && <Button onClick={privacy}>Privacy</Button>}
+            {sessions && (
+              <Button variant="tonal" onClick={sessions}>
+                Sessions
+              </Button>
+            )}
+            {privacy && (
+              <Button variant="tonal" onClick={privacy}>
+                Privacy
+              </Button>
+            )}
           </Row>
           <ManageAccounts />
         </Stack>

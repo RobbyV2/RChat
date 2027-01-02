@@ -495,22 +495,39 @@ try {
       </AccountProvider>
     )
     await feed.setContent(`<!doctype html><style>${css}</style><body>${attachments}`)
-    for (const [width, zoom] of [
+    const layouts = [
       [220, 1],
       [320, 1],
+      [390, 1],
       [640, 1],
+      [1280, 1],
       [320, 0.5],
       [320, 2],
-    ]) {
+    ]
+    for (const { width, zoom, theme } of layouts.flatMap(([width, zoom]) =>
+      ['dark', 'light', 'black'].map(theme => ({ width, zoom, theme }))
+    )) {
       await feed.setViewportSize({ width, height: 900 })
       const geometry = await feed.evaluate(
-        vars => {
+        ({ vars, theme }) => {
+          document.documentElement.dataset.theme = theme
           for (const [key, value] of Object.entries(vars))
             document.documentElement.style.setProperty(key, value)
           const boxes = (query: string) =>
             Array.from(document.querySelectorAll(query), el => el.getBoundingClientRect())
           const actions = boxes('button, a, input[type=range]')
-          const targets = boxes('[data-file-card] button, [data-file-card] a')
+          const targets = [...document.querySelectorAll('[data-file-card] :is(button, a)')].map(
+            el => {
+              const { top, height, width } = el.getBoundingClientRect()
+              const { borderRadius, color, backgroundColor } = getComputedStyle(el)
+              const icon = el.querySelector('svg')!.getBoundingClientRect().width
+              return {
+                shape: { width, height, borderRadius, icon },
+                tone: { color, backgroundColor },
+                center: top + height / 2,
+              }
+            }
+          )
           const seek = boxes('input[type=range]')[0]
           const play = boxes('[aria-label="Play voice message"]')[0]
           const label = document.querySelector('[data-voice-note] span[dir=ltr]')!
@@ -530,28 +547,28 @@ try {
             seekOffset: (play.top + play.bottom - seek.top - seek.bottom) / 2,
             seekWidth: seek.width,
             fieldRows: new Set(fields.map(box => box.top)).size,
-            actions: targets.length,
-            centers: targets.map(box => box.top + box.height / 2),
+            targets,
             menus: boxes(
               '[aria-label="Embed options"], [aria-label="Remove embed 1"], [aria-label="Remove attachment"]'
             ).length,
           }
         },
-        displayVars({ ...DISPLAY_DEFAULT, zoom })
+        { vars: displayVars({ ...DISPLAY_DEFAULT, zoom }), theme }
       )
-      const detail = JSON.stringify({ hasTouch, width, zoom, ...geometry })
+      const detail = JSON.stringify({ hasTouch, width, zoom, theme, ...geometry })
       assert.equal(geometry.menus, 4, detail)
-      assert.equal(geometry.actions, 3, detail)
+      assert.equal(geometry.targets.length, 3, detail)
+      const [play, transcript] = geometry.targets
+      assert.deepEqual(play.tone, transcript.tone, detail)
+      for (const target of geometry.targets) {
+        assert.deepEqual(target.shape, play.shape, detail)
+        if (zoom === 1) assert(Math.abs(target.center - play.center) <= 1, detail)
+      }
       assert(geometry.base > 0 && !geometry.overlap && !geometry.outside, detail)
       assert(Math.abs(geometry.seekOffset) <= 1 && geometry.seekWidth >= 44, detail)
       assert(geometry.labelClipped <= 1, detail)
       if (width === 640 || width === 220)
         assert.equal(geometry.fieldRows, width === 640 ? 1 : 2, detail)
-      if (zoom === 1)
-        assert(
-          geometry.centers.every(y => Math.abs(y - geometry.centers[0]) <= 1),
-          detail
-        )
     }
     await feed.close()
   }

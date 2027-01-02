@@ -39,6 +39,7 @@ import { Loaded, useAction, useSource } from '../../loaded'
 import { Name } from '../../name'
 import { MessageTime } from '../../timestamp'
 import { FieldError, Masked } from '../../ui'
+import { BrowsePages } from '../browse'
 import { PostText } from '../content'
 
 type Open = (address: RemoteProfileAddress) => void
@@ -149,7 +150,7 @@ function Profile({
                   <Button
                     busy={action.busy ? 'keep-focus' : false}
                     icon={page.following ? UserMinus : UserPlus}
-                    variant={page.following ? 'tonal' : 'filled'}
+                    variant={page.following ? 'text' : 'tonal'}
                     onClick={() => change(page)}
                   >
                     {page.following ? 'Unfollow' : 'Follow'}
@@ -165,18 +166,12 @@ function Profile({
                   author={page}
                 />
               ))}
-              {(before !== null || page.next_before !== null) && (
-                <Row as="nav" aria-label="Remote profile pages" gap="sm" wrap>
-                  {before !== null && (
-                    <Button onClick={() => move(history.slice(0, -1))}>Newer posts</Button>
-                  )}
-                  {page.next_before !== null && (
-                    <Button place="ml-auto" onClick={() => move([...history, page.next_before!])}>
-                      Older posts
-                    </Button>
-                  )}
-                </Row>
-              )}
+              <BrowsePages
+                label="Remote profile pages"
+                cursors={history}
+                next={page.next_before}
+                move={move}
+              />
             </>
           ) : (
             <p role="status">This profile has no public posts available here.</p>

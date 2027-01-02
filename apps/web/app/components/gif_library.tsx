@@ -633,16 +633,15 @@ export function ManageMyGifs() {
     if (selection && !current) setSelection(null)
   }, [selection, current])
   if (!hosted) return null
+  const manage = (library: GifLibrary, label: string) => (
+    <Button variant="tonal" aria-haspopup="dialog" onClick={() => setSelection(library)}>
+      {label}
+    </Button>
+  )
   return (
     <Row gap="xs" wrap>
-      <Button variant="tonal" aria-haspopup="dialog" onClick={() => setSelection(hosted)}>
-        Manage My GIFs
-      </Button>
-      {device && (
-        <Button aria-haspopup="dialog" onClick={() => setSelection(device)}>
-          Manage P2P GIFs
-        </Button>
-      )}
+      {manage(hosted, 'Manage My GIFs')}
+      {device && manage(device, 'Manage P2P GIFs')}
       {selection && current && (
         <Dialog
           title={selection === hosted ? 'My GIFs' : 'My P2P GIFs'}

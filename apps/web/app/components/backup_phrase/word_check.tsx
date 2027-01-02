@@ -69,7 +69,7 @@ export function WordCheck({
       <FieldError message={wrong ? "Those words don't match. Check what you saved." : null} />
       <Row gap="sm" justify="end" wrap>
         <Row as="span" gap="none" place="mr-auto" look="empty:hidden">
-          <RevealToggle reveal={reveal} />
+          <RevealToggle reveal={reveal} size="md" />
         </Row>
         <Button size="md" onClick={onSkip}>
           Skip

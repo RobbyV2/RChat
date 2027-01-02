@@ -151,7 +151,7 @@ export function FriendRow({ friend }: { friend: Friend }) {
               if (client.shown() !== acct) client.show(acct)
             }}
           >
-            <Row as="span" gap="md" place="min-w-0 flex-1">
+            <Row as="span" gap="md" place="min-w-0 flex-1" look="app-target">
               <Avatar user={user} online={online} />
               <FriendName user={user} sub={online ? 'Online' : 'Offline'} />
             </Row>
@@ -222,7 +222,7 @@ function RequestRowBody({ request }: { request: FriendRequest }) {
               if (client.shown() !== acct) client.show(acct)
             }}
           >
-            <Row as="span" gap="md" place="min-w-0 flex-1">
+            <Row as="span" gap="md" place="min-w-0 flex-1" look="app-target">
               <Avatar user={user} />
               <FriendName user={user} sub={incoming ? 'Incoming request' : 'Outgoing request'} />
             </Row>

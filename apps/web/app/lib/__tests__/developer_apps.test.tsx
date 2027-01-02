@@ -104,8 +104,9 @@ test('a proposal explains manager overlap and offers only eligible voters a vote
   expect(mark()).toContain('Lee')
   expect(mark()).toContain('cannot vote for it')
   expect(mark()).not.toContain('Vote yes')
-  expect(mark(() => {})).toContain('Vote yes')
-  expect(mark(() => {})).toContain('Vote no')
+  const votes = [...mark(() => {}).matchAll(/<button[^>]*class="([^"]*)"[^>]*>(.*?)<\/button>/g)]
+  expect(votes.map(([, , label]) => label)).toEqual(['Vote yes', 'Vote no'])
+  expect(votes[0][1]).toBe(votes[1][1])
 })
 
 test('application identity only shows server relationships supplied to this account', () => {

@@ -49,7 +49,7 @@ export function RoleLooksFields({
     />
   )
   return (
-    <Row data-role-looks gap="sm" wrap lineGap="2xs" align="start">
+    <Row data-role-looks gap="sm" wrap lineGap="2xs">
       <Row as="span" gap="2xs">
         <IconButton
           ref={ref}
@@ -65,6 +65,7 @@ export function RoleLooksFields({
           <IconButton
             icon={X}
             label={labelWith`Remove the icon of ${called}`}
+            tone="tonal"
             shape="square"
             onClick={() => onChange({ icon: null })}
           />

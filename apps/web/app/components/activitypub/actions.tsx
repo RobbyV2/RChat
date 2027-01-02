@@ -165,7 +165,7 @@ export function AccountActions({
           )}
         </Row>
       )}
-      <ActionGrid label="Account actions">
+      <ActionGrid label="Account actions" mixedTones>
         {!actor.blocked && (
           <>
             {(following || client.can.follow) && (

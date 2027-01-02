@@ -1,12 +1,13 @@
 'use client'
 
-import { ChevronLeft, ChevronRight, Play, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Play } from 'lucide-react'
 import { useState } from 'react'
 import { MAX_SLIDES, type Slide } from '../../lib/apps/office'
 import { useMask } from '../../lib/store'
 import { Button, IconButton, Select, TextArea, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Dialog, Masked } from '../ui'
+import { appSummary } from './view_layout'
 
 const focusPresentation = (node: HTMLElement | null) => node?.focus()
 
@@ -108,7 +109,6 @@ export function OfficeSlides({
           />
           <Row gap="xs" wrap>
             <Button
-              icon={Plus}
               variant="tonal"
               disabled={slides.length >= MAX_SLIDES}
               onClick={() => {
@@ -144,7 +144,7 @@ export function OfficeSlides({
         </>
       )}
       <details>
-        <summary>Slide outline</summary>
+        <summary className={appSummary}>Slide outline</summary>
         {slides.map((s, i) => (
           <Surface key={i} pad="sm" look="whitespace-pre-wrap wrap-anywhere">
             <strong>

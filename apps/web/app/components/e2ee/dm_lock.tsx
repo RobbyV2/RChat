@@ -140,6 +140,7 @@ export function HoldSheet() {
               hold.reason === 'new_device' ||
               hold.reason === 'unverified') && (
               <Button
+                size="md"
                 onClick={() => {
                   keep()
                   openE2ee({ kind: 'verify', user: dm.other, tab: 'emoji' })
@@ -148,9 +149,13 @@ export function HoldSheet() {
                 Verify
               </Button>
             )}
-          <Button onClick={keep}>Keep</Button>
+          <Button size="md" onClick={keep}>
+            Keep
+          </Button>
           {anyway && (
             <Button
+              size="md"
+              variant="tonal"
               onClick={() => {
                 close()
                 void confirmHeldSend(account, hold, unacked)
@@ -161,7 +166,7 @@ export function HoldSheet() {
           )}
           {!app && (
             <Button
-              variant="filled"
+              variant={anyway ? 'tonal' : 'filled'}
               size="md"
               onClick={() => {
                 close()
@@ -219,7 +224,7 @@ export function IntroDialog() {
           ))}
         </Stack>
         <CheckRow checked={again} onChange={setAgain} label="Don't show again" />
-        <DialogActions onCancel={cancel} wrap>
+        <DialogActions onCancel={cancel} size="md" wrap>
           <Button
             variant="filled"
             size="md"

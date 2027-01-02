@@ -403,7 +403,7 @@ export function ProfilesSection() {
                 </Row>
                 {profile.archived && <span className="text-sm">Archived</span>}
                 <Row gap="xs" wrap>
-                  <Button variant="tonal" disabled={busy} onClick={() => setSelected(profile)}>
+                  <Button disabled={busy} onClick={() => setSelected(profile)}>
                     {profile.source === 'file' ? 'View' : 'Edit'}
                   </Button>
                   <Button

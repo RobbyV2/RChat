@@ -45,7 +45,9 @@ export function ServerPluginRow({
         </p>
       ) : null}
       <details>
-        <summary>Build and health</summary>
+        <summary className="cursor-pointer min-h-11 leading-11 text-sm font-medium">
+          Build and health
+        </summary>
         <Stack gap="xs">
           <p>
             {plugin.id} · {plugin.kind}
@@ -91,6 +93,7 @@ export function ServerPluginRow({
           {!plugin.pinned && (
             <Button
               size="md"
+              variant={plugin.on ? 'danger' : 'tonal'}
               disabled={busy}
               onClick={() => (plugin.on ? setConfirm(true) : change(true))}
             >

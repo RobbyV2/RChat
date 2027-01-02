@@ -49,12 +49,7 @@ export function ProfileShortcuts({
   return (
     <Row role="group" aria-label="Profile actions" gap="xs" align="stretch" wrap>
       {open && (
-        <Button
-          variant="filled"
-          icon={UserRound}
-          place="max-w-full"
-          onClick={() => open('profile')}
-        >
+        <Button variant="tonal" icon={UserRound} place="max-w-full" onClick={() => open('profile')}>
           View full profile
         </Button>
       )}
@@ -74,7 +69,7 @@ export function ProfileShortcuts({
         </Button>
       )}
       {editServer && (
-        <Button variant="tonal" place="max-w-full" onClick={editServer}>
+        <Button variant="tonal" icon={Pencil} place="max-w-full" onClick={editServer}>
           Edit server profile
         </Button>
       )}

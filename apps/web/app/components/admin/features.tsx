@@ -153,6 +153,14 @@ function ChoiceControl({ row }: { row: ChoiceRow }) {
   )
 }
 
+function SaveSetting({ disabled }: { disabled: boolean }) {
+  return (
+    <Button type="submit" variant="filled" size="md" place="ml-auto" disabled={disabled}>
+      Save
+    </Button>
+  )
+}
+
 function NumberControl({ row }: { row: NumberRow }) {
   const privateControl = useControl(row.key)
   const stored = useStore(s =>
@@ -197,14 +205,7 @@ function NumberControl({ row }: { row: NumberRow }) {
               named="outside"
             />
             <span className="text-sm wrap-anywhere text-on-surface-variant">{row.unit}</span>
-            <Button
-              type="submit"
-              variant="filled"
-              size="md"
-              disabled={pinned || busy || !valid || value === stored}
-            >
-              Save
-            </Button>
+            <SaveSetting disabled={pinned || busy || !valid || value === stored} />
           </Row>
         }
         notes={<FieldError message={error} />}
@@ -488,9 +489,7 @@ function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) 
               onChange={e => setDraft(e.target.value)}
               disabled={off}
             />
-            <Button type="submit" disabled={off || busy || draft === null}>
-              Save
-            </Button>
+            <SaveSetting disabled={off || busy || draft === null} />
           </Row>
         }
         notes={<FieldError message={error} />}

@@ -106,6 +106,7 @@ export interface FileCardProps extends CardProps {
   menu: FileMenuOwn
 }
 const cardBox = 'msg-part w-md max-w-full min-w-0'
+const cardAction = { size: 'xl', shape: 'square' } as const
 
 // A file in a message, hosted or P2P: its kind, name, size and a download button, with a menu
 // on right-click and long-press that acts on the card as it is when a row runs. In a row in
@@ -143,9 +144,7 @@ export function FileDownload({
   compact?: boolean
 }) {
   const { label, title } = primaryText(primary.label, shown, primary.hint)
-  const look = compact
-    ? ({ size: 'lg' } as const)
-    : ({ tone: 'filled', size: 'xl', shape: 'square' } as const)
+  const look = compact ? ({ size: 'lg' } as const) : ({ ...cardAction, tone: 'filled' } as const)
   return primary.href !== undefined ? (
     <IconLink
       href={primary.href}
@@ -201,8 +200,7 @@ export function FileCardBody({
         label={notAName(leaving ? 'Cancel upload' : 'Cancel download')}
         onClick={onCancel}
         tone="tonal"
-        size="xl"
-        shape="square"
+        {...cardAction}
       />
     ) : (
       primary && <FileDownload primary={primary} shown={shown} />
@@ -263,7 +261,8 @@ export function FileCardBody({
                     aria-haspopup={x.kind === 'transcript' ? 'dialog' : undefined}
                     key={x.kind}
                     onClick={x.run}
-                    size="md"
+                    tone="tonal"
+                    {...cardAction}
                   />
                 )
               })}

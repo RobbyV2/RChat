@@ -159,7 +159,9 @@ export function AutomationConsentDialog({ room, authors }: { room: string; autho
           </p>
         </Stack>
         <Row gap="sm" justify="end">
-          <Button onClick={() => answer(false)}>Not now</Button>
+          <Button size="md" onClick={() => answer(false)}>
+            Not now
+          </Button>
           <Button variant="filled" size="md" onClick={() => answer(true)}>
             Run them
           </Button>

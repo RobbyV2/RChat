@@ -1,7 +1,7 @@
 'use client'
 
 import { useId } from 'react'
-import { ArrowLeft, ArrowRight, UserMinus, UserPlus } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, UserMinus, UserPlus } from 'lucide-react'
 import type { PostSource } from '../../lib/profile_posts/model'
 import { Button } from '../controls'
 import { Row, Stack } from '../layout'
@@ -51,29 +51,48 @@ export function Follow({
   )
 }
 
-export function BrowsePages({
-  people = false,
+const pageLabels = {
+  'Post pages': ['Newer posts', 'Older posts'],
+  'Following pages': ['Newer posts', 'Older posts'],
+  'Remote profile pages': ['Newer posts', 'Older posts'],
+  'Notification pages': ['Newer notifications', 'Older notifications'],
+  'Channel update pages': ['Newer', 'Older'],
+  'People pages': ['Previous people', 'More people'],
+  'Hashtag pages': ['Previous tags', 'More tags'],
+} as const
+
+export function BrowsePages<Cursor>({
+  label = 'Post pages',
   cursors,
   next,
   move,
 }: {
-  people?: boolean
-  cursors: string[]
-  next: string | null
-  move: (cursors: string[]) => void
+  label?: keyof typeof pageLabels
+  cursors: Cursor[]
+  next: Cursor | null
+  move: (cursors: Cursor[]) => void
 }) {
-  if (!cursors.length && !next) return null
+  if (!cursors.length && next === null) return null
+  const [back, more] = pageLabels[label]
+  const horizontal = label === 'People pages' || label === 'Hashtag pages'
   return (
-    <Row as="nav" aria-label={people ? 'People pages' : 'Post pages'} gap="sm" wrap>
+    <Row as="nav" aria-label={label} gap="sm" wrap>
       {cursors.length > 0 && (
-        <Button icon={ArrowLeft} place="max-w-full" onClick={() => move(cursors.slice(0, -1))}>
-          {people ? 'Previous people' : 'Newer posts'}
+        <Button
+          icon={horizontal ? ArrowLeft : ArrowUp}
+          place="max-w-full"
+          onClick={() => move(cursors.slice(0, -1))}
+        >
+          {back}
         </Button>
       )}
-      {next && (
-        <Button place="ml-auto max-w-full" onClick={() => move([...cursors, next])}>
-          {people ? 'More people' : 'Older posts'}
-          <ArrowRight size={16} aria-hidden className="shrink-0" />
+      {next !== null && (
+        <Button
+          icon={horizontal ? ArrowRight : ArrowDown}
+          place="ml-auto max-w-full"
+          onClick={() => move([...cursors, next])}
+        >
+          {more}
         </Button>
       )}
     </Row>

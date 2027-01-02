@@ -240,10 +240,18 @@ export function Grid<const S extends string = never, const L extends string = ne
 
 // An action group adapts to its pane, including in a narrow desktop sidebar.
 // Keep the same track height when labels wrap or a capability is unavailable.
-export function ActionGrid({ children, label }: { children: ReactNode; label: string }) {
+export function ActionGrid({
+  children,
+  label,
+  mixedTones = false,
+}: {
+  children: ReactNode
+  label: string
+  mixedTones?: boolean
+}) {
   return (
     <div className="action-grid" role="group" aria-label={label}>
-      <Grid cols={1} gap="sm">
+      <Grid cols={1} gap="sm" data-action-grid={mixedTones ? 'mixed' : 'equal'}>
         {children}
       </Grid>
     </div>

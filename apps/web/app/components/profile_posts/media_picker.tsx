@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Captions, ImagePlus, Paperclip, type LucideIcon } from 'lucide-react'
+import { Captions, ImagePlus, Paperclip, Trash2, Undo2, type LucideIcon } from 'lucide-react'
 import { ALT_MAX, cleanAlt } from '../../lib/alt_text'
 import { fmtSize } from '../../lib/bytes'
 import { useAccount, useStore } from '../../lib/client/react'
@@ -131,6 +131,8 @@ function Selected({
             )}
             {poster && (
               <Button
+                icon={Trash2}
+                variant="danger"
                 place="min-w-0 max-w-full"
                 disabled={busy}
                 onClick={() => update({ poster: undefined })}
@@ -147,6 +149,8 @@ function Selected({
             />
             {captions && (
               <Button
+                icon={Trash2}
+                variant="danger"
                 place="min-w-0 max-w-full"
                 disabled={busy}
                 onClick={() => update({ captions: undefined })}
@@ -234,6 +238,7 @@ export function HostedPicker({
         )}
         {has && (
           <Button
+            icon={Trash2}
             variant="danger"
             place="min-w-0 max-w-full"
             disabled={busy}
@@ -243,7 +248,12 @@ export function HostedPicker({
           </Button>
         )}
         {previous && value !== undefined && (
-          <Button place="min-w-0 max-w-full" disabled={busy} onClick={() => choose(undefined)}>
+          <Button
+            icon={Undo2}
+            place="min-w-0 max-w-full"
+            disabled={busy}
+            onClick={() => choose(undefined)}
+          >
             Keep original attachment
           </Button>
         )}

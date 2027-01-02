@@ -6,6 +6,7 @@ import { useMask } from '../../lib/store'
 import { Button, Pressable, Select, Slider, TextArea } from '../controls'
 import { Row, Stack } from '../layout'
 import { Masked, Note } from '../ui'
+import { appSummary } from './view_layout'
 
 const styles = {
   note: 'rounded-md bg-secondary-container text-on-secondary-container',
@@ -170,7 +171,7 @@ export function OfficeScene({
       )}
       {!!shapes.length && (
         <details>
-          <summary>Shapes and text</summary>
+          <summary className={appSummary}>Shapes and text</summary>
           <ol className="md-list list-decimal whitespace-pre-wrap wrap-anywhere">
             {shapes.map((s, i) => (
               <li key={i}>

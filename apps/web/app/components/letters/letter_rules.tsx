@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save, Trash2 } from 'lucide-react'
 import { notAName } from '../../lib/label'
 import {
   type LetterRule,
@@ -69,7 +69,7 @@ export function LetterRulesEditor({
           <Button icon={ArrowLeft} onClick={close} disabled={busy}>
             Back to letters
           </Button>
-          <Button variant="filled" onClick={submit} busy={busy} disabled={!valid}>
+          <Button icon={Save} variant="filled" onClick={submit} busy={busy} disabled={!valid}>
             Save rules
           </Button>
         </Row>

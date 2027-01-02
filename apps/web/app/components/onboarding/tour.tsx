@@ -106,9 +106,17 @@ function Tour({ tour, steps }: { tour: Onboarding; steps: readonly StepId[] }) {
               )}
             </div>
             <Row justify="between" wrap gap="sm">
-              {step !== 'start' && <Button onClick={close}>Skip tour</Button>}
+              {step !== 'start' && (
+                <Button size="md" onClick={close}>
+                  Skip tour
+                </Button>
+              )}
               <Row gap="sm" wrap>
-                {at > 0 && <Button onClick={() => save(move(tour, -1, steps.length))}>Back</Button>}
+                {at > 0 && (
+                  <Button size="md" onClick={() => save(move(tour, -1, steps.length))}>
+                    Back
+                  </Button>
+                )}
                 <Button variant="filled" size="md" onClick={next}>
                   {step === 'start' ? 'Finish' : 'Next'}
                 </Button>
@@ -165,7 +173,9 @@ function Phrase({
               </>
             )}
             <Row justify="between" gap="sm" wrap>
-              <Button onClick={() => (set ? close() : skip(close))}>Skip tour</Button>
+              <Button size="md" onClick={() => (set ? close() : skip(close))}>
+                Skip tour
+              </Button>
               <Button variant="filled" size="md" onClick={() => (set ? next() : skip(next))}>
                 {set ? 'Next' : 'Skip this step'}
               </Button>

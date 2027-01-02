@@ -160,9 +160,9 @@ function PasswordRow({
   return (
     <div className="rounded-xl hover:bg-surface-container-highest/50">
       <Surface pad="sm" gap="3xs" tone="plain" radius="lg">
-        <Row gap="sm">
+        <Row gap="sm" lineGap="2xs" wrap>
           <span
-            className={`min-w-0 flex-1 truncate text-sm ${label ? 'text-on-surface' : 'text-on-surface-variant italic'}`}
+            className={`min-w-0 grow basis-28 truncate text-sm ${label ? 'text-on-surface' : 'text-on-surface-variant italic'}`}
           >
             {passwordName(
               label ??
@@ -175,17 +175,19 @@ function PasswordRow({
             )}
           </span>
           <Chip status={status} />
-          {live && (
-            <CopyButton
-              text={secret ? inviteUrl(server, secret, shareOrigin) : null}
-              label="Copy invite link"
-              why="The password is only kept on the device that created it"
-            />
-          )}
           {(live || status === 'used_up') && (
-            <Button variant="danger" onClick={onRevoke}>
-              Revoke
-            </Button>
+            <Row gap="xs" place="ml-auto">
+              {live && (
+                <CopyButton
+                  text={secret ? inviteUrl(server, secret, shareOrigin) : null}
+                  label="Copy invite link"
+                  why="The password is only kept on the device that created it"
+                />
+              )}
+              <Button variant="danger" onClick={onRevoke}>
+                Revoke
+              </Button>
+            </Row>
           )}
         </Row>
         <div className="text-xs text-on-surface-variant">
@@ -969,7 +971,7 @@ export function CustomCodeField({
             Save
           </Button>
           {current && !admin && (
-            <Button disabled={busy} onClick={() => void update(true)}>
+            <Button variant="danger" disabled={busy} onClick={() => void update(true)}>
               Remove
             </Button>
           )}

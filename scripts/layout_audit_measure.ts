@@ -229,9 +229,31 @@ export const measure = (page: Page) =>
       })
       const centered =
         flex && cs.flexDirection === 'row' && cs.alignItems === 'center' && kids.length > 1
+      const intent = el.getAttribute('data-action-grid')
+      const actions =
+        intent && kids.length > 1
+          ? kids.map(child => {
+              const { top, bottom } = child.getBoundingClientRect()
+              const style = getComputedStyle(child)
+              const icon = child.querySelector(':scope > svg')
+              const active = child.matches(
+                ':hover, :focus, :disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-selected="true"], [aria-current], [aria-expanded="true"]'
+              )
+              return {
+                top,
+                bottom,
+                radius: style.borderRadius,
+                size: style.fontSize + ' ' + style.padding,
+                icon: !!icon && visible(icon),
+                tone:
+                  active || intent === 'mixed' ? null : style.color + ' ' + style.backgroundColor,
+              }
+            })
+          : undefined
       const gapOf = (v: string) => (v === 'normal' ? 0 : parseFloat(v) || 0)
       audit.push({
         label,
+        actions,
         // A bottom sheet pads its bottom for the home indicator, under its grip.
         surface: (painted || ringed) && !el.hasAttribute('data-sheet'),
         padding: {

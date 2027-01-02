@@ -1,5 +1,6 @@
 'use client'
 import { useId, useMemo, useState, type ReactNode } from 'react'
+import { Mail, MessageCircle } from 'lucide-react'
 import { ask, asked, ops } from '../../lib/asks'
 import { useAccount, useStore } from '../../lib/client/react'
 import { canOpenLetters, localLetterRecipient, openLetters } from '../../lib/letters/navigation'
@@ -86,7 +87,8 @@ export function ContactActions({
       <Row role="group" aria-label="Contact" gap="xs" align="stretch" wrap>
         {follow && local && <FollowAuthor username={username} server={server} />}
         <Button
-          variant="filled"
+          variant={expanded && !blocked ? 'filled' : 'tonal'}
+          icon={MessageCircle}
           aria-expanded={!blocked && expanded}
           aria-controls={expanded ? id : undefined}
           disabled={!!blocked}
@@ -99,6 +101,7 @@ export function ContactActions({
         {recipient && (
           <Button
             variant="tonal"
+            icon={Mail}
             place="max-w-full"
             onClick={() => {
               if (session.aborted || localLetterRecipient(account, username) !== recipient) return

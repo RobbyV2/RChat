@@ -8,20 +8,20 @@ import {
   CalendarClock,
   Copy,
   FilePenLine,
-  Filter,
   Forward,
   Inbox,
   LockKeyhole,
   Mail,
   MailOpen,
   MailQuestion,
-  PenLine,
   Pin,
   RefreshCw,
   Reply,
   ReplyAll,
   Search,
   Send,
+  SlidersHorizontal,
+  SquarePen,
   Trash2,
   Volume2,
   VolumeX,
@@ -298,15 +298,15 @@ export function PeerLetterMessage({
         !node.request &&
         !view.thread.request &&
         view.thread.folder !== 'trash' && (
-          <Row gap="xs" wrap>
-            {canReplyAll(node) && (
-              <Button icon={ReplyAll} variant="tonal" onClick={() => answer(node, 'all')}>
-                Reply all
-              </Button>
-            )}
+          <Row as="footer" gap="xs" role="group" aria-label="Message actions" wrap>
             <Button icon={Reply} onClick={() => answer(node, 'reply')}>
               Reply
             </Button>
+            {canReplyAll(node) && (
+              <Button icon={ReplyAll} onClick={() => answer(node, 'all')}>
+                Reply all
+              </Button>
+            )}
             {forward && canForward(node) && (
               <Button
                 icon={Forward}
@@ -877,7 +877,7 @@ function Mailbox({
   const entries = Object.keys(folders) as Folder[]
   const composeAction = (
     <Button
-      icon={PenLine}
+      icon={SquarePen}
       size="md"
       ref={composeButton}
       variant="filled"
@@ -890,7 +890,8 @@ function Mailbox({
   )
   const preferences = (
     <Button
-      icon={Filter}
+      icon={SlidersHorizontal}
+      size="md"
       onClick={e => {
         origin.current = e.currentTarget
         setRules(true)

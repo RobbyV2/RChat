@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useStoreApi } from '../../lib/client/react'
+import type { ButtonSize } from '../../lib/controls'
 import { useStore } from '../../lib/store'
 import { Button } from '../controls'
 
@@ -31,10 +32,10 @@ export function useReveal() {
 export type Reveal = ReturnType<typeof useReveal>
 
 // Show words / Hide words, only in streamer mode.
-export function RevealToggle({ reveal }: { reveal: Reveal }) {
+export function RevealToggle({ reveal, size }: { reveal: Reveal; size?: ButtonSize }) {
   if (!reveal.streamer) return null
   return (
-    <Button onClick={reveal.hidden ? reveal.show : reveal.hide} place="self-start">
+    <Button size={size} onClick={reveal.hidden ? reveal.show : reveal.hide} place="self-start">
       {reveal.hidden ? 'Show words' : 'Hide words'}
     </Button>
   )

@@ -412,7 +412,9 @@ function Setup({ sites, id, refresh }: { sites: ProxySites; id?: string; refresh
             <Button variant="filled" onClick={() => setEdit(true)} disabled={!!missing}>
               Edit proxy application
             </Button>
-            <Button onClick={() => setRemove(true)}>Delete</Button>
+            <Button variant="danger" onClick={() => setRemove(true)}>
+              Delete
+            </Button>
           </Row>
           {!missing && <Instructions key={site.rev} site={site} />}
         </Stack>

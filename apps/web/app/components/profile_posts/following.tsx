@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, RefreshCw, UsersRound } from 'lucide-react'
+import { ArrowUp, RefreshCw, UsersRound } from 'lucide-react'
 import { useLive } from '../../lib/place/react'
 import { readFeed, type FeedCursor, type FeedPage } from '../../lib/profile_posts/feed'
 import { feedRevision, type FeedReader } from '../../lib/profile_posts/readers'
@@ -10,6 +10,7 @@ import { Button } from '../controls'
 import { Row, Stack } from '../layout'
 import { EmptyState } from '../layout/panel_list'
 import { Loaded, useRefreshOn, useSource } from '../loaded'
+import { BrowsePages } from './browse'
 import { ReaderName, Scope, openAs } from './identities'
 import { PostCard } from './post'
 import { ChannelFeed } from './channels'
@@ -99,29 +100,7 @@ export function Following({
               refresh={source.refresh}
               people={people}
             />
-            {(before || page.next) && (
-              <Row as="nav" aria-label="Following pages" gap="sm" justify="between" wrap>
-                {before && (
-                  <Button
-                    icon={ArrowUp}
-                    place="max-w-full"
-                    onClick={() => turn(history.slice(0, -1))}
-                  >
-                    Newer posts
-                  </Button>
-                )}
-                {page.next && (
-                  <Button
-                    icon={ArrowDown}
-                    variant="tonal"
-                    place="ml-auto max-w-full"
-                    onClick={() => turn([...history, page.next!])}
-                  >
-                    Older posts
-                  </Button>
-                )}
-              </Row>
-            )}
+            <BrowsePages label="Following pages" cursors={history} next={page.next} move={turn} />
           </>
         )}
       </Loaded>

@@ -150,9 +150,13 @@ export function SelectionBar({
             onClick={commands.trash}
           />
         )}
-        <Button icon={FolderInput} aria-haspopup="dialog" disabled={!count} onClick={commands.move}>
-          Move
-        </Button>
+        <IconButton
+          label="Move selected to folder"
+          icon={FolderInput}
+          aria-haspopup="dialog"
+          disabled={!count}
+          onClick={commands.move}
+        />
       </Row>
       {available > picker.limit && (
         <Hint>Select up to {picker.limit} notifications at a time.</Hint>

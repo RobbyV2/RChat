@@ -184,14 +184,7 @@ function TagList({ followed, choose }: { followed: boolean; choose?: (name: stri
           {page.items.map(tag => (
             <TagRow key={tag.name + tag.following} tag={tag} choose={choose} />
           ))}
-          <Row as="nav" aria-label="Hashtag pages" gap="sm" wrap>
-            {before && <Button onClick={() => move(history.slice(0, -1))}>Previous tags</Button>}
-            {page.next && (
-              <Button place="ml-auto" onClick={() => move([...history, page.next!])}>
-                More tags
-              </Button>
-            )}
-          </Row>
+          <BrowsePages label="Hashtag pages" cursors={history} next={page.next} move={move} />
         </>
       )}
     </Loaded>

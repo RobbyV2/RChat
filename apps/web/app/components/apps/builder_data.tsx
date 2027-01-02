@@ -348,7 +348,7 @@ export function CollectionEditor({
           Add field
         </Button>
         {remove && (
-          <Button variant="danger" onClick={remove}>
+          <Button variant="danger" size="md" onClick={remove}>
             Remove collection
           </Button>
         )}

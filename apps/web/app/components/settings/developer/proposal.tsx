@@ -73,10 +73,12 @@ export function ProposalCard({
       )}
       {vote && p.status === 'open' && (
         <Row gap="sm" wrap>
-          <Button variant="filled" onClick={() => vote(true)}>
+          <Button variant="tonal" onClick={() => vote(true)}>
             Vote yes
           </Button>
-          <Button onClick={() => vote(false)}>Vote no</Button>
+          <Button variant="tonal" onClick={() => vote(false)}>
+            Vote no
+          </Button>
         </Row>
       )}
     </Surface>

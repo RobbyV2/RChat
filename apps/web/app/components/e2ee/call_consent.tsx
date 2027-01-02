@@ -40,7 +40,11 @@ export function CallConsent() {
               : ' Continue without end-to-end encryption?'}
         </p>
         <Row gap="sm" justify="end" wrap>
-          {!ask.refused && <Button onClick={stay}>{ask.repeat ? 'Stay' : 'Continue'}</Button>}
+          {!ask.refused && (
+            <Button size="md" onClick={stay}>
+              {ask.repeat ? 'Stay' : 'Continue'}
+            </Button>
+          )}
           <Button variant="filled" size="md" onClick={leave} autoFocus>
             Leave
           </Button>

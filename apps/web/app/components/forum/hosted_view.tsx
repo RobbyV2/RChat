@@ -1,6 +1,6 @@
 'use client'
 
-import { MessageSquare, Plus, RefreshCw } from 'lucide-react'
+import { MessageSquare, Plus, RefreshCw, Settings } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, CheckRow, ListRow, Select, TextField } from '../controls'
 import { Name } from '../name'
@@ -351,7 +351,9 @@ function Board({ server, channelId }: Props) {
               Refresh
             </Button>
             {username && page?.can_manage && (
-              <Button onClick={() => setSettings(true)}>Forum settings</Button>
+              <Button icon={Settings} onClick={() => setSettings(true)}>
+                Forum settings
+              </Button>
             )}
             {username && choices?.canPost && (
               <Button icon={Plus} disabled={saving} onClick={() => setCompose(current => !current)}>

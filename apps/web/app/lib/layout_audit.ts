@@ -2,8 +2,8 @@ import { contrast, type Rgb } from './theme/color'
 
 // Layout faults on a rendered screen, from boxes measured in the page (see
 // scripts/layout_audit_browser.ts): a surface padded unevenly or off the spacing scale, a gap off
-// the scale, children of a centered row that do not share one center line (a row that wraps has
-// one center line per line), a group heading that sits as close to the block above it as to its
+// the scale, inconsistent actions in a grid, children off the center of their row (one center per
+// line in a wrapping row), a group heading that sits as close to the block above it as to its
 // own rows, and a radio or check off the middle of the first line of its row's text. Lengths are
 // CSS pixels; the scale is the `--space-*` steps of globals.css.
 
@@ -34,6 +34,8 @@ export interface AuditNode {
   mark?: { offset: number }
   // Physical hit box of an action, including the label around a native choice.
   target?: { width: number; height: number }
+  // Equal-track actions. A state or distinct intent can change the tone.
+  actions?: (Span & { radius: string; size: string; icon: boolean; tone: string | null })[]
   field?: {
     ink: Rgb
     paper: Rgb
@@ -75,6 +77,7 @@ export type AuditIssue =
   | { kind: 'select-surface'; label: string; scheme: string; expected: string; opaque: boolean }
   | { kind: 'field-touch'; label: string; width: number; height: number; font: number }
   | { kind: 'control-touch'; label: string; width: number; height: number }
+  | { kind: 'inconsistent-actions'; label: string; property: string }
 
 const onScale = (px: number, tolerance: number, zoom: number) =>
   SCALE_PX.some(step => Math.abs(step * zoom - px) <= tolerance)
@@ -86,6 +89,15 @@ export const HEADING_ROOM_PX = 12
 export function auditIssues(nodes: AuditNode[], tolerance = 0.5, zoom = 1): AuditIssue[] {
   const out: AuditIssue[] = []
   for (const n of nodes) {
+    if (n.actions) {
+      const actions = n.actions
+      const mismatch = (property: string) =>
+        out.push({ kind: 'inconsistent-actions', label: n.label, property })
+      for (const key of ['radius', 'size', 'icon', 'tone'] as const)
+        if (new Set(actions.map(a => a[key]).filter(value => value !== null)).size > 1)
+          mismatch(key)
+      if (spreadOf(actions.map(a => a.bottom - a.top)) > 1 + tolerance) mismatch('height')
+    }
     if (n.target && (n.target.width < 44 || n.target.height < 44))
       out.push({ kind: 'control-touch', label: n.label, ...n.target })
     if (n.field) {
@@ -116,11 +128,9 @@ export function auditIssues(nodes: AuditNode[], tolerance = 0.5, zoom = 1): Audi
         if (!onScale(value, tolerance, zoom))
           out.push({ kind: 'off-scale-gap', label: n.label, value })
     // Each line of a wrapping row has its own center line.
-    const spread = n.wrapped
-      ? Math.max(
-          0,
-          ...lines(n.wrapped).map(line => spreadOf(line.map(s => (s.top + s.bottom) / 2)))
-        )
+    const wrapped = n.actions ?? n.wrapped
+    const spread = wrapped
+      ? Math.max(0, ...lines(wrapped).map(line => spreadOf(line.map(s => (s.top + s.bottom) / 2))))
       : spreadOf(n.centers ?? [])
     if (spread > 1 + tolerance) out.push({ kind: 'misaligned', label: n.label, spread })
     if (n.heading) {
@@ -149,6 +159,8 @@ export const describeAudit = (i: AuditIssue) => {
       return `${i.label} measures ${px(i.width)} by ${px(i.height)} with ${px(i.font)} text on touch`
     case 'control-touch':
       return `${i.label} measures ${px(i.width)} by ${px(i.height)} on touch (needs 44px each way)`
+    case 'inconsistent-actions':
+      return `${i.label} has inconsistent action ${i.property}`
     case 'uneven':
       return `${i.label} is padded unevenly (${px(i.padding.top)} ${px(i.padding.right)} ${px(i.padding.bottom)} ${px(i.padding.left)})`
     case 'off-scale-padding':

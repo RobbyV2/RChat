@@ -394,7 +394,7 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
             />
           </Stack>
         )}
-        <DialogActions onCancel={cancel} focus>
+        <DialogActions onCancel={cancel} size="md" focus>
           <Button
             variant={danger ? 'filled-danger' : 'filled'}
             size="md"
