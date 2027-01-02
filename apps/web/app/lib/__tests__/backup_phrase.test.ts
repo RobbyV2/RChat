@@ -1,11 +1,16 @@
 import { describe, expect, test } from 'bun:test'
+import jsQR from 'jsqr'
+import { qrMatrix } from '../backup_qr'
 import {
+  P2P_PHRASE_LENGTH,
   WORDS,
   checkAnswers,
   derive,
   enterAction,
   generate,
   normalize,
+  p2pKeySeed,
+  p2pKeyWords,
   parseQr,
   phraseProblem,
   pickCheck,
@@ -19,6 +24,60 @@ import {
 const ABOUT =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
+
+describe('P2P identity words', () => {
+  const key = new Uint8Array(32).fill(3)
+  const words = p2pKeyWords(key)
+
+  test('a copy contains the original 32 bytes and accepts normalized words', () => {
+    expect(words).toHaveLength(24)
+    expect(p2pKeySeed(words)).toEqual(key)
+    expect(p2pKeySeed(words.map(w => w.slice(0, 4).toUpperCase()))).toEqual(key)
+    expect(p2pKeyWords(new Uint8Array(32))).toEqual([...Array(23).fill('abandon'), 'art'])
+    expect(normalize(words.join(' '))).toBeNull()
+    expect(normalize(ABOUT, true)).toBeNull()
+    for (const size of [0, 16, 31, 33]) expect(() => p2pKeyWords(new Uint8Array(size))).toThrow()
+    for (const invalid of [
+      ABOUT.split(' '),
+      words.slice(1),
+      [...words, 'zoo'],
+      Array(24).fill('abandon'),
+    ])
+      expect(() => p2pKeySeed(invalid)).toThrow('24 words')
+  })
+
+  test('pasting, typing and Enter use all 24 slots', () => {
+    const slots = Array(P2P_PHRASE_LENGTH).fill('')
+    const list = words.map((word, index) => `${index + 1}. ${word}`).join('\n')
+    expect(spread(slots, 15, list)).toEqual({ slots: words, overflow: false })
+    expect(typeInto(slots, 22, qrPayload(words)).slots).toEqual(words)
+    expect(typeInto(slots, 12, 'zoo ').next).toBe(13)
+    expect(enterAction(words, 11)).toBe('next')
+    expect(enterAction(words, 23)).toBe('submit')
+    expect(phraseProblem(words, false, null)).toBeNull()
+    expect(phraseProblem(words, true, null)).toContain('24 words')
+    expect(spread(Array(12).fill(''), 0, qrPayload(words)).overflow).toBe(true)
+  })
+
+  test('identity QR codes scan only as P2P keys', () => {
+    const payload = qrPayload(words)
+    expect(payload).toBe(`rchat-p2p-key:1:${words.join(' ')}`)
+    expect(parseQr(payload)).toBeNull()
+    expect(parseQr(qrPayload(ABOUT.split(' ')), true)).toBeNull()
+    expect(parseQr(`rchat-backup:1:${words.join(' ')}`, true)).toBeNull()
+    expect(parseQr(payload.replace(' ', '  '), true)).toBeNull()
+    expect(parseQr(payload.replace(':1:', ':2:'), true)).toBeNull()
+    const { size, dark } = qrMatrix(words)
+    const side = 4 * size
+    const pixels = new Uint8ClampedArray(side * side * 4)
+    for (let y = 0; y < side; y++)
+      for (let x = 0; x < side; x++) {
+        const v = dark[Math.floor(y / 4)][Math.floor(x / 4)] ? 0 : 255
+        pixels.set([v, v, v, 255], (y * side + x) * 4)
+      }
+    expect(parseQr(jsQR(pixels, side, side)?.data ?? '', true)).toEqual(words)
+  })
+})
 
 describe('backup phrase', () => {
   test('generate gives 12 list words that normalize back unchanged', () => {

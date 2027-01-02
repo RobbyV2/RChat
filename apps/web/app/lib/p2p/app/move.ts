@@ -1,4 +1,7 @@
 import { keyId } from '../keys'
+import { createSelf } from '../node'
+import { ready as cryptoReady } from '../../crypto/load'
+import { p2pKeySeed, p2pKeyWords } from '../../backup_phrase'
 import { saveBackup } from '../backup'
 import { claimImportedKey } from '../../client/identity_enrollment'
 import { P2pStore } from '../db'
@@ -50,6 +53,8 @@ export interface Unlocked {
   // The files that follow the data in the `.rchat` file, and their key.
   files: { blob: FilesSource; key: FilesKey } | null
 }
+
+type FromPhrase = { kind: 'phrase'; words: string[]; name: string; destinationKey: null }
 
 // A `.rchat` file's files part: everything after its first line.
 export interface FilesPart {
@@ -188,6 +193,14 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
     // Whether there is an identity here to export (one that moved away has no keys left).
     available: () => useP2p.getState().ik !== null && useP2p.getState().movedAt === null,
 
+    async keyPhrase(ik: string) {
+      return withDb(async s => {
+        const self = await s.self()
+        if (!self || self.moved || keyId(self.ik.pk) !== ik) throw new TransferError(CHANGED)
+        return p2pKeyWords(self.ik.sk)
+      })
+    },
+
     async backup(ik: string, latest: number, pass: string, history: boolean, signal: AbortSignal) {
       const username = signedIn()
       const op = operationFor(username)
@@ -314,10 +327,12 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
     // transaction, and the node starts again on what is stored. Another tab running P2P keeps it.
     // The files that came with it are read in afterwards, block by block (`progress` gets bytes).
     async apply(
-      u: Unlocked,
+      u: Unlocked | FromPhrase,
       progress?: (done: number) => void
     ): Promise<{ ok: true; res: Imported } | { ok: false; error: string }> {
       if (u.destinationKey === undefined) return { ok: false, error: CHANGED }
+      if (u.kind === 'phrase' && (u.destinationKey !== null || useP2p.getState().enabled))
+        return { ok: false, error: CHANGED }
       const username = useP2p.getState().account
       if (!username || !scope.current(username)) return { ok: false, error: 'Sign in first' }
       if (useP2p.getState().elsewhere) return { ok: false, error: ELSEWHERE_IMPORT }
@@ -326,6 +341,7 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
         op.check()
         const s = await P2pStore.create(op.name)
         const close = () => s.close()
+        let seed: Uint8Array | undefined
         try {
           op.check()
           const lim = state.identityLimits(username)
@@ -334,24 +350,42 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
             return self ? keyId(self.ik.pk) : null
           }
           const managed = scope.owner.identities.get(scope.localId)?.useP2p === useP2p
+          if (u.kind === 'phrase') {
+            if (!managed) throw new TransferError(CHANGED)
+            await cryptoReady()
+            op.check()
+            seed = p2pKeySeed(u.words)
+          }
+          const self =
+            u.kind === 'phrase' ? createSelf(u.name, time().now(), undefined, seed) : u.dump.self
           const claim = managed
-            ? await claimImportedKey(scope.owner, scope.localId, keyId(u.dump.self.ik.pk), {
+            ? await claimImportedKey(scope.owner, scope.localId, keyId(self.ik.pk), {
                 expected: u.destinationKey,
                 readDestination,
               })
             : null
           let res: Imported
           try {
-            op.check()
-            res = await applyImport(s.db, u.dump, u.kind, {
-              destinationKey: u.destinationKey,
-              lim,
-              signal: op.signal,
-              check: () => {
-                op.check()
-                claim?.check()
-              },
-            })
+            const check = () => {
+              op.check()
+              claim?.check()
+            }
+            check()
+            if (u.kind === 'phrase') {
+              await s.updateSelf(current => {
+                check()
+                if (current) throw new TransferError(CHANGED)
+                return self
+              })
+              res = { kind: 'new', contacts: 0, rooms: 0, events: 0, skipped: 0 }
+            } else {
+              res = await applyImport(s.db, u.dump, u.kind, {
+                destinationKey: u.destinationKey,
+                lim,
+                signal: op.signal,
+                check,
+              })
+            }
           } catch (error) {
             await claim?.rollback()
             throw error
@@ -359,12 +393,15 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
           await claim?.commit()
           op.check()
           op.signal.addEventListener('abort', close)
-          rememberImport(username, u.dump.id)
-          if (u.files)
-            res.files = await importFiles(s.db, u.files.blob, u.files.key, progress, lim.transfer)
+          if (u.kind !== 'phrase') {
+            rememberImport(username, u.dump.id)
+            if (u.files)
+              res.files = await importFiles(s.db, u.files.blob, u.files.key, progress, lim.transfer)
+          }
           op.check()
           return res
         } finally {
+          seed?.fill(0)
           op.signal.removeEventListener('abort', close)
           s.close()
         }

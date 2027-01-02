@@ -22,6 +22,7 @@ import type { BackupEntry } from '../../lib/api/gen'
 import { downloadBackup } from '../../lib/p2p/backup'
 import type { FilesPart } from '../../lib/p2p/app'
 import { P2pImport } from './p2p_transfer'
+import { PhraseInput } from '../backup_phrase/phrase_input'
 import { time } from '../../lib/platform/time'
 
 type Slot = Awaited<ReturnType<typeof reserveIdentity>>
@@ -36,18 +37,23 @@ export function IdentityEnrollment({
   cancel,
   imported,
   restore,
+  fixedAccount = false,
+  fromPhrase = false,
   pad = 'md',
 }: {
   account: AccountSession
   cancel: () => void
   imported?: ImportedSection
   restore?: BackupEntry
+  fixedAccount?: boolean
+  fromPhrase?: boolean
   pad?: 'none' | 'md'
 }) {
   const source = useAccount()
   const sessions = useLiveSessions()
   const [target, setTarget] = useState(account)
   const [trusted, trust] = useState(false)
+  const [words, setWords] = useState<string[] | null>(null)
   const [name, setName] = useState('')
   const [named, setNamed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -74,11 +80,10 @@ export function IdentityEnrollment({
     client.show(target)
     target.identities.show(slot.app)
     slot.app.p2p.openHome()
-    if (restore)
-      slot.app.p2pHost.toast('Identity restored. Save a new backup here before moving again.')
+    if (restore || fromPhrase) slot.app.p2pHost.toast('P2P identity restored.')
   }
   const submit = async (file: boolean) => {
-    if (busy || !owner.current?.current()) return
+    if (busy || !owner.current?.current() || (fromPhrase && (!words || !name.trim()))) return
     setBusy(true)
     setError('')
     let slot: Slot | null = null
@@ -100,13 +105,26 @@ export function IdentityEnrollment({
         data = { section: decoded.doc.p2p, files: head ? { blob: split.rest, head } : null }
       }
       if (!active.current || !owner.current?.current()) return
-      slot = await reserveIdentity(target, restore ? 'P2P identity' : name)
+      slot = await reserveIdentity(
+        target,
+        restore || (fixedAccount && imported) ? 'P2P identity' : name
+      )
       if (!active.current || !slot.current()) {
         await slot.cancel()
         return
       }
       reserved.current = slot
-      if (data) setPending({ slot, data })
+      if (fromPhrase && words) {
+        applying.current = true
+        const result = await slot.app.p2pTransfer.apply({
+          kind: 'phrase',
+          name: name.trim(),
+          words,
+          destinationKey: null,
+        })
+        if (!result.ok) throw Error(result.error)
+        finish(slot)
+      } else if (data) setPending({ slot, data })
       else {
         await slot.app.p2p.enable(name.trim())
         if (!slot.app.useP2p.getState().enabled) throw Error('Could not enable this identity')
@@ -117,6 +135,7 @@ export function IdentityEnrollment({
       reserved.current = null
       setError(e instanceof Error ? e.message : String(e))
     } finally {
+      applying.current = false
       setBusy(false)
     }
   }
@@ -142,16 +161,41 @@ export function IdentityEnrollment({
               size="md"
               disabled={busy}
               onClick={() => {
-                if (restore) {
+                if (restore || (fixedAccount && imported)) {
                   owner.current = identityOwner(target)
                   void submit(true)
-                } else trust(true)
+                } else {
+                  if (fromPhrase) owner.current = identityOwner(target)
+                  trust(true)
+                }
               }}
             >
-              {busy ? 'Opening backup…' : 'I trust this app'}
+              {busy ? 'Opening…' : 'I trust this app'}
             </Button>
           </DialogActions>
         </>
+      ) : fromPhrase ? (
+        <Stack gap="md">
+          <p className="text-sm">
+            The 24 words restore your P2P key. Contacts, servers and history stay on the original
+            device, which can still use the identity.
+          </p>
+          <Stack as="label" gap="xs" text="sm">
+            <span>Identity name</span>
+            <NameInput maxLength={32} value={name} onChange={e => setName(e.target.value)} />
+          </Stack>
+          <PhraseInput p2p label="P2P phrase (24 words)" onWords={setWords} />
+          <DialogActions onCancel={cancel} size="md" busy={busy}>
+            <Button
+              variant="filled"
+              size="md"
+              disabled={!name.trim() || !words || busy}
+              onClick={() => void submit(false)}
+            >
+              {busy ? 'Restoring…' : 'Restore identity'}
+            </Button>
+          </DialogActions>
+        </Stack>
       ) : !named && !pending ? (
         <Stack
           as="form"
@@ -211,8 +255,8 @@ export function IdentityEnrollment({
           {!imported && (
             <>
               <p className="text-sm">
-                Your identity stays on this device. To move it later, use an encrypted file from
-                Sync config or a P2P backup if your site offers one.
+                Your identity stays on this device. Open Transfer P2P to save your 24 words or take
+                your identity to another device.
               </p>
               <p className="text-sm">
                 On iPhone and iPad, Safari may delete this data after 7 days without a visit.
@@ -235,11 +279,14 @@ export function IdentityEnrollment({
             <Button size="md" disabled={busy} onClick={() => void submit(true)}>
               Import {imported ? 'this identity' : 'a .rchat file'}
             </Button>
-            {!imported && (
+            {!imported && target.store.getState().settings.device_move !== false && (
               <Button
                 size="md"
                 disabled={busy}
-                onClick={() => account.store.getState().openDialog({ kind: 'move', role: 'new' })}
+                onClick={() => {
+                  cancel()
+                  source.store.getState().openDialog({ kind: 'move', role: 'new' })
+                }}
               >
                 Move from another device
               </Button>

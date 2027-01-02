@@ -11,7 +11,6 @@ import { ViewActorTag } from './view_actor'
 import { SessionNoticeBanner } from './session_notice'
 import { DeletionBanner } from './account_deletion'
 import { E2eeBanners } from './e2ee/device_alarm'
-import { BackupOffer } from './p2p/backups'
 import { SasRequest } from './p2p/sas_request'
 import { LabelText } from './instance_badge'
 import { NoticeStack } from './notice_stack'
@@ -92,7 +91,6 @@ function AccountBanners() {
       <ConnectionBanner />
       <ProxyBanner />
       <SessionNoticeBanner covered={!!error || !!toast} />
-      <BackupOffer />
       {push && pushSupported() && <PushSync />}
       {!error && !toast && <TemporaryPassword />}
       {!error && !toast && !modal && <ProtectionBanner />}

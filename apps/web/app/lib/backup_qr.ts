@@ -1,5 +1,5 @@
 import { encode } from 'uqr'
-import { qrPayload } from './backup_phrase'
+import { P2P_PHRASE_LENGTH, qrPayload } from './backup_phrase'
 
 export interface PhraseQrMatrix {
   size: number
@@ -26,6 +26,9 @@ export const KEY_DOT = { cx: 16.5, cy: 7.5, r: 1.25 }
 // Error correction H, with the middle cleared for the logo and key: about 14% of the symbol.
 export const qrMatrix = (words: string[]): PhraseQrMatrix => {
   const qr = encode(qrPayload(words), { ecc: 'H', border: BORDER })
+  // The denser identity codes need the alignment patterns in the center.
+  if (words.length === P2P_PHRASE_LENGTH)
+    return { size: qr.size, dark: qr.data, hole: { x: 0, y: 0, side: 0 } }
   const inner = qr.size - 2 * BORDER
   let side = Math.floor(inner * HOLE_SHARE)
   if ((qr.size - side) % 2) side -= 1
@@ -80,8 +83,7 @@ export const qrSvg = (words: string[], logoDataUri: string) => {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${m.size} ${m.size}" width="${m.size * 8}" height="${m.size * 8}">` +
     `<rect width="${m.size}" height="${m.size}" fill="#fff"/>` +
     `<path d="${d}" fill="#000" shape-rendering="crispEdges"/>` +
-    image +
-    glyph +
+    (m.hole.side ? image + glyph : '') +
     '</svg>'
   )
 }
@@ -119,7 +121,7 @@ const sheetLines = ({ kind, account, host }: SheetInput) =>
         'Keep it offline and private. Anyone who has it can take over the account.',
       ]
     : [
-        'This is a P2P-only phrase. It recovers your P2P identity on a new device: type these words or scan the code.',
+        'Type these words or scan the code on a new device to restore your P2P identity. Transfer contacts and history separately.',
         'Keep it offline and private. Anyone who has it can take over the identity.',
       ]
 

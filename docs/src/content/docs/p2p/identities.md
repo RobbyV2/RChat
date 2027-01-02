@@ -15,7 +15,7 @@ A P2P identity uses an Ed25519 key pair stored on the device. An instance can re
 | Device key (DK)   | One per browser profile; runs handshakes and signs events. Certified by the identity key with `{v, ik, dk, created, label}`. |
 | Recovery key      | Present on identities made with a recovery phrase; signs the identity's key chain.                                           |
 
-An identity made with a recovery phrase has a key chain: a creation record signed by the identity key and the recovery key, then up to 8 chain records, each signed by the active recovery key. The chain lets the owner replace and revoke keys from the phrase. You can [move an identity](/docs/use/p2p/#move-to-another-device) through a paired device, an encrypted file or an encrypted backup on your site.
+An identity made with a recovery phrase has a key chain: a creation record signed by the identity key and the recovery key, then up to 8 chain records, each signed by the active recovery key. The chain lets the owner replace and revoke keys from the phrase. You can [move an identity](/docs/use/p2p/#move-to-another-device) through a paired device, an encrypted file or an encrypted backup on your site. A P2P key phrase encodes the identity seed as 24 BIP39 words. It restores that key with a new device certificate and leaves the other device certificates valid.
 
 ## Hybrid keys
 

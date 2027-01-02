@@ -111,7 +111,7 @@ import { placesOf } from '../lib/p2p/palette_source'
 import { ServerIcon } from './server_about'
 import { P2pServerGlyph } from './p2p/p2p_server_glyph'
 import { KeyAvatar, P2pBadge, PresenceDot } from './p2p/p2p_badge'
-import { P2pSetup } from './p2p/backups'
+import { P2pSetup, TransferButton } from './p2p/transfer_options'
 import { ElsewhereNotice } from './p2p/p2p_home'
 import { LabelText, useInstanceLabel } from './instance_badge'
 
@@ -1365,6 +1365,7 @@ function P2pCard({ actor }: { actor?: HomeActor } = {}) {
                 >
                   Join P2P server
                 </Button>
+                <TransferButton variant="text" />
               </Row>
             )}
           </>

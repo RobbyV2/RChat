@@ -35,6 +35,7 @@ import {
   cleanName,
   keyId,
   newKeyPair,
+  publicOf,
   joinToken,
   peerId,
   peerIds,
@@ -247,8 +248,13 @@ export const identityConflict = (self: SelfRecord, certs: Cert[], revs: Revocati
   )
 }
 
-export const createSelf = (name: string, now: number, label = 'Browser'): SelfRecord => {
-  const ik = newKeyPair()
+export const createSelf = (
+  name: string,
+  now: number,
+  label = 'Browser',
+  seed?: Uint8Array
+): SelfRecord => {
+  const ik = seed ? { sk: seed, pk: publicOf(seed) } : newKeyPair()
   const dk = newKeyPair()
   const cert = signCert(ik, dk.pk, now, label)
   return {

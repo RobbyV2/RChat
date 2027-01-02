@@ -225,6 +225,12 @@ type Scene = (page: Page, s: Seed, f: Frame) => Promise<void | 'skip'>
 
 const settle = (page: Page, ms = 700) => page.waitForTimeout(ms)
 
+async function transferOptions(page: Page) {
+  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
+  await page.locator('[data-p2p-home]').getByRole('button', { name: 'Transfer P2P' }).click()
+  return page.getByRole('dialog', { name: 'Transfer P2P' })
+}
+
 const openMenu = async (page: Page) => {
   const menu = page.locator('[aria-label="Menu"]:visible').first()
   if (await menu.count()) {
@@ -1506,9 +1512,33 @@ const SCENES: Record<string, Scene> = {
       section => [`admin-${section}`, admin(`${section}/`)]
     )
   ),
+  'p2p-transfer': async page => {
+    const options = await transferOptions(page)
+    for (const name of [
+      /^Move between devices/,
+      /^Sync config/,
+      /^Import P2P file/,
+      /^Use P2P phrase/,
+      /^Site backups/,
+    ])
+      await options.getByRole('button', { name }).waitFor()
+    if (await options.getByRole('button', { name: /^(Export P2P file|Show P2P phrase)/ }).count())
+      throw Error('Export offered without an identity')
+  },
+  'p2p-phrase': async page => {
+    const options = await transferOptions(page)
+    await options.getByRole('button', { name: /^Use P2P phrase/ }).click()
+    await options.getByRole('button', { name: 'I trust this app' }).click()
+    await options.getByLabel('Word 24', { exact: true }).waitFor()
+  },
+  'p2p-file': async page => {
+    const options = await transferOptions(page)
+    await options.getByRole('button', { name: /^Import P2P file/ }).click()
+    await options.getByLabel('Config string to import').waitFor()
+  },
   'p2p-backups': async page => {
-    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
-    await page.locator('[data-p2p-home]').getByRole('button', { name: 'P2P backups' }).click()
+    const options = await transferOptions(page)
+    await options.getByRole('button', { name: /^Site backups/ }).click()
     const picker = page.getByRole('dialog', { name: 'P2P backups' })
     await picker.getByText(/No backups yet/).waitFor()
     if (await picker.getByRole('button', { name: 'Back up this identity' }).count())
@@ -1520,7 +1550,7 @@ const SCENES: Record<string, Scene> = {
     await page.getByRole('heading', { name: 'Peer-to-peer contacts' }).waitFor()
     const setup = page.getByRole('group', { name: 'Set up P2P' })
     await setup.getByRole('button', { name: 'Turn on P2P' }).waitFor()
-    await setup.getByRole('button', { name: 'P2P backups' }).waitFor()
+    await setup.getByRole('button', { name: 'Transfer P2P' }).waitFor()
   },
 }
 

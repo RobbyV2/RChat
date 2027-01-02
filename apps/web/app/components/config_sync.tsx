@@ -389,7 +389,7 @@ function ExportBlock({
   const attachments = result?.attachments
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [writing, setWriting] = useState<number | null>(null)
+  const [writing, setWriting] = useState<{ progress: number; cancel: () => void } | null>(null)
   const [late, setLate] = useState(false)
   const stop = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
@@ -445,15 +445,17 @@ function ExportBlock({
       return sharing(acct).saveFile(FILE_NAME, `${text}\n`, 'application/octet-stream')
     if (!attachments.valid()) return
     setError(null)
-    setWriting(0)
+    let cancelled = false
+    const cancel = () => {
+      cancelled = true
+    }
+    const valid = () => !cancelled && attachments.valid()
+    const progress = (value: number) => setWriting({ progress: value, cancel })
+    progress(0)
     try {
-      await downloadWithFiles(attachments.identity, attachments.valid)(
-        text,
-        attachments.key,
-        setWriting
-      )
+      await downloadWithFiles(attachments.identity, valid)(text, attachments.key, progress)
     } catch (e) {
-      if (attachments.valid()) setError(errorText(e))
+      if (valid()) setError(errorText(e))
     } finally {
       if (attachments.valid()) setWriting(null)
     }
@@ -514,20 +516,27 @@ function ExportBlock({
         )
       )}
       <FieldError message={error} />
-      {(p2p === false || text) && (
-        <Button
-          variant={fileOnly ? 'filled' : 'text'}
-          size="md"
-          place="self-start"
-          disabled={!text || writing !== null}
-          onClick={() => void save()}
-        >
-          {writing !== null ? (
-            <span className="tabular-nums">Writing files {Math.floor(writing * 100)}%</span>
-          ) : (
-            'Download file'
-          )}
-        </Button>
+      {writing ? (
+        <Row gap="sm" wrap>
+          <span role="status" className="text-sm tabular-nums">
+            Writing files {Math.floor(writing.progress * 100)}%
+          </span>
+          <Button size="md" onClick={writing.cancel}>
+            Cancel
+          </Button>
+        </Row>
+      ) : (
+        (p2p === false || text) && (
+          <Button
+            variant={fileOnly ? 'filled' : 'text'}
+            size="md"
+            place="self-start"
+            disabled={!text}
+            onClick={() => void save()}
+          >
+            Download file
+          </Button>
+        )
       )}
     </Stack>
   )
@@ -684,7 +693,7 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
   )
 }
 
-function ImportBlock() {
+function ImportBlock({ p2pOnly = false }: { p2pOnly?: boolean }) {
   const identity = useP2pApp()
   const p2p = identity?.p2p
 
@@ -710,12 +719,12 @@ function ImportBlock() {
   // A system activation is an offer. It may supersede another open file but must
   // never interrupt a paste, a manual picker or a preview the user is reviewing.
   useEffect(() => {
-    const stop = watchConfigFile(setIncoming)
+    const stop = p2pOnly ? undefined : watchConfigFile(setIncoming)
     return () => {
       ++latest.current
       stop?.()
     }
-  }, [])
+  }, [p2pOnly])
   useLayoutEffect(() => {
     if (typeof readingFrom !== 'number') return
     if (visible && !streamer && readingFrom === incoming) return
@@ -752,7 +761,7 @@ function ImportBlock() {
       setError('Too long to paste. Use Import file instead')
       return
     }
-    const id = file ? null : parseConfigLink(raw, shareOrigin)
+    const id = file || p2pOnly ? null : parseConfigLink(raw, shareOrigin)
     let input = raw
     if (id) {
       try {
@@ -767,6 +776,7 @@ function ImportBlock() {
       : decodeConfig(input, time().now(), file ? FILE_LIMITS : undefined))
     if (!valid()) return
     if (!decoded.ok) setError(decoded.error)
+    else if (p2pOnly && !decoded.doc.p2p) setError('This export contains no P2P identity.')
     else setResult({ identity, files, request, mark, doc: decoded.doc })
   }
 
@@ -799,7 +809,7 @@ function ImportBlock() {
       const head = await filesHead(split.rest, p2p?.limits().transfer).catch(() => null)
       if (!active()) return
       // Keep a system-opened export out of the clipboard and the editable text field.
-      if (id === undefined) setText(content.length > TEXT_MAX || head ? '' : content)
+      if (id === undefined && !p2pOnly) setText(content.length > TEXT_MAX || head ? '' : content)
       await preview(content, request, true, head ? { blob: split.rest, head } : null, active)
     } catch (e) {
       if (active()) setError(shellError(e))
@@ -809,6 +819,22 @@ function ImportBlock() {
     }
   }
 
+  if (
+    p2pOnly &&
+    result?.mark === mark &&
+    result.doc.p2p &&
+    identity &&
+    identity === result.identity
+  )
+    return (
+      <IdentityEnrollment
+        account={account}
+        fixedAccount
+        pad="none"
+        imported={{ section: result.doc.p2p, files: result.files }}
+        cancel={identity.p2p.closeDialog}
+      />
+    )
   return (
     <Stack gap="sm">
       {incoming !== null && (
@@ -844,7 +870,7 @@ function ImportBlock() {
       <TextArea
         rows={3}
         value={text}
-        placeholder="Paste a config string or link"
+        placeholder={p2pOnly ? 'Paste an encrypted P2P export' : 'Paste a config string or link'}
         label="Config string to import"
         labelShown={false}
         disabled={reading}
@@ -875,7 +901,7 @@ function ImportBlock() {
           {done}
         </p>
       )}
-      {result && result.mark === mark && (
+      {!p2pOnly && result && result.mark === mark && (
         <P2pProvider identity={result.identity}>
           <ImportSections
             key={result.request}
@@ -963,14 +989,19 @@ function ImportSections({
   )
 }
 
-function IdentityExport({ doc }: { doc: ConfigDoc }) {
+const P2P_ONLY: ConfigDoc = { v: 1 }
+
+function IdentityExport({ doc }: { doc?: ConfigDoc }) {
   const identity = useP2pApp()
   const p2p = identity?.p2p
 
   const me = useStore(s => s.me !== null)
   const hasP2p = useP2p(s => s.ik !== null && s.movedAt === null) && me
-  const [withP2p, setWithP2p] = useState(false)
+  const [selected, setWithP2p] = useState(false)
+  const withP2p = !doc || selected
   const [pass, setPass] = useState<PassState>({ pass: '', again: '', files: false })
+  if (!doc && !hasP2p)
+    return <p role="status">Export from the device that holds this P2P identity.</p>
   const p2pPass =
     !hasP2p || !withP2p
       ? false
@@ -979,23 +1010,33 @@ function IdentityExport({ doc }: { doc: ConfigDoc }) {
         : pass.pass
   return (
     <section>
-      <p className={sectionCls}>Export</p>
+      {doc && <p className={sectionCls}>Export</p>}
       <Stack gap="sm">
         {hasP2p && (
           <P2pExportOption
             on={withP2p}
-            onToggle={on => {
-              setWithP2p(on)
-              if (!on) setPass({ pass: '', again: '', files: false })
-            }}
+            onToggle={
+              doc &&
+              (on => {
+                setWithP2p(on)
+                if (!on) setPass({ pass: '', again: '', files: false })
+              })
+            }
             value={pass}
             onChange={setPass}
           />
         )}
-        <ExportBlock doc={doc} p2p={p2pPass} files={withP2p && pass.files} />
+        <ExportBlock doc={doc ?? P2P_ONLY} p2p={p2pPass} files={withP2p && pass.files} />
       </Stack>
     </section>
   )
+}
+
+export function P2pFileTransfer({ mode }: { mode: 'export' | 'import' }) {
+  const identity = useP2pApp()
+  const ik = useP2p(s => s.ik)
+  if (!identity) return null
+  return mode === 'export' ? <IdentityExport key={ik} /> : <ImportBlock p2pOnly />
 }
 
 export function ConfigSyncSection() {
@@ -1020,8 +1061,8 @@ export function ConfigSyncSection() {
     <Stack gap="xl" look="wrap-anywhere">
       <Stack as="section" gap="md">
         <p className="text-sm text-on-surface-variant">
-          Move your settings and layout to another device or account. Passwords, sessions, drafts
-          and files are never included.
+          Move your settings and layout to another device or account. Passwords, sessions and drafts
+          stay here. You can include P2P attachments in an encrypted file.
         </p>
         <IncludeList include={include} onToggle={toggle} />
       </Stack>

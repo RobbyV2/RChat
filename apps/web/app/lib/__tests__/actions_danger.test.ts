@@ -50,6 +50,7 @@ const PLAIN: Record<string, string> = {
   member_promote_admin: 'gives rights; Revoke Admin takes them back',
   member_roles: 'opens the role list; taking a role away is marked there',
   p2p_limits_reset: 'puts your own storage limits back to the defaults',
+  p2p_transfer: 'opens the list of ways to transfer an identity without moving anything',
   server_remove_from_folder: 'moves a server out of a folder on your own rail',
   channel_remove_from_feed:
     'hides a channel from your own Feed until you choose Show in Feed again',

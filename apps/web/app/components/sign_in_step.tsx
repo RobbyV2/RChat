@@ -424,9 +424,12 @@ export function SignInStep({
           {adding ? 'Browse as a guest' : 'Continue as a guest'} <ArrowRight size={16} />
         </Button>
       )}
-      {!missing && mode === 'login' && offersBackups({ settings: site, instance }) && (
+      {!missing && mode === 'login' && site.p2p && (
         <p className="text-sm text-on-surface-variant">
-          Have a P2P backup here? Log in to restore it with your backup passphrase.
+          After login, choose Transfer P2P on Home to use Sync config, an encrypted file
+          {offersBackups({ settings: site, instance })
+            ? ', a P2P phrase or a site backup.'
+            : ' or a P2P phrase.'}
         </p>
       )}
       {account && !missing && movesOn && (

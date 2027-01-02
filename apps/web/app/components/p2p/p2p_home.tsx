@@ -17,7 +17,7 @@ import {
 } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { ActorLabel, PeerActorTag, usePeerActor } from '../view_actor'
-import { BackupButton, BackupDialog, P2pSetup } from './backups'
+import { TransferButton, TransferDialog, P2pSetup } from './transfer_options'
 import { IdentityEnrollment } from './identity_enrollment'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
@@ -673,7 +673,7 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
                 P2P letters
               </Button>
               <PeerPostButtons />
-              <BackupButton />
+              <TransferButton />
             </Row>
             {dropped > 0 && <DroppedNote n={dropped} />}
             <CoOwnerAsks />
@@ -929,8 +929,8 @@ function P2pDialogsBody() {
       return <RenameDialog key={dialog.ik} ik={dialog.ik} />
     case 'enable':
       return <EnableDialog />
-    case 'backups':
-      return <BackupDialog />
+    case 'transfer':
+      return <TransferDialog />
     case 'server_new':
       return <ServerNewDialog tab={dialog.tab} code={dialog.code} />
     case 'server_invite':

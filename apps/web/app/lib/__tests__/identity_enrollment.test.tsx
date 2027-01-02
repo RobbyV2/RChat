@@ -15,6 +15,7 @@ import { memoryStorage } from './fixtures'
 import { CHANGED, exportP2p, kdfBounds } from '../p2p/transfer'
 import { addNotice, desktopText } from '../notices'
 import { keyId } from '../p2p/keys'
+import { p2pKeyWords } from '../backup_phrase'
 import { LOCAL } from '../p2p/limits'
 import { removeP2pDb, P2pStore } from '../p2p/db'
 import { Hub, makeNode } from './p2p_net'
@@ -127,6 +128,65 @@ test('the account phrase can protect at most its own identity', () => {
   expect(creationChoices(supported, 'main', null)).toEqual(['identity', 'none'])
   expect(creationChoices(supported, 'main', 'work')).toEqual(['identity', 'none'])
 })
+
+test('the P2P words restore the same key on a fresh device and cannot replace a local identity', async () => {
+  const origin = 'https://phrase.test'
+  const account = testAccount('reader', origin)
+  createPeerFixture(account, 'reader')
+  const source = await makeNode(new Hub(), 'Original')
+  const original = (await source.store.self())!
+  const words = p2pKeyWords(original.ik.sk)
+  const input = { kind: 'phrase', name: 'Restored', words, destinationKey: null } as const
+  const dbs = [source.db]
+  try {
+    await client.updateBook(book =>
+      addAccount(
+        addInstance(book, { origin, id: 'phrase', name: 'Site' }),
+        origin,
+        {
+          username: 'reader',
+          display: null,
+          avatar: null,
+          identities: [],
+          added: 1,
+          connect: true,
+        },
+        null
+      )
+    )
+    const first = await reserveIdentity(account, input.name)
+    const db = first.app.dbFor('reader')
+    dbs.push(db)
+    const transfer = first.app.p2pTransfer
+    expect((await transfer.apply(input)).ok).toBe(true)
+    const stored = await P2pStore.create(db)
+    try {
+      const restored = (await stored.self())!
+      expect(restored.ik.pk).toEqual(original.ik.pk)
+      expect(restored.dk.pk).not.toEqual(original.dk.pk)
+      expect(restored.profile.name).toBe(input.name)
+      expect((await transfer.keyPhrase(source.node.ik)).length).toBe(24)
+      await expect(transfer.keyPhrase('another key')).rejects.toThrow(CHANGED)
+      expect((await transfer.apply(input)).ok).toBe(false)
+    } finally {
+      stored.close()
+    }
+    const duplicate = await reserveIdentity(account, 'Duplicate')
+    dbs.push(duplicate.app.dbFor('reader'))
+    expect((await duplicate.app.p2pTransfer.apply(input)).ok).toBe(false)
+    await duplicate.cancel()
+    expect(identityRecords(client.book.getState(), origin, 'reader')?.map(i => i.ik)).toEqual([
+      source.node.ik,
+    ])
+    await first.app.p2p.removeData('reader')
+  } finally {
+    source.node.stop()
+    source.store.close()
+    account.identities.setAccount(null)
+    for (const db of dbs) await removeP2pDb(db)
+    await client.updateBook(book => removeInstance(book, origin))
+  }
+}, 60000)
 
 test('an encrypted identity import attaches its existing key to the selected sibling slot', async () => {
   const account = testAccount('importer', 'https://identity-import.test')

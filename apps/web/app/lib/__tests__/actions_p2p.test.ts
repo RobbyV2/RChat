@@ -1486,14 +1486,14 @@ test("the P2P tile's menu lists the storage settings", () => {
   chatState()
   useStore.setState({ me: { username: 'ann' } as never, guest: false })
   shownPeer().useP2p.setState({ account: 'ann', enabled: true })
-  expect(labels({ kind: 'p2p_home' })).toEqual(['P2P storage settings'])
+  expect(labels({ kind: 'p2p_home' })).toEqual(['Transfer P2P', 'P2P storage settings'])
   useStore.setState(s => ({
     instance: { features: { p2p_backup: true } } as never,
     settings: { ...s.settings, p2p: true, p2p_backup: false },
   }))
-  expect(labels({ kind: 'p2p_home' })).toEqual(['P2P backups', 'P2P storage settings'])
+  expect(labels({ kind: 'p2p_home' })).toEqual(['Transfer P2P', 'P2P storage settings'])
   shownPeer().useP2p.setState({ enabled: false })
-  expect(labels({ kind: 'p2p_home' })).toEqual(['Turn on P2P', 'P2P backups'])
+  expect(labels({ kind: 'p2p_home' })).toEqual(['Turn on P2P', 'Transfer P2P'])
 })
 
 test('P2P chat rows stay out of the palette', () => {

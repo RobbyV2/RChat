@@ -582,7 +582,7 @@ describe('P2P on Home', () => {
     ).toBe(true)
   })
 
-  test('Home offers P2P restore on sites with backup storage even with uploads off', () => {
+  test('Home offers P2P transfer with or without site backup storage', () => {
     const { instance, settings } = st()
     try {
       for (const available of [false, true]) {
@@ -591,7 +591,8 @@ describe('P2P on Home', () => {
           settings: { ...settings, p2p: true, p2p_backup: false },
         })
         const html = render()
-        expect(html.includes('P2P backups')).toBe(available)
+        expect(html).toContain('Transfer P2P')
+        expect(html).not.toContain('P2P backups')
         expect(html).toContain('Turn on P2P')
       }
     } finally {

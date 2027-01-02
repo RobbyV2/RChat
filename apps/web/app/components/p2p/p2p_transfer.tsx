@@ -81,7 +81,7 @@ function P2pExportOptionBody({
   onChange,
 }: {
   on: boolean
-  onToggle: (on: boolean) => void
+  onToggle?: (on: boolean) => void
   value: PassState
   onChange: (v: PassState) => void
 }) {
@@ -91,7 +91,9 @@ function P2pExportOptionBody({
   usePreloadKdf(on)
   return (
     <Stack gap="none">
-      <CheckRow checked={on} onChange={onToggle} label="Include P2P identity and history" />
+      {onToggle && (
+        <CheckRow checked={on} onChange={onToggle} label="Include P2P identity and history" />
+      )}
       {on && (
         <>
           <SettingNotes>
@@ -290,7 +292,7 @@ function P2pImportBody({
       ) : (
         <Stack gap="sm">
           <Covered what="preview" as="p" data-p2p-preview look="text-sm text-on-surface">
-            {backup && <Name of={p2pName(unlocked.summary.name, true)} after=" · " />}
+            {enrolling && <Name of={p2pName(unlocked.summary.name, true)} after=" · " />}
             {summaryText(unlocked.summary)}
           </Covered>
           <p

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Download, FileDown, Printer } from 'lucide-react'
 import { Button, Cover } from '../controls'
 import { Row, Stack, Surface } from '../layout'
+import { P2P_PHRASE_LENGTH } from '../../lib/backup_phrase'
 import {
   KEY_DOT,
   KEY_PATH,
@@ -19,9 +20,6 @@ import { useStore } from '../../lib/store'
 import { time } from '../../lib/platform/time'
 import { coverBoxLook } from '../../lib/controls'
 
-export const PNG_NAME = 'rchat-backup-phrase.png'
-export const SVG_NAME = 'rchat-backup-phrase.svg'
-export const SHEET_NAME = 'rchat-backup-phrase.html'
 const LOGO_SRC = '/rchat_logo.png'
 const LOGO_WIDTH = 352
 const PNG_SCALE = 12
@@ -84,24 +82,26 @@ const qrPng = async (words: string[], logo: string) => {
       if (dark) ctx.fillRect(x * s, y * s, s, s)
     })
   )
-  const art = artLayout(m.hole)
-  const img = await loadImage(logo)
-  if (img) {
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img, art.logo.x * s, art.logo.y * s, art.logo.w * s, art.logo.h * s)
+  if (m.hole.side) {
+    const art = artLayout(m.hole)
+    const img = await loadImage(logo)
+    if (img) {
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(img, art.logo.x * s, art.logo.y * s, art.logo.w * s, art.logo.h * s)
+    }
+    ctx.save()
+    ctx.translate(art.key.x * s, art.key.y * s)
+    ctx.scale((art.key.size * s) / 24, (art.key.size * s) / 24)
+    ctx.lineWidth = 2
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = '#000'
+    ctx.stroke(new Path2D(KEY_PATH))
+    ctx.beginPath()
+    ctx.arc(KEY_DOT.cx, KEY_DOT.cy, KEY_DOT.r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
   }
-  ctx.save()
-  ctx.translate(art.key.x * s, art.key.y * s)
-  ctx.scale((art.key.size * s) / 24, (art.key.size * s) / 24)
-  ctx.lineWidth = 2
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  ctx.strokeStyle = '#000'
-  ctx.stroke(new Path2D(KEY_PATH))
-  ctx.beginPath()
-  ctx.arc(KEY_DOT.cx, KEY_DOT.cy, KEY_DOT.r, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
   return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
 }
 
@@ -136,7 +136,11 @@ export function PhraseQr({
     return (
       <img
         src={src}
-        alt="QR code of the backup phrase"
+        alt={
+          words.length === P2P_PHRASE_LENGTH
+            ? 'QR code of the P2P phrase'
+            : 'QR code of the backup phrase'
+        }
         draggable={false}
         className={`${box} block bg-white`}
       />
@@ -176,18 +180,20 @@ export function PhraseExport({
     )
   )
   const [note, setNote] = useState<string | null>(null)
+  const filename = kind === 'p2p' ? 'rchat-p2p-phrase' : 'rchat-backup-phrase'
 
   const savePng = async () => {
     setNote(null)
     const blob = await qrPng(words, await logoDataUri())
     if (mark !== lifetime.sessionMark()) return
-    if (!blob || !sharing(account).saveBlob(PNG_NAME, blob)) setNote("Couldn't save the image")
+    if (!blob || !sharing(account).saveBlob(`${filename}.png`, blob))
+      setNote("Couldn't save the image")
   }
   const saveSvg = async () => {
     setNote(null)
     const svg = qrSvg(words, await logoDataUri())
     if (mark !== lifetime.sessionMark()) return
-    if (!sharing(account).saveBlob(SVG_NAME, new Blob([svg], { type: 'image/svg+xml' })))
+    if (!sharing(account).saveBlob(`${filename}.svg`, new Blob([svg], { type: 'image/svg+xml' })))
       setNote("Couldn't save the image")
   }
   const sheet = async () =>
@@ -208,7 +214,7 @@ export function PhraseExport({
     setNote(null)
     const blob = new Blob([await sheet()], { type: 'text/html' })
     if (mark !== lifetime.sessionMark()) return
-    if (!sharing(account).saveBlob(SHEET_NAME, blob)) setNote("Couldn't save the sheet")
+    if (!sharing(account).saveBlob(`${filename}.html`, blob)) setNote("Couldn't save the sheet")
   }
 
   return (

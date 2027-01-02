@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import { offersBackups } from '../../lib/p2p/backup'
 import { useP2pApp } from '../../lib/client/p2p_react'
 import { useStore } from '../../lib/client/react'
 import { avatarColorFor, avatarDraft } from '../../lib/identicon'
@@ -89,7 +88,6 @@ export function Start({ finish }: { finish(): void }) {
   const create = useStore(s => s.me?.can_create_servers)
   const peer = useStore(s => s.settings.p2p)
   const identity = useP2pApp()
-  const backups = useStore(offersBackups)
   const enter = (tab: 'join' | 'create') => {
     finish()
     open({ kind: 'add_server', tab })
@@ -118,15 +116,15 @@ export function Start({ finish }: { finish(): void }) {
             {identity.useP2p.getState().enabled ? 'Open P2P' : 'Set up P2P'}
           </Button>
         )}
-        {backups && identity && (
+        {peer && identity && (
           <Button
             variant="tonal"
             onClick={() => {
               finish()
-              identity.p2p.openDialog({ kind: 'backups' })
+              identity.p2p.openDialog({ kind: 'transfer' })
             }}
           >
-            Restore P2P
+            Transfer P2P
           </Button>
         )}
       </ActionGrid>

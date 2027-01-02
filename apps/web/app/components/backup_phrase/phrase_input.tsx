@@ -3,6 +3,7 @@
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   PHRASE_LENGTH,
+  P2P_PHRASE_LENGTH,
   enterAction,
   expand,
   normalize,
@@ -17,8 +18,6 @@ import { Button } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { bareFieldCls, FieldError } from '../ui'
 import { RevealToggle, SECRET, useReveal } from './reveal'
-
-const EMPTY: string[] = Array(PHRASE_LENGTH).fill('')
 
 export function PhraseHints({
   hints,
@@ -45,22 +44,27 @@ export function PhraseHints({
   )
 }
 
-// Twelve word fields that take typing, a pasted phrase or its QR code. `onWords` gets the 12
-// checked words, or null while they are incomplete or wrong.
-export function PhraseInput({
-  onWords,
-  label,
-}: {
+type PhraseProps = {
   onWords: (w: string[] | null) => void
   label: string
-}) {
+  p2p?: boolean
+}
+
+// Typing, pasting and scanning all return checked words or null.
+export function PhraseInput(props: PhraseProps) {
+  return <PhraseFields key={props.p2p ? 'p2p' : 'account'} {...props} />
+}
+
+function PhraseFields({ onWords, label, p2p = false }: PhraseProps) {
   const reveal = useReveal()
-  const [slots, setSlots] = useState(EMPTY)
+  const length = p2p ? P2P_PHRASE_LENGTH : PHRASE_LENGTH
+  const empty = () => Array<string>(length).fill('')
+  const [slots, setSlots] = useState(empty)
   const [overflow, setOverflow] = useState(false)
   const [focus, setFocus] = useState<number | null>(null)
   const [scanNote, setScanNote] = useState<string | null>(null)
   const fields = useRef<(HTMLInputElement | null)[]>([])
-  const current = useRef({ slots: EMPTY, overflow: false })
+  const current = useRef({ slots, overflow: false })
 
   // Moving focus runs the old field's blur at once, before React renders, so handlers read the
   // state from here.
@@ -68,7 +72,7 @@ export function PhraseInput({
     current.current = { slots: next, overflow: over }
     setSlots(next)
     setOverflow(over)
-    onWords(over ? null : normalize(next.join(' ')))
+    onWords(over ? null : normalize(next.join(' '), p2p))
   }
   const focusAt = (i: number) => fields.current[i]?.focus()
   const setSlot = (i: number, word: string) =>
@@ -90,8 +94,8 @@ export function PhraseInput({
       e.clipboardData.getData('text')
     )
     update(next, over)
-    const empty = next.findIndex((s, j) => j > i && !s)
-    if (empty !== -1) focusAt(empty)
+    const nextEmpty = next.findIndex((s, j) => j > i && !s)
+    if (nextEmpty !== -1) focusAt(nextEmpty)
   }
 
   // A unique 4-letter start becomes its word, in view. It is not an edit, so a pending overflow
@@ -109,7 +113,7 @@ export function PhraseInput({
 
   const choose = (i: number, word: string) => {
     setSlot(i, word)
-    if (i < PHRASE_LENGTH - 1) focusAt(i + 1)
+    if (i < length - 1) focusAt(i + 1)
   }
 
   const onKey = (i: number, e: KeyboardEvent<HTMLInputElement>) => {
@@ -126,8 +130,11 @@ export function PhraseInput({
   }
 
   const onScan = (text: string) => {
-    const words = parseQr(text)
-    if (!words) return setScanNote("That QR code isn't a backup phrase")
+    const words = parseQr(text, p2p)
+    if (!words)
+      return setScanNote(
+        p2p ? "That QR code isn't a P2P identity" : "That QR code isn't a backup phrase"
+      )
     setScanNote(null)
     update(words)
   }
@@ -169,7 +176,7 @@ export function PhraseInput({
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                enterKeyHint={i < PHRASE_LENGTH - 1 ? 'next' : 'done'}
+                enterKeyHint={i < length - 1 ? 'next' : 'done'}
                 value={s}
                 onChange={e => onChange(i, e.target.value)}
                 onPaste={e => onPaste(i, e)}
@@ -186,13 +193,13 @@ export function PhraseInput({
         <PhraseHints hints={hints} secret={reveal.hidden} onPick={w => choose(focus, w)} />
       )}
       <FieldError message={phraseProblem(slots, overflow, focus)} />
-      <Row gap="sm" align="start" justify="between" wrap>
-        <QrScan onCode={onScan} label="Backup phrase QR code" />
+      <QrScan onCode={onScan} label={p2p ? 'P2P identity QR code' : 'Backup phrase QR code'} />
+      {(reveal.streamer || slots.some(Boolean)) && (
         <Row gap="2xs" align="stretch" wrap>
           <RevealToggle reveal={reveal} />
-          {slots.some(Boolean) && <Button onClick={() => update(EMPTY)}>Clear</Button>}
+          {slots.some(Boolean) && <Button onClick={() => update(empty())}>Clear</Button>}
         </Row>
-      </Row>
+      )}
       {scanNote && <p className="text-xs text-error">{scanNote}</p>}
     </Stack>
   )

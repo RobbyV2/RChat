@@ -1,7 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { CloudUpload, Fingerprint } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import type { BackupEntry } from '../../lib/api/gen'
 import { ask, ops, sendTo } from '../../lib/asks'
 import { fmtSize } from '../../lib/bytes'
@@ -9,59 +8,17 @@ import { client } from '../../lib/client/client'
 import { identityRecords } from '../../lib/client/identity_enrollment'
 import { useP2p, useP2pApp } from '../../lib/client/p2p_react'
 import { useAccount, useStore } from '../../lib/client/react'
-import { setupRequired } from '../../lib/identity/protections'
-import { accountLabel, instanceAddress, p2pKey, p2pName, unnamed } from '../../lib/names'
+import { accountLabel, instanceAddress, p2pKey, p2pName } from '../../lib/names'
 import { listBackups, offersBackups } from '../../lib/p2p/backup'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
-import { Banner, BannerAction } from '../banner'
 import { Button, CheckRow } from '../controls'
-import { ActionGrid, Row, Stack, Surface } from '../layout'
-import { Loaded, Refreshed, useAccountSource, useAction } from '../loaded'
+import { Row, Stack, Surface } from '../layout'
+import { Loaded, useAccountSource, useAction } from '../loaded'
 import { Name } from '../name'
 import { PassphrasePair, passPairProblem } from '../passphrase_fields'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { DialogActions, FieldError, TopDialog } from '../ui'
 import { IdentityEnrollment } from './identity_enrollment'
-
-export function P2pSetup() {
-  const app = useP2pApp()
-  if (!app) return null
-  return (
-    <ActionGrid label="Set up P2P">
-      <Button
-        icon={Fingerprint}
-        variant="tonal"
-        size="md"
-        onClick={() => {
-          app.owner.identities.show(app)
-          app.p2p.openDialog({ kind: 'enable' })
-        }}
-      >
-        Turn on P2P
-      </Button>
-      <BackupButton setup />
-    </ActionGrid>
-  )
-}
-
-export function BackupButton({ setup = false }: { setup?: boolean }) {
-  const app = useP2pApp()
-  const offered = useStore(offersBackups)
-  if (!offered || !app) return null
-  return (
-    <Button
-      icon={CloudUpload}
-      size={setup ? 'md' : 'sm'}
-      variant="tonal"
-      onClick={() => {
-        app.owner.identities.show(app)
-        app.p2p.openDialog({ kind: 'backups' })
-      }}
-    >
-      P2P backups
-    </Button>
-  )
-}
 
 function SaveBackup({
   ik,
@@ -143,7 +100,7 @@ function SaveBackup({
 type Choice =
   { kind: 'delete' | 'restore'; entry: BackupEntry } | { kind: 'save'; ik: string; latest: number }
 
-export function BackupDialog() {
+export function BackupDialog({ onBack }: { onBack: () => void }) {
   const app = useP2pApp()!
   const account = useAccount()
   const me = useStore(s => s.me)
@@ -276,63 +233,13 @@ export function BackupDialog() {
                 </>
               )}
             </Loaded>
-            <Button place="self-end" onClick={close}>
-              Close
-            </Button>
+            <Row gap="sm" justify="between" wrap>
+              <Button onClick={onBack}>Back</Button>
+              <Button onClick={close}>Close</Button>
+            </Row>
           </>
         )}
       </Stack>
     </TopDialog>
-  )
-}
-
-export function BackupOffer() {
-  const app = useP2pApp()
-  const shown = useSyncExternalStore(client.subscribe, client.shown, () => null)
-  const eligible = useStore(
-    s =>
-      offersBackups(s) &&
-      !!s.me &&
-      !s.guest &&
-      !s.signedOut &&
-      !s.authExpired &&
-      !setupRequired(s.me)
-  )
-  const enabled = useP2p(s => s.enabled)
-  if (!eligible || !app || shown !== app.owner || enabled) return null
-  return <RestoreNotice key={app.owner.renderKey} />
-}
-
-function RestoreNotice() {
-  const app = useP2pApp()!
-  const [load] = useAccountSource(listBackups, [], { delayMs: 250 })
-  const [hidden, hide] = useState(false)
-  const covered = useStore(s => !!s.activeDialog)
-  const dialog = useP2p(s => s.dialog)
-  if (hidden || covered || dialog) return null
-  const dismiss = () => hide(true)
-  return (
-    <Refreshed load={load} known={[]} what="P2P backups">
-      {entries =>
-        entries.length > 0 && (
-          <Banner
-            tone="notice"
-            dismiss={{ label: unnamed('Dismiss P2P backup reminder'), run: dismiss }}
-            actions={
-              <BannerAction
-                onClick={() => {
-                  dismiss()
-                  app.p2p.openDialog({ kind: 'backups' })
-                }}
-              >
-                Restore P2P
-              </BannerAction>
-            }
-          >
-            This account has an encrypted P2P backup.
-          </Banner>
-        )
-      }
-    </Refreshed>
   )
 }

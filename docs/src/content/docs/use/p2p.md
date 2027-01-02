@@ -17,15 +17,21 @@ Settings → P2P → When people reply to me tells your contacts and the members
 
 ## Move to another device
 
-With both devices available, choose **Move from another device** at login. You can also transfer an encrypted file from **Settings → Sync config**.
+After login, choose **Transfer P2P** on Home, in P2P contacts or in **Settings → P2P**. For an account with several identities, open the one you want to transfer.
 
-If your site offers **P2P backups**, open it from P2P contacts and choose **Back up this identity**. The copy includes your identity and contacts. You can include P2P servers and chat history. Attachments and scheduled messages stay on the device.
+| Method                      | What to do                                                                                                                                                                                                                                         |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Move between devices        | Pair both devices with a code and choose the accounts, settings and identities to move. You can also start at **Move from another device** on the login page.                                                                                      |
+| Sync config                 | Choose the settings to transfer. Select **Include P2P identity and history** for an encrypted export. A share link never includes P2P keys.                                                                                                        |
+| Export or import a P2P file | Choose a passphrase for the identity, contacts and history. Attachments are optional. On the new device, open the `.rchat` file or paste the config string and enter the passphrase.                                                               |
+| P2P phrase                  | **Show P2P phrase** displays the 24 words of the identity key. Choose **Use P2P phrase** on the other device to enter them or scan the QR code. The phrase restores the identity alone. The original device keeps access.                          |
+| Site backups                | If available, choose **Back up this identity** and confirm that you trust the site to store an encrypted copy and link your public P2P key to your account. On the new device, log in to the same account and open **Site backups** to restore it. |
 
-Confirm that you trust the site to store the copy and link your public P2P key to your account. Choose a separate passphrase and keep it safe. Your device encrypts the copy before uploading it. Save a new copy after changes.
+Keep your P2P words and QR code private. Anyone with either can act as you. The [12-word account recovery phrase](/docs/use/accounts/) restores access to your account separately.
 
-On the new device, log in to the same account and choose **Restore P2P**. Select the backup, enter its passphrase and check the preview before confirming. The new device takes over sending. Save a fresh backup there before moving again.
+Device moves and encrypted file exports pause sending on the original device. Check the preview before importing. A new device that takes over from a file or site backup gets its own device key. Scheduled messages stay on the original device.
 
-**Delete backups** removes all saved versions of that identity from the site. Your local copy stays on the device.
+Each site backup includes your identity and contacts. You can include P2P servers and chat history. Attachments stay on your device. Keep the separate passphrase safe and save a new copy after changes. **Delete backups** removes all saved versions of that identity from the site.
 
 ## Contacts and DMs
 

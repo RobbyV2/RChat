@@ -37,7 +37,7 @@ import { useP2pRoom } from '../../lib/place/react'
 import { editsRoomProfile } from '../../lib/server_profile_editor'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { DevicesSection } from './p2p_server_flows'
-import { BackupButton, P2pSetup } from './backups'
+import { TransferButton, P2pSetup } from './transfer_options'
 import { MyCode } from './add_contact'
 import { badgeDate, KeyAvatar, P2pBadge } from './p2p_badge'
 import { PictureField } from '../avatar_upload'
@@ -577,7 +577,7 @@ function P2pSectionBody() {
           {enabled && <Name of={p2pName(name || record?.name || identity.localId, true)} />}
         </Row>
       </PageHeading>
-      {enabled && <BackupButton />}
+      {enabled && <TransferButton />}
       {!enabled ? (
         <SettingNotes>
           <p className="text-xs text-on-surface-variant">
