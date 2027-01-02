@@ -97,8 +97,8 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   const clock = time()
   let current: HTMLElement | null = null
   let shown = false
-  let focused = false
-  let pointerFocus = false
+  let focused: DOMRect | null = null
+  let suppressFocusTip = false
   let hoverDismissed = false
   let dismissedAnchor: WeakSet<HTMLElement> | null = null
   let warmUntil = -Infinity
@@ -115,7 +115,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     resize = change = undefined
     cancelWait = cancelLeave = undefined
     current = null
-    focused = false
+    focused = null
     if (shown) {
       shown = false
       warmUntil = clock.elapsed() + HANDOFF_MS
@@ -129,11 +129,9 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     if (current !== anchor) {
       close()
       current = anchor
-    } else if (shown || (!keyboard && cancelWait)) {
-      focused ||= keyboard
-      return
     }
-    focused = keyboard
+    if (keyboard) focused = anchor.getBoundingClientRect()
+    if (shown || (!keyboard && cancelWait)) return
     const show = () => {
       cancelWait = undefined
       if (current !== anchor || !eligible(anchor)) return close()
@@ -231,7 +229,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   }
   function focus(event: FocusEvent) {
     const target = element(event.target)
-    if (pointerFocus || !target?.matches(':focus-visible')) return
+    if (suppressFocusTip || !target?.matches(':focus-visible')) return
     const el = keyboardTrigger(target)
     if (el) request(el, true)
   }
@@ -251,15 +249,27 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     close()
   }
   function down() {
-    pointerFocus = true
+    suppressFocusTip = true
     dismiss()
   }
   function key(event: KeyboardEvent) {
-    pointerFocus = false
-    if (event.key === 'Escape' && !event.isComposing) dismiss()
+    // Escape can return focus to the opener. Keep its hint closed until keyboard navigation.
+    suppressFocusTip = event.key === 'Escape' && !event.isComposing
+    if (suppressFocusTip) dismiss()
   }
   function scroll(event: Event) {
-    if (!shown || !element(event.target)?.closest('[data-tooltip-card]')) dismiss()
+    if (shown && element(event.target)?.closest('[data-tooltip-card]')) return
+    // Tab can scroll a row into view before focusin and dispatch the scroll afterwards.
+    if (
+      event.type === 'scroll' &&
+      focused &&
+      current &&
+      (event.target === doc || element(event.target)?.contains(current))
+    ) {
+      const { left, top } = current.getBoundingClientRect()
+      if (left === focused.left && top === focused.top) return
+    }
+    dismiss()
   }
   const events = new AbortController()
   const options = { capture: true, passive: true, signal: events.signal }

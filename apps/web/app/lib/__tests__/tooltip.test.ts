@@ -29,6 +29,11 @@ function host(hover: boolean) {
     isConnected = true
     hasTip = true
     disabled = false
+    top = 0
+    getBoundingClientRect = () => {
+      layouts++
+      return { left: 0, top: this.top }
+    }
     getClientRects = () => {
       layouts++
       return [{}]
@@ -67,6 +72,11 @@ test('keyboard focus opens a hint without a mouse, while a tap does not', () => 
   expect(clock.pending).toBe(0)
   fire('keydown', { key: 'Escape' })
   expect(seen).toEqual([true, false])
+  fire('focusout')
+  fire('focusin')
+  expect(seen).toEqual([true, false])
+  fire('focusout')
+  fire('keydown', { key: 'Tab' })
   fire('focusin')
   fire('focusout')
   expect(seen).toEqual([true, false, true, false])
@@ -92,6 +102,18 @@ test('scroll cancels a hover, and a closed hint does no further DOM work during 
   stop()
   fire('focusin')
   expect(work()).toEqual(afterClose)
+  expect(seen).toEqual([true, false])
+})
+
+test('a queued focus scroll leaves the keyboard hint open until the row moves', () => {
+  const { trigger, seen, fire } = host(false)
+  fire('keydown', { key: 'Tab' })
+  trigger.top = 40
+  fire('focusin')
+  fire('scroll')
+  expect(seen).toEqual([true])
+  trigger.top = 39
+  fire('scroll')
   expect(seen).toEqual([true, false])
 })
 

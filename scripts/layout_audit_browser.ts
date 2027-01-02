@@ -720,6 +720,7 @@ const SCENES: Record<string, Scene> = {
       await panel.waitFor({ state: 'detached' })
       if (!(await trigger.evaluate(el => el === document.activeElement)))
         throw new Error(`${label} did not return focus to its button`)
+      await page.getByRole('tooltip').waitFor({ state: 'hidden' })
     }
     await openMenu(page)
   },
