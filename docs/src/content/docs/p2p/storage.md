@@ -32,11 +32,11 @@ In browsers with worker support, `apps/web/app/lib/p2p/p2p.worker.ts` handles pe
 
 ## On the instance
 
-P2P messages, files and room state stay off the instance. The instance keeps only:
+The instance can keep the following P2P data.
 
 - The PeerJS registrations of connected tabs, in memory while they are connected.
 - For a P2P file attached to a message on the instance: the message, with the file's name, size, type, hash and expiry.
 - Per account, at most 8 identity records (`/api/v1/me/p2p_identity`): the creation record and key chain of identities made with a recovery phrase. They hold no secrets, and only the account reads them back.
-- Sealed P2P backups uploaded to `/api/v1/me/p2p_backup`, while `FEATURE_P2P_BACKUP` is on, within `P2P_BACKUP_MAX_MIB` per version and `P2P_BACKUP_TOTAL_MIB` per account.
+- [Encrypted P2P backups](/docs/use/p2p/#move-to-another-device) of the identity and contacts, optionally including servers and chat history. `FEATURE_P2P_BACKUP` controls uploads to `/api/v1/me/p2p_backup`. Turning it off leaves existing copies available. `P2P_BACKUP_MAX_MIB` limits each version and `P2P_BACKUP_TOTAL_MIB` limits each account. Setting the per-version limit to zero disables storage and retrieval.
 
 Account badges are signed on request and not stored. The instance profanity filter never reads or changes P2P content or P2P file names. Each person's own display filter only changes what they see.

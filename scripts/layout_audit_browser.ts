@@ -1431,6 +1431,22 @@ const SCENES: Record<string, Scene> = {
       section => [`admin-${section}`, admin(`${section}/`)]
     )
   ),
+  'p2p-backups': async page => {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
+    await page.locator('[data-p2p-home]').getByRole('button', { name: 'P2P backups' }).click()
+    const picker = page.getByRole('dialog', { name: 'P2P backups' })
+    await picker.getByText(/No backups yet/).waitFor()
+    if (await picker.getByRole('button', { name: 'Back up this identity' }).count())
+      throw Error('Backup offered without an identity')
+  },
+  'p2p-contacts': async page => {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
+    await page.locator('[data-p2p-home]').getByRole('button', { name: 'Open', exact: true }).click()
+    await page.getByRole('heading', { name: 'Peer-to-peer contacts' }).waitFor()
+    const setup = page.getByRole('group', { name: 'Set up P2P' })
+    await setup.getByRole('button', { name: 'Turn on P2P' }).waitFor()
+    await setup.getByRole('button', { name: 'P2P backups' }).waitFor()
+  },
 }
 
 // A viewport-fixed layer escapes a scrolling pane; a transform makes the same pane contain it.

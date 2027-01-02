@@ -11,6 +11,7 @@ export type InstanceFeatures = { workspace_apps?: boolean } & Pick<
       Features,
       | 'bulk'
       | 'p2p_attachments'
+      | 'p2p_backup'
       | 'sessions'
       | 'forward_attachment_choice'
       | 'web_push'
@@ -34,6 +35,7 @@ export interface InstanceLimits {
   upload_kept_limited?: boolean
   // P2P_LIMITS: `local.<section>.<key>` and `agreed.<key>` to a number. Not every server sends it.
   p2p?: Record<string, number>
+  p2p_backup_bytes?: number
   // Realtime reconnect and reload timings in milliseconds. Not every server sends them.
   reconnect_base_ms?: number
   reconnect_cap_ms?: number

@@ -32,6 +32,7 @@ import {
   passProblem,
   passStrength,
   readStores,
+  sealBackup,
   summarize,
   summaryText,
   unlockP2p,
@@ -239,6 +240,36 @@ const caughtUp = (a: Peer, b: Peer) =>
   )
 
 describe('passphrase and section', () => {
+  test('a backup is limited to the chosen identity and contacts unless history is included', async () => {
+    const { a, b } = await scene()
+    const ik = a.node.ik
+    const binding = { site: 'site', username: 'owner', ik, version: 3 }
+    const snapshot = (expectedKey: string) =>
+      dumpBytes(a.store.db, undefined, { expectedKey, contactsOnly: true })
+    await expect(snapshot(b.node.ik)).rejects.toThrow(CHANGED)
+    const section = await sealBackup(
+      await snapshot(ik),
+      PASS,
+      KDF,
+      binding,
+      new AbortController().signal
+    )
+    const dump = await unlockP2p(section, PASS, LOCAL, undefined, binding)
+    expect(summarize(dump)).toMatchObject({ ik, contacts: 1, rooms: 0, messages: 0 })
+    expect([...dump.stores.keys()].sort()).toEqual(['contacts', 'self'])
+    expect((await selfOf(a.store)).moving).toBeFalsy()
+    for (const change of [
+      { version: 4 },
+      { username: 'other' },
+      { ik: b.node.ik },
+      { site: 'elsewhere' },
+    ])
+      await expect(
+        unlockP2p(section, PASS, LOCAL, undefined, { ...binding, ...change })
+      ).rejects.toThrow(WRONG_PASS)
+    await expect(unlockP2p(section, PASS)).rejects.toThrow(WRONG_PASS)
+  })
+
   test('passphrase rules and the strength hint', () => {
     expect(passProblem('short', 'short')).toBe('Use at least 10 characters')
     expect(passProblem('long enough pass', 'long enough pas')).toBe("The passphrases don't match")

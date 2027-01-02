@@ -1,7 +1,7 @@
-// What can be done with this account's P2P limits (Settings > Peer-to-peer > Advanced), from the
-// command palette and the menu of the rail's P2P tile.
+// Identity and storage actions in the palette and the P2P tile menu.
 
-import { HardDrive, RotateCcw } from 'lucide-react'
+import { CloudUpload, Fingerprint, HardDrive, RotateCcw } from 'lucide-react'
+import { offersBackups } from '../p2p/backup'
 
 import { LIMITS_LATER, readUserLimits, writeUserLimits } from '../p2p/user_limits'
 import { signedIn } from './global'
@@ -15,8 +15,39 @@ export const peerLimits = identityActions(identity => {
   }
 
   const keywords = ['p2p', 'peer-to-peer', 'storage', 'limits', 'background', 'advanced']
+  const open =
+    (kind: 'enable' | 'backups') =>
+    ({ acct }: ActionCtx) => {
+      acct.identities.show(identity())
+      identity().p2p.openDialog({ kind })
+    }
 
   const p2pLimitActions: Action[] = [
+    {
+      id: 'p2p_setup',
+      title: 'Turn on P2P',
+      scope: 'p2p',
+      targets: ['p2p_home'],
+      group: 'settings',
+      icon: Fingerprint,
+      available: ({ s, target }) =>
+        target.kind === 'p2p_home' &&
+        signedIn(s) &&
+        s.settings.p2p &&
+        !identity().useP2p.getState().enabled,
+      run: open('enable'),
+    },
+    {
+      id: 'p2p_backups',
+      title: 'P2P backups',
+      scope: 'p2p',
+      targets: ['p2p_home'],
+      group: 'settings',
+      icon: CloudUpload,
+      keywords: ['p2p', 'identity', 'restore', 'move'],
+      available: ({ s }) => signedIn(s) && offersBackups(s),
+      run: open('backups'),
+    },
     {
       id: 'p2p_limits',
       title: 'P2P storage settings',

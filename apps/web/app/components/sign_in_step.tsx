@@ -25,6 +25,7 @@ import { FieldError } from './ui'
 import { fieldLabelLook, signInFieldLook } from '../lib/controls'
 import { SecondFactorStep, type PendingSignIn } from './second_factor_step'
 import { SignInCheck } from './trust/solve_progress'
+import { offersBackups } from '../lib/p2p/backup'
 import { time } from '../lib/platform/time'
 function movedSession(item: { origin: string; username: string }) {
   if (!allowsAccountOrigin(item.origin)) return null
@@ -422,6 +423,11 @@ export function SignInStep({
         >
           {adding ? 'Browse as a guest' : 'Continue as a guest'} <ArrowRight size={16} />
         </Button>
+      )}
+      {!missing && mode === 'login' && offersBackups({ settings: site, instance }) && (
+        <p className="text-sm text-on-surface-variant">
+          Have a P2P backup here? Log in to restore it with your backup passphrase.
+        </p>
       )}
       {account && !missing && movesOn && (
         <Button size="md" disabled={busy} onClick={() => setMoving(true)}>

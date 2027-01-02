@@ -68,6 +68,7 @@ export function ReAuthPrompt({
     | 'rotate-keys'
     | 'rotate_e2ee_identity'
     | 'revoke_device'
+    | 'p2p-data'
   context?: string
   links: Pick<LinkedProvider, 'provider' | 'name'>[]
   ways?: Way[]

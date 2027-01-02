@@ -5,15 +5,27 @@ sidebar:
   order: 6
 ---
 
-P2P chats live on the participants' devices. The instance helps devices find each other and never stores or reads messages. P2P is on unless the site admin disables `FEATURE_P2P`. The [P2P protocol](/docs/p2p/identities/) pages describe the protocol details.
+P2P chats live on the participants' devices. The instance helps devices find each other. P2P is on unless the site admin disables `FEATURE_P2P`. The [P2P protocol](/docs/p2p/identities/) pages describe the protocol details.
 
 ## Your P2P identity
 
-The Peer-to-peer tile in the server rail opens your P2P contacts. The first time, Add a P2P identity creates an identity on this device, with or without a recovery phrase. The identity is stored in this browser; to move an identity to another device, export an encrypted copy from Settings → Sync config. Safari on iPhone and iPad may delete site data after 7 days without a visit, while an installed app retains data longer.
+The Peer-to-peer tile in the server rail opens your P2P contacts. Choose **Turn on P2P** to create or import an identity on this device. Safari on iPhone and iPad may delete site data after 7 days without a visit, while an installed app retains data longer.
 
 An account can show an instance-signed account badge ("Confirmed as alice@host") on a P2P identity.
 
 Settings → P2P → When people reply to me tells your contacts and the members of your P2P servers whether replies to your messages start with the ping on or off.
+
+## Move to another device
+
+With both devices available, choose **Move from another device** at login. You can also transfer an encrypted file from **Settings → Sync config**.
+
+If your site offers **P2P backups**, open it from P2P contacts and choose **Back up this identity**. The copy includes your identity and contacts. You can include P2P servers and chat history. Attachments and scheduled messages stay on the device.
+
+Confirm that you trust the site to store the copy and link your public P2P key to your account. Choose a separate passphrase and keep it safe. Your device encrypts the copy before uploading it. Save a new copy after changes.
+
+On the new device, log in to the same account and choose **Restore P2P**. Select the backup, enter its passphrase and check the preview before confirming. The new device takes over sending. Save a fresh backup there before moving again.
+
+**Delete backups** removes all saved versions of that identity from the site. Your local copy stays on the device.
 
 ## Contacts and DMs
 
@@ -39,4 +51,4 @@ When forwarding a P2P message to a hosted conversation, open **Forward options**
 
 ## Storage
 
-Everything P2P is in this browser's storage, per instance and account. Settings → P2P shows your identity, devices, files and the storage they take on this device. The menu of the P2P contacts page removes P2P data from this browser.
+Settings → P2P shows your identity, devices, files and the storage they take on this device. Removing local P2P data leaves any backups on the site.

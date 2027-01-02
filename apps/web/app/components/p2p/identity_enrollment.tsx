@@ -17,23 +17,31 @@ import { P2pProvider } from '../../lib/client/p2p_react'
 import { p2pTrustText } from '../../lib/add_instance'
 import { sharing, shellInfo } from '../../lib/platform'
 import { FILE_LIMITS, decodeConfig, splitFile } from '../../lib/config_transfer'
-import { filesHead, type P2pSection } from '../../lib/p2p/transfer'
+import { filesHead, type BackupBinding, type P2pSection } from '../../lib/p2p/transfer'
+import type { BackupEntry } from '../../lib/api/gen'
+import { downloadBackup } from '../../lib/p2p/backup'
 import type { FilesPart } from '../../lib/p2p/app'
 import { P2pImport } from './p2p_transfer'
 import { time } from '../../lib/platform/time'
 
 type Slot = Awaited<ReturnType<typeof reserveIdentity>>
-export type ImportedSection = { section: P2pSection; files: FilesPart | null }
+export type ImportedSection = {
+  section: P2pSection
+  files: FilesPart | null
+  backup?: BackupBinding
+}
 
 export function IdentityEnrollment({
   account,
   cancel,
   imported,
+  restore,
   pad = 'md',
 }: {
   account: AccountSession
   cancel: () => void
   imported?: ImportedSection
+  restore?: BackupEntry
   pad?: 'none' | 'md'
 }) {
   const source = useAccount()
@@ -47,12 +55,14 @@ export function IdentityEnrollment({
   const [pending, setPending] = useState<{ slot: Slot; data: ImportedSection } | null>(null)
   const applying = useRef(false)
   const active = useRef(true)
+  const stop = useRef<AbortController | null>(null)
   const reserved = useRef<Slot | null>(null)
   const owner = useRef<ReturnType<typeof identityOwner> | null>(null)
   useEffect(() => {
     active.current = true
     return () => {
       active.current = false
+      stop.current?.abort()
       if (!applying.current && reserved.current) void reserved.current.cancel()
     }
   }, [])
@@ -64,6 +74,8 @@ export function IdentityEnrollment({
     client.show(target)
     target.identities.show(slot.app)
     slot.app.p2p.openHome()
+    if (restore)
+      slot.app.p2pHost.toast('Identity restored. Save a new backup here before moving again.')
   }
   const submit = async (file: boolean) => {
     if (busy || !owner.current?.current()) return
@@ -72,7 +84,11 @@ export function IdentityEnrollment({
     let slot: Slot | null = null
     try {
       let data = imported
-      if (file && !data) {
+      if (restore) {
+        const ctl = new AbortController()
+        stop.current = ctl
+        data = await downloadBackup(target, restore, ctl.signal)
+      } else if (file && !data) {
         const blob = await sharing().openBlob('.rchat,text/plain,application/octet-stream')
         if (!blob) return
         const split = await splitFile(blob)
@@ -84,7 +100,7 @@ export function IdentityEnrollment({
         data = { section: decoded.doc.p2p, files: head ? { blob: split.rest, head } : null }
       }
       if (!active.current || !owner.current?.current()) return
-      slot = await reserveIdentity(target, name)
+      slot = await reserveIdentity(target, restore ? 'P2P identity' : name)
       if (!active.current || !slot.current()) {
         await slot.cancel()
         return
@@ -112,7 +128,7 @@ export function IdentityEnrollment({
   const canContinue = !!name.trim() && eligible.includes(target)
   return (
     <Surface pad={pad} gap="md" tone="plain" place="shrink-0" look="wrap-anywhere">
-      {!trusted ? (
+      {!trusted && !pending ? (
         <>
           <h3 className="text-sm font-semibold">Keep your P2P identity in an app you trust</h3>
           <p className="text-sm">
@@ -121,12 +137,22 @@ export function IdentityEnrollment({
             )}
           </p>
           <DialogActions onCancel={cancel} size="md" wrap>
-            <Button variant="filled" size="md" onClick={() => trust(true)}>
-              I trust this app
+            <Button
+              variant="filled"
+              size="md"
+              disabled={busy}
+              onClick={() => {
+                if (restore) {
+                  owner.current = identityOwner(target)
+                  void submit(true)
+                } else trust(true)
+              }}
+            >
+              {busy ? 'Opening backup…' : 'I trust this app'}
             </Button>
           </DialogActions>
         </>
-      ) : !named ? (
+      ) : !named && !pending ? (
         <Stack
           as="form"
           gap="md"
@@ -185,8 +211,8 @@ export function IdentityEnrollment({
           {!imported && (
             <>
               <p className="text-sm">
-                This identity will be stored on this device. To move it later, export an encrypted
-                copy from Sync config.
+                Your identity stays on this device. To move it later, use an encrypted file from
+                Sync config or a P2P backup if your site offers one.
               </p>
               <p className="text-sm">
                 On iPhone and iPad, Safari may delete this data after 7 days without a visit.
@@ -226,7 +252,7 @@ export function IdentityEnrollment({
           {error}
         </p>
       )}
-      {named && (
+      {(named || pending) && (
         <Button size="md" place="self-end" disabled={busy} onClick={cancel}>
           Cancel
         </Button>

@@ -17,6 +17,7 @@ import {
   Check,
   ChevronLeft,
   GripVertical,
+  Fingerprint,
   LogOut,
   MoreHorizontal,
   Plus,
@@ -116,6 +117,7 @@ function ProfileActions({ multiple }: { multiple: boolean }) {
   const account = useAccount()
   const me = useStore(s => s.me)
   const guest = useStore(s => s.guest)
+  const peer = useStore(s => s.settings.p2p)
   const router = useRouter()
   const say = useNameLabels()
   const exit = guest
@@ -154,6 +156,17 @@ function ProfileActions({ multiple }: { multiple: boolean }) {
         wrap
         onClick={() => account.store.getState().openDialog({ kind: 'settings' })}
       />
+      {me && !guest && peer && (
+        <ListRow
+          icon={Fingerprint}
+          variant="menu"
+          label="P2P identities"
+          name="P2P identities"
+          aria-haspopup="dialog"
+          wrap
+          onClick={() => account.store.getState().openDialog({ kind: 'settings', section: 'p2p' })}
+        />
+      )}
       {me?.is_site_admin && !guest && (
         <ListRow
           icon={Shield}

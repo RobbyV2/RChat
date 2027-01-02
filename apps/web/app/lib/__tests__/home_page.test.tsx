@@ -582,6 +582,23 @@ describe('P2P on Home', () => {
     ).toBe(true)
   })
 
+  test('Home offers P2P restore on sites with backup storage even with uploads off', () => {
+    const { instance, settings } = st()
+    try {
+      for (const available of [false, true]) {
+        useStore.setState({
+          instance: { features: { p2p_backup: available } } as never,
+          settings: { ...settings, p2p: true, p2p_backup: false },
+        })
+        const html = render()
+        expect(html.includes('P2P backups')).toBe(available)
+        expect(html).toContain('Turn on P2P')
+      }
+    } finally {
+      useStore.setState({ instance, settings })
+    }
+  })
+
   test('the P2P status names the instance in a streamer span', () => {
     const { instance, instanceHost } = st()
     useStore.setState({

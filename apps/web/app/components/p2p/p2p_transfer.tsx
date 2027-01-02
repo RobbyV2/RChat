@@ -1,5 +1,7 @@
 'use client'
 import { Covered } from '../covered'
+import { Name } from '../name'
+import { p2pName } from '../../lib/names'
 import { Button, CheckRow, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -11,7 +13,13 @@ import { client } from '../../lib/client/client'
 import { useStore } from '../../lib/store'
 import { type FilesPart, type Unlocked } from '../../lib/p2p/app'
 import { ready as cryptoReady } from '../../lib/crypto/load'
-import { Cancelled, summaryText, whileSlow, type P2pSection } from '../../lib/p2p/transfer'
+import {
+  Cancelled,
+  summaryText,
+  whileSlow,
+  type BackupBinding,
+  type P2pSection,
+} from '../../lib/p2p/transfer'
 import { fmtSize } from '../../lib/bytes'
 import { FieldError } from '../ui'
 import { PassphrasePair, SlowNote, type PassPair } from '../passphrase_fields'
@@ -115,12 +123,14 @@ const caseText = {
 
 function P2pImportBody({
   section,
+  backup,
   files = null,
   enrolling = false,
   onImported,
   onApplying,
 }: {
   section: P2pSection
+  backup?: BackupBinding
   files?: FilesPart | null
   enrolling?: boolean
   onImported?: () => void
@@ -150,7 +160,10 @@ function P2pImportBody({
     setError(null)
     try {
       const watch = { signal: ctl.signal }
-      const result = await whileSlow(p2pTransfer.unlock(section, pass, files, watch), setLate)
+      const result = await whileSlow(
+        p2pTransfer.unlock(section, pass, files, watch, backup),
+        setLate
+      )
       if (
         enrolling &&
         (result.kind !== 'new' ||
@@ -220,7 +233,9 @@ function P2pImportBody({
 
   return (
     <Surface as="section" aria-label="P2P identity" pad="md" gap="md" look="wrap-anywhere">
-      <p className="text-sm font-medium text-on-surface">P2P identity and history</p>
+      <p className="text-sm font-medium text-on-surface">
+        {backup ? 'Restore P2P identity' : 'P2P identity and history'}
+      </p>
       {!signedIn ? (
         <p className="text-sm text-on-surface-variant">Sign in to import a P2P identity.</p>
       ) : done ? (
@@ -261,7 +276,11 @@ function P2pImportBody({
           <Button type="submit" variant="filled" size="md" disabled={!pass || busy !== null}>
             {busy !== 'unlock' ? 'Unlock' : 'Unlocking…'}
           </Button>
-          {busy === 'unlock' && <Button onClick={() => stop.current?.abort()}>Cancel</Button>}
+          {!enrolling && busy === 'unlock' && (
+            <Button size="md" onClick={() => stop.current?.abort()}>
+              Cancel
+            </Button>
+          )}
           {busy === 'unlock' && late && (
             <Stack gap="none" place="w-full">
               <SlowNote />
@@ -271,6 +290,7 @@ function P2pImportBody({
       ) : (
         <Stack gap="sm">
           <Covered what="preview" as="p" data-p2p-preview look="text-sm text-on-surface">
+            {backup && <Name of={p2pName(unlocked.summary.name, true)} after=" · " />}
             {summaryText(unlocked.summary)}
           </Covered>
           <p
@@ -303,13 +323,17 @@ function P2pImportBody({
                   'Merge'
                 ) : unlocked.kind === 'replace' ? (
                   'Replace'
+                ) : backup ? (
+                  'Restore identity'
                 ) : (
                   'Import'
                 )}
               </Button>
-              <Button disabled={busy !== null} onClick={() => setUnlocked(null)}>
-                Cancel
-              </Button>
+              {!enrolling && (
+                <Button size="md" disabled={busy !== null} onClick={() => setUnlocked(null)}>
+                  Cancel
+                </Button>
+              )}
             </Row>
           )}
         </Stack>

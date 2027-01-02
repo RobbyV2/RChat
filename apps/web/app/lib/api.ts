@@ -90,7 +90,8 @@ export class ApiError extends Error {
     public status: number,
     public data?: unknown,
     // Seconds the server asked to wait, on a 429 or 503 that says so.
-    public retryAfter: number | null = null
+    public retryAfter: number | null = null,
+    public backupVersion: string | null = null
   ) {
     super(message)
     this.name = 'ApiError'
@@ -107,7 +108,13 @@ export function responseError(response: Response, data: unknown): ApiError {
   const wait = WAITS.has(response.status)
     ? retrySeconds(response.headers.get('Retry-After'), message)
     : null
-  return new ApiError(message, response.status, data, wait)
+  return new ApiError(
+    message,
+    response.status,
+    data,
+    wait,
+    response.headers.get('X-Backup-Version')
+  )
 }
 
 async function failed(response: Response): Promise<never> {

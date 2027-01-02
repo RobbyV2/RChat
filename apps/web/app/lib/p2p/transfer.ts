@@ -87,7 +87,7 @@ import { anything, parseJson } from '../schema'
 
 // Moving P2P to another device: every store except the excluded ones is dumped
 // as JSON lines, deflated, and sealed with AES-256-GCM under a key from Argon2id over a
-// passphrase. The section goes into the config string and the `.rchat` file only.
+// passphrase. Account backups bind the sealed section to the site, owner, key and version.
 //
 // Importing writes everything in one IndexedDB transaction (aborted on any error, so nothing
 // is half written) and then, on a new device, makes a new device key: the identity signs its
@@ -248,7 +248,15 @@ export const passStrength = (
 export const passAad = (tag: string, kdf: Kdf, salt: string) =>
   utf8(`${tag}${canonical({ v: 1, kdf, salt })}`)
 
-const aad = (kdf: Kdf, salt: string) => {
+export interface BackupBinding {
+  site: string
+  username: string
+  ik: string
+  version: number
+}
+
+const aad = (kdf: Kdf, salt: string, backup?: BackupBinding) => {
+  if (backup) return passAad(`rchat-p2p-backup1\0${canonical(backup)}\0`, kdf, salt)
   // The standalone passphrase helpers also open a section before a device has
   // loaded P2P, including where WebAssembly is unavailable.
   if (!coreLoaded()) return passAad(AAD_TAG, kdf, salt)
@@ -450,13 +458,18 @@ const sealWith = async (
   pass: string,
   kdf: Kdf,
   filesSalt?: Uint8Array,
-  watch?: KdfWatch
+  watch?: KdfWatch,
+  backup?: BackupBinding
 ) => {
   const salt = b64u(randomBytes(SALT_BYTES))
   const iv = randomBytes(IV_BYTES)
   const { key, files } = await sectionKeys(pass, salt, kdf, filesSalt, watch)
   const ct = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad(kdf, salt) as BufferSource },
+    {
+      name: 'AES-GCM',
+      iv: iv as BufferSource,
+      additionalData: aad(kdf, salt, backup) as BufferSource,
+    },
     key,
     plain as BufferSource
   )
@@ -496,7 +509,8 @@ const openWith = async (
   pass: string,
   bounds?: KdfBounds,
   filesSalt?: Uint8Array,
-  watch?: KdfWatch
+  watch?: KdfWatch,
+  backup?: BackupBinding
 ) => {
   checkKdf(sec.kdf, bounds)
   let iv: Uint8Array
@@ -519,7 +533,7 @@ const openWith = async (
         {
           name: 'AES-GCM',
           iv: iv as BufferSource,
-          additionalData: aad(sec.kdf, sec.salt) as BufferSource,
+          additionalData: aad(sec.kdf, sec.salt, backup) as BufferSource,
         },
         key,
         ct as BufferSource
@@ -653,9 +667,12 @@ export const readStores = async (db: P2pDatabase, skip: ReadonlySet<string> = ne
 export const dumpBytes = async (
   db: P2pDatabase,
   now = time().now(),
-  opts: { id?: string } = {}
+  opts: { id?: string; expectedKey?: string; contactsOnly?: boolean } = {}
 ): Promise<Uint8Array> => {
-  const stores = await readStores(db)
+  const skip = opts.contactsOnly
+    ? new Set(storeNames(db).filter(n => n !== 'self' && n !== 'contacts'))
+    : undefined
+  const stores = await readStores(db, skip)
   // A device transfer is a durable copy. Retain the chain links, never transfer a
   // disappearing body, even when the export happens before it is due.
   const omitted = new Set<string>()
@@ -684,6 +701,7 @@ export const dumpBytes = async (
     )
   const self = stores.get('self')?.[0]?.value as SelfRecord | undefined
   if (!self) throw new TransferError('No P2P identity here')
+  if (opts.expectedKey && keyId(self.ik.pk) !== opts.expectedKey) throw new TransferError(CHANGED)
   if (self.moved || !hasSecrets(self)) throw new TransferError(MOVED_EXPORT)
   const id = opts.id ?? b64u(randomBytes(16))
   let buf = core().moveDumpHeader(id, now)
@@ -977,6 +995,14 @@ export const exportP2p = async (
   watch?: KdfWatch
 ) => seal(await dumpBytes(db, now), pass, kdf, watch)
 
+export const sealBackup = async (
+  bytes: Uint8Array,
+  pass: string,
+  kdf: Kdf,
+  binding: BackupBinding,
+  signal: AbortSignal
+) => (await sealWith(bytes, pass, kdf, undefined, { signal }, binding)).section
+
 // The same, plus the key for writing the files after it into the `.rchat` file.
 export const exportP2pWithFiles = async (
   db: P2pDatabase,
@@ -1001,8 +1027,14 @@ export const unlockP2p = async (
   sec: P2pSection,
   pass: string,
   lim: TransferLimits = LOCAL,
-  watch?: KdfWatch
-) => parseDump(await open(sec, pass, kdfBounds(lim.transfer), watch), lim)
+  watch?: KdfWatch,
+  backup?: BackupBinding
+) => {
+  const { plain } = await openWith(sec, pass, kdfBounds(lim.transfer), undefined, watch, backup)
+  const dump = await parseDump(plain, lim)
+  if (backup && keyId(dump.self.ik.pk) !== backup.ik) throw new TransferError(DAMAGED_DUMP)
+  return dump
+}
 
 // The same, with the key for the files that follow it (from their header's salt).
 export const unlockP2pWithFiles = async (

@@ -1,4 +1,5 @@
 import { keyId } from '../keys'
+import { saveBackup } from '../backup'
 import { claimImportedKey } from '../../client/identity_enrollment'
 import { P2pStore } from '../db'
 import { webLeaderDeps } from '../leader'
@@ -8,6 +9,7 @@ import {
   Cancelled,
   CHANGED,
   defaultKdf,
+  dumpBytes,
   exportP2p,
   exportP2pWithFiles,
   filesSize,
@@ -17,11 +19,13 @@ import {
   exportUnder,
   parseDump,
   pairingFilesKeyFor,
+  passProblem,
   summarize,
   unlockP2p,
   unlockP2pWithFiles,
   writeFiles,
   TransferError,
+  type BackupBinding,
   type FilesHead,
   type FilesKey,
   type FilesSource,
@@ -184,6 +188,28 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
     // Whether there is an identity here to export (one that moved away has no keys left).
     available: () => useP2p.getState().ik !== null && useP2p.getState().movedAt === null,
 
+    async backup(ik: string, latest: number, pass: string, history: boolean, signal: AbortSignal) {
+      const username = signedIn()
+      const op = operationFor(username)
+      const limits = state.identityLimits(username).transfer
+      const problem = passProblem(pass, pass, limits)
+      if (problem) throw new TransferError(problem)
+      if (useP2p.getState().ik !== ik) throw new TransferError(CHANGED)
+      return saveBackup(
+        scope.owner,
+        ik,
+        latest,
+        pass,
+        defaultKdf(limits),
+        () =>
+          withDb(
+            s => dumpBytes(s.db, time().now(), { expectedKey: ik, contactsOnly: !history }),
+            op
+          ),
+        AbortSignal.any([signal, op.signal, scope.owner.lifetime.sessionMark()])
+      )
+    },
+
     // Sending pauses here afterwards, until the user resumes. With `files`, also the key to write
     // the files into the `.rchat` file with (`writeFiles`).
     async exportSection(
@@ -267,7 +293,8 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
       section: P2pSection,
       pass: string,
       part?: FilesPart | null,
-      watch?: KdfWatch
+      watch?: KdfWatch,
+      backup?: BackupBinding
     ): Promise<Unlocked> {
       const username = signedIn()
       const op = operationFor(username)
@@ -278,7 +305,7 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
         const got = await unlockP2pWithFiles(section, pass, part.head, lim, watch)
         dump = got.dump
         files = { blob: part.blob, key: got.files }
-      } else dump = await unlockP2p(section, pass, lim, watch)
+      } else dump = await unlockP2p(section, pass, lim, watch, backup)
       op.check()
       return placed(username, op, dump, files)
     },

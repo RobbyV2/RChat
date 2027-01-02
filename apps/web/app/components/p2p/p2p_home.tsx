@@ -17,6 +17,7 @@ import {
 } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { ActorLabel, PeerActorTag, usePeerActor } from '../view_actor'
+import { BackupButton, BackupDialog, P2pSetup } from './backups'
 import { IdentityEnrollment } from './identity_enrollment'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
@@ -119,7 +120,6 @@ function P2pRailTileBody({ actorLabel }: { actorLabel?: Label }) {
   const acct = useAccount()
 
   const open = useP2p(s => s.home && !s.dmList)
-  const enabled = useP2p(s => s.enabled)
   const pending = useP2p(s => requestsOf(s.contacts).length)
   const invites = useP2p(s => s.serverInvites.length)
   const asks = useP2p(s => s.coOwnerAsks.length + s.transferAsks.length)
@@ -143,9 +143,9 @@ function P2pRailTileBody({ actorLabel }: { actorLabel?: Label }) {
         if (open && (alreadyShown || !actorLabel)) p2p.closeHome()
         else p2p.openHome()
       }}
-      {...(enabled
-        ? longPress((x, y) => openActionMenu(x, y, { kind: 'p2p_home' }, undefined, acct, identity))
-        : {})}
+      {...longPress((x, y) =>
+        openActionMenu(x, y, { kind: 'p2p_home' }, undefined, acct, identity)
+      )}
       tone={open ? 'p2p-active' : 'p2p'}
       label={actorLabel ?? 'Peer-to-peer'}
       tooltip={label}
@@ -168,7 +168,7 @@ function P2pRailTileBody({ actorLabel }: { actorLabel?: Label }) {
 }
 
 const ENABLE_COPY =
-  'Stored only on your devices. Delivered only when the other side is online. The instance can see when you connect, not what you send. Not filtered or moderated by the instance.'
+  'Create an identity or bring one from another device. Messages travel directly between devices when both people are online. This site can see when you connect.'
 
 // Another tab runs P2P for this account; only one tab may at a time.
 function ElsewhereNoticeBody() {
@@ -468,9 +468,6 @@ function RequestRow({ c }: { c: Contact }) {
 }
 
 function Off() {
-  const identity = useP2pApp()!
-  const { p2p } = identity
-
   const error = useP2p(s => s.error)
   return (
     <Inset
@@ -482,16 +479,16 @@ function Off() {
       look="min-h-full text-center wrap-anywhere"
     >
       <Waypoints size={40} className="text-tertiary" />
-      <h2 className="text-xl font-medium">Peer-to-peer contacts</h2>
-      <p className="text-sm text-on-surface-variant">{ENABLE_COPY}</p>
+      <Stack gap="xs" align="center">
+        <h2 className="text-xl font-medium">Peer-to-peer contacts</h2>
+        <p className="text-sm text-on-surface-variant">{ENABLE_COPY}</p>
+      </Stack>
       {error && (
         <p role="alert" className="text-sm text-error">
           <LabelText text={error} />
         </p>
       )}
-      <Button variant="filled" size="md" onClick={() => p2p.openDialog({ kind: 'enable' })}>
-        Turn on P2P
-      </Button>
+      <P2pSetup />
     </Inset>
   )
 }
@@ -676,6 +673,7 @@ function P2pContacts({ onMenu }: { onMenu: () => void }) {
                 P2P letters
               </Button>
               <PeerPostButtons />
+              <BackupButton />
             </Row>
             {dropped > 0 && <DroppedNote n={dropped} />}
             <CoOwnerAsks />
@@ -931,6 +929,8 @@ function P2pDialogsBody() {
       return <RenameDialog key={dialog.ik} ik={dialog.ik} />
     case 'enable':
       return <EnableDialog />
+    case 'backups':
+      return <BackupDialog />
     case 'server_new':
       return <ServerNewDialog tab={dialog.tab} code={dialog.code} />
     case 'server_invite':

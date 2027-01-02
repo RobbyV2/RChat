@@ -121,6 +121,8 @@ export const secondFactorOf = (error: unknown) =>
   error instanceof ApiError ? (error.refusal?.second_factor ?? null) : null
 
 export const statusOf = (error: unknown): number | null => refusalOf(error).status
+export const backupConflict = (error: unknown) =>
+  error instanceof ApiError && error.status === 409 ? Number(error.backupVersion) : 0
 
 // Whether the answer was that the thing is not there (or not the caller's to see).
 export const missing = (error: unknown): boolean => refusalOf(error).status === 404
