@@ -216,7 +216,7 @@ test('phone destinations and Call keep their names when only icons fit', async (
   const tabs = html.match(/<button[^>]*role="tab"[^>]*>/g) ?? []
   expect(tabs).toHaveLength(5)
   expect(tabs.filter(tab => tab.includes('tabindex="0"'))).toHaveLength(1)
-  for (const tab of tabs) expect(tab).toMatch(/app-target.*min-w-0 flex-auto/)
+  for (const tab of tabs) expect(tab).toMatch(/app-target.*min-w-0 flex-1/)
   expect(html).toContain('@container/phone-nav')
   expect(html).toMatch(/role="tablist"[^>]*@container\/phone-tabs[^>]*overflow-x-auto/)
   expect(html.match(/\/phone-tabs:sr-only/g)).toHaveLength(tabs.length)

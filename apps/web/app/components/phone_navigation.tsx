@@ -31,11 +31,11 @@ import { ProfileButton } from './profile_card'
 import { SettingSwitch } from './settings_fields'
 
 const pages = [
-  ['home', 'Home', House],
-  ['letters', 'Letters', Mail],
-  ['feed', 'Feed', Newspaper],
-  ['inbox', 'Inbox', Bell],
-  ['you', 'You', UserRound],
+  ['home', 'Home', House, 18],
+  ['letters', 'Letters', Mail, 18],
+  ['feed', 'Feed', Newspaper, 16],
+  ['inbox', 'Inbox', Bell, 18],
+  ['you', 'You', UserRound, 20],
 ] as const
 type PhoneTab = (typeof pages)[number][0]
 type PhonePage = Exclude<PhoneTab, 'letters' | 'feed'>
@@ -151,41 +151,41 @@ export function PhoneNavigation({
       tone="low"
       radius="none"
       border="top"
-      pad="xs"
+      pad="none"
       safe="bottom"
       look="@container/phone-nav"
       place="order-last shrink-0 keyboard:hidden"
     >
-      <Row gap="2xs">
+      <Row gap="none">
         <Row
           role="tablist"
           aria-label="Phone pages"
-          gap="3xs"
+          gap="none"
           look="@container/phone-tabs"
           place="flex-1 overflow-x-auto"
         >
-          {pages.map(([key, label, Icon]) => {
+          {pages.map(([key, label, Icon, size]) => {
             if ((key === 'letters' && !showLetters) || (key === 'feed' && !showFeed)) return null
+            const badge = key === 'letters' ? unread : key === 'inbox' ? count : 0
             return (
               <Tab
                 key={key}
                 id={`${id}-${key}`}
                 aria-controls={`${id}-panel-${panelOf(key)}`}
                 selected={page === key}
-                place="min-w-0 flex-auto"
+                place="min-w-0 flex-1"
                 onClick={() => show(key)}
               >
-                <Stack as="span" gap="2xs" align="center" text="xs">
-                  <span className="relative" aria-hidden={key === 'letters' || undefined}>
-                    <Icon size={18} aria-hidden />
-                    {(key === 'inbox' || key === 'letters') && (
-                      <PingBadge
-                        count={key === 'letters' ? unread : count}
-                        className="absolute -right-4 -top-1"
-                      />
-                    )}
+                <Stack as="span" gap="none" align="center" text="xs">
+                  <span
+                    data-phone-glyph={key}
+                    data-wide-count={badge > 9 || undefined}
+                    aria-hidden={key === 'letters' || undefined}
+                  >
+                    <Icon size={size} aria-hidden />
+                    <PingBadge count={badge} className="absolute" />
                   </span>
-                  <span className="max-w-full truncate @max-[17rem]/phone-tabs:sr-only">
+                  <span className="max-w-full truncate leading-tight @max-[17rem]/phone-tabs:sr-only">
                     {label}
                   </span>
                   {key === 'letters' && unread > 0 && (

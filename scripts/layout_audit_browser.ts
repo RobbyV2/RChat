@@ -817,12 +817,85 @@ const SCENES: Record<string, Scene> = {
       nav.getByRole('tab', { name: new RegExp(`\\b${name}$`), selected })
     const selected = (name: string) => tab(name, true).waitFor()
     const editor = page.locator('[data-composer]:visible').first()
+    const checkTabs = (bottom: number) =>
+      nav.evaluate(
+        (bar, { bottom, zoom }) => {
+          const panel = bar.getBoundingClientRect()
+          const top = panel.top + parseFloat(getComputedStyle(bar).borderTopWidth)
+          const end = panel.bottom - bottom
+          if (zoom === 1 && end - top > 44.5)
+            throw new Error(
+              `Phone navigation is ${end - top}px high without the divider or safe area`
+            )
+          const tabs = Array.from(bar.querySelectorAll('[role="tab"]'))
+          if (tabs.filter(t => t.getAttribute('aria-selected') === 'true').length !== 1)
+            throw new Error('Phone navigation must have one selected tab')
+          const cells = tabs.map(t => t.getBoundingClientRect())
+          const center = (r: DOMRect) => (r.left + r.right) / 2
+          const overlaps = (a: DOMRect, b: DOMRect) =>
+            a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+          for (const [i, t] of tabs.entries()) {
+            const cell = cells[i]
+            if (Math.abs(cell.width - cells[0].width) > 1 || (i && overlaps(cell, cells[i - 1])))
+              throw new Error('Phone tabs differ in width or overlap')
+            if (t.getAttribute('aria-selected') === 'true') {
+              const style = getComputedStyle(t)
+              const inset = style.backgroundClip === 'padding-box'
+              const start = cell.top + (inset ? parseFloat(style.borderTopWidth) : 0)
+              const stop = cell.bottom - (inset ? parseFloat(style.borderBottomWidth) : 0)
+              if (Math.abs(start - top) > 0.5 || Math.abs(stop - end) > 0.5)
+                throw new Error('The selected tab highlight leaves space above or below it')
+            }
+            const icon = t.querySelector('svg')!.getBoundingClientRect()
+            const label = [...t.querySelectorAll('span')]
+              .find(el => !el.childElementCount && !el.closest('[data-ping-badge]'))
+              ?.getBoundingClientRect()
+            const visible = label && label.height > 1 ? label : null
+            if (!visible && zoom === 1) throw new Error(`Missing phone tab label on ${t.id}`)
+            if (visible && (visible.top < icon.bottom || visible.top - icon.bottom >= 3))
+              throw new Error(`Phone tab icon and label overlap or sit too far apart on ${t.id}`)
+            const middle = (icon.top + (visible ?? icon).bottom) / 2
+            if (
+              Math.abs(center(icon) - center(cell)) > 1 ||
+              (visible && Math.abs(center(visible) - center(cell)) > 1) ||
+              Math.abs(middle - (cell.top + cell.bottom) / 2) > 1
+            )
+              throw new Error(`Phone tab content is off center on ${t.id}`)
+            const badge = t.querySelector('[data-ping-badge]')?.getBoundingClientRect()
+            if (
+              badge &&
+              (badge.left < cell.left ||
+                badge.right > cell.right ||
+                badge.top < cell.top ||
+                badge.bottom > cell.bottom ||
+                overlaps(badge, icon) ||
+                (visible && overlaps(badge, visible)))
+            )
+              throw new Error(`Phone tab badge clips or obscures content on ${t.id}`)
+          }
+        },
+        { bottom, zoom: f.zoom ?? 1 }
+      )
+    const dm = await api('POST', '/dms', { username: 'audit-owner' }, s.friend)
+    const message = await api(
+      'POST',
+      `/dms/${dm.id}/messages`,
+      { content: '@audit-owner phone badge' },
+      s.friend
+    )
+    try {
+      await nav.getByRole('tab', { name: /Inbox/ }).locator('[data-ping-badge]').waitFor()
+      await checkTabs(0)
+    } finally {
+      await api('DELETE', `/messages/${message.id}`, undefined, s.friend)
+    }
     const device = await page.context().newCDPSession(page)
     try {
       await device.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34 } })
       const home = await tab('Home').boundingBox()
       if (!home || home.y + home.height > f.height - 34)
         throw new Error('A phone tab overlaps the home indicator')
+      await checkTabs(34)
       const margin = await editor.evaluate(
         el => getComputedStyle(el.closest('[data-app-dock]')!).marginBottom
       )

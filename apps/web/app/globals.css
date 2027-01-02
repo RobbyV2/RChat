@@ -2321,24 +2321,17 @@ article[aria-labelledby] > footer {
   }
 
   /* A count over fixed-size artwork must leave the underlying icon visible. */
-  :is(.app-icon-control, [data-phone-nav]) [data-ping-badge].absolute {
+  .app-icon-control [data-ping-badge].absolute {
     top: max(-4px, -0.25rem);
     block-size: min(1.125rem, 22px);
     min-inline-size: min(1.125rem, 22px);
     padding-inline: var(--space-3xs);
     font-size: min(var(--text-2xs), 14px);
-  }
-
-  .app-icon-control [data-ping-badge].absolute {
     right: max(-6px, -0.375rem);
   }
 
   [role='tabpanel'] header .app-icon-control [data-ping-badge].absolute {
     top: 0;
-  }
-
-  [data-phone-nav] [data-ping-badge].absolute {
-    right: max(-18px, -1rem);
   }
 
   [data-media-lightbox] > .h-14 {
@@ -2475,13 +2468,50 @@ article[aria-labelledby] > footer {
 /* Leave a single row for the phone tabs. Their labels remain accessible
    when the pane is too narrow for five names at the chosen text size. */
 [data-phone-nav] [role='tab'] {
-  padding-inline: min(var(--space-xs), 6px);
+  container: phone-tab / inline-size;
+  --app-pill-radius: 22px;
+  --app-pill-inset: 0px;
+  padding: 0;
 }
 
-@container phone-tabs (width < 17rem) {
-  [data-phone-nav] [role='tab'] {
-    flex: 1 0 44px;
-    padding-inline: 0;
+[data-phone-glyph] {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 20px;
+  height: 20px;
+}
+
+/* The house carries most of its ink below the center of its view box. */
+[data-phone-glyph='home'] svg {
+  translate: 0 -0.75px;
+}
+
+[data-phone-glyph] [data-ping-badge] {
+  left: calc(100% + 2px);
+  top: 0;
+  block-size: var(--app-count-size, 16px);
+  min-inline-size: var(--app-count-size, 16px);
+  padding-inline: var(--space-3xs);
+  font-size: min(var(--text-2xs), 11px);
+}
+
+[data-phone-glyph] [data-ping-badge] > [aria-hidden] {
+  display: var(--app-count-display, block);
+}
+
+/* Keep the spoken count when there is room only for a dot beside the glyph. */
+@container phone-tab (width < 78px) {
+  [data-phone-glyph][data-wide-count] {
+    --app-count-size: 8px;
+    --app-count-display: none;
+  }
+}
+
+@container phone-tab (width < 60px) {
+  [data-phone-glyph] {
+    --app-count-size: 8px;
+    --app-count-display: none;
   }
 }
 
