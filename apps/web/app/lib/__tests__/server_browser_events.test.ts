@@ -50,6 +50,7 @@ function hosted() {
       textChannel(4),
     ],
   })
+  answerOp(account.api, ops.get_server, () => club)
   account.store.setState(s => ({
     me: me('bob', { servers: [summary('club')] }),
     settings: { ...s.settings, room_events: true },
