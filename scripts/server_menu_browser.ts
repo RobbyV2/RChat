@@ -12,6 +12,24 @@ const base = fileURLToPath(new URL('../apps/web', import.meta.url))
 const from = base + '/app/globals.css'
 const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })
 
+async function checkHeader(button: Locator, guest = false) {
+  const edges = await button.evaluate(el => {
+    const header = el.closest('header')!
+    const frame = header.getBoundingClientRect()
+    const title = el.getBoundingClientRect()
+    const actions = header.querySelector('button:not(h2 *)')?.getBoundingClientRect()
+    const wrapped = actions && actions.top >= title.bottom
+    const right = actions && !wrapped ? title.right : frame.right
+    const bottom = wrapped ? title.bottom : frame.bottom - 1
+    const hit = [frame.left + 1, right - 1].every(x =>
+      [frame.top + 1, bottom - 1].every(y => el.contains(document.elementFromPoint(x, y)))
+    )
+    return { hit, actions: !!actions, frame, title }
+  })
+  if (guest) assert(!edges.actions)
+  assert(edges.hit, JSON.stringify(edges))
+}
+
 async function checkSidebars(page: Page, touch: boolean, zoom = 1) {
   for (const part of ['events', 'none', 'peer', 'dm']) {
     await page.goto(`https://shown.test/?${part}#sidebar/${part}`)
@@ -22,6 +40,7 @@ async function checkSidebars(page: Page, touch: boolean, zoom = 1) {
       await page.evaluate(scale => {
         document.documentElement.style.fontSize = 16 * scale + 'px'
       }, zoom)
+    if (part !== 'dm') await checkHeader(sidebar.locator('header h2 button'))
     if (!touch) {
       await first.hover()
       // A tall P2P title fills the entire header. Its focus ring must stay inside.
@@ -144,6 +163,19 @@ try {
       await page.setViewportSize({ width: 320, height: 568 })
       await checkSidebars(page, touch, 2)
       await page.setViewportSize({ width, height })
+    }
+    await page.goto('https://shown.test/?guest#menus/guest')
+    const guest = page.locator('[data-tooltip="Server menu"]')
+    for (const theme of ['dark', 'light', 'black']) {
+      await page.evaluate(theme => (document.documentElement.dataset.theme = theme), theme)
+      await checkHeader(guest, true)
+      if (!touch) {
+        await page.mouse.move(width - 1, 1)
+        const color = () => guest.evaluate(el => getComputedStyle(el).backgroundColor)
+        const idle = await color()
+        await guest.hover({ position: { x: 1, y: 1 } })
+        assert.notEqual(await color(), idle)
+      }
     }
     await page.goto('https://shown.test/?anim#menus')
     const press = (el: Locator) => (touch ? el.tap() : el.click())

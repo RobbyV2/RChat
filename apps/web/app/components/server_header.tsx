@@ -7,7 +7,7 @@ import type { CSSProperties } from 'react'
 import { ChevronDown, Settings, UserPlus } from 'lucide-react'
 import { GEAR_CHIP_CSS, headerColors } from '../lib/server_colors'
 import { longPress } from './context_menu'
-import { Inset, Row, Stack } from './layout'
+import { Inset, Row } from './layout'
 import { StoredLock } from './storage_settings'
 import { P2pBadge } from './p2p/p2p_badge'
 import { ServerBirthday } from './fx/fun_moments'
@@ -59,7 +59,7 @@ export function ServerHeader({
     : undefined
   const menu = !preview && onMenu
   const named = (
-    <Stack as="span" gap="3xs" place="w-full">
+    <Inset as="span" pad="lg" inset="line" gap="3xs" place="w-full" justify="center">
       <Row as="span" gap="2xs" place="w-full">
         {head.glyph && !head.logo && (
           <span
@@ -103,19 +103,13 @@ export function ServerHeader({
           )}
         </Row>
       )}
-    </Stack>
+    </Inset>
   )
   return (
     <header style={style} className="shrink-0">
-      <Inset
-        pad="sm"
-        inset="sides"
-        justify="center"
-        border="bottom"
-        look="min-h-12 **:focus-visible:-outline-offset-2"
-      >
-        <Row gap="2xs" wrap>
-          <h2 style={ink} className="min-w-0 grow basis-28">
+      <Inset pad="none" border="bottom" look="min-h-12 **:focus-visible:-outline-offset-2">
+        <Row gap="none" align="stretch" wrap place="grow">
+          <h2 style={ink} className="flex min-w-0 grow basis-28">
             {menu ? (
               <CardButton
                 {...longPress(menu)}
@@ -139,23 +133,25 @@ export function ServerHeader({
                   e.currentTarget.click()
                 }}
                 place="group w-full"
-                pad="sm"
+                pad="flush"
               >
                 {named}
               </CardButton>
             ) : (
-              <Inset pad="sm">{named}</Inset>
+              named
             )}
           </h2>
           {preview
             ? head.canSet && (
-                <span aria-hidden style={chip} className={`ml-auto ${gear}`}>
-                  <Settings size={18} />
-                </span>
+                <Inset as="span" row pad="sm" inset="sides" place="ml-auto">
+                  <span aria-hidden style={chip} className={gear}>
+                    <Settings size={18} />
+                  </span>
+                </Inset>
               )
             : (onInvite || onSettings) && (
                 <span style={chip} className="ml-auto flex shrink-0">
-                  <Row as="span" gap="3xs">
+                  <Inset as="span" row pad="sm" inset="sides" gap="3xs">
                     {onInvite && (
                       <IconButton
                         icon={UserPlus}
@@ -172,7 +168,7 @@ export function ServerHeader({
                         onClick={onSettings}
                       />
                     )}
-                  </Row>
+                  </Inset>
                 </span>
               )}
         </Row>

@@ -326,8 +326,9 @@ if (scene === 'menus') {
     banner_color: '#64a1e5',
   }
   shown.store.setState({
-    token: Secret.of('reader-token'),
-    me: { ...me, servers: [{ ...me.servers[0], name: 'rchat' }] },
+    guest: part === 'guest',
+    token: part === 'guest' ? null : Secret.of('reader-token'),
+    me: part === 'guest' ? null : { ...me, servers: [{ ...me.servers[0], name: 'rchat' }] },
     servers: { rchat: server },
     view: { kind: 'channel', server: 'rchat', channelId: 1 },
   })

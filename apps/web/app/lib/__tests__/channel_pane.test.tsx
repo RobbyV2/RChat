@@ -85,13 +85,12 @@ test('the title and actions can wrap independently at narrow pane widths and dou
   for (const viewport of [320, 360, 768, 1280]) {
     for (const rem of [16, 32]) {
       // The drawer shares the viewport with the rail. On desktop take the
-      // narrowest resizable pane. Allow for both insets and the two icon gaps.
+      // narrowest resizable pane. The menu and actions have separate insets.
       const pane =
         viewport < 768 ? Math.min(15 * rem, viewport - 4.5 * rem) : PANE_BOUNDS.channels.min
-      const inner = pane - rem
-      const title = Math.min(inner, basis * rem) - rem
+      const title = Math.min(pane, basis * rem) - 2 * rem
       expect(title * 0.75 - arrow - rem / 2).toBeGreaterThanOrEqual(rem)
-      expect(inner).toBeGreaterThanOrEqual(2 * Math.max(44, 2 * rem) + rem / 8)
+      expect(pane - rem).toBeGreaterThanOrEqual(2 * Math.max(44, 2 * rem) + rem / 8)
     }
   }
 })

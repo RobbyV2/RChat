@@ -47,7 +47,7 @@ export type SideRowTone = 'plain' | 'strong' | 'primary' | 'heading' | 'section'
 export type CallTone = 'idle' | 'on' | 'off' | 'danger' | 'accept' | 'quiet'
 export type CallSize = 'sm' | 'md' | 'lg' | 'bar' | 'wide'
 export type CardTone = 'plain' | 'low' | 'base' | 'outlined' | 'p2p'
-export type CardPad = 'none' | 'sm' | 'md' | 'lg'
+export type CardPad = 'none' | 'sm' | 'md' | 'lg' | 'flush'
 export type MediaShape = 'card' | 'round' | 'inherit'
 export type WindowButtonKind = 'bar' | 'bar-close' | 'dot'
 export type AppButtonStyle = 'plain' | 'primary' | 'danger'
@@ -647,6 +647,7 @@ const CARD_TONE: Record<CardTone, string> = {
 }
 
 const CARD_PAD: Record<CardPad, string> = {
+  flush: 'gap-0',
   none: 'gap-3',
   sm: 'gap-2 p-2',
   md: 'gap-3 p-3',
@@ -656,7 +657,7 @@ const CARD_PAD: Record<CardPad, string> = {
 // A card one can press: what it holds side by side (or one under the other, centered, when
 // `column`), on a surface of its tone. `aria-pressed` and `aria-current` show it chosen.
 export const cardButtonLook = (tone: CardTone, pad: CardPad, column: boolean) =>
-  `min-w-0 rounded-xl text-sm text-on-surface ${column ? 'flex-col items-center text-center' : 'items-center text-left'} ${CARD_PAD[pad]} ${CARD_TONE[tone]} ${LABELLED} ${ON}`
+  `min-w-0 ${pad === 'flush' ? 'rounded-none' : 'rounded-xl'} text-sm text-on-surface ${column ? 'flex-col items-center text-center' : 'items-center text-left'} ${CARD_PAD[pad]} ${CARD_TONE[tone]} ${LABELLED} ${ON}`
 
 const MEDIA_SHAPE: Record<MediaShape, string> = {
   card: 'overflow-hidden rounded-xl',
