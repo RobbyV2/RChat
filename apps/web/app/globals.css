@@ -1950,11 +1950,16 @@ body:has([data-phone-shell].h-app) {
   anchor-name: --unread-banner;
 }
 
+[data-shell-nav] ~ main {
+  anchor-name: --chat-pane;
+}
+
 .banner-stack {
+  --app-banner-edge: var(--space-xs);
   pointer-events: none;
   position: fixed;
-  left: max(var(--space-xs), env(safe-area-inset-left));
-  right: max(var(--space-xs), env(safe-area-inset-right));
+  left: max(var(--app-banner-edge), env(safe-area-inset-left));
+  right: max(var(--app-banner-edge), env(safe-area-inset-right));
   top: calc(var(--safe-top) + 4rem);
   bottom: calc(100dvh - var(--app-height) + max(var(--space-sm), env(safe-area-inset-bottom)));
   z-index: var(--z-index-banner);
@@ -1967,6 +1972,20 @@ body:has([data-phone-shell].h-app) {
     top: max(
       calc(var(--safe-top) + 4rem),
       calc(anchor(--unread-banner bottom, 0px) + var(--space-2xs))
+    );
+  }
+
+  /* Center on the active pane, allowing wide banners to extend equally
+     over both sides when the user narrows the pane. */
+  .banner-stack:has([data-banner]) {
+    --app-banner-max-inset: calc(anchor(--chat-pane center, 50%) - min(10rem, 40vw));
+    left: max(
+      env(safe-area-inset-left),
+      min(anchor(--chat-pane left, var(--app-banner-edge)), var(--app-banner-max-inset))
+    );
+    right: max(
+      env(safe-area-inset-right),
+      min(anchor(--chat-pane right, var(--app-banner-edge)), var(--app-banner-max-inset))
     );
   }
 }
@@ -2007,8 +2026,7 @@ body:has([data-drawer-panel]) .banner-stack {
 
 @media (width >= 40rem) {
   .banner-stack {
-    left: max(var(--space-lg), env(safe-area-inset-left));
-    right: max(var(--space-lg), env(safe-area-inset-right));
+    --app-banner-edge: var(--space-lg);
   }
 
   .banner-stack:not(:has([data-banner])) {

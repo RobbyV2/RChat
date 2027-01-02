@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
+import { Banners } from '../../../components/banners'
 import { ChannelSidebar } from '../../../components/channel_sidebar'
+import MemberSidebar from '../../../components/member_sidebar'
 import { MessagePane } from '../../../components/message_pane'
 import { PhoneNavigation } from '../../../components/phone_navigation'
 import { ServerRail } from '../../../components/server_rail'
@@ -12,6 +14,7 @@ import { VoiceInputSetting } from '../../../components/voice_input'
 import { VoiceRow } from '../../../components/voice_row'
 import { client } from '../../client/client'
 import { AccountProvider } from '../../client/react'
+import { GUESTS_NO_VOICE } from '../../guest_voice'
 import { loadPermissionRules } from '../../perms_load'
 import { HostedDm, HostedServer } from '../../place/place'
 import { Secret } from '../../secret'
@@ -33,7 +36,8 @@ if (mode === 'settings') {
   })
 }
 const dm = mode === 'dm'
-const shell = mode === 'empty' || mode === 'joined' || mode === 'text'
+const guest = mode === 'guest'
+const shell = guest || mode === 'empty' || mode === 'joined' || mode === 'text'
 const place = dm ? HostedDm.open(account, 1) : HostedServer.open(account, 'club')
 const channel = {
   id: 1,
@@ -50,7 +54,10 @@ const leave = () => client.calls.current()?.release()
 account.api.setToken(Secret.of('fixture-token'))
 account.rtc.active = () => joined || dm
 account.store.setState(s => ({
-  me: { ...reader, servers: [club] },
+  me: guest ? null : { ...reader, servers: [club] },
+  guest,
+  guestVoiceName: guest ? '@guest:reader' : null,
+  error: guest ? GUESTS_NO_VOICE : null,
   view: dm ? { kind: 'dm', dmId: 1 } : { kind: 'channel', server: club.name, channelId: 1 },
   servers: {
     club: {
@@ -169,11 +176,20 @@ function Shell() {
             <ChannelSidebar />
           </div>
           <MessagePane onMenu={() => {}} onMembers={() => {}} />
+          {guest && (
+            <div className="relative hidden h-full lg:flex">
+              <MemberSidebar />
+            </div>
+          )}
         </div>
       </div>
-      <Overlay data-test-layer="" backdrop="none" onClose={() => {}}>
-        {null}
-      </Overlay>
+      {guest ? (
+        <Banners />
+      ) : (
+        <Overlay data-test-layer="" backdrop="none" onClose={() => {}}>
+          {null}
+        </Overlay>
+      )}
     </AppRouterContext.Provider>
   )
 }

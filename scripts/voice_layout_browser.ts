@@ -24,6 +24,56 @@ const safeCss = css.replaceAll(
   (_, edge: keyof typeof insets) => insets[edge] + 'px'
 )
 
+async function guestLayout(page: Page) {
+  await page.goto('https://shown.test/?guest')
+  const alert = page.locator('[data-banner][role="alert"]')
+  const stage = page.locator('.voice-stage')
+  const title = stage.getByText('No one is here yet')
+  const reason = stage.getByText("Guests can't use voice in this server.")
+  await Promise.all([alert, title, reason].map(el => el.waitFor()))
+  for (const [width, height, channels = 240, members = 240] of [
+    [320, 568],
+    [390, 844],
+    [767, 800],
+    [768, 800],
+    [844, 390],
+    [1023, 800],
+    [1024, 800],
+    [1024, 800, 420, 420],
+    [1280, 800],
+    [1280, 800, 300, 200],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(
+      ({ channels, members }) => {
+        const root = document.documentElement
+        root.style.setProperty('--app-pane-channels', channels + 'px')
+        root.style.setProperty('--app-pane-members', members + 'px')
+      },
+      { channels, members }
+    )
+    for (const theme of ['dark', 'light', 'black']) {
+      await page.evaluate(theme => (document.documentElement.dataset.theme = theme), theme)
+      assert.equal(await page.locator('[data-shell-nav]').isVisible(), width >= 768)
+      assert.equal(
+        await page.getByRole('complementary', { name: 'Members' }).isVisible(),
+        width >= 1024
+      )
+      const centers = await Promise.all(
+        [stage, title, reason, alert].map(async el => {
+          const box = await el.boundingBox()
+          assert(box)
+          return box.x + box.width / 2
+        })
+      )
+      assert(
+        Math.max(...centers) - Math.min(...centers) <= 1,
+        `${theme} ${width}: voice centers ${centers}`
+      )
+    }
+  }
+}
+
 async function shellLayout(page: Page, mode: string) {
   await page.setViewportSize(landscape)
   await page.goto(`https://shown.test/?${mode}`)
@@ -160,7 +210,7 @@ try {
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
       if (url.pathname === '/') {
-        if (['?empty', '?joined', '?text'].includes(url.search)) {
+        if (['?empty', '?joined', '?text', '?guest'].includes(url.search)) {
           return route.fulfill({
             contentType: 'text/html',
             body: `<!doctype html><html data-theme="black"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><style>${safeCss}</style><body><script type="module" src="/bundle.js"></script>`,
@@ -203,6 +253,7 @@ try {
     })
     await serveBrowserCrypto(page)
     if (width === 320) {
+      await guestLayout(page)
       for (const mode of ['empty', 'joined', 'text']) await shellLayout(page, mode)
       console.log(
         browser.browserType().name(),
