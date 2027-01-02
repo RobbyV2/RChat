@@ -174,7 +174,7 @@ function Card({
   return (
     <section
       aria-labelledby={id}
-      className={`min-w-0 rounded-2xl bg-surface-container-low ${className}`}
+      className={`app-frame min-w-0 rounded-2xl bg-surface-container-low ${className}`}
     >
       <Inset pad="sm" gap="sm" place="h-full">
         <Inset pad="sm" inset="chip">

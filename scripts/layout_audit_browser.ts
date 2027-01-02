@@ -158,6 +158,8 @@ interface Frame {
 const isTouch = (f: Frame) => f.touch ?? f.phone
 
 const FRAMES: Frame[] = [
+  { name: 'desktop-black', width: 1280, height: 800, theme: 'black', phone: false },
+  { name: 'phone-black', width: 390, height: 844, theme: 'black', phone: true },
   { name: 'desktop-dark', width: 1280, height: 800, theme: 'dark', phone: false },
   { name: 'desktop-light', width: 1280, height: 800, theme: 'light', phone: false },
   { name: 'phone-dark', width: 390, height: 844, theme: 'dark', phone: true },

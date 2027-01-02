@@ -34,6 +34,21 @@ for (const [name, engine] of Object.entries(engines)) {
   const { token } = (await response.json()) as { token: string }
   const browser = await engine.launch({ executablePath: process.env[name.toUpperCase() + '_PATH'] })
   try {
+    const login = await browser.newPage({ serviceWorkers: 'block' })
+    await login.goto(new URL('/login/', site).href)
+    await login.getByRole('textbox', { name: 'Username' }).waitFor()
+    const panels = await login.locator('main .app-frame').evaluateAll(frames =>
+      frames.map(frame => {
+        const style = getComputedStyle(frame)
+        return [style.backgroundColor, style.boxShadow]
+      })
+    )
+    assert(panels.length >= 2, 'The login and instance panels each need a frame')
+    for (const [fill, shadow] of panels.slice(0, 2)) {
+      assert.equal(fill, 'rgb(0, 0, 0)')
+      assert.match(shadow, /inset/)
+    }
+    await login.close()
     for (const { width, height, zoom, saved } of frames) {
       const phone = width < 600
       const page = await browser.newPage({

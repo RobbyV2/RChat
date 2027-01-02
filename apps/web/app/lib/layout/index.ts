@@ -344,6 +344,12 @@ export const surfaceLook = ({
     JUSTIFY[justify],
     TONE[tone],
     RADIUS[radius],
+    !border &&
+    radius !== 'none' &&
+    radius !== 'full' &&
+    (tone === 'panel' || tone === 'lowest' || tone === 'low' || tone === 'base')
+      ? 'app-frame'
+      : '',
     BORDER[String(border) as keyof typeof BORDER],
     fit ? 'w-fit max-w-full' : '',
     SHADOW[elevation],

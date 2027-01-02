@@ -68,6 +68,16 @@ test('tertiary surfaces pair the container and foreground colors', () => {
   )
 })
 
+test('only unbordered, rounded panels on the canvas receive a frame', () => {
+  for (const tone of ['lowest', 'low', 'base', 'panel'] as const) {
+    has(surface({ tone }), 'app-frame')
+    for (const props of [{ border: true }, { radius: 'none' }, { radius: 'full' }] as const)
+      expect(surface({ tone, ...props })).not.toContain('app-frame')
+  }
+  for (const tone of ['plain', 'high', 'primary', 'error'] as const)
+    expect(surface({ tone })).not.toContain('app-frame')
+})
+
 test('every gap and padding the boxes set is a step of the scale', () => {
   for (const look of every())
     for (const word of look.split(' ')) {

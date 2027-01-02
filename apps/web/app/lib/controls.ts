@@ -428,7 +428,7 @@ const ROW_TONE: Record<RowTone, string> = {
 
 const ROW_VARIANT: Record<RowVariant, string> = {
   plain: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER}`,
-  card: 'min-h-11 gap-3 rounded-xl bg-surface-container px-3 py-2 text-sm hover-idle:bg-surface-container-highest',
+  card: 'app-frame min-h-11 gap-3 rounded-xl bg-surface-container px-3 py-2 text-sm hover-idle:bg-surface-container-highest',
   menu: `vt-menu-item gap-2 rounded-lg px-3 py-1.5 text-sm ${HOVER} expanded:bg-on-surface/8`,
   'menu-touch': 'vt-menu-item min-h-11 shrink-0 gap-2 px-3 py-2 text-base active:bg-on-surface/8',
 }
@@ -640,8 +640,8 @@ export const callButtonLook = (tone: CallTone, size: CallSize) =>
 
 const CARD_TONE: Record<CardTone, string> = {
   plain: HOVER,
-  low: 'bg-surface-container-low hover-idle:bg-surface-container-high',
-  base: 'bg-surface-container hover-idle:bg-surface-container-highest',
+  low: 'app-frame bg-surface-container-low hover-idle:bg-surface-container-high',
+  base: 'app-frame bg-surface-container hover-idle:bg-surface-container-highest',
   outlined: `edge-outline-variant ${HOVER} pressed:edge-primary`,
   p2p: 'border-2 border-dashed border-tertiary/70 bg-surface-container-low hover-idle:bg-tertiary-container hover-idle:text-on-tertiary-container',
 }
