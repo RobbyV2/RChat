@@ -106,7 +106,7 @@ export interface FileCardProps extends CardProps {
   menu: FileMenuOwn
 }
 const cardBox = 'msg-part w-md max-w-full min-w-0'
-const cardAction = { size: 'xl', shape: 'square' } as const
+const cardAction = { size: 'lg', shape: 'square' } as const
 
 // A file in a message, hosted or P2P: its kind, name, size and a download button, with a menu
 // on right-click and long-press that acts on the card as it is when a row runs. In a row in

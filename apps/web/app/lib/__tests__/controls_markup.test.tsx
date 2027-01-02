@@ -136,7 +136,7 @@ describe('Button', () => {
       </Button>
     )
     expect(attr(html, 'class')).toBe(
-      `inline-flex items-center justify-center gap-1.5 ${buttonLook('filled', 'md')} ml-auto`
+      `inline-flex items-center justify-center ${buttonLook('filled', 'md')} ml-auto`
     )
   })
 

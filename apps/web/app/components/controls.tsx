@@ -204,7 +204,7 @@ export function Button<
       {...look('press')}
       className={placed(
         'inline-flex',
-        `items-center ${align === 'start' ? 'justify-start text-left' : 'justify-center'} gap-1.5 ${buttonLook(variant, size)}${raised ? ' shadow-elevation-2' : ''}`,
+        `items-center ${align === 'start' ? 'justify-start text-left' : 'justify-center'} ${buttonLook(variant, size)}${raised ? ' shadow-elevation-2' : ''}`,
         place
       )}
     >
@@ -285,7 +285,7 @@ export function ButtonLink<const S extends string = never>({
       {...look('press')}
       className={placed(
         'inline-flex',
-        `items-center justify-center gap-1.5 ${buttonLook(variant, size)}`,
+        `items-center justify-center ${buttonLook(variant, size)}`,
         place
       )}
     >

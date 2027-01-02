@@ -77,9 +77,9 @@ describe('button looks', () => {
       }
   })
 
-  test('labelled buttons are 28 and 32 px high with a mouse', () => {
-    has(buttonLook('text', 'sm'), 'px-2', 'py-1')
-    has(buttonLook('text', 'md'), 'px-3', 'py-1.5')
+  test('labelled buttons are 24 and 28 px high with a mouse', () => {
+    has(buttonLook('text', 'sm'), 'px-2', 'py-0.5')
+    has(buttonLook('text', 'md'), 'px-2', 'py-1')
   })
 
   test('every button shows focus and a disabled state', () => {
@@ -255,7 +255,7 @@ describe('the other controls', () => {
     has(callButtonLook('idle', 'bar'), 'app-target')
     has(cardButtonLook('plain', 'sm', true), 'app-target')
     has(switchRowLook, 'app-target')
-    has(appButtonStyleLook('primary', true), 'min-h-11')
+    has(appButtonStyleLook('primary', true), 'app-target', 'py-1')
     has(triLook('neutral'), 'app-target')
     has(chipLook(true, 'reaction'), 'app-target')
     has(linkLook('error'), 'app-target')

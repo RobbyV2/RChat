@@ -124,7 +124,7 @@ describe('scheduled markup', () => {
     )
     const buttons = html.match(/<button[^>]*app-pill[^>]*>/g) ?? []
     expect(buttons).toHaveLength(2)
-    for (const button of buttons) expect(button).toContain('py-1.5')
+    for (const button of buttons) expect(button).toContain('app-pill-md')
   })
 
   test('the chip counts its place only', () => {

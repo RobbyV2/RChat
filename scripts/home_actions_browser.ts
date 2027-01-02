@@ -1,4 +1,4 @@
-// Run against an isolated RChat site with registration, Letters and Feed enabled.
+// Run against an isolated RChat site with registration, Letters, Feed and P2P enabled.
 // bun scripts/home_actions_browser.ts http://127.0.0.1:PORT/
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -12,6 +12,7 @@ assert(
 const engines = { chromium, webkit, firefox }
 const frames = [
   { width: 1280, height: 800, zoom: 1, saved: 'dark' },
+  { width: 1600, height: 900, zoom: 1, saved: 'light' },
   { width: 375, height: 667, zoom: 1, saved: null },
   { width: 320, height: 568, zoom: 1, saved: 'light' },
   { width: 320, height: 568, zoom: 2, saved: 'black' },
@@ -61,6 +62,7 @@ for (const [name, engine] of Object.entries(engines)) {
       assert.equal(await page.locator('html').getAttribute('data-theme'), saved ?? 'black')
       assert.equal(await page.evaluate(() => localStorage.getItem('rchat_theme')), saved)
       await home.getByRole('group', { name: 'Get started' }).waitFor()
+      await home.getByRole('group', { name: 'Set up P2P' }).waitFor()
       await page.evaluate(async () => {
         await document.fonts.ready
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -71,33 +73,52 @@ for (const [name, engine] of Object.entries(engines)) {
           const bounds = grid.getBoundingClientRect()
           const rows = [...grid.querySelectorAll('button')].map(button => {
             const { x, right, y, width, height } = button.getBoundingClientRect()
-            return { x, right, y, width, height, overflow: button.scrollWidth - button.clientWidth }
+            const css = getComputedStyle(button)
+            const inset = parseFloat(css.borderTopWidth)
+            const [rx, ry = rx] = css.borderTopLeftRadius.split(' ').map(parseFloat)
+            return {
+              x,
+              right,
+              y,
+              width,
+              height,
+              face: height - 2 * inset,
+              rx,
+              ry: ry - inset,
+              overflow: button.scrollWidth - button.clientWidth,
+            }
           })
-          return { rows, width: bounds.width, x: bounds.left, right: bounds.right }
+          return {
+            label: grid.getAttribute('aria-label'),
+            rows,
+            x: bounds.left,
+            right: bounds.right,
+          }
         })
         return { size, grids, overflow: root.scrollWidth - root.clientWidth }
       })
       const context = JSON.stringify({ name, width, zoom, check })
       assert(Math.abs(check.size - zoom * 16) <= 0.5, context)
       assert(check.overflow <= 1, context)
-      assert.deepEqual(
-        check.grids.map(g => g.rows.length),
-        [4, 3],
-        context
-      )
+      const actions = (label: string) => check.grids.find(g => g.label === label)?.rows ?? []
+      const row = actions('Start or open')
+      assert.equal(row.length, 4, context)
+      assert.equal(actions('Get started').length, 3, context)
+      assert(actions('Set up P2P').length >= 1, context)
       for (const grid of check.grids) {
-        assert(grid.width >= Math.min(width / 2, 240), context)
         for (const r of grid.rows) {
-          assert(r.height >= 43.5 && r.overflow <= 1, context)
+          assert(r.overflow <= 1, context)
+          if (phone) assert(r.height >= 43.5 && r.width >= 43.5, context)
+          else assert(r.height >= 24 && r.height <= 32 && r.width <= 144, context)
+          if (zoom === 1) {
+            assert(Math.abs(r.face - 28) <= 1, context)
+            assert(Math.abs(r.face / 2 - r.rx) <= 1 && Math.abs(r.rx - r.ry) <= 1, context)
+          }
           assert(r.x >= grid.x - 1 && r.right <= grid.right + 1, context)
           assert(Math.abs(r.height - grid.rows[0].height) <= 1, context)
+          assert(Math.abs(r.width - grid.rows[0].width) <= 1, context)
         }
       }
-      const row = check.grids[0].rows
-      assert(
-        row.every(r => Math.abs(r.width - row[0].width) <= 1),
-        context
-      )
       if (phone && zoom === 1) {
         assert(row[0].x === row[2].x && row[1].x === row[3].x, context)
         assert(row[0].y === row[1].y && row[2].y === row[3].y && row[2].y > row[0].y, context)

@@ -221,7 +221,8 @@
   --vt-marquee: #000080;
 }
 
-:root[data-style='vintage'] :is(.app-pill, .app-filter, .app-icon-control) {
+:root[data-style='vintage'] :is(.app-pill, .app-filter, .app-icon-control),
+:root[data-style='vintage'] .app-filter.edge-outline::before {
   border-radius: 0;
 }
 

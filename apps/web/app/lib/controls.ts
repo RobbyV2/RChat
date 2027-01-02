@@ -245,8 +245,8 @@ const BUTTON_TONE: Record<ButtonVariant, string> = {
 }
 
 const BUTTON_SIZE: Record<ButtonSize, string> = {
-  sm: 'px-2 py-1',
-  md: 'px-3 py-1.5',
+  sm: 'px-2 py-0.5',
+  md: 'px-2 py-1',
 }
 
 // A text field, a select or a text area: its shape, 44 px high on a coarse pointer, and its edge,
@@ -359,9 +359,9 @@ export const fieldClassOf = (shape: FieldShape, fillByDefault: boolean) => {
 // The label above a field.
 export const fieldLabelLook = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 
-// A labelled button: pill shape, medium label, 28 px (`sm`) or 32 px (`md`) high with a mouse.
+// A labelled button: 24 px (`sm`) or 28 px (`md`) high with a mouse.
 export const buttonLook = (variant: ButtonVariant, size: ButtonSize) =>
-  `app-pill rounded-full ${BUTTON_SIZE[size]} wrap-anywhere text-sm font-medium ${BUTTON_TONE[variant]} ${LABELLED}`
+  `app-pill ${size === 'md' ? 'app-pill-md ' : ''}gap-1 ${BUTTON_SIZE[size]} wrap-anywhere text-sm font-medium ${BUTTON_TONE[variant]} ${LABELLED}`
 
 export const BUTTON_ICON: Record<ButtonSize, number> = { sm: 16, md: 18 }
 
@@ -473,7 +473,7 @@ export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
           ? 'font-semibold text-primary'
           : 'font-medium text-on-surface-variant hover-idle:text-on-surface expanded:text-primary'
       }`
-    : `app-filter max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-2 py-1 text-sm font-medium ${LABELLED} ${
+    : `app-filter max-w-full min-w-0 items-center justify-center gap-1 border ${BUTTON_SIZE.sm} text-sm font-medium ${LABELLED} ${
         on
           ? 'border-transparent bg-secondary-container text-on-secondary-container'
           : `edge-outline text-on-surface-variant ${HOVER}`
@@ -485,7 +485,7 @@ export const inputChipLook = `inline-flex max-w-full min-w-0 items-center gap-1 
 export const inputChipValueLook = 'min-w-0 truncate pl-3'
 
 // A tab of a tab list: the selected one is filled.
-export const tabLook = `app-pill items-center justify-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium text-on-surface-variant ${HOVER} ${LABELLED} selected:bg-secondary-container selected:text-on-secondary-container`
+export const tabLook = `app-pill items-center justify-center gap-1 ${BUTTON_SIZE.sm} text-sm font-medium text-on-surface-variant ${HOVER} ${LABELLED} selected:bg-secondary-container selected:text-on-secondary-container`
 
 // What covers a secret until pressed: a dashed box the width of its place.
 export const coverLook = `app-target min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant px-3 py-2 text-center text-sm text-on-surface-variant ${HOVER} hover-idle:text-on-surface ${FOCUS}`
@@ -769,7 +769,7 @@ const APP_STYLE: Record<AppButtonStyle, string> = {
 // A button an app puts under its message, in the color of its style; `wide` is the closed face of
 // a select menu.
 export const appButtonStyleLook = (style: AppButtonStyle, wide: boolean) =>
-  `app-target min-h-11 max-w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-sm font-medium ${wide ? 'w-full justify-between rounded-xl' : 'rounded-full'} ${APP_STYLE[style]} ${FOCUS} pressed:border pressed:border-transparent pressed:bg-secondary-container pressed:text-on-secondary-container ${OFF}`
+  `app-target max-w-full cursor-pointer items-center gap-1 ${BUTTON_SIZE.md} text-sm font-medium ${wide ? 'w-full justify-between rounded-xl' : 'rounded-full'} ${APP_STYLE[style]} ${FOCUS} pressed:border pressed:border-transparent pressed:bg-secondary-container pressed:text-on-secondary-container ${OFF}`
 
 const TRI_TONE: Record<TriTone, string> = {
   allow: 'pressed:bg-primary pressed:text-on-primary',

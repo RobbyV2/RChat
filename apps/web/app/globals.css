@@ -486,6 +486,36 @@ select:focus-visible {
   opacity: 1;
 }
 
+/* The painted ends are circles. A transparent tap inset adds only to
+   the outer vertical radius, leaving the inner curve unchanged. */
+.app-control:is(.app-pill, .app-filter) {
+  --app-pill-radius: calc(0.5lh + var(--space-3xs));
+  --app-pill-inset: max(0px, var(--app-tap-half, 0px) - var(--app-pill-radius));
+  border-block: var(--app-pill-inset) solid transparent;
+  border-radius: var(--app-pill-radius) / calc(var(--app-pill-radius) + var(--app-pill-inset));
+  background-clip: padding-box;
+}
+
+.app-control.app-pill-md,
+.action-grid .app-control:is(.app-pill, .app-filter) {
+  --app-pill-radius: calc(0.5lh + var(--space-2xs));
+  min-block-size: max(1.75rem, var(--app-tap-half, 0px) * 2);
+}
+
+.app-control.app-filter {
+  position: relative;
+  border-inline: 0;
+}
+
+.app-filter.edge-outline::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border: 1px solid var(--color-outline);
+  border-radius: var(--app-pill-radius);
+}
+
 /* Quiet muted conversation labels without fading their icons, counts or focus ring. */
 .app-muted:not(:hover, :focus-visible) {
   color: color-mix(in srgb, var(--color-on-surface-variant) 84%, var(--color-surface));
@@ -545,26 +575,10 @@ select:focus-visible {
     min-block-size: max(44px, 3.25rem);
   }
 
-  /* Inset the painted pill, keeping the full 44px row available to touch. */
   .app-control:is(.app-pill, .app-filter) {
     --app-touch-size: 44px;
-    border-block: 4px solid transparent;
-    background-clip: padding-box;
+    --app-tap-half: calc(var(--app-touch-size) / 2);
     outline-offset: -2px;
-  }
-
-  .app-control.app-filter {
-    position: relative;
-    border-inline: 0;
-  }
-
-  .app-filter.edge-outline::before {
-    content: '';
-    position: absolute;
-    pointer-events: none;
-    inset: 0;
-    border: 1px solid var(--color-outline);
-    border-radius: inherit;
   }
 
   :is(input, textarea):is(.app-field, .edge-outline, .edge-error, [role='combobox'], .app-target),
@@ -1634,10 +1648,12 @@ body:has([data-phone-shell].h-app) {
   grid-template-columns: auto minmax(0, 1fr);
 }
 
-/* Use the available panel width and the user's type scale, not the viewport.
-   An odd last control spans the remaining row on a two-column layout. */
+/* The pane sets the column count. Labels set the width of the equal tracks. */
 .action-grid {
   container: actions / inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
   min-width: 0;
   width: 100%;
 }
@@ -1660,15 +1676,16 @@ body:has([data-phone-shell].h-app) {
   grid-auto-rows: 1fr;
 }
 
-.action-grid > .grid > * {
-  min-width: 0;
-  min-height: max(2.5rem, 44px);
+.action-grid > .grid:has(> :is(.app-pill, .app-filter)) {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  gap: var(--space-xs);
 }
 
-/* Adjacent touch pills already leave 4px unpainted on each side of a row. */
+/* The transparent touch insets already separate adjacent rows. */
 @media (pointer: coarse) {
-  .action-grid > .grid:has(> .app-pill):not(:has(> :not(.app-pill))) {
-    row-gap: max(0px, var(--space-sm) - 8px);
+  .action-grid > .grid:has(> :is(.app-pill, .app-filter)) {
+    row-gap: max(0px, var(--space-xs) - max(0px, 44px - 1.75rem));
   }
 }
 
@@ -1680,25 +1697,22 @@ body:has([data-phone-shell].h-app) {
   }
 }
 
-@container actions (width >= 17rem) {
+@container actions (width >= 16rem) {
   .action-grid > .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .action-grid > .grid > :last-child:nth-child(odd) {
+  .action-grid > .grid > :only-child {
     grid-column: 1 / -1;
   }
 }
 
-@container actions (width >= 26rem) {
+@container actions (width >= 23rem) {
   .action-grid > .grid:has(> :nth-child(3):last-child) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .action-grid > .grid > :nth-child(3):last-child {
-    grid-column: auto;
-  }
 }
 
-@container actions (width >= 35rem) {
+@container actions (width >= 30rem) {
   .action-grid > .grid:has(> :nth-child(4):last-child) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

@@ -134,9 +134,10 @@ describe('message components', () => {
     expect(/data-cid="site"[^>]*title="https:\/\/example.com\/"/.test(kinds)).toBe(true)
   })
 
-  test('targets are 44 px tall and rows wrap', () => {
+  test('compact actions keep the shared touch target and rows wrap', () => {
     const html = view()
-    expect(count(html, 'min-h-11')).toBe(4)
+    expect(count(html, 'app-target')).toBe(4)
+    expect(html).not.toContain('min-h-11')
     expect(count(html, 'flex-wrap')).toBe(1)
   })
 
