@@ -1,5 +1,5 @@
 'use client'
-import { Row } from './layout'
+import { Row, Surface } from './layout'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAccount, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
@@ -24,10 +24,9 @@ import { installedPush, matchingMobile, nativePushShell } from '../lib/platform/
 import { notifications } from '../lib/platform'
 import { notificationBlock } from '../lib/platform/notifications'
 import { errorText } from '../lib/store'
-import { Button, IconButton, LinkButton } from './controls'
+import { Button, LinkButton } from './controls'
 import { Loaded, Refreshed, useAccountSource } from './loaded'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { X } from 'lucide-react'
 
 const onPermission = (changed: () => void) => notifications().onPermissionChange(changed)
 const permission = () => notifications().permission()
@@ -172,29 +171,38 @@ export function PushOffer() {
       {site =>
         site?.enabled &&
         (native ? matchingMobile(app, site.mobile) : site.public_key) && (
-          <Row gap="2xs" wrap data-push-offer="">
-            {allowed !== 'denied' && (
+          <Surface
+            role="group"
+            aria-label="Background notifications"
+            data-push-offer=""
+            pad="none"
+            tone="high"
+            fit
+          >
+            <Row gap="2xs" wrap>
+              {allowed !== 'denied' && (
+                <Button
+                  title="Get notifications for this account when the app is closed"
+                  busy={busy}
+                  onClick={() => run(() => enableDevicePush(account))}
+                >
+                  Enable notifications
+                </Button>
+              )}
               <Button
-                title="Get notifications for this account when RChat is closed"
-                busy={busy}
-                onClick={() => run(() => enableDevicePush(account))}
+                title="Hide this prompt for this account on this device. You can enable notifications in Settings."
+                disabled={busy}
+                onClick={() => run(() => changePushDevice(account, { kind: 'dismiss' }))}
               >
-                Enable notifications
+                Hide this prompt
               </Button>
-            )}
-            <IconButton
-              label="Dismiss notification setup"
-              icon={X}
-              size="xs"
-              disabled={busy}
-              onClick={() => run(() => changePushDevice(account, { kind: 'dismiss' }))}
-            />
+            </Row>
             {error && (
               <span className="text-sm text-error" role="alert">
                 {error}
               </span>
             )}
-          </Row>
+          </Surface>
         )
       }
     </Refreshed>

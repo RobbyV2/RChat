@@ -414,6 +414,9 @@ try {
     const { page, errors, configRequests } = await open(browser, 'push/channels', { viewport })
     const offer = page.locator('[data-push-offer]')
     await offer.getByRole('button', { name: 'Enable notifications', exact: true }).waitFor()
+    assert.equal(await offer.getAttribute('aria-label'), 'Background notifications')
+    const hide = offer.getByRole('button', { name: 'Hide this prompt', exact: true })
+    assert.equal(await hide.innerText(), 'Hide this prompt')
     assert(
       await offer.evaluate(el => ['static', 'relative'].includes(getComputedStyle(el).position)),
       'The notification offer must be part of the page flow'
@@ -432,6 +435,8 @@ try {
     assert.equal(await offer.count(), 0)
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     await offer.waitFor()
+    await hide.press('Enter')
+    await offer.waitFor({ state: 'detached' })
     assert.equal(configRequests(), 1)
     assert.deepEqual(errors, [])
     await page.close()
