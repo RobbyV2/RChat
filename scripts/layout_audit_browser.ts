@@ -844,8 +844,20 @@ const SCENES: Record<string, Scene> = {
             const cell = cells[i]
             if (Math.abs(cell.width - cells[0].width) > 1 || (i && overlaps(cell, cells[i - 1])))
               throw new Error('Phone tabs differ in width or overlap')
+            if (i) {
+              const rule = getComputedStyle(t, '::before')
+              if (
+                Math.abs(cells[i - 1].right - cell.left) > 0.5 ||
+                rule.borderInlineStartWidth !== '1px' ||
+                rule.borderInlineStartColor !== getComputedStyle(bar).borderTopColor ||
+                Math.abs(parseFloat(rule.height) - cell.height) > 0.5
+              )
+                throw new Error('Adjacent phone tabs need one full-height divider')
+            }
             if (t.getAttribute('aria-selected') === 'true') {
               const style = getComputedStyle(t)
+              if (style.borderRadius !== '0px')
+                throw new Error('The selected tab leaves gaps in the corners')
               const inset = style.backgroundClip === 'padding-box'
               const start = cell.top + (inset ? parseFloat(style.borderTopWidth) : 0)
               const stop = cell.bottom - (inset ? parseFloat(style.borderBottomWidth) : 0)
@@ -932,9 +944,11 @@ const SCENES: Record<string, Scene> = {
     }
     await tab('Inbox').click()
     await selected('Inbox')
+    await checkTabs(0)
     await page.getByRole('tablist', { name: 'Inbox', exact: true }).waitFor()
     await page.keyboard.press('ArrowRight')
     await selected('You')
+    await checkTabs(0)
     await page.getByRole('heading', { name: 'You' }).waitFor()
     await page.getByRole('button', { name: 'Your profile' }).click()
     await page.getByRole('dialog').waitFor()
