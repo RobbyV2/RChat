@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AddInstanceFlow } from '../components/add_instance'
-import { Surface } from '../components/layout'
+import { PublicDocsLink } from '../components/docs_entry'
+import { Row, Surface } from '../components/layout'
 import { SlowCheckDialog } from '../components/trust/slow_confirm'
 import { accountPath } from '../lib/view'
 import { client } from '../lib/client/client'
@@ -32,7 +33,10 @@ export default function SignupPage() {
     >
       <SlowCheckDialog />
       <Surface tone="low" pad="lg" gap="lg">
-        <h1 className="text-xl font-semibold">Create an account</h1>
+        <Row gap="sm" justify="between" wrap>
+          <h1 className="text-xl font-semibold">Create an account</h1>
+          <PublicDocsLink />
+        </Row>
         {link && (
           <AddInstanceFlow
             linkTarget

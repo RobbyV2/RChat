@@ -2,6 +2,7 @@
 // build and the desktop and mobile apps bundle it under /docs), else the docs of the instance that
 // serves this web app, which its site switch can turn off.
 
+import { DOCS_PATH, publicDocsCheck, type PublicRequest } from './api/public'
 import type { InstanceConnection } from './instances'
 import { clientOnly } from './instances'
 import { inShell } from './platform/desktop'
@@ -9,7 +10,20 @@ import type { SiteSettings } from './types'
 
 export type DocsPlace = { kind: 'open'; url: string } | { kind: 'off'; reason: string }
 
-export const DOCS_PATH = '/docs/'
+export { DOCS_PATH }
+
+// The serving site can have the switch on without a documentation build.
+export async function publicDocs(signal: AbortSignal, send?: Parameters<PublicRequest['send']>[0]) {
+  if (inShell()) return null
+  try {
+    const response = await publicDocsCheck(signal).send(send)
+    return response.status === 200 && response.headers.get('content-type')?.startsWith('text/html')
+      ? DOCS_PATH
+      : null
+  } catch {
+    return null
+  }
+}
 
 export function docsPlace({
   bundled,

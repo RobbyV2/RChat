@@ -16,11 +16,12 @@ import { LocalReturn } from '../sso/local_return'
 import { forwardReturn, readIntent } from '../lib/sso'
 import { safeNext } from '../lib/invite'
 import { privatePeerPath } from '../lib/message_links'
-import { awaitingInstance } from '../lib/instances'
+import { awaitingInstance, clientOnly } from '../lib/instances'
 import { shellInfo } from '../lib/platform'
 import { UnavailableAccount } from './account_login'
 import { AddInstanceFlow, useAddingAllowed } from '../components/add_instance'
 import { DomainHandoffOffer } from '../components/domain_handoff'
+import { PublicDocsLink } from '../components/docs_entry'
 import { SignInStep } from '../components/sign_in_step'
 import { SlowCheckDialog } from '../components/trust/slow_confirm'
 import StatusClock, { ThemeToggle } from '../components/status_clock'
@@ -94,6 +95,7 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
   )
   const info = useStore(s => s.instance)
   const authed = useStore(s => !!s.token || s.guest)
+  const docs = useStore(s => s.settingsLoaded && s.settings.docs)
   const allowed = useAddingAllowed()
   const [missing, setMissing] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -124,8 +126,11 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
   return (
     <div className="flex min-h-app flex-col items-center safe-x-3 sm:safe-x-4">
       <Surface as="header" tone="plain" radius="none" pad="sm" place="w-full shrink-0">
-        <Row gap="sm" justify="between">
-          <ThemeToggle />
+        <Row gap="sm" justify="between" wrap>
+          <Row gap="sm">
+            <ThemeToggle />
+            {!authed && (clientOnly() || !account.conn.isDefault || docs) && <PublicDocsLink />}
+          </Row>
           <StatusClock />
         </Row>
       </Surface>
@@ -133,7 +138,11 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
       <main className="my-auto w-full max-w-md rounded-2xl shadow-elevation-2">
         <Surface tone="low" pad="lg" gap="lg">
           <h1 className="flex justify-center">
-            <img src="/rchat_logo.png" alt="RChat" className="h-16 w-auto" />
+            <img
+              src="/rchat_logo.png"
+              alt="RChat"
+              className="h-16 w-auto max-w-full object-contain"
+            />
           </h1>
           {(allowed && (adding || welcome)) || (welcome && awaitingInstance(account.conn)) ? (
             <>
@@ -155,7 +164,7 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
             <>
               <Surface tone="base" radius="lg" pad="md">
                 <p className="text-xs">Instance</p>
-                <span>
+                <span className="wrap-anywhere">
                   <Name of={instanceName(info?.name ?? account.conn.name)} /> ·{' '}
                   <Name of={instanceAddress(account.conn.host)} />
                 </span>

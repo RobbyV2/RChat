@@ -162,6 +162,20 @@ export const publicSettings = (apiRoot: string, timeoutMs: number) =>
     timeoutMs,
   })
 
+export const DOCS_PATH = '/docs/'
+
+export const publicDocsCheck = (signal: AbortSignal) =>
+  new PublicRequest(made, {
+    url: DOCS_PATH,
+    method: 'HEAD',
+    redirect: 'error',
+    sameOrigin: true,
+    hideReferrer: true,
+    noStore: true,
+    timeoutMs: 5000,
+    signal,
+  })
+
 // Check the same public address that a subscriber receives. No bearer, guest
 // grant, widget ticket, cookie or referrer can widen a visitor's access.
 export function publicFeedCheck(

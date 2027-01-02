@@ -1,10 +1,26 @@
 import { BookOpen } from 'lucide-react'
 import { useAccount } from '../lib/client/react'
-import { docsFor } from '../lib/docs_link'
+import { docsFor, publicDocs } from '../lib/docs_link'
 import { docsViewer } from '../lib/platform'
 import { useStore } from '../lib/store'
-import { Button } from './controls'
+import { Button, ButtonLink } from './controls'
 import { LabelText, useInstanceLabel } from './instance_badge'
+import { Loaded, useRequest } from './loaded'
+
+export function PublicDocsLink() {
+  const load = useRequest(publicDocs, [])
+  return (
+    <Loaded load={load} skeleton={null} what="documentation">
+      {url =>
+        url && (
+          <ButtonLink href={url} target="_blank" rel="noreferrer" icon={BookOpen}>
+            Docs
+          </ButtonLink>
+        )
+      }
+    </Loaded>
+  )
+}
 
 // Settings > About and help: opens the docs, or says why they are off.
 export function DocsEntry() {
